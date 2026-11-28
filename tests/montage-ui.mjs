@@ -6599,3 +6599,16 @@ test('(0.6.510) a work outside holds the request in the field of the new bobine;
   assert.deepEqual([f.ui.state().montage.id, field().value], [made.id, ASTRONAUT]);
   assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [1, false]);
 });
+
+test('(0.6.511) « Détail » of a film of the Chat names the button as it is: plans made in parts count as the button counts them', async () => {
+  // Its model makes 6 s at once: each plan of 10 s is made in two parts (his real trial of 28/11: « Créer 5 prises »
+  // on the button for three plans, « Créer 3 prises » in the sentence).
+  const { f, box, answer } = await asking({ longestFor: () => 6 });
+  const made = await f.ui.film({ request: ASTRONAUT, name: 'Astronaute' });
+  await turns();
+  assert.equal(f.ui.state().montage.id, made.id);
+  await answer(THREE);
+  assert.equal(f.go(), 'Créer 6 prises');
+  assert.equal(find(box(), 'bobine-ask-facts')[0].textContent, '3 prises du Chat');
+  assert.equal(find(box(), 'bobine-ask-say')[0].textContent, 'Relisez les 3 plans, puis « Créer 6 prises ».');
+});

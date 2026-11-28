@@ -3705,7 +3705,10 @@ export function setupMontage({
     // download « À créer » offers in place of « Créer », a model of its takes not being on this computer).
     if (laid.chat && laid.count) {
       const lacking = montage.plans.some(plan => isTodo(plan) && modelOf(plan.id)?.missing),
-        then = lacking ? 'puis téléchargez le modèle' : `puis « Créer ${plural(laid.count, 'prise')} »`,
+        // (0.6.511) The words of the button as it is: a plan longer than its model makes at once is made in parts
+        // (« Créer 5 prises » for three plans, his real trial of 28/11), and « Créer 3 prises » named no button.
+        ready = creatable().reduce((sum, item) => sum + item.parts, 0) || laid.count,
+        then = lacking ? 'puis téléchargez le modèle' : `puis « Créer ${plural(ready, 'prise')} »`,
         read = laid.count > 1 ? `les ${laid.count} plans` : 'le plan';
       plate.append(node('p', 'bobine-ask-say', `Relisez ${read}, ${then}.`));
     }

@@ -4264,7 +4264,8 @@ async function sendMessage(event) {
         iterations++;
         view.generation = true;
         const calling = history.at(-1);
-        if (!spokenText(typeof calling.content === 'string' ? calling.content : '').trim()) {
+        // (0.6.511) Nor its words for the clip it had asked in place of a film (`own`: handed over by the application).
+        if (request.own || !spokenText(typeof calling.content === 'string' ? calling.content : '').trim()) {
           calling.content = FILM_SAID;
           renderText(view.body, FILM_SAID);
         }

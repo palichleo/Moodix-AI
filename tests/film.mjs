@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { FILM_TOOL, filmRequest, filmToolFor, lastAsked } from '../lib/film-tool.mjs';
 import { nativeFields } from '../lib/native-messages.mjs';
@@ -54,6 +55,10 @@ test('the request of a film: the argument of the model, else the last words of t
   // The net: `create_video` asked much longer than one clip; its prompt is one shot in English, never the request.
   const net = filmRequest(call('create_video', { prompt: 'Wide shot of an astronaut.', duration: 30 }), messages, { own: true });
   assert.equal(net.request, ASKED);
+  // (0.6.511) Said to the page (`own`), which says the film in place of the words the model wrote for its clip.
+  assert.deepEqual([net.own, made.own], [true, undefined]);
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(request\.own \|\| !spokenText\(typeof calling\.content === 'string' \? calling\.content : ''\)\.trim\(\)\) \{\s+calling\.content = FILM_SAID;/);
   // Nothing to hand over: said to the model, which can answer.
   assert.throws(() => filmRequest(call(FILM_TOOL, {}), []), { status: 400 });
   // Never longer than the field of the Bobine takes.
