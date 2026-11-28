@@ -795,10 +795,17 @@ test('a model to download says « Télécharger » and its size in the place of 
       f.calls.push({ route, body });
       return Response.json((job = { state: 'idle' }));
     }
+    // (0.6.509) A token kept: what asked for an account no longer does.
+    if (route === 'downloads/token') {
+      tokens.push(body);
+      offers.gated = { ...offers.gated, needsToken: false };
+      return Response.json({ hasToken: true });
+    }
     return api(route, body);
   };
+  const tokens = [];
   const again = () =>
-    (f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {}, showTokenField: message => asked.push(message) }));
+    (f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {}, onToken: hasToken => asked.push(hasToken) }));
   again();
   await f.ui.refresh();
   const under = root => [root, ...root.children.flatMap(child => under(child))],
@@ -874,13 +881,127 @@ test('a model to download says « Télécharger » and its size in the place of 
   await download('Upscale SeedVR2').onclick();
   assert.deepEqual(starts.at(-1), { id: 'seedvr' });
   job = { state: 'idle' };
-  // A model that asks for an account: the token is asked for, nothing starts.
+  // (0.6.509) A model that asks for an account: nothing starts, and its account is asked for under its line, in
+  // three steps (maquette A du 27/11, chosen on 28/11). It sent to the field at the foot of the page before.
   await f.ui.refresh();
+  const account = name => find(lineOf(name), 'model-account')[0],
+    fieldOf = name => find(account(name), 'token-row')[0].children,
+    back = name => account(name).children.at(-1).children[0];
   await download('LTX 2.5').onclick();
   assert.equal(starts.length, 2);
-  assert.match(asked.at(-1), /^LTX 2\.5 demande un compte Hugging Face : acceptez la licence sur huggingface\.co\/Lightricks\/LTX-2\.5 /);
-  // (0.6.479) And where the token is made: « un jeton de lecture » told a beginner nothing.
-  assert.match(asked.at(-1), / créez un jeton de lecture sur huggingface\.co\/settings\/tokens, puis collez-le ici /);
+  const panel = account('LTX 2.5');
+  assert.equal(panel.className, 'model-license model-account');
+  assert.deepEqual(
+    [find(panel, 'license-head')[0].textContent, find(panel, 'account-lead')[0].textContent],
+    ['Compte Hugging Face', 'LTX 2.5 se télécharge depuis Hugging Face, avec un compte. Trois étapes, une seule fois :'],
+  );
+  const steps = find(panel, 'account-steps')[0].children;
+  assert.deepEqual(
+    steps.map(step => step.children.slice(0, 2).map(item => item.textContent)),
+    [
+      ['Connectez-vous à Hugging Face, ou créez un compte (gratuit).', 'huggingface.co/join'],
+      ['Acceptez la licence de LTX 2.5 avec ce compte.', 'huggingface.co/Lightricks/LTX-2.5'],
+      ['Créez un jeton de lecture et collez-le :', 'huggingface.co/settings/tokens'],
+    ],
+  );
+  // Its addresses open in the browser.
+  assert.deepEqual(
+    steps.map(step => [step.children[1].href, step.children[1].target, step.children[1].rel]),
+    ['join', 'Lightricks/LTX-2.5', 'settings/tokens'].map(path => ['https://huggingface.co/' + path, '_blank', 'noreferrer']),
+  );
+  // The field of the token under the last step, the cursor in it; « Enregistrer et continuer » greyed until
+  // something is typed, and says why.
+  const [field, keep] = fieldOf('LTX 2.5');
+  assert.deepEqual(
+    [field.type, field.placeholder, field.attributes['aria-label'], field.focused],
+    ['password', 'hf_…', 'Jeton Hugging Face', true],
+  );
+  assert.deepEqual(
+    [keep.textContent, keep.disabled, keep.dataset.unavailable, keep.title],
+    ['Enregistrer et continuer', true, 'true', 'Collez d’abord votre jeton.'],
+  );
+  assert.deepEqual(
+    find(panel, 'account-note').map(item => [item.textContent, item.hidden === true]),
+    [
+      ['Le jeton reste sur cet ordinateur. Ensuite, le téléchargement commence.', false],
+      ['', true],
+    ],
+  );
+  // (No licence to confirm in it: its place is the account's for now.)
+  assert.deepEqual(find(panel, 'license-name'), []);
+  // « Retour »: the line as before, nothing kept.
+  assert.equal(back('LTX 2.5').textContent, 'Retour');
+  await back('LTX 2.5').onclick();
+  assert.deepEqual([account('LTX 2.5'), tokens, asked], [undefined, [], []]);
+  // A token typed: the button answers; the list drawn again (a download followed beside) keeps what is typed.
+  await download('LTX 2.5').onclick();
+  fieldOf('LTX 2.5')[0].value = ' hf_abc ';
+  fieldOf('LTX 2.5')[0].oninput();
+  assert.deepEqual([fieldOf('LTX 2.5')[1].disabled, fieldOf('LTX 2.5')[1].title], [false, '']);
+  await f.ui.refresh();
+  assert.deepEqual([fieldOf('LTX 2.5')[0].value, fieldOf('LTX 2.5')[1].disabled], [' hf_abc ', false]);
+  // The server refuses it: said in the panel, which stays, and the button answers again.
+  const kept = f.api;
+  f.api = async (route, body) => {
+    if (route === 'downloads/token') throw new Error('Jeton refusé.');
+    return kept(route, body);
+  };
+  await fieldOf('LTX 2.5')[1].onclick();
+  assert.deepEqual(
+    find(account('LTX 2.5'), 'account-problem').map(item => [item.textContent, item.hidden]),
+    [['Jeton refusé.', false]],
+  );
+  assert.deepEqual([fieldOf('LTX 2.5')[1].disabled, starts.length], [false, 2]);
+  f.api = kept;
+  // Saved (Entrée in the field): sent without its spaces, the page told, what the model lacks asked again, and
+  // its download starts: its licences are free.
+  let stopped = false;
+  await fieldOf('LTX 2.5')[0].onkeydown({ key: 'a' });
+  assert.deepEqual(tokens, []);
+  fieldOf('LTX 2.5')[0].onkeydown({ key: 'Enter', preventDefault: () => (stopped = true) });
+  // (The timers of this test are held: the turns of the loop are not.)
+  for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([stopped, tokens, asked], [true, [{ token: 'hf_abc' }], [true]]);
+  assert.deepEqual([account('LTX 2.5'), starts.at(-1)], [undefined, { id: 'gated' }]);
+  // A licence with conditions behind the account: shown in the same place once the token is kept, nothing starts.
+  job = { state: 'idle' };
+  offers.gated = offer([{ role: 'model', file: 'ltx.safetensors', size: 2 * giga, license: krea }], {
+    needsToken: true,
+    page: 'https://huggingface.co/Lightricks/LTX-2.5',
+  });
+  await f.ui.refresh();
+  await download('LTX 2.5').onclick();
+  assert.equal(
+    find(account('LTX 2.5'), 'account-note')[0].textContent,
+    'Le jeton reste sur cet ordinateur. Ensuite, la licence de LTX 2.5 s’affiche ici, avant le téléchargement.',
+  );
+  // (Its page as the server writes it, with its « https:// »: read without it.)
+  assert.deepEqual(
+    find(account('LTX 2.5'), 'account-steps')[0].children.map(step => step.children[1].textContent)[1],
+    'huggingface.co/Lightricks/LTX-2.5',
+  );
+  fieldOf('LTX 2.5')[0].value = 'hf_def';
+  fieldOf('LTX 2.5')[0].oninput();
+  const before = starts.length;
+  await fieldOf('LTX 2.5')[1].onclick();
+  assert.deepEqual([tokens.at(-1), starts.length, account('LTX 2.5')], [{ token: 'hf_def' }, before, undefined]);
+  assert.equal(find(confirm('LTX 2.5'), 'license-block')[0].attributes['data-confirm'], 'true');
+  assert.equal(confirm('LTX 2.5').children.at(-1).children[1].focused, true);
+  await confirm('LTX 2.5').children.at(-1).children[0].onclick();
+  // Closing the settings forgets an account left half-way, and what was typed.
+  offers.gated = { ...offers.gated, needsToken: true };
+  await f.ui.refresh();
+  await download('LTX 2.5').onclick();
+  fieldOf('LTX 2.5')[0].value = 'hf_ghi';
+  fieldOf('LTX 2.5')[0].oninput();
+  f.ui.cancelSettings();
+  await f.ui.refresh();
+  assert.equal(account('LTX 2.5'), undefined);
+  await download('LTX 2.5').onclick();
+  assert.equal(fieldOf('LTX 2.5')[0].value, '');
+  await back('LTX 2.5').onclick();
+  offers.gated = { ...offers.gated, needsToken: false };
+  job = { state: 'idle' };
   // Closing the settings forgets a confirmation left half-way.
   await download('Krea 2').onclick();
   assert.ok(confirm('Krea 2'));

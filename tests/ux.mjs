@@ -648,21 +648,24 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     assert.doesNotMatch(await read('public/' + name), /Moodix Agent/, name);
 });
 
-test('(0.6.479) « Télécharger » of a model behind a Hugging Face account shows the token field', async () => {
-  // (27/11, a new installation) It opened « Mise à jour » since 0.5.15: the field is in « Modèles », and the
-  // explanation was written under it, out of sight. The friend was never asked for an account.
+test('(0.6.509) a token saved from the line of a model is said to the field of « Fichiers » and to the cards', async () => {
+  // (27/11, a new installation) « Télécharger » of a model behind a Hugging Face account opened « Mise à jour »
+  // since 0.5.15, then the field at the foot of « Modèles » (0.6.479): the friend was never asked for an account.
+  // It is asked for under the line of the model (maquette A, 28/11, native-workflow-ui.mjs); here, what the page
+  // does with the token saved there.
   const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const html = await read('public/index.html'),
     app = await read('public/app.js'),
     before = html.slice(0, html.indexOf('id="hf-token"')),
     [, panel] = [...before.matchAll(/role="tabpanel" id="[^"]+" [^>]*data-settings-panel="([^"]+)"/g)].at(-1),
-    start = app.indexOf('showTokenField:'),
+    start = app.indexOf('onToken:'),
     shown = app.slice(start, app.indexOf('onHelpChange:', start));
+  // The field stays in « Modèles › Fichiers », to change or remove the token.
   assert.equal(panel, 'workflows');
-  assert.ok(shown.includes(`settingsTabs.select('${panel}');`), shown);
-  // Brought into sight with what it says: the list of the models is long above it.
-  assert.ok(shown.includes("$('hf-token').scrollIntoView({ block: 'center' });"), shown);
-  assert.ok(shown.includes("$('hf-token-status').textContent = message;"), shown);
+  assert.ok(start > 0);
+  assert.ok(shown.includes('renderToken(hasToken);'), shown);
+  assert.ok(shown.includes("document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));"), shown);
+  assert.doesNotMatch(app, /showTokenField/);
   // Its state (« Jeton enregistré », « Retirer ») read as the settings open: it was only when « Mise à jour » showed.
   const from = app.indexOf('function openSettings() {'),
     opening = app.slice(from, app.indexOf('Promise.all([', from));

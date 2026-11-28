@@ -3189,6 +3189,37 @@ try {
   await run('Modèles : retour, la section ouverte', () => click('#native-workflow-back'), () =>
     js(`document.getElementById('workflow-editor').hidden && ${minimax}?.dataset.open === 'true' &&
       ${minimax}.querySelectorAll('.model-parts > .model-part').length === 3`), { within: 700 });
+  // (0.6.509) A model behind a Hugging Face account (LTX 2.5): « Télécharger » asks for it under its line, in three
+  // steps, the cursor in the field of the token (maquette A du 27/11, chosen on 28/11). The whole panel in sight,
+  // nothing under 12 px but its small capitals, nothing that scrolls sideways; « Retour » leaves it.
+  const ltxDownload = '#workflow-list .model-line[data-model="LTX 2.5"] .model-row .model-download';
+  await run('Modèles : le compte Hugging Face sous la ligne', async () => {
+    await until(() => js(`document.querySelector('${ltxDownload}')?.disabled === false`), 5000);
+    await js(`${ltx}.scrollIntoView({ block: 'center' })`);
+    return tap(ltxDownload);
+  }, () =>
+    js(`(() => {
+      const panel = ${ltx}?.querySelector('.model-account'),
+        list = document.getElementById('settings-panel-workflows'),
+        frame = document.getElementById('settings-body')?.getBoundingClientRect();
+      if (!panel || !frame) return false;
+      const field = panel.querySelector('.token-row input'),
+        keep = panel.querySelector('.token-row button'),
+        box = panel.getBoundingClientRect(),
+        small = [...panel.querySelectorAll('p, li > span, a, input, button')].filter(item =>
+          parseFloat(getComputedStyle(item).fontSize) < 12 && !item.classList.contains('license-head'));
+      return panel.querySelectorAll('.account-steps > li').length === 3 &&
+        panel.querySelectorAll('.account-steps a[target="_blank"]').length === 3 &&
+        document.activeElement === field && field.type === 'password' &&
+        keep.disabled && keep.textContent === 'Enregistrer et continuer' &&
+        panel.querySelector('.model-license-actions button').textContent === 'Retour' &&
+        !small.length && list.scrollWidth <= list.clientWidth + 1 &&
+        box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
+    })()`), { within: 1500 });
+  await run('Modèles : « Retour » referme le compte', () =>
+    tap('#workflow-list .model-account .model-license-actions button'), () =>
+    js(`!document.querySelector('#workflow-list .model-account') &&
+      Boolean(document.querySelector('${ltxDownload}'))`), { within: 700 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog);
   await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'));

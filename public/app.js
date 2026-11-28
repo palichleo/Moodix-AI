@@ -5450,13 +5450,11 @@ const workflowsUI = setupNativeWorkflows({
     state.generationSettingsWorking = busy;
     updateControls();
   },
-  showTokenField: message => {
-    // (0.6.479) The tab of its field, « Modèles »: « Mise à jour » was opened since 0.5.15, where it is not, and
-    // a click on « Télécharger » of LTX 2.5 led nowhere (27/11).
-    settingsTabs.select('workflows');
-    $('hf-token-status').textContent = message;
-    $('hf-token').focus({ preventScroll: true });
-    $('hf-token').scrollIntoView({ block: 'center' });
+  // (0.6.509) A token saved from the line of a model (its account, asked for under it): the field of « Fichiers »
+  // says it is kept, and the cards of the chat whose « Télécharger » waits for it are told (missing-file.mjs).
+  onToken: hasToken => {
+    renderToken(hasToken);
+    document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
   },
   onHelpChange: target => helpTips.refresh(target),
 });

@@ -113,8 +113,9 @@ export function setupNativeWorkflows(options) {
       node,
       notice,
       onSettingsBusyChange = () => {},
-      // Brings the Hugging Face token field into view, with a message saying why.
-      showTokenField: askToken = () => {},
+      // (0.6.509) A Hugging Face token was saved from the line of a model: said to the field of « Fichiers »
+      // and to the cards that wait for it.
+      onToken = () => {},
       // A help bubble whose text changed while it may be shown.
       onHelpChange = () => {},
     } = options,
@@ -182,6 +183,11 @@ export function setupNativeWorkflows(options) {
     // its « J’ai lu, télécharger », which takes the focus when the list is drawn again.
     licenseAsked = '',
     confirmFocus = null,
+    // (0.6.509) The download whose Hugging Face account is asked for under its line (maquette A du 27/11); what
+    // is typed in its field, which the list drawn again keeps; that field.
+    tokenAsked = '',
+    tokenDraft = '',
+    tokenField = null,
     // (0.6.102) A workflow saved, set back, deleted or shown again since the settings opened: the
     // Studio reads its tools again once they close (takeChanges, app.js).
     changedWorkflows = false;
@@ -388,6 +394,7 @@ export function setupNativeWorkflows(options) {
     try {
       importStatus('');
       licenseAsked = '';
+      tokenAsked = tokenDraft = '';
       speed = 0;
       sampled = null;
       downloads.job = await (await api('downloads/start', { id: record.id, ...(accepted ? { accepted: true } : {}) })).json();
@@ -425,14 +432,19 @@ export function setupNativeWorkflows(options) {
       start = button(
         '',
         () => {
-          // (0.6.479) Where the token is made, said: « un jeton de lecture » told a beginner nothing.
-          if (offer.needsToken)
-            return askToken(
-              `${model.name} demande un compte Hugging Face : acceptez la licence sur ${offer.page} avec ce compte, ` +
-                'créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-                'puis collez-le ici et relancez le téléchargement.',
-            );
+          // (0.6.509) Its account asked for where the click was, in three steps (maquette A du 27/11): the field
+          // of « Fichiers », at the foot of the page, was where it sent before.
+          if (offer.needsToken) {
+            tokenAsked = record.id;
+            licenseAsked = tokenDraft = '';
+            importStatus('');
+            renderList();
+            // Its whole panel in sight (« Retour » is at its foot), then the cursor in its field.
+            tokenField?.closest?.('.model-account')?.scrollIntoView?.({ block: 'nearest' });
+            return void tokenField?.focus({ preventScroll: true });
+          }
           if (asksLicense(offer)) {
+            tokenAsked = '';
             licenseAsked = record.id;
             confirmFocus = null;
             importStatus('');
@@ -499,6 +511,122 @@ export function setupNativeWorkflows(options) {
     actions.append(refuse, accept);
     if (licenses) block.append(licenses);
     block.append(actions);
+    return block;
+  }
+  /** A link of the account panel: its address as it is read, opened in the browser. */
+  function accountLink(address) {
+    const shown = String(address).replace(/^https?:\/\//, ''),
+      link = node('a', '', shown);
+    link.href = 'https://' + shown;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.dataset.nativeControl = 'true';
+    return link;
+  }
+  /**
+   * (0.6.509) The Hugging Face account a download asks for, under its line at the click (maquette A du 27/11, his
+   * choice of 28/11): the three steps, the field of the token and « Enregistrer et continuer ». The token saved,
+   * its licence with conditions is shown in the same place, or its download starts. « Retour » leaves it.
+   */
+  function accountConfirm(model, record, offer) {
+    const block = node('div', 'model-license model-account'),
+      about = node('div', 'license-block'),
+      steps = node('ol', 'account-steps'),
+      actions = node('div', 'model-license-actions'),
+      row = node('div', 'token-row'),
+      field = node('input'),
+      problem = node('p', 'account-note account-problem'),
+      focused = Boolean(tokenField) && globalThis.document?.activeElement === tokenField,
+      step = (text, address) => {
+        const item = node('li');
+        item.append(node('span', '', text), address ? accountLink(address) : node('span'));
+        steps.append(item);
+        return item;
+      },
+      keep = button('Enregistrer et continuer', () => save(), 'secondary'),
+      back = button(
+        'Retour',
+        () => {
+          tokenAsked = tokenDraft = '';
+          renderList();
+        },
+        'text-button',
+      ),
+      ready = () => {
+        keep.disabled = !tokenDraft.trim();
+        keep.title = keep.disabled ? 'Collez d’abord votre jeton.' : '';
+        if (keep.disabled) keep.dataset.unavailable = 'true';
+        else delete keep.dataset.unavailable;
+      };
+    async function save() {
+      const token = tokenDraft.trim();
+      if (!token) return;
+      keep.disabled = true;
+      try {
+        const { hasToken } = await (await api('downloads/token', { token })).json();
+        tokenAsked = tokenDraft = '';
+        onToken(hasToken);
+        // What the model lacks, asked again now that its account is known.
+        await refresh({ settings: false });
+        const next = downloads.offers?.[record.id] ?? downloads.versions?.[record.id];
+        if (!next || next.needsToken) return;
+        if (!asksLicense(next)) return void (await startDownload(record, false));
+        licenseAsked = record.id;
+        confirmFocus = null;
+        renderList();
+        confirmFocus?.focus();
+      } catch (failure) {
+        problem.textContent = failure.message;
+        problem.hidden = false;
+        ready();
+      }
+    }
+    field.type = 'password';
+    field.placeholder = 'hf_…';
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.value = tokenDraft;
+    field.setAttribute('aria-label', 'Jeton Hugging Face');
+    field.oninput = () => {
+      tokenDraft = field.value;
+      ready();
+    };
+    field.onkeydown = event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault?.();
+      void save();
+    };
+    field.dataset.nativeControl = keep.dataset.nativeControl = back.dataset.nativeControl = 'true';
+    // (The list is drawn again while another download runs: who was typing goes on.)
+    tokenField = field;
+    if (focused) queueMicrotask(() => field.focus());
+    ready();
+    problem.hidden = true;
+    problem.setAttribute('role', 'status');
+    step('Connectez-vous à Hugging Face, ou créez un compte (gratuit).', 'huggingface.co/join');
+    step(`Acceptez la licence de ${model.name} avec ce compte.`, offer.page);
+    row.append(field, keep);
+    step('Créez un jeton de lecture et collez-le :', 'huggingface.co/settings/tokens').append(row);
+    about.append(
+      node('p', 'license-head', 'Compte Hugging Face'),
+      node(
+        'p',
+        'account-lead',
+        `${model.name} se télécharge depuis Hugging Face, avec un compte. Trois étapes, une seule fois :`,
+      ),
+      steps,
+      node(
+        'p',
+        'account-note',
+        'Le jeton reste sur cet ordinateur. Ensuite, ' +
+          (asksLicense(offer)
+            ? `la licence de ${model.name} s’affiche ici, avant le téléchargement.`
+            : 'le téléchargement commence.'),
+      ),
+      problem,
+    );
+    actions.append(back);
+    block.append(about, actions);
     return block;
   }
   /** Keeps the version at `path` for the model of the workflow `workflowId`; the page is drawn with it. */
@@ -725,6 +853,8 @@ export function setupNativeWorkflows(options) {
     line.append(row);
     if (shown.state === 'download' && licenseAsked === shown.offer[0].id && asksLicense(shown.offer[1]))
       line.append(licenseConfirm(shown.offer[0], shown.offer[1]));
+    if (shown.state === 'download' && tokenAsked === shown.offer[0].id && shown.offer[1].needsToken)
+      line.append(accountConfirm(model, shown.offer[0], shown.offer[1]));
     if (open) line.append(versionsBlock(model, shown));
     return line;
   }
@@ -908,6 +1038,8 @@ export function setupNativeWorkflows(options) {
       block.append(partRow(part));
       if (part.download && licenseAsked === part.download.id && asksLicense(part.download.offer))
         block.append(licenseConfirm({ id: part.download.id }, part.download.offer));
+      if (part.download && tokenAsked === part.download.id && part.download.offer.needsToken)
+        block.append(accountConfirm({ name: part.name }, { id: part.download.id }, part.download.offer));
       // Settings the user changed: set back under the last model of that workflow.
       if (part.record.customized && parts[index + 1]?.record !== part.record)
         block.append(resetControl(part.record, part.name));
@@ -2227,6 +2359,9 @@ export function setupNativeWorkflows(options) {
     importStatus('');
     // A licence left unconfirmed is asked again from the start the next time.
     licenseAsked = '';
+    // (0.6.509) And an account: what was typed of a token does not wait in the page.
+    tokenAsked = tokenDraft = '';
+    tokenField = null;
   }
   $('generation-test').onclick = async () => {
     try {

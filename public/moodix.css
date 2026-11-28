@@ -15885,6 +15885,76 @@ body:not([data-view='studio']) .ai-cursor {
   justify-content: flex-end;
   gap: 14px;
 }
+/* (0.6.509) The Hugging Face account a download asks for, in that place (maquette A du 27/11): three numbered
+   steps, each with its address in mono, the field of the token under the last. */
+.model-account > .license-block {
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--accent);
+}
+.model-account .license-head {
+  color: var(--text-1);
+}
+.account-lead {
+  margin: 0 0 10px;
+  color: var(--text-1);
+  font: 400 13px/1.5 var(--font-ui);
+}
+.account-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: account;
+}
+.account-steps > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 30px;
+  color: var(--text-1);
+  font: 400 13px/1.4 var(--font-ui);
+  counter-increment: account;
+}
+.account-steps > li::before {
+  content: counter(account);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--text-2);
+  font: 400 12px/1 var(--font-mono);
+}
+.account-steps a {
+  color: var(--text-2);
+  font: 400 12px/1.3 var(--font-mono);
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 232, 222, 0.32);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.account-steps a:hover {
+  color: var(--text-1);
+}
+.account-steps .token-row {
+  grid-column: 2 / 4;
+  margin-top: 2px;
+}
+.account-steps .token-row input {
+  max-width: 320px;
+  font: 400 13px/1.3 var(--font-mono);
+}
+.account-note {
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font: 400 12px/1.5 var(--font-ui);
+}
+.account-note.account-problem {
+  color: var(--warning);
+}
 /* « Fichiers », at the foot: the folder of the models and the token, nothing written under them. */
 #settings .models-files [data-settings-item] {
   display: grid;
