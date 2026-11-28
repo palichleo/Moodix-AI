@@ -24,6 +24,7 @@ import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
 import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
+import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
@@ -3157,6 +3158,15 @@ export async function createApplication({
               calls[0].function.arguments = await withTakes(calls[0].function.arguments, body.conversationId, projectOf(body.project));
               // « Anime #ref2 » : a reference named by its number (a capable model), its id in the project.
               calls[0].function.arguments = refsToIds(calls[0].function.arguments, await resources.catalog(projectOf(body.project)));
+              // (0.6.512) In the Chat, the model of a video is named by the user or chosen by the application (LTX 2.5,
+              // the list of its card): one the chat model names on its own is left out (lib/unnamed-workflow.mjs).
+              if (body.inStudio !== true && /"workflow"/.test(calls[0].function.arguments))
+                calls[0].function.arguments = withoutUnnamedWorkflow(
+                  calls[0].function.arguments,
+                  calls[0].function.name,
+                  body.messages,
+                  await runtime.tools.videoModels(),
+                );
             } catch (error) {
               takeError = error;
             }
