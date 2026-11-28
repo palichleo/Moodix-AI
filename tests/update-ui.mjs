@@ -149,6 +149,8 @@ test('download failure keeps configuration, file selection and composer controls
     ...sessionCopies,
     ...chatVideos,
     projectUI: { sync() {} },
+    // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
+    tuneFilms() {},
     assetsUI: { setBusy() {} },
     settingsGuard: { isDirty: () => false },
     compactSession: module.compactSession,

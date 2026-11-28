@@ -15,6 +15,8 @@ const MADE = {
   create_audio: 'Son',
   upscale: 'Agrandissement',
   interpolate: 'Interpolation',
+  // (0.6.510) A film handed over to the Bobine (lib/film-tool.mjs).
+  make_film: 'Film',
 };
 // (0.6.506) What a call makes, in the words of the page: also how a take asked without a prompt is named
 // (« Agrandissement · #ref1 », lib/tool-runtime.mjs), where the name of its function was written before.

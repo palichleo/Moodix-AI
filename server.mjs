@@ -22,6 +22,8 @@ import { planPrompt } from './lib/plan-prompt.mjs';
 import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
+import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
+import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
@@ -141,6 +143,7 @@ const staticFiles = new Map([
   ['/images.mjs', ['images.mjs', 'text/javascript; charset=utf-8']],
   ['/video-plan.mjs', ['video-plan.mjs', 'text/javascript; charset=utf-8']],
   ['/proposal-card.mjs', ['proposal-card.mjs', 'text/javascript; charset=utf-8']],
+  ['/film-card.mjs', ['film-card.mjs', 'text/javascript; charset=utf-8']],
   ['/pieces.mjs', ['pieces.mjs', 'text/javascript; charset=utf-8']],
   ['/camera.mjs', ['camera.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-orbit.mjs', ['camera-orbit.mjs', 'text/javascript; charset=utf-8']],
@@ -1153,9 +1156,13 @@ export async function createApplication({
       body.tools !== false &&
       (runtime.turns.get(body.turnId) || 0) < toolConfig.maxIterations
     ) {
-      const shown = listed(await projectTakes(conversationId, project));
+      const shown = listed(await projectTakes(conversationId, project)),
+        // (0.6.510) In the Chat, a film longer than one clip is handed over to the Bobine (lib/film-tool.mjs); in the
+        // Studio, Moodix AI sets the Studio, as before.
+        inChat = body.inStudio !== true;
+      let made;
       definitions.push(
-        ...(await runtime.tools.definitions({
+        ...(made = await runtime.tools.definitions({
           images: chatImageUrls(body.messages).length,
           resources: active.map(({ id, type }) => ({ id, type })),
           // The takes of the project by their number (« PRISE n »), this conversation's and the others'.
@@ -1171,8 +1178,11 @@ export async function createApplication({
               draft:
                 run.mediaType === 'video' && run.parameters?.stage === 'draft' && Boolean(run.parameters?.replay_args),
             })),
-        }, { wording })),
+        }, { wording, film: inChat })),
       );
+      // (Offered with the videos alone: where no model makes one, there is no film to lay.)
+      if (inChat && made.some(item => item.function.name === 'create_video'))
+        definitions.push(filmToolFor({ capable: wording === CAPABLE, longest: made.longest }));
     }
     // A capable model reads by number, with the same two definitions at every request of every
     // conversation (the cache of its provider); the server answers a number or a run_id that is none.
@@ -3132,6 +3142,14 @@ export async function createApplication({
                 workflowName: selected.map(item => item.label + ' · ' + item.name).join(', '),
               },
             });
+          } else if (calls[0].function.name === FILM_TOOL) {
+            // (0.6.510) A film handed over to the Bobine: nothing is made here, the page shows its card.
+            const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
+            try {
+              await emit({ local_tool_request: filmRequest(call, body.messages) });
+            } catch (error) {
+              await rejectCall(call, error);
+            }
           } else {
             // « Anime la prise 12 » : a take named by its number is found in the project, before anything.
             let takeError = null;
@@ -3336,6 +3354,19 @@ export async function createApplication({
                         ? 'Prompt écrit par l’application d’après la vidéo et l’image du personnage.'
                         : `Prompt de Moodix AI gardé (${skipped || 'raison inconnue'}) : relisez-le, il doit décrire ce que la vidéo montre.`,
                     ];
+                  // (0.6.510) A new video asked much longer than one clip (FILM_NOTE, 0.6.461) though the model did not
+                  // hand it over to the Bobine (the local one follows its instructions badly): the application does,
+                  // with the words of the user. Its proposal of one clip is let go. Not in the Studio.
+                  if (
+                    request &&
+                    !request.missing &&
+                    body.inStudio !== true &&
+                    call.function.name === 'create_video' &&
+                    request.notes?.includes(FILM_NOTE)
+                  ) {
+                    runtime.cancel({ requestId: request.requestId });
+                    request = filmRequest(call, body.messages, { own: true });
+                  }
                 }
               } catch (error) {
                 await rejectCall(call, error);

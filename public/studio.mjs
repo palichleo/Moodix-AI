@@ -956,9 +956,10 @@ export function setupStudio({
     },
     // (0.6.162) The plan of a request written in the Bobine (« invente la suite »), asked to the chat
     // model in a request of its own, as its texts are: the bobine goes with it as the page has it.
-    arrange: async (asked, { signal } = {}) => {
+    arrange: async (asked, { signal, onStatus = () => {} } = {}) => {
       await releasing;
-      await waitForModel(api, signal, () => {});
+      // (0.6.510) The Bobine says the chat model is starting (« Chargement du modèle »), then that it arranges.
+      await waitForModel(api, signal, status => onStatus(status.state));
       return (
         await api('montages/arrange', { project: project(), conversationId: conversation(), montage: asked.montage, request: asked.request, previous: asked.previous }, { signal })
       ).json();

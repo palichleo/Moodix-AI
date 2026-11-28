@@ -12,6 +12,7 @@ import { reflection, thoughtTime } from '../public/reflection.mjs';
 import { runSeries } from '../public/image-series.mjs';
 import { takesOf } from '../public/take-recovery.mjs';
 import * as detached from '../public/detached-takes.mjs';
+import * as filmCards from '../public/film-card.mjs';
 import { takeContent } from '../public/generation-runtime.mjs';
 // (0.6.477) What app.js reads of a prompt of boxes (runInStudio): its caption and how many, never their JSON.
 import * as layoutBoxes from '../public/layout-boxes.mjs';
@@ -221,6 +222,8 @@ function page({
     ...chatVideos,
     ...transcript,
     ...detached,
+    // (0.6.510) The films handed over to the Bobine.
+    ...filmCards,
     ...layoutBoxes,
     reflection,
     thoughtTime,

@@ -582,6 +582,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       assetsUI: { flush: async () => true },
       persistConversation: async () => assert.fail('nothing to save: it is the same conversation'),
       projectUI: { render() {} },
+      // (0.6.510) The receipts of the films read their bobine again when the Chat comes back.
+      refreshFilms() {},
       // GET /api/studio takes seconds; the Studio is on screen meanwhile.
       studioUI: {
         open() {

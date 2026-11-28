@@ -271,6 +271,8 @@ async function chatOfPage() {
     assetsUI: { hasDraft: () => false, setBusy() {} },
     settingsGuard: { isDirty: () => false },
     projectUI: { sync() {} },
+    // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
+    tuneFilms() {},
     workflowsUI: { setBusy() {} },
     generationUI: { held() {} },
     labels: { ready: 'Prêt' },

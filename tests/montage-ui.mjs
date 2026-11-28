@@ -6442,3 +6442,160 @@ test(
     assert.equal(rule, '  #bobine-view .bobine-create .bobine-missing {\n    margin-top: 8px;\n  }');
   },
 );
+
+// ------------------------------------------------------------------ a film handed over by the Chat (0.6.510)
+// (Maquette « du Chat à la Bobine » du 28/11 : une bobine neuve au nom de la conversation, la demande dans le champ,
+// « n prises du Chat », la file pendant une création.)
+const ASTRONAUT = 'Fais un film de 30 secondes en trois plans sur un astronaute.';
+const THREE = {
+  say: 'Trois plans de 10 s, avec des coupes franches.',
+  fill: [],
+  add: ['Plan large : la fusée.', 'Plan moyen : le hublot.', 'Gros plan : le visage.'].map(text => ({
+    text,
+    seconds: 10,
+    link: 'cut',
+    start: null,
+    end: null,
+  })),
+};
+const turns = async (count = 6) => {
+  for (let turn = 0; turn < count; turn++) await settle();
+};
+const reel = (n, name, plans = []) => ({
+  schemaVersion: 1,
+  id: id(n),
+  name,
+  format: '16:9',
+  width: 1344,
+  height: 768,
+  fps: 24,
+  plans,
+  sounds: [],
+});
+
+test('(0.6.510) a film of the Chat: a new bobine named after the conversation, its request asked, « 3 prises du Chat »', async () => {
+  const video = (family, name, more = {}) => ({
+      family,
+      name,
+      sound: true,
+      create_video: { id: family, name, roles: {}, longest: 15, ...more },
+      extend_video: null,
+    }),
+    // LTX 2.5 lacks its files here; MiniMax H3 alone is ready.
+    models = [video('ltx25', 'LTX 2.5', { missing: { files: [] } }), video('minimax_h3', 'MiniMax H3')],
+    { f, asked, box, field, link, answer } = await asking({
+      videoModels: () => models,
+      stored: [reel(700, 'Un film d’astronaute')],
+    });
+  const before = f.ui.state().montage.id;
+  // Nothing holds it: said so to its card.
+  assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
+  const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute' });
+  // Its name is taken in the project: « … 2 ». Kept at once, empty.
+  assert.deepEqual([made.project, made.name, made.id === before], ['inbox', 'Un film d’astronaute 2', false]);
+  assert.deepEqual([f.kept.get(made.id).name, f.kept.get(made.id).plans], ['Un film d’astronaute 2', []]);
+  await turns();
+  // Opened in place of the bobine shown, and asked as if it had been typed there.
+  const now = f.ui.state();
+  assert.deepEqual([now.montage.id, now.montage.name], [made.id, 'Un film d’astronaute 2']);
+  assert.deepEqual([asked.length, asked[0].request, asked[0].plans], [1, ASTRONAUT, 0]);
+  assert.deepEqual(
+    [find(box(), 'bobine-ask-label')[0].textContent, find(box(), 'bobine-ask-asked')[0].textContent],
+    ['Moodix AI arrange', ASTRONAUT],
+  );
+  assert.equal(f.ui.filmQueued(made.id), false);
+  await answer(THREE);
+  // Laid in takes to create, each with LTX 2.5 by name though MiniMax H3 alone is ready here (his answer of 28/11).
+  assert.deepEqual(
+    f.ui.state().montage.plans.map(plan => [plan.todo.prompt, plan.to - plan.from, plan.todo.model]),
+    THREE.add.map(item => [item.text, 10, 'ltx25']),
+  );
+  // Said where they come from; « Détail » open once, with what to do, then the words of Moodix AI.
+  assert.equal(find(box(), 'bobine-ask-facts')[0].textContent, '3 prises du Chat');
+  assert.equal(link('Détail').attributes['aria-expanded'], 'true');
+  assert.deepEqual(
+    find(box(), 'bobine-ask-say').map(item => item.textContent),
+    ['Relisez les 3 plans, puis « Créer 3 prises ».', THREE.say],
+  );
+  assert.deepEqual([field().value, f.ui.state().laid.chat], ['', true]);
+  // The next request typed in that bobine is the user's own: « prise ajoutée » again, « Détail » closed.
+  Object.assign(field(), { value: 'Encore un plan.' }).oninput();
+  field().onkeydown({ key: 'Enter', preventDefault() {} });
+  await settle();
+  await answer({ say: 'Un plan de plus.', fill: [], add: [THREE.add[0]] });
+  const laid = f.ui.state().laid;
+  assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, laid.chat, laid.open], ['1 prise ajoutée', false, false]);
+});
+
+test('(0.6.510) a film of the Chat while the Bobine creates a take: kept, then opened and asked when the series ends', async () => {
+  let release;
+  const todo = { id: id(711), at: 0, kind: 'video', todo: { prompt: 'Il marche.' }, from: 0, to: 4, frame: 'fit', volume: 1 },
+    asked = [],
+    f = await setup({
+      stored: [reel(710, 'Raccords', [todo])],
+      create: () => new Promise(resolve => (release = resolve)),
+      arrange: wanted => new Promise(resolve => asked.push({ request: wanted.request, resolve })),
+    }).open();
+  void f.ui.createAll();
+  await turns();
+  assert.ok(f.ui.state().making, 'a take is being made');
+  assert.deepEqual(f.ui.filmWait(), { kind: 'bobine', said: 'La Bobine crée « Raccords » : prise 1 sur 1.' });
+  const made = await f.ui.film({ request: ASTRONAUT, name: 'Un film d’astronaute' });
+  await turns();
+  // Kept, in the menu of the fil; the bobine at work stays on the page, nothing is asked.
+  assert.deepEqual([f.kept.has(made.id), f.ui.state().list.map(item => item.name)], [true, ['Un film d’astronaute', 'Raccords']]);
+  assert.deepEqual([f.ui.state().montage.id, asked.length, f.ui.filmQueued(made.id)], [id(710), 0, true]);
+  // Its series over (here, a take that could not begin): the new bobine comes, and its request is asked.
+  release(null);
+  await turns(12);
+  assert.deepEqual(
+    [f.ui.state().montage.id, asked.map(item => item.request), f.ui.filmQueued(made.id)],
+    [made.id, [ASTRONAUT], false],
+  );
+});
+
+test('(0.6.510) a work outside holds the request in the field of the new bobine; the model starting is said; a receipt opens its bobine again', async () => {
+  let why = 'Génération en cours dans cette conversation : attendez sa fin.',
+    status = null;
+  const asked = [],
+    f = await setup({
+      busyWith: () => why,
+      create: async () => null,
+      arrange: (wanted, { onStatus }) =>
+        new Promise(resolve => {
+          status = onStatus;
+          asked.push({ request: wanted.request, resolve });
+        }),
+    }).open(),
+    box = () => f.get('bobine-ask')[0],
+    field = () => find(box(), 'bobine-ask-words')[0],
+    label = () => find(box(), 'bobine-ask-label')[0].textContent;
+  assert.deepEqual(f.ui.filmWait(), { kind: 'outside', said: 'Une création est en cours.' });
+  const made = await f.ui.film({ request: ASTRONAUT, name: '' });
+  await turns();
+  // Without a name: « Film ». Its bobine is open, its words wait in the field; asked once the work is over.
+  assert.deepEqual([made.name, f.ui.state().montage.id, field().value], ['Film', made.id, ASTRONAUT]);
+  assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [0, true]);
+  // (Moodix answering is no creation: the card of a film says nothing of it.)
+  why = 'Moodix répond dans cette conversation : attendez la fin de sa réponse.';
+  assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
+  why = '';
+  f.ui.busyChanged();
+  await turns();
+  assert.deepEqual([asked.length, asked[0].request, label()], [1, ASTRONAUT, 'Moodix AI arrange']);
+  // The chat model had left the card: « Chargement du modèle » while it starts, then « Moodix AI arrange ».
+  status('loading');
+  assert.equal(label(), 'Chargement du modèle');
+  status('ready');
+  assert.equal(label(), 'Moodix AI arrange');
+  // Stopped: nothing laid. Its receipt opens the bobine again with its request, left in the field for the user.
+  find(box(), 'bobine-halt')[0].onclick();
+  Object.assign(field(), { value: '' }).oninput();
+  f.pick('new');
+  await turns();
+  assert.notEqual(f.ui.state().montage.id, made.id);
+  f.ui.filmAgain({ id: made.id, request: ASTRONAUT });
+  await turns();
+  assert.deepEqual([f.ui.state().montage.id, field().value], [made.id, ASTRONAUT]);
+  assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [1, false]);
+});

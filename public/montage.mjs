@@ -347,6 +347,11 @@ export function setupMontage({
     arranging = null,
     laid = null,
     asks = [],
+    // (0.6.510, maquette « du Chat à la Bobine ») The film the Chat handed over (public/film-card.mjs): { id (its
+    // bobine, kept already), request, place (its project), auto (asked at once, or left in the field) }, which waits
+    // until its bobine can be opened and Moodix AI asked (startFilm); the bobine whose arrangement comes from it.
+    filmAsked = null,
+    chatFilm = null,
     lit = null,
     // (0.6.153, capture 78) The take whose line or piece is under the pointer: lit on both sides, drawn again so.
     hovered = null,
@@ -3613,9 +3618,11 @@ export function setupMontage({
     const box = node('div', 'bobine-ask-field'),
       head = node('div', 'bobine-ask-working');
     box.dataset.state = 'working';
-    head.append(node('span', 'bobine-ask-label', 'Moodix AI arrange'), button('bobine-halt', 'Arrêter', stopAsking));
+    // (0.6.510) While the chat model starts (it had left the card): said, the wait is not the arrangement yet.
+    const label = node('span', 'bobine-ask-label', arranging.loading ? 'Chargement du modèle' : 'Moodix AI arrange');
+    head.append(label, button('bobine-halt', 'Arrêter', stopAsking));
     box.append(head, node('div', 'bobine-ask-asked', arranging.request));
-    Object.assign(live.ask, { field: null, send: null });
+    Object.assign(live.ask, { field: null, send: null, label });
     return box;
   }
   /** What the field shows of what can be asked now: nothing while the bobine is at work, nor without words. */
@@ -3654,8 +3661,11 @@ export function setupMontage({
       line = node('div', 'bobine-ask-done'),
       facts = node('span', 'bobine-ask-facts'),
       notes = laid.notes ?? [],
+      // (0.6.510) Laid for a film of the Chat: « 3 prises du Chat », where they come from.
+      names = laid.chat ? ['prise du Chat', 'prises du Chat'] : ['prise ajoutée', 'prises ajoutées'],
+      added = plural(laid.count, ...names),
       said =
-        [laid.count ? plural(laid.count, 'prise ajoutée', 'prises ajoutées') : '', laid.filled ? plural(laid.filled, 'texte écrit', 'textes écrits') : '']
+        [laid.count ? added : '', laid.filled ? plural(laid.filled, 'texte écrit', 'textes écrits') : '']
           .filter(Boolean)
           .join(' · ') || 'Moodix AI',
       link = (className, text, onclick, glyph, after = false) => {
@@ -3691,6 +3701,14 @@ export function setupMontage({
     if (done && !laid.open) return [line];
     const plate = node('div', 'bobine-ask-said');
     plate.append(line);
+    // (0.6.510) What to do with a film come from the Chat, before the words of Moodix AI: read, then create (or the
+    // download « À créer » offers in place of « Créer », a model of its takes not being on this computer).
+    if (laid.chat && laid.count) {
+      const lacking = montage.plans.some(plan => isTodo(plan) && modelOf(plan.id)?.missing),
+        then = lacking ? 'puis téléchargez le modèle' : `puis « Créer ${plural(laid.count, 'prise')} »`,
+        read = laid.count > 1 ? `les ${laid.count} plans` : 'le plan';
+      plate.append(node('p', 'bobine-ask-say', `Relisez ${read}, ${then}.`));
+    }
     if (laid.problem) plate.append(node('p', 'bobine-ask-say is-problem', laid.problem));
     else if (laid.say) plate.append(node('p', 'bobine-ask-say', laid.say));
     if (notes.length) {
@@ -3723,8 +3741,11 @@ export function setupMontage({
         const focused = page?.document?.activeElement;
         if (typing && root && (!focused || focused === root || focused === page.document.body)) live.ask?.field?.focus?.({ preventScroll: true });
       };
+    // (0.6.510) Asked for a film the Chat handed over to this bobine (startFilm): said where its takes are laid.
+    const fromChat = chatFilm === montage.id;
+    chatFilm = null;
     const controller = new AbortController(),
-      mine = (arranging = { request, controller, bobine: montage.id });
+      mine = (arranging = { request, controller, bobine: montage.id, loading: false });
     laid = null;
     status = '';
     draw();
@@ -3732,10 +3753,25 @@ export function setupMontage({
     let answer = null,
       problem = '';
     try {
-      answer = await arrange({ montage, request, previous: asks.slice(-ASKS) }, { signal: controller.signal });
+      answer = await arrange(
+        { montage, request, previous: asks.slice(-ASKS) },
+        {
+          signal: controller.signal,
+          // (0.6.510) The chat model starting first: its line says so (workingBox), then « Moodix AI arrange ».
+          onStatus: state => {
+            const loading = state === 'loading';
+            if (arranging !== mine || mine.loading === loading) return;
+            mine.loading = loading;
+            if (live.ask?.label) live.ask.label.textContent = loading ? 'Chargement du modèle' : 'Moodix AI arrange';
+          },
+        },
+      );
     } catch (error) {
       problem = error.message;
     }
+    // (0.6.510) A film of the Chat laid before the Studio has read its models (the Bobine opened from the Chat on a
+    // page that never showed it): read first, so that its takes are named LTX 2.5 (chatStamped).
+    if (fromChat && arranging === mine && !(videoModels() ?? []).length) await relist().catch(() => {});
     // (Let go meanwhile: stopped, the page left, another bobine come in its place.)
     if (arranging !== mine) return;
     arranging = null;
@@ -3751,8 +3787,9 @@ export function setupMontage({
     asks = [...asks, { request, say: plan.say ?? '' }].slice(-ASKS);
     if (result.montage !== before) {
       remember(before);
-      // (0.6.461) The takes it lays are made with the model last chosen.
-      montage = stamped(result.montage, before);
+      // (0.6.461) The takes it lays are made with the model last chosen. (0.6.510) Those of a film of the Chat with
+      // the model the Chat proposes its videos with, LTX 2.5 (his answer of 28/11): each card keeps its list.
+      montage = fromChat ? chatStamped(result.montage, before) : stamped(result.montage, before);
       pending = true;
       // (Done: the field is empty for the next one. Nothing laid, its words stay to be said otherwise.)
       wish = '';
@@ -3764,10 +3801,83 @@ export function setupMontage({
       say: plan.say ?? '',
       // (What could not be read of its plan, then what was adjusted as it was laid.)
       notes: [...(answer.problems ?? []).map(text => ({ id: null, text })), ...result.notes],
-      open: false,
+      // (0.6.510) Come from the Chat: « Détail » open once, to say what to do next.
+      chat: fromChat && result.added.length > 0,
+      open: fromChat && result.added.length > 0,
     };
     draw();
     back();
+  }
+  /**
+   * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with LTX 2.5 by name, when the
+   * server lists it and it makes them as they are: named, a take keeps it whatever is ready here (its download is
+   * offered when its files are not there), where one left to its default went to the first model ready.
+   */
+  function chatStamped(next, from = montage) {
+    if (!videoOf(DEFAULT_MODEL) || !next?.plans) return next;
+    const known = new Set((from?.plans ?? []).map(plan => plan.id));
+    let touched = false;
+    const plans = next.plans.map(plan => {
+      if (!isTodo(plan) || plan.todo.model || known.has(plan.id) || !fits(plan, DEFAULT_MODEL, next)) return plan;
+      touched = true;
+      return { ...plan, todo: { ...plan.todo, model: DEFAULT_MODEL } };
+    });
+    return touched ? { ...next, plans } : next;
+  }
+  /**
+   * (0.6.510) Why a film of the Chat would wait before it is laid, for its card (public/film-card.mjs): `kind`
+   * « bobine », the Bobine is at a work of its own and cannot open another bobine (said with its name and how far
+   * its series is); « outside », a creation goes on elsewhere (the new bobine opens, Moodix AI is asked after it);
+   * '' when nothing holds it.
+   */
+  function filmWait() {
+    if (making || inSeries()) {
+      const count = filling?.ids.length ?? 0,
+        at = inSeries() ? ` : prise ${Math.min(filling.done + 1, count)} sur ${count}` : '';
+      return { kind: 'bobine', said: `La Bobine crée « ${montage.name} »${at}.` };
+    }
+    if (writing || arranging) return { kind: 'bobine', said: `Moodix AI écrit dans « ${montage.name} ».` };
+    const why = busyWith() || '';
+    return /^(Génération|Une création est) en cours|^Le Studio a encore/.test(why)
+      ? { kind: 'outside', said: 'Une création est en cours.' }
+      : { kind: '', said: '' };
+  }
+  /**
+   * (0.6.510) The film the Chat handed over, begun as soon as it can be: its bobine opened (never while this one is
+   * at work: its series would lose its bobine, 0.6.295), its request put in the field, then asked to Moodix AI as
+   * if it had been typed there (`auto`; after a reload, it stays in the field for the user to send). Tried again
+   * when the page is drawn (a series ended, the bobines read) and when a work ends outside (busyChanged). Words the
+   * user changed in the field meanwhile are theirs: nothing is asked in their place.
+   */
+  function startFilm() {
+    const asked = filmAsked;
+    if (!asked || asked.opening || !root || !montage || reading || readFor !== project()) return;
+    if (asked.place !== project()) return void (filmAsked = null);
+    if (making || inSeries() || writing || arranging) return;
+    if (montage.id !== asked.id) {
+      asked.opening = true;
+      return void choose(asked.id).then(() => {
+        asked.opening = false;
+        if (filmAsked !== asked) return;
+        if (montage?.id === asked.id) startFilm();
+        else filmAsked = null;
+      });
+    }
+    // (Its bobine has takes already: laid before, or by the user's hand.)
+    if (montage.plans.length || montage.sounds.length) return void (filmAsked = null);
+    if (asked.request && wish.trim() !== asked.request) {
+      if (asked.placed) return void (filmAsked = null);
+      wish = asked.request;
+      if (live.ask?.field) live.ask.field.value = wish;
+      tuneAsk();
+    }
+    asked.placed = true;
+    if (!asked.auto || !arrange) return void (filmAsked = null);
+    // (A work outside, said above « Créer »: asked when it ends.)
+    if (outside()) return;
+    filmAsked = null;
+    chatFilm = montage.id;
+    void ask();
   }
   /** « Arrêter »: its request is let go at once; its words are in the field again. */
   function stopAsking() {
@@ -4703,6 +4813,8 @@ export function setupMontage({
     // (What has the keys in the preview kept has them still: its list of formats, its own name changed meanwhile.)
     if (inside && !(kept && parts.screen.contains?.(focused))) refocus(focused, root);
     show(kept ? { sync: false } : {});
+    // (0.6.510) A film of the Chat that waited for this (a series ended, the bobines read): begun now.
+    startFilm();
   }
   /**
    * What a change of the bobine alters (0.6.138): its timeline, « À créer » and what is chosen. The
@@ -4900,6 +5012,49 @@ export function setupMontage({
       wantedId = id;
       if (root && montage && readFor === project()) opened();
     },
+    /**
+     * (0.6.510) A film handed over by the Chat (public/film-card.mjs): a new bobine of the project, named `name`
+     * (« name 2 » when a bobine has that name), kept at once, empty; then opened and asked to Moodix AI as soon as
+     * the Bobine can (startFilm). Gives { project, id, name } for the receipt of the Chat; throws why it could not
+     * be kept.
+     */
+    async film({ request, name }) {
+      const place = project(),
+        known = (await (await api('montages/' + encodeURIComponent(place))).json()).montages ?? [],
+        taken = new Set(known.map(item => item.name)),
+        base = (String(name ?? '').replace(/\s+/g, ' ').trim() || 'Film').slice(0, MONTAGE_LIMITS.name - 4).trim();
+      let named = base;
+      for (let n = 2; taken.has(named); n++) named = `${base} ${n}`;
+      const made = { ...fresh(), name: named },
+        kept = await (await api('montages/save', { project: place, montage: made })).json();
+      // (In the menu of the fil, when the bobines of that project are those the page has read.)
+      if (readFor === place)
+        list = [{ id: made.id, name: named, updatedAt: kept.updatedAt }, ...list.filter(item => item.id !== made.id)];
+      filmAsked = { id: made.id, request: String(request ?? '').trim().slice(0, 2000), place, auto: true };
+      if (root && montage) fil();
+      startFilm();
+      return { project: place, id: made.id, name: named };
+    },
+    /**
+     * (0.6.510) The bobine of a film of the Chat opened again from its receipt, with its request: still empty (the
+     * page reloaded before Moodix AI laid it, or stopped), the request is put back in its field, for the user to send.
+     */
+    filmAgain({ id, request }) {
+      // (Not while this bobine is at work: said, and nothing waits to take its place at the end.)
+      if (root && montage && montage.id !== id && (making || inSeries() || writing || arranging))
+        return void notice('La Bobine travaille : attendez la fin pour ouvrir une autre bobine.');
+      if (filmAsked?.id !== id)
+        filmAsked = {
+          id,
+          request: typeof request === 'string' ? request.trim().slice(0, 2000) : '',
+          place: project(),
+          auto: false,
+        };
+      if (root && montage && readFor === project()) startFilm();
+    },
+    filmWait,
+    /** (0.6.510) Whether the film of the bobine `id` still waits to be asked to Moodix AI (the receipt says it). */
+    filmQueued: id => filmAsked?.id === id && filmAsked.auto,
     /** The creations of the project were read again (one made, one removed): shown as they are now. Another project: its bobines. */
     /** (0.6.175) What `busyWith` says may have changed (a work began or ended outside the Bobine): its controls follow. */
     busyChanged() {
@@ -4913,6 +5068,8 @@ export function setupMontage({
       } else if (going) sayMaking(going);
       sayGo();
       tuneAsk();
+      // (0.6.510) A film of the Chat that waited for the end of a work outside.
+      startFilm();
     },
     refreshed() {
       if (root && readFor !== project()) {

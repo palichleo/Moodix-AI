@@ -609,6 +609,9 @@ try {
       if (/\/api\/studio(\?|$)/.test(request.url)) return await answer(JSON.stringify(simulated.studio));
       if (/\/api\/chat(\?|$)/.test(request.url))
         return await answer(simulated.replies.shift() ?? simulated.silence, 'text/event-stream; charset=utf-8');
+      // (0.6.510) The plan of a film handed over to the Bobine, as the chat model would give it.
+      if (simulated.arrangement && /\/api\/montages\/arrange$/.test(request.url))
+        return await answer(JSON.stringify(simulated.arrangement));
       if (request.url.includes('/api/tools/')) return await answer('{}');
       return await send('Fetch.continueRequest', { requestId });
     } catch {
@@ -3035,6 +3038,157 @@ try {
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])') && !document.getElementById('conversation-title').hidden`));
   await run('Archives, de nouveau', () => click('#library-open'), view('library'));
   await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'));
+  // (0.6.510, maquette « du Chat à la Bobine ») A film asked in the Chat: its card « Proposition · Film » under the words
+  // of Moodix AI, whole in the window; « Monter dans la Bobine » opens a new bobine named after the conversation, where
+  // its three plans are laid (« 3 prises du Chat », « Détail » open); back in the Chat, the card is a receipt that says
+  // where the bobine is at. The model and its plan are simulated; the page and the server are the real ones.
+  const filmAsked = 'Fais un film de 30 secondes en trois plans sur un astronaute.',
+    filmSaid = 'Un film de 30 s en trois plans se monte dans la Bobine, un plan par prise.',
+    filmCall = { id: 'call-film-1', type: 'function', function: { name: 'make_film', arguments: JSON.stringify({ request: filmAsked }) } };
+  simulated = {
+    replies: [
+      stream([
+        { choices: [{ delta: { content: filmSaid } }] },
+        { local_tool_request: { kind: 'film', call: filmCall, request: filmAsked } },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+      ]),
+    ],
+    silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    arrangement: {
+      arrangement: {
+        say: 'Trois plans de 10 s, avec des coupes franches.',
+        fill: [],
+        add: ['Plan large : la fusée sur son pas de tir.', 'Plan moyen : la Terre au hublot.', 'Gros plan : le visage, casque relevé.'].map(text => ({ text, seconds: 10, link: 'cut', start: null, end: null })),
+      },
+      problems: [],
+    },
+  };
+  // What these steps show at the four sizes of a window the page is made for: `fits` holds at each (said by its size
+  // when it does not); with MOODIX_CHECK_SHOTS=<folder>, a picture of each is kept there, to look at.
+  const filmSizes = async (name, fits) => {
+    const wrong = [];
+    for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await wait(300);
+      if (!(await js(fits))) wrong.push(width + ' × ' + height);
+      if (process.env.MOODIX_CHECK_SHOTS) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '-' + width + 'x' + height + '.png'), Buffer.from(data, 'base64'));
+      }
+    }
+    await size(1280);
+    await wait(300);
+    if (wrong.length) problems.push([step, 'débord', wrong.join(', ')]);
+    return !wrong.length;
+  };
+  // (A card of the Chat whole in its column, the message of the user above it still in sight.)
+  const inChat = selector => `(() => {
+    const card = document.querySelector(${JSON.stringify(selector)}), area = document.getElementById('chat-area').getBoundingClientRect(),
+      asked = [...document.querySelectorAll('#messages > article.message.user')].at(-1)?.getBoundingClientRect();
+    if (!card || !asked) return false;
+    const box = card.getBoundingClientRect();
+    return box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && box.left >= 0 && box.right <= innerWidth &&
+      asked.top >= area.top - 1 && document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight;
+  })()`;
+  await send('Fetch.enable', {
+    patterns: [
+      { urlPattern: '*/api/chat', requestStage: 'Request' },
+      { urlPattern: '*/api/montages/arrange', requestStage: 'Request' },
+      { urlPattern: '*/api/status*', requestStage: 'Response' },
+    ],
+  });
+  await run(
+    'film : la carte « Proposition · Film »',
+    async () => {
+      await wait(600);
+      await js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(filmAsked)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      return click('#send');
+    },
+    () =>
+      js(`(() => {
+        const card = document.querySelector('#messages .film-card'), box = card?.getBoundingClientRect(), go = card?.querySelector('.film-go'),
+          title = document.getElementById('conversation-title').textContent, small = [...(card?.querySelectorAll('*') ?? [])]
+            .filter(item => item.childElementCount === 0 && item.textContent.trim() && parseFloat(getComputedStyle(item).fontSize) < 12 && !item.matches('.proposal-title, .proposal-status'));
+        return !!card && card.querySelector('.proposal-title').textContent === 'Proposition · Film' &&
+          card.querySelector('.proposal-status').textContent === 'En attente de votre accord' &&
+          card.querySelector('.film-card-ask').textContent === ${JSON.stringify(filmAsked)} &&
+          card.querySelector('.film-card-value').textContent === 'Sans projet › ' + title + ' · neuve' &&
+          go.textContent === 'Monter dans la Bobine' && !go.disabled && card.querySelector('.proposal-cancel').textContent === 'Annuler' &&
+          card.closest('article').querySelector('.message-body').textContent.trim() === ${JSON.stringify(filmSaid)} &&
+          !small.length && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+          document.getElementById('cancel').hidden && document.documentElement.scrollWidth <= innerWidth;
+      })()`),
+    { within: 8000 },
+  );
+  await run('film : la carte aux quatre tailles', () => filmSizes('film-1-carte', inChat('#messages .film-card')));
+  await run(
+    'film : « Monter dans la Bobine »',
+    () => click('#messages .film-card .film-go'),
+    () =>
+      js(`(() => {
+        const view = document.getElementById('bobine-view'), said = [...view.querySelectorAll('.bobine-ask-say')].map(item => item.textContent),
+          pick = document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick');
+        return document.body.dataset.view === 'bobine' && view.querySelector('.bobine-ask-facts')?.textContent === '3 prises du Chat' &&
+          said[1] === 'Trois plans de 10 s, avec des coupes franches.' &&
+          // (Each take with LTX 2.5 by name, his answer of 28/11; this copy has no model: its download in place of « Créer ».)
+          view.querySelectorAll('.bobine-line').length === 3 && [...view.querySelectorAll('.bobine-line')].every(line => line.textContent.includes('LTX 2.5')) &&
+          said[0] === 'Relisez les 3 plans, puis téléchargez le modèle.' &&
+          pick?.selectedOptions[0]?.textContent === document.getElementById('conversation-title').textContent &&
+          document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
+      })()`),
+    { within: 8000 },
+  );
+  await run('film : l’arrivée aux quatre tailles', () =>
+    filmSizes(
+      'film-2-arrivee',
+      `(() => {
+        const view = document.getElementById('bobine-view'), said = view.querySelector('.bobine-ask-said')?.getBoundingClientRect(),
+          go = view.querySelector('.bobine-go-main')?.getBoundingClientRect(), panel = view.querySelector('.bobine-create').getBoundingClientRect();
+        return !!said && !!go && said.top >= panel.top && said.bottom <= go.top + 1 && go.bottom <= panel.bottom + 1 &&
+          document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
+      })()`,
+    ),
+  );
+  await run(
+    'film : le reçu dans le Chat',
+    () => click('#chat-open'),
+    () =>
+      js(`(() => {
+        const receipt = document.querySelector('#messages .film-receipt'), title = document.getElementById('conversation-title').textContent,
+          box = receipt?.getBoundingClientRect();
+        return document.body.dataset.view === 'chat' && !!receipt && !document.querySelector('#messages .film-card') &&
+          receipt.querySelector('.proposal-title').textContent === 'Film · Dans la Bobine' &&
+          receipt.querySelector('.proposal-status').textContent === '3 prises à créer' &&
+          receipt.querySelector('.film-receipt-where').textContent === 'Sans projet › ' + title + ' · 3 plans · 30 s' &&
+          receipt.querySelector('.film-go').textContent === 'Ouvrir la bobine' && box.right <= innerWidth && box.bottom <= innerHeight;
+      })()`),
+    { within: 5000 },
+  );
+  await run('film : le reçu aux quatre tailles', () => filmSizes('film-3-recu', inChat('#messages .film-receipt')));
+  simulated = null;
+  await send('Fetch.disable');
+  await run('film : nouvelle conversation après lui', () => fromMenu('#thread-conversation', '.thread-action'), () =>
+    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
+  // Its conversation read again from the disk: the same receipt, drawn from the result of its call; its button opens
+  // its bobine again, its three takes there.
+  await run(
+    'film : la conversation rouverte, son reçu',
+    () =>
+      click('#thread-conversation').then(() => wait(200)).then(() =>
+        js(`(() => { const line = [...document.querySelectorAll('.thread-menu .thread-choice')].find(item => item.textContent.includes('astronaute')); line?.click(); return !!line; })()`)),
+    () =>
+      js(`(() => {
+        const receipt = document.querySelector('#messages .film-receipt');
+        return !!receipt && receipt.querySelector('.proposal-status').textContent === '3 prises à créer' &&
+          receipt.querySelector('.film-receipt-where').textContent.endsWith(' · 3 plans · 30 s') && !document.querySelector('#messages .proposal-cancelled');
+      })()`),
+    { within: 5000 },
+  );
+  await run('film : « Ouvrir la bobine »', () => click('#messages .film-receipt .film-go'), () =>
+    js(`document.body.dataset.view === 'bobine' && document.querySelectorAll('#bobine-view .bobine-line').length === 3 &&
+      document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
+  await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => fromMenu('#thread-conversation', '.thread-action')), () =>
+    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that
   // gesture until 0.6.1; Escape never does).

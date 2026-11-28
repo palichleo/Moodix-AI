@@ -41,6 +41,7 @@ import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { proposalCard } from './proposal-card.mjs';
+import { FILM_SAID, filmCard, filmDeclined, filmOf, filmProposed, filmReceipt, filmSent } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -403,6 +404,8 @@ function setConversationTitle(title, { unnamed = false } = {}) {
   if (unnamed && !untitled($('conversation-title').textContent)) return;
   $('conversation-title').textContent = title;
   renderHistory();
+  // (0.6.510) The card of a film names its new bobine after the conversation.
+  tuneFilms();
 }
 
 /**
@@ -1000,6 +1003,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
             if (data.status === 'partial' && typeof data.message === 'string' && data.message && !made)
               view.generations.append(node('p', 'proposal-cancelled', data.message));
           }
+          // (0.6.510) A film proposed, or sent to the Bobine: its card, or its receipt, as it was.
+          showFilm(view, result);
           // « Annuler » of a card: its line, where the card was (16/11); declined otherwise, nothing.
           if (data?.status === 'denied' && data.cancelled === 'card')
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
@@ -1302,6 +1307,8 @@ function firstLaunchCard() {
 function updateControls() {
   const s = state.status;
   projectUI.sync();
+  // (0.6.510) The cards of the films say what they wait for now.
+  tuneFilms();
   // Never held by what the page believes: a flag left set by mistake must not lock updates for
   // good. The server refuses while it is busy, and the page asks again (installFromButton).
   $('settings-update-install').disabled = state.updating || state.closingApp || !state.connected;
@@ -2964,6 +2971,134 @@ function cardChoice(host, proposal, abort, delay) {
   });
 }
 
+// (0.6.510, maquette « du Chat à la Bobine » du 28/11) A film asked in the Chat is handed over to the Bobine: its
+// card « Proposition · Film », then its receipt (public/film-card.mjs), drawn from the result of its call, which the
+// conversation keeps. Those on the page, to say again what they wait for and where their bobine is at.
+const filmsShown = new Set();
+const projectNamed = id =>
+  !id || id === 'inbox' ? 'Sans projet' : (state.projects || []).find(entry => entry.id === id)?.name || 'Sans projet';
+/** The name of the new bobine of a film: the name of its conversation (his answer of 28/11). */
+const filmName = talkId => titleOf(talkId) || 'Film';
+/** What the cards of the films say again, without a request: their names, what they wait for (updateControls). */
+function tuneFilms() {
+  for (const shown of filmsShown)
+    if (shown.card.isConnected === false) filmsShown.delete(shown);
+    else shown.tune?.();
+}
+/** The receipts read their bobine again: the Chat is back on screen, a take of the Bobine was made. */
+function refreshFilms() {
+  for (const shown of filmsShown) if (shown.card.isConnected !== false) void shown.refresh?.();
+}
+/**
+ * The result of a call changed by its card (sent to the Bobine, cancelled) is kept: now, unless a reply of this
+ * conversation is being written, which keeps the same messages at its end.
+ */
+async function keepFilm(talkId) {
+  const talk = holderOf(talkId);
+  if (state.generating && (state.work?.conversationId ?? state.conversationId) === talkId) return;
+  if (!talk.messages?.length) return;
+  talk.archiveSnapshot = { messages: [...talk.messages], incomplete: false };
+  await persistConversation(talkId);
+}
+/**
+ * « Monter dans la Bobine »: a new bobine of the project of the conversation, named after it, where Moodix AI lays
+ * the film (public/montage.mjs, film); the result of the call keeps it, and the page goes to the Bobine. While the
+ * Bobine creates a take it cannot open another bobine: the page stays here, the receipt says what waits.
+ */
+async function sendFilm(message, talkId) {
+  const data = filmOf(message.content);
+  if (data?.status !== 'film_proposed') return;
+  if (state.updating || state.closingApp || state.loadingHistory)
+    throw new Error('Moodix est occupé : réessayez dans un instant.');
+  const project = holderOf(talkId).projectId || 'inbox',
+    held = state.studio.heldProject();
+  if (held && held !== project)
+    throw new Error('Une création est en cours dans un autre projet : montez ce film après elle.');
+  const reel = state.studio.bobine(),
+    waits = reel.filmWait().kind === 'bobine',
+    bobine = await reel.film({ request: data.request, name: filmName(talkId) });
+  message.content = JSON.stringify(filmSent(data.request, bobine));
+  await keepFilm(talkId);
+  if (!waits) showBobine();
+}
+/** « Ouvrir la bobine » of a receipt: its bobine in the Bobine, as a card of the Archives opens one (openBobine). */
+async function openFilm({ bobine, request }) {
+  if (state.updating || state.closingApp || state.loadingHistory) return;
+  const held = state.studio.heldProject();
+  if (held && held !== bobine.project)
+    return notice(
+      'Une création est en cours dans un autre projet : cette bobine s’ouvrira après elle, d’un nouveau clic.',
+    );
+  if ((state.projectId || 'inbox') !== bobine.project) await newConversation(bobine.project);
+  if ((state.projectId || 'inbox') !== bobine.project) return;
+  state.studio.bobine().filmAgain({ id: bobine.id, request });
+  showBobine();
+}
+/** Where the film of a receipt is at when its bobine is still empty; '' once it has takes, or nothing to say. */
+function filmQueued(bobine) {
+  const reel = state.studio.bobine();
+  if (reel.state().arranging?.bobine === bobine.id) return 'Moodix AI pose les plans';
+  if (!reel.filmQueued(bobine.id)) return '';
+  return reel.filmWait().kind ? 'Après la création en cours' : 'À ouvrir pour poser les plans';
+}
+/**
+ * The card or the receipt of the film the result `message` of a call keeps, under the words of `view`; nothing for
+ * any other result. Whether one was drawn.
+ */
+function showFilm(view, message, talkId = state.conversationId) {
+  if (!filmOf(message?.content)) return false;
+  const host = view.generations;
+  let shown = null;
+  const drop = () => {
+    if (!shown) return;
+    filmsShown.delete(shown);
+    shown.card.remove();
+    shown = null;
+  };
+  const draw = () => {
+    drop();
+    const data = filmOf(message.content);
+    if (!data) return;
+    shown =
+      data.status === 'film_sent'
+        ? filmReceipt({
+            host,
+            node,
+            data,
+            projectName: projectNamed,
+            read: async bobine => (await api(`montages/${encodeURIComponent(bobine.project)}/${bobine.id}`)).json(),
+            making: bobine => {
+              const at = state.studio.bobine().state();
+              // (Said again at each take of its series made: the receipt reads its bobine again then.)
+              const going = at.montage?.id === bobine.id && (at.making || at.filling);
+              return going ? 'prise ' + (at.filling?.done ?? 0) : '';
+            },
+            queued: filmQueued,
+            open: () => void openFilm(data),
+          })
+        : filmCard({
+            host,
+            node,
+            data,
+            place: () => ({ project: projectNamed(holderOf(talkId).projectId), name: filmName(talkId) }),
+            wait: () => state.studio.bobine().filmWait(),
+            send: async () => {
+              await sendFilm(message, talkId);
+              draw();
+            },
+            cancel: () => {
+              message.content = JSON.stringify(filmDeclined());
+              drop();
+              host.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
+              void keepFilm(talkId);
+            },
+          });
+    filmsShown.add(shown);
+  };
+  draw();
+  return true;
+}
+
 // What the request was for, in the sentence of a missing file (53).
 const MISSING_FOR = {
   create_image: 'Pour créer cette image',
@@ -4121,6 +4256,28 @@ async function sendMessage(event) {
         view = assistantMessage(view);
         finishReason = '';
         continue;
+      }
+      if (request.kind === 'film') {
+        // (0.6.510) A film longer than one clip: nothing is made here. Its card proposes to put it together in the
+        // Bobine and waits without holding the turn, which ends there; what the conversation keeps of it draws the
+        // same card again (showFilm). Its words: the model's, else a sentence of the application.
+        iterations++;
+        view.generation = true;
+        const calling = history.at(-1);
+        if (!spokenText(typeof calling.content === 'string' ? calling.content : '').trim()) {
+          calling.content = FILM_SAID;
+          renderText(view.body, FILM_SAID);
+        }
+        const kept = {
+          role: 'tool',
+          tool_call_id: request.call.id,
+          content: JSON.stringify(filmProposed(request.request)),
+        };
+        history.push(kept);
+        showFilm(view, kept, talkId);
+        scrollToBottom();
+        complete = true;
+        break;
       }
       if (request.kind === 'character') {
         // A character to put in a video with no image of them: the application makes the image
@@ -6007,6 +6164,8 @@ function showChat() {
       delete document.body.dataset.chat;
       projectUI.render();
       updateControls();
+      // (0.6.510) The receipts of the films say where their bobine is at now.
+      refreshFilms();
       // Back on its last lines at once: the chat grows back from the last answer, not from its top.
       state.stickToBottom = true;
       const area = $('chat-area');
