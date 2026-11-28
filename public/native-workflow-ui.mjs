@@ -780,6 +780,40 @@ export function setupNativeWorkflows(options) {
     label.append(box);
     return label;
   }
+  /**
+   * (0.6.508) « Proposé à Moodix AI » of a version its model does not make with: its own (28/11: « un reglage par
+   * version »). Said here without taking the version, kept for it, and its workflow's once « Utiliser » takes it.
+   */
+  function versionOffer(part) {
+    const label = node('label', 'history-toggle model-ai'),
+      box = input(null, part.offered, 'checkbox'),
+      said = on =>
+        on
+          ? `Proposé à Moodix AI dès que ${part.line.name} utilise cette version`
+          : `Pas proposé à Moodix AI quand ${part.line.name} utilise cette version : elle reste dans le Studio`;
+    box.setAttribute('aria-label', `Proposer ${part.name} à Moodix AI`);
+    box.dataset.nativeControl = 'true';
+    label.title = said(box.checked);
+    box.onchange = async () => {
+      const enabled = box.checked,
+        asked = { workflowId: part.entry.id, path: part.version.path, enabled };
+      try {
+        importStatus('');
+        const result = await run(async signal => (await api('generation/models/offered', asked, { signal })).json());
+        // Nothing ran (another action of the settings is under way): the switch is as it was.
+        if (!result) {
+          box.checked = !enabled;
+          return;
+        }
+        apply(result, { settings: false });
+      } catch (failure) {
+        box.checked = !enabled;
+        if (!controller.signal.aborted) importStatus(failure.message, true);
+      }
+    };
+    label.append(box);
+    return label;
+  }
   /** Its « Réglages », greyed the same way: a version its model does not make with has none to change. */
   function heldSettings(name, why) {
     const open = button('', () => {}, 'model-settings');
@@ -802,7 +836,8 @@ export function setupNativeWorkflows(options) {
   /**
    * A model of a section on its row: its name, what it is (format, steps), then « Utilisée », « Utiliser »,
    * « Télécharger » or « Arrêter », and its own « Proposé à Moodix AI » and « Réglages », in the columns of
-   * those of a line. A version its model does not make with has them greyed, and says why under the pointer.
+   * those of a line. A version its model does not make with has its « Réglages » greyed, and says why under the
+   * pointer; its switch is its own (0.6.508, versionOffer). One it cannot make with has both greyed.
    */
   function partRow(part) {
     const row = node('div', 'model-part'),
@@ -833,7 +868,9 @@ export function setupNativeWorkflows(options) {
       side,
       part.serves
         ? offeredControl({ name: part.name }, { records: [[part.entry, part.record]], state: part.state })
-        : heldOffer(part.name, part.held),
+        : part.kind === 'other'
+          ? versionOffer(part)
+          : heldOffer(part.name, part.held),
       part.serves ? settingsControl(part.record, part.name) : heldSettings(part.name, part.held),
     );
     return row;

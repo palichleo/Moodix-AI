@@ -949,6 +949,105 @@ test('each version of a model keeps the settings the user gave it (0.6.420)', as
   assert.deepEqual(await told(), [FL2VA, 20, 20, 10, 0.2]);
 });
 
+test('« Proposé à Moodix AI » is each version’s own, kept for it and taken with it (0.6.508)', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'moodix-version-offered-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = join(root, 'models', 'diffusion_models'),
+    own = join(root, 'workflow');
+  await mkdir(folder, { recursive: true });
+  await mkdir(join(root, 'data'));
+  await mkdir(own);
+  for (const name of [OMNI, FL2VA, REF2VA]) await writeFile(join(folder, name), 'x');
+  const service = new GenerationService({ root, dataDir: join(root, 'data'), workflowDir: own, builtinWorkflowDir: shippedFolder, outputDir: join(root, 'output'), worker: {}, environment: {} });
+  const registered = new Map();
+  Object.assign(service.assets, {
+    folder: (family, kind) => (kind === 'model' ? [folder] : []),
+    register: async ({ path, kind, family }) => {
+      const id = assetId(family, kind, basename(path));
+      registered.set(id, { id, path, kind, family });
+      return registered.get(id);
+    },
+    read: async id => registered.get(id) ?? Promise.reject(new Error(`Asset ${id} not found`)),
+    resolve: async (id, { kind, family, file }) => {
+      if (registered.has(id)) return registered.get(id);
+      if (!['model', 'referenceModel'].includes(kind) || existsSync(join(folder, file))) return { id, path: join(folder, file ?? id), kind, family };
+      throw Object.assign(new Error(`Asset ${id} not found`), { status: 400 });
+    },
+  });
+  service.versions.describe = async path => SAID[basename(path)];
+  const minimax = shipped('minimax_h3'),
+    copy = join(own, minimax.id + '.json'),
+    at = file => join(folder, file),
+    kept = async () => {
+      try {
+        return JSON.parse(await readFile(join(root, 'data', 'model-versions.json'), 'utf8')).offered ?? {};
+      } catch {
+        return {};
+      }
+    },
+    told = async () => {
+      const read = await service.catalog.read(minimax.id);
+      return [read.components.model.file, read.enabled];
+    },
+    // What the page « Modèles » is sent of its versions: [file, used, offered], by name.
+    rows = async () =>
+      (await service.models())
+        .find(line => line.workflows.some(entry => entry.id === minimax.id))
+        .workflows.find(entry => entry.id === minimax.id)
+        .versions.map(version => [version.file, version.used, version.offered])
+        .sort(([a], [b]) => a.localeCompare(b));
+  const both = (omni, base) => [[FL2VA, ...base], [OMNI, ...omni]].sort(([a], [b]) => a.localeCompare(b));
+  // As shipped: FastH3 Omni serves, both are offered.
+  assert.deepEqual(await told(), [OMNI, true]);
+  assert.deepEqual(await rows(), both([true, true], [false, true]));
+  // MiniMax's own model said not offered while the other serves: kept for it, nothing written in the workflow.
+  await service.offerVersion(minimax.id, at(FL2VA), false);
+  assert.equal(existsSync(copy), false);
+  assert.deepEqual(await kept(), { [minimax.id]: { [FL2VA.toLowerCase()]: false } });
+  assert.deepEqual(await told(), [OMNI, true]);
+  assert.deepEqual(await rows(), both([true, true], [false, false]));
+  // « Utiliser »: it comes with what was said of it, and the one left keeps its own.
+  await service.useVersion(minimax.id, at(FL2VA));
+  assert.deepEqual(await told(), [FL2VA, false]);
+  assert.deepEqual(await rows(), both([false, true], [true, false]));
+  // The one that serves: written in its workflow, as its switch always did.
+  await service.offerVersion(minimax.id, at(FL2VA), true);
+  assert.deepEqual(await told(), [FL2VA, true]);
+  await service.offerVersion(minimax.id, at(FL2VA), false);
+  assert.deepEqual(await told(), [FL2VA, false]);
+  // Back to FastH3 Omni, never said: offered as Moodix ships it, not what the one left said.
+  await service.useVersion(minimax.id, at(OMNI));
+  assert.deepEqual(await told(), [OMNI, true]);
+  assert.deepEqual(await rows(), both([true, true], [false, false]));
+  // Each its own, both ways.
+  await service.offerVersion(minimax.id, at(OMNI), false);
+  await service.offerVersion(minimax.id, at(FL2VA), true);
+  assert.deepEqual(await rows(), both([true, false], [false, true]));
+  await service.useVersion(minimax.id, at(FL2VA));
+  assert.deepEqual(await told(), [FL2VA, true]);
+  assert.deepEqual(await rows(), both([false, false], [true, true]));
+  await service.useVersion(minimax.id, at(OMNI));
+  assert.deepEqual(await told(), [OMNI, false]);
+  // The version already in use picked again: nothing moves.
+  await service.useVersion(minimax.id, at(OMNI));
+  assert.deepEqual(await told(), [OMNI, false]);
+  // Refused in the words of the page.
+  await assert.rejects(service.offerVersion('mon-ltx', at(OMNI), true), { status: 404 });
+  await assert.rejects(service.offerVersion(minimax.id, at('absent.safetensors'), true), { status: 404 });
+  const invalid = { status: 400, message: 'Version invalide.' };
+  for (const enabled of ['oui', undefined, 1])
+    await assert.rejects(service.offerVersion(minimax.id, at(OMNI), enabled), invalid);
+  // Taken back as shipped: what was said of its versions goes with the copy.
+  await service.resetWorkflow(minimax.id);
+  assert.deepEqual(await kept(), {});
+  assert.equal(existsSync(copy), false);
+  assert.equal((await told())[1], true);
+  assert.deepEqual(
+    (await rows()).map(([, , offered]) => offered),
+    [true, true],
+  );
+});
+
 test('the settings kept for a version come with the file that stands for another, in the copy of the user only (0.6.420)', async t => {
   const minimax = shipped('minimax_h3'),
     { digest, ...stored } = minimax,

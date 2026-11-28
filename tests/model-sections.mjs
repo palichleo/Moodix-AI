@@ -162,6 +162,15 @@ test('both versions here: the one Moodix ships first, the other one to take, gre
     ],
   );
   assert.equal(parts[0].version.path, 'D:\\models\\' + OMNI);
+  // (0.6.508) « Proposé à Moodix AI » of a version that is not the one used is its own: as the server says it
+  // (offered, when it says nothing). The others have none of their own.
+  assert.deepEqual(
+    parts.map(part => part.offered),
+    [true, undefined, undefined, undefined, undefined],
+  );
+  const said = versions.map(item => (item.file === OMNI ? { ...item, offered: false } : item)),
+    [again] = sectionsOf([minimax(said), pi]);
+  assert.equal(partsOf(again, workflows, { offers: {}, job: {} })[0].offered, false);
 });
 
 test('the version a workflow lacks to run is downloaded by that workflow, as its line did (0.6.481)', () => {

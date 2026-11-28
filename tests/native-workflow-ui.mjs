@@ -351,6 +351,8 @@ test('the page « Modèles »: one line a model in its group, the version it use
   let used = 'ltx-distilled.safetensors',
     // (0.6.481) With its other versions here, LTX 2.5 is a section of several models.
     others = false;
+  // (0.6.508) What was said of a version that is not the one used: not offered to Moodix AI.
+  const held = new Set();
   const versions = () =>
     [
       version('Distillé', 'ltx-distilled.safetensors', { source: 'provided' }),
@@ -362,7 +364,7 @@ test('the page « Modèles »: one line a model in its group, the version it use
           ]
         : []),
     ]
-      .map(item => ({ ...item, used: item.file === used }))
+      .map(item => ({ ...item, used: item.file === used, offered: !held.has(item.file) }))
       .sort((a, b) => Number(b.used) - Number(a.used));
   const models = () => [
     { name: 'MOSS Image', does: 'Affiches, mises en page, texte dans l’image.', group: 'image', order: 2, workflows: [{ id: 'moss-image', family: 'moss', version: 'SFT' }] },
@@ -372,8 +374,10 @@ test('the page « Modèles »: one line a model in its group, the version it use
   ];
   const api = f.api;
   f.api = async (route, body) => {
-    if (route === 'generation' || route === 'generation/models/version' || route === 'generation/reset') {
+    const asked = ['generation/models/version', 'generation/models/offered', 'generation/reset'].includes(route);
+    if (route === 'generation' || asked) {
       if (route !== 'generation') f.calls.push({ route, body: structuredClone(body) });
+      if (route === 'generation/models/offered') held[body.enabled ? 'delete' : 'add'](body.path.split('\\').at(-1));
       if (route === 'generation/models/version') used = body.path.split('\\').at(-1);
       return Response.json({ ...(await (await api('generation')).json()), models: models() });
     }
@@ -487,9 +491,10 @@ test('the page « Modèles »: one line a model in its group, the version it use
     ],
     [false, 'Réglages de LTX 2.5 · Distillé', true],
   );
+  // One it cannot make with has both greyed, and says why.
   assert.deepEqual(
     parts()
-      .slice(1)
+      .slice(2)
       .map(part => [
         settingsOf(part).disabled,
         settingsOf(part).dataset.unavailable,
@@ -497,13 +502,72 @@ test('the page « Modèles »: one line a model in its group, the version it use
         switchOf(part).dataset.held,
         switchOf(part).title === settingsOf(part).title,
       ]),
-    Array(3).fill([true, 'true', true, 'true', true]),
+    Array(2).fill([true, 'true', true, 'true', true]),
   );
-  assert.deepEqual(parts().slice(1).map(part => switchOf(part).title), [
-    'LTX 2.5 utilise une version à la fois : choisissez « Utiliser » pour celle-ci.',
+  assert.deepEqual(parts().slice(2).map(part => switchOf(part).title), [
     'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.',
     'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.',
   ]);
+  // (0.6.508) One it could make with (28/11: « un reglage par version »): its « Réglages » greyed until it is
+  // taken, and its own « Proposé à Moodix AI », live.
+  const other = () => parts()[1],
+    offer = () => switchOf(other()).children[0];
+  assert.deepEqual(
+    [settingsOf(other()).disabled, settingsOf(other()).dataset.unavailable, settingsOf(other()).title],
+    [true, 'true', 'LTX 2.5 utilise une version à la fois : choisissez « Utiliser » pour celle-ci.'],
+  );
+  assert.deepEqual(
+    [
+      offer().checked,
+      offer().disabled === true,
+      offer().dataset.unavailable,
+      switchOf(other()).dataset.held,
+      offer().attributes['aria-label'],
+      switchOf(other()).title,
+    ],
+    [
+      true,
+      false,
+      undefined,
+      undefined,
+      'Proposer LTX 2.5 · Uncensored v1.1 à Moodix AI',
+      'Proposé à Moodix AI dès que LTX 2.5 utilise cette version',
+    ],
+  );
+  // Turned off: asked of the server for that version alone; nothing is taken, the one used keeps its own.
+  offer().checked = false;
+  await offer().onchange();
+  assert.deepEqual(
+    f.calls.filter(call => call.route === 'generation/models/offered').map(call => call.body),
+    [{ workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors', enabled: false }],
+  );
+  assert.deepEqual(
+    f.calls.filter(call => call.route === 'generation/models/version'),
+    [],
+  );
+  assert.deepEqual(
+    [other().dataset.kind, offer().checked, switchOf(other()).title, switchOf(parts()[0]).children[0].checked],
+    [
+      'other',
+      false,
+      'Pas proposé à Moodix AI quand LTX 2.5 utilise cette version : elle reste dans le Studio',
+      true,
+    ],
+  );
+  // The server refuses: the switch is as it was.
+  const answering = f.api;
+  f.api = async (route, body) => {
+    if (route === 'generation/models/offered') throw new Error('Cette version n’est plus sur cet ordinateur.');
+    return answering(route, body);
+  };
+  offer().checked = true;
+  await offer().onchange();
+  assert.equal(offer().checked, false);
+  f.api = answering;
+  // And on again.
+  offer().checked = true;
+  await offer().onchange();
+  assert.deepEqual([offer().checked, held.size], [true, 0]);
   // « Utiliser » keeps that version: asked of the server, the page drawn with its answer, still open, in its order.
   const [take] = find(parts()[1], 'model-use');
   assert.deepEqual(

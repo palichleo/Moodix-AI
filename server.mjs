@@ -1818,6 +1818,11 @@ export async function createApplication({
             await generation.useVersion(body.workflowId, body.path);
             return send(200, await generation.snapshot());
           }
+          // (0.6.508) « Proposé à Moodix AI » of one version of a model (28/11: « un reglage par version »).
+          if (path === '/api/generation/models/offered') {
+            await generation.offerVersion(body.workflowId, body.path, body.enabled);
+            return send(200, await generation.snapshot());
+          }
           if (path === '/api/generation/reset') {
             await generation.resetWorkflow(body.id);
             return send(200, await generation.snapshot());
