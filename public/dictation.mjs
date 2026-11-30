@@ -8,6 +8,10 @@
  * The sound is taken here as it is heard (public/dictation-worklet.mjs), at 16 kHz where the browser brings the
  * microphone to it (Chromium), else at its own rate and brought there at the end; mono, 16 bits, it is posted to the
  * server (lib/dictation.mjs), which hands it to Qwen3-ASR on this computer and keeps none of it.
+ * (0.6.514) The arrow of the chat and of the Bobine (Entrée too) is no longer greyed while it listens or writes: one
+ * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
+ * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
+ * fois au lieu de 2 »). Nothing else leaves by itself.
  */
 export const LISTEN_PLACEHOLDER = 'Parlez : le texte arrivera ici.';
 export const SHORTCUT = 'Ctrl+M';
@@ -19,8 +23,14 @@ export const UNAVAILABLE =
 export const BLOCKED =
   'Le micro est bloqué pour cette page. Autorisez-le dans le navigateur (le cadenas à gauche de l’adresse), puis réessayez.';
 export const NO_MIC = 'Aucun micro trouvé sur cet ordinateur.';
-/** What « Envoyer », « Générer » and the arrow of the Bobine say while the dictation listens or writes. */
+/** What « Générer » says while the dictation listens or writes; « Envoyer » and the arrow of the Bobine when held. */
 export const DICTATING = 'La dictée n’a pas encore écrit son texte.';
+/** (0.6.514) What the arrow of the chat and of the Bobine says while the dictation listens, writes, or will send. */
+export const SEND_NOW = 'Transcrire et envoyer';
+export const SEND_LATER = 'Envoyer à la fin de la transcription';
+export const SEND_ARMED = 'Envoi prévu à la fin de la transcription';
+// (0.6.514) The microphone during « Transcription… » once the arrow was pressed: a click there lets that send go.
+const UNARM = 'Transcription… Un clic ici annule l’envoi.';
 const UNSUPPORTED = 'Ce navigateur ne donne pas le micro à cette page.';
 const TAKEN = 'Le micro est pris par un autre programme. Fermez-le, puis réessayez.';
 const ELSEWHERE = 'Une dictée est déjà en cours.';
@@ -52,6 +62,8 @@ const PLACES = {
     bars: 34,
     high: 20,
     hint: true,
+    // (0.6.514) Its box stays shown while it listens: a click of the mouse gives it the focus back (focusBack).
+    refocus: true,
   },
   studio: {
     field: '#studio-prompt',
@@ -264,7 +276,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     else button.removeAttribute('aria-disabled');
     button.setAttribute('aria-label', words);
     button.setAttribute('aria-pressed', String(Boolean(mine) && !writing));
-    const tip = reason || (writing ? words : `${words} (${SHORTCUT})`);
+    const tip = reason || (writing ? (mine.armed ? UNARM : words) : `${words} (${SHORTCUT})`);
     // Its bubble (public/help-tips.mjs takes the title, and shows a new one at once).
     if (button.dataset.tip !== tip) button.title = tip;
   }
@@ -294,7 +306,9 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     button.setAttribute('aria-keyshortcuts', 'Control+M');
     button.onclick = event => {
       event?.preventDefault?.();
-      void toggle(where);
+      // (0.6.514) Clicked with a mouse: not the keys (Tab, then Entrée or Espace), whose focus stays on the button, nor
+      // a finger, whose keyboard on screen the focus given back to the box would open.
+      void toggle(where, { mouse: event?.pointerType === 'mouse' });
     };
     paint(record);
     if (session?.where === where) queueMicrotask(place);
@@ -308,13 +322,18 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     return adopt(button, where, options);
   }
 
-  /** A click on the button of a place, or Ctrl+M there. */
-  async function toggle(where) {
+  /** A click on the button of a place, or Ctrl+M there. `mouse`: a click of the mouse (focusBack). */
+  async function toggle(where, { mouse = false } = {}) {
     if (session) {
       if (session.where !== where) return notice(ELSEWHERE);
       if (session.phase === 'listening') return finish();
       if (session.phase === 'starting') return cancel();
-      // Writing: its words are on their way.
+      // Writing: its words are on their way. (0.6.514) The arrow pressed before: the user changed their mind, the
+      // words are written and nothing leaves.
+      if (session.armed) {
+        session.armed = null;
+        changed();
+      }
       return;
     }
     // Read again when unknown or not installed: it may have been installed since (Paramètres, another tab).
@@ -325,7 +344,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     // Greyed for no microphone, it still asks the browser: its list can be empty when it is not (a browser that
     // hides it before it is allowed). Not found then, it says so (refusal).
     if (reason && reason !== NO_MIC) return notice(reason);
-    return start(where);
+    return start(where, mouse);
   }
 
   function constraints() {
@@ -343,7 +362,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       autoGainControl: true,
     };
   }
-  async function start(where) {
+  async function start(where, mouse = false) {
     const field = fieldOf(where);
     // (0.6.455) Said: a click there did nothing, without a word.
     if (!field || field.disabled || field.readOnly || field.closest?.('[inert]')) return notice(SHUT);
@@ -381,6 +400,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       },
       // Whose text the box holds at the click (adopt).
       scope: mics.get(where)?.scope?.() ?? null,
+      // (0.6.514) The arrow pressed meanwhile (sendAfter): { then, value }, what sends and the text of the box then.
+      armed: null,
     });
     changed();
     // The engine of the dictation starts while one speaks (lib/dictation.mjs, warm).
@@ -444,9 +465,26 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     mine.strip = listening(where, mine);
     place();
     mine.timer = page.setInterval(() => follow(mine), 300);
+    if (mouse) focusBack(mine);
     changed();
     // One is open: the list is true now (a button greyed for none is lit again).
     if (microphones && !microphones.length) void countMicrophones();
+  }
+  /**
+   * (0.6.514) Listening after a click of the mouse on its microphone: the focus back in the box (the chat's), its
+   * cursor where it was, the page not scrolled. Entrée there is the box's then, which ends the dictation and sends
+   * (app.js); it was the microphone's, which only ended it. Not taken from another box clicked while the microphone
+   * opened; the words typed as by the keys there all the same (write).
+   */
+  function focusBack(mine) {
+    const field = fieldOf(mine.where),
+      active = document.activeElement;
+    if (!PLACES[mine.where].refocus || !field || field.disabled || field.readOnly || field.closest?.('[inert]')) return;
+    if (!field.getClientRects?.().length) return;
+    if (active && active !== document.body && active !== mics.get(mine.where)?.button) return;
+    field.focus?.({ preventScroll: true });
+    const { value, start, end } = mine.saved;
+    if (field.value === value) field.setSelectionRange?.(start, end);
   }
   function heard(mine, data) {
     if (session !== mine || !data) return;
@@ -485,7 +523,11 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     stopSound(mine);
     if (session !== mine) return;
     const seconds = mine.samples / mine.rate;
-    if (seconds < SHORTEST) return end(mine);
+    // (0.6.514) Nothing said, the arrow pressed at once: what the box holds leaves, as without the microphone.
+    if (seconds < SHORTEST) {
+      end(mine);
+      return armedNow(mine) && sendNow(mine);
+    }
     if (mine.loudest < QUIET) {
       end(mine);
       return notice(SILENT);
@@ -511,7 +553,55 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (session !== mine) return;
     end(mine);
     if (!words) return notice(NOTHING);
-    write(mine, words);
+    // (0.6.514) The arrow pressed meanwhile: the message leaves with all its words, once. Not when they are said in
+    // the notice instead (another conversation), nor cut (the box full): what failed is said, and nothing leaves.
+    if (write(mine, words) && mine.armed) sendNow(mine);
+  }
+  /**
+   * (0.6.514) « Envoyer » pressed while the dictation listens or writes in `where` (its arrow, Entrée): the listening
+   * ends as at a second click on the microphone, and `then` (what sends) runs once its words are in the box. Null
+   * `then`: something else holds the message (a reply under way), the press only ends the listening. While the
+   * microphone opens, nothing said yet: let go, as a second click does, and what the box holds is sent.
+   */
+  function sendAfter(where, then = null) {
+    const mine = session;
+    if (!mine || mine.where !== where) return false;
+    if (mine.phase === 'starting') {
+      cancel();
+      then?.();
+      return true;
+    }
+    if (then && !mine.armed) mine.armed = { then, value: fieldOf(where)?.value ?? '' };
+    if (mine.phase === 'listening') void finish();
+    else changed();
+    return true;
+  }
+  /**
+   * (0.6.514) Whether the send armed is still wanted: the box of its place on screen (not another page), its text as
+   * it was at the press (nothing typed since), the same conversation or mode in it (scope). Not wanted: let go.
+   */
+  function armedNow(mine) {
+    const field = fieldOf(mine.where),
+      host = field ? PLACES[mine.where].host(field) : null,
+      scope = mics.get(mine.where)?.scope;
+    if (
+      mine.armed &&
+      field?.value === mine.armed.value &&
+      (!scope || scope() === mine.scope) &&
+      host?.getClientRects?.().length
+    )
+      return true;
+    mine.armed = null;
+    return false;
+  }
+  function sendNow(mine) {
+    const { then } = mine.armed ?? {};
+    mine.armed = null;
+    try {
+      then?.();
+    } catch (error) {
+      notice(error?.message || String(error));
+    }
   }
   /** Échap: nothing is written, the microphone is let go, the transcription asked is let go too. */
   function cancel() {
@@ -543,8 +633,13 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     changed();
   }
 
-  /** The words in the box, at its cursor; typed as by the keys when it can have the focus (Ctrl+Z takes them away). */
+  /**
+   * The words in the box, at its cursor; typed as by the keys when it can have the focus (Ctrl+Z takes them away).
+   * (0.6.514) True when all of them are written (the send armed may follow); the send armed let go before, when the
+   * user changed their mind (armedNow).
+   */
   function write(mine, words) {
+    if (mine.armed) armedNow(mine);
     const field = fieldOf(mine.where) ?? (mine.field?.isConnected ? mine.field : null),
       scope = mics.get(mine.where)?.scope;
     // (0.6.455) Nor in the text of another conversation or of another mode, shown since in the same box: they went at
@@ -556,12 +651,13 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       made = insertion(field.value, at[0], at[1], words);
     if (!made) return;
     let { piece } = made;
-    const room = field.maxLength > 0 ? field.maxLength - (field.value.length - (made.to - made.from)) : Infinity;
-    if (piece.length > room) {
+    const room = field.maxLength > 0 ? field.maxLength - (field.value.length - (made.to - made.from)) : Infinity,
+      whole = piece.length <= room;
+    if (!whole) {
       piece = piece.slice(0, Math.max(0, room));
       notice(FULL);
     }
-    if (!piece) return;
+    if (!piece) return false;
     // (0.6.455) Typed as by the keys only where the focus still is (the box, a microphone, nothing): taken back from
     // another box clicked during « Transcription… », the next keys went into this one.
     const active = document.activeElement,
@@ -579,6 +675,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       field.setRangeText(piece, made.from, made.to, 'end');
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    return whole;
   }
 
   // ------------------------------------------------------------------ the strip
@@ -655,6 +752,12 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (session !== mine) return;
     if (!mine.strip?.isConnected || mine.strip.parentNode !== mine.host) place();
     if (mine.phase === 'listening' && !(mine.strip?.isConnected && mine.strip.getClientRects().length)) void finish();
+    // (0.6.514) During « Transcription… », the send armed let go as soon as the user changes their mind (a key typed in
+    // the box, another page, another conversation): the arrow says so again, before the words come.
+    if (mine.phase === 'writing' && mine.armed && !(mine.strip?.getClientRects().length && armedNow(mine))) {
+      mine.armed = null;
+      changed();
+    }
   }
 
   // ------------------------------------------------------------------ the keys
@@ -715,6 +818,13 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     repaint: paintAll,
     /** Whether a dictation listens or writes (in `where`, or anywhere). */
     busy: where => Boolean(session && (!where || session.where === where)),
+    sendAfter,
+    /** (0.6.514) What the arrow of `where` does now, in its bubble: '' when no dictation is there. */
+    sendTip: where => {
+      const mine = session?.where === where ? session : null;
+      if (!mine) return '';
+      return mine.armed ? SEND_ARMED : mine.phase === 'writing' ? SEND_LATER : SEND_NOW;
+    },
     /** Follows the dictation: called when it begins, writes, ends. */
     watch: watcher => {
       watchers.add(watcher);

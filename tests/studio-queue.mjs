@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { QUEUE_KEY, QUEUE_MOST, createQueue, queueParts } from '../public/studio-queue.mjs';
+import { DICTATING, SEND_NOW } from '../public/dictation.mjs';
 
 /** A sessionStorage of the page: what it holds, and whether it refuses. */
 function tabStorage(held = {}) {
@@ -279,12 +280,17 @@ async function chatOfPage() {
     icon: () => ({}),
     document: { documentElement: { dataset: {} }, body: { dataset: {} }, querySelectorAll: () => [] },
     queueMicrotask,
+    // (0.6.514) What « Envoyer » says while the dictation is held (public/dictation.mjs).
+    DICTATING,
   };
   runInNewContext(
     [
       piece('function updateControls()', /(?=\nasync function checkUpdates\()/),
       piece('function workHeld(', /(?=\nfunction beginWork\()/),
+      piece('function sendAfterDictation() {', /\n\}\r?\n/),
       piece('async function sendMessage(event) {', /\n\}\r?\n/),
+      // (0.6.514) Entrée in the box.
+      piece("$('prompt').onkeydown = event => {", /\n\};\r?\n/),
       piece("$('cancel').onclick = () => {", /\n\};\r?\n/),
       piece("window.addEventListener('beforeunload', event => {", /\n\}\);\r?\n/),
       'this.updateControls = updateControls; this.workHeld = workHeld; this.sendMessage = sendMessage;',
@@ -338,6 +344,62 @@ test('(0.6.466) the Chat during the queue of the Studio (app.js): held from one 
   Object.assign(studio, { holds: false, queued: 0 });
   page.updateControls();
   assert.deepEqual(chat(), [false, false, true, 'Interrompre la réponse', '']);
+});
+
+test('(0.6.514) the Chat (app.js): « Envoyer » lit while the dictation listens, sent after it', async () => {
+  const page = await chatOfPage();
+  const { get, state, studio } = page;
+  Object.assign(state, { work: null });
+  Object.assign(studio, { holds: false, queued: 0 });
+  state.status.toolJob = null;
+  const pressed = [],
+    submitted = [];
+  let dictating = true;
+  state.dictation = {
+    busy: where => dictating && where === 'chat',
+    sendTip: () => SEND_NOW,
+    sendAfter: (where, then) => pressed.push({ where, then }),
+  };
+  get('chat-form').requestSubmit = () => submitted.push(get('prompt').value);
+  const send = get('send'),
+    arrow = () => [send.disabled, send.dataset.tip, send.attributes['aria-label']];
+  // The box empty, its words to come: lit all the same, and it says what it does.
+  page.updateControls();
+  assert.deepEqual(arrow(), [false, SEND_NOW, SEND_NOW]);
+  // Pressed: handed to the dictation, which ends; nothing leaves yet.
+  await page.sendMessage({ preventDefault() {}, submitter: send });
+  assert.deepEqual([pressed.length, pressed[0].where, typeof pressed[0].then, submitted], [1, 'chat', 'function', []]);
+  // Sent from elsewhere meanwhile (« Reprendre la demande »): nothing, as before.
+  await page.sendMessage({ preventDefault() {} });
+  assert.equal(pressed.length, 1);
+  // Entrée in the box (its focus given back by a click of the mouse on the microphone): the same as the arrow, and
+  // nothing submitted yet; Maj+Entrée is a line.
+  let prevented = 0;
+  get('prompt').onkeydown({ key: 'Enter', shiftKey: true, preventDefault: () => prevented++ });
+  get('prompt').onkeydown({ key: 'Enter', preventDefault: () => prevented++ });
+  assert.deepEqual([pressed.length, typeof pressed[1].then, prevented, submitted], [2, 'function', 1, []]);
+  pressed.pop();
+  // Its words written: the message leaves with them, « Envoyer » itself again.
+  dictating = false;
+  get('prompt').value = 'Un chat roux';
+  pressed[0].then();
+  assert.deepEqual(submitted, ['Un chat roux']);
+  assert.deepEqual(arrow(), [false, undefined, 'Envoyer le message']);
+  // Another conversation shown before the words come: nothing leaves there.
+  dictating = true;
+  page.updateControls();
+  await page.sendMessage({ preventDefault() {}, submitter: send });
+  state.conversationId = 'c2';
+  dictating = false;
+  pressed[1].then();
+  assert.deepEqual(submitted, ['Un chat roux']);
+  // Something else holds the message (the history read): the dictation ends, nothing will leave; greyed as before.
+  Object.assign(state, { conversationId: 'c1', loadingHistory: true });
+  dictating = true;
+  page.updateControls();
+  assert.deepEqual(arrow(), [true, DICTATING, 'Envoyer le message']);
+  await page.sendMessage({ preventDefault() {}, submitter: send });
+  assert.equal(pressed[2].then, null);
 });
 
 test('(0.6.466, B1) the tab closed while requests of the Studio wait, paused too: the browser asks first', async () => {

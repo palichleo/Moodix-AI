@@ -9,6 +9,9 @@ import {
   DICTATING,
   LISTEN_PLACEHOLDER,
   NO_MIC,
+  SEND_ARMED,
+  SEND_LATER,
+  SEND_NOW,
   UNAVAILABLE,
   WORKLET,
   barHeight,
@@ -680,6 +683,255 @@ test('(0.6.455) a microphone that stops while it listens: what was said until th
   await settled(() => !fake.dictation.busy());
   assert.equal(fake.prompt.value, 'un chat');
   assert.equal(fake.notices.at(-1), 'Le micro s’est arrêté : ce qui a été dit jusque-là est écrit.');
+});
+
+// ------------------------------------------------------------------ (0.6.514) « Envoyer » while it listens
+/** What « Envoyer » sends, as the page does it: the text of the box at that moment, each time. */
+function sender(fake) {
+  const sent = [];
+  return { sent, then: () => sent.push(fake.prompt.value) };
+}
+
+test('(0.6.514) « Envoyer » while it listens ends it as a second click, then the message leaves once', async () => {
+  const fake = dictationOn({ text: 'il répare son filet' });
+  await fake.dictation.refresh();
+  const { sent, then } = sender(fake);
+  assert.equal(fake.dictation.sendTip('chat'), '');
+  fake.prompt.value = 'Un vieux pêcheur,';
+  fake.prompt.setSelectionRange(17, 17);
+  let answer;
+  fake.said.wait = new Promise(done => (answer = done));
+  await fake.dictation.toggle('chat');
+  assert.equal(fake.dictation.sendTip('chat'), SEND_NOW);
+  // Not the arrow of another place.
+  assert.equal(fake.dictation.sendTip('bobine'), '');
+  assert.equal(fake.dictation.sendAfter('bobine', then), false);
+  hear(fake, 1);
+  assert.equal(fake.dictation.sendAfter('chat', then), true);
+  // « Transcription… », as after a second click on the microphone; the arrow says that the message will leave.
+  await settled(() => fake.asked('dictation/transcribe').length === 1);
+  assert.ok(fake.options.querySelector('.dictation-strip.is-writing') && fake.chatMic.classList.contains('is-busy'));
+  assert.equal(fake.dictation.sendTip('chat'), SEND_ARMED);
+  assert.equal(fake.chatMic.title, 'Transcription… Un clic ici annule l’envoi.');
+  assert.equal(fake.prompt.value, 'Un vieux pêcheur,');
+  // Pressed again meanwhile (Entrée held down): still one message.
+  fake.dictation.sendAfter('chat', then);
+  assert.deepEqual(sent, []);
+  answer();
+  await settled(() => !fake.dictation.busy());
+  // The words in the box first, then sent with them, once.
+  assert.deepEqual(sent, ['Un vieux pêcheur, il répare son filet']);
+  assert.equal(fake.asked('dictation/transcribe').length, 1);
+  assert.equal(fake.dictation.sendTip('chat'), '');
+
+  // Pressed during « Transcrire… » (the microphone already stopped): armed the same.
+  sent.length = 0;
+  fake.prompt.value = '';
+  fake.said.wait = new Promise(done => (answer = done));
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  const finishing = fake.dictation.finish();
+  await settled(() => fake.asked('dictation/transcribe').length === 2);
+  assert.equal(fake.dictation.sendTip('chat'), SEND_LATER);
+  assert.equal(fake.chatMic.title, 'Transcription…');
+  fake.dictation.sendAfter('chat', then);
+  assert.equal(fake.dictation.sendTip('chat'), SEND_ARMED);
+  answer();
+  await finishing;
+  assert.deepEqual(sent, ['il répare son filet']);
+});
+
+test('(0.6.514) the send armed is let go when the user changes their mind, or held', async () => {
+  const fake = dictationOn({ text: 'une vague' });
+  await fake.dictation.refresh();
+  const { sent, then } = sender(fake);
+  let answer;
+  const armed = async () => {
+    fake.said.wait = new Promise(done => (answer = done));
+    await fake.dictation.toggle('chat');
+    hear(fake, 1);
+    fake.dictation.sendAfter('chat', then);
+    await settled(() => fake.dictation.sendTip('chat') === SEND_ARMED && fake.asked('dictation/transcribe').length > 0);
+    fake.calls.length = 0;
+  };
+  // A key typed in the box during « Transcription… »: the words are written, nothing leaves.
+  fake.prompt.value = '';
+  await armed();
+  fake.prompt.value = 'Un phare';
+  answer();
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, 'Un phare une vague');
+  assert.deepEqual(sent, []);
+  // The microphone clicked again during « Transcription… »: the same, the arrow says it at once.
+  fake.prompt.value = '';
+  await armed();
+  await fake.dictation.toggle('chat');
+  assert.equal(fake.dictation.sendTip('chat'), SEND_LATER);
+  answer();
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, 'une vague');
+  assert.deepEqual(sent, []);
+  // Another page meanwhile (the bar of the chat out of sight): let go there too.
+  fake.prompt.value = '';
+  await armed();
+  fake.form.hidden = true;
+  await settled(() => fake.dictation.sendTip('chat') === SEND_LATER);
+  fake.form.hidden = false;
+  answer();
+  await settled(() => !fake.dictation.busy());
+  assert.deepEqual(sent, []);
+  // Échap: nothing written, nothing sent.
+  fake.prompt.value = '';
+  await armed();
+  press(fake, 'Escape', fake.prompt);
+  answer();
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, '');
+  assert.deepEqual(sent, []);
+  // Something else holds the message (no `then`): the press ends the listening, its words written, nothing leaves.
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  fake.said.wait = undefined;
+  fake.dictation.sendAfter('chat', null);
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, 'une vague');
+  assert.deepEqual(sent, []);
+});
+
+test('(0.6.514) nothing leaves when the dictation hears no word; nothing said, the box is sent', async () => {
+  const fake = dictationOn({ text: '  ' });
+  await fake.dictation.refresh();
+  const { sent, then } = sender(fake);
+  const pressed = async (seconds, level) => {
+    await fake.dictation.toggle('chat');
+    hear(fake, seconds, level);
+    fake.dictation.sendAfter('chat', then);
+    await settled(() => !fake.dictation.busy());
+  };
+  // No word recognised, the box empty or not: said, nothing leaves.
+  await pressed(1);
+  assert.equal(fake.notices.at(-1), 'La dictée n’a reconnu aucun mot.');
+  fake.prompt.value = 'Un phare';
+  await pressed(1);
+  assert.equal(fake.notices.at(-1), 'La dictée n’a reconnu aucun mot.');
+  // The microphone cut.
+  await pressed(1, 0.0005);
+  assert.match(fake.notices.at(-1), /^Le micro n’a rien entendu/);
+  assert.deepEqual(sent, []);
+  // The box full: the end of the dictation does not fit, nothing leaves.
+  fake.said.text = 'dans la nuit';
+  Object.assign(fake.prompt, { value: 'Un phare', maxLength: 12 });
+  fake.prompt.setSelectionRange(8, 8);
+  await pressed(1);
+  assert.equal(fake.prompt.value, 'Un phare dan');
+  assert.deepEqual(sent, []);
+  // Nothing said (the arrow pressed at once, under 0,3 s): what the box holds leaves, as without the microphone.
+  await pressed(0.1);
+  assert.deepEqual(sent, ['Un phare dan']);
+  // While the microphone opens: let go as at a second click, and sent.
+  sent.length = 0;
+  const opening = fake.dictation.toggle('chat');
+  assert.equal(fake.dictation.busy('chat'), true);
+  fake.dictation.sendAfter('chat', then);
+  assert.equal(fake.dictation.busy(), false);
+  await opening;
+  assert.deepEqual(sent, ['Un phare dan']);
+  assert.ok(fake.tracks.every(track => track.stopped));
+});
+
+test('(0.6.514) a click of the mouse gives the focus back to the box; the keys and a finger leave it', async () => {
+  const fake = dictationOn({ text: 'il répare son filet' });
+  await fake.dictation.refresh();
+  const click = more => {
+    // (The browser gives the focus to a button clicked.)
+    fake.chatMic.focus();
+    fake.chatMic.onclick({ preventDefault() {}, ...more });
+  };
+  const listening = () => settled(() => Boolean(fake.options.querySelector('.dictation-strip')));
+  fake.prompt.value = 'Un vieux pêcheur, au port.';
+  fake.prompt.setSelectionRange(18, 18);
+  // The mouse: listening, the focus in the box, its cursor where it was, the page not scrolled.
+  const focused = [];
+  const own = fake.prompt.focus;
+  fake.prompt.focus = function (options) {
+    focused.push(options);
+    return own.call(this, options);
+  };
+  click({ pointerType: 'mouse', detail: 1 });
+  await listening();
+  assert.equal(fake.document.activeElement, fake.prompt);
+  assert.deepEqual(focused, [{ preventScroll: true }]);
+  assert.deepEqual([fake.prompt.selectionStart, fake.prompt.selectionEnd], [18, 18]);
+  // Nothing of it ends the dictation; the bubbles say what they did.
+  await new Promise(resolve => setTimeout(resolve, 350));
+  assert.equal(fake.dictation.busy('chat'), true);
+  assert.equal(fake.chatMic.title, 'Terminer la dictée (Ctrl+M)');
+  assert.equal(fake.dictation.sendTip('chat'), SEND_NOW);
+  // Entrée in the box then (app.js: sendAfterDictation): ended, written at the cursor, sent once.
+  const { sent, then } = sender(fake);
+  hear(fake, 1);
+  fake.dictation.sendAfter('chat', then);
+  await settled(() => !fake.dictation.busy());
+  assert.deepEqual(sent, ['Un vieux pêcheur, il répare son filet au port.']);
+
+  // The keys (Tab to the microphone, then Entrée or Espace: no pointer): the focus stays on it, and Entrée there is
+  // its click, which ends the dictation without sending.
+  sent.length = 0;
+  fake.prompt.value = '';
+  click({ pointerType: '', detail: 0 });
+  await listening();
+  assert.equal(fake.document.activeElement, fake.chatMic);
+  hear(fake, 1);
+  fake.chatMic.onclick({ preventDefault() {}, pointerType: '', detail: 0 });
+  await settled(() => !fake.dictation.busy());
+  assert.deepEqual([fake.prompt.value, sent], ['il répare son filet', []]);
+  // A finger: its keyboard on screen would open, the focus stays. Ctrl+M: where it was.
+  click({ pointerType: 'touch', detail: 1 });
+  await listening();
+  assert.equal(fake.document.activeElement, fake.chatMic);
+  press(fake, 'Escape', fake.document.body);
+  fake.chatMic.focus();
+  press(fake, 'm', fake.prompt, { ctrlKey: true });
+  await listening();
+  assert.equal(fake.document.activeElement, fake.chatMic);
+  press(fake, 'Escape', fake.document.body);
+  // Another box clicked while the microphone opened: the focus is not taken from it.
+  const other = new Field(fake.document, { id: 'negative' });
+  fake.document.body.append(other);
+  fake.chatMic.onclick({ preventDefault() {}, pointerType: 'mouse', detail: 1 });
+  other.focus();
+  await listening();
+  assert.equal(fake.document.activeElement, other);
+  press(fake, 'Escape', fake.document.body);
+  // Not in the Bobine, whose strip takes the place of its words.
+  const bobineMic = fake.dictation.mic('bobine');
+  fake.ask.append(bobineMic);
+  bobineMic.focus();
+  bobineMic.onclick({ preventDefault() {}, pointerType: 'mouse', detail: 1 });
+  await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
+  assert.equal(fake.document.activeElement, bobineMic);
+  press(fake, 'Escape', fake.document.body);
+  assert.equal(fake.dictation.busy(), false);
+});
+
+test('(0.6.514) armed in one conversation, its words never leave in another one shown meanwhile', async () => {
+  const fake = dictationOn({ text: 'une vague' });
+  let conversation = 'a';
+  fake.dictation.adopt(fake.chatMic, 'chat', { scope: () => conversation });
+  await fake.dictation.refresh();
+  const { sent, then } = sender(fake);
+  let answer;
+  fake.said.wait = new Promise(done => (answer = done));
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  fake.dictation.sendAfter('chat', then);
+  await settled(() => fake.asked('dictation/transcribe').length === 1);
+  conversation = 'b';
+  answer();
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, '');
+  assert.equal(fake.notices.at(-1), 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « une vague »');
+  assert.deepEqual(sent, []);
 });
 
 // ------------------------------------------------------------------ Paramètres › Moodix AI › Dictée

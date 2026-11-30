@@ -1450,10 +1450,16 @@ function updateControls() {
       state.operation ||
       state.loadingHistory,
   );
-  // (0.6.452) Nor while the dictation listens or writes in the box: its words are not there yet.
-  const dictating = state.dictation?.busy('chat') ? DICTATING : '';
+  // (0.6.452) Nor while the dictation listens or writes in the box: its words are not there yet. (0.6.514) Lit then,
+  // the box empty or not, unless something else holds it: a press ends the listening, and the message leaves with its
+  // words (sendAfterDictation). Its bubble and its name say so.
+  const dictating = state.dictation?.busy('chat')
+    ? (!state.sendHeld && state.dictation.sendTip?.('chat')) || DICTATING
+    : '';
   $('send').disabled =
-    state.sendHeld || Boolean(dictating) || (!$('prompt').value.trim() && !state.images.length && !state.videos.length);
+    state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length);
+  const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
+  if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
   $('send').hidden = !away && ((state.generating && !proposing) || toolBusy || queueHolds);
   if ((away || dictating) && $('send').dataset) $('send').dataset.tip = away || dictating;
   else if ($('send').dataset?.tip) delete $('send').dataset.tip;
@@ -3782,8 +3788,31 @@ function takeBackAside(kept = state.aside) {
   setConversationTitle((state.historyItems || []).find(item => item.id === kept.conversationId)?.title || kept.title);
 }
 
+/**
+ * (0.6.514) « Envoyer » or Entrée while the dictation listens or writes in the box: it ends as at a second click on the
+ * microphone, and the message leaves once its words are written, once, in the conversation where it was pressed (his
+ * words: « Il appuierait une seule fois au lieu de 2 »). What holds a message besides (a reply under way, a work in
+ * another conversation, the history being read) still holds it: the words are written, nothing leaves.
+ */
+function sendAfterDictation() {
+  const pressedIn = state.conversationId ?? '';
+  state.dictation.sendAfter(
+    'chat',
+    state.sendHeld
+      ? null
+      : () => {
+          if ((state.conversationId ?? '') !== pressedIn) return;
+          // (Its box was empty when the dictation ended: « Envoyer » greyed until it is read again here.)
+          updateControls();
+          $('chat-form').requestSubmit();
+        },
+  );
+}
 async function sendMessage(event) {
   event.preventDefault();
+  // (0.6.514) The arrow pressed while the dictation listens or writes in the box: it ends, and the message leaves
+  // after it. Sent from elsewhere (« Reprendre la demande »): nothing, as before, while its words are to come.
+  if (state.dictation?.busy('chat')) return event.submitter === $('send') ? sendAfterDictation() : undefined;
   // One work at a time (0.6.81): written in another conversation, the message waits for its end.
   if (state.work && !shownHere(state.work.conversationId)) return notice(workHeld());
   if ($('send').disabled) {
@@ -5896,6 +5925,8 @@ $('prompt').oninput = resizePrompt;
 $('prompt').onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
+    // (0.6.514) While the dictation listens or writes in the box: Entrée ends it, and the message leaves after it.
+    if (state.dictation?.busy('chat')) return void sendAfterDictation();
     $('chat-form').requestSubmit();
   }
 };

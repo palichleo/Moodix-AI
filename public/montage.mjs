@@ -3594,7 +3594,7 @@ export function setupMontage({
     // (0.6.456, Bobine Pro, B01) The field, the dictation and the arrow: no Éclipse at its left any more.
     const box = node('div', 'bobine-ask-field'),
       field = node('textarea', 'bobine-ask-words'),
-      send = button('bobine-ask-send', '', () => void ask(), 'arrow', 'Demander à Moodix AI');
+      send = button('bobine-ask-send', '', () => askPressed(), 'arrow', 'Demander à Moodix AI');
     Object.assign(field, { value: wish, rows: 1, maxLength: 2000, placeholder: 'Demandez un film, une suite…' });
     field.setAttribute('aria-label', 'Demander à Moodix AI : un film, une suite');
     field.oninput = () => {
@@ -3605,7 +3605,7 @@ export function setupMontage({
     field.onkeydown = event => {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
       event.preventDefault?.();
-      void ask();
+      askPressed();
     };
     // (0.6.452, D10) The microphone of the dictation, at the left of the arrow; greyed while the Bobine is at work
     // (its field is closed then).
@@ -3633,12 +3633,17 @@ export function setupMontage({
       // (0.6.175) A work outside the Bobine: the words can be written meanwhile, not sent.
       held = Boolean(outside()),
       words = Boolean(wish.trim()),
-      // (0.6.452) Nor while the dictation listens or writes in the field: its words are not there yet.
-      dictating = Boolean(dictation?.busy('bobine'));
+      // (0.6.452) Nor while the dictation listens or writes in the field: its words are not there yet. (0.6.514) Lit
+      // then, its words to come, unless something else holds it: a press ends it and asks after it (askPressed).
+      dictating = Boolean(dictation?.busy('bobine')),
+      pressable = dictating && !taken && !held,
+      name = pressable ? dictation.sendTip?.('bobine') || DICTATING : 'Demander à Moodix AI',
+      tip = dictating && !pressable ? DICTATING : name;
     field.disabled = taken;
-    send.disabled = taken || held || !words || dictating;
-    if (dictating) send.title = DICTATING;
-    else if (send.title === DICTATING || send.dataset?.tip === DICTATING) send.title = 'Demander à Moodix AI';
+    send.disabled = taken || held || (!words && !dictating);
+    // (Its bubble takes the title: public/help-tips.mjs.)
+    if ((send.dataset?.tip ?? send.title) !== tip) send.title = tip;
+    if (send.getAttribute?.('aria-label') !== name) send.setAttribute?.('aria-label', name);
     box.dataset.state = words && !taken && !held && !dictating ? 'typed' : 'rest';
     dictation?.repaint();
   }
@@ -3728,13 +3733,32 @@ export function setupMontage({
     return [plate];
   }
   /**
+   * (0.6.514) The arrow of the field, or Entrée there: while the dictation listens or writes in it, it ends as at a
+   * second click on the microphone, and the request is asked once its words are written (once, in this bobine). What
+   * holds a request besides (the Bobine at work, a work outside it) still holds it: the words written, nothing asked.
+   */
+  function askPressed() {
+    if (!dictation?.busy('bobine')) return void ask();
+    const bobine = montage?.id,
+      free = Boolean(arrange) && !busy() && !outside();
+    dictation.sendAfter?.(
+      'bobine',
+      free
+        ? () => {
+            if (montage?.id === bobine) void ask();
+          }
+        : null,
+    );
+  }
+  /**
    * The request written under the preview, asked to Moodix AI: its plan is laid on the bobine in takes
    * to create, after its end (and the texts of those that had none written), in one step of « Annuler ».
    * Nothing is created: the user reads, then « Créer ». Nothing of what they laid is changed.
    */
   async function ask() {
     const request = wish.trim();
-    // (0.6.452) Entrée while the dictation listens or writes: its words come first.
+    // (0.6.452) Entrée while the dictation listens or writes: its words come first. (0.6.514) Pressed by the user, the
+    // request is asked after them (askPressed); asked from elsewhere (a film of the Chat), nothing yet.
     if (dictation?.busy('bobine')) return;
     if (!arrange || !request || busy() || heldOutside()) return;
     stop();

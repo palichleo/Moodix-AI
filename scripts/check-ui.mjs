@@ -21,7 +21,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Gallery } from '../lib/gallery.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
-import { DICTATING, LISTEN_PLACEHOLDER, UNAVAILABLE } from '../public/dictation.mjs';
+import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const local = process.env.LOCALAPPDATA || '';
@@ -2390,7 +2390,11 @@ try {
           if (!strip?.getClientRects().length || ['attach', 'model-choice', 'effort-choice'].some(id => document.getElementById(id).getClientRects().length)) return false;
           const bars = [...strip.querySelectorAll('.dictation-bars > i')];
           return bars.length === 34 && bars.some(bar => parseFloat(bar.style.height) > 4) && Boolean(strip.querySelector('.dictation-hint kbd')) && mic.classList.contains('is-listening') &&
-            mic.getAttribute('aria-pressed') === 'true' && send.disabled && send.dataset.tip === ${said(DICTATING)} && document.getElementById('prompt').placeholder === ${said(LISTEN_PLACEHOLDER)};
+            mic.getAttribute('aria-pressed') === 'true' &&
+            document.getElementById('prompt').placeholder === ${said(LISTEN_PLACEHOLDER)} &&
+            // (0.6.514) The arrow lit while it listens, the box empty: a press would end it, then send.
+            !send.disabled && send.dataset.tip === ${said(SEND_NOW)} &&
+            send.getAttribute('aria-label') === ${said(SEND_NOW)};
         })()`),
       { within: 4000 },
     );
@@ -2444,7 +2448,8 @@ try {
     dictationSaid = 'Invente la suite.';
     // (0.6.455) A beep heard first here too (a bar raised), as in the Studio below.
     await run(
-      'Dictée (Bobine) : sa bande à la place de la demande, la flèche attend',
+      // (0.6.514) Its arrow lit while it listens: a press would end it, then ask (askPressed).
+      'Dictée (Bobine) : sa bande à la place de la demande, la flèche transcrit et envoie',
       async () => {
         if (!(await click('#bobine-open'))) return false;
         // (The Bobine shown a moment after its click.)
@@ -2458,8 +2463,8 @@ try {
             send = box?.querySelector(':scope > .bobine-ask-send');
           if (!strip?.getClientRects().length || strip.nextElementSibling !== mic || !send) return false;
           const bars = [...strip.querySelectorAll('.dictation-bars > i')];
-          return !box.querySelector('.bobine-ask-words').getClientRects().length && bars.length === 22 && bars.some(bar => parseFloat(bar.style.height) > 4) && send.disabled &&
-            (send.dataset.tip || send.title) === ${said(DICTATING)} && mic.classList.contains('is-listening') && box.dataset.state === 'rest';
+          return !box.querySelector('.bobine-ask-words').getClientRects().length && bars.length === 22 && bars.some(bar => parseFloat(bar.style.height) > 4) && !send.disabled &&
+            (send.dataset.tip || send.title) === ${said(SEND_NOW)} && mic.classList.contains('is-listening') && box.dataset.state === 'rest';
         })()`),
       { within: 4000 },
     );

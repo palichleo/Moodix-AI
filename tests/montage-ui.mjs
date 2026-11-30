@@ -101,7 +101,7 @@ const INTENTION = 'Prise d’une bobine, demandée dans la Bobine.',
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null } = {}) {
+function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -190,6 +190,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(takeFilm ? { takeFilm } : {}),
     // (0.6.464) What reads the models that make videos again (the tools of the Studio).
     ...(relist ? { relist } : {}),
+    // (0.6.514) The dictation of its field (public/dictation.mjs), as the test makes it.
+    ...(dictation ? { dictation } : {}),
     halt: () => void halted++,
     api,
     // (`canvas`: a canvas that draws, for the Flux.)
@@ -2980,6 +2982,84 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
   send().onclick();
   await settle();
   assert.deepEqual(asked[1].previous, [{ request: 'Invente la suite.', say: 'Deux prises : il se lève, puis la mer.' }]);
+});
+
+/**
+ * (0.6.514) The dictation of the field as public/dictation.mjs is to the Bobine: `listen()` begins it, `done(words)`
+ * ends it as it does (its end said to who follows it, then its words in the field, then what the arrow armed).
+ */
+function fakeDictation(field) {
+  const watchers = [],
+    d = { phase: '', armed: null, presses: [] },
+    changed = () => watchers.forEach(run => run());
+  return Object.assign(d, {
+    mic: () => new Fake('button', 'dictation-mic in-bobine'),
+    busy: where => Boolean(d.phase) && (!where || where === 'bobine'),
+    watch: run => watchers.push(run),
+    repaint() {},
+    sendTip: () => (d.armed ? 'Envoi prévu à la fin de la transcription' : d.phase ? 'Transcrire et envoyer' : ''),
+    sendAfter: (where, then) => {
+      d.presses.push(where + (then ? ' armed' : ' held'));
+      d.armed = then;
+      d.phase = 'writing';
+      changed();
+      return true;
+    },
+    listen: () => ((d.phase = 'listening'), changed()),
+    done: words => {
+      const then = d.armed;
+      Object.assign(d, { phase: '', armed: null });
+      changed();
+      Object.assign(field(), { value: field().value + words }).oninput();
+      then?.();
+    },
+  });
+}
+
+test('(0.6.514) the arrow of the field while the dictation listens: one press, it asks after it', async () => {
+  const dictation = Object.assign(fakeDictation(() => dictation.field()), { field: null }),
+    { f, asked, send, state } = await asking({ dictation });
+  dictation.field = () => find(f.get('bobine-ask')[0], 'bobine-ask-words')[0];
+  const arrow = () => [send().disabled, send().title, send().getAttribute('aria-label')];
+  // At rest, the field empty: greyed, as before.
+  assert.deepEqual(arrow(), [true, 'Demander à Moodix AI', 'Demander à Moodix AI']);
+  // Listening, the field still empty (its words to come): lit, and it says what it does.
+  dictation.listen();
+  assert.deepEqual([...arrow(), state()], [false, 'Transcrire et envoyer', 'Transcrire et envoyer', 'rest']);
+  send().onclick();
+  await settle();
+  assert.deepEqual([dictation.presses, asked.length], [['bobine armed'], 0]);
+  assert.equal(send().title, 'Envoi prévu à la fin de la transcription');
+  // Its words written: asked with them, once.
+  dictation.done('Invente la suite.');
+  await settle();
+  assert.deepEqual([asked.length, asked[0].request], [1, 'Invente la suite.']);
+  assert.equal(f.ui.state().arranging.request, 'Invente la suite.');
+});
+
+test('(0.6.514) the arrow pressed while a work holds the Bobine: the dictation ends, nothing asked', async () => {
+  let why = 'Une création du Studio est en cours.',
+    dictation;
+  dictation = Object.assign(fakeDictation(() => dictation.field()), { field: null });
+  const { f, asked, send, enter } = await asking({ dictation, busyWith: () => why });
+  dictation.field = () => find(f.get('bobine-ask')[0], 'bobine-ask-words')[0];
+  dictation.listen();
+  // Greyed by that work: it says the dictation's words, not « Transcrire et envoyer ».
+  assert.deepEqual(
+    [send().disabled, send().title, send().getAttribute('aria-label')],
+    [true, 'La dictée n’a pas encore écrit son texte.', 'Demander à Moodix AI'],
+  );
+  // Entrée in the field: the listening ends, its words come, nothing is asked.
+  enter();
+  assert.deepEqual(dictation.presses, ['bobine held']);
+  dictation.done('Invente la suite.');
+  await settle();
+  assert.deepEqual([asked.length, dictation.field().value], [0, 'Invente la suite.']);
+  // That work over: asked by hand, as before.
+  why = null;
+  enter();
+  await settle();
+  assert.deepEqual([asked.length, asked[0].request], [1, 'Invente la suite.']);
 });
 
 test('what Moodix AI laid is said while it is the last step: a change by hand, and its line is gone (0.6.162)', async () => {
