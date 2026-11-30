@@ -1512,9 +1512,10 @@ test('a plan of a montage is made at the size of its film, as a size chosen in t
   assert.deepEqual((await w.runtime.foreseen(sized)).expected, { seconds: 87, exact: true });
 });
 
-test('(0.6.211) Studio · the camera, from its piece to the engine: the sentence its window shows is the one the job is given; the take keeps the prompt as written and gives the camera back', async () => {
+test('(0.6.211, 0.6.521) Studio · the camera, from its ball to the engine: the sentence of the movement the ball makes is the one the job is given; the take keeps the prompt as written and gives the camera back', async () => {
   // (LOTS.md, lot 14) The page of the Studio as it is, on the real router and runtime, the engine alone in memory:
-  // « Ajouter › Caméra », its two lists, « Générer »; then the take made, looked at and made again.
+  // the block « Caméra », its ball, « Générer »; then the take made, looked at and made again. (0.6.521: the ball of
+  // claude_design/camera-boule-30-11 in place of the menu; what goes to the engine is what the menu sent.)
   const w = world([variant('ltx25'), variant('wan22'), variant('minimax_h3')]),
     page = await studioPage(w);
   try {
@@ -1526,59 +1527,63 @@ test('(0.6.211) Studio · the camera, from its piece to the engine: the sentence
         pick.value = tool.id;
         pick.onchange();
       },
-      // (0.6.257) The block « Caméra » under the images, turned on; its menu, opened by its ball.
       block = () => body.find('studio-camera-block')[0],
-      pane = () => body.find('camera-menu')[0],
-      // (0.6.215) A movement is a case pressed, a speed one of three choices.
-      set = (at, value) =>
-        pane()
-          .find(at === 0 ? 'camera-menu-option' : 'studio-camera-speed')
-          .find(item => (at === 0 ? item.dataset.move : item.dataset.speed) === value)
-          .onclick(),
-      shown = () => pane().find('camera-menu-sentence')[0].textContent.replace(/^« | »$/g, '');
+      named = () => block().find('camera-block-name')[0].textContent,
+      // Its aim raised by the keys (Maj and the arrows on the ball, 5° each).
+      raise = steps => {
+        const ball = block().find('camera-block-globe')[0];
+        for (let step = 0; step < steps; step++) ball.onkeydown({ key: 'ArrowUp', shiftKey: true, preventDefault() {} });
+      },
+      sentence = 'The camera slowly tilts up.';
     model('LTX 2.5');
     write(page, 'Le pêcheur lève les yeux');
     block().find('camera-block-switch')[0].onclick();
-    block().find('camera-block-ball')[0].onclick();
-    set(0, 'tilt_up');
-    set(1, 'slow');
-    const sentence = shown();
-    assert.equal(sentence, 'The camera slowly tilts up.');
+    raise(2);
+    assert.equal(named(), 'Panoramique vers le haut');
     // What the Studio sends: its prompt as it is written, the movement and its speed beside it.
     const job = await page.generate(),
       sent = page.lastAction().arguments;
     assert.deepEqual([sent.prompt, sent.camera, sent.camera_speed], ['Le pêcheur lève les yeux', 'tilt_up', 'slow']);
-    // What the engine is given: that prompt, then the sentence the window showed, to the letter.
+    // What the engine is given: that prompt, then the sentence of that movement, as the menu of 0.6.257 gave it.
     assert.equal(job.parameters.prompt, 'Le pêcheur lève les yeux. ' + sentence);
     // What the take keeps: the prompt as written, the choice, the sentence beside them.
     const [record] = w.saved;
-    assert.deepEqual([record.prompt, record.parameters.camera, record.parameters.camera_prompt], ['Le pêcheur lève les yeux', { move: 'tilt_up', speed: 'slow' }, sentence]);
+    assert.deepEqual([record.prompt, record.parameters.camera, record.parameters.camera_prompt], [
+      'Le pêcheur lève les yeux',
+      { move: 'tilt_up', speed: 'slow' },
+      sentence,
+    ]);
     assert.equal(page.prompt().value, 'Le pêcheur lève les yeux', 'the prompt of the Studio is as it was written');
     // Made again as it is: the same prompt to the engine, the sentence once.
     assert.equal((await page.generate()).parameters.prompt, job.parameters.prompt);
-    // The camera taken away, then the take looked at (« Afficher dans le Studio »): its prompt, its camera back on
-    // the plateau; made again from there, the engine is given what it was given the first time.
+    // The camera turned off, then the take looked at (« Afficher dans le Studio »): its prompt, its camera back on
+    // the ball; made again from there, the engine is given what it was given the first time.
     block().find('camera-block-switch')[0].onclick();
     assert.equal((await page.generate()).parameters.prompt, 'Le pêcheur lève les yeux');
     page.studio.show(record);
-    assert.deepEqual([page.prompt().value, block().find('camera-block-ball')[0].attributes['aria-label']], ['Le pêcheur lève les yeux', 'Caméra · Panoramique vers le haut, lent']);
+    assert.deepEqual([page.prompt().value, named()], ['Le pêcheur lève les yeux', 'Panoramique vers le haut']);
     assert.equal((await page.generate()).parameters.prompt, job.parameters.prompt);
-    // (0.6.221) MiniMax H3 takes it too: the same piece, not greyed, and its engine is given the prompt with the
+    // (0.6.221) MiniMax H3 takes it too: the same ball, not greyed, and its engine is given the prompt with the
     // same sentence; its take keeps the prompt as written, the choice and the sentence beside it.
     model('MiniMax H3 Omni');
     assert.doesNotMatch(block().className, /is-off/);
     const other = await page.generate();
     assert.deepEqual(
-      [other.parameters.prompt, page.lastAction().arguments.camera, page.lastAction().arguments.camera_speed, w.saved[0].prompt, w.saved[0].parameters.camera, w.saved[0].parameters.camera_prompt],
-      [job.parameters.prompt, 'tilt_up', 'slow', 'Le pêcheur lève les yeux', { move: 'tilt_up', speed: 'slow' }, sentence],
+      [other.parameters.prompt, page.lastAction().arguments.camera, page.lastAction().arguments.camera_speed],
+      [job.parameters.prompt, 'tilt_up', 'slow'],
     );
+    assert.deepEqual([w.saved[0].prompt, w.saved[0].parameters.camera, w.saved[0].parameters.camera_prompt], [
+      'Le pêcheur lève les yeux',
+      { move: 'tilt_up', speed: 'slow' },
+      sentence,
+    ]);
     assert.equal(w.saved[0].workflowName, 'MiniMax H3 Omni');
   } finally {
     page.restore();
   }
 });
 
-test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra): its piece sets its two settings, nothing is added to the prompt', async () => {
+test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra): its ball sets its two settings (0.6.521), nothing is added to the prompt', async () => {
   // The family wan22_camera has the settings `camera` (the ids of the list, « none » for no camera) and
   // `camera_speed` (a number). The model as it is shipped (0.6.223): both fixed, as its eight steps, which may
   // be twenty. (Its start image left free here: this page gives none.)
@@ -1606,69 +1611,89 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
         pick.onchange();
       },
       add = () => body.find('studio-add')[0],
-      pane = () => body.find('studio-camera-window')[0],
-      cards = () => pane().find('studio-camera-move'),
-      card = move => cards().find(item => item.dataset.move === move),
-      speed = id => pane().find('studio-camera-speed').find(item => item.dataset.speed === id),
-      // (The window closes with each creation: opened again from its case when it is not there.)
-      open = () => void (pane() ?? body.find('studio-camera')[0].children[0].children[0].onclick()),
-      greyed = () => cards().filter(item => item.className.includes('is-off')).map(item => item.dataset.move + ':' + item.find('studio-camera-move-note')[0].textContent);
+      // (0.6.521) Its own piece « Caméra » and its small scenes are gone: the block of the others, the same ball.
+      block = () => body.find('studio-camera-block')[0],
+      ball = () => block().find('camera-block-globe')[0],
+      name = () => block().find('camera-block-name')[0],
+      chips = () => block().find('camera-block-effects')[0].children,
+      keys = (key, times, more = {}) => {
+        for (let step = 0; step < times; step++) ball().onkeydown({ key, ...more, preventDefault() {} });
+      },
+      // The camera dragged around the subject by (dx, dy) pixels (no box here: a pixel is a unit of the globe).
+      drag = (dx, dy) => {
+        ball().onpointerdown({ target: { closest: () => null }, clientX: 0, clientY: 0, preventDefault() {} });
+        ball().onpointermove({ clientX: dx, clientY: dy });
+        ball().onpointerup();
+      },
+      DEG = (Math.PI * 68) / 180;
     model('Wan 2.2 Caméra');
     write(page, 'Le pêcheur lève les yeux');
+    assert.equal(body.find('studio-camera').length, 0);
     add().children[0].onclick();
-    add().children[2].children.find(item => item.children?.[0]?.textContent === 'Caméra').onclick();
-    // Its window: an orbit and a crane are its own; what it has not is greyed « indisponible », with why.
-    assert.deepEqual(greyed(), ['zoom_in:indisponible', 'zoom_out:indisponible', 'handheld:indisponible', 'follow:indisponible']);
-    assert.equal(card('zoom_in').attributes['aria-label'], 'Zoom avant, indisponible. Wan 2.2 Caméra ne fait pas ce mouvement.');
-    assert.deepEqual([card('orbit_left').attributes['aria-disabled'] ?? null, card('crane_up').className], [null, 'studio-camera-move']);
-    // Nothing is added to the prompt, and the window says so.
-    const added = pane().find('studio-camera-added')[0];
-    assert.deepEqual([added.children[0].textContent, added.children[1].textContent], ['Lue par le modèle : rien n’est ajouté au prompt.', '']);
-    card('zoom_in').onclick();
-    assert.deepEqual(cards().filter(item => item.className.includes('is-chosen')).map(item => item.dataset.move), ['dolly_in']);
-    card('orbit_left').onclick();
-    speed('fast').onclick();
-    assert.deepEqual([cards().filter(item => item.className.includes('is-chosen')).map(item => item.dataset.move), pane().dataset.speed, added.children[1].textContent], [['orbit_left'], 'fast', '']);
+    assert.equal(add().children[2].children.filter(item => /Caméra/.test(item.children?.[0]?.textContent ?? '')).length, 0);
+    add().children[0].onclick();
+    // What it has not is greyed, why in the bubble: the three chips; an orbit and a crane are its own.
+    block().find('camera-block-switch')[0].onclick();
+    assert.deepEqual([chips().map(chip => chip.disabled), chips().map(chip => chip.dataset.tip)], [
+      [true, true, true],
+      ['Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.'],
+    ]);
+    drag(-60 * DEG, 0);
+    assert.deepEqual([name().textContent, name().dataset.state, name().dataset.tip ?? ''], ['Orbite gauche', 'ok', '']);
     // « Générer »: the prompt as written, no argument of the camera; its two settings go as the user's own change,
-    // and the engine reads them. Nothing is added to its prompt.
+    // and the engine reads them (twice as far as a normal turn: fast, 2). Nothing is added to its prompt.
     const job = await page.generate(),
       sent = page.lastAction().arguments;
     assert.deepEqual([sent.prompt, 'camera' in sent, 'camera_speed' in sent], ['Le pêcheur lève les yeux', false, false]);
     assert.deepEqual([page.lastRevise().edits.camera, page.lastRevise().edits.camera_speed], ['orbit_left', 2]);
-    assert.deepEqual([job.parameters.prompt, job.parameters.camera, job.parameters.camera_speed, job.parameters.steps], ['Le pêcheur lève les yeux', 'orbit_left', 2, 8]);
+    assert.deepEqual(
+      [job.parameters.prompt, job.parameters.camera, job.parameters.camera_speed, job.parameters.steps],
+      ['Le pêcheur lève les yeux', 'orbit_left', 2, 8],
+    );
     // The take keeps them as its settings; no sentence beside its prompt.
     const [record] = w.saved;
-    assert.deepEqual([record.workflowName, record.prompt, record.parameters.camera, record.parameters.camera_speed, record.parameters.camera_prompt], ['Wan 2.2 Caméra', 'Le pêcheur lève les yeux', 'orbit_left', 2, undefined]);
-    // At the normal speed, the speed is not a change: the movement alone goes.
-    open();
-    speed('normal').onclick();
-    card('crane_up').onclick();
+    assert.deepEqual(
+      [record.workflowName, record.prompt, record.parameters.camera, record.parameters.camera_speed, record.parameters.camera_prompt],
+      ['Wan 2.2 Caméra', 'Le pêcheur lève les yeux', 'orbit_left', 2, undefined],
+    );
+    // Brought back to the front by the arrows, then raised with its aim (Alt): a crane at the normal speed, which is
+    // not a change: the movement alone goes.
+    keys('ArrowRight', 12);
+    keys('ArrowUp', 4, { altKey: true });
+    assert.equal(name().textContent, 'Grue montante');
     const next = await page.generate();
-    assert.deepEqual([page.lastRevise().edits.camera, 'camera_speed' in page.lastRevise().edits, next.parameters.camera, next.parameters.camera_speed], ['crane_up', false, 'crane_up', 1]);
-    // That take looked at (« Afficher dans le Studio »): its camera back on the plateau, as it was set.
-    open();
-    card('static').onclick();
+    assert.deepEqual(
+      [page.lastRevise().edits.camera, 'camera_speed' in page.lastRevise().edits, next.parameters.camera, next.parameters.camera_speed],
+      ['crane_up', false, 'crane_up', 1],
+    );
+    // That take looked at (« Afficher dans le Studio »): its camera back on the ball, as it was set.
     page.studio.show(record);
-    assert.equal(body.find('studio-camera')[0].children[0].children[0].title, 'Caméra · Orbite gauche, rapide');
-    // Under LTX 2.5 the camera is a sentence of the prompt, and an orbit is not held by the words: « Générer » says
-    // so and makes nothing, rather than a video without the camera shown on the plateau.
+    assert.deepEqual([name().textContent, name().dataset.state], ['Orbite gauche', 'ok']);
+    // Under LTX 2.5 the camera is a sentence of the prompt, and an orbit is not held by the words: the name greyed,
+    // why in its bubble; « Générer » makes the video without it (warned, not refused: his rule of 30/11).
     model('LTX 2.5');
     write(page, 'Le pêcheur lève les yeux');
-    assert.equal(await page.generate(), null);
-    assert.equal(
-      body.find('studio-error')[0]?.textContent,
-      'Caméra : « Orbite gauche » ne part pas avec LTX 2.5. Pas fiable par les mots seuls : à l’essai, la caméra est restée fixe.',
-    );
-    // (0.6.257) Its block says so too, the orbit greyed with why under its name.
-    const said = body.find('studio-camera-block')[0];
-    assert.deepEqual([said.className.includes('is-refused'), said.find('camera-block-why')[0].textContent], [true, 'Pas fiable par les mots seuls : à l’essai, la caméra est restée fixe.']);
-    // And a movement that model has not, the other way: a zoom chosen under LTX 2.5 (in its block), then Wan 2.2 Caméra.
-    said.find('camera-block-ball')[0].onclick();
-    body.find('camera-menu')[0].find('camera-menu-option').find(item => item.dataset.move === 'zoom_in').onclick();
+    assert.deepEqual([block().className.includes('is-refused'), name().dataset.state, name().dataset.tip], [
+      true,
+      'off',
+      'LTX 2.5 ne sait pas tourner autour du sujet : la vidéo partira sans ce mouvement. Wan 2.2 Caméra le sait.',
+    ]);
+    const plain = await page.generate();
+    assert.deepEqual([plain.parameters.prompt, 'camera' in page.lastAction().arguments], ['Le pêcheur lève les yeux', false]);
+    // And a movement that model has not, the other way: a zoom set under LTX 2.5, then Wan 2.2 Caméra: the name
+    // greyed, why in its bubble; « Générer » makes it with no camera.
+    keys('ArrowRight', 12);
+    chips()[0].onclick();
+    assert.deepEqual([name().textContent, name().dataset.state], ['Zoom avant', 'ok']);
     model('Wan 2.2 Caméra');
     write(page, 'Le pêcheur lève les yeux');
-    assert.equal(await page.generate(), null);
-    assert.equal(body.find('studio-error')[0]?.textContent, 'Caméra : « Zoom avant » ne part pas avec Wan 2.2 Caméra. Wan 2.2 Caméra ne fait pas ce mouvement.');
+    assert.deepEqual([name().textContent, name().dataset.state, name().dataset.tip], [
+      'Zoom avant',
+      'off',
+      'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.',
+    ]);
+    const without = await page.generate();
+    assert.deepEqual([without.parameters.prompt, without.parameters.camera], ['Le pêcheur lève les yeux', 'none']);
   } finally {
     page.restore();
   }

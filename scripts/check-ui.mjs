@@ -209,130 +209,115 @@ const STUDIO_LAYOUT = `(async () => {
         else add.click();
         if (document.querySelector('#studio-view .studio-add-menu:not([hidden])')) found.push(name + ' : la liste « Ajouter » reste ouverte');
       }
-      // (0.6.211) The camera, with a model that takes it (LTX 2.5, Wan 2.2): added from that list, its window
-      // shown once the Studio is drawn, whole in the page, with its two lists of glass and the sentence it adds
-      // to the prompt; taken back by « Retirer », so that what follows is read without it.
-      const again = document.querySelector('#studio-view .studio-add-pick');
+      // (0.6.211, 0.6.521) No camera in that list any more, for any model (Wan 2.2 Caméra included): it is the block
+      // under the images.
+      const again = document.querySelector('#studio-view .studio-add-pick'),
+        say = text => found.push(name + ' : ' + text);
       if (again && !again.disabled) {
         again.click();
-        const film = [...document.querySelectorAll('#studio-view .studio-add-menu .glass-menu-item:not(.is-off)')].find(item => item.firstElementChild?.textContent === 'Caméra');
-        if (!film) again.click();
-        else {
-          film.click();
-          await new Promise(resolve => setTimeout(resolve, 0));
-          const pane = document.querySelector('#studio-view .studio-camera-window:popover-open'),
-            box = pane?.getBoundingClientRect();
-          if (!pane) found.push(name + ' : la fenêtre de la Caméra ne s’ouvre pas');
-          else {
-            if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(name + ' : la fenêtre de la Caméra sort de la fenêtre');
-            if (pane.scrollHeight > pane.clientHeight + 1) found.push(name + ' : la fenêtre de la Caméra défile');
-            // (0.6.215) Its movements are small scenes, by family: seventeen cases, the one chosen playing in a
-            // loop; an orbit and a crane greyed, « pas fiable » under their name (the words alone do not hold
-            // them); three speeds.
-            const cards = [...pane.querySelectorAll('.studio-camera-move')],
-              greyed = cards.filter(card => card.classList.contains('is-off')),
-              chosen = cards.filter(card => card.classList.contains('is-chosen')),
-              moving = card => ['world', 'zoom', 'subject'].map(part => getComputedStyle(card.querySelector('.camera-scene-' + part))).filter(style => style.animationName !== 'none');
-            if (cards.length !== 17) found.push(name + ' : la fenêtre de la Caméra montre ' + cards.length + ' mouvements au lieu de 17');
-            if (cards.some(card => !moving(card).length)) found.push(name + ' : un mouvement de la Caméra n’a pas de scène animée (' + cards.filter(card => !moving(card).length).map(card => card.dataset.move).join(', ') + ')');
-            if (chosen.length !== 1 || !moving(chosen[0]).some(style => style.animationPlayState === 'running')) found.push(name + ' : la scène du mouvement choisi ne joue pas');
-            if (cards.some(card => !card.classList.contains('is-chosen') && moving(card).some(style => style.animationPlayState === 'running'))) found.push(name + ' : une scène joue sans être choisie ni survolée');
-            // (0.6.223) Four greyed either way: the orbits and the cranes, « pas fiable », where the sentence
-            // goes into the prompt; the zooms, « À l’épaule » and « Suivi du sujet », « indisponible », for a
-            // model that reads the camera itself (Wan 2.2 Caméra, shipped since this version).
-            const notes = [...new Set(greyed.map(card => card.querySelector('.studio-camera-move-note')?.textContent))],
-              offs = greyed.map(card => card.dataset.move).sort().join(' '),
-              wanted = { 'pas fiable': 'crane_down crane_up orbit_left orbit_right', indisponible: 'follow handheld zoom_in zoom_out' };
-            if (greyed.length !== 4 || greyed.some(card => card.getAttribute('aria-disabled') !== 'true') || notes.length !== 1 || wanted[notes[0]] !== offs)
-              found.push(name + ' : la fenêtre de la Caméra ne grise pas ce qu’elle doit (' + greyed.length + ' grisées : ' + offs + ' ; ' + notes.join(', ') + ')');
-            if (pane.querySelectorAll('.studio-camera-speed').length !== 3) found.push(name + ' : la fenêtre de la Caméra n’a pas ses trois vitesses');
-            if (cards.some(card => card.scrollWidth > card.clientWidth + 1)) found.push(name + ' : un nom de mouvement déborde de sa case');
-            [...pane.querySelectorAll('.studio-window-button')].find(item => item.textContent === 'Retirer')?.click();
-          }
-          if (document.querySelector('#studio-view .studio-camera')) found.push(name + ' : la Caméra n’est pas retirée');
-        }
+        const items = [...document.querySelectorAll('#studio-view .studio-add-menu .glass-menu-item')];
+        if (items.some(item => item.firstElementChild?.textContent === 'Caméra'))
+          say('« Ajouter » propose encore la Caméra');
+        again.click();
       }
-      // (0.6.257, K00 to K02) With a model where the camera is a sentence of the prompt (LTX 2.5, Wan 2.2, MiniMax H3),
-      // no more in that list: its block under the images, turned on by its switch, its movement drawn in a loop; its
-      // menu opened by its ball, whole in the window, never over « Générer », seventeen small balls, the orbits and the
-      // cranes greyed « pas fiable », three speeds; « Au choix du modèle » turns it off, the ball closes the menu.
+      // (0.6.257, 0.6.521, claude_design/camera-boule-30-11) With a model that takes the camera: its block under the
+      // images, turned on by its switch; its ball with the gauge at its left, three chips at its right, « Début » and
+      // « Fin » under it, whole in its column, which does not scroll; nothing in it under 12 px, nothing moving by
+      // itself. On one line (a window under 884 px high), its small ball opens the whole one beside the block, whole
+      // in the window, never over « Générer » nor above its column, closed by Échap. From its rest, the camera dragged
+      // to the left on the sphere is an orbit (an image: seen from three quarters); the wheel brings it nearer; the
+      // switch turns it off again.
       const cameraBlock = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
       if (cameraBlock()) {
-        const toggle = () => cameraBlock()?.querySelector('.camera-block-switch');
+        const toggle = () => cameraBlock()?.querySelector('.camera-block-switch'),
+          named = () => cameraBlock()?.querySelector('.camera-block-name')?.textContent;
         if (toggle()?.getAttribute('aria-checked') !== 'true') toggle()?.click();
-        if (toggle()?.getAttribute('aria-checked') !== 'true') found.push(name + ' : la Caméra ne s’active pas');
+        if (toggle()?.getAttribute('aria-checked') !== 'true') say('la Caméra ne s’active pas');
         const own = cameraBlock().getBoundingClientRect(),
-          column = cameraBlock().closest('.studio-block')?.getBoundingClientRect(),
-          drawing = cameraBlock().querySelector('.camera-ball-line');
-        if (column && (own.left < column.left - 1 || own.right > column.right + 1)) found.push(name + ' : le bloc Caméra sort de sa colonne');
-        // (0.6.262) With it, the column « Entrée » holds without scrolling (by 52 px at 1280 × 720 under LTX 2.5, its
-        // block on a row of 120 px; on one line there now).
-        const input = cameraBlock().closest('.studio-block');
-        if (input && input.scrollHeight > input.clientHeight + 1) found.push(name + ' : la colonne Entrée défile de ' + (input.scrollHeight - input.clientHeight) + ' px avec le bloc Caméra');
-        if (!drawing || getComputedStyle(drawing).animationName !== 'camera-ball-draw') found.push(name + ' : le mouvement de la Caméra ne se dessine pas en boucle');
-        // (0.6.263) As the grain of the room: still while a generation runs and under « Figé », drawn as when it does
-        // not play; resting where it is, the page hidden or a window open over it; looping again after.
+          input = cameraBlock().closest('.studio-block'),
+          column = input?.getBoundingClientRect(),
+          line = cameraBlock().classList.contains('is-line');
+        if (column && (own.left < column.left - 1 || own.right > column.right + 1))
+          say('le bloc Caméra sort de sa colonne');
+        if (input && input.scrollHeight > input.clientHeight + 1)
+          say('la colonne Entrée défile de ' + (input.scrollHeight - input.clientHeight) + ' px avec le bloc Caméra');
+        if (line) {
+          cameraBlock().querySelector('.camera-block-ball')?.click();
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const holder = line ? document.querySelector('#studio-view .camera-block-pane:popover-open') : cameraBlock();
+        if (!holder) say('la fenêtre de la boule de la Caméra ne s’ouvre pas');
         else {
-          const root = document.documentElement,
-            cam = cameraBlock().querySelector(".camera-ball-cam:is([data-way='line'], [data-way='shake'])"),
-            before = { generating: root.dataset.generating, motion: root.dataset.motion, pageHidden: root.dataset.pageHidden },
-            put = (key, value) => (value === undefined ? delete root.dataset[key] : (root.dataset[key] = value)),
-            looks = () => {
-              const line = getComputedStyle(drawing);
-              return [line.animationName, line.animationPlayState, line.strokeDasharray === 'none' ? 'trait' : 'pointillé', cam ? getComputedStyle(cam).animationName : 'none'].join(' ');
-            },
-            seen = {};
-          for (const [key, value, what] of [['generating', 'true', 'pendant une génération'], ['motion', 'fige', 'en « Figé »'], ['pageHidden', 'true', 'la page cachée']]) {
-            put(key, value);
-            seen[what] = looks();
-            put(key, before[key]);
+          const ball = holder.querySelector('.camera-block-globe'),
+            box = ball?.getBoundingClientRect(),
+            pieces = [
+              holder.querySelector('.camera-gauge'),
+              ...holder.querySelectorAll('.camera-block-effects .studio-camera-speed'),
+              ...holder.querySelectorAll('.camera-block-ends .studio-orbit-end'),
+            ].filter(piece => piece?.getBoundingClientRect().height);
+          if (!box?.width || pieces.length !== 6)
+            say('la boule de la Caméra n’a pas ses pièces (' + pieces.length + ' sur 6)');
+          const all = [...holder.querySelectorAll('*'), ...cameraBlock().querySelectorAll('*')],
+            small = item => parseFloat(getComputedStyle(item).fontSize) < 12,
+            tiny = all.filter(item => !item.childElementCount && item.textContent.trim() && small(item)),
+            moving = all.filter(item => getComputedStyle(item).animationName !== 'none'),
+            classes = list => [...new Set(list.map(item => item.className))].join(', ');
+          if (tiny.length) say('texte de la Caméra sous 12 px (' + classes(tiny) + ')');
+          if (moving.length) say('la boule de la Caméra bouge toute seule (' + classes(moving) + ')');
+          if (line) {
+            const pane = holder.getBoundingClientRect(),
+              go = document.querySelector('#studio-view .studio-go-group')?.getBoundingClientRect(),
+              over = go && pane.left < go.right && pane.right > go.left && pane.top < go.bottom && pane.bottom > go.top;
+            if (pane.left < 0 || pane.top < 0 || pane.right > innerWidth || pane.bottom > innerHeight)
+              say('la fenêtre de la boule sort de la fenêtre');
+            if (over) say('la fenêtre de la boule passe sur « Générer »');
+            if (column && pane.top < column.top - 1)
+              say('la fenêtre de la boule monte ' + Math.round(column.top - pane.top) + ' px au-dessus de sa colonne');
+            if (holder.scrollHeight > holder.clientHeight + 1) say('la fenêtre de la boule défile');
           }
-          const dialog = document.createElement('dialog');
-          document.body.append(dialog);
-          dialog.setAttribute('open', '');
-          seen['une fenêtre ouverte'] = looks();
-          dialog.remove();
-          seen['après'] = looks();
-          // Still, its line is its own (dashed for « Suivi », whole otherwise); playing, it is drawn by its dashes.
-          const own = drawing.getAttribute('stroke-dasharray') ? 'pointillé' : 'trait',
-            going = cam ? (cam.dataset.way === 'shake' ? 'camera-ball-shake' : 'camera-ball-go') : 'none',
-            wanted = {
-              'pendant une génération': 'none running ' + own + ' none',
-              'en « Figé »': 'none running ' + own + ' none',
-              'la page cachée': 'camera-ball-draw paused pointillé ' + going,
-              'une fenêtre ouverte': 'camera-ball-draw paused pointillé ' + going,
-              'après': 'camera-ball-draw running pointillé ' + going,
-            };
-          for (const [what, state] of Object.entries(seen))
-            if (state !== wanted[what]) found.push(name + ' : la boule de la Caméra ' + what + ' : « ' + state + ' », attendu « ' + wanted[what] + ' »');
+          if (box?.width) {
+            // (0.6.521) Every model of a mode shares its draft, and its ball: left as it was found (the drag
+            // brought back in the same gesture, the wheel turned back), for the next model and the next size. An
+            // image names an angle (dragged to the left: three quarters), a video a movement.
+            const at = {
+                clientX: box.left + box.width / 2,
+                clientY: box.top + box.height / 2,
+                pointerId: 7,
+                bubbles: true,
+              },
+              image = mode === 'Image',
+              rest = image ? 'Face' : 'Fixe',
+              before = named(),
+              move = dx => ball.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: at.clientX + dx })),
+              wheel = deltaY => {
+                for (let turn = 0; turn < 8; turn++)
+                  ball.dispatchEvent(new WheelEvent('wheel', { ...at, deltaY, cancelable: true }));
+              };
+            if (before !== rest) say('la boule ne part pas du repos : « ' + before + ' » au lieu de « ' + rest + ' »');
+            ball.dispatchEvent(new PointerEvent('pointerdown', at));
+            move(-box.width / 4);
+            const pulled = named();
+            move(0);
+            ball.dispatchEvent(new PointerEvent('pointerup', at));
+            if (image ? !pulled.startsWith('3/4 gauche') : pulled !== 'Orbite gauche')
+              say('la boule tirée vers la gauche donne « ' + pulled + ' »');
+            if (named() !== rest) say('la boule ramenée au milieu donne « ' + named() + ' »');
+            wheel(-100);
+            const nearer = named();
+            wheel(100);
+            if (nearer !== (image ? 'Face, gros plan' : 'Travelling avant'))
+              say('la molette sur la boule donne « ' + nearer + ' »');
+            if (named() !== rest) say('la molette tournée dans l’autre sens donne « ' + named() + ' »');
+          }
+          if (line) {
+            holder.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (document.querySelector('#studio-view .camera-block-pane:popover-open'))
+              say('Échap ne ferme pas la fenêtre de la boule');
+          }
         }
-        cameraBlock().querySelector('.camera-block-ball')?.click();
-        await new Promise(resolve => setTimeout(resolve, 0));
-        const pane = document.querySelector('#studio-view .camera-menu:popover-open'),
-          box = pane?.getBoundingClientRect(),
-          go = document.querySelector('#studio-view .studio-go-group')?.getBoundingClientRect();
-        if (!pane) found.push(name + ' : le menu de la Caméra ne s’ouvre pas');
-        else {
-          if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(name + ' : le menu de la Caméra sort de la fenêtre');
-          if (go && box.left < go.right && box.right > go.left && box.top < go.bottom && box.bottom > go.top) found.push(name + ' : le menu de la Caméra passe sur « Générer »');
-          // (0.6.262) Never above its column: taller than the room, it went 30 px over the bar of the conversation at
-          // 1280 × 720.
-          const bar = document.getElementById('thread')?.getBoundingClientRect();
-          if (column && box.top < column.top - 1) found.push(name + ' : le menu de la Caméra monte ' + Math.round(column.top - box.top) + ' px au-dessus de sa colonne');
-          if (bar && box.left < bar.right && box.right > bar.left && box.top < bar.bottom && box.bottom > bar.top) found.push(name + ' : le menu de la Caméra passe sur la barre de la conversation');
-          if (pane.scrollHeight > pane.clientHeight + 1) found.push(name + ' : le menu de la Caméra défile');
-          const options = [...pane.querySelectorAll('.camera-menu-option[data-move]')],
-            greyed = options.filter(option => option.classList.contains('is-off'));
-          if (options.length !== 17) found.push(name + ' : le menu de la Caméra montre ' + options.length + ' mouvements au lieu de 17');
-          if (greyed.map(option => option.dataset.move).sort().join(' ') !== 'crane_down crane_up orbit_left orbit_right' || greyed.some(option => option.getAttribute('aria-disabled') !== 'true' || option.querySelector('.camera-menu-note')?.textContent !== 'pas fiable'))
-            found.push(name + ' : le menu de la Caméra ne grise pas ce qu’il doit (' + greyed.map(option => option.dataset.move).join(' ') + ')');
-          if (pane.querySelectorAll('.studio-camera-speed').length !== 3) found.push(name + ' : le menu de la Caméra n’a pas ses trois vitesses');
-          if (options.some(option => option.scrollWidth > option.clientWidth + 1)) found.push(name + ' : un nom de mouvement déborde de sa case');
-          pane.querySelector('.camera-menu-option.is-model')?.click();
-          if (toggle()?.getAttribute('aria-checked') !== 'false') found.push(name + ' : « Au choix du modèle » ne coupe pas la Caméra');
-          cameraBlock()?.querySelector('.camera-block-ball')?.click();
-        }
-        if (document.querySelector('#studio-view .camera-menu:popover-open')) found.push(name + ' : le menu de la Caméra reste ouvert');
+        toggle()?.click();
+        if (toggle()?.getAttribute('aria-checked') !== 'false') say('la Caméra ne se coupe pas');
       }
       // (0.6.206) « Plus de réglages » is a window, shown once the Studio is drawn: read then, with its fields
       // (look), and closed again so that the next model is read as it opens.
@@ -1659,25 +1644,38 @@ try {
     );
   }
   /**
-   * (0.6.262) The menu of the camera at the keys, at 1440 × 900 under LTX 2.5: Entrée on its ball opens it, the focus
-   * in it; the arrows go from a movement to the next; Maj+Tab before its first control closes it, the focus back on
-   * the ball; Tab past its last closes it, the focus on « Lente » of the block, what follows the ball. It was the last
-   * of the block: Maj+Tab went to « Rapide » of the block, Tab to Image, Vidéo, Son, under it.
+   * (0.6.262, 0.6.521) The ball of the camera at the keys, at 1440 × 900 under LTX 2.5, the camera off: Tab from its
+   * switch goes to the gauge, then to the ball; Maj and the arrows there raise its aim (the camera on again, a
+   * panoramic up); Maj+Tab back to the gauge, Début (Home) as near as it goes, a travelling forwards; Tab twice,
+   * « Zoom », Entrée: a zoom. Each with the focus seen.
    */
   async function cameraKeys() {
     const at = async () =>
       JSON.parse(
         await js(`(() => {
-          const now = document.activeElement, menu = now?.closest('.camera-menu');
+          const now = document.activeElement,
+            block = document.querySelector('#studio-view .studio-camera-block:not(.is-off)'),
+            where = !now?.closest('.studio-camera-block')
+              ? String(now?.className || now?.tagName)
+              : now.classList.contains('camera-block-switch')
+                ? 'switch'
+                : now.classList.contains('camera-gauge')
+                  ? 'gauge'
+                  : now.classList.contains('camera-block-globe')
+                    ? 'ball'
+                    : now.dataset.effect
+                      ? 'chip:' + now.dataset.effect + ':' + now.getAttribute('aria-pressed')
+                      : String(now.className);
           return JSON.stringify([
-            menu ? 'menu:' + (now.dataset.move ?? now.dataset.speed ?? 'model') : now?.classList.contains('camera-block-ball') ? 'ball' : now?.closest('.camera-block-speeds') ? 'block:' + now.dataset.speed : String(now?.className || now?.tagName),
-            Boolean(document.querySelector('#studio-view .camera-menu:popover-open')),
+            where,
+            block?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
+            block?.querySelector('.camera-block-name')?.textContent ?? '',
             Boolean(now?.matches(':focus-visible')),
           ]);
         })()`),
       );
     await run(
-      'Studio : le menu de la Caméra ouvert par Entrée sur sa boule, le focus dans lui (1440 × 900)',
+      'Studio : Tab du bouton de la Caméra à sa jauge, le focus vu (1440 × 900)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const ready = await js(`(async () => {
@@ -1688,62 +1686,66 @@ try {
           pick.value = ltx.value;
           pick.onchange();
           await new Promise(resolve => setTimeout(resolve, 200));
-          const toggle = document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-switch');
-          toggle?.focus();
-          return Boolean(toggle);
+          const toggle = () =>
+            document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-switch');
+          if (toggle()?.getAttribute('aria-checked') === 'true') toggle().click();
+          toggle()?.focus();
+          return Boolean(toggle());
         })()`);
         if (!ready) return false;
-        // From its switch to its ball by Tab: a focus of the keyboard, as a person gives it.
         await key('Tab', 'Tab', 9);
-        if ((await at())[0] !== 'ball') return false;
-        await press('Enter', 'Enter', 13, '\r');
       },
       async () => {
-        const [where, open, visible] = await at();
-        return where === 'menu:model' && open && visible;
+        const [where, on, , visible] = await at();
+        return where === 'gauge' && !on && visible;
       },
       { within: 1500 },
     );
     await run(
-      'Studio : les flèches vont d’un mouvement à l’autre dans le menu de la Caméra',
+      'Studio : Maj et les flèches sur la boule de la Caméra lèvent son regard, la Caméra rallumée',
       async () => {
-        await key('ArrowDown', 'ArrowDown', 40);
-        await key('ArrowDown', 'ArrowDown', 40);
-        await key('ArrowUp', 'ArrowUp', 38);
+        await key('Tab', 'Tab', 9);
+        if ((await at())[0] !== 'ball') return false;
+        for (let step = 0; step < 4; step++) await key('ArrowUp', 'ArrowUp', 38, 8);
       },
       async () => {
-        const [where, open] = await at();
-        return where === 'menu:dolly_in' && open;
-      },
-      { within: 1000 },
-    );
-    await run(
-      'Studio : Maj+Tab avant le premier du menu de la Caméra le ferme, le focus revenu sur sa boule',
-      () => key('Tab', 'Tab', 9, 8),
-      async () => {
-        const [where, open] = await at();
-        return where === 'ball' && !open;
+        const [where, on, named, visible] = await at();
+        return where === 'ball' && on && named === 'Panoramique vers le haut' && visible;
       },
       { within: 1000 },
     );
     await run(
-      'Studio : Tab après « Rapide » du menu de la Caméra le ferme, le focus sur « Lente » du bloc',
+      'Studio : Début sur la jauge de la Caméra, au plus près : un travelling avant',
       async () => {
+        await key('Tab', 'Tab', 9, 8);
+        await key('Home', 'Home', 36);
+      },
+      async () => {
+        const [where, , named] = await at();
+        return where === 'gauge' && named === 'Travelling avant';
+      },
+      { within: 1000 },
+    );
+    await run(
+      'Studio : « Zoom » de la Caméra par Tab et Entrée',
+      async () => {
+        await key('Tab', 'Tab', 9);
+        await key('Tab', 'Tab', 9);
         await press('Enter', 'Enter', 13, '\r');
-        await wait(200);
-        if ((await at())[0] !== 'menu:model') return false;
-        for (let step = 0; step < 4; step++) await key('Tab', 'Tab', 9);
       },
       async () => {
-        const [where, open] = await at();
-        return where === 'block:slow' && !open;
+        const [where, , named, visible] = await at();
+        return where === 'chip:zoom:true' && named === 'Zoom avant' && visible;
       },
       { within: 1000 },
     );
+    // Left off, as it was found.
+    await js(`document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-switch')?.click()`);
   }
   /**
    * (0.6.262) Pieces kept for another model: Début, Fin and two subjects given under LTX 2.5, the camera on, then Wan
-   * 2.2 (it takes Début alone). Their line under the plateau, the block « Caméra » on one row, its ball at the left,
+   * 2.2 (it takes Début alone). Their line under the plateau, the block « Caméra » on one line (0.6.521: its small
+   * ball),
    * and the column « Entrée » does not scroll at 1912 × 948 nor at 1440 × 900 (by 40 and 44 px before; at 1280 × 720
    * the plateau itself is too tall with them, since 0.6.202). Then Wan 2.1 SCAIL-2, which takes no camera: the block
    * kept is one line (it was 326 px high, the column scrolled by 183 and 187 px).
@@ -1769,7 +1771,7 @@ try {
       return seen.every(value => value <= 1);
     };
     await run(
-      'Studio : Fin et sujets gardés sous Wan 2.2, la Caméra sur une rangée, la colonne Entrée sans défilement',
+      'Studio : Fin et sujets gardés sous Wan 2.2, la Caméra sur une ligne, la colonne Entrée sans défilement',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1912, height: 948, deviceScaleFactor: 1, mobile: false });
         return js(`(async () => {
@@ -1802,7 +1804,7 @@ try {
           return choose('Wan 2.2');
         })()`);
       },
-      () => over('is-row'),
+      () => over('is-line'),
     );
     await run(
       'Studio : la Caméra gardée sous Wan 2.1 SCAIL-2, sur une ligne, la colonne Entrée sans défilement',

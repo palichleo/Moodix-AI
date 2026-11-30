@@ -284,5 +284,6 @@ test('(0.6.257) the ball of the camera: the camera three quarters in front of th
   assert.ok(sizes.length > 5 && sizes.every(size => size >= 12), JSON.stringify(sizes));
   // The page is served it, and the Studio draws with it.
   assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera-ball\.mjs', \['camera-ball\.mjs',/);
-  assert.match(await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8'), /from '\.\/camera-ball\.mjs'/);
+  // (0.6.521) The Studio draws the ball of public/camera-gesture.mjs in its block since; camera-ball.mjs waits there.
+  assert.match(await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8'), /from '\.\/camera-gesture\.mjs'/);
 });

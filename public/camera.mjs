@@ -92,7 +92,80 @@ export const CAMERA_SPEEDS = [
 // What « Ajouter › Caméra » starts from (capture 95): the simplest movement, at the speed of the list's middle.
 export const CAMERA_DEFAULT = { move: 'dolly_in', speed: 'normal' };
 
-const moveOf = id => CAMERA_MOVES.find(move => move.id === id) ?? null;
+// (0.6.521) The angle of an image, set on the ball of the Studio (public/camera-gesture.mjs): seen from one of
+// eight sides, at one of four heights, from one of three distances (the words the LoRA « Multiple-Angles » of
+// Qwen-Image-Edit was taught with; it is not shipped: they go as a sentence of the prompt). For an image to make
+// (Krea 2, MOSS Image: `angle`) it says the angle of the shot; for one to modify (Qwen-Image-Edit: `turn`), the
+// angle to show it again from. No take was ever made with them: the Studio says « jamais essayé ». Its id is
+// `kind:view:height:shot`, a movement of no speed for everything else of this table (`whole`).
+export const ANGLE_FAMILIES = { krea2: 'angle', moss: 'angle', qwen_image_edit: 'turn' };
+export const ANGLE_VERBS = ['create_image'];
+/** How a model of that family takes the angle of an image for that verb: 'angle', 'turn', or '' for not. */
+export const angleKind = (family, verb) =>
+  ANGLE_VERBS.includes(verb) && Object.hasOwn(ANGLE_FAMILIES, family) ? ANGLE_FAMILIES[family] : '';
+const VIEWS = {
+  front: ['Face', 'front view', 0],
+  front_right: ['3/4 droit', 'front-right quarter view', 45],
+  right: ['Profil droit', 'right side view', 90],
+  back_right: ['3/4 dos droit', 'back-right quarter view', 135],
+  back: ['Dos', 'back view', 180],
+  back_left: ['3/4 dos gauche', 'back-left quarter view', -135],
+  left: ['Profil gauche', 'left side view', -90],
+  front_left: ['3/4 gauche', 'front-left quarter view', -45],
+};
+const HEIGHTS = {
+  low: ['contre-plongée', 'low-angle shot', -30],
+  level: ['', 'eye-level shot', 0],
+  elevated: ['plongée', 'elevated shot', 30],
+  high: ['plongée forte', 'high-angle shot', 60],
+};
+const SHOTS = {
+  close: ['gros plan', 'close-up', 0.6],
+  medium: ['', 'medium shot', 1],
+  wide: ['plan large', 'wide shot', 1.6],
+};
+/** The id of an angle of an image. */
+export const angleId = (kind, { view, height, shot }) => `${kind}:${view}:${height}:${shot}`;
+/**
+ * An angle of an image as a movement of this table, `{ id, kind, name, whole, azimuth, elevation, distance }`
+ * (« 3/4 droit, plongée »; the pose it stands for on the ball); null for what is no angle.
+ */
+export function angleMove(id) {
+  const [kind, view, height, shot, ...rest] = typeof id === 'string' ? id.split(':') : [];
+  const known = [
+    [VIEWS, view],
+    [HEIGHTS, height],
+    [SHOTS, shot],
+  ].every(([table, key]) => Object.hasOwn(table, key));
+  if (rest.length || !['angle', 'turn'].includes(kind) || !known) return null;
+  const [side, sideWords, azimuth] = VIEWS[view],
+    [rise, riseWords, elevation] = HEIGHTS[height],
+    [near, nearWords, distance] = SHOTS[shot],
+    words = `${sideWords}, ${riseWords}, ${nearWords}`;
+  return {
+    id,
+    kind,
+    name: [side, rise, near].filter(Boolean).join(', '),
+    whole:
+      kind === 'angle'
+        ? `Camera angle: ${words}.`
+        : `Show the same scene from another camera angle: ${words}. Keep everything else unchanged.`,
+    azimuth,
+    elevation,
+    distance,
+  };
+}
+/**
+ * (0.6.521) Whether a model of that family takes that choice for that verb: a movement for a video, an angle for
+ * an image.
+ */
+export function cameraTakes(family, verb, move) {
+  const angle = angleMove(move);
+  if (angle) return angleKind(family, verb) === angle.kind;
+  return takesCamera(family, verb) && CAMERA_MOVES.some(item => item.id === move);
+}
+
+const moveOf = id => CAMERA_MOVES.find(move => move.id === id) ?? angleMove(id);
 const speedOf = id => CAMERA_SPEEDS.find(speed => speed.id === id) ?? null;
 /** Whether a movement has a speed (a fixed shot has none). */
 export const cameraHasSpeed = id => Boolean(moveOf(id)?.words);

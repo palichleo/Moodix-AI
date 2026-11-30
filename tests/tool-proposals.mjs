@@ -1636,7 +1636,8 @@ test('(0.6.211) the camera chosen in the Studio: its sentence after the prompt o
   assert.deepEqual(
     Object.fromEntries(Object.entries(tools).map(([verb, items]) => [verb, (Array.isArray(items) ? items : []).filter(item => item.camera).map(item => item.name).sort()])),
     {
-      create_image: [],
+      // (0.6.521) The angle of an image (claude_design/camera-boule-30-11): its sentence too.
+      create_image: ['Krea 2', 'MOSS Image', 'Qwen-Image-Edit'],
       create_video: ['LTX 2.5', 'MiniMax H3 Omni', 'Wan 2.2', 'Wan 2.2 Caméra', 'pi H3'],
       extend_video: [],
       replace_character: [],
@@ -1672,6 +1673,72 @@ test('(0.6.211) the camera chosen in the Studio: its sentence after the prompt o
   await held.runtime.execute({ requestId: kept.requestId, permission: 'once', approvalToken: kept.approvalToken });
   await held.runtime.finished;
   assert.deepEqual([held.runtime.status().state, jobs.at(-1)], ['done', ['run', 'A boat.']]);
+});
+
+test('(0.6.521) the angle of an image set on the ball of the Studio: its sentence after the prompt, for the models of images that take it only', async () => {
+  // (claude_design/camera-boule-30-11, version 2) Krea 2 and MOSS Image are given the angle of an image to make,
+  // Qwen-Image-Edit the angle to show its image from (`angle:…`, `turn:…`, public/camera.mjs), as a sentence after
+  // the prompt: never tried on the card (the Studio says « Jamais essayé »). Nothing else changes for them.
+  const list = shipped(),
+    krea = of(list, 'krea2'),
+    moss = of(list, 'moss'),
+    qwen = of(list, 'qwen_image_edit'),
+    ltx = of(list, 'ltx25'),
+    jobs = [],
+    IMAGE = uid(8),
+    client = {
+      status: async () => ({ idle: true }),
+      stage: async () => ({ path: join(tmpdir(), 'staged') }),
+      upload: async () => ({ path: join(tmpdir(), 'uploaded.png') }),
+      preflight: async () => {},
+      run: async job => {
+        jobs.push(job.parameters.prompt);
+        return { outputs: [{ filename: 'made.png', subfolder: '', type: 'output' }], metadata: { parameters: job.parameters } };
+      },
+      free: async () => ({}),
+    },
+    { runtime, saved } = world({ workflows: list, client, resources: { [IMAGE]: picture('phare.png', 1024, 1024) } });
+  let turns = 0;
+  const ask = (name, args) =>
+    runtime.request([call(name, { intention: 'Création demandée dans le Studio.', ...args }, 'call-angle-' + ++turns)], {
+      conversationId: A,
+      turnId: randomUUID(),
+      messages: [],
+      byHand: true,
+    });
+  const turn = 'turn:front_right:elevated:medium',
+    turned = 'Show the same scene from another camera angle: front-right quarter view, elevated shot, medium shot. Keep everything else unchanged.';
+  // Qwen-Image-Edit: the image given, seen from three quarters, from a little higher; the prompt kept as written.
+  const edited = await ask('create_image', { prompt: 'Le phare la nuit', workflow: qwen.id, source: { resource: IMAGE }, camera: turn });
+  assert.deepEqual([edited.camera, edited.notes ?? []], [{ move: turn, speed: 'normal', sentence: turned }, []]);
+  await runtime.execute({ requestId: edited.requestId, permission: 'once', approvalToken: edited.approvalToken });
+  await runtime.finished;
+  assert.equal(runtime.status().state, 'done', runtime.status().error);
+  const record = saved.at(-1);
+  assert.deepEqual(
+    [jobs.at(-1), record.prompt, record.parameters.camera, record.parameters.camera_prompt],
+    ['Le phare la nuit. ' + turned, 'Le phare la nuit', { move: turn, speed: 'normal' }, turned],
+  );
+  // Krea 2 and MOSS Image: an angle to make.
+  for (const workflow of [krea, moss]) {
+    const made = await ask('create_image', { prompt: 'Un phare', workflow: workflow.id, camera: 'angle:left:low:close' });
+    assert.deepEqual(made.camera, { move: 'angle:left:low:close', speed: 'normal', sentence: 'Camera angle: left side view, low-angle shot, close-up.' }, workflow.name);
+  }
+  // What a model does not take is left aside and said, as any setting it does not have: the angle of an image to
+  // modify for Krea 2, a movement of a video for an image, an angle for a video.
+  for (const [name, workflow, camera, extra] of [
+    ['create_image', krea, turn, {}],
+    ['create_image', qwen, 'pan_left', { source: { resource: IMAGE } }],
+    ['create_video', ltx, 'angle:left:low:close', { duration: 5 }],
+  ]) {
+    const left = await ask(name, { prompt: 'Un phare', workflow: workflow.id, camera, ...extra });
+    assert.equal(left.camera, undefined, workflow.name + ' ' + camera);
+    assert.ok(left.notes?.includes(`Caméra : valeur ignorée, ${workflow.name} ne prend pas ce réglage.`), JSON.stringify(left.notes));
+  }
+  // An angle that is none of the list: refused, as an unknown movement.
+  await assert.rejects(ask('create_image', { prompt: 'Un phare', workflow: krea.id, camera: 'angle:up:low:close' }), {
+    message: 'Caméra : mouvement inconnu.',
+  });
 });
 
 // (0.6.476) The card of a video of Moodix AI chooses its model: LTX 2.5, MiniMax H3 Omni, pi H3 and Wan 2.2.

@@ -21700,6 +21700,264 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 #studio-view .studio-camera-block.is-off > :is(.camera-block-ball, .camera-block-speeds) {
   display: none;
 }
+/* (0.6.521, claude_design/camera-boule-30-11, version 2) The ball of the camera in its block (studio.mjs, cameraBlock):
+   the name of what it makes above, the gauge of the distance at its left (larger at its top: as near as it goes), the
+   sphere, « Zoom », « À l'épaule », « Suivi » at its right, « Début » and « Fin » under it. Its size follows the height
+   of the window, so that the column does not scroll; in a window under 884 px high the block is one line, its small
+   ball opening the whole one beside it (camera-block-pane). Nothing moves by itself, nothing fades. */
+#studio-view .studio-camera-block {
+  /* (Measured under LTX 2.5 with its four pieces: 11 px too many at 1440 × 900 with 100vh - 760px.) */
+  --globe-size: clamp(112px, calc(100vh - 772px), 150px);
+}
+#studio-view .studio-camera-block:not(.is-off, .is-line) > .camera-block-name {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#studio-view .camera-block-name[data-state='off'] {
+  color: var(--text-3);
+}
+#studio-view .camera-block-name[data-state='warn'] {
+  color: var(--warning, #d6b77e);
+}
+.camera-block-stage {
+  display: grid;
+  grid-template-columns: 14px var(--globe-size) 84px;
+  align-items: center;
+  justify-content: center;
+  column-gap: 14px;
+  margin-top: 8px;
+}
+#studio-view .camera-block-globe {
+  width: var(--globe-size);
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+#studio-view .camera-block-globe:focus-visible,
+#studio-view .camera-gauge:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 3px;
+}
+.camera-globe {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.camera-globe-sphere,
+.camera-globe-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.camera-globe-sphere {
+  border: 1px solid rgba(238, 232, 222, 0.2);
+}
+/* The equator, laid flat as the sphere is seen (sin 20°, camera-orbit.mjs, GLOBE): one colour for every model. */
+.camera-globe-ring {
+  background: rgba(238, 232, 222, 0.22);
+  transform: scaleY(0.342);
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
+.camera-globe-subject {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 22%;
+  height: 14%;
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid rgba(238, 232, 222, 0.55);
+  border-radius: 2px;
+  background: var(--room-menu, #15171c);
+  color: var(--text-2);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.camera-globe-subject > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera-globe-subject > svg {
+  width: 50%;
+  height: 70%;
+}
+/* Where the camera looks: a small cross, green as the end; the line from the camera to it carries both. */
+.camera-globe-aim {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  cursor: move;
+}
+.camera-globe-aim::before,
+.camera-globe-aim::after {
+  position: absolute;
+  background: rgb(34, 160, 96);
+  content: '';
+}
+.camera-globe-aim::before {
+  top: 6px;
+  left: 1px;
+  width: 12px;
+  height: 2px;
+}
+.camera-globe-aim::after {
+  top: 1px;
+  left: 6px;
+  width: 2px;
+  height: 12px;
+}
+.camera-globe-line {
+  position: absolute;
+  height: 10px;
+  margin-top: -5px;
+  transform-origin: 0 50%;
+  cursor: move;
+}
+.camera-globe-line::before {
+  position: absolute;
+  top: 4px;
+  right: 7px;
+  left: 6px;
+  border-top: 1px dashed rgba(238, 232, 222, 0.45);
+  content: '';
+}
+.camera-globe.is-dim > :not(.camera-globe-subject) {
+  opacity: 0.45;
+}
+/* The small ball of the block on one line: the sphere, its subject and its camera only. */
+.camera-globe.is-mini .studio-orbit-mark {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-width: 1px;
+}
+.camera-globe.is-mini .studio-orbit-trail {
+  display: none;
+}
+.camera-globe.is-mini .camera-globe-subject {
+  border-width: 0.5px;
+}
+.camera-gauge {
+  position: relative;
+  justify-self: center;
+  width: 14px;
+  height: calc(var(--globe-size) * 0.8);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.camera-gauge-track {
+  position: absolute;
+  inset: 0 3px;
+  background: rgba(238, 232, 222, 0.18);
+  clip-path: polygon(0 0, 100% 0, 62% 100%, 38% 100%);
+}
+.camera-gauge-knob {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--text-1);
+  box-shadow: 0 0 0 2px var(--room-menu, #15171c);
+}
+#studio-view .camera-block-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#studio-view .camera-block-effects > .studio-camera-speed {
+  width: 100%;
+  padding: 0 6px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#studio-view .camera-block-ends {
+  justify-content: center;
+  margin-top: 8px;
+}
+#studio-view .camera-block-ends > .studio-orbit-end {
+  flex: 0 1 88px;
+  justify-content: center;
+  height: 28px;
+}
+#studio-view .camera-block-ends > .studio-orbit-end[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+/* On one line (pieces kept on the plateau, or a short window): its small ball, « Caméra », the name and the switch,
+   in a window under 884 px high (studio.mjs, CAMERA_SHORT). */
+#studio-view .studio-camera-block.is-line {
+  display: grid;
+  grid-template-areas: 'ball title name switch';
+  grid-template-columns: 32px auto minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: center;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+#studio-view .studio-camera-block.is-line > .camera-block-head {
+  display: contents;
+}
+#studio-view .studio-camera-block.is-line .camera-block-title {
+  grid-area: title;
+}
+#studio-view .studio-camera-block.is-line .camera-block-switch {
+  grid-area: switch;
+}
+#studio-view .studio-camera-block.is-line > .camera-block-ball {
+  grid-area: ball;
+  width: 32px;
+  margin: 0;
+}
+#studio-view .studio-camera-block.is-line > .camera-block-name {
+  grid-area: name;
+  margin: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Its ball whole, beside the block: opaque, as the menu of 0.6.257 was; never over « Générer » (placeCameraMenu). */
+#studio-view .glass-menu.camera-block-pane {
+  --globe-size: 150px;
+  gap: 0;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  max-height: none;
+  padding: 14px 18px 16px;
+  overflow: visible;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 14px;
+  background: #121116;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  backdrop-filter: none;
+}
+#studio-view .glass-menu.camera-block-pane > .camera-block-stage {
+  margin-top: 8px;
+}
+#studio-view .camera-block-pane-name {
+  display: block;
+  color: var(--text-1);
+  font: 500 14px/1.3 var(--font-ui);
+  text-align: center;
+}
+#studio-view .camera-block-pane-name[data-state='off'],
+#studio-view .camera-block-pane-name[data-state='model'] {
+  color: var(--text-3);
+}
+#studio-view .camera-block-pane-name[data-state='warn'] {
+  color: var(--warning, #d6b77e);
+}
 /* ------------------------------------------------------------------ (0.6.258) The loupe of an image made larger */
 /* Lot 6 (captures A06, B10): over an image made larger (SeedVR2, Real-ESRGAN), its size at its bottom right, in mono;
    under the pointer, a round loupe of 200 px at 100 %, cut in two by a line: the image it was made from at the left,

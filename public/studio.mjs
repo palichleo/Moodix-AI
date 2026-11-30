@@ -17,22 +17,21 @@ import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
 import { layoutCaption, readLayoutPrompt } from './layout-boxes.mjs';
 import { setupLayoutEditor } from './layout-editor.mjs';
+import { angleMove, cameraChoice, cameraHasSpeed, cameraOf, cameraSpeedValue } from './camera.mjs';
 import {
-  CAMERA_DEFAULT,
-  CAMERA_GROUPS,
-  CAMERA_OFF_NOTE,
-  CAMERA_SPEEDS,
-  cameraChoice,
-  cameraHasSpeed,
-  cameraLabel,
-  cameraMade,
-  cameraOf,
-  cameraOff,
-  cameraSentence,
-  cameraShort,
-  cameraSpeedValue,
-} from './camera.mjs';
-import { ballDress, ballSvg } from './camera-ball.mjs';
+  BALL_BOUNDS,
+  ballAs,
+  ballFor,
+  ballMove,
+  ballOf,
+  cameraFor,
+  distanceAt,
+  dragOffset,
+  dragPose,
+  effectOff,
+  gaugeOf,
+  wheelDistance,
+} from './camera-gesture.mjs';
 import {
   GLOBE,
   ORBIT_SAID,
@@ -576,8 +575,7 @@ export function setupStudio({
     addOpen = false, // (0.6.203) the list of « Ajouter » is open
     pieceOpen = null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus = false, // (0.6.204) that window was just opened by a click: the focus goes into it
-    cameraMenu = false, // (0.6.257) the menu of the block « Caméra » is open
-    cameraFocus = false, // (0.6.257) it was just opened by a click: the focus goes to the movement chosen
+    cameraMenu = false, // (0.6.257) the menu of the block « Caméra » is open (0.6.521: the window of its ball)
     comparing = true, // (0.6.258) the loupe over an image made larger (« Comparer » pressed)
     loupeShown = null, // (0.6.258) the loupe of the screen drawn last: { hide }
     moreFocus = false, // (0.6.206) the same for the window of « Plus de réglages », opened by its pill
@@ -2092,174 +2090,26 @@ export function setupStudio({
     });
     return piece;
   }
-  /**
-   * (0.6.222) Why the model in hand does not make a movement of the camera, '' when it does. A model that reads
-   * the camera itself makes those of its own list; for the others the camera is a sentence of the prompt, and
-   * what the words alone do not hold is not made (public/camera.mjs).
-   */
-  function cameraRefusal(workflow, move) {
-    const own = workflow?.camera?.moves;
-    return own ? (own.includes(move) ? '' : `${workflow.name} ne fait pas ce mouvement.`) : cameraOff(move);
-  }
-  function cameraPiece(workflow, { off = '' } = {}) {
-    const draft = drafts[mode],
-      // (Never open while it is kept greyed: the plateau closes its window with the model that took it, inputs.)
-      opened = pieceOpen?.role === 'camera',
-      tile = node('div', 'studio-slot is-filled' + (off ? ' is-off' : '')),
-      piece = node('div', 'studio-piece studio-camera' + (off ? ' is-off' : '') + (opened ? ' is-open' : '')),
-      word = node('span', 'studio-piece-word', WORDS.camera),
-      said = () => WORDS.camera + ' · ' + cameraLabel(draft.camera),
-      pick = button('studio-slot-pick', '', () => (off ? notice(off) : toggleWindow('camera', 0)), 'camera'),
-      // Taken back by its ×, and by « Retirer » in its window, which goes with it.
-      takeBack = () => {
-        draft.camera = null;
-        if (pieceOpen?.role === 'camera') pieceOpen = null;
-        render();
-      },
-      remove = button('studio-slot-remove', '', takeBack, 'close');
-    pick.title = off || said();
-    pick.setAttribute('aria-label', off || said());
-    if (off) pick.setAttribute('aria-disabled', 'true');
-    else {
-      pick.setAttribute('aria-haspopup', 'dialog');
-      pick.setAttribute('aria-expanded', String(opened));
-    }
-    pick.disabled = locked();
-    remove.setAttribute('aria-label', 'Retirer la caméra');
-    remove.title = 'Retirer';
-    tile.append(pick, remove);
-    word.setAttribute('aria-hidden', 'true');
-    piece.append(tile, word);
-    if (!opened) return piece;
-    const pane = node('div', 'glass-menu studio-piece-window studio-camera-window'),
-      foot = node('div', 'studio-window-foot'),
-      told = node('span', 'studio-window-said', ''),
-      added = node('p', 'studio-camera-added'),
-      sentence = node('span', 'studio-camera-sentence'),
-      groups = node('div', 'studio-camera-groups'),
-      pace = node('div', 'studio-camera-pace'),
-      speeds = node('div', 'studio-camera-speeds'),
-      cards = new Map(),
-      // A movement or a speed chosen: the window stays under the hand, what it says follows in place (drawn
-      // again, the scene chosen would start over and lose the focus).
-      set = change => {
-        draft.camera = { ...draft.camera, ...change };
-        show();
-      },
-      show = () => {
-        // The movement chosen wears the ring and plays in a loop; the others play under the pointer.
-        for (const [move, card] of cards) {
-          const chosen = move === draft.camera.move;
-          card.className = 'studio-camera-move' + (cameraRefusal(workflow, move) ? ' is-off' : '') + (chosen ? ' is-chosen' : '');
-          card.setAttribute('aria-checked', String(chosen));
-        }
-        // A fixed shot, a camera in the hand, one that follows its subject have no speed: its three choices
-        // greyed, with why; the speed chosen before comes back with a movement that has one.
-        const still = !cameraHasSpeed(draft.camera.move) || (own && !own.speed);
-        speeds.title = still ? 'Ce mouvement n’a pas de vitesse.' : 'À quelle vitesse la caméra bouge.';
-        for (const choice of speeds.children) {
-          choice.disabled = still || locked();
-          choice.setAttribute('aria-pressed', String(!still && choice.dataset.speed === draft.camera.speed));
-        }
-        // (The small scenes play at the speed chosen: moodix.css reads it here.)
-        pane.dataset.speed = still ? 'normal' : draft.camera.speed;
-        sentence.textContent = own ? '' : '« ' + cameraSentence(draft.camera) + ' »';
-        told.textContent = cameraLabel(draft.camera);
-        pick.title = said();
-        pick.setAttribute('aria-label', said());
-      },
-      focus = pieceFocus,
-      // (0.6.222) A model that reads the camera itself: its own movements, the others greyed « indisponible ».
-      own = workflow?.camera?.moves ? workflow.camera : null,
-      noted = own ? 'indisponible' : CAMERA_OFF_NOTE;
-    pieceFocus = false;
-    pane.setAttribute('role', 'dialog');
-    pane.setAttribute('aria-label', WORDS.camera);
-    pane.hidden = true;
-    // (0.6.215, maquette du 22/11) In place of the list of movements, a small scene for each, by family: it
-    // shows what the camera does (moodix.css moves it), under the pointer and in a loop once chosen. What the
-    // words alone do not hold (an orbit, a crane: the real videos of 22/11) stays there, greyed, « pas fiable »
-    // under its name: seen, never chosen; the foot of the window says why.
-    groups.setAttribute('role', 'radiogroup');
-    groups.setAttribute('aria-label', 'Mouvement');
-    for (const family of CAMERA_GROUPS) {
-      const block = node('div', 'studio-camera-group'),
-        row = node('div', 'studio-camera-tiles');
-      block.dataset.size = String(family.moves.length);
-      block.append(node('span', 'studio-camera-family', family.name), row);
-      for (const move of family.moves) {
-        const why = cameraRefusal(workflow, move),
-          name = cameraLabel({ move }),
-          card = button('studio-camera-move', '', () => (why ? notice(why) : set({ move })));
-        card.dataset.move = move;
-        card.setAttribute('role', 'radio');
-        card.setAttribute('aria-label', why ? `${name}, ${noted}. ${why}` : name);
-        if (why) card.setAttribute('aria-disabled', 'true');
-        card.append(cameraScene(move), node('span', 'studio-camera-move-name', cameraShort(move)));
-        if (why) card.append(node('span', 'studio-camera-move-note', noted));
-        // Under the pointer or the focus, the foot says its whole name, or why it is greyed.
-        card.onpointerenter = card.onfocus = () => (told.textContent = why || name);
-        card.onpointerleave = card.onblur = () => (told.textContent = cameraLabel(draft.camera));
-        cards.set(move, card);
-        row.append(card);
-      }
-      groups.append(block);
-    }
-    speeds.setAttribute('role', 'group');
-    speeds.setAttribute('aria-label', 'Vitesse');
-    for (const speed of CAMERA_SPEEDS) {
-      const choice = button('studio-camera-speed', speed.name, () => set({ speed: speed.id }));
-      choice.dataset.speed = speed.id;
-      speeds.append(choice);
-    }
-    aiTarget(groups, 'camera-move');
-    aiTarget(speeds, 'camera-speed');
-    pace.append(node('span', 'studio-label', 'Vitesse'), speeds);
-    // (Said again as it changes, for a screen reader: it is what goes to the model.)
-    added.setAttribute('aria-live', 'polite');
-    added.append(node('span', 'studio-camera-adds', own ? 'Lue par le modèle : rien n’est ajouté au prompt.' : 'Ajouté au prompt :'), sentence);
-    foot.append(told, button('studio-window-button', 'Retirer', takeBack));
-    pane.append(node('p', 'studio-window-title', WORDS.camera), groups, pace, added, foot);
-    show();
-    piece.append(pane);
-    globalThis.queueMicrotask?.(() => {
-      if (!pane.isConnected || !pieceOpen) return;
-      // Beside its case, whole in the page: under it, a window of that height would cover the foot of the Studio.
-      openPopup(pane, pick, { beside: tile });
-      // Opened by a choice or a click, the movement chosen in hand.
-      if (focus) cards.get(draft.camera.move)?.focus?.();
-    });
-    return piece;
-  }
-  /**
-   * (0.6.215) The small scene of a movement of the camera: a ground, a subject, marks behind it, which moodix.css
-   * draws in perspective and moves as that camera does (`data-move`). Nothing a screen reader says: the case
-   * that holds it names the movement.
-   */
-  function cameraScene(move) {
-    const scene = node('span', 'camera-scene'),
-      zoom = node('span', 'camera-scene-zoom'),
-      lens = node('span', 'camera-scene-lens'),
-      world = node('span', 'camera-scene-world'),
-      subject = node('i', 'camera-scene-subject');
-    scene.dataset.move = move;
-    scene.setAttribute('aria-hidden', 'true');
-    for (let face = 0; face < 5; face++) subject.append(node('b'));
-    world.append(...['ground', 'grid', 'sun', 'post is-1', 'post is-2', 'post is-3', 'post is-4'].map(part => node('i', 'camera-scene-' + part)), subject);
-    lens.append(world);
-    zoom.append(lens);
-    scene.append(zoom);
-    return scene;
-  }
   // ------------------------------------------------------------------ la caméra avant (0.6.257)
-  // (camera-avant-maquette.md, captures K00 to K04, 23/11) The camera of a new video set before it is made: a block
-  // of its own under the images, its ball, the name of its movement and its speed; a click on the ball opens the
-  // movements in a menu at its right. It sets what will be made: the screen never changes for it. « Changer la
-  // caméra » of a clip made stays at the right of the screen (the column of its actions), as it was.
-  /** The width of the ball of the block (K00), in pixels. */
-  const BALL_SIZE = 216;
-  /** The parts of the block and of its menu drawn last, which a choice sets again in place (paintCamera). */
-  let cameraParts = null;
+  // (camera-avant-maquette.md, captures K00 to K04, 23/11) The camera of a new take set before it is made: a block of
+  // its own under the images. It sets what will be made: the screen never changes for it. « Changer la caméra » of a
+  // clip made stays at the right of the screen (the column of its actions), as it was.
+  // (0.6.521, claude_design/camera-boule-30-11, version 2, his « Ok, c'est carré » of 30/11) The ball of « Changer la
+  // caméra » in that block, for every model that takes a camera, image or video: the distance on a thin gauge at its
+  // left (the wheel on the ball moves it), « Zoom », « À l'épaule », « Suivi » at its right, « Début » and « Fin »
+  // under it, the name of what is recognised above (public/camera-gesture.mjs). No degree, no sentence of the
+  // prompt, no notch: what a model will not do is said by its state (the name greyed or amber, a chip greyed), why
+  // in the bubble only. His words: « il veut juste pouvoir régler sa boule tranquille ». The menu of seventeen
+  // small balls, the three speeds and « Au choix du modèle » are gone (the switch says it); the piece « Caméra » of
+  // Wan 2.2 Caméra and its small scenes too: it has this ball. Where the block is one line (a window under 884 px
+  // high, pieces kept on the plateau), the ball opens beside it, in a small window that never covers « Générer ».
+  /** The parts of the block drawn last, which a gesture sets again in place (paintCamera). */
+  let cameraParts = null,
+    // Its column found scrolling with the whole ball (a plateau taller than LTX 2.5's): on one line until the
+    // window changes height.
+    cameraTight = false;
+  // Measured (30/11, LTX 2.5, its four pieces): the ball of 112 px at its smallest holds in a window 884 px high.
+  const CAMERA_SHORT = '(max-height: 883px)';
   /** A class put on an element or taken from it, kept in `className` (the other classes left as they are). */
   function setClass(element, name, on) {
     const classes = String(element.className ?? '')
@@ -2268,94 +2118,131 @@ export function setupStudio({
     if (on) classes.push(name);
     element.className = classes.join(' ');
   }
+  /** (0.6.521) The ball of a camera kept in a draft: its own, or the gesture of the movement an older one names. */
+  const ballIn = camera => (camera?.ball ? ballOf(camera.ball) : ballFor(camera));
   /**
-   * (0.6.257) The camera of the block set: on with that movement, the speed it had kept (normal for the first), or
-   * off (null): the model chooses, nothing is added to the prompt; the movement it had is kept for its way back.
+   * The camera of the block set: on with that ball, or off (null): the model chooses, nothing is added; the ball is
+   * kept for its way back. (0.6.521) The movement it makes is kept beside it (`move`, `speed`), as a choice of the
+   * list was: what the page of a take, the queue and the kept pieces read.
    */
-  function setCamera(value) {
-    const draft = drafts.video;
+  function setCamera(value, kind = true) {
+    const draft = drafts[mode];
     if (!value) {
       if (draft.camera) draft.cameraLast = draft.camera;
       draft.camera = null;
       return;
     }
-    const speed = value.speed ?? draft.camera?.speed ?? draft.cameraLast?.speed ?? 'normal';
-    draft.camera = draft.cameraLast = { move: value.move, speed };
+    const ball = ballIn(value),
+      // (For an image, its angle: a block kept for another model still knows it is one.)
+      { move, speed } = ballMove(kind, ball);
+    draft.camera = draft.cameraLast = { move, speed, ball };
   }
+  // The sphere is drawn in a square: the one of GLOBE (camera-orbit.mjs) around its sphere, 136 of its 286 × 176.
+  const SQUARE = { left: GLOBE.x - GLOBE.radius, top: GLOBE.y - GLOBE.radius, side: 2 * GLOBE.radius };
+  // How far an aim or a shift of one degree is drawn, in the units of GLOBE: as far as the camera goes along its
+  // equator.
+  const DEGREE = (Math.PI * GLOBE.radius) / 180;
+  const inSquare = (element, x, y) => {
+    element.style.left = ((x - SQUARE.left) / SQUARE.side) * 100 + '%';
+    element.style.top = ((y - SQUARE.top) / SQUARE.side) * 100 + '%';
+  };
+  /** (0.6.521) What the model in hand takes of the camera: a movement (true, or its own list), or an image angle. */
+  const cameraKind = workflow => (workflow?.camera ? workflow.camera : mode === 'image' ? 'angle' : true);
   /**
-   * The ball of a movement (null: none, « Au choix du modèle »), `size` pixels wide: its drawing (public/camera-ball.mjs)
-   * and the subject at its middle, the image of the start when there is one, else the sign of an image.
+   * (0.6.521) The sphere of the block: the subject at its middle (the image of the start, the one to modify, else the
+   * sign of an image), the camera at its start and at its end with the path between them, and for a video where it
+   * looks (the cross) and the line between them, which carries both. `mini`: the small one of a block on one line.
    */
-  function ballFace(move, size, { dim = false, subject = '' } = {}) {
-    const face = node('span', 'camera-ball' + (dim ? ' is-dim' : '')),
-      art = node('span', 'camera-ball-svg'),
-      center = node('span', 'camera-ball-subject' + (subject ? '' : ' is-picto'));
-    face.setAttribute('aria-hidden', 'true');
-    face.style.setProperty?.('--ball', size + 'px');
-    art.innerHTML = ballSvg(move, { size, dim });
-    ballDress(art);
+  function cameraGlobe(kind, subject, { mini = false } = {}) {
+    const globe = node('div', 'camera-globe' + (mini ? ' is-mini' : '')),
+      trail = node('span', 'studio-orbit-trail'),
+      clip = node('span', 'camera-globe-subject'),
+      parts = {
+        globe,
+        trail,
+        start: node('span', 'studio-orbit-mark is-start'),
+        end: node('span', 'studio-orbit-mark is-end'),
+        aim: node('span', 'camera-globe-aim'),
+        line: node('span', 'camera-globe-line'),
+      };
+    globe.setAttribute('aria-hidden', 'true');
     if (subject) {
       const picture = node('img');
       Object.assign(picture, { src: subject, alt: '', draggable: false });
-      center.append(picture);
-    } else center.append(icon('image'));
-    face.append(art, center);
-    return { face, art };
+      clip.append(picture);
+    } else clip.append(icon('image'));
+    for (let at = 0; at < 13; at++) trail.append(node('i'));
+    parts.start.dataset.end = 'start';
+    parts.end.dataset.end = 'end';
+    parts.aim.dataset.part = 'aim';
+    parts.line.dataset.part = 'line';
+    // (An image has no aim: it is seen from where the camera stands.)
+    const moving = kind !== 'angle' && kind !== 'turn';
+    globe.append(node('span', 'camera-globe-sphere'), node('span', 'camera-globe-ring'), clip, trail);
+    parts.pointed = moving && !mini;
+    if (parts.pointed) globe.append(parts.line, parts.aim);
+    globe.append(parts.start, parts.end);
+    return parts;
   }
-  /** The three speeds, a group of the block or of its menu; greyed with why for a movement that has none. */
-  function cameraSpeeds(className) {
-    const speeds = node('div', 'studio-camera-speeds ' + className);
-    speeds.setAttribute('role', 'group');
-    speeds.setAttribute('aria-label', 'Vitesse');
-    for (const speed of CAMERA_SPEEDS) {
-      const choice = greyable(
-        button('studio-camera-speed', speed.name, () => {
-          if (choice.disabled) return notice(speeds.title);
-          setCamera({ ...drafts.video.camera, speed: speed.id });
-          paintCamera();
-        }),
-      );
-      choice.dataset.speed = speed.id;
-      speeds.append(choice);
+  /** The sphere drawn as a ball is: its marks, its path, its aim and its line where they stand. */
+  function paintGlobe(parts, kind, value) {
+    const ball = ballOf(value),
+      one = kind === 'angle',
+      place = (mark, point) => {
+        inSquare(mark, point.x, point.y);
+        mark.dataset.behind = String(point.behind);
+      },
+      start = globePoint(ball.start, BALL_BOUNDS),
+      end = globePoint(ball.end, BALL_BOUNDS),
+      // Carried with its aim (a travelling): the camera drawn where the line takes it.
+      at = { x: end.x + ball.shift.x * DEGREE, y: end.y - ball.shift.y * DEGREE, behind: end.behind },
+      aim = { x: GLOBE.x + (ball.aim.x + ball.shift.x) * DEGREE, y: GLOBE.y - (ball.aim.y + ball.shift.y) * DEGREE };
+    place(parts.start, start);
+    place(parts.end, at);
+    // An image to make has one pose, its start: no end, no path.
+    parts.end.hidden = one;
+    const still = one || ['azimuth', 'elevation', 'distance'].every(key => ball.start[key] === ball.end[key]);
+    parts.trail.hidden = still;
+    if (!still) globeDots(ball, BALL_BOUNDS).forEach((point, index) => place(parts.trail.children[index], point));
+    if (parts.pointed) {
+      inSquare(parts.aim, aim.x, aim.y);
+      const length = Math.hypot(aim.x - at.x, aim.y - at.y);
+      inSquare(parts.line, at.x, at.y);
+      parts.line.style.width = (length / SQUARE.side) * 100 + '%';
+      parts.line.style.transform = `rotate(${Math.atan2(aim.y - at.y, aim.x - at.x)}rad)`;
     }
-    return speeds;
   }
   /**
-   * (0.6.257, K00 to K02) The block « Caméra », under the images, for a new video of a model where the camera is a
-   * sentence of the prompt (LTX 2.5, Wan 2.2, MiniMax H3: public/camera.mjs, takesCamera): at its head its switch,
-   * then its ball (the subject, the camera three quarters in front, its movement looped), the name of the movement
-   * and its speed. Off, it is « Au choix du modèle »: nothing is added to the prompt; on again, the last movement
-   * chosen comes back (his précision of 23/11: the camera of LTX before a video is turned on and off). It is kept in
-   * the draft of the video, as the rest. `kept`: set for a model that takes it, under one that does not: greyed,
-   * why, its × to take it away (as the other pieces kept, KEPT). None in a continuation, for a clip filmed again,
-   * nor under a proposal of Moodix AI (its pieces are its own); none in Image and in Son (no model takes one).
-   * A model that reads the camera itself (Wan 2.2 Caméra) keeps its piece « Caméra », from « Ajouter ».
+   * (0.6.257, K00 to K02; 0.6.521) The block « Caméra », under the images, for a new take of a model that takes the
+   * camera (workflow.camera: true for a sentence of the prompt, LTX 2.5, Wan 2.2, MiniMax H3, pi H3; its own list for
+   * Wan 2.2 Caméra; « angle » or « turn » for an image, Krea 2, MOSS Image, Qwen-Image-Edit): its switch at its head
+   * (off, the model chooses: his précision of 23/11, the camera turned on and off), the name of what the ball makes,
+   * the ball. It is kept in the draft of the mode, as the rest. `kept`: set for a model that takes it, under one that
+   * does not: greyed, why, its × to take it away (as the other pieces kept, KEPT). None in a continuation, for a clip
+   * filmed again, nor under a proposal of Moodix AI (its pieces are its own).
    */
   function cameraBlock(workflow, { kept = false, row = false } = {}) {
     cameraParts = null;
-    if (mode !== 'video' || answering() || extending || (workflow.camera !== true && !kept)) return null;
-    const draft = drafts.video,
+    if (mode === 'sound' || answering() || (mode === 'video' && extending) || (!workflow.camera && !kept)) return null;
+    const draft = drafts[mode],
+      // (Kept: as it was set, a movement or the angle of an image.)
+      kind = kept ? (angleMove(draft.camera?.move)?.kind ?? true) : cameraKind(workflow),
       off = kept ? `Caméra gardée : ${workflow.name} ne la prend pas.` : '',
-      held = off ? '' : locked() ? whyNot() || BUSY_HERE : '';
-    if (off || held) cameraMenu = false;
-    // (0.6.262) `row`: pieces are kept for another model, their line under the plateau; the block on one row, its
-    // ball at the left (moodix.css), so that the column does not scroll. Kept itself, it is one line (is-off).
+      held = off ? '' : locked() ? whyNot() || BUSY_HERE : '',
+      // (0.6.262) Pieces kept for another model (their line under the plateau), or a short window: on one line, so that
+      // the column does not scroll; the ball beside it.
+      line = !off && (row || cameraTight || Boolean(globalThis.matchMedia?.(CAMERA_SHORT)?.matches));
+    if (off || held || !line) cameraMenu = false;
     const block = node(
-      'section',
-      'studio-input-block studio-camera-block' + (off ? ' is-off' : row ? ' is-row' : '') + (cameraMenu ? ' is-open' : ''),
-    ),
-      head = node('div', 'camera-block-head'),
-      ball = greyable(
-        button('camera-block-ball', '', () => {
-          if (off || held) return notice(off || held);
-          toggleCameraMenu();
-        }),
+        'section',
+        'studio-input-block studio-camera-block' +
+          (off ? ' is-off' : line ? ' is-line' : '') +
+          (cameraMenu ? ' is-open' : ''),
       ),
-      subject = draft.inputs.start_image?.[0]?.preview || '',
-      { face, art } = ballFace(draft.camera?.move ?? null, BALL_SIZE, { subject }),
+      head = node('div', 'camera-block-head'),
+      subject = (draft.inputs.start_image ?? draft.inputs.source)?.[0]?.preview || '',
       name = node('span', 'camera-block-name'),
-      why = node('p', 'camera-block-why'),
-      speeds = cameraSpeeds('camera-block-speeds');
+      why = node('p', 'camera-block-why');
     block.setAttribute('aria-label', WORDS.camera);
     head.append(node('span', 'camera-block-title', WORDS.camera));
     let toggle = null;
@@ -2370,11 +2257,11 @@ export function setupStudio({
       remove.title = 'Retirer';
       head.append(remove);
     } else {
-      // A switch, at the right of its name: off, the model chooses; on, the last movement chosen comes back.
+      // A switch, at the right of its name: off, the model chooses; on, the last ball comes back.
       toggle = greyable(
         button('camera-block-switch', '', () => {
           if (held) return notice(held);
-          setCamera(drafts.video.camera ? null : (drafts.video.cameraLast ?? CAMERA_DEFAULT));
+          setCamera(drafts[mode].camera ? null : (drafts[mode].cameraLast ?? { ball: ballOf(null) }), kind);
           paintCamera();
         }),
       );
@@ -2384,218 +2271,321 @@ export function setupStudio({
       toggle.disabled = Boolean(held);
       head.append(toggle);
     }
-    face.className += ' is-playing';
-    ball.append(face);
-    ball.setAttribute('aria-haspopup', 'dialog');
-    ball.disabled = Boolean(off || held);
-    aiTarget(ball, 'camera-move');
-    aiTarget(speeds, 'camera-speed');
     why.setAttribute('aria-live', 'polite');
-    cameraParts = { workflow, block, toggle, ball, face, art, subject, name, why, speeds, off, held, menu: null };
-    // (0.6.262) Its menu just after the ball, in the order of the page: Maj+Tab from its first control goes back to the
-    // ball, Tab from its last to what follows the ball. Last of the block, Maj+Tab went to « Rapide » of the block and
-    // Tab to Image, Vidéo, Son, at 1912 × 948 and 1440 × 900.
-    const menu = cameraMenu ? cameraMenuPane(workflow) : null;
-    block.append(head, ball, ...(menu ? [menu.pane] : []), name, why, speeds);
-    if (menu) {
-      cameraParts.menu = menu;
-      const focus = cameraFocus;
-      cameraFocus = false;
+    name.setAttribute('aria-live', 'polite');
+    cameraParts = { workflow, kind, block, toggle, name, why, off, held, line };
+    Object.assign(cameraParts, { stage: null, mini: null, opener: null, pane: null, paneName: null });
+    if (off) {
+      block.append(head, name, why);
+      paintCamera();
+      return block;
+    }
+    const stage = cameraStage(kind, subject);
+    cameraParts.stage = stage;
+    if (line) {
+      // The small ball opens the whole one beside the block (its own window, as the menu of 0.6.257 was).
+      const opener = greyable(button('camera-block-ball', '', () => (held ? notice(held) : toggleCameraMenu())));
+      cameraParts.mini = cameraGlobe(kind, subject, { mini: true });
+      opener.append(cameraParts.mini.globe);
+      opener.setAttribute('aria-haspopup', 'dialog');
+      opener.setAttribute('aria-expanded', String(cameraMenu));
+      opener.disabled = Boolean(held);
+      cameraParts.opener = opener;
+      block.append(head, opener, name);
+      if (cameraMenu) {
+        const pane = node('div', 'glass-menu camera-block-pane');
+        pane.setAttribute('role', 'dialog');
+        pane.setAttribute('aria-label', WORDS.camera);
+        pane.hidden = true;
+        // Its name above the ball, whole (cut in the line of the block), as version 2 drew it.
+        cameraParts.paneName = node('span', 'camera-block-pane-name');
+        pane.append(cameraParts.paneName, stage.row, stage.ends);
+        pane.onkeydown = event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          closeCameraMenu({ refocus: true });
+        };
+        cameraParts.pane = pane;
+        block.append(pane);
+        globalThis.queueMicrotask?.(() => {
+          if (!pane.isConnected || !cameraMenu) return;
+          placeCameraMenu(pane, block, opener);
+          stage.ball.focus?.();
+        });
+      }
+    } else {
+      block.append(head, name, stage.row, stage.ends);
+      // Whole, it must not make its column scroll: measured once in place, else drawn on one line.
       globalThis.queueMicrotask?.(() => {
-        if (!menu.pane.isConnected || !cameraMenu) return;
-        placeCameraMenu(menu.pane, block, ball);
-        if (focus) menu.first.focus?.();
+        const column = block.isConnected ? block.closest?.('.studio-block') : null;
+        if (!column || column.scrollHeight <= column.clientHeight + 1 || cameraTight) return;
+        cameraTight = true;
+        render();
       });
     }
     paintCamera();
     return block;
   }
   /**
-   * (0.6.257, K01) The menu of the block: « Au choix du modèle » at its head, then the movements by family, each a
-   * small ball with its short name (two columns: the families that move the camera at the left, the zoom and what the
-   * words alone do not hold at the right), the orbits and the cranes greyed « pas fiable », why under the pointer;
-   * the speed at its foot, and the sentence added to the prompt under it. Opaque, at the right of the block.
+   * (0.6.521) The ball and what is around it: the gauge of the distance at its left, the three chips at its right,
+   * « Début » and « Fin » under it. The pointer drags the camera (anywhere on the sphere), its aim (the cross) or both
+   * (the line between them); the wheel on it, or the gauge, sets the distance; the arrows on it turn the camera, with
+   * Maj its aim, with Alt both (Page haut, Page bas: the distance).
    */
-  function cameraMenuPane(workflow) {
-    const pane = node('div', 'glass-menu camera-menu'),
-      head = node('div', 'camera-menu-head'),
-      model = button('camera-menu-option is-model', '', () => {
-        setCamera(null);
-        paintCamera();
-      }),
-      cols = node('div', 'camera-menu-cols'),
-      pace = node('div', 'camera-menu-pace'),
-      speeds = cameraSpeeds('camera-menu-speeds'),
-      added = node('p', 'camera-menu-added'),
-      adds = node('span', 'camera-menu-adds'),
-      sentence = node('span', 'camera-menu-sentence'),
-      options = new Map(),
-      refused = new Set();
-    pane.setAttribute('role', 'dialog');
-    pane.setAttribute('aria-label', WORDS.camera);
-    pane.hidden = true;
-    model.setAttribute('role', 'radio');
-    model.setAttribute('aria-label', 'Au choix du modèle');
-    model.title = 'Le modèle choisit le mouvement : rien n’est ajouté au prompt.';
-    model.append(ballFace(null, 44).face, node('span', 'camera-menu-name', 'Au choix du modèle'));
-    head.append(node('p', 'studio-window-title', WORDS.camera), model);
-    cols.setAttribute('role', 'radiogroup');
-    cols.setAttribute('aria-label', 'Mouvement');
-    for (const [at, family] of CAMERA_GROUPS.entries()) {
-      const group = node('div', 'camera-menu-group'),
-        row = node('div', 'camera-menu-row');
-      // (Its place is given by the styles: two columns, three in a short window, where it stays above « Générer ».)
-      group.dataset.family = String(at);
-      group.append(node('span', 'camera-menu-family', family.name), row);
-      for (const move of family.moves) {
-        const why = cameraRefusal(workflow, move),
-          name = cameraLabel({ move }),
-          option = button('camera-menu-option' + (why ? ' is-off' : ''), '', () => {
-            if (why) return notice(why);
-            setCamera({ move });
-            paintCamera();
-          });
-        option.dataset.move = move;
-        option.setAttribute('role', 'radio');
-        option.setAttribute('aria-label', why ? `${name}, ${CAMERA_OFF_NOTE}. ${why}` : name);
-        option.title = why || name;
-        if (why) {
-          option.setAttribute('aria-disabled', 'true');
-          refused.add(option);
-        }
-        option.append(ballFace(move, 70, { dim: Boolean(why) }).face, node('span', 'camera-menu-name', cameraShort(move)));
-        if (why) option.append(node('span', 'camera-menu-note', CAMERA_OFF_NOTE));
-        options.set(move, option);
-        row.append(option);
-      }
-      cols.append(group);
+  function cameraStage(kind, subject) {
+    const row = node('div', 'camera-block-stage'),
+      gauge = node('div', 'camera-gauge'),
+      knob = node('span', 'camera-gauge-knob'),
+      ball = node('div', 'camera-block-globe'),
+      globe = cameraGlobe(kind, subject),
+      effects = node('div', 'camera-block-effects'),
+      ends = node('div', 'studio-orbit-ends camera-block-ends'),
+      chips = {},
+      marks = {},
+      // An image to make has one pose, its start; a video and an image to modify start from their image: their end.
+      one = kind === 'angle';
+    gauge.append(node('span', 'camera-gauge-track'), knob);
+    gauge.setAttribute('role', 'slider');
+    gauge.setAttribute('aria-label', 'Distance');
+    gauge.setAttribute('aria-orientation', 'vertical');
+    gauge.setAttribute('aria-valuemin', String(BALL_BOUNDS.distance.min));
+    gauge.setAttribute('aria-valuemax', String(BALL_BOUNDS.distance.max));
+    gauge.tabIndex = 0;
+    gauge.dataset.tip = 'Distance : la molette sur la boule';
+    ball.setAttribute('role', 'slider');
+    ball.setAttribute('aria-roledescription', 'boule de la caméra');
+    ball.tabIndex = 0;
+    ball.append(globe.globe);
+    effects.setAttribute('role', 'group');
+    effects.setAttribute('aria-label', 'Ce que la boule ne montre pas');
+    for (const [effect, word] of [
+      ['zoom', 'Zoom'],
+      ['handheld', 'À l’épaule'],
+      ['follow', 'Suivi'],
+    ]) {
+      const chip = greyable(
+        button('studio-camera-speed', word, () => {
+          if (chip.disabled) return notice(chip.dataset.tip || cameraParts?.held || '');
+          const now = ballAs(ballIn(drafts[mode].camera ?? drafts[mode].cameraLast), kind);
+          setCamera({ ball: { ...now, effect: now.effect === effect ? null : effect } }, kind);
+          paintCamera();
+        }),
+      );
+      chip.dataset.effect = effect;
+      chips[effect] = chip;
+      effects.append(chip);
     }
-    pace.append(node('span', 'studio-label', 'Vitesse'), speeds);
-    added.setAttribute('aria-live', 'polite');
-    added.append(adds, sentence);
-    pane.append(head, cols, pace, added);
-    // (0.6.262) « Au choix du modèle » and the movements not greyed, by the arrows (Home and End too), as our lists of
-    // glass (glass-menu.mjs): only one of them in the order of Tab, the one chosen, so that Tab goes from them to the
-    // speed. The four arrows did nothing: 15 Tab to reach « Fixe ». The greyed ones are passed over.
-    const ring = [model, ...options.values()].filter(option => !refused.has(option)),
-      rove = held => {
-        for (const option of [model, ...options.values()]) option.tabIndex = option === held ? 0 : -1;
+    ends.setAttribute('role', 'group');
+    ends.setAttribute('aria-label', 'Début ou fin');
+    for (const [key, word] of [
+      ['start', WORDS.start_image],
+      ['end', WORDS.end_image],
+    ]) {
+      const end = greyable(button('studio-orbit-end', word, () => end.dataset.tip && notice(end.dataset.tip)));
+      end.dataset.end = key;
+      marks[key] = end;
+      ends.append(end);
+    }
+    row.append(gauge, ball, effects);
+    aiTarget(ball, 'camera-move');
+    // The ball changed by a hand: on, set again in place (drawn again, the drag and the focus would be lost).
+    const held = () => cameraParts?.off || cameraParts?.held || '',
+      change = edit => {
+        if (held()) return notice(held());
+        const now = ballAs(ballIn(drafts[mode].camera ?? drafts[mode].cameraLast), kind);
+        setCamera({ ball: edit(now) }, kind);
+        paintCamera();
+      },
+      active = one ? 'start' : 'end',
+      // The units of GLOBE a pixel of the ball on screen is.
+      scale = () => {
+        const box = globe.globe.getBoundingClientRect?.();
+        return box?.width ? SQUARE.side / box.width : 1;
       };
-    const chosen = options.get(drafts.video.camera?.move),
-      first = chosen && ring.includes(chosen) ? chosen : model;
-    rove(first);
-    pane.addEventListener('focusin', event => {
-      const option = event.target?.closest?.('.camera-menu-option');
-      if (option && ring.includes(option)) rove(option);
-    });
-    pane.onkeydown = event => {
-      // Échap closes it, the focus back on the ball (the page's own listener does the same from anywhere else).
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        return closeCameraMenu({ refocus: true });
-      }
-      const list = ring,
-        at = list.indexOf(globalThis.document?.activeElement),
-        step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-      if (at >= 0 && (step || event.key === 'Home' || event.key === 'End')) {
-        event.preventDefault();
-        const next = step ? list[(at + step + list.length) % list.length] : event.key === 'Home' ? list[0] : list.at(-1);
-        rove(next);
-        return next.focus?.();
-      }
-      // (0.6.262) Tab past its last control, or Maj+Tab before its first, closes it (it stayed open over Image, Vidéo,
-      // Son, the focus going under it); the focus goes on where the keys take it.
-      if (event.key === 'Tab') {
-        const stops = [...list.filter(option => option.tabIndex === 0), ...speeds.children];
-        if (globalThis.document?.activeElement === (event.shiftKey ? stops[0] : stops.at(-1))) closeCameraMenu();
-      }
+    let grab = null;
+    ball.onpointerdown = event => {
+      if (held()) return notice(held());
+      const part = event.target?.closest?.('[data-part]')?.dataset?.part,
+        from = ballAs(ballIn(drafts[mode].camera ?? drafts[mode].cameraLast), kind);
+      // From where the press was: the ball rounds to whole degrees, a pixel at a time would drift.
+      grab = { part: part ?? 'camera', x: event.clientX, y: event.clientY, scale: scale(), from };
+      // (A pointer made by a script has nothing to capture: the gesture goes on without it.)
+      try {
+        ball.setPointerCapture?.(event.pointerId);
+      } catch {}
+      event.preventDefault?.();
+      ball.focus?.();
     };
-    return { pane, model, options, speeds, adds, sentence, first };
+    ball.onpointermove = event => {
+      if (!grab) return;
+      const { part, from } = grab,
+        dx = (event.clientX - grab.x) * grab.scale,
+        dy = (event.clientY - grab.y) * grab.scale;
+      change(() => {
+        if (part === 'aim') return { ...from, aim: dragOffset(from.aim, dx, dy, GLOBE.radius, BALL_BOUNDS.aim) };
+        if (part === 'line') return { ...from, shift: dragOffset(from.shift, dx, dy, GLOBE.radius, BALL_BOUNDS.shift) };
+        return { ...from, [active]: dragPose(from[active], dx, dy, GLOBE.radius) };
+      });
+    };
+    ball.onpointerup = ball.onpointercancel = () => (grab = null);
+    const nearer = steps =>
+      change(now => ({ ...now, [active]: { ...now[active], distance: wheelDistance(now[active].distance, steps) } }));
+    ball.onwheel = gauge.onwheel = event => {
+      event.preventDefault?.();
+      if (event.deltaY) nearer(Math.sign(event.deltaY));
+    };
+    ball.onkeydown = event => {
+      const step = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[event.key],
+        far = { PageUp: -1, PageDown: 1 }[event.key];
+      if (!step && !far) return;
+      event.preventDefault?.();
+      if (far) return nearer(far);
+      const [x, y] = step;
+      // (An image has no aim: Maj and Alt turn its camera as the arrows alone.)
+      change(now =>
+        event.shiftKey && !one && kind !== 'turn'
+          ? { ...now, aim: ballOf({ aim: { x: now.aim.x + x, y: now.aim.y + y } }).aim }
+          : event.altKey && !one && kind !== 'turn'
+            ? { ...now, shift: ballOf({ shift: { x: now.shift.x + x, y: now.shift.y + y } }).shift }
+            : {
+                ...now,
+                [active]: ballOf({
+                  start: { ...now[active], azimuth: now[active].azimuth + x, elevation: now[active].elevation + y },
+                }).start,
+              },
+      );
+    };
+    // The gauge: pressed or dragged, the distance where it is (its top as near as it goes); its arrows a step.
+    const fromGauge = event => {
+      const box = gauge.getBoundingClientRect?.();
+      if (!box?.height) return;
+      const at = distanceAt((event.clientY - box.top) / box.height);
+      change(now => ({ ...now, [active]: { ...now[active], distance: at } }));
+    };
+    let sliding = false;
+    gauge.onpointerdown = event => {
+      if (held()) return notice(held());
+      sliding = true;
+      try {
+        gauge.setPointerCapture?.(event.pointerId);
+      } catch {}
+      fromGauge(event);
+    };
+    gauge.onpointermove = event => sliding && fromGauge(event);
+    gauge.onpointerup = gauge.onpointercancel = () => (sliding = false);
+    gauge.onkeydown = event => {
+      const far = { ArrowUp: -1, ArrowDown: 1, PageUp: -4, PageDown: 4, Home: -20, End: 20 }[event.key];
+      if (!far) return;
+      event.preventDefault?.();
+      nearer(far);
+    };
+    return { row, ends, gauge, knob, ball, globe, chips, marks, kind };
   }
-  /** What the block and its menu say, set again in place after a choice (drawn again, the focus would be lost). */
+  // How a distance is said to a screen reader (the gauge shows it by its place).
+  const distanceWords = distance => (distance < 0.8 ? 'près' : distance <= 1.35 ? 'moyen' : 'loin');
+  /** What the block says, set again in place after a gesture (drawn again, the drag and the focus would be lost). */
   function paintCamera() {
     const parts = cameraParts;
     if (!parts) return;
-    const draft = drafts.video,
-      choice = draft.camera,
-      refused = choice ? cameraRefusal(parts.workflow, choice.move) : '',
-      still = !choice || !cameraHasSpeed(choice.move),
-      named = choice ? cameraLabel({ move: choice.move }) : 'Au choix du modèle';
-    setClass(parts.block, 'is-on', Boolean(choice));
-    setClass(parts.block, 'is-refused', Boolean(refused));
+    const draft = drafts[mode],
+      on = Boolean(draft.camera),
+      value = ballAs(ballIn(draft.camera ?? draft.cameraLast), parts.kind),
+      model = parts.workflow.name,
+      said = cameraFor(parts.kind, value, model),
+      shown = on ? said : { name: 'Au choix du modèle', state: 'ok', why: '' };
+    setClass(parts.block, 'is-on', on);
+    setClass(parts.block, 'is-refused', on && said.state === 'off');
+    setClass(parts.block, 'is-warn', on && said.state === 'warn');
     if (parts.toggle) {
-      parts.toggle.setAttribute('aria-checked', String(Boolean(choice)));
-      parts.toggle.title = parts.held || (choice ? 'Désactiver : le modèle choisit le mouvement' : 'Activer : le dernier mouvement choisi revient');
+      parts.toggle.setAttribute('aria-checked', String(on));
+      parts.toggle.title =
+        parts.held || (on ? 'Désactiver : le modèle choisit' : 'Activer : la caméra de la boule revient');
     }
-    parts.art.innerHTML = ballSvg(choice?.move ?? null, { size: BALL_SIZE, dim: Boolean(parts.off || refused) });
-    ballDress(parts.art);
-    setClass(parts.face, 'is-dim', Boolean(parts.off || refused));
-    parts.name.textContent = named;
-    const why = parts.off || refused;
-    parts.why.textContent = why;
-    parts.why.hidden = !why;
-    parts.ball.title = parts.off || parts.held || 'Choisir le mouvement';
-    parts.ball.setAttribute('aria-label', WORDS.camera + ' · ' + (choice ? cameraLabel(choice) : named));
-    parts.ball.setAttribute('aria-expanded', String(Boolean(parts.menu)));
-    const lists = [parts.speeds, ...(parts.menu ? [parts.menu.speeds] : [])],
-      speedWhy = parts.off || parts.held || (!choice ? 'Choisissez d’abord un mouvement.' : still ? 'Ce mouvement n’a pas de vitesse.' : '');
-    for (const speeds of lists) {
-      speeds.title = speedWhy || 'À quelle vitesse la caméra bouge.';
-      for (const item of speeds.children) {
-        item.disabled = Boolean(speedWhy);
-        item.setAttribute('aria-pressed', String(!speedWhy && item.dataset.speed === choice.speed));
-      }
+    parts.name.textContent = shown.name;
+    parts.name.dataset.state = on ? shown.state : 'model';
+    // (Why only in the bubble, his remark of 30/11: « trop de texte ».)
+    if (shown.why && !parts.off) parts.name.dataset.tip = shown.why;
+    else delete parts.name.dataset.tip;
+    if (parts.paneName) {
+      parts.paneName.textContent = shown.name;
+      parts.paneName.dataset.state = parts.name.dataset.state;
+      if (parts.name.dataset.tip) parts.paneName.dataset.tip = parts.name.dataset.tip;
+      else delete parts.paneName.dataset.tip;
     }
-    const menu = parts.menu;
-    if (!menu) return;
-    for (const [move, option] of menu.options) {
-      setClass(option, 'is-chosen', choice?.move === move);
-      option.setAttribute('aria-checked', String(choice?.move === move));
+    parts.why.textContent = parts.off;
+    parts.why.hidden = !parts.off;
+    if (parts.off) return;
+    const stage = parts.stage,
+      active = parts.kind === 'angle' ? 'start' : 'end',
+      distance = value[active].distance;
+    for (const globe of [stage.globe, parts.mini].filter(Boolean)) {
+      paintGlobe(globe, parts.kind, value);
+      setClass(globe.globe, 'is-dim', !on || said.state === 'off');
     }
-    setClass(menu.model, 'is-chosen', !choice);
-    menu.model.setAttribute('aria-checked', String(!choice));
-    menu.adds.textContent = choice ? 'Ajouté au prompt :' : 'Rien n’est ajouté au prompt : le modèle choisit le mouvement.';
-    menu.sentence.textContent = choice ? '« ' + cameraSentence(choice) + ' »' : '';
+    stage.ball.setAttribute('aria-label', WORDS.camera + ' · ' + shown.name);
+    stage.ball.setAttribute('aria-valuetext', shown.name);
+    stage.ball.title = parts.held || '';
+    stage.knob.style.top = gaugeOf(distance) * 100 + '%';
+    stage.gauge.setAttribute('aria-valuenow', String(distance));
+    stage.gauge.setAttribute('aria-valuetext', distanceWords(distance));
+    for (const [effect, chip] of Object.entries(stage.chips)) {
+      const why = effectOff(parts.kind, effect, model);
+      chip.disabled = Boolean(why || parts.held);
+      if (why) chip.dataset.tip = why;
+      else delete chip.dataset.tip;
+      chip.setAttribute('aria-pressed', String(on && !why && value.effect === effect));
+    }
+    // « Début » and « Fin »: the one the ball sets pressed; the other says why it does not move.
+    const locked =
+      parts.kind === 'turn'
+        ? 'C’est l’image à modifier, vue de face.'
+        : 'C’est le début de la vidéo : il ne se déplace pas.';
+    for (const [key, end] of Object.entries(stage.marks)) {
+      end.setAttribute('aria-pressed', String(key === active));
+      end.disabled = key !== active && parts.kind === 'angle';
+      if (key === active) delete end.dataset.tip;
+      else end.dataset.tip = parts.kind === 'angle' ? 'Une image ne bouge pas.' : locked;
+    }
+    if (parts.opener) {
+      parts.opener.setAttribute('aria-label', WORDS.camera + ' · ' + shown.name);
+      parts.opener.setAttribute('aria-expanded', String(Boolean(parts.pane)));
+      parts.opener.title = parts.held || '';
+    }
   }
-  /** The menu of the block opened, or closed when it was open; one thing open at a time. */
+  /** The window of a block on one line opened, or closed when it was open; one thing open at a time. */
   function toggleCameraMenu() {
-    // (0.6.262) Open: closed in place, the focus kept on the ball (the Studio drawn again, it fell on the page after a
-    // click on the ball; and nothing else had to be drawn again).
+    // (0.6.262) Open: closed in place, the focus kept on its opener.
     if (cameraMenu) return closeCameraMenu({ refocus: true });
     cameraMenu = true;
-    cameraFocus = true;
     addOpen = false;
     pieceOpen = null;
     advanced = false;
     render();
   }
   /**
-   * The menu against its block: at its right, its top level with the block's; raised to the top of the column when it
-   * would reach « Générer » (K01: it never hides it). (0.6.262) Never above the column: taller than the room left,
-   * it went up to 8 px from the top of the window, over the bar of the conversation (30 px of it at 1280 × 720); it
-   * is short enough there now (moodix.css, max-height: 760px).
+   * The window against its block: at its right, its top level with the block's; raised to the top of the column when
+   * it would reach « Générer » (K01: it never hides it), never above the column.
    */
-  function placeCameraMenu(pane, block, ball) {
-    openPopup(pane, ball, { beside: block });
+  function placeCameraMenu(pane, block, opener) {
+    openPopup(pane, opener, { beside: block });
     const box = pane.getBoundingClientRect?.(),
       go = document.querySelector?.('#studio-view .studio-go-group')?.getBoundingClientRect?.(),
       column = block.closest?.('.studio-block')?.getBoundingClientRect?.();
     if (!box || !go || !column) return;
     if (box.left < go.right && box.right > go.left && box.bottom > go.top - 8) pane.style.top = Math.round(column.top) + 'px';
   }
-  /** Closed without drawing the Studio again (a press beside it, Échap): the focus back on the ball when asked. */
+  /** Closed without drawing the Studio again (a press beside it, Échap): the focus back on its opener when asked. */
   function closeCameraMenu({ refocus = false } = {}) {
     cameraMenu = false;
-    // (0.6.262) The block drawn last first (cameraParts), the page else.
     const block = cameraParts?.block ?? document.querySelector?.('#studio-view .studio-camera-block'),
-      pane = cameraParts?.menu?.pane ?? block?.querySelector?.('.camera-menu'),
-      ball = cameraParts?.ball ?? block?.querySelector?.('.camera-block-ball');
+      pane = cameraParts?.pane ?? block?.querySelector?.('.camera-block-pane'),
+      opener = cameraParts?.opener ?? block?.querySelector?.('.camera-block-ball');
     if (pane) closePopup(pane);
     block?.classList?.remove?.('is-open');
-    ball?.setAttribute?.('aria-expanded', 'false');
-    if (cameraParts) cameraParts.menu = null;
-    if (refocus) ball?.focus?.();
+    opener?.setAttribute?.('aria-expanded', 'false');
+    if (cameraParts) cameraParts.pane = null;
+    if (refocus) opener?.focus?.();
   }
   /**
    * (0.6.202, capture 96) What is given that the model in hand does not take (the end image and the subject
@@ -2623,7 +2613,6 @@ export function setupStudio({
   const mediaOfRole = role => offered().find(item => item.roles?.[role]?.count)?.roles[role].media[0] ?? 'image';
   /** (0.6.202) A piece kept that the model does not take: its case greyed, its word, × to take it away. */
   function offPiece(workflow, { role, index }) {
-    if (role === 'camera') return cameraPiece(workflow, { off: `Caméra gardée : ${workflow.name} ne la prend pas.` });
     const video = mediaOfRole(role) === 'video',
       subject = role === 'reference',
       label = video ? 'Vidéo à suivre' : subject ? ROLES.reference + ' ' + (index + 1) : (ROLES[role] ?? 'Image');
@@ -2787,8 +2776,7 @@ export function setupStudio({
     // (0.6.211, capture 94) The camera, after what the model takes as images: a piece too, with no file.
     // (0.6.257, K00) No more for a model where it is a sentence of the prompt (LTX 2.5, Wan 2.2, MiniMax H3): its
     // block « Caméra » is always there, under the images (cameraBlock). Still for one that reads it itself (Wan 2.2
-    // Caméra), as it was.
-    if (workflow.camera?.moves) kinds.push({ kind: 'camera' });
+    // Caméra), as it was. (0.6.521) Nor for it: the block, with its ball, is for every model that takes a camera.
     if (workflow.settings?.some(setting => setting.key === 'lyrics' && setting.type === 'string')) kinds.push({ kind: 'lyrics' });
     // (0.6.477) The boxes of MOSS Image, the last piece of a model of images (layout-editor.mjs): no file.
     if (workflow.layout) kinds.push({ kind: 'boxes' });
@@ -2820,25 +2808,6 @@ export function setupStudio({
                   draft.lyrics = true;
                   render();
                   document.querySelector?.('#studio-view [data-ai="setting-lyrics"]')?.focus?.();
-                },
-              },
-        );
-        continue;
-      }
-      // (0.6.211, capture 95) The camera: added with the movement the list starts from, its window open to
-      // choose another; once added, set from its case.
-      if (piece.kind === 'camera') {
-        choices.push(
-          draft.camera
-            ? { name, note: given, off: 'La caméra est déjà réglée : cliquez sur sa case pour en changer.' }
-            : {
-                name,
-                run: () => {
-                  draft.camera = { ...CAMERA_DEFAULT };
-                  pieceOpen = { role: 'camera', index: 0 };
-                  pieceFocus = true;
-                  advanced = false;
-                  render();
                 },
               },
         );
@@ -2983,8 +2952,11 @@ export function setupStudio({
     // (0.6.211) The camera is a piece of a model that takes it, for a new video made by hand: not under a
     // proposal of Moodix AI (its pieces are its own) nor in a continuation (its clip is all it starts from).
     // (0.6.257) The piece is that of a model that reads the camera itself; for the others, the block (cameraBlock).
-    const filmed = Boolean(workflow.camera?.moves && drafts[mode].camera) && !answering() && !(mode === 'video' && extending),
-      taken = pieceOpen && (pieceOpen.role === 'camera' ? filmed : pieceOpen.role === 'orbit' ? refilming() : pieceOpen.index < (workflow.roles?.[pieceOpen.role]?.count ?? 0));
+    // (0.6.521) Never a piece any more: the block, for every model that takes it.
+    const taken =
+      pieceOpen &&
+      pieceOpen.role !== 'camera' &&
+      (pieceOpen.role === 'orbit' ? refilming() : pieceOpen.index < (workflow.roles?.[pieceOpen.role]?.count ?? 0));
     if (pieceOpen && (locked() || !givenPiece(pieceOpen.role, pieceOpen.index) || !taken)) pieceOpen = null;
     const off = offPieces(workflow),
       frames = framesRow(workflow, off),
@@ -2992,7 +2964,7 @@ export function setupStudio({
       // has one, the others after its own pieces.
       // (0.6.257) The camera kept is its block, greyed (cameraBlock), not a piece of the plateau any more.
       rest = off.filter(piece => piece.role !== 'camera' && !(frames && piece.index === 0 && (piece.role === 'start_image' || piece.role === 'end_image'))),
-      pieces = [sourcesRow(workflow), referencesRow(workflow), filmed ? cameraPiece(workflow) : null].filter(Boolean);
+      pieces = [sourcesRow(workflow), referencesRow(workflow)].filter(Boolean);
     // (0.6.477) The boxes of MOSS Image, after the other pieces; greyed under a model that does not read them.
     const boxed = boxes.piece(workflow);
     if (boxed) pieces.push(boxed);
@@ -5571,10 +5543,16 @@ export function setupStudio({
     // (0.6.222) With a model that reads the camera itself (Wan 2.2 Caméra), the movement and its speed are two
     // of its settings, changed by the user's own hand: nothing is added to the prompt. A movement the model in
     // hand does not make is refused here, in words, never left out without a word.
-    const camera = workflow.camera && !extending ? cameraMade(draft.camera) : null;
+    // (0.6.521) What the ball makes, as that model is given it (public/camera-gesture.mjs): the same movement and speed
+    // as a choice of the menu; for an image, its angle. What the model will not do goes without a word now: the block
+    // says it, greyed, and why under the pointer (his rule: warn, not refuse). Not with the boxes of MOSS Image: its
+    // prompt is then their layout.
+    const laidOut = workflow.layout && !refilming() && Boolean(boxes.prompt(workflow, draft, prompt)),
+      camera =
+        workflow.camera && !extending && draft.camera && !laidOut
+          ? cameraFor(workflow.camera, ballIn(draft.camera), workflow.name).choice
+          : null;
     if (camera) {
-      const why = cameraRefusal(workflow, camera.move);
-      if (why) throw Error(`Caméra : « ${cameraLabel({ move: camera.move })} » ne part pas avec ${workflow.name}. ${why}`);
       if (workflow.camera.moves) {
         edits.camera = camera.move;
         if (workflow.camera.speed && cameraHasSpeed(camera.move)) edits.camera_speed = cameraSpeedValue(camera.speed);
@@ -10299,6 +10277,21 @@ export function setupStudio({
     },
     true,
   );
+  // (0.6.521) The block « Caméra » is one line in a window less than 884 px high, its ball whole beside it: drawn again
+  // when the window crosses that height; a column found too tall at another size is measured again.
+  globalThis.matchMedia?.(CAMERA_SHORT)?.addEventListener?.('change', () => {
+    cameraTight = false;
+    render();
+  });
+  let tightWait = 0;
+  globalThis.addEventListener?.('resize', () => {
+    if (!cameraTight) return;
+    clearTimeout(tightWait);
+    tightWait = setTimeout(() => {
+      cameraTight = false;
+      render();
+    }, 200);
+  });
   // (0.6.203) The list of « Ajouter » closes as « ··· » does: a press beside it, Échap (the focus back on its case).
   function closeAdd({ refocus = false } = {}) {
     addOpen = false;
