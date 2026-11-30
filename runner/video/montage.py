@@ -283,7 +283,20 @@ def graph(plan, audible):
         length = _n(item['to'] - item['from'])
         still = item['kind'] == 'image'
         inputs += (['-loop', '1', '-t', length] if still else []) + ['-i', item['path']]
-        cut = '' if still else f"trim=start={_n(item['from'])}:end={_n(item['to'])},setpts=PTS-STARTPTS,"
+        # (0.6.515) A clip is brought to the rate of the film, cut in frames of the film (from the frame nearest to
+        # `from`, as many as frames_of gives it) and held, before its time starts again at 0 and before `scale`.
+        # Measured with the ffmpeg of the application (7.1; claude_design/retour-video-30-11/correction): cut in
+        # seconds to the millisecond, a plan from 5.042 s began a frame late (frame 121 at 24 is at 5.0417 s); `fps`
+        # after `scale` lost the last frame of every plan, the one before it shown twice (7.0.2 keeps it); `tpad`
+        # after `setpts` held nothing. At each suite of a bobine: a frame held, then three in one step.
+        # An image is brought to the rate and held as before.
+        opening, held = _frame(item['from'], fps), f'tpad=stop_mode=clone:stop_duration={length}'
+        cut = (
+            ''
+            if still
+            else f'fps={fps},trim=start_frame={opening}:end_frame={opening + count},{held},setpts=PTS-STARTPTS,'
+        )
+        rate = f',fps={fps},{held}' if still else ''
         if item['frame'] == 'fill':
             sized = f'scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}'
         else:
@@ -294,8 +307,7 @@ def graph(plan, audible):
         # Exactly its length: a clip shorter than asked holds its last picture.
         # (0.6.196) Its length in frames of the film (frames_of), its sound as long to the sample.
         filters.append(
-            f'[{index}:v]{cut}{sized},fps={fps},tpad=stop_mode=clone:stop_duration={length},'
-            f'trim=end_frame={count},setsar=1,format=yuv420p[v{index}]'
+            f'[{index}:v]{cut}{sized}{rate},trim=end_frame={count},setsar=1,format=yuv420p[v{index}]'
         )
         if audible[index] and item['volume'] > 0:
             filters.append(

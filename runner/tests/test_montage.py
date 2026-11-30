@@ -153,12 +153,14 @@ class RuleTests(Folder):
         self.assertEqual(inputs[4:8], ['-loop', '1', '-t', '1'])
         parts = filters.split(';')
         # Whole, with black on two sides; then filling the picture, what overflows cut.
-        cut = '[0:v]trim=start=0:end=1.5,setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=decrease'
-        self.assertIn(cut, parts[0])
+        # (0.6.515) Brought to the rate of the film, cut in its frames and held, before its size.
+        cut = '[0:v]fps=24,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,'
+        self.assertTrue(parts[0].startswith(cut + 'scale=320:180:force_original_aspect_ratio=decrease'), parts[0])
         # (0.6.196) Its length in frames of the film (1.5 s at 24: 36), its sound as long to the sample.
-        held = 'pad=320:180:(ow-iw)/2:(oh-ih)/2:black,fps=24,tpad=stop_mode=clone:stop_duration=1.5,trim=end_frame=36'
-        self.assertIn(held, parts[0])
-        self.assertIn('scale=320:180:force_original_aspect_ratio=increase,crop=320:180,fps=24', parts[2])
+        self.assertIn('pad=320:180:(ow-iw)/2:(oh-ih)/2:black,trim=end_frame=36,', parts[0])
+        # (From 0.5 s: frame 12 of the film's rate, 24 frames.)
+        self.assertTrue(parts[2].startswith('[1:v]fps=24,trim=start_frame=12:end_frame=36,'), parts[2])
+        self.assertIn('scale=320:180:force_original_aspect_ratio=increase,crop=320:180,trim=end_frame=24', parts[2])
         # A clip without a sound of its own is silent for its length; the other keeps its sound, lowered.
         self.assertEqual(parts[1], 'anullsrc=r=48000:cl=stereo,atrim=end_sample=72000[a0]')
         self.assertIn('[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-STARTPTS,volume=0.5,', parts[3])
@@ -331,6 +333,29 @@ class FilmTests(Folder):
             with self.assertRaisesRegex(OSError, 'disk full'):
                 montage.assemble(self.asked(sounds=[]), self.config, lambda **data: None)
         self.assertFalse([path.name for path in self.root.rglob('*.tmp.mp4')])
+
+    def test_a_clip_is_cut_on_its_own_frames_none_lost_none_shown_twice_0_6_515(self):
+        import av
+        import numpy as np
+
+        # (0.6.515) A take of 145 frames at 24 whose frame N is lit 16 + N, laid as a bobine lays a suite after its
+        # source: frames 0 to 72 (0 to 3.042 s), then 73 to 144 (from 3.042 s: frame 73 is at 3.0417 s). Cut in
+        # seconds, the second began on frame 74 and each lost its last frame, the one before it shown twice.
+        counted = lavfi(
+            self.root / 'video' / 'counted.mp4',
+            'nullsrc=size=128x128:rate=24,geq=lum=16+N:cb=128:cr=128',
+            extra=('-frames:v', '145', '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p'),
+        )
+        self.addCleanup(Path(counted).unlink)
+        clip = dict(path=counted, kind='video', frame='fit', volume=1)
+        asked = self.asked(sounds=[], plans=[
+            dict(clip, at=0, **{'from': 0, 'to': 3.042}), dict(clip, at=3.042, **{'from': 3.042, 'to': 6.042}),
+        ])
+        result = montage.assemble(asked, self.config, lambda **data: None)
+        with av.open(str(self.root / result['outputs'][0]['filename'])) as film:
+            # (The light of the middle of the picture, on the plane of its luma.)
+            lit = [int(round(frame.to_ndarray()[60:120, 130:190].mean())) - 16 for frame in film.decode(video=0)]
+        self.assertEqual(lit, list(range(145)), 'every frame of the take once, in its order')
 
     def test_a_take_exported_alone_is_a_file_of_the_folder_of_its_bobine_never_written_over(self):
         import imageio.v3 as iio
@@ -558,15 +583,16 @@ class WatermarkTests(Folder):
 
 
 # (0.6.193) The graph of `Folder.asked` with L'Éclipse, to the character, as 0.6.187 made it: a film without a take
-# that carries a watermark is made as it was. (0.6.196) But for the lengths, in frames and in samples.
+# that carries a watermark is made as it was. (0.6.196) But for the lengths, in frames and in samples. (0.6.515) And
+# for the cut of a clip, in frames of the film before its size.
 GRAPH_0_6_187 = ';'.join(
     (
-        '[0:v]trim=start=0:end=1.5,setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=decrease,'
-        'pad=320:180:(ow-iw)/2:(oh-ih)/2:black,fps=24,tpad=stop_mode=clone:stop_duration=1.5,trim=end_frame=36,'
+        '[0:v]fps=24,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,'
+        'scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,trim=end_frame=36,'
         'setsar=1,format=yuv420p[v0]',
         'anullsrc=r=48000:cl=stereo,atrim=end_sample=72000[a0]',
-        '[1:v]trim=start=0.5:end=1.5,setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=increase,'
-        'crop=320:180,fps=24,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=24,setsar=1,format=yuv420p[v1]',
+        '[1:v]fps=24,trim=start_frame=12:end_frame=36,tpad=stop_mode=clone:stop_duration=1,setpts=PTS-STARTPTS,'
+        'scale=320:180:force_original_aspect_ratio=increase,crop=320:180,trim=end_frame=24,setsar=1,format=yuv420p[v1]',
         '[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-STARTPTS,volume=0.5,aresample=48000,'
         'aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample=48000[a1]',
         '[2:v]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,fps=24,'
