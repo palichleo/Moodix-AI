@@ -25,6 +25,7 @@ import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib
 import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
+import { refusedCall } from './lib/refused-call.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
@@ -3026,8 +3027,17 @@ export async function createApplication({
         }
         if (unread) {
           if (!firstWholeCall(calls)) {
-            console.error('Réponse du modèle que le moteur n’a pas su lire :', unread.message.slice(0, 600));
-            throw problem('Le moteur n’a pas su lire la réponse du modèle. Renvoyez votre message.', 502);
+            // (0.6.513) A call whole and right that the engine refused for the order of its parameters: read here
+            // from what the engine says it stopped on (lib/refused-call.mjs), and made as if it had read it.
+            const begun = calls[0]?.function?.name ?? '',
+              read = calls.length <= 1 ? refusedCall(unread.message, definitions, begun) : null;
+            if (!read) {
+              console.error('Réponse du modèle que le moteur n’a pas su lire :', unread.message.slice(0, 600));
+              throw problem('Le moteur n’a pas su lire la réponse du modèle. Renvoyez votre message.', 502);
+            }
+            calls.length = 0;
+            const id = 'call_' + randomUUID().replaceAll('-', '').slice(0, 24);
+            calls.push({ id, type: 'function', function: read });
           }
           terminalReason = 'tool_calls';
         }
