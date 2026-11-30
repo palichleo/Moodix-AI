@@ -423,6 +423,11 @@ export function setupMontage({
   const films = new Map(),
     filmsWanted = [],
     masks = new Map();
+  // (0.6.517) The sounds brought from the computer for the bobines of the project, by their file, read as takes of
+  // sound (importedRecord): what the server said of them, from its list (soundsOf) or the answer of an import. And the
+  // file being brought, { name }, while it is sent and read.
+  const imported = new Map();
+  let importing = null;
   let filmsAsked = 0,
     // How wide the track of the takes is on the screen, in pixels, as last measured (paintFilms): what the marks of the
     // ruler and the pictures of the takes are laid by. 0 before it was measured.
@@ -580,10 +585,14 @@ export function setupMontage({
     plans: [],
     sounds: [],
   });
-  // (A take to create has no take yet: nothing is found for it.)
-  const recordOf = source =>
-    (source && (runs() ?? []).find(run => run.id === source.runId && run.conversationId === source.conversationId)) || null;
-  const outputOf = source => recordOf(source)?.outputs?.[source.output] ?? null;
+  // (A take to create has no take yet: nothing is found for it.) (0.6.517) A sound brought from the computer is found
+  // among those the server said of this project (`imported`), read as a take of sound without a number.
+  const recordOf = source => {
+    if (source?.file !== undefined) return imported.get(source.file) ?? null;
+    const same = run => run.id === source.runId && run.conversationId === source.conversationId;
+    return (source && (runs() ?? []).find(same)) || null;
+  };
+  const outputOf = source => recordOf(source)?.outputs?.[source.output ?? 0] ?? null;
   const lengthOf = source => {
     const record = recordOf(source);
     return record ? takeSeconds(record) : null;
@@ -744,6 +753,8 @@ export function setupMontage({
     head = 0;
     status = '';
     failed.clear();
+    // (0.6.517) Those of another project are said there by other addresses.
+    imported.clear();
     forget();
     unkept();
     try {
@@ -798,6 +809,8 @@ export function setupMontage({
     failed.clear();
     // (0.6.181) A take made for it while no page was there: at its place.
     layMissed();
+    // (0.6.517) Its sounds brought from the computer, when one is not known here yet.
+    await soundsOf(place);
   }
   /** Keeps the bobine now; resolves once it is kept (or could not be: said in the fil). */
   async function keep() {
@@ -811,7 +824,11 @@ export function setupMontage({
       // was written in the other project, under its own identifier, its change missing where it belongs.
       place = readFor ?? project();
     try {
-      const kept = await (await api('montages/save', { project: place, montage: sent })).json();
+      // (0.6.517) With the sounds brought from the computer that « Annuler » could lay again: kept on the disk for
+      // them.
+      const held = heldSounds(),
+        asked = { project: place, montage: sent, ...(held.length ? { held } : {}) },
+        kept = await (await api('montages/save', asked)).json();
       // Another project on the page since: kept where it belongs, and nothing here is its own any more.
       if (readFor !== place) return;
       stored = true;
@@ -989,6 +1006,82 @@ export function setupMontage({
     if (next === montage) return refused('Cette bobine est pleine.');
     change(next, { select: id });
   }
+  /**
+   * (0.6.517) A sound brought from the computer as the timeline reads a take of sound: its length, its file, its wave
+   * (`filmUrl`), its name on the computer for its text. No number, no workflow: « Prises », the Studio, the Archives
+   * and Moodix AI never see it (it is not in the gallery), and nothing of a take is done with it here (popOf).
+   */
+  const importedRecord = sound => ({
+    id: sound.file,
+    imported: true,
+    mediaType: 'audio',
+    workflowName: 'Fichier importé',
+    prompt: sound.name,
+    parameters: { seconds: sound.seconds },
+    outputs: [{ originalUrl: sound.originalUrl, filmUrl: sound.filmUrl }],
+  });
+  const knowSound = sound => imported.set(sound.file, importedRecord(sound));
+  /** (0.6.517) The sounds brought from the computer the bobine open names, read once when one is not known here. */
+  async function soundsOf(place) {
+    const named = montage.sounds.map(sound => sound.source?.file).filter(Boolean);
+    if (!named.some(file => !imported.has(file))) return;
+    try {
+      const { sounds = [] } = await (await api('montage-sounds/' + encodeURIComponent(place))).json();
+      if ((readFor ?? project()) === place) sounds.forEach(knowSound);
+    } catch {
+      // Unread: its pieces say their sound is not there (`missing`), the rest of the bobine as it is.
+    }
+  }
+  // (0.6.517) What may be dropped on the track « Audio »: a sound, or a video whose sound is kept
+  // (lib/montage-sounds.mjs).
+  const SOUND_FILE_NAME = /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac|mp4|webm|mov|mkv)$/i;
+  /**
+   * (0.6.517) A file of the computer dropped on the track « Audio » at `at` seconds (« Règle le souci mais intègre-le
+   * quand même, c'est obligatoire », 30/11): its sound copied beside the bobines of the project by the server, then
+   * laid there, one step of « Annuler ». While it is sent and read, a line of the fil says it; a refusal, a sentence.
+   */
+  async function importSound(files, at) {
+    const why = importing ? `« ${importing.name} » est en cours d’import : attendez sa fin.` : refusal();
+    if (why) return void notice(why);
+    if (files.length !== 1) return void notice('Déposez un seul fichier à la fois sur la piste Audio.');
+    const file = files[0],
+      place = readFor ?? project(),
+      into = montage.id;
+    if (!SOUND_FILE_NAME.test(file.name ?? ''))
+      return void notice('Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.');
+    if (montage.sounds.length >= MONTAGE_LIMITS.sounds) return void notice('Cette bobine est pleine.');
+    importing = { name: file.name };
+    const said = (status = `Import de « ${file.name} »…`);
+    say();
+    try {
+      const sound = await (
+        await api('montages/import-sound', file, {
+          raw: true,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-Sound-Name': encodeURIComponent(file.name),
+            'X-Sound-Project': encodeURIComponent(place),
+          },
+        })
+      ).json();
+      knowSound(sound);
+      if (status === said) status = '';
+      // (Another bobine opened meanwhile: laid in none, said.)
+      if ((readFor ?? project()) !== place || montage.id !== into)
+        return void notice(`« ${sound.name} » n’est posé dans aucune bobine : une autre a été ouverte entre-temps.`);
+      lay(imported.get(sound.file), { at: Math.round(at * 10) / 10 });
+    } catch (error) {
+      if (status === said) status = '';
+      notice(`« ${file.name} » n’a pas pu être importé : ${error.message}`);
+    } finally {
+      importing = null;
+      say();
+    }
+  }
+  /** (0.6.517) The sounds brought from the computer that « Annuler » or « Rétablir » could lay again here. */
+  const heldSounds = () => [
+    ...new Set([...past, ...future].flatMap(kept => kept.sounds.map(sound => sound.source?.file)).filter(Boolean)),
+  ];
   /**
    * (0.6.466, relecture du lot 7, n° 1) What is dropped refused: said, and the timeline drawn again at rest, as after a drop
    * taken or a drag let go elsewhere. The image dropped was no longer carried, and the end of its drag (ondragend) drew
@@ -4090,7 +4183,14 @@ export function setupMontage({
       frame.title = filled ? 'Cadre : plein cadre, ce qui dépasse est coupé (cliquez pour ajuster)' : 'Cadre : la prise entière, avec des bandes si son format diffère (cliquez pour remplir)';
       bar.append(frame);
     }
-    if (record && !isTodo(item)) bar.append(button('montage-pop-button', '', () => showTake(record), 'open', 'Ouvrir la prise'));
+    // (0.6.517) A sound brought from the computer is no take: nothing to open, greyed with why.
+    if (record?.imported) {
+      const why = 'Son venu de l’ordinateur : ce n’est pas une prise, il n’y a rien à ouvrir.',
+        open = button('montage-pop-button', '', () => notice(why), 'open', why);
+      open.setAttribute('aria-disabled', 'true');
+      bar.append(open);
+    } else if (record && !isTodo(item))
+      bar.append(button('montage-pop-button', '', () => showTake(record), 'open', 'Ouvrir la prise'));
     bar.append(button('montage-pop-button', '', out, 'trash', item.replaces ? 'Retirer, et rendre sa fin à la vidéo' : 'Retirer de la bobine (Suppr)'));
     bar.style.setProperty?.('--half', half() + 'px');
     bar.onpointerdown = event => event.stopPropagation?.();
@@ -4280,7 +4380,8 @@ export function setupMontage({
           // (0.6.459, Bobine Pro, B01) A sound: « PRISE 97 », its text in its title.
           label =
             id !== 'plans'
-              ? takeLabel(item.source) || 'Son'
+              ? // (0.6.517) A sound brought from the computer: its name there (« pluie.mp3 »).
+                takeLabel(item.source) || (item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')
               : todo
                 ? state || (item.replaces ? 'Sera remplacé' : suite ? '↳ Suite' : '')
                 : takeLabel(item.source) || 'Prise introuvable',
@@ -4537,7 +4638,16 @@ export function setupMontage({
         const kind = carried ? trackOf(carried) : '';
         return id === 'plans' ? kind === 'video' || kind === 'image' : kind === 'music' || kind === 'effects';
       };
+      // (0.6.517) A file of the computer brought over the track « Audio »: taken there (importSound), nowhere else; let
+      // go while the bobine works, it is refused by a sentence that says why.
+      const fromComputer = event =>
+        !carried && id !== 'plans' && [...(event.dataTransfer?.types ?? [])].includes('Files');
       lane.ondragover = event => {
+        if (fromComputer(event)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          return;
+        }
         if (!carried || !fits()) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -4549,7 +4659,11 @@ export function setupMontage({
         uncarry();
       };
       lane.ondrop = event => {
-        if (!carried) return;
+        if (!carried) {
+          if (id === 'plans' || !event.dataTransfer?.files?.length) return;
+          event.preventDefault();
+          return void importSound([...event.dataTransfer.files], timeAt(event, lane));
+        }
         event.preventDefault();
         // (Laid where it was shown: the others are already where they go.)
         landing = '';

@@ -62,7 +62,8 @@ import { GenerationService, generationConfig } from './lib/generation-service.mj
 import { generatedMedia } from './lib/generated-media.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
-import { Montages, validateMontage } from './lib/montages.mjs';
+import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
+import { MontageSounds } from './lib/montage-sounds.mjs';
 import { takeSeconds } from './public/take-length.mjs';
 import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs';
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
@@ -352,6 +353,9 @@ export async function createApplication({
   dictation: givenDictation = null,
   // (0.6.459) What reads the film of a take for the timeline of the Bobine (lib/take-film.mjs); tests pass their own.
   takeFilm: givenTakeFilm = null,
+  // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
+  // their own.
+  importSound: givenImportSound = null,
   // A generation call with a two-line prompt is sent back once (lib/thin-prompt.mjs).
   fullPrompts = true,
   currentSources = appSources,
@@ -444,6 +448,12 @@ export async function createApplication({
   const studioPresets = new StudioPresets(join(dataDir, 'studio-presets.json'));
   // (0.6.136) The montages of the projects: films laid by hand from their takes (lib/montages.mjs).
   const montages = new Montages({ dir: join(dataDir, 'montages') });
+  // (0.6.517) The sounds brought from the computer for the bobines, kept beside them: no take, never in the gallery.
+  const montageSounds = new MontageSounds({
+    dir: join(dataDir, 'montages'),
+    workDir: join(dataDir, 'runtime', 'tmp'),
+    convert: givenImportSound ?? ((input, output, wave) => generation.importSound(input, output, wave)),
+  });
   const attachmentUrl = (conversationId, file) =>
     `/media/attachments/${conversationId}/${file}?key=${mediaKey(conversationId + '/' + file, 'attachment')}`;
   /** A session taken back: each attached image links to its stored file, as in a conversation read from the history. */
@@ -711,6 +721,11 @@ export async function createApplication({
     await thumbnails.forget(id).catch(() => {});
   // (0.6.442) The bobines set aside as long go too, at the same moment (lib/montages.mjs).
   await montages.purgeTrash().catch(error => console.error(error));
+  // (0.6.517) Then the sounds brought from the computer that no bobine has named for a week (lib/montage-sounds.mjs).
+  for (const { project, file } of await montageSounds
+    .sweep(project => montages.soundFiles(project), { outputDir })
+    .catch(error => (console.error(error), [])))
+    console.log(`Son importé effacé, plus aucune bobine ne s’en sert : ${project}/${file}`);
   // (0.6.392) The folders of the updates installed before, but the last one (lib/update-install.mjs): each
   // kept the sources of the version before, 10 MB more at every update. Not waited for.
   void pruneInstalls(dataDir).catch(() => {});
@@ -922,6 +937,18 @@ export async function createApplication({
     `/media/films/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'film')}`;
   const stripUrl = (conversationId, runId, index) =>
     `/media/strips/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'strip')}`;
+  // (0.6.517) A sound brought from the computer for the bobines of a project (lib/montage-sounds.mjs), as the Bobine
+  // plays it (`originalUrl`) and draws its wave (`filmUrl`, what the film of a take gives: frames 0).
+  const importedView = (project, sound) => {
+    const at = `${project}/${sound.file}`;
+    return {
+      file: sound.file,
+      name: sound.name,
+      seconds: sound.seconds,
+      originalUrl: `/media/montage-sounds/${at}?key=${mediaKey(at, 'montage-sound')}`,
+      filmUrl: `/media/montage-waves/${at}?key=${mediaKey(at, 'montage-wave')}`,
+    };
+  };
   /**
    * (0.6.459, Bobine Pro, B01) The film of a take: the loudness of its sound and, for a video, pictures along it
    * (lib/take-film.mjs), read from its file the first time the timeline of the Bobine shows it, then kept with its
@@ -1309,6 +1336,26 @@ export async function createApplication({
         });
         return res.end(req.method === 'HEAD' ? undefined : bytes);
       }
+      // (0.6.517) A sound brought from the computer for the bobines of a project (importedView): its file, its wave.
+      const imported = path.match(/^\/media\/montage-(sounds|waves)\/(inbox|[0-9a-f-]{36})\/([0-9a-f-]{36}\.wav)$/);
+      if (imported) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        const part = imported[1] === 'sounds' ? 'montage-sound' : 'montage-wave';
+        checkKey(requestURL, imported[2] + '/' + imported[3], part);
+        if (imported[1] === 'sounds') {
+          await sendResourceMedia(req, res, await montageSounds.media(imported[2], imported[3]));
+          return;
+        }
+        const { wave } = await montageSounds.info(imported[2], imported[3]),
+          body = Buffer.from(JSON.stringify({ ...wave, frames: 0 }));
+        // Written once and never changed: the browser keeps it.
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': body.length,
+          'Cache-Control': 'private, max-age=31536000, immutable',
+        });
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
       const attached = path.match(/^\/media\/attachments\/([0-9a-f-]{36})\/([a-z0-9.-]{1,90})$/);
       if (attached) {
         if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
@@ -1557,6 +1604,21 @@ export async function createApplication({
         // The same file already kept in this project: that reference (`existing`), not a new one.
         return send(resource.existing ? 200 : 201, resourceView(resource));
       }
+      // (0.6.517) A file of the computer dropped on the track « Audio » of the Bobine: its sound copied beside the
+      // bobines of the project (lib/montage-sounds.mjs), no take of it. The page lays it on its bobine.
+      if (path === '/api/montages/import-sound' && req.method === 'POST') {
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        let name, project;
+        try {
+          name = decodeURIComponent(req.headers['x-sound-name'] || '');
+          project = projectId(decodeURIComponent(req.headers['x-sound-project'] || 'inbox'));
+        } catch (error) {
+          throw error.status ? error : problem('Nom de fichier invalide.');
+        }
+        if (project !== 'inbox') await projects.require(project);
+        const sound = await montageSounds.add(req, { project, name, length: req.headers['content-length'] });
+        return send(201, importedView(project, sound));
+      }
       if (req.method === 'GET' && path === '/api/tools/actions') return send(200, await runtime.tools.actions());
       // The Studio: where its results are kept, and the style LoRAs of the loras folders.
       if (req.method === 'GET' && path === '/api/studio') {
@@ -1603,6 +1665,11 @@ export async function createApplication({
       // The Sortie of the Studio: the creations of every conversation of a project, the newest
       // first, the open one too (even before it is saved). Without the history, the open one alone.
       // (0.6.136) The montages of a project, then one of them by its identifier.
+      // (0.6.517) The sounds brought from the computer for the bobines of a project, as the Bobine plays them.
+      if (req.method === 'GET' && path.startsWith('/api/montage-sounds/')) {
+        const project = projectId(decoded(path.slice('/api/montage-sounds/'.length)));
+        return send(200, { sounds: (await montageSounds.list(project)).map(sound => importedView(project, sound)) });
+      }
       if (req.method === 'GET' && path.startsWith('/api/montages/')) {
         const [project, id, more] = path.slice('/api/montages/'.length).split('/').map(decoded);
         if (more !== undefined) throw problem('Bobine introuvable.', 404);
@@ -1726,7 +1793,12 @@ export async function createApplication({
       if (path === '/api/montages/save') {
         // (0.6.289) In a project that exists: a tab left on one deleted since wrote a bobine no list would show.
         if (projectId(body?.project) !== 'inbox') await projects.require(body.project);
-        return send(200, await montages.save(body.project, body.montage, { archive: body.archive === true }));
+        const saved = await montages.save(body.project, body.montage, { archive: body.archive === true });
+        // (0.6.517) The sounds brought from the computer it names, and those the « Annuler » of its page may bring
+        // back (`held`): a week more before they may go (lib/montage-sounds.mjs, sweep).
+        const held = Array.isArray(body.held) ? body.held.slice(0, 256) : [];
+        await montageSounds.touch(body.project, [...soundFilesOf(saved), ...held]);
+        return send(200, saved);
       }
       if (path === '/api/montages/remove') return send(200, await montages.remove(body.project, body.id));
       // (0.6.442) A bobine of the corbeille back where it was set aside, in a project that is still there.
@@ -1747,6 +1819,8 @@ export async function createApplication({
         const known = await history.projectOf(conversationId).catch(() => null);
         if (known && known !== project) throw problem('Cette conversation est d’un autre projet que cette bobine.', 409);
         if (!known && conversationId !== STUDIO_ID) namedProjects.set(conversationId, project);
+        // (0.6.517) Its sounds brought from the computer, read by the engine in the folder of the outputs meanwhile.
+        const lent = montageSounds.lender(project, outputDir);
         const record = await whileExporting(() => exportMontage({
           montage,
           conversationId,
@@ -1755,13 +1829,14 @@ export async function createApplication({
             gallery,
             pathOf: async source => (await generatedFile(outputDir, source)).path,
             projectOf: projectFor,
+            soundOf: lent.path,
           }),
           assemble: (request, options) => generation.assembleFilm(request, options),
           gallery,
           persist: preferences.saveHistory,
           // (0.6.187) What goes out of Moodix carries the watermark of Paramètres › Interface.
           watermark: watermarkSetting(preferences.watermark),
-        }));
+        })).finally(lent.release);
         return send(200, galleryView(record));
       }
       // (0.6.154) « Un fichier par prise »: the takes of the bobine already made, one file each, in a

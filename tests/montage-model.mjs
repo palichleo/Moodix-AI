@@ -595,3 +595,23 @@ test('(0.6.516) one track « Audio »: a second row only while sounds are laid o
   assert.deepEqual(kept(montage).sounds, montage.sounds);
   assert.deepEqual([...soundRows(montage).rows.values()], [0, 1]);
 });
+
+test('a sound brought from the computer is laid as a sound of its length, named by its file alone (0.6.517)', () => {
+  const file = id(20) + '.wav',
+    brought = {
+      id: file,
+      imported: true,
+      mediaType: 'audio',
+      workflowName: 'Fichier importé',
+      prompt: 'pluie.mp3',
+      parameters: { seconds: 6.25 },
+    };
+  const montage = withTake(empty(), brought, { id: id(13), at: 1.5 });
+  assert.deepEqual(montage.sounds, [
+    { id: id(13), source: { file }, track: 'effects', at: 1.5, from: 0, to: 6.25, volume: 1 },
+  ]);
+  assert.deepEqual(kept(montage).sounds, montage.sounds);
+  // Shortened then lengthened again: never beyond its file.
+  const shorter = withItemChanged(montage, id(13), { to: 3 }, { longest: 6.25 });
+  assert.equal(withItemChanged(shorter, id(13), { to: 9 }, { longest: 6.25 }).sounds[0].to, 6.25);
+});

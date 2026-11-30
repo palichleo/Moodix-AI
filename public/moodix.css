@@ -20447,6 +20447,13 @@ body[data-view='bobine'] .chat-panel {
   background: none;
   color: var(--muted);
 }
+/* (0.6.517) « Ouvrir » d'un son venu de l'ordinateur : grisé, pas caché ; sa bulle dit pourquoi. */
+#bobine-view .montage-pop-button[aria-disabled='true'] {
+  background: none;
+  color: var(--muted);
+  opacity: 0.4;
+  cursor: default;
+}
 
 /* Les images de début et de fin : un carré de 25 px dans la bande Images, à 5 px de son haut, un trait qui descend
    jusqu'à sa prise ; « DÉBUT » ou « FIN » à côté de l'emplacement seulement quand une image y est tenue. */

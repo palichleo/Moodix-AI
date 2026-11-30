@@ -95,13 +95,21 @@ const take = (n, mediaType, more = {}) => ({
   outputs: [{ take: n, originalUrl: `/media/${n}`, ...(mediaType === 'audio' ? {} : { thumbUrl: `/thumb/${n}` }) }],
   ...more,
 });
+// (0.6.517) A sound brought from the computer, as the server says it (server.mjs importedView).
+const dropped = (n, name, seconds) => ({
+  file: id(n) + '.wav',
+  name,
+  seconds,
+  originalUrl: `/media/montage-sounds/inbox/${id(n)}.wav?key=k`,
+  filmUrl: `/media/montage-waves/inbox/${id(n)}.wav?key=k`,
+});
 const INTENTION = 'Prise d’une bobine, demandée dans la Bobine.',
   FILM = { width: 1344, height: 768 };
 // (0.6.181) Where the take made goes, said with what is asked: the bobine, its take to create (the
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null } = {}) {
+function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -130,9 +138,15 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     clock = 0,
     refreshed = 0,
     halted = 0;
-  const api = async (route, body) => {
-    calls.push({ route, body: body && structuredClone(body) });
+  const api = async (route, body, options) => {
+    const sent = options ? { options: structuredClone(options) } : {};
+    calls.push({ route, body: body && structuredClone(body), ...sent });
     if (fail[route]) throw new Error(fail[route]);
+    // (0.6.517) A file of the computer dropped on the track « Audio », as the server answers it
+    // (lib/montage-sounds.mjs); the sounds of the project brought so, as it lists them.
+    if (route === 'montages/import-sound')
+      return { json: async () => (imports ? imports(body) : dropped(700, body.name, 24.5)) };
+    if (route === 'montage-sounds/' + project) return { json: async () => ({ sounds: importedSounds }) };
     // (0.6.155) The downloads of the server (lib/model-downloads.mjs), as the test says them.
     if (downloads && /^downloads(\/|$)/.test(route)) {
       const answer = downloads(route, body);
@@ -871,6 +885,129 @@ test('a take dragged to the timeline is laid where it is dropped; a sound on the
   // Nothing carried: a drop of anything else (a file of the computer) changes nothing.
   f.lanes()[0].ondrop(event(10));
   assert.equal(f.plans().length, 5);
+});
+
+// (0.6.517) A file of the computer dropped on the track « Audio » (« Règle le souci mais intègre-le quand même, c'est
+// obligatoire », 30/11): a sound of this bobine, no take.
+const fromComputer = (clientX, ...files) => ({
+  ...event(clientX),
+  dataTransfer: { types: ['Files'], files, dropEffect: '' },
+});
+const soundPieces = f => find(f.root, 'montage-piece').filter(piece => piece.className.includes('is-sound'));
+
+test('a file of the computer dropped on the track « Audio » is sent, said while read, laid (0.6.517)', async () => {
+  let answer;
+  const imports = file => new Promise(done => (answer = () => done(dropped(700, file.name, 24.5))));
+  const f = await setup({ width: 2000, imports }).open();
+  f.get('montage-take')[0].ondblclick();
+  const sounds = () => f.ui.state().montage.sounds;
+  // Taken over the track « Audio » only: over the takes, nothing new.
+  const over = fromComputer(0),
+    elsewhere = fromComputer(0);
+  f.lanes()[1].ondragover(over);
+  f.lanes()[0].ondragover(elsewhere);
+  assert.deepEqual([over.prevented, over.dataTransfer.dropEffect, elsewhere.prevented], [true, 'copy', false]);
+  const onTakes = fromComputer(0, { name: 'pluie.mp3', type: 'audio/mpeg' });
+  f.lanes()[0].ondrop(onTakes);
+  assert.deepEqual([onTakes.prevented, f.calls.some(call => call.route === 'montages/import-sound')], [false, false]);
+  // Let go on the track: sent as it is, its name and its project said; a line of the fil says it meanwhile.
+  f.lanes()[1].ondrop(fromComputer(0, { name: 'pluie d’été.mp3', type: 'audio/mpeg' }));
+  await settle();
+  const sent = f.calls.at(-1);
+  assert.deepEqual([sent.route, sent.body.name, sent.options.raw], ['montages/import-sound', 'pluie d’été.mp3', true]);
+  assert.deepEqual(sent.options.headers, {
+    'Content-Type': 'audio/mpeg',
+    'X-Sound-Name': encodeURIComponent('pluie d’été.mp3'),
+    'X-Sound-Project': 'inbox',
+  });
+  assert.deepEqual([f.said('montage-status'), sounds().length], [['Import de « pluie d’été.mp3 »…'], 0]);
+  // One at a time.
+  f.lanes()[1].ondrop(fromComputer(0, { name: 'vent.wav', type: 'audio/wav' }));
+  assert.equal(f.notices.at(-1), '« pluie d’été.mp3 » est en cours d’import : attendez sa fin.');
+  answer();
+  await settle();
+  await settle();
+  // Laid where it was let go, for its length; a music by its length, as a take of 24 s would be. No number.
+  const laid = ({ source, track, at, from, to, volume }) => ({ source, track, at, from, to, volume });
+  assert.deepEqual(sounds().map(laid), [
+    { source: { file: id(700) + '.wav' }, track: 'music', at: 0, from: 0, to: 24.5, volume: 0.6 },
+  ]);
+  assert.deepEqual(f.said('montage-status'), ['']);
+  const [piece] = soundPieces(f);
+  assert.deepEqual(
+    [piece.title, piece.dataset.missing, piece.textContent.includes('pluie d’été.mp3')],
+    ['pluie d’été.mp3', 'false', true],
+  );
+  // « Prises » as before: it is not a take of the project.
+  assert.deepEqual(f.said('montage-take-number'), ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']);
+  // Chosen: its volume and « Retirer »; « Ouvrir » greyed, with why.
+  assert.equal(f.ui.state().chosen, sounds()[0].id);
+  const why = 'Son venu de l’ordinateur : ce n’est pas une prise, il n’y a rien à ouvrir.',
+    open = f.button(why);
+  assert.equal(open.attributes['aria-disabled'], 'true');
+  open.onclick();
+  assert.deepEqual([f.notices.at(-1), f.calls.some(call => call.route === 'open')], [why, false]);
+  // Kept with the bobine; taken out, « Annuler » can bring it back: the page says it is held.
+  await f.later();
+  assert.deepEqual(f.saves().at(-1).body.montage.sounds[0].source, { file: id(700) + '.wav' });
+  assert.equal('held' in f.saves().at(-1).body, false);
+  f.button('Retirer de la bobine (Suppr)').onclick();
+  await f.later();
+  assert.deepEqual([sounds().length, f.saves().at(-1).body.held], [0, [id(700) + '.wav']]);
+  f.button('Annuler (Ctrl+Z)').onclick();
+  assert.deepEqual(sounds().map(item => item.source), [{ file: id(700) + '.wav' }]);
+  f.button('Rétablir (Ctrl+Maj+Z)').onclick();
+  assert.equal(sounds().length, 0);
+});
+
+test('a file dropped is refused by a sentence: no sound, several, the server, the bobine busy (0.6.517)', async () => {
+  const f = await setup({ fail: { 'montages/import-sound': 'Ce fichier ne contient aucun son.' } }).open();
+  const drop = (...files) => f.lanes()[1].ondrop(fromComputer(0, ...files));
+  drop({ name: 'photo.png', type: 'image/png' });
+  assert.equal(f.notices.at(-1), 'Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.');
+  drop({ name: 'a.wav' }, { name: 'b.wav' });
+  assert.equal(f.notices.at(-1), 'Déposez un seul fichier à la fois sur la piste Audio.');
+  assert.equal(f.calls.some(call => call.route === 'montages/import-sound'), false);
+  drop({ name: 'clip.mp4', type: 'video/mp4' });
+  await settle();
+  await settle();
+  assert.deepEqual([f.notices.at(-1), f.said('montage-status'), f.ui.state().montage.sounds], [
+    '« clip.mp4 » n’a pas pu être importé : Ce fichier ne contient aucun son.',
+    [''],
+    [],
+  ]);
+  // While Moodix AI writes the takes: what the bobine says of any change, nothing sent.
+  const { pens, write } = pen();
+  const { f: busy } = await series({ texts: ['', ''], write });
+  busy.get('bobine-go-agent')[0].onclick();
+  await settle();
+  busy.lanes()[1].ondrop(fromComputer(0, { name: 'pluie.mp3' }));
+  assert.deepEqual([busy.notices.at(-1), busy.calls.some(call => call.route === 'montages/import-sound')], [
+    'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.',
+    false,
+  ]);
+  assert.equal(pens.length, 1);
+});
+
+test('a bobine read again finds its sounds from the computer, asked once; one gone says it (0.6.517)', async () => {
+  const kept = {
+    schemaVersion: 1, id: id(980), name: 'Pluie', format: '16:9', width: 1344, height: 768, fps: 24, plans: [],
+    sounds: [
+      { id: id(981), source: { file: id(700) + '.wav' }, track: 'music', at: 1, from: 0, to: 24.5, volume: 0.6 },
+      { id: id(982), source: { file: id(701) + '.wav' }, track: 'effects', at: 30, from: 0, to: 2, volume: 1 },
+    ],
+  };
+  const f = await setup({ stored: [kept], importedSounds: [dropped(700, 'pluie.mp3', 24.5)] }).open();
+  assert.deepEqual(
+    f.calls.map(call => call.route),
+    ['montages/inbox', 'montages/inbox/' + id(980), 'montage-sounds/inbox'],
+  );
+  const [found, gone] = soundPieces(f);
+  assert.deepEqual([found.title, found.dataset.missing, gone.dataset.missing], ['pluie.mp3', 'false', 'true']);
+  assert.ok(gone.textContent.includes('Son importé introuvable'));
+  // A bobine whose sounds are all takes asks nothing more.
+  const plain = await setup().open();
+  assert.equal(plain.calls.some(call => call.route.startsWith('montage-sounds/')), false);
 });
 
 test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169), a press pulled draws a take to create (0.6.149)', async () => {

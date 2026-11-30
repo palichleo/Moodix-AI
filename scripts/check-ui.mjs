@@ -2656,6 +2656,39 @@ try {
   // (« Piste audio 1 » and « 2 » before), the timeline lower by as much.
   await run('Bobine', () => click('#bobine-open'), () =>
     js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'bobine' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(); return blocks.length === 4 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(desk.querySelector('.bobine-create .bobine-go-main')) && document.querySelector('#bobine-fil .montage-export')?.disabled === true && Boolean(document.querySelector('#bobine-thread > #thread:not([hidden])')) && document.getElementById('bobine-open').getAttribute('aria-current') === 'page' && desk.querySelector('.montage-frame').getBoundingClientRect().height > 80 && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+  // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
+  // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
+  // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
+  await run('Bobine : un fichier de l’ordinateur sur la piste Audio', () =>
+    js(`(() => {
+      const desk = document.querySelector('#bobine-view .bobine-desk'),
+        audio = desk?.querySelector('.montage-track[data-track="audio"] .montage-lane'),
+        takes = desk?.querySelector('.montage-track[data-track="plans"] .montage-lane');
+      if (!audio || !takes) return false;
+      const drop = (target, name, type) => {
+        const dataTransfer = new DataTransfer(), box = target.getBoundingClientRect();
+        dataTransfer.items.add(new File([new Uint8Array(64)], name, { type }));
+        const at = { clientX: box.left + 10, clientY: box.top + 5 };
+        target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer, ...at }));
+      };
+      drop(takes, 'pluie.wav', 'audio/wav');
+      drop(audio, 'photo.png', 'image/png');
+      window.checkDropped = { picture: document.getElementById('notice-text').textContent };
+      drop(audio, 'pluie.wav', 'audio/wav');
+      window.checkDropped.status = document.querySelector('#bobine-fil .montage-status')?.textContent;
+      return true;
+    })()`), () =>
+    js(`(() => {
+      const said = window.checkDropped, desk = document.querySelector('#bobine-view .bobine-desk'),
+        told = document.getElementById('notice-text').textContent;
+      return said?.picture === 'Déposez un son (MP3, WAV, FLAC, OGG, M4A…) ou une vidéo dont le son sera gardé.' &&
+        said.status === 'Import de « pluie.wav »…' && document.getElementById('notice').hidden === false &&
+        told.startsWith('« pluie.wav » n’a pas pu être importé : ') &&
+        document.querySelector('#bobine-fil .montage-status')?.textContent === '' &&
+        !desk.querySelector('.montage-piece');
+    // (The refusal of the server is what the step asks for: not an error of the page.)
+    })()`), { within: 8000, allowed: /\/api\/montages\/import-sound$/ });
+  await click('#notice-close');
   // (0.6.162) What is asked to Moodix AI. (0.6.456, Bobine Pro, B01) Above « Créer », the width of « À créer »:
   // its field 44 px high, one line at rest, as at 1280 wide (under the preview, it went on two lines there);
   // written in, its arrow lights up. Nothing is asked here.

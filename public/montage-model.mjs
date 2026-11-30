@@ -244,7 +244,9 @@ export function takeFound(record, sought) {
   return words.every(word => (/^\d+$/.test(word) ? numbered && String(take).startsWith(word) : text.includes(word)));
 }
 
-const sourceOf = (record, output = 0) => ({ conversationId: record.conversationId, runId: record.id, output });
+// (0.6.517) A sound brought from the computer (public/montage.mjs importedRecord) is named by its file alone.
+const sourceOf = (record, output = 0) =>
+  record.imported ? { file: record.id } : { conversationId: record.conversationId, runId: record.id, output };
 
 /**
  * `montage` with a creation of the project laid on it: a video or an image as a plan, a sound on its
