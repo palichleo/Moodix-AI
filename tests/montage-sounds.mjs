@@ -362,7 +362,9 @@ test('a sound dropped on the Bobine is no take: in no list of the takes, no numb
   const heard = await fetch(app.url + kept.body.originalUrl, { headers: { Range: 'bytes=0-3' } });
   assert.deepEqual([heard.status, heard.headers.get('content-type'), await heard.text()], [206, 'audio/wav', 'RIFF']);
   assert.deepEqual(await (await fetch(app.url + kept.body.filmUrl)).json(), { ...WAVE, frames: 0 });
-  assert.equal((await fetch(app.url + kept.body.originalUrl.replace(/key=./, 'key=0'))).status, 401);
+  // (0.6.522) Another key, whatever its first digit: one key in sixteen begins with « 0 », and was sent unchanged.
+  const wrong = kept.body.originalUrl.replace(/key=(.)/, (_, first) => 'key=' + (first === '0' ? '1' : '0'));
+  assert.equal((await fetch(app.url + wrong)).status, 401);
   assert.deepEqual((await call('montage-sounds/inbox')).body.sounds.map(item => item.file), [kept.body.file]);
   // Refused, said; nothing kept.
   const silent = await upload('muet', 'silence.wav');
