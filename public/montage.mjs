@@ -10,7 +10,8 @@
  * The fil at the top: « projet / bobine », then (0.6.154) Annuler, Rétablir, « Enregistrer » (the
  * bobine put in the Archives, a point while it changed since) and « Exporter » (« Un seul fichier », « Un
  * fichier par prise »). The words of the page are those of the
- * maquette: prises, prises à créer, suites; the tracks are Images (Photos before 0.6.198), Prises, Piste audio 1 and 2. The
+ * maquette: prises, prises à créer, suites; the tracks are Images (Photos before 0.6.198), Prises, Audio (0.6.516; Piste
+ * audio 1 and 2 before, a second row now while sounds are laid over one another). The
  * code keeps its own names (montage, plans, sounds).
  *
  * What is kept (lib/montages.mjs) is unchanged: every change is kept a moment after it is made. A take
@@ -51,6 +52,7 @@ import {
   secondsWord,
   seriesOf,
   snapped,
+  soundRows,
   subjectsTaken,
   takeFound,
   takeSeconds,
@@ -88,12 +90,15 @@ const FILTERS = [
   ['video', 'Vidéos'],
   ['audio', 'Sons'],
 ];
-// (0.6.148) The tracks under their names of the maquette; a sound goes on the one it is dropped on.
-const TRACKS = [
-  ['plans', 'Prises'],
-  ['music', 'Piste audio 1'],
-  ['effects', 'Piste audio 2'],
-];
+// (0.6.148) The tracks under their names of the maquette; a sound went on the one it was dropped on. (0.6.516) One track
+// « Audio » under « Prises » (« Piste audio 1 » and « 2 » before), and a second row while sounds are laid over one
+// another (soundRows): « Audio 1 » and « Audio 2 » then.
+const TRACKS = [['plans', 'Prises']],
+  AUDIO = [['audio', 'Audio']],
+  AUDIO_ROWS = [
+    ['audio', 'Audio 1'],
+    ['audio-2', 'Audio 2'],
+  ];
 // The timeline shows ten seconds at least: a first take does not fill it from side to side.
 const SHORTEST_SPAN = 10;
 // (0.6.149) « La bobine ne va jamais jusqu'au bout » : after its end, a quarter of it and five seconds
@@ -381,7 +386,10 @@ export function setupMontage({
     moving = null,
     landing = '',
     // (0.6.173) How far the hand that drags a take went at its last move, in pixels.
-    strode = 0;
+    strode = 0,
+    // (0.6.516) The rows of the track « Audio » as last drawn at rest (soundRows): held as they are while a hand drags
+    // on the timeline, a second row coming or going only once it is let go (the timeline grew or shrank under it).
+    audioRows = null;
   // (0.6.173) The slides going on: for a take or a photo of the timeline (`id|rank`), where it left from
   // and where it goes on the screen, and since when. The timeline is drawn again at each change (a take
   // that follows the hand: at each move): a slide goes on from where it was, it does not begin again.
@@ -4242,13 +4250,19 @@ export function setupMontage({
       track.append(node('span', 'montage-track-name', 'Images'), lane);
       lanes.append(track);
     }
-    for (const [id, name] of TRACKS) {
+    // (0.6.516) One track « Audio », two rows while sounds are laid over one another; the desk says how many, the
+    // timeline is as high as they need (moodix.css). Held while a hand drags.
+    if (!held || !audioRows) audioRows = soundRows(montage);
+    const rows = audioRows;
+    if (root?.dataset) root.dataset.audio = rows.two ? '2' : '1';
+    for (const [id, name] of [...TRACKS, ...(rows.two ? AUDIO_ROWS : AUDIO)]) {
       const track = node('div', 'montage-track'),
         lane = node('div', 'montage-lane'),
         // (The small bar of what is chosen, at the scale of the lane but above it: the lane cuts what overflows.)
         layer = node('div', 'montage-pop-layer');
       track.dataset.track = id;
-      const items = id === 'plans' ? montage.plans : montage.sounds.filter(sound => sound.track === id);
+      const row = id === 'audio-2' ? 1 : 0,
+        items = id === 'plans' ? montage.plans : montage.sounds.filter(sound => (rows.rows.get(sound.id) ?? 0) === row);
       items.forEach(item => {
         // (While the start of a take is cut, the takes stay where they were: only that edge moves.)
         const at = id !== 'plans' ? item.at : ghost?.starts.has(item.id) ? ghost.starts.get(item.id) + (ghost.id === item.id ? ghost.shift : 0) : starts[montage.plans.indexOf(item)],
@@ -4545,9 +4559,9 @@ export function setupMontage({
           time = timeAt(event, lane),
           box = lane.getBoundingClientRect?.();
         carried = null;
-        // (0.6.148) A sound goes on the track it is dropped on. (0.6.149) A take where it is dropped: on a
-        // take, before or after it by its middle; in a hole, there, against a neighbour a few pixels away.
-        if (id !== 'plans') lay(dropped, { at: Math.round(time * 10) / 10, track: id });
+        // (0.6.148) A sound goes on the track it is dropped on (0.6.516: the track « Audio », either row). (0.6.149) A
+        // take where it is dropped: on a take, before or after it by its middle; in a hole, there, against a neighbour.
+        if (id !== 'plans') lay(dropped, { at: Math.round(time * 10) / 10 });
         else lay(dropped, { at: Math.round(time * 100) / 100, near: box?.width ? (NEAR_PIXELS * whole) / box.width : 0 });
       };
       track.append(node('span', 'montage-track-name', name), lane, layer);
@@ -4692,7 +4706,7 @@ export function setupMontage({
       box = lane.getBoundingClientRect?.(),
       near = box?.width ? (NEAR_PIXELS * span()) / box.width : 0,
       next = sound
-        ? withTake(montage, carried, { id: CARRIED, at: Math.round(time * 10) / 10, track })
+        ? withTake(montage, carried, { id: CARRIED, at: Math.round(time * 10) / 10 })
         : withTake(montage, carried, { id: CARRIED, at: Math.round(time * 100) / 100, near }),
       laid = (sound ? next.sounds : next.plans).find(item => item.id === CARRIED);
     // (A bobine that is full takes nothing more.)

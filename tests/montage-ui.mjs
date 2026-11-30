@@ -224,7 +224,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     move: name => void (project = name),
     refreshed: () => refreshed,
     halted: () => halted,
-    // The lanes of the takes and of the two audio tracks, in their order; the one of the photos, above them.
+    // The lanes of the takes and of the track « Audio » (0.6.516: its two rows while sounds cover one another, two
+    // tracks before), in their order; the one of the photos, above them.
     lanes: () => find(f.root, 'montage-lane').filter(lane => !String(lane.className).includes('montage-photos')),
     photos: () => find(f.root, 'montage-photos')[0],
     track: name => find(f.root, 'montage-track').find(track => track.dataset.track === name),
@@ -323,7 +324,7 @@ test('the instants of the page are said in mono: seconds and hundredths, then mi
   assert.deepEqual([0, 5, 6.04, 5.0417, 59.999, 62.5, 125].map(mono), ['00.00', '05.00', '06.04', '05.04', '1:00.00', '1:02.50', '2:05.00']);
 });
 
-test('a new bobine shows the takes of the project, its four tracks and « À créer »; nothing is kept yet (0.6.137, 0.6.148)', async () => {
+test('a new bobine shows the takes of the project, its three tracks and « À créer »; nothing is kept yet (0.6.137, 0.6.148, 0.6.516)', async () => {
   const f = await setup().open();
   // Its fil at the top of the page when the page gives none.
   assert.deepEqual([f.root.className, f.root.children[0].className], ['studio-desk bobine-desk', 'bobine-fil']);
@@ -338,7 +339,8 @@ test('a new bobine shows the takes of the project, its four tracks and « À cr�
   assert.deepEqual(f.said('montage-take-length'), ['05.00 s', '03.00 s', '', '30.00 s']);
   assert.deepEqual(f.get('montage-take-length')[2].children.map(child => child.className), ['icon-image']);
   // (0.6.198) The track of the images says « Images », as the Bobine says « image de début » (« Photos » before).
-  assert.deepEqual(f.said('montage-track-name'), ['Images', 'Prises', 'Piste audio 1', 'Piste audio 2']);
+  // (0.6.516) One track « Audio » (« Piste audio 1 » and « 2 » before): the desk says one row, the timeline is lower.
+  assert.deepEqual([f.said('montage-track-name'), f.root.dataset.audio], [['Images', 'Prises', 'Audio'], '1']);
   // The preview of an empty bobine: its frame and the Éclipse, no words.
   const [blank] = f.get('montage-blank');
   assert.deepEqual([blank.hidden, blank.children.map(child => child.className), blank.textContent], [false, ['icon-eclipse'], '']);
@@ -372,16 +374,16 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   f.get('montage-take')[3].ondblclick();
   f.get('montage-take')[1].onkeydown({ key: 'Tab' });
   assert.deepEqual([f.names(), f.lengths()], [['Prise 1', 'Prise 3'], ['05.00 s', '03.00 s']]);
-  // The music on « Piste audio 1 », at 60 % (its small bar says it). (0.6.459, Bobine Pro, B01) « PRISE 4 », its wave,
-  // its length; its text in its title.
+  // The music on « Audio » (0.6.516; « Piste audio 1 » before), at 60 % (its small bar says it). (0.6.459, Bobine Pro,
+  // B01) « PRISE 4 », its wave, its length; its text in its title.
   const sounds = find(f.root, 'is-sound');
   assert.deepEqual(sounds.map(piece => [piece.children.map(part => part.textContent), piece.title]), [[['Prise 4', '', '30.00 s'], 'Prise 4']]);
-  assert.deepEqual([f.lanes()[1].children, f.lanes()[2].children], [sounds, []]);
+  assert.deepEqual([f.lanes().length, f.lanes()[1].children], [2, sounds]);
   // Placed at the scale of the timeline: ten seconds at least, here the thirty of the music.
   assert.deepEqual(f.plans().map(piece => [piece.style.left, piece.style.width]), [['0%', 'calc(16.666666666666668% - 2px)'], ['16.666666666666668%', 'calc(10% - 2px)']]);
   // The last laid is the one chosen: its small bar above it, on its track.
   assert.equal(f.ui.state().chosen, f.ui.state().montage.sounds[0].id);
-  assert.deepEqual([find(f.track('music'), 'montage-pop').length, f.pop().attributes['aria-label'], f.popLabels(), f.said('montage-pop-figure')], [1, 'Réglages du son', ['Volume', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)'], ['60 %']]);
+  assert.deepEqual([find(f.track('audio'), 'montage-pop').length, f.pop().attributes['aria-label'], f.popLabels(), f.said('montage-pop-figure')], [1, 'Réglages du son', ['Volume', 'Ouvrir la prise', 'Retirer de la bobine (Suppr)'], ['60 %']]);
   // (0.6.155) Centred above it, kept inside the track by half its width.
   assert.deepEqual([f.pop().style.left, f.pop().style['--half']], ['clamp(var(--half), 50%, calc(100% - var(--half)))', '96px']);
   assert.equal(f.saves().length, 0, 'not kept at every change');
@@ -857,13 +859,15 @@ test('a take dragged to the timeline is laid where it is dropped; a sound on the
   carry(2);
   f.lanes()[0].ondrop(event(736));
   assert.deepEqual(starts(), [0, 3, 8, 11, 19.9]);
-  // A music dropped on « Piste audio 2 » goes there, where it is dropped (100 pixels are 1,5 s).
+  // (0.6.516) One track « Audio »: a music dropped there goes where it is dropped (100 pixels are 1,5 s), a music still.
+  assert.deepEqual([f.lanes().length, f.said('montage-track-name').slice(2), f.root.dataset.audio], [2, ['Audio'], '1']);
   carry(3);
   const sound = event(100);
-  f.lanes()[2].ondragover(sound);
-  f.lanes()[2].ondrop(event(100));
-  assert.deepEqual([sound.prevented, f.ui.state().montage.sounds.map(item => [item.track, item.at])], [true, [['effects', 1.5]]]);
-  assert.deepEqual([f.lanes()[1].children.filter(child => child.className.includes('montage-piece')).length, f.lanes()[2].children.length], [0, 1]);
+  f.lanes()[1].ondragover(sound);
+  f.lanes()[1].ondrop(event(100));
+  const laid = f.ui.state().montage.sounds.map(item => [item.track, item.at]),
+    pieces = f.lanes()[1].children.filter(child => child.className.includes('montage-piece'));
+  assert.deepEqual([sound.prevented, laid, f.lanes().length, pieces.length], [true, [['music', 1.5]], 2, 1]);
   // Nothing carried: a drop of anything else (a file of the computer) changes nothing.
   f.lanes()[0].ondrop(event(10));
   assert.equal(f.plans().length, 5);
@@ -4456,7 +4460,8 @@ test('(0.6.210) the styles of the pieces of a line: 26 px high, 12 px words; (0.
   assert.match(css, /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-piece \{\n    width: 40px;\n    gap: 0;\n  \}\n  #bobine-view \.bobine-piece-box \{\n    width: 40px;\n    height: 30px;\n  \}\n  #bobine-view \.bobine-piece-word \{\n    display: none;\n  \}\n  #bobine-view \.bobine-piece-add \{\n    height: 30px;\n  \}\n\}/);
   // Its subjects on the track: 18 px at its bottom left.
   assert.match(rule('#bobine-view .montage-piece-subjects'), /left: 8px;\s+bottom: 8px;\s+display: flex;\s+gap: 3px;/);
-  assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;[\s\S]*border-radius: 3px;/);
+  // (0.6.516) Square, as everything laid on the timeline.
+  assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;[\s\S]*border-radius: 0;/);
   // (Captures 103 and 103b) To hold at 1280 × 720. (0.6.460, Bobine Pro, B01) Each line a card: no margins to take
   // off above the first and under the last any more.
   assert.doesNotMatch(css, /\.bobine-lines > \.bobine-line:(first|last)-child/);
@@ -4831,6 +4836,39 @@ test('a sound stays with its take while an edge is pulled to and fro (0.6.438)',
   assert.deepEqual(find(f.root, 'is-sound').map(piece => piece.style.left), [pc(2.5, 20), pc(3, 20)]);
   await f.later();
   assert.deepEqual(f.saves()[0].body.montage.sounds.map(item => item.at), [2.5, 3]);
+});
+
+test('(0.6.516) a second row of « Audio » while sounds cover one another, held under the hand', async () => {
+  // « On peut vraiment simplifier en laissant une seule piste audio » (30/11). A bobine kept with « Piste audio 1 » and
+  // « 2 »: a music of 4 s, an effect under it at 2 s, another after it at 4.5 s. On 1000 pixels a second is 100.
+  const source = n => ({ conversationId: C, runId: id(n), output: 0 }),
+    bobine = { schemaVersion: 1, id: id(900), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24 };
+  bobine.plans = [{ id: id(11), source: source(1), kind: 'video', from: 0, to: 5, frame: 'fit', volume: 1 }];
+  bobine.sounds = [
+    { id: id(13), source: source(4), track: 'music', at: 0, from: 0, to: 4, volume: 0.6 },
+    { id: id(14), source: source(4), track: 'effects', at: 2, from: 0, to: 1, volume: 1 },
+    { id: id(15), source: source(4), track: 'effects', at: 4.5, from: 0, to: 0.5, volume: 1 },
+  ];
+  const f = await setup({ stored: [bobine] }).open(),
+    rows = () => f.lanes().slice(1).map(lane => find(lane, 'is-sound').map(piece => piece.dataset.id)),
+    shown = () => [f.said('montage-track-name').slice(2), f.root.dataset.audio];
+  assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(15)], [id(14)]]]);
+  // The effect dragged to 6 s: its row held while the hand drags it (the timeline does not shrink under it), then one.
+  f.press(find(f.root, 'is-sound').find(piece => piece.dataset.id === id(14)), 200);
+  f.pointer.move(600);
+  assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(15)], [id(14)]]]);
+  f.pointer.up();
+  assert.deepEqual([shown(), rows()], [[['Audio'], '1'], [[id(13), id(14), id(15)]]]);
+  // A music laid at the start, over the one there: on the second row, below it; taken out, one row again.
+  f.get('montage-take')[3].ondblclick();
+  const laid = f.ui.state().montage.sounds.at(-1).id;
+  assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(14), id(15)], [laid]]]);
+  find(f.root, 'is-sound').find(piece => piece.dataset.id === laid).onkeydown({ key: 'Delete' });
+  assert.deepEqual([shown(), rows()], [[['Audio'], '1'], [[id(13), id(14), id(15)]]]);
+  // Nothing of its file changed but where the hand put the effect: its tracks as they were kept.
+  await f.later();
+  const kept = f.saves().at(-1).body.montage.sounds.map(item => [item.track, item.at]);
+  assert.deepEqual(kept, [['music', 0], ['effects', 6], ['effects', 4.5]]);
 });
 
 /** (0.6.439) The audio of a page as a test sees it: what is tied to it, its gains, whether it waits for a gesture. */
@@ -6691,4 +6729,37 @@ test('(0.6.511) « Détail » of a film of the Chat names the button as it is: p
   assert.equal(f.go(), 'Créer 6 prises');
   assert.equal(find(box(), 'bobine-ask-facts')[0].textContent, '3 prises du Chat');
   assert.equal(find(box(), 'bobine-ask-say')[0].textContent, 'Relisez les 3 plans, puis « Créer 6 prises ».');
+});
+
+test('(0.6.516) the styles of the timeline: square corners on what is laid there; lower', async () => {
+  // « Ça ferait beaucoup plus pro si les bords des prises c'était pas arrondi, mais bien carré » (30/11).
+  const { readFile } = await import('node:fs/promises');
+  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const rule = selector => {
+    const at = css.lastIndexOf(selector + ' {');
+    assert.notEqual(at, -1, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  for (const selector of [
+    '#bobine-view .montage-piece',
+    '#bobine-view .montage-piece.is-sound,\n#bobine-view .montage-track:not([data-track=\'plans\']) .bobine-drop',
+    "#bobine-view .montage-piece.is-sound[aria-pressed='true']::after",
+    '#bobine-view .montage-piece.is-sound > :is(.montage-piece-name, .montage-piece-length)',
+    "#bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop)",
+    "#bobine-view .montage-track[data-track='plans'] .bobine-edge-hint",
+    '#bobine-view .montage-photo,\n#bobine-view .montage-photo:is(.is-start, .is-end)',
+    '#bobine-view .montage-piece-subject',
+    '.bobine-ghost-length',
+  ])
+    assert.match(rule(selector), /border-radius: 0;/, selector);
+  // What they hold follows them (inherit), the bar of a take being made too; the panels and the bar keep their corners.
+  assert.match(rule('#bobine-view .montage-piece:not(.is-sound, .is-todo)::after'), /border-radius: inherit;/);
+  assert.match(rule('#bobine-view .montage-piece.is-making > .montage-piece-bar'), /border-radius: 0;/);
+  assert.match(rule('#bobine-view .studio-block'), /border-radius: 12px;/);
+  assert.match(rule('#bobine-view .montage-pop'), /border-radius: 12px;/);
+  // One row of sounds: the timeline 44 px lower (38 in a low window); two, as high as it was.
+  assert.match(css, /\n#bobine-view \.bobine-desk\[data-audio='1'\] \{\n  --line-h: 216px;/);
+  const low = /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-desk\[data-audio='1'\] \{\n    --line-h: 202px;/;
+  assert.match(css, low);
+  assert.match(css, /#bobine-view \.bobine-desk \{\n[^}]*--line-h: 260px;/);
 });

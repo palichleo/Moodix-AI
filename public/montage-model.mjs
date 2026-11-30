@@ -254,7 +254,7 @@ const sourceOf = (record, output = 0) => ({ conversationId: record.conversationI
  * a neighbour within `near` seconds). `id`: the identifier of the new element. A take already there
  * may be laid again: a film may show it twice.
  */
-export function withTake(montage, record, { id, index, at, track: lane, near = 0 } = {}) {
+export function withTake(montage, record, { id, index, at, near = 0 } = {}) {
   const track = trackOf(record),
     length = takeSeconds(record);
   // (A bobine that is full is handed back as it is.)
@@ -272,9 +272,44 @@ export function withTake(montage, record, { id, index, at, track: lane, near = 0
     return withPlans(montage, settled(plans));
   }
   if (montage.sounds.length >= MONTAGE_LIMITS.sounds) return montage;
-  // (0.6.148) A sound goes on the track it is dropped on (« Piste audio 1 » or « 2 »), else on its own.
-  const sound = { id, source: sourceOf(record), track: lane === 'music' || lane === 'effects' ? lane : track, at: round(Math.max(0, at ?? 0)), from: 0, to: Math.max(MONTAGE_LIMITS.shortest, length ?? STILL_SECONDS), volume: track === 'music' ? 0.6 : 1 };
+  // (0.6.148) A sound went on the track it was dropped on (« Piste audio 1 » or « 2 »), else on its own. (0.6.516) One
+  // track « Audio » now: its own (a music or an effect) says only which of two sounds laid over one another is shown
+  // above (soundRows); where it is dropped on the track no longer changes it.
+  const sound = {
+    id,
+    source: sourceOf(record),
+    track,
+    at: round(Math.max(0, at ?? 0)),
+    from: 0,
+    to: Math.max(MONTAGE_LIMITS.shortest, length ?? STILL_SECONDS),
+    volume: track === 'music' ? 0.6 : 1,
+  };
   return { ...montage, sounds: [...montage.sounds, sound] };
+}
+
+/**
+ * (0.6.516) The rows of the track « Audio » where the sounds of `montage` are shown: { two, rows: Map(id → 0 | 1) }.
+ * One row (« on peut vraiment simplifier en laissant une seule piste audio », 30/11), and a second one while sounds
+ * are laid over one another: a music under an effect, as « Piste audio 1 » and « 2 » allowed (the film mixes them),
+ * each still in reach. On one row, the one beneath could no longer be chosen, its volume set or taken out. The musics
+ * first, then by their start: an old bobine shows its « Piste audio 2 » again as long as one of its sounds covers one of
+ * the first; otherwise all its sounds are on the one row. A sound that fits on neither (three at once) goes on the
+ * second. Nothing of the bobine is changed: its tracks stay as they were kept, and the film is made as before.
+ */
+export function soundRows(montage) {
+  const sounds = montage.sounds ?? [],
+    endOfSound = sound => sound.at + sound.to - sound.from,
+    // (Touching is not covering: a sound that starts where another ends stays on its row.)
+    covers = (one, other) => one.at < endOfSound(other) - NEAR && other.at < endOfSound(one) - NEAR,
+    first = [],
+    rows = new Map();
+  const order = [...sounds].sort((a, b) => (a.track === 'music' ? 0 : 1) - (b.track === 'music' ? 0 : 1) || a.at - b.at);
+  for (const sound of order) {
+    const row = first.some(other => covers(sound, other)) ? 1 : 0;
+    if (!row) first.push(sound);
+    rows.set(sound.id, row);
+  }
+  return { two: [...rows.values()].includes(1), rows };
 }
 
 /**

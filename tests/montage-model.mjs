@@ -13,6 +13,7 @@ import {
   planStarts,
   shownSeconds,
   snapped,
+  soundRows,
   takeSeconds,
   trackOf,
   usualSize,
@@ -563,4 +564,34 @@ test('the subjects of a take to create: laid, changed, taken away; asked of its 
   const long = withItemChanged(minimax, id(21), { to: 25 }),
     made = withTodoMade(long, id(21), clip(5, 12.5), { limits, partId: id(23) });
   assert.deepEqual(made.plans.find(plan => plan.id === id(21)).todo, { prompt: 'Il se lève.', suite: true, model: 'minimax_h3', subjects: [source(2), source(3), source(4)] });
+});
+
+test('(0.6.516) one track « Audio »: a second row only while sounds are laid over one another, the musics first', () => {
+  const source = { conversationId: C, runId: id(4), output: 0 },
+    sound = (n, track, at, to) => ({ id: id(n), source, track, at, from: 0, to, volume: 1 }),
+    rows = sounds => {
+      const { two, rows: each } = soundRows({ ...empty(), sounds });
+      return [two, sounds.map(item => each.get(item.id))];
+    };
+  // Nothing laid over anything: one row, an effect of « Piste audio 2 » with the musics; touching is not covering.
+  assert.deepEqual(rows([]), [false, []]);
+  const apart = [sound(1, 'music', 0, 4), sound(2, 'effects', 4, 1), sound(3, 'effects', 6, 2)];
+  assert.deepEqual(rows(apart), [false, [0, 0, 0]]);
+  // An effect under a music (an old bobine, « Piste audio 1 » and « 2 »): the music above, the effect on the second
+  // row, listed before it or not; another effect beside them stays on the first.
+  const under = [sound(1, 'effects', 2, 1), sound(2, 'music', 0, 4), sound(3, 'effects', 4.5, 1)];
+  assert.deepEqual(rows(under), [true, [1, 0, 0]]);
+  // Two musics, or two effects, over one another: the later one below; three at once, the third below too.
+  assert.deepEqual(rows([sound(1, 'music', 0, 4), sound(2, 'music', 3, 4)]), [true, [0, 1]]);
+  assert.deepEqual(rows([sound(1, 'effects', 1, 4), sound(2, 'effects', 0, 2)]), [true, [1, 0]]);
+  const three = [sound(1, 'music', 0, 9), sound(2, 'effects', 1, 2), sound(3, 'effects', 2, 2)];
+  assert.deepEqual(rows(three), [true, [0, 1, 1]]);
+  // A sound laid keeps its own track whatever it is dropped on; the bobine is kept by the server as before.
+  const music = record(4, 'audio', { workflowName: 'Musique', parameters: { seconds: 30 } }),
+    effect = record(5, 'audio', { workflowName: 'Bruitages', parameters: { seconds: 6 } });
+  let montage = withTake(empty(), music, { id: id(11), track: 'effects' });
+  montage = withTake(montage, effect, { id: id(12), at: 2, track: 'music' });
+  assert.deepEqual(montage.sounds.map(item => [item.track, item.at]), [['music', 0], ['effects', 2]]);
+  assert.deepEqual(kept(montage).sounds, montage.sounds);
+  assert.deepEqual([...soundRows(montage).rows.values()], [0, 1]);
 });

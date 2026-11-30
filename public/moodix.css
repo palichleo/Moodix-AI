@@ -17426,6 +17426,17 @@ body[data-view='bobine'] .chat-panel {
     --line-h: 240px;
   }
 }
+/* (0.6.516) One track « Audio » instead of two: the timeline 44 px lower (38 in a low window), the preview, « Prises »
+   and « À créer » take them. While sounds are laid over one another, its second row (montage.mjs, data-audio): as high
+   as it was. */
+#bobine-view .bobine-desk[data-audio='1'] {
+  --line-h: 216px;
+}
+@media (max-height: 800px) {
+  #bobine-view .bobine-desk[data-audio='1'] {
+    --line-h: 202px;
+  }
+}
 #bobine-view .bobine-desk:focus,
 #bobine-view .montage-timeline:focus,
 #bobine-view .montage-screen:focus {
@@ -18202,7 +18213,7 @@ body[data-view='bobine'] .chat-panel {
    droite ; une prise à créer en pointillés, avec son texte sur deux lignes ; une suite « ↳ SUITE ». */
 #bobine-view .montage-piece-name {
   padding: 3px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.08em;
@@ -18213,7 +18224,7 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-piece-length {
   padding: 3px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
@@ -18450,7 +18461,7 @@ body[data-view='bobine'] .chat-panel {
   right: 8px;
   bottom: 7px;
   padding: 3px 5px;
-  border-radius: 4px;
+  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
@@ -19779,7 +19790,7 @@ body[data-view='bobine'] .chat-panel {
     box-shadow 160ms ease;
 }
 .bobine-desk:is([data-carrying='video'], [data-carrying='image']) .montage-track[data-track='plans'] > .montage-lane,
-.bobine-desk[data-carrying='sound'] .montage-track:is([data-track='music'], [data-track='effects']) > .montage-lane {
+.bobine-desk[data-carrying='sound'] .montage-track:is([data-track='audio'], [data-track='audio-2']) > .montage-lane {
   background-color: rgba(238, 232, 222, 0.025);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
 }
@@ -20010,12 +20021,16 @@ body[data-view='bobine'] .chat-panel {
    2 px à 24 px par seconde), qui se fond en une forme pleine à 30 % (mesurée) ; dessinée ainsi, pleine, elle reste
    la même à toutes les échelles, sans les rayures que des barres tous les 2 px font sur un écran à 1 pixel par point.
    Coupée, le tiers (20 % au lieu de 60). */
+/* (0.6.516) Square corners on everything laid on the timeline (« ça ferait beaucoup plus pro si les bords des prises
+   c'était pas arrondi, mais bien carré », 30/11): the takes, the takes to create, the sounds, the images of the track
+   Images, their ghosts and the shadow of what is dropped; what they clip (pictures, wave, bar) follows. The panels, the
+   buttons, the cards of « À créer » and the menus keep theirs. */
 #bobine-view .montage-piece {
   top: 3px;
   bottom: auto;
   height: 84px;
   border-color: rgba(238, 232, 222, 0.09);
-  border-radius: 6px;
+  border-radius: 0;
 }
 #bobine-view .montage-piece:not(.is-sound, .is-todo) {
   border-width: 0;
@@ -20209,7 +20224,7 @@ body[data-view='bobine'] .chat-panel {
   width: 18px;
   height: 18px;
   border: 1px solid rgba(238, 232, 222, 0.3);
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(238, 232, 222, 0.06) center / cover no-repeat;
 }
 #bobine-view .montage-piece-subject[data-left='true'] {
@@ -20332,10 +20347,10 @@ body[data-view='bobine'] .chat-panel {
   height: 84px;
 }
 #bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop) {
-  border-radius: 6px;
+  border-radius: 0;
 }
 #bobine-view .montage-track[data-track='plans'] .bobine-edge-hint {
-  border-radius: 0 6px 6px 0;
+  border-radius: 0;
 }
 
 /* Un son sur une piste audio : une bande d'accent à 7 %, un liseré à 22 %, son onde en lilas, « PRISE 97 » et sa durée
@@ -20345,7 +20360,7 @@ body[data-view='bobine'] .chat-panel {
   top: 4px;
   bottom: auto;
   height: 34px;
-  border-radius: 6px;
+  border-radius: 0;
 }
 #bobine-view .montage-piece.is-sound {
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
@@ -20367,7 +20382,7 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-piece.is-sound > :is(.montage-piece-name, .montage-piece-length) {
   top: 3px;
   padding: 2px 6px;
-  border-radius: 3px;
+  border-radius: 0;
   background: rgba(12, 11, 15, 0.6);
   color: var(--text-2);
   text-shadow: none;
@@ -20397,7 +20412,7 @@ body[data-view='bobine'] .chat-panel {
   position: absolute;
   inset: 0;
   z-index: 3;
-  border-radius: 5px;
+  border-radius: 0;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   pointer-events: none;
 }
@@ -20442,7 +20457,7 @@ body[data-view='bobine'] .chat-panel {
   width: 25px;
   height: 25px;
   border: 1px solid rgba(238, 232, 222, 0.5);
-  border-radius: 5px;
+  border-radius: 0;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 #bobine-view .montage-photo.is-slot {
