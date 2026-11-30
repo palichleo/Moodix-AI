@@ -482,42 +482,230 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     create_video: [clip],
   });
   const { body, restore } = page;
-  const bar = () => body.find('studio-bar').find(item => item.dataset.ai === 'size'),
-    // Each notch of the bar in turn, then the one it was on.
-    offered = () => {
-      const shown = bar(),
-        at = shown.value,
-        list = [];
-      for (let place = 0; place <= Number(shown.max); place++) {
-        shown.value = String(place);
-        shown.oninput();
-        list.push(shown.attributes['aria-valuetext']);
-      }
-      shown.value = at;
-      shown.oninput();
-      return list;
-    },
+  // (0.6.518) What « ··· » of the resolution offers: the bar of sizes gave way to the named resolutions.
+  const offered = () => resolutionShown(body).offered,
+    shown = () => resolutionShown(body).size,
     chip = id => body.find('studio-format').find(item => item.children.at(-1)?.textContent === id),
     each = (...list) => list.map(([width, height]) => `${width} × ${height}`),
     common = each([512, 288], [768, 448], [1024, 576], [1344, 768], [1600, 896], [1920, 1088]);
   try {
     // Krea 2 in 1:1 at its own size, 1024 × 1024 as before; from 768 × 768 to 2048 × 2048.
-    assert.equal(bar().attributes['aria-valuetext'], '1024 × 1024');
+    assert.equal(shown(), '1024 × 1024');
     assert.deepEqual(offered(), each([768, 768], [1024, 1024], [1280, 1280], [1536, 1536], [1792, 1792], [2048, 2048]));
     chip('16:9').onclick();
-    assert.equal(bar().attributes['aria-valuetext'], '1344 × 768');
+    assert.equal(shown(), '1344 × 768');
     assert.deepEqual(offered(), each([1024, 576], [1344, 768], [1600, 896], [1920, 1088], [2240, 1248], [2560, 1440]));
-    // MOSS Image: the common sizes, the same limits.
+    // MOSS Image: the common sizes, the same limits; (0.6.518) and its 2K, computed on its grid (the list stops at
+    // 1920 × 1088), 1K kept as it was in 16:9.
     const pick = body.find('studio-model-pick')[0];
     pick.value = 'm';
     pick.onchange();
-    assert.deepEqual(offered(), common);
+    assert.deepEqual(offered(), [...common, '2728 × 1536']);
+    assert.deepEqual([shown(), resolutionShown(body).named], ['1344 × 768', '1K']);
     // A video model: the common sizes it accepts.
     page.mode(1);
     assert.deepEqual(offered(), common);
   } finally {
     restore();
   }
+});
+
+// A named one kept across a format and a model, its size computed for each, one a model does not make greyed with why.
+test('(0.6.518) the resolution is chosen apart from the format', async () => {
+  // As lib/tool-catalog.mjs gives them: MiniMax H3 (a grid of 32, 2048 px at most), Wan 2.2 (16, 1280 px at most).
+  const wan = { width: { min: 256, max: 1280, multipleOf: 16 }, height: { min: 256, max: 1280, multipleOf: 16 } },
+    model = (id, name, family, limits) => ({
+      id,
+      name,
+      family,
+      media: 'video',
+      direct: false,
+      seeded: true,
+      roles: {},
+      limits,
+      size: { width: 768, height: 448 },
+      settings: [],
+    });
+  const page = await studioPage({
+    create_image: [still],
+    create_video: [model('m', 'MiniMax H3', 'minimax_h3', sizes), model('w', 'Wan 2.2', 'wan22', wan)],
+  });
+  const { body, restore } = page;
+  const shown = () => resolutionShown(body),
+    format = id => body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === id),
+    pick = id => {
+      const list = body.find('studio-model-pick')[0];
+      list.value = id;
+      list.onchange();
+    };
+  try {
+    page.mode(1);
+    // MiniMax H3 starts at its draft, which is 480p; the three named ones, then « ··· ».
+    assert.deepEqual([shown().size, shown().named], ['768 × 448', '480p']);
+    assert.deepEqual(
+      shown().chips.map(([name, off]) => [name, off]),
+      [
+        ['480p', false],
+        ['720p', false],
+        ['1080p', false],
+        ['···', false],
+      ],
+    );
+    assert.equal(shown().chips[2][2], '1080p · 1920 × 1088 · plus long à générer');
+    // No cran chosen by hand: each model at the size it starts from, as before 0.6.518. Wan 2.2 at 768 × 448 (its
+    // times are measured there), which is not its 480p (848 × 480): « ··· » lit, not a cran that would change it.
+    pick('w');
+    assert.deepEqual([shown().size, shown().named], ['768 × 448', '···']);
+    format('9:16').onclick();
+    assert.deepEqual([shown().size, shown().named], ['448 × 768', '···']);
+    format('16:9').onclick();
+    pick('m');
+    assert.deepEqual([shown().size, shown().named], ['768 × 448', '480p']);
+    // 1080p, then 9:16: 1088 × 1920 (the defect seen on 30/11: it gave back 448 × 768, the draft of the model).
+    shown().choose({ id: '1080p' });
+    assert.equal(shown().size, '1920 × 1088');
+    format('9:16').onclick();
+    assert.deepEqual([shown().size, shown().named], ['1088 × 1920', '1080p']);
+    format('16:9').onclick();
+    // Wan 2.2 does not make 1080p: greyed with why, the nearest it makes taken, at its own size (1280 × 720).
+    pick('w');
+    assert.deepEqual([shown().size, shown().named], ['1280 × 720', '720p']);
+    assert.deepEqual(shown().chips[2], ['1080p', true, '1920 × 1088 : Wan 2.2 fait au plus 1280 px de côté.']);
+    // (Its own 768 × 448 among them, beside its 480p: one can go back to it.)
+    assert.deepEqual(shown().offered, ['512 × 288', '768 × 448', '848 × 480', '1024 × 576', '1280 × 720']);
+    assert.deepEqual(shown().off, [
+      ['1600 × 896', 'Wan 2.2 fait au plus 1280 px de côté.'],
+      ['1920 × 1088', 'Wan 2.2 fait au plus 1280 px de côté.'],
+    ]);
+    // A greyed one changes nothing. Back to MiniMax H3, the 1080p asked comes back.
+    shown().choose({ id: '1080p' });
+    assert.equal(shown().size, '1280 × 720');
+    pick('m');
+    assert.equal(shown().size, '1920 × 1088');
+    // The 480p of Wan 2.2 is its own 848 × 480; that of MiniMax H3 its draft.
+    pick('w');
+    shown().choose({ id: '480p' });
+    assert.equal(shown().size, '848 × 480');
+    pick('m');
+    assert.equal(shown().size, '768 × 448');
+    // A size of « ··· » that is none of the three: « ··· » lit; another format keeps its points.
+    shown().choose({ size: '1024 × 576' });
+    assert.deepEqual([shown().size, shown().named], ['1024 × 576', '···']);
+    format('1:1').onclick();
+    assert.deepEqual([shown().size, shown().named], ['768 × 768', '720p']);
+  } finally {
+    restore();
+  }
+});
+
+/**
+ * (0.6.518) The size each shipped model starts from, as the Studio gave it before the named resolutions (4a20cd3,
+ * read there by its bar of sizes, this same test run on it): opened on it, passed to with nothing chosen by hand,
+ * and in each of its formats picked in turn, then its own again. Its times are measured at those sizes (57 to 61 s
+ * of Wan 2.2 at 768 × 448): a named resolution gives its own size only once it is clicked.
+ */
+const STARTS = {
+  'Krea 2': ['1:1', '1024 × 1024'],
+  'MOSS Image': ['1:1', '1024 × 1024'],
+  'MiniMax H3 Omni': ['16:9', '768 × 448'],
+  'LTX 2.5': ['9:16', '288 × 512'],
+  'pi H3': ['16:9', '768 × 448'],
+  'Wan 2.2': ['16:9', '768 × 448'],
+  'Wan 2.2 Caméra': ['16:9', '768 × 448'],
+};
+// Passed to from MiniMax H3 Omni, LTX 2.5 keeps its 768 × 448 (it makes it), as before.
+const PASSED = { ...STARTS, 'LTX 2.5': ['16:9', '768 × 448'] };
+const VIDEO_STARTS = [
+    ...['16:9 768 × 448', '9:16 448 × 768', '1:1 512 × 512', '4:3 640 × 480'],
+    ...['3:4 480 × 640', '3:2 768 × 512', '2:3 512 × 768', '21:9 896 × 384', '16:9 768 × 448'],
+  ],
+  IMAGE_STARTS = [
+    ...['16:9 1344 × 768', '9:16 768 × 1344', '1:1 1024 × 1024', '4:3 1280 × 960'],
+    ...['3:4 960 × 1280', '3:2 1344 × 896', '2:3 896 × 1344', '21:9 1792 × 768', '1:1 1024 × 1024'],
+  ];
+// Each format the one of its list nearest the model's own size: LTX 2.5 (288 × 512) small in all of them.
+const STARTS_IN_FORMATS = {
+  'Krea 2': IMAGE_STARTS,
+  'MOSS Image': IMAGE_STARTS,
+  'MiniMax H3 Omni': VIDEO_STARTS,
+  'LTX 2.5': [
+    ...['16:9 512 × 288', '9:16 288 × 512', '1:1 384 × 384', '4:3 512 × 384'],
+    ...['3:4 384 × 512', '3:2 576 × 384', '2:3 384 × 576', '21:9 672 × 288', '16:9 512 × 288'],
+  ],
+  'pi H3': VIDEO_STARTS,
+  'Wan 2.2': VIDEO_STARTS,
+  'Wan 2.2 Caméra': VIDEO_STARTS,
+};
+test('(0.6.518) each shipped model starts at the size it started from before the named resolutions', async () => {
+  const { readFile, readdir } = await import('node:fs/promises');
+  const { ToolCatalog } = await import('../lib/tool-catalog.mjs');
+  const folder = new URL('../runner/workflows/', import.meta.url);
+  const workflows = [];
+  for (const name of await readdir(folder))
+    workflows.push({ ...JSON.parse(await readFile(new URL(name, folder), 'utf8')), ready: true });
+  const tools = await new ToolCatalog({ list: async () => workflows }).studio();
+  const label = item => item.children.at(-1)?.textContent?.replace(' ···', ''),
+    now = body => [
+      label(body.find('studio-format').find(chip => chip.attributes?.['aria-checked'] === 'true') ?? {}),
+      resolutionShown(body).size,
+    ],
+    pick = (body, id) => {
+      const list = body.find('studio-model-pick')[0];
+      list.value = id;
+      list.onchange();
+    },
+    formatsOf = body => body.find('studio-format-menu')[0].children.map(label),
+    choose = (body, id) => body.find('studio-format-menu')[0].children.find(item => label(item) === id).onclick();
+  const opened = {},
+    passed = {},
+    formats = {};
+  for (const [index, verb] of [
+    [0, 'create_image'],
+    [1, 'create_video'],
+  ]) {
+    const sized = tools[verb].filter(item => item.size);
+    // Opened on each one (the first of its list).
+    for (const item of sized) {
+      const page = await studioPage({ ...tools, [verb]: [item, ...tools[verb].filter(other => other !== item)] });
+      try {
+        page.mode(index);
+        opened[item.name] = now(page.body);
+      } finally {
+        page.restore();
+      }
+    }
+    // Passed to, each one in turn from the first.
+    let page = await studioPage(tools);
+    try {
+      page.mode(index);
+      for (const item of sized) {
+        pick(page.body, item.id);
+        passed[item.name] = now(page.body);
+      }
+    } finally {
+      page.restore();
+    }
+    // Each model, its formats picked one after the other, then its own again.
+    for (const item of sized) {
+      page = await studioPage(tools);
+      try {
+        page.mode(index);
+        pick(page.body, item.id);
+        const own = now(page.body)[0],
+          list = [];
+        for (const id of [...formatsOf(page.body), own]) {
+          choose(page.body, id);
+          list.push(now(page.body).join(' '));
+        }
+        formats[item.name] = list;
+      } finally {
+        page.restore();
+      }
+    }
+  }
+  assert.deepEqual(opened, STARTS);
+  assert.deepEqual(passed, PASSED);
+  assert.deepEqual(formats, STARTS_IN_FORMATS);
 });
 
 test('the format frame keeps the ratio and fits its box, wide or tall', async () => {
@@ -1064,6 +1252,34 @@ test('the picture the generator has so far is kept one at a time, and dropped wi
   assert.equal(runtime.preview(status.id), null);
   await runtime.close();
 });
+
+/**
+ * (0.6.518) The line « Résolution » of the Studio as it is read: the exact size it says, the named resolution checked
+ * (480p · 720p · 1080p, 1K · 1,5K · 2K), each chip with whether it is greyed and why, and its « ··· »: the sizes the
+ * model makes (`offered`), those greyed with why (`off`), and the place of the one in hand among all (`at`, `of`).
+ */
+function resolutionShown(body) {
+  const line = body.find('studio-res-line')[0],
+    chips = line ? line.find('studio-cran') : [],
+    items = line ? line.find('studio-size-item') : [],
+    px = item => item.children[1]?.textContent;
+  return {
+    size: line?.children[2]?.textContent ?? null,
+    named: chips.find(chip => chip.attributes?.['aria-checked'] === 'true')?.children[0]?.textContent ?? null,
+    chips: chips.map(chip => [
+      chip.children[0]?.textContent,
+      chip.attributes?.['aria-disabled'] === 'true',
+      chip.title,
+    ]),
+    offered: items.filter(item => item.attributes?.['aria-disabled'] !== 'true').map(px),
+    off: items.filter(item => item.attributes?.['aria-disabled'] === 'true').map(item => [px(item), item.dataset.tip]),
+    at: items.findIndex(item => /\bis-chosen\b/.test(item.className)),
+    of: items.length,
+    /** Chooses the named resolution `id`, or (`size`: « 512 × 288 ») a size of « ··· ». */
+    choose: ({ id, size }) =>
+      (id ? chips.find(chip => chip.children[0]?.textContent === id) : items.find(item => px(item) === size)).onclick(),
+  };
+}
 
 /** A page that remembers what each element is, with the Studio set up in it; `routes` answers its requests. */
 // The view of the Studio a test set up last: locked (`inert`) while Moodix AI lays a proposal out (settle).
@@ -7057,7 +7273,9 @@ test('the size a take was made at is the one shown, outside the lists too: asked
     { runs: [take('a', 1920, 1080)], project: () => 'p1' },
   );
   const { body, studio, asked, runs, restore } = page;
-  const size = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'size'),
+  // (0.6.518) The size the line « Résolution » says, and the place of it among the sizes of its « ··· ».
+  const size = () => resolutionShown(body).size,
+    place = () => [resolutionShown(body).at, resolutionShown(body).of],
     // The format checked, as its chip reads.
     format = () => {
       const chip = body.find('studio-format').find(item => item.attributes?.['aria-checked'] === 'true');
@@ -7072,8 +7290,10 @@ test('the size a take was made at is the one shown, outside the lists too: asked
   try {
     // Asked in the Chat at 1920 × 1080: shown so among the sizes of 16:9, by its pixels (before
     // 1920 × 1088), and made so again; not the size of the list nearest to 1024 × 1024 (1344 × 768).
-    assert.equal(size().attributes['aria-valuetext'], '1920 × 1080');
-    assert.deepEqual([size().value, size().max], ['3', '6']);
+    assert.equal(size(), '1920 × 1080');
+    assert.deepEqual(place(), [3, 7]);
+    // (0.6.518) None of the named resolutions: « ··· » lit in their place.
+    assert.equal(resolutionShown(body).named, '···');
     assert.equal(format(), '16:9');
     assert.deepEqual(await sent(), [1920, 1080]);
     // 1280 × 800 (16:10): no format is that, the nearest one (3:2) in place of « ··· », and its very
@@ -7081,23 +7301,23 @@ test('the size a take was made at is the one shown, outside the lists too: asked
     runs.unshift(take('b', 1280, 800));
     studio.invalidate();
     await studio.open();
-    assert.equal(size().attributes['aria-valuetext'], '1280 × 800');
+    assert.equal(size(), '1280 × 800');
     assert.equal(format(), '3:2 ···');
     assert.deepEqual(await sent(), [1280, 800]);
-    // Another format chosen: a size of its list, and nothing else on the bar.
+    // Another format chosen: a size of its list (the nearest by its points), and nothing else in « ··· ».
     body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === '1:1').onclick();
-    assert.equal(size().attributes['aria-valuetext'], '1024 × 1024');
-    assert.equal(size().max, '5');
+    assert.equal(size(), '1024 × 1024');
+    assert.equal(resolutionShown(body).of, 6);
     // Proposed by Moodix AI at 1080 × 1920, then answered: its size stays once its take is made.
     const answer = studio.propose(proposed, new AbortController().signal);
     await settle();
-    assert.equal(size().attributes['aria-valuetext'], '1080 × 1920');
+    assert.equal(size(), '1080 × 1920');
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
     runs.unshift(take('c', 1080, 1920));
     await studio.settled({ record: { id: 'c' } });
     assert.equal(body.find('studio-frame-result')[0].src, '/c.png');
-    assert.equal(size().attributes['aria-valuetext'], '1080 × 1920');
+    assert.equal(size(), '1080 × 1920');
     assert.equal(format(), '9:16');
     assert.deepEqual(await sent(), [1080, 1920]);
     // A proposal of no format (1280 × 800) is read with the nearest one: the format in hand stayed.
@@ -7678,7 +7898,12 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     // choose in it, and no way out but « Refuser ». « Nouvelle vidéo », (0.6.207) at the foot of the window
     // of the clip, refuses it and leaves its prompt for a new video, whose format is the user's to set.
     // No « Retirer » nor × there: its clip is that of Moodix AI.
-    assert.deepEqual(body.find('studio-formats'), [], 'a continuation has the format of its clip');
+    // (0.6.518) Shown greyed, why in their bubble (maquette « format et résolution », capture 4a): they went before.
+    const kept = body.find('studio-formats')[0].children;
+    const greyed = kept.every(chip => chip.attributes['aria-disabled'] === 'true');
+    assert.ok(kept.length && greyed, 'a continuation has the format of its clip');
+    assert.match(kept[0].title, /^Une suite garde le format et la taille de sa vidéo/);
+    assert.ok(resolutionShown(body).chips.every(([, off]) => off));
     assert.deepEqual([prolongWindow(body).ways, body.find('studio-prolong')[0].find('studio-slot-remove').length], [['Nouvelle vidéo'], 0]);
     const way = prolongWindow(body).way('Nouvelle vidéo');
     assert.match(way.title, /garder son prompt et ses images pour une nouvelle vidéo/);
@@ -8590,7 +8815,8 @@ test('a continuation proposed by Moodix AI stays one while it waits: another mod
   const shown = () => ({
     banner: prolonged(body)[0] ?? null,
     go: body.find('studio-go-label')[0].textContent,
-    formats: body.find('studio-formats').length,
+    // (0.6.518) A continuation shows its format greyed (the one of its clip): counted are those that can be chosen.
+    formats: body.find('studio-format').filter(chip => chip.attributes?.['aria-disabled'] !== 'true').length,
     duration: body.find('studio-bar').find(bar => bar.dataset.ai === 'duration')?.attributes['aria-valuetext'],
   });
   try {
@@ -8771,17 +8997,14 @@ test('on a proposal, the size chosen is what is made: its format and its size go
   const { clip } = proposalOf();
   const page = await studioPage({ create_video: [clip] }, { 'tools/revise': revise });
   const { body, studio, restore } = page;
-  const size = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'size'),
-    choose = place => {
-      const bar = size();
-      bar.value = String(place);
-      bar.oninput();
-    },
+  // (0.6.518) A size of « ··· » of the resolution (the bar of sizes gave way to the named resolutions).
+  const size = () => resolutionShown(body).size,
+    choose = shown => resolutionShown(body).choose({ size: shown }),
     proposed = async () => {
       const { request } = proposalOf(),
         answer = studio.propose(request, new AbortController().signal);
       await settle();
-      assert.equal(size().attributes['aria-valuetext'], '768 × 448');
+      assert.equal(size(), '768 × 448');
       return { request, answer };
     },
     generated = async ({ request, answer }) => {
@@ -8793,19 +9016,21 @@ test('on a proposal, the size chosen is what is made: its format and its size go
   try {
     // A smaller draft: its size, nothing else.
     let waiting = await proposed();
-    choose(0);
+    choose('512 × 288');
     assert.deepEqual(await generated(waiting), [[{ width: 512, height: 288 }], 'q1']);
     // Another format and a size that is a final: both go with « final », and the server gives them.
+    // (0.6.518) No resolution chosen by hand: in another format, the size nearest the model's own, 448 × 768.
     waiting = await proposed();
     body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === '9:16').onclick();
-    choose(3);
-    assert.equal(size().attributes['aria-valuetext'], '768 × 1344');
+    assert.equal(size(), '448 × 768');
+    resolutionShown(body).choose({ id: '720p' });
+    assert.equal(size(), '768 × 1344');
     assert.deepEqual(await generated(waiting), [[{ width: 768, height: 1344, stage: 'final' }], 'q1']);
     // A final larger than its profile: the server answers with the size of the profile, the size
     // chosen is asked again alone, and what is generated is that last proposal.
     waiting = await proposed();
-    choose(5);
-    assert.equal(size().attributes['aria-valuetext'], '1920 × 1088');
+    choose('1920 × 1088');
+    assert.equal(size(), '1920 × 1088');
     assert.deepEqual(await generated(waiting), [
       [
         { width: 1920, height: 1088, stage: 'final' },
@@ -8813,6 +9038,34 @@ test('on a proposal, the size chosen is what is made: its format and its size go
       ],
       'q2',
     ]);
+  } finally {
+    restore();
+  }
+});
+
+// (0.6.518) What Moodix AI sets is made as it says: its size is not brought to a named resolution, even one in hand.
+test('(0.6.518) the size of a proposal stays as it is, beside a resolution chosen by hand before it', async () => {
+  const { clip, request } = proposalOf(),
+    wide = { width: 1024, height: 576 };
+  Object.assign(request, { resolution: wide });
+  Object.assign(request.plan.parameters, wide);
+  for (const item of request.plan.editable.parameters) if (item.key in wide) item.value = wide[item.key];
+  const page = await studioPage({ create_video: [clip] });
+  const { body, studio, restore } = page;
+  const shown = () => [resolutionShown(body).size, resolutionShown(body).named];
+  try {
+    page.mode(1);
+    resolutionShown(body).choose({ id: '720p' });
+    assert.deepEqual(shown(), ['1344 × 768', '720p']);
+    const answer = studio.propose(request, new AbortController().signal);
+    await settle();
+    // 1024 × 576, none of the three: « ··· » lit, not its 480p nor the 720p chosen before.
+    assert.deepEqual(shown(), ['1024 × 576', '···']);
+    await body.find('studio-go')[0].onclick();
+    assert.equal(await answer, 'once');
+    await studio.settled({ record: null });
+    await settle();
+    assert.deepEqual(shown(), ['1024 × 576', '···']);
   } finally {
     restore();
   }
@@ -10084,7 +10337,8 @@ test('a take asked in the Chat is followed by the Studio of its conversation, wi
     assert.equal(studio.busy(), true);
     assert.equal(body.dataset.mode, 'video');
     assert.equal(page.prompt().value, 'Un phare dans la tempête');
-    assert.equal(ai('size').attributes['aria-valuetext'], '768 × 448');
+    // (0.6.518) The size the line « Résolution » says, its named resolution checked.
+    assert.deepEqual([resolutionShown(body).size, resolutionShown(body).named], ['768 × 448', '480p']);
     assert.equal(ai('duration').attributes['aria-valuetext'], '05.04 S');
     assert.equal(ai('seed').value, '7');
     assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 3/8');
@@ -10211,7 +10465,8 @@ test('followed again with its request, the Studio shows the settings it is made 
       plan: { ...request.plan, parameters: { ...request.plan.parameters, width: 800, height: 448, seed: 9 } },
     });
     assert.equal(ai('seed').value, '9');
-    assert.equal(ai('size').attributes['aria-valuetext'], '800 × 448');
+    // (0.6.518) None of the named resolutions: « ··· » lit, the size said as it is.
+    assert.deepEqual([resolutionShown(body).size, resolutionShown(body).named], ['800 × 448', '···']);
     await studio.settled({ error: 'La génération a échoué.' });
     assert.equal(ai('seed').value, '');
   } finally {

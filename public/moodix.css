@@ -23225,3 +23225,133 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   grid-column: 3;
   justify-self: end;
 }
+/* (0.6.518, maquette « format et résolution » of 30/11, variant A) The line « Résolution »: its word and the exact size
+   above it as before; in the place of its bar, the named resolutions in chips as those of the format above (30 px,
+   8 px corners, mono 13 px), spread over the line, « ··· » 36 px. Greyed, never left out: the rule of the format. */
+#studio-view .studio-res-line > .studio-crans-wrap {
+  position: relative;
+  grid-area: bar;
+  min-width: 0;
+}
+#studio-view .studio-crans {
+  display: flex;
+  gap: 2px;
+}
+#studio-view .studio-cran {
+  flex: 1 1 0;
+  min-width: 36px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font: 400 13px/1 var(--font-mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#studio-view .studio-cran.is-more {
+  flex: 0 0 36px;
+}
+#studio-view .studio-cran[aria-checked='true'],
+#studio-view .studio-cran.is-on {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+#studio-view .studio-cran:hover:not([aria-disabled='true']) {
+  color: var(--text-1);
+}
+#studio-view .studio-cran[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+#studio-view .studio-cran[aria-disabled='true'][aria-checked='true'],
+#studio-view .studio-set-format.is-locked .studio-format[aria-disabled='true'][aria-checked='true'] {
+  opacity: 0.6;
+}
+/* A continuation: the size of its clip still read, the rest in retreat, why under them. */
+#studio-view .studio-res-line.is-locked {
+  grid-template-areas: 'label value' 'bar bar' 'why why';
+}
+#studio-view .studio-res-line.is-locked > :is(.studio-bar-label, .studio-bar-value) {
+  color: var(--text-3);
+}
+#studio-view .studio-res-why {
+  grid-area: why;
+  margin: 0;
+  color: var(--text-3);
+  font: 400 12px/1.45 var(--font-ui);
+}
+/* « ··· »: every size of the format, its name and its exact size in two columns, a note under the one that has one. */
+.glass-menu.studio-size-menu {
+  min-width: 248px;
+}
+.studio-size-title {
+  margin: 4px 8px 6px;
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-ui);
+}
+.glass-menu.studio-size-menu .studio-size-item {
+  display: grid;
+  grid-template-columns: 52px auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.glass-menu.studio-size-menu :is(.studio-size-name, .studio-size-px) {
+  font: 400 13px/1 var(--font-mono);
+}
+.glass-menu.studio-size-menu .studio-size-px {
+  opacity: 0.7;
+}
+.studio-size-note {
+  grid-column: 2;
+  margin-top: 3px;
+  color: var(--text-3);
+  font: 400 12px/1.2 var(--font-ui);
+}
+.glass-menu.studio-size-menu .studio-size-item:has(.studio-size-note) {
+  padding-block: 7px;
+}
+/* (0.6.519, maquette « format et résolution », variante A) Sous l'aperçu de la Bobine, sa résolution à droite de son
+   format, dans la même liste de verre : « 16:9 ⌄ » et « 720p ⌄ », chaque ligne avec sa taille exacte. Une vidéo posée
+   fige la taille : les deux listes en retrait, la raison dans leur bulle (elles s'ouvrent encore, leurs lignes grisées). */
+#bobine-view .montage-transport button.montage-resolution.glass-select {
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 0;
+  margin: 0 4px 0 0;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: 400 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+}
+#bobine-view .montage-transport button.is-held.glass-select {
+  color: var(--text-3);
+  opacity: 0.6;
+}
+/* (Deux listes là où il y en avait une : la ligne se resserre pour que « Plein écran » reste en vue. À 1280 × 720,
+   574 px, les outils et les listes plus serrés ; à 1168 × 788, 462 px pour 459 en 1080p, les listes sans marge et sans
+   leur flèche (leur fond de verre les dit encore), les boutons de 28 px.) */
+@container bobine-transport (width < 600px) {
+  #bobine-view .montage-tools {
+    gap: 2px;
+  }
+  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
+    gap: 6px;
+  }
+}
+@container bobine-transport (width < 530px) {
+  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
+    gap: 0;
+    margin: 0;
+    padding: 0 7px;
+  }
+  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select::after {
+    display: none;
+  }
+  #bobine-view .montage-transport :is(.montage-step, .montage-tool) {
+    width: 28px;
+  }
+}

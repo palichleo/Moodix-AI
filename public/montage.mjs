@@ -20,6 +20,8 @@
  * the list). The Éclipse has Moodix AI write what happens in those that have no text (`write`).
  */
 import { FORMATS } from './formats.mjs';
+import { sizeName, sizeRefusal } from './formats.mjs';
+import { montageResolution, montageResolutions, montageShapeOf, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
@@ -250,6 +252,9 @@ export function setupMontage({
   // (0.6.152) The longest that model makes at once, by verb (seconds), or null: a take to create
   // longer than it is made in equal parts (montage-model.mjs `partsOf`). (0.6.461) `longestFor(verb, family)`.
   longestFor = () => null,
+  // (0.6.519) The workflow `id` of a verb as the Studio has it (/api/studio): its `name` and its `limits`, the sizes it
+  // makes; null when it is not listed. What a take to create says of a size its model does not make (sizeNote).
+  workflowOf = () => null,
   // (0.6.461, Bobine Pro, B04) The models a take to create may be made with (lib/tool-catalog.mjs videoModels):
   // `[{ family, name, sound, create_video, extend_video }]`, each verb's workflow with what it takes (`roles`, how many
   // of each), the longest it makes, `unavailable` (the reason this computer cannot run it) or `missing` (its files to
@@ -552,6 +557,10 @@ export function setupMontage({
     change(withItemChanged(montage, id, { model: family }));
   }
   const busy = () => Boolean(making || writing || inSeries() || arranging);
+  // (0.6.519) The bobines whose format or resolution was chosen here by hand: they no longer take those of their
+  // first video (firstShape). Kept while the page lives; the file has no place for it (lib/montages.mjs keeps its
+  // own fields).
+  const handSized = new Set();
   // (0.6.452) The arrow of the Arrangeur follows the dictation of its field.
   dictation?.watch(() => tuneAsk());
   /**
@@ -925,6 +934,8 @@ export function setupMontage({
     if (next === montage) return;
     const why = refusal();
     if (why) return void notice(why);
+    // (0.6.519) An empty bobine nobody sized takes the format and the size of the first video laid on it.
+    next = firstShape(next);
     remember(montage, group);
     // (0.6.461) A take to create laid by this change is made with the model last chosen.
     settle(stamped(next), { select, sliding, still });
@@ -942,6 +953,23 @@ export function setupMontage({
         : 'Des prises sont en cours de création : attendez la fin, ou arrêtez.';
     if (making) return 'Une prise est en cours de création : attendez sa fin, ou arrêtez-la.';
     return '';
+  }
+  /**
+   * (0.6.519, question 4 of the maquette « format et résolution ») `next` with the format and the size of its first
+   * video (montageShapeOf), when it lays it on this bobine while it is empty, at the size a new bobine has (16:9 ·
+   * 720p), and nothing was chosen here by hand: a film of portrait clips becomes a portrait film by itself. Else
+   * `next` as it is. (The usual size stands for « chosen by nobody » once the page is reloaded: the file does not
+   * say who chose it.)
+   */
+  function firstShape(next) {
+    const usual = usualSize('16:9');
+    if (montage.plans.length || next.id !== montage.id || handSized.has(montage.id) || !sizeHeld(next)) return next;
+    if (montage.format !== '16:9' || montage.width !== usual.width || montage.height !== usual.height) return next;
+    const video = next.plans.find(plan => plan.kind === 'video' && !isTodo(plan)),
+      record = recordOf(video?.source),
+      output = outputOf(video?.source) ?? {},
+      shape = montageShapeOf(output.width ?? record?.parameters?.width, output.height ?? record?.parameters?.height);
+    return shape ? { ...next, ...shape } : next;
   }
   /**
    * (0.6.154) The bobine as it was, kept for « Annuler »; what was undone cannot come back any more.
@@ -1998,8 +2026,23 @@ export function setupMontage({
     // decides the size of all that will be created; the takes laid follow their own frame setting.
     format.setAttribute('aria-label', 'Format de la bobine');
     for (const item of FORMATS) format.append(Object.assign(node('option', '', item.label), { value: item.id, selected: item.id === montage.format }));
+    // (0.6.519, maquette « format et résolution », variant A) Its resolution beside it, a list of glass of its own:
+    // « 16:9 ⌄ » and « 720p ⌄ », each line with its exact size. A format chosen keeps the resolution (montageSizeIn).
+    const resolution = node('select', 'montage-resolution');
+    resolution.setAttribute('aria-label', 'Résolution de la bobine');
+    live.resolution = resolution;
     sayFormat(format);
-    format.onchange = () => change({ ...montage, format: format.value, ...usualSize(format.value) });
+    format.onchange = () => {
+      if (heldWhy()) return void sayFormat(format);
+      handSized.add(montage.id);
+      change({ ...montage, format: format.value, ...montageSizeIn(montage, format.value) });
+    };
+    resolution.onchange = () => {
+      const step = montageResolutions(montage.format).find(item => item.id === resolution.value);
+      if (heldWhy() || !step || step.off) return void sayFormat(format);
+      handSized.add(montage.id);
+      change({ ...montage, width: step.width, height: step.height });
+    };
     // (0.6.162) What is asked to Moodix AI was between the time and the format. (0.6.456, Bobine Pro, B01) It is above
     // « Créer » now (createPanel): with panels of 316 px, the preview is 576 px wide at 1280 × 720, and its field went
     // on two lines there.
@@ -2016,7 +2059,7 @@ export function setupMontage({
       };
     }
     controls.append(steps[0], steps[1], playButton, steps[2], steps[3]);
-    tools.append(loop, mute, format, full);
+    tools.append(loop, mute, format, resolution, full);
     transport.append(times, controls, tools);
     stage.append(frame);
     body.append(stage, transport);
@@ -2033,13 +2076,86 @@ export function setupMontage({
    * « 1344 × 768 », that a narrow row leaves out: glass-menu.mjs, moodix.css), and whether it can be changed.
    */
   function sayFormat(format) {
+    // (0.6.519) Its face says the format alone (« 16:9 »), the resolution has its own list; each line of the list says
+    // the size the bobine would take in it, its resolution kept (montageSizeIn). A fixed size greys them (heldWhy).
+    const held = heldWhy();
     for (const option of format.options ?? format.children ?? []) {
-      const size = option.value === montage.format ? { width: montage.width, height: montage.height } : usualSize(option.value);
-      if (size) Object.assign(option.dataset, { face: option.value, faceMore: `${size.width} × ${size.height}` });
+      const size = option.value === montage.format ? montage : montageSizeIn(montage, option.value);
+      if (size) Object.assign(option.dataset, { face: option.value, note: `${size.width} × ${size.height}` });
+      delete option.dataset.faceMore;
+      shut(option, held && option.value !== montage.format ? held : '');
     }
+    holdList(format, held, 'Format de la bobine');
     // (Set even when it is the same: the list of glass says its face again, its size perhaps another.)
     format.value = montage.format;
     format.disabled = busy();
+    if (live.resolution) sayResolution(live.resolution);
+  }
+  /**
+   * (0.6.519) The list of the resolution: 480p · 720p · 1080p of its format, each line with its exact size, one its
+   * format has not greyed with why (montageResolutions); the size of a bobine of before that is none of them, a line of
+   * its own among them, by its points (« 576p · 1024 × 576 »).
+   */
+  function sayResolution(select) {
+    const held = heldWhy(),
+      named = montageResolution(montage),
+      steps = montageResolutions(montage.format),
+      own = { id: 'own', width: montage.width, height: montage.height, off: '' },
+      points = size => size.width * size.height,
+      lines = named ? steps : [...steps.filter(step => step.off || points(step) < points(own)), own,
+        ...steps.filter(step => !step.off && points(step) >= points(own))];
+    const key = lines.map(line => `${line.id}:${line.width}x${line.height}`).join('|');
+    if (select.dataset.lines !== key) {
+      select.dataset.lines = key;
+      select.replaceChildren(
+        ...lines.map(line => {
+          const name = line.id === 'own' ? sizeName(line, 'video') : line.id,
+            option = Object.assign(node('option', '', name), { value: line.id });
+          Object.assign(option.dataset, { face: name, note: line.off ? '' : `${line.width} × ${line.height}` });
+          return option;
+        }),
+      );
+    }
+    const chosen = named ?? 'own';
+    for (const option of select.options ?? select.children ?? []) {
+      const line = lines.find(item => item.id === option.value);
+      option.selected = option.value === chosen;
+      shut(option, line?.off || (held && option.value !== chosen ? held : ''));
+    }
+    holdList(select, held, 'Résolution de la bobine');
+    select.value = chosen;
+    select.disabled = busy();
+  }
+  /** (0.6.519) An option that cannot be chosen, with why in its bubble (glass-menu.mjs); `why` '' lets it be chosen. */
+  function shut(option, why) {
+    option.disabled = Boolean(why);
+    if (why) option.title = why;
+    else option.removeAttribute?.('title');
+  }
+  /**
+   * (0.6.519, question 3 of the maquette) A list of the size greyed while the size is fixed, why in its bubble
+   * (« Taille fixée : … Retirez-les pour la changer. »): it still opens, its other lines greyed with the same why.
+   * Not disabled: a button disabled says nothing under the pointer. Its own words in its bubble else (the bubble
+   * keeps the last one set).
+   */
+  function holdList(select, held, words) {
+    // (Its other classes kept: the one the list of glass gives it once it is shown as a button hides it.)
+    const named = (select.className.replace(/(^|\s)is-held(?=\s|$)/g, '') + (held ? ' is-held' : '')).trim();
+    if (select.className !== named) select.className = named;
+    const tip = held || words;
+    if (select.getAttribute?.('title') !== tip && select.dataset?.tip !== tip) select.title = tip;
+    if (held) select.setAttribute?.('aria-description', held);
+    else select.removeAttribute?.('aria-description');
+  }
+  /**
+   * (0.6.519) Why the format and the resolution of the bobine cannot be changed: a video is laid on it (sizeHeld).
+   * « Taille fixée : la bobine a déjà des vidéos, en 16:9 · 720p · 1344 × 768. Retirez-les pour la changer. » ''
+   * when they can.
+   */
+  function heldWhy() {
+    if (!sizeHeld(montage)) return '';
+    const said = [montage.format, montageResolution(montage), `${montage.width} × ${montage.height}`].filter(Boolean);
+    return `Taille fixée : la bobine a déjà des vidéos, en ${said.join(' · ')}. Retirez-les pour la changer.`;
   }
   /**
    * (0.6.463) The preview kept on the whole screen while the rest of the bobine is drawn again (draw): the frame takes
@@ -2434,6 +2550,22 @@ export function setupMontage({
       ),
       brief = `${model.name} fait ${secondsWord(shortest, 'up')} au moins : la prise fera ${secondsWord(shortest, 'up')}.`;
     return { said: brief + (others ? ` Pour ${secondsWord(seconds)} : ${others}.` : ''), brief };
+  }
+  /**
+   * (0.6.519, question 5 of the maquette « format et résolution ») A new take whose model does not make the size of
+   * the bobine (Wan 2.2 makes 1280 px a side at most; a bobine of 1080p is 1920 × 1088): said on its card before it
+   * is asked, as shortOf. The server makes it at a size its model takes (lib/tool-runtime.mjs sized), which this page
+   * cannot know for sure: no size is said, only that the film brings it to its own (its frame). A suite keeps its
+   * video's size. `{ said, brief }`, or null.
+   */
+  function sizeNote(plan) {
+    if (verbOf(plan) !== 'create_video') return null;
+    const id = modelFor('create_video', familyOf(plan)),
+      tool = id ? workflowOf('create_video', id) : null,
+      why = tool?.limits ? sizeRefusal(filmSize(), tool.limits, tool.name) : '';
+    if (!why) return null;
+    const after = 'La prise sera faite à une taille qu’il fait, puis mise à la taille de la bobine.';
+    return { said: `${why} ${after}`, brief: why };
   }
   /**
    * (0.6.464) That note above the field of its card, in amber as a reason: in a low window its first sentence alone, on a
@@ -2854,7 +2986,8 @@ export function setupMontage({
       // then, moodix.css): after it, the reason was under the fade of the list.
       // (0.6.464, relecture des lots 5 et 6, n° 3) Else, made longer by its model than it is: said there, before it is asked.
       // (0.6.466, relecture du lot 7, n° 3) Or made in parts, its subjects going to its first part alone.
-      const note = reason ? null : (shortOf(plan) ?? partsSubjects(plan));
+      // (0.6.519) Or made at another size than the bobine's by its model (sizeNote).
+      const note = reason ? null : (shortOf(plan) ?? partsSubjects(plan) ?? sizeNote(plan));
       // (0.6.475) Made in parts, that note is the bubble of « 3 × 08.33 s » in a low window, its line kept for a screen
       // reader (moodix.css): on a line of its own, the card of a text of two lines (184 px) no longer held whole in
       // « À créer » (167 px at 1280 × 720).
@@ -5083,6 +5216,8 @@ export function setupMontage({
     paintFilms();
     slide(before);
     sayGo();
+    // (0.6.519) Its size fixed by the first video laid, free again once the last is taken away: said in its lists.
+    if (live.format) sayFormat(live.format);
     sayAsk();
     show({ sync: false });
     fitBar();

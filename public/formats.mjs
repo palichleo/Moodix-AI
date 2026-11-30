@@ -107,3 +107,162 @@ export function nearestSize(list, pixels) {
   }
   return best?.size || null;
 }
+
+// ------------------------------------------------------------------ the named resolutions (0.6.518)
+/**
+ * (0.6.518, maquette « format et résolution » of 30/11, variant A) The resolution is chosen apart from the format, by
+ * three named steps, the same words in the Studio and in the Bobine. A video's is the short side of its picture
+ * (« 720p »: 1344 × 768 in 16:9, 768 × 768 square), as everyone reads it; an image's its number of points (« 1K »:
+ * about 1024 × 1024 whatever its format), as the models of images are made. The exact size is always said beside.
+ */
+export const RESOLUTIONS = {
+  video: [
+    { id: '480p', lines: 480 },
+    { id: '720p', lines: 720 },
+    { id: '1080p', lines: 1080 },
+  ],
+  image: [
+    { id: '1K', side: 1024 },
+    { id: '1,5K', side: 1536 },
+    { id: '2K', side: 2048 },
+  ],
+};
+// How far a size of the list may be from a step and still be it: 8 % on the short side of a video (768 is 720p, 576 is
+// not), a third on the points of an image (the list of Krea 2 in 4:3 has 2048 × 1536 for 2K, which was measured).
+const NEAR_LINES = 0.08,
+  NEAR_POINTS = 0.32;
+// The grid the list is made on (formats.mjs: the latent grid of the video models), for a model that says none.
+const LIST_GRID = 32;
+const kindOf = media => (media === 'image' ? 'image' : 'video');
+const shortSide = size => Math.min(size.width, size.height);
+/** How far `size` is from the step `step` (0: on it), on a ratio scale. */
+function stepDistance(step, size) {
+  return step.lines
+    ? Math.abs(Math.log(shortSide(size) / step.lines))
+    : Math.abs(Math.log((size.width * size.height) / (step.side * step.side)));
+}
+const stepNear = (step, size) => stepDistance(step, size) <= (step.lines ? NEAR_LINES : NEAR_POINTS);
+const gridOf = (spec = {}) => spec.multipleOf || LIST_GRID;
+const onGrid = (size, limits = {}) =>
+  size.width % gridOf(limits.width) === 0 && size.height % gridOf(limits.height) === 0;
+const exact = (format, size) => Math.abs(size.width / size.height / format.ratio - 1) <= 0.01;
+/** The list of a format, whole (not only what a model accepts): its family's when it has its own (Krea 2). */
+const listOf = (format, family) =>
+  (Object.hasOwn(FAMILY_SIZES, family ?? '') ? FAMILY_SIZES[family][format.id] : null) ?? format.sizes;
+/**
+ * In `list`, the size nearest to step `id` when one is near it, else null: the size of a step in a list that is all
+ * there is (the sizes a bobine may have, lib/montages.mjs: nothing computed there).
+ */
+export function resolutionIn(id, list = [], media = 'video') {
+  const step = RESOLUTIONS[kindOf(media)].find(item => item.id === id);
+  let near = null;
+  if (step)
+    for (const size of list)
+      if (stepNear(step, size) && (!near || stepDistance(step, size) < stepDistance(step, near))) near = size;
+  return near ? { width: near.width, height: near.height } : null;
+}
+/**
+ * A size computed for a step on the grid of a model (`limits`), its format right within 1 %: the nearest to the step,
+ * or null when none is near it. 848 × 480 and 1280 × 720 for Wan 2.2 (a grid of 16), 1120 × 480 in 21:9.
+ */
+function computedSize(step, format, limits = {}) {
+  const wide = format.ratio >= 1,
+    across = gridOf(wide ? limits.height : limits.width),
+    along = gridOf(wide ? limits.width : limits.height),
+    stretch = wide ? format.ratio : 1 / format.ratio;
+  let best = null;
+  for (let short = across; short <= 4096; short += across) {
+    const long = Math.round((short * stretch) / along) * along,
+      size = wide ? { width: long, height: short } : { width: short, height: long };
+    if (!long || !exact(format, size) || !stepNear(step, size)) continue;
+    const distance = stepDistance(step, size);
+    if (!best || distance < best.distance - 1e-9) best = { size, distance };
+  }
+  return best?.size ?? null;
+}
+/**
+ * The size of step `id` in a format for a model (`limits`, its `family`, its `media`), whether it accepts it or not
+ * (resolutionChoices says why not): the size of the list nearest to the step when one is near it, else one computed
+ * on the grid of the model. (Question 7 of the maquette) A video model on a grid finer than the list's (Wan 2.2: 16)
+ * takes its format exact, 848 × 480 and 1280 × 720, not 768 × 448 and 1344 × 768 (16:9 within 4 %: MiniMax's own
+ * sizes, which the models on the grid of 32 keep). Null for a step the format cannot have.
+ */
+export function resolutionSize(id, format, { limits = {}, family = null, media = 'video' } = {}) {
+  const step = RESOLUTIONS[kindOf(media)].find(item => item.id === id);
+  if (!step || !format) return null;
+  const near = resolutionIn(id, listOf(format, family), media),
+    fine = kindOf(media) === 'video' && Math.min(gridOf(limits.width), gridOf(limits.height)) < LIST_GRID;
+  if (near && onGrid(near, limits) && !(fine && !exact(format, near))) return near;
+  return computedSize(step, format, limits) ?? near;
+}
+/**
+ * Why a model does not make a size, in the user's words, or '' when it does: « Wan 2.2 fait au plus 1280 px de
+ * côté. » (`limits`: its bounds; `name`: its name).
+ */
+export function sizeRefusal(size, limits = {}, name = 'Ce modèle') {
+  for (const side of ['width', 'height']) {
+    const spec = limits[side] ?? {},
+      value = size?.[side];
+    if (spec.max !== undefined && value > spec.max) return `${name} fait au plus ${spec.max} px de côté.`;
+    if (spec.min !== undefined && value < spec.min) return `${name} fait au moins ${spec.min} px de côté.`;
+  }
+  for (const side of ['width', 'height']) {
+    const grid = limits[side]?.multipleOf;
+    if (grid && size?.[side] % grid !== 0) return `${name} fait des côtés multiples de ${grid} px.`;
+  }
+  return '';
+}
+/** The three steps of a kind in a format for a model: { id, width, height, off } (`off`: why it does not make it). */
+export function resolutionChoices(format, { limits = {}, family = null, media = 'video', name = 'Ce modèle' } = {}) {
+  return RESOLUTIONS[kindOf(media)].map(step => {
+    const size = resolutionSize(step.id, format, { limits, family, media });
+    if (!size) return { id: step.id, width: 0, height: 0, off: `Pas de taille ${step.id} en ${format?.id}.` };
+    return { id: step.id, ...size, off: sizeRefusal(size, limits, name) };
+  });
+}
+/** The step whose size for that model is exactly `size`, or null (a size of « ··· », of a take, of a proposal). */
+export function resolutionOf(size, format, options = {}) {
+  if (!size || !format) return null;
+  const same = step => step.width === size.width && step.height === size.height;
+  return resolutionChoices(format, options).find(same)?.id ?? null;
+}
+/** The step a size is near, whatever the model (a draft of 768 × 448: 480p), or null (288 × 512 is none). */
+export function nearestResolution(size, media = 'video') {
+  if (!(size?.width > 0 && size?.height > 0)) return null;
+  let best = null;
+  for (const step of RESOLUTIONS[kindOf(media)])
+    if (stepNear(step, size) && (!best || stepDistance(step, size) < stepDistance(best, size))) best = step;
+  return best?.id ?? null;
+}
+/** What a size is called: its step when it is one, else for a video its short side (« 576p »), for an image nothing. */
+export function sizeName(size, media = 'video', step = null) {
+  if (step) return step;
+  return kindOf(media) === 'video' && size?.width > 0 && size?.height > 0 ? shortSide(size) + 'p' : '';
+}
+/**
+ * Every size of a format for a model, as « ··· » lists them (smallest first): those of the list, the size of each step
+ * in the place of the size of the list it comes from (848 × 480 for Wan 2.2 where 768 × 448 was), those it does not
+ * make greyed with why (`off`), never left out. { width, height, step, off }.
+ */
+export function sizesShown(format, options = {}) {
+  if (!format) return [];
+  const { limits = {}, family = null, name = 'Ce modèle' } = options,
+    steps = resolutionChoices(format, options).filter(step => step.width),
+    list = listOf(format, family).map(size => ({ width: size.width, height: size.height, step: null })),
+    kind = RESOLUTIONS[kindOf(options.media)];
+  for (const step of steps) {
+    const own = kind.find(item => item.id === step.id);
+    let from = -1;
+    list.forEach((size, at) => {
+      if (stepNear(own, size) && (from < 0 || stepDistance(own, size) < stepDistance(own, list[from]))) from = at;
+    });
+    const item = { width: step.width, height: step.height, step: step.id };
+    if (from >= 0 && !list[from].step) list[from] = item;
+    else list.push(item);
+  }
+  const seen = new Set();
+  return list
+    .sort((a, b) => a.width * a.height - b.width * b.height)
+    .filter(size => !seen.has(size.width + 'x' + size.height) && seen.add(size.width + 'x' + size.height))
+    .map(size => ({ ...size, off: sizeRefusal(size, limits, name) }));
+}

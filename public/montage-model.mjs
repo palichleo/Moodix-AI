@@ -3,7 +3,7 @@
  * montage.mjs shows it): its sizes, its length, and what a hand does to it on the timeline. Every
  * change returns a new montage; none is made in place. The server checks what it is sent in any case.
  */
-import { FORMATS } from './formats.mjs';
+import { FORMATS, RESOLUTIONS, nearestFormat, nearestSize, resolutionIn } from './formats.mjs';
 import { takeSeconds as lengthOf } from './take-length.mjs';
 import { layoutOf } from './layout-boxes.mjs';
 
@@ -26,6 +26,51 @@ export function usualSize(format) {
   const sizes = montageSizes(format),
     points = size => Math.abs(size.width * size.height - 1344 * 768);
   return sizes.length ? sizes.reduce((best, item) => (points(item) < points(best) ? item : best)) : null;
+}
+/**
+ * (0.6.519, maquette « format et résolution » of 30/11, variant A) The named resolutions of a bobine in its format,
+ * 480p · 720p · 1080p, each the size of its list nearest to it (the server takes no other: lib/montages.mjs). One its
+ * list has nothing near (21:9 has neither 480p nor 1080p) is greyed with why, never computed: it would be refused.
+ */
+export function montageResolutions(format) {
+  const sizes = montageSizes(format);
+  return RESOLUTIONS.video.map(({ id }) => {
+    const size = resolutionIn(id, sizes, 'video');
+    if (size) return { id, ...size, off: '' };
+    return { id, width: 0, height: 0, off: `Pas de ${id} en ${format} dans une bobine.` };
+  });
+}
+/** (0.6.519) The named resolution of a bobine ('720p'), null when its size is none of them (a bobine of before). */
+export function montageResolution(montage) {
+  const size = ({ width, height }) => width === montage.width && height === montage.height;
+  return montageResolutions(montage.format).find(size)?.id ?? null;
+}
+/**
+ * (0.6.519) The size of a bobine in another format, its resolution kept (720p in 16:9, 720p in 9:16): the one of the
+ * same name, else the nearest by points (its own size, or 480p in 21:9, that has none).
+ */
+export function montageSizeIn(montage, format) {
+  const named = montageResolution(montage),
+    sizes = montageSizes(format),
+    kept = named ? resolutionIn(named, sizes, 'video') : null;
+  return kept ?? (sizes.length ? nearestSize(sizes, montage.width * montage.height) : null) ?? usualSize(format);
+}
+/**
+ * (0.6.519, question 3 of the maquette) Whether the size of a bobine is fixed: once a video is laid on it, made or
+ * taken from « Prises ». Its images and its takes to create leave it free (these are made at the size of the bobine).
+ */
+export const sizeHeld = montage => (montage?.plans ?? []).some(plan => plan.kind === 'video' && !isTodo(plan));
+/**
+ * (0.6.519, question 4 of the maquette) The format and the size a bobine takes from a video of `width` × `height`: its
+ * format (the nearest by its ratio), then the size of that format nearest to it by points (1280 × 720 of Wan 2.2 is
+ * 1344 × 768 in a bobine). Null for a video without a size.
+ */
+export function montageShapeOf(width, height) {
+  const format = width > 0 && height > 0 ? nearestFormat(width, height)?.id : null,
+    sizes = format ? montageSizes(format) : [];
+  if (!sizes.length) return null;
+  const size = nearestSize(sizes, width * height);
+  return { format, width: size.width, height: size.height };
 }
 
 // ------------------------------------------------------------------ the instants (0.6.149)

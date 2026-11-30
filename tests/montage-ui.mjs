@@ -105,6 +105,8 @@ const dropped = (n, name, seconds) => ({
 });
 const INTENTION = 'Prise d’une bobine, demandée dans la Bobine.',
   FILM = { width: 1344, height: 768 };
+// (0.6.519) `of(verb, id)`: the workflow of the Studio the Bobine is given (its `name`, its `limits`), set by a test.
+const WORKFLOWS = { of: null };
 // (0.6.181) Where the take made goes, said with what is asked: the bobine, its take to create (the
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
@@ -206,6 +208,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(relist ? { relist } : {}),
     // (0.6.514) The dictation of its field (public/dictation.mjs), as the test makes it.
     ...(dictation ? { dictation } : {}),
+    // (0.6.519) The workflows of the Studio, their names and their sizes, when a test gives them (WORKFLOWS).
+    ...(WORKFLOWS.of ? { workflowOf: WORKFLOWS.of } : {}),
     halt: () => void halted++,
     api,
     // (`canvas`: a canvas that draws, for the Flux.)
@@ -359,8 +363,19 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   const [blank] = f.get('montage-blank');
   assert.deepEqual([blank.hidden, blank.children.map(child => child.className), blank.textContent], [false, ['icon-eclipse'], '']);
   // The format under the preview, said with its size. (0.6.463) Its size apart, that a narrow row leaves out.
-  const [format] = f.get('montage-format');
-  assert.deepEqual({ ...format.children.find(option => option.selected).dataset }, { face: '16:9', faceMore: '1344 × 768' });
+  // (0.6.519) Its face the format alone, its size in its line; the resolution in a list of its own beside it.
+  const [format] = f.get('montage-format'),
+    [resolution] = f.get('montage-resolution');
+  const chosen = format.children.find(option => option.selected);
+  assert.deepEqual({ ...chosen.dataset }, { face: '16:9', note: '1344 × 768' });
+  assert.deepEqual(
+    resolution.children.map(option => [option.value, option.dataset.note, Boolean(option.selected)]),
+    [
+      ['480p', '768 × 448', false],
+      ['720p', '1344 × 768', true],
+      ['1080p', '1920 × 1088', false],
+    ],
+  );
   // The fil: the bobine, what it can do (no « Supprimer » for one not kept), « Exporter ».
   assert.deepEqual(f.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
     ['Sans titre', f.ui.state().montage.id, true],
@@ -554,9 +569,16 @@ test('a take is stretched by its edges and moved by dragging it; a change leaves
   // preview did not start over, the grid did not go back to its top. Another format draws them again.
   assert.equal(f.get('montage-screen')[0], screen);
   assert.equal(f.get('montage-takes')[0], takes);
+  // (0.6.519) Its videos fix its size: another format is not taken while they are there, nothing is drawn again.
+  Object.assign(f.get('montage-format')[0], { value: '1:1' }).onchange();
+  assert.deepEqual([f.get('montage-screen')[0], f.ui.state().montage.format], [screen, '16:9']);
+  // Taken away, another format draws them again.
+  for (let left = 4; left-- && f.plans().length; ) f.plans()[0].onkeydown({ key: 'Delete' });
+  assert.equal(f.plans().length, 0);
   Object.assign(f.get('montage-format')[0], { value: '1:1' }).onchange();
   assert.notEqual(f.get('montage-screen')[0], screen);
-  assert.deepEqual([f.get('montage-frame')[0].style.aspectRatio, f.ui.state().montage.width], ['1024 / 1024', 1024]);
+  // (Its resolution kept: 720p in 1:1 is 768 × 768.)
+  assert.deepEqual([f.get('montage-frame')[0].style.aspectRatio, f.ui.state().montage.width], ['768 / 768', 768]);
 });
 
 test('the volume of a sound stays in the hand while it is slid; let go, the timeline says it (0.6.138, 0.6.148)', async () => {
@@ -790,9 +812,16 @@ test('the bobine of the project is found again; renamed and taken out from the f
   f.pick('rename');
   Object.assign(f.get('bobine-name')[0], { value: '  Aube  ' }).onkeydown({ key: 'Enter' });
   assert.deepEqual([f.ui.state().montage.name, f.get('montage-pick')[0].children[0].textContent], ['Aube', 'Aube']);
-  // Its format, under the preview: every take to create will be made at its size.
+  // Its format, under the preview: every take to create will be made at its size. (0.6.519) Fixed by its videos: not
+  // changed while they are there, its two lists greyed with why, their other lines too.
   Object.assign(f.get('montage-format')[0], { value: '9:16' }).onchange();
-  assert.deepEqual([f.ui.state().montage.width, f.ui.state().montage.height], [768, 1344]);
+  assert.deepEqual([f.ui.state().montage.width, f.ui.state().montage.height], [1344, 768]);
+  const held = 'Taille fixée : la bobine a déjà des vidéos, en 16:9 · 720p · 1344 × 768. Retirez-les pour la changer.';
+  for (const list of [f.get('montage-format')[0], f.get('montage-resolution')[0]]) {
+    assert.deepEqual([list.className.includes('is-held'), list.title, list.disabled], [true, held, false]);
+    const others = list.children.filter(option => !option.selected);
+    assert.ok(others.every(option => option.disabled && option.title === held));
+  }
   await f.later();
   assert.equal(f.saves().length, 1);
   // Another bobine: what is not kept yet is first, then an empty one, not kept until something is laid.
@@ -5070,8 +5099,10 @@ test('above 100 %, a sound or the sound of a take is heard so in the preview (0.
   assert.deepEqual([f.ui.state().playing, hearing.state], [false, 'suspended']);
   f.ui.play();
   assert.deepEqual([hearing.state, hearing.resumed, hearing.asked], ['running', 2, 2]);
-  // The preview drawn again (another format): its players drawn before are let go of the audio.
-  Object.assign(f.get('montage-format')[0], { value: '1:1' }).onchange();
+  // The preview drawn again (another bobine; 0.6.519: no other format while a video fixes the size): its players
+  // drawn before are let go of the audio.
+  f.pick('new');
+  await settle();
   assert.ok(hearing.tied.every(tie => tie.to === null));
 });
 
@@ -5181,7 +5212,14 @@ test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, five button
     words = group => find(transport, group)[0].children.map(child => child.attributes['aria-label'] ?? child.className.split(' ')[0]);
   assert.deepEqual(find(transport, 'montage-times')[0].children.map(child => child.className), ['montage-clock', 'montage-clock-total']);
   assert.deepEqual(words('montage-controls'), ['Au début (Origine)', 'Prise précédente', 'Lire la bobine', 'Prise suivante', 'À la fin (Fin)']);
-  assert.deepEqual(words('montage-tools'), ['Boucle', 'Couper le son', 'Format de la bobine', 'Plein écran']);
+  // (0.6.519) Its resolution beside its format.
+  assert.deepEqual(words('montage-tools'), [
+    'Boucle',
+    'Couper le son',
+    'Format de la bobine',
+    'Résolution de la bobine',
+    'Plein écran',
+  ]);
   // Icons alone, their words on hover.
   assert.deepEqual(
     find(transport, 'montage-step').map(step => [step.title, step.disabled, step.children.map(child => child.className)]),
@@ -5317,7 +5355,8 @@ test('(0.6.463) a button of the row pressed with the mouse gives the keys back t
 
 test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn again (its format changed, Ctrl + Z, its takes read again): the film goes on, the frame takes its shape', async () => {
   const f = await setup().open();
-  for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
+  // (0.6.519) Its image twice: a video laid fixes the size, which no format then changes.
+  for (const at of [2, 2]) f.get('montage-take')[at].ondblclick();
   const section = f.get('montage-screen')[0],
     [frame] = f.get('montage-frame'),
     [format] = f.get('montage-format'),
@@ -5331,7 +5370,10 @@ test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn ag
     assert.notEqual(f.get('montage-timeline')[0], timeline, 'the rest drawn again');
     const { width, height } = f.ui.state().montage;
     assert.deepEqual([frame.style.aspectRatio, frame.style['--ratio'], frame.dataset.tall, f.ui.state().playing], [`${width} / ${height}`, String(width / height), 'true', true]);
-    assert.deepEqual([format.value, { ...format.children.find(option => option.value === '9:16').dataset }], ['9:16', { face: '9:16', faceMore: `${width} × ${height}` }]);
+    assert.deepEqual(
+      [format.value, { ...format.children.find(option => option.value === '9:16').dataset }],
+      ['9:16', { face: '9:16', note: `${width} × ${height}` }],
+    );
     // Ctrl + Z: its format back, the same preview.
     f.pageKey('z', { ctrlKey: true });
     assert.deepEqual([f.ui.state().montage.format, f.get('montage-screen')[0], frame.dataset.tall, format.value], ['16:9', section, 'false', '16:9']);
@@ -6899,4 +6941,125 @@ test('(0.6.516) the styles of the timeline: square corners on what is laid there
   const low = /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-desk\[data-audio='1'\] \{\n    --line-h: 202px;/;
   assert.match(css, low);
   assert.match(css, /#bobine-view \.bobine-desk \{\n[^}]*--line-h: 260px;/);
+});
+
+// (0.6.519, maquette « format et résolution » of 30/11, variant A) The resolution of the bobine beside its format:
+// its own list, kept across a format, fixed once a video is laid.
+test('(0.6.519) the resolution of the bobine', async () => {
+  const f = await setup().open(),
+    list = name => f.get(name)[0],
+    pick = (name, value) => Object.assign(list(name), { value }).onchange(),
+    size = () => [f.ui.state().montage.format, f.ui.state().montage.width, f.ui.state().montage.height],
+    lines = () =>
+      list('montage-resolution').children.map(option => [option.value, option.dataset.note, option.disabled]);
+  // A new bobine: 16:9 · 720p; 1080p chosen, then a format: 1080p still, in its size there.
+  pick('montage-resolution', '1080p');
+  assert.deepEqual(size(), ['16:9', 1920, 1088]);
+  pick('montage-format', '9:16');
+  assert.deepEqual(size(), ['9:16', 1088, 1920]);
+  // 21:9 has no 1080p a bobine may have: its nearest by points, 720p; the two it has not greyed with why.
+  pick('montage-format', '21:9');
+  assert.deepEqual(size(), ['21:9', 1792, 768]);
+  assert.deepEqual(lines(), [
+    ['480p', '', true],
+    ['720p', '1792 × 768', false],
+    ['1080p', '', true],
+  ]);
+  assert.equal(list('montage-resolution').children[0].title, 'Pas de 480p en 21:9 dans une bobine.');
+  // A line greyed changes nothing.
+  pick('montage-resolution', '1080p');
+  assert.deepEqual(size(), ['21:9', 1792, 768]);
+  // Each line of the formats says the size the bobine would take there, its resolution kept.
+  const notes = Object.fromEntries(list('montage-format').children.map(option => [option.value, option.dataset.note]));
+  assert.deepEqual([notes['16:9'], notes['1:1'], notes['21:9']], ['1344 × 768', '768 × 768', '1792 × 768']);
+  // An image laid leaves the size free; a video fixes it: both lists greyed, why in their bubble, still open.
+  pick('montage-format', '16:9');
+  f.get('montage-take')[2].ondblclick();
+  pick('montage-format', '1:1');
+  assert.deepEqual(size(), ['1:1', 768, 768]);
+  assert.equal(list('montage-format').className.includes('is-held'), false);
+  f.get('montage-take')[0].ondblclick();
+  const held = 'Taille fixée : la bobine a déjà des vidéos, en 1:1 · 720p · 768 × 768. Retirez-les pour la changer.';
+  for (const name of ['montage-format', 'montage-resolution']) {
+    const { className, title, disabled } = list(name);
+    assert.deepEqual([className.includes('is-held'), title, disabled], [true, held, false]);
+  }
+  pick('montage-format', '16:9');
+  pick('montage-resolution', '1080p');
+  assert.deepEqual(size(), ['1:1', 768, 768]);
+  // The video taken away, the size is free again.
+  f.plans()[1].onkeydown({ key: 'Delete' });
+  assert.equal(list('montage-format').className.includes('is-held'), false);
+  pick('montage-resolution', '480p');
+  assert.deepEqual(size(), ['1:1', 512, 512]);
+});
+
+// Not one whose size was chosen by hand.
+test('(0.6.519) an empty bobine nobody sized takes the format and the size of its first video', async () => {
+  const upright = take(20, 'video', {
+      parameters: { frames: 48, fps: 24 },
+      outputs: [{ take: 20, originalUrl: '/media/20', thumbUrl: '/thumb/20', width: 288, height: 512 }],
+    }),
+    f = await setup({ extra: [upright] }).open(),
+    numbered = (item, n) => find(item, 'montage-take-number')[0]?.textContent === 'Prise ' + n,
+    tileOf = n => f.get('montage-take').find(item => numbered(item, n)),
+    tile = () => tileOf(20),
+    size = () => [f.ui.state().montage.format, f.ui.state().montage.width, f.ui.state().montage.height];
+  // An image first: nothing taken from it. Then the video, on a bobine that has an image: nothing either.
+  tileOf(3).ondblclick();
+  tile().ondblclick();
+  assert.deepEqual(size(), ['16:9', 1344, 768]);
+  f.pageKey('z', { ctrlKey: true });
+  f.pageKey('z', { ctrlKey: true });
+  assert.equal(f.ui.state().montage.plans.length, 0);
+  // On the empty bobine: a portrait film, at the size of the video; Ctrl + Z, both back.
+  tile().ondblclick();
+  assert.deepEqual(size(), ['9:16', 288, 512]);
+  f.pageKey('z', { ctrlKey: true });
+  assert.deepEqual([...size(), f.ui.state().montage.plans.length], ['16:9', 1344, 768, 0]);
+  // Its size chosen by hand (the same 720p): kept, the video goes into it.
+  Object.assign(f.get('montage-resolution')[0], { value: '720p' }).onchange();
+  tile().ondblclick();
+  assert.deepEqual(size(), ['16:9', 1344, 768]);
+});
+
+// (0.6.519) The size a bobine starts from, as before the two lists: 16:9, 1344 × 768 (720p), a new one too.
+test('(0.6.519) a new bobine starts at 16:9, 1344 × 768, whatever the one before was given', async () => {
+  const f = await setup().open(),
+    size = () => [f.ui.state().montage.format, f.ui.state().montage.width, f.ui.state().montage.height],
+    chosen = name => f.get(name)[0].children.find(option => option.selected)?.value;
+  assert.deepEqual([...size(), chosen('montage-resolution')], ['16:9', 1344, 768, '720p']);
+  // Another format and resolution chosen by hand, then « + Nouvelle bobine »: none of them taken into it.
+  Object.assign(f.get('montage-format')[0], { value: '9:16' }).onchange();
+  Object.assign(f.get('montage-resolution')[0], { value: '1080p' }).onchange();
+  assert.deepEqual(size(), ['9:16', 1088, 1920]);
+  f.get('montage-take')[0].ondblclick();
+  await f.later();
+  f.pick('new');
+  await settle();
+  const plans = f.ui.state().montage.plans.length;
+  assert.deepEqual([...size(), plans, chosen('montage-resolution')], ['16:9', 1344, 768, 0, '720p']);
+});
+
+test('(0.6.519) a take to create whose model does not make the size of the bobine says it on its card', async () => {
+  const side = { min: 256, max: 1280, multipleOf: 16 },
+    wan = { name: 'Wan 2.2', limits: { width: side, height: side } },
+    bobine = size => ({
+      schemaVersion: 1, id: id(990), name: 'Le phare', format: '16:9', ...size, fps: 24, sounds: [],
+      plans: [{ id: id(991), at: 0, kind: 'video', todo: { prompt: 'Le phare.' }, from: 0, to: 5, frame: 'fit' }],
+    }),
+    after = 'La prise sera faite à une taille qu’il fait, puis mise à la taille de la bobine.';
+  WORKFLOWS.of = (verb, asked) => (verb === 'create_video' && asked === 'wan' ? wan : null);
+  try {
+    const big = await setup({ stored: [bobine({ width: 1920, height: 1088 })], modelFor: () => 'wan' }).open();
+    assert.deepEqual(big.said('bobine-line-whole'), ['Wan 2.2 fait au plus 1280 px de côté. ' + after]);
+    assert.deepEqual(big.said('bobine-line-brief'), ['Wan 2.2 fait au plus 1280 px de côté.']);
+    // At a size it makes, nothing is said; nor with a model whose sizes are not known.
+    const fits = await setup({ stored: [bobine({ width: 1024, height: 576 })], modelFor: () => 'wan' }).open();
+    assert.deepEqual(fits.said('bobine-line-whole'), []);
+    const other = await setup({ stored: [bobine({ width: 1920, height: 1088 })], modelFor: () => 'ltx' }).open();
+    assert.deepEqual(other.said('bobine-line-whole'), []);
+  } finally {
+    WORKFLOWS.of = null;
+  }
 });

@@ -6,9 +6,16 @@ import {
   formatOf,
   formatsFor,
   nearestFormat,
+  nearestResolution,
   nearestSize,
+  resolutionChoices,
+  resolutionIn,
+  resolutionOf,
   sizeFits,
+  sizeName,
+  sizeRefusal,
   sizesFor,
+  sizesShown,
 } from '../public/formats.mjs';
 
 test('every listed size is clean: a multiple of 32, in its format, never twice', () => {
@@ -119,4 +126,67 @@ test('a model only gets the sizes it accepts, and a format change keeps the scal
   assert.ok(!formatsFor(strict).some(format => format.id === '9:16' && sizesFor(format, strict).some(s => s.height > 600)));
   // Draft 768 × 448 turned portrait stays a draft size, not a final one.
   assert.deepEqual(nearestSize(sizesFor(portrait, minimax), 768 * 448), { width: 448, height: 768 });
+});
+
+// Their size for a format and a model, from the list or computed on a finer grid, greyed with why.
+test('(0.6.518) the named resolutions', () => {
+  const grid = (max, multipleOf, min = 256) => ({ width: { min, max, multipleOf }, height: { min, max, multipleOf } }),
+    at = id => FORMATS.find(format => format.id === id),
+    px = size => `${size.width}x${size.height}`,
+    named = (id, options) => resolutionChoices(at(id), options).map(step => [step.id, px(step), step.off]),
+    sizes = (id, options) => named(id, options).map(step => step[1]),
+    wan = grid(1280, 16);
+  // MiniMax H3, LTX 2.5 (a grid of 32): the sizes of the list, MiniMax's own 768 × 448 and 1344 × 768 among them.
+  assert.deepEqual(named('16:9', { limits: grid(2048, 32) }), [
+    ['480p', '768x448', ''],
+    ['720p', '1344x768', ''],
+    ['1080p', '1920x1088', ''],
+  ]);
+  assert.deepEqual(sizes('9:16', { limits: grid(2048, 32) }), ['448x768', '768x1344', '1088x1920']);
+  assert.deepEqual(sizes('1:1', { limits: grid(2048, 32) }), ['512x512', '768x768', '1024x1024']);
+  // Wan 2.2 (a grid of 16, 1280 px at most): its format exact (question 7 of the maquette), 1080p greyed with why.
+  assert.deepEqual(named('16:9', { limits: grid(1280, 16), name: 'Wan 2.2' }), [
+    ['480p', '848x480', ''],
+    ['720p', '1280x720', ''],
+    ['1080p', '1920x1088', 'Wan 2.2 fait au plus 1280 px de côté.'],
+  ]);
+  // 21:9 has no size of the list near 480p nor 1080p: computed on the grid of the model, its format right within 1 %.
+  assert.deepEqual(sizes('21:9', { limits: grid(4096, 32, 64) }), ['1120x480', '1792x768', '2528x1088']);
+  // Images, by their points: Krea 2 from its own lists.
+  const krea = { limits: grid(4096, 8, 64), family: 'krea2', media: 'image' };
+  assert.deepEqual(sizes('1:1', krea), ['1024x1024', '1536x1536', '2048x2048']);
+  assert.deepEqual(sizes('16:9', krea), ['1344x768', '1920x1088', '2560x1440']);
+  // The named resolution of a size: exactly, for a model; near, whatever the model (the size a model starts from).
+  assert.equal(resolutionOf({ width: 1280, height: 720 }, at('16:9'), { limits: grid(1280, 16) }), '720p');
+  assert.equal(resolutionOf({ width: 1920, height: 1080 }, at('16:9'), { limits: grid(4096, 8) }), null);
+  assert.equal(nearestResolution({ width: 768, height: 448 }), '480p');
+  assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'the draft of LTX 2.5 is below them all');
+  assert.equal(nearestResolution({ width: 1024, height: 1024 }, 'image'), '1K');
+  assert.deepEqual(
+    [
+      sizeName({ width: 1024, height: 576 }),
+      sizeName({ width: 1344, height: 768 }, 'video', '720p'),
+      sizeName({ width: 1024, height: 576 }, 'image'),
+    ],
+    ['576p', '720p', ''],
+  );
+  // « ··· »: every size of the list, the size of each named one in the place of the one it comes from, those the
+  // model does not make greyed with why, never left out.
+  assert.deepEqual(
+    sizesShown(at('16:9'), { limits: wan, name: 'Wan 2.2' }).map(size => [px(size), size.step, size.off]),
+    [
+      ['512x288', null, ''],
+      ['848x480', '480p', ''],
+      ['1024x576', null, ''],
+      ['1280x720', '720p', ''],
+      ['1600x896', null, 'Wan 2.2 fait au plus 1280 px de côté.'],
+      ['1920x1088', '1080p', 'Wan 2.2 fait au plus 1280 px de côté.'],
+    ],
+  );
+  assert.equal(sizeRefusal({ width: 200, height: 200 }, wan, 'Wan 2.2'), 'Wan 2.2 fait au moins 256 px de côté.');
+  assert.equal(sizeRefusal({ width: 520, height: 520 }, wan, 'Wan 2.2'), 'Wan 2.2 fait des côtés multiples de 16 px.');
+  assert.equal(sizeRefusal({ width: 512, height: 512 }, wan, 'Wan 2.2'), '');
+  // In a list that is all there is (the sizes a bobine may have): 720p in 16:9, no 480p in 21:9.
+  assert.deepEqual(resolutionIn('720p', at('16:9').sizes), { width: 1344, height: 768 });
+  assert.equal(resolutionIn('480p', at('21:9').sizes), null);
 });

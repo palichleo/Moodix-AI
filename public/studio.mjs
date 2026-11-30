@@ -1,4 +1,5 @@
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
+import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeName, sizesShown } from './formats.mjs';
 import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
@@ -283,6 +284,9 @@ const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Ve
 const MAX_STYLES = 3;
 // The three formats shown under the preview; « ··· » opens all of them.
 const MAIN_FORMATS = ['1:1', '16:9', '9:16'];
+// (0.6.518) A video of this many points or more is said longer to make (1920 × 1088; 1600 × 896 is not): a note, no
+// figure, as long as none was measured on this computer (maquette « format et résolution », « Grisé, jamais caché »).
+const longer = (size, kind) => kind === 'video' && size.width * size.height >= 1600000;
 // The key that goes with Entrée to generate, as the keyboard names it.
 const MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
 const strengthText = value => (Math.round(value * 100) / 100).toFixed(2).replace('.', ',');
@@ -568,6 +572,7 @@ export function setupStudio({
     failure = '',
     advanced = false, // « Plus de réglages » is open
     formatsOpen = false, // « ··· » is open
+    sizesOpen = false, // (0.6.518) « ··· » of the resolution is open: every size of the format
     addOpen = false, // (0.6.203) the list of « Ajouter » is open
     pieceOpen = null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus = false, // (0.6.204) that window was just opened by a click: the focus goes into it
@@ -702,6 +707,12 @@ export function setupStudio({
     workflowLoras: {}, // per workflow, its own LoRAs: { id: { on, strength } }
     format: null,
     size: null,
+    // (0.6.518) The named resolution chosen (« 720p », « 1K »), kept when the format or the model changes: its size for
+    // them is taken (sizing). Null when the size is one of « ··· », of a take, of a proposal: the size itself is kept.
+    resolution: null,
+    // (0.6.518) The size of « ··· » chosen by hand while it is the one in hand: another format keeps its points. Any
+    // other size (the model's own, a take's, a proposal's) gives in another format the one nearest the model's own.
+    sized: null,
     seed: '',
     length: null,
     extension: null,
@@ -936,6 +947,9 @@ export function setupStudio({
     },
     // (0.6.152) The longest it makes at once: a take longer than it is made in equal parts.
     longestFor: (verb, family) => bobineModel(verb, family)?.longest ?? null,
+    // (0.6.519) Its name and the sizes it makes (`limits`): a take to create says a size of the bobine it does not
+    // make.
+    workflowOf: (verb, id) => (info?.tools?.[verb] ?? []).find(item => item.id === id) ?? null,
     videoModels: () => bobineModels(),
     // (0.6.464) Read again once a download made in the Bobine ends, or the settings closed: its list said a model missing
     // that was there. (The Studio reads them so too, when it comes on screen.)
@@ -3041,6 +3055,47 @@ export function setupStudio({
     const base = workflow.size,
       format = base?.width > 0 && base?.height > 0 ? nearestFormat(base.width, base.height) : null;
     Object.assign(draft, { format: format?.id ?? null, size: format ? sizeKey(base) : null, formatChosen: false });
+    // (0.6.518) No named resolution in hand: the size it starts from is its own, exactly as before (768 × 448 for
+    // Wan 2.2, measured at it), its cran lit only when it is that cran's size (resolutionLine).
+    draft.resolution = null;
+  }
+  /** (0.6.518) What the named resolutions and « ··· » of a model are computed with (public/formats.mjs). */
+  const resolutionSpec = workflow => ({
+    limits: workflow.limits ?? {},
+    family: workflow.family,
+    media: workflow.media ?? mode,
+    name: workflow.name,
+  });
+  /**
+   * (0.6.518) The sizes of « ··· » for a model in a format, those it makes and those it does not (`off`), with the size
+   * in hand when it is none of them (of a take, of a proposal): shown as it is, among the others by its points.
+   */
+  function shownSizes(workflow, formatId, size = drafts[mode].size) {
+    const list = sizesShown(FORMATS.find(item => item.id === formatId), resolutionSpec(workflow)),
+      base = workflow.size,
+      // The size the model starts from, in its format, is one of them too, whatever cran took its place (768 × 448
+      // of Wan 2.2 beside its 480p of 848 × 480): one can always go back to it.
+      own = base?.width > 0 && nearestFormat(base.width, base.height)?.id === formatId ? sizeKey(base) : null;
+    for (const key of [size, own]) {
+      if (!/^\d+x\d+$/.test(key ?? '') || list.some(item => sizeKey(item) === key)) continue;
+      const [width, height] = key.split('x').map(Number),
+        larger = list.findIndex(item => item.width * item.height > width * height);
+      list.splice(larger < 0 ? list.length : larger, 0, { width, height, step: null, off: '' });
+    }
+    return list;
+  }
+  /**
+   * (0.6.518) The size of the named resolution `wanted` for a model in a format: its own when the model makes it, else
+   * the nearest one it makes (Wan 2.2 asked 1080p: 720p, the other greyed with why). Null when it makes none.
+   */
+  function resolutionSizeFor(workflow, formatId, wanted) {
+    const steps = resolutionChoices(FORMATS.find(item => item.id === formatId), resolutionSpec(workflow)),
+      at = steps.findIndex(step => step.id === wanted);
+    if (at < 0) return null;
+    const made = steps.map((step, index) => ({ step, index })).filter(({ step }) => !step.off && step.width);
+    if (!made.length) return null;
+    const best = made.reduce((near, item) => (Math.abs(item.index - at) < Math.abs(near.index - at) ? item : near));
+    return { width: best.step.width, height: best.step.height };
   }
   function sizing(workflow) {
     const draft = drafts[mode],
@@ -3053,14 +3108,23 @@ export function setupStudio({
       if (!draft.size && draft.format && nearestFormat(base.width, base.height)?.id === draft.format)
         draft.size = sizeKey(base);
     }
-    const { sizes, nearest } = sizeChoices(workflow, draft.format, base.width * base.height);
+    // (0.6.518) The sizes it makes in that format: those of « ··· » it is not refused (sizesFor kept those of the list
+    // alone, and Wan 2.2 had no 1280 × 720).
+    const sizes = shownSizes(workflow, draft.format, null).filter(item => !item.off);
     const proposed = proposal?.mode === mode && proposal.values?.size === draft.size;
+    // (0.6.518) A named resolution chosen by hand is kept across a format and a model: its size for them (the defect
+    // seen on 30/11: 1920 × 1088, then 9:16, gave back 448 × 768, the draft of MiniMax H3). Not over a proposal shown.
+    const wanted = !proposed && draft.resolution ? resolutionSizeFor(workflow, draft.format, draft.resolution) : null;
+    if (wanted) draft.size = sizeKey(wanted);
     // A size a take or a proposal was made at stays, outside the list too, while the model makes it
     // in the format in hand (0.6.92): replaced by the size of the list nearest to the model's own,
     // the Studio showed 1344 × 768 beside a take of 1920 × 1080 asked in the Chat. (The same for a
-    // take of the Chat being made, its settings shown: showRequest, 0.6.96.)
-    if (!proposed && !madeSize(workflow, draft) && !sizes.some(size => sizeKey(size) === draft.size))
-      draft.size = nearest ? sizeKey(nearest) : null;
+    // take of the Chat being made, its settings shown: showRequest, 0.6.96.) (0.6.518) No cran chosen by hand: as
+    // before it, to the size each model starts from (768 × 448 for Wan 2.2, measured at it).
+    else if (!proposed && !madeSize(workflow, draft)) {
+      const { sizes: listed, nearest } = sizeChoices(workflow, draft.format, base.width * base.height);
+      if (!listed.some(size => sizeKey(size) === draft.size)) draft.size = nearest ? sizeKey(nearest) : null;
+    }
     return { formats, sizes, final: workflow.final && sizeKey(workflow.final) };
   }
   /** Draft or final, from the size: a large picture is a final, a small one a draft. */
@@ -3211,9 +3275,12 @@ export function setupStudio({
         Math.abs(value - saved.length) < Math.abs(best - saved.length) ? value : best,
       );
     if (saved.format && saved.size && workflow.limits && workflow.direct && !['width', 'height'].some(newer)) {
-      const { sizes } = sizeChoices(workflow, saved.format, 0);
-      if (sizes.some(size => sizeKey(size) === saved.size))
-        Object.assign(draft, { format: saved.format, size: saved.size });
+      // (0.6.518) Among the sizes of its list, as before, or those of its named resolutions now (« ··· »): kept
+      // as it was saved, no named resolution in hand (it is not carried to another model).
+      const { sizes } = sizeChoices(workflow, saved.format, 0),
+        named = shownSizes(workflow, saved.format, null).filter(item => !item.off);
+      if ([...sizes, ...named].some(size => sizeKey(size) === saved.size))
+        Object.assign(draft, { format: saved.format, size: saved.size, resolution: null });
     }
     if (typeof saved.seed === 'string' && workflow.seeded && !newer('seed')) draft.seed = saved.seed;
     if (Array.isArray(saved.styles) && workflow.styled && mode !== 'audio')
@@ -3424,36 +3491,16 @@ export function setupStudio({
         }),
       );
     }
+    // (0.6.518) The named resolutions in the place of the bar of sizes (resolutionLine). A size outside them all, of a
+    // proposal (kept from a source) or of a take (asked in the Chat), is shown as it is, « ··· » lit, and in its list
+    // among the others by its points (shownSizes). Above the length, under the format (studio-maquette.md).
     if (workflow.limits && !extending) {
-      const { sizes } = sizing(workflow),
-        list = [...sizes];
-      // A size outside the list, of a proposal (kept from a source) or of a take (asked in the Chat),
-      // is shown as it is, among the others by its number of pixels (0.6.92: at the end before).
-      if (draft.size && !list.some(size => sizeKey(size) === draft.size)) {
-        const [width, height] = draft.size.split('x').map(Number),
-          larger = list.findIndex(size => size.width * size.height > width * height);
-        list.splice(larger < 0 ? list.length : larger, 0, { width, height });
-      }
-      if (list.length) {
-        const line = barLine('Résolution', {
-          key: 'size',
-          count: list.length,
-          index: Math.max(
-            0,
-            list.findIndex(size => sizeKey(size) === draft.size),
-          ),
-          share: place => (list.length > 1 ? place / (list.length - 1) : 1),
-          text: place => `${list[place].width} × ${list[place].height}`,
-          onInput: place => {
-            draft.size = sizeKey(list[place]);
-            readout();
-          },
-          notches: true,
-        });
-        line.title = mode === 'video' ? 'Plus grand : plus long à générer.' : '';
-        // Above the length, under the format (studio-maquette.md).
-        lines.unshift(line);
-      }
+      sizing(workflow);
+      const line = resolutionLine(workflow);
+      if (line) lines.unshift(line);
+    } else if (workflow.limits && extending && mode === 'video') {
+      // (0.6.518) A continuation keeps the size of its clip: shown greyed with why, no longer left out unsaid.
+      lines.unshift(resolutionLine(workflow, { clip: clipSize() }));
     }
     if (!lines.length) return null;
     const block = node('div', 'studio-set-block studio-set-shape');
@@ -3462,6 +3509,145 @@ export function setupStudio({
       block.append(line);
     });
     return block;
+  }
+  /** (0.6.518) The size of the clip continued (its file, else what made it); its sides undefined when unknown. */
+  function clipSize() {
+    const output = extending?.outputs?.[0] ?? {},
+      made = extending?.parameters ?? {};
+    return { width: output.width ?? made.width, height: output.height ?? made.height };
+  }
+  /**
+   * (0.6.518) Why a continuation shows its format and its resolution greyed, with what they are: « Une suite garde le
+   * format et la taille de sa vidéo : 16:9 · 720p · 1344 × 768. » (maquette « format et résolution », capture 4a).
+   */
+  function keptShape(workflow) {
+    const clip = clipSize(),
+      known = clip.width > 0 && clip.height > 0,
+      named = known ? nearestResolution(clip, workflow.media ?? mode) : null,
+      parts = known ? [nearestFormat(clip.width, clip.height)?.id, named, `${clip.width} × ${clip.height}`] : [];
+    const said = parts.filter(Boolean).join(' · ');
+    return 'Une suite garde le format et la taille de sa vidéo' + (said ? ' : ' + said + '.' : '.');
+  }
+  /**
+   * (0.6.518, maquette « format et résolution » of 30/11, variant A) The line « Résolution »: its word and the exact
+   * size at its right as before, and under them, in the place of the bar, the named resolutions in chips like those
+   * of the format above (480p · 720p · 1080p for a video, 1K · 1,5K · 2K for an image), then « ··· » for every size
+   * of the format. One the model does not make is greyed, why in its bubble (« 1920 × 1088 : Wan 2.2 fait au plus
+   * 1280 px de côté. »), never left out. Draft or final still follows the size (stageOf): no setting of its own.
+   * `clip`: the size of a clip continued, which the continuation keeps: all greyed, why said under them.
+   */
+  function resolutionLine(workflow, { clip = null } = {}) {
+    const draft = drafts[mode],
+      kind = workflow.media ?? mode,
+      held = clip ? keptShape(workflow) : '',
+      sizeText = clip ? (clip.width > 0 && clip.height > 0 ? sizeKey(clip) : '') : draft.size,
+      [width, height] = /^\d+x\d+$/.test(sizeText ?? '') ? sizeText.split('x').map(Number) : [],
+      formatId = clip ? (width ? nearestFormat(width, height)?.id : null) : draft.format,
+      format = FORMATS.find(item => item.id === formatId) ?? null,
+      steps = format
+        ? resolutionChoices(format, resolutionSpec(workflow))
+        : RESOLUTIONS[kind === 'image' ? 'image' : 'video'].map(step => ({ id: step.id, width: 0, height: 0 })),
+      lit = clip
+        ? width
+          ? nearestResolution(clip, kind)
+          : null
+        : (steps.find(step => step.width === width && step.height === height)?.id ?? null);
+    if (!clip && !format) return null;
+    const row = node('div', 'studio-bar-line studio-res-line' + (clip ? ' is-locked' : '')),
+      group = aiTarget(node('div', 'studio-crans'), 'size'),
+      value = node('output', 'studio-bar-value', width ? `${width} × ${height}` : '');
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', 'Résolution');
+    for (const step of steps) {
+      const shown = step.width ? `${step.width} × ${step.height}` : '',
+        chip = greyable(
+          button('studio-cran', step.id, () => {
+            if (clip || step.off || locked()) return;
+            Object.assign(draft, { size: sizeKey(step), resolution: step.id });
+            sizesOpen = false;
+            render();
+          }),
+        );
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(step.id === lit));
+      chip.title = held || (step.off ? [shown, step.off].filter(Boolean).join(' : ') : `${step.id} · ${shown}`);
+      if (!held && !step.off && longer(step, kind)) chip.title += ' · plus long à générer';
+      chip.disabled = locked() || Boolean(held || step.off);
+      group.append(chip);
+    }
+    // « ··· », lit when the size in hand is none of the three (a size of « ··· », of a take, of a proposal).
+    const extra = !clip && !lit && Boolean(width),
+      menu = node('div', 'glass-menu studio-size-menu'),
+      more = greyable(
+        button('studio-cran is-more' + (extra ? ' is-on' : ''), '···', () => {
+          if (clip || locked()) return;
+          sizesOpen = !sizesOpen;
+          if (sizesOpen) showSizes(menu, more);
+          else closePopup(menu);
+          more.setAttribute('aria-expanded', String(sizesOpen));
+        }),
+      );
+    more.setAttribute('aria-label', 'Toutes les tailles');
+    more.setAttribute('aria-haspopup', 'listbox');
+    more.setAttribute('aria-expanded', String(sizesOpen && !clip));
+    if (extra) {
+      more.setAttribute('role', 'radio');
+      more.setAttribute('aria-checked', 'true');
+    }
+    more.title = held || (format ? 'Toutes les tailles en ' + format.id : 'Toutes les tailles');
+    more.disabled = locked() || Boolean(held);
+    group.append(more);
+    menu.setAttribute('role', 'listbox');
+    menu.setAttribute('aria-label', 'Toutes les tailles');
+    menu.hidden = !sizesOpen || Boolean(clip);
+    if (!clip && format) menu.append(...sizeItems(workflow, format, { width, height, kind }));
+    const wrap = node('div', 'studio-crans-wrap');
+    wrap.append(group, menu);
+    row.append(node('span', 'studio-bar-label', 'Résolution'), wrap, value);
+    if (held) {
+      const why = node('p', 'studio-res-why', held);
+      why.setAttribute('role', 'note');
+      row.append(why);
+    }
+    // Left open while the Studio is drawn again: shown once it is on the page.
+    if (sizesOpen && !clip) globalThis.queueMicrotask?.(() => menu.isConnected && sizesOpen && showSizes(menu, more));
+    return row;
+  }
+  /** (0.6.518) The lines of « ··· »: its title, then each size of the format, its name and its exact size. */
+  function sizeItems(workflow, format, { width, height, kind }) {
+    const listed = sizesFor(format, {}, workflow.family),
+      grid = workflow.limits?.width?.multipleOf,
+      items = [node('p', 'studio-size-title', 'Toutes les tailles · ' + format.id)];
+    for (const item of shownSizes(workflow, format.id)) {
+      const chosen = item.width === width && item.height === height,
+        option = button('glass-menu-item studio-size-item' + (chosen ? ' is-chosen' : ''));
+      if (item.off) option.className += ' is-off';
+      option.onclick = () => {
+        if (item.off || locked()) return;
+        Object.assign(drafts[mode], { size: sizeKey(item), resolution: item.step, sized: sizeKey(item) });
+        closeSizes();
+        render();
+      };
+      // Said under it: the size of a named resolution computed for this model (none of the list), a large one longer.
+      const computed = item.step && grid && !listed.some(size => sizeKey(size) === sizeKey(item)),
+        notes = [
+          computed ? `Calculée pour ${workflow.name} (multiples de ${grid})` : '',
+          longer(item, kind) ? 'Plus long à générer' : '',
+        ];
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(chosen));
+      option.append(node('span', 'studio-size-name', sizeName(item, kind, item.step)));
+      option.append(node('span', 'studio-size-px', `${item.width} × ${item.height}`));
+      const note = item.off ? '' : notes.filter(Boolean).join(' · ');
+      if (note) option.append(node('span', 'studio-size-note', note));
+      if (item.off) {
+        option.setAttribute('aria-disabled', 'true');
+        // Why, at the right of the list where it is read (glass-menu.mjs): above, the bubble hid the line before.
+        Object.assign(option.dataset, { tip: item.off, tipSide: 'right' });
+      }
+      items.push(option);
+    }
+    return items;
   }
   /** What depends on the length, kept in step while its bar moves: the line from start to end. */
   function lengthMoved() {
@@ -3909,7 +4095,7 @@ export function setupStudio({
     animated = look.animated ?? null;
     tries = Math.min(TRIES.at(-1), Math.max(1, entry.tries || 1));
     triesIn = mode;
-    formatsOpen = addOpen = triesOpen = cameraMenu = false;
+    formatsOpen = sizesOpen = addOpen = triesOpen = cameraMenu = false;
     pieceOpen = null;
     queue.remove(entry.id);
     failure = entry.reason || '';
@@ -4417,7 +4603,15 @@ export function setupStudio({
     const pick = id => {
       // (0.6.320) Nor while a creation runs, whatever is still on screen (its choices are greyed, see below).
       if (held || locked()) return;
-      Object.assign(draft, { format: id, size: null, formatChosen: true });
+      // (0.6.518) The resolution stays (maquette « format et résolution », 30/11): the named one chosen by hand, its
+      // size in the new format; a size of « ··· » chosen by hand keeps its points. It gave back the size the model
+      // starts from: 1920 × 1088, then 9:16, gave 448 × 768. Nothing chosen by hand: as before, the size of the list
+      // nearest the model's own (sizing; 512 × 288 for LTX 2.5 in 16:9, whatever the size in hand).
+      const kept = draft.resolution,
+        own = !kept && draft.sized && draft.sized === draft.size ? draft.size.split('x').map(Number) : null,
+        near = own ? sizeChoices(workflow, id, own[0] * own[1]).nearest : null,
+        size = near ? sizeKey(near) : null;
+      Object.assign(draft, { format: id, size, formatChosen: true, resolution: kept, sized: size });
       formatsOpen = false;
       // The chips and the sizes change with the format (another one may take the place of « ··· »).
       render();
@@ -4435,6 +4629,8 @@ export function setupStudio({
     const more = button('studio-format is-more' + (extra ? ' is-on' : ''), extra ? extra + ' ···' : '···', () => {
       if (held) return;
       formatsOpen = !formatsOpen;
+      // (0.6.518) One list open at a time: that of the sizes closes for it.
+      if (formatsOpen && sizesOpen) closeSizes();
       if (formatsOpen) openPopup(menu, more);
       else closePopup(menu);
       more.setAttribute('aria-expanded', String(formatsOpen));
@@ -4466,6 +4662,41 @@ export function setupStudio({
     wrap.append(row, menu);
     // Left open while the Studio is drawn again: shown once it is on the page.
     if (formatsOpen) globalThis.queueMicrotask?.(() => menu.isConnected && formatsOpen && openPopup(menu, more));
+    return wrap;
+  }
+  /**
+   * (0.6.518) The formats of a continuation: the chips of formatChips, all greyed (greyable: they still answer the
+   * pointer with their bubble), the format of its clip marked, nothing opened.
+   */
+  function keptFormats(workflow) {
+    const clip = clipSize(),
+      wrap = node('div', 'studio-formats-wrap'),
+      row = node('div', 'studio-formats'),
+      chosen = clip.width > 0 && clip.height > 0 ? nearestFormat(clip.width, clip.height)?.id : null,
+      { main, extra } = shownFormats(FORMATS.map(format => format.id), chosen),
+      why = keptShape(workflow);
+    row.setAttribute('role', 'radiogroup');
+    row.setAttribute('aria-label', 'Format');
+    for (const id of main) {
+      const chip = greyable(button('studio-format', id, () => {}));
+      chip.title = why;
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(id === chosen));
+      chip.disabled = true;
+      row.append(chip);
+    }
+    const more = greyable(
+      button('studio-format is-more' + (extra ? ' is-on' : ''), extra ? extra + ' ···' : '···', () => {}),
+    );
+    more.setAttribute('aria-label', extra ? `Format ${extra}` : 'Tous les formats');
+    if (extra) {
+      more.setAttribute('role', 'radio');
+      more.setAttribute('aria-checked', 'true');
+    }
+    more.title = why;
+    more.disabled = true;
+    row.append(more);
+    wrap.append(row);
     return wrap;
   }
 
@@ -6347,6 +6578,8 @@ export function setupStudio({
     if (!values.sizeFree && values.size && !extending) {
       draft.format = values.format ?? draft.format;
       draft.size = values.size;
+      // (0.6.518) The size of the proposal as it is: no named resolution of before over it, once it is gone.
+      draft.resolution = null;
     }
     current.seedBefore = draft.seed;
     if (values.seed !== null) draft.seed = String(values.seed);
@@ -6384,10 +6617,10 @@ export function setupStudio({
       steps.push([
         'ratio',
         'passe en ' + values.format,
-        () => Object.assign(draft, { format: values.format, size: values.size }),
+        () => Object.assign(draft, { format: values.format, size: values.size, resolution: null }),
       ]);
     else if (values.sizeFree && values.size)
-      Object.assign(draft, { format: values.format ?? draft.format, size: values.size });
+      Object.assign(draft, { format: values.format ?? draft.format, size: values.size, resolution: null });
     if (values.framesFree && values.seconds !== null && workflow.lengths)
       steps.push([
         'duration',
@@ -6838,7 +7071,7 @@ export function setupStudio({
       workflow = modelOfRequest(request, list);
     if (!modelsOf(target).length) return null;
     mode = target;
-    formatsOpen = false;
+    formatsOpen = sizesOpen = false;
     // An action on a take (Agrandir, Interpoler), a model the Studio has not: its mode alone. (0.6.261) Nor one it has
     // (lot 4: the Studio lists them): shown as a creation of its mode, the prompt of Image was emptied the whole take.
     if (!workflow || FINISH[verb]) {
@@ -6871,7 +7104,9 @@ export function setupStudio({
     Object.assign(draft, { prompt: values.prompt, before: null, inputs: {} });
     // (0.6.477) Its boxes, of a prompt of boxes; without, the piece is taken back (layout-editor.mjs).
     Object.assign(draft, values.boxes ? { boxes: values.boxes, layout: true } : { layout: false });
-    if (values.size && !extending) Object.assign(draft, { format: values.format ?? draft.format, size: values.size });
+    // (0.6.518) As it is made: no named resolution of before over it.
+    if (values.size && !extending)
+      Object.assign(draft, { format: values.format ?? draft.format, size: values.size, resolution: null });
     if (workflow.seeded) draft.seed = values.seed !== null ? String(values.seed) : '';
     if (values.loras && workflow.loras?.length) {
       const chosen = new Map(values.loras.map(item => [item.id, item.strength]));
@@ -8427,7 +8662,7 @@ export function setupStudio({
     if (next !== mode) fetchError = '';
     mode = next;
     failure = '';
-    formatsOpen = addOpen = triesOpen = cameraMenu = false;
+    formatsOpen = sizesOpen = addOpen = triesOpen = cameraMenu = false;
     pieceOpen = null;
     if (next !== 'video') extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
@@ -8627,6 +8862,12 @@ export function setupStudio({
     if (workflow.limits && !extending && !finish && mode !== 'audio') {
       const formats = node('div', 'studio-set-block studio-set-format');
       formats.append(node('span', 'studio-label', 'Format'), formatChips(workflow));
+      settings.append(formats);
+    } else if (workflow.limits && extending && !refilming() && !finish && mode === 'video') {
+      // (0.6.518) A continuation keeps the format of its clip: the chips stay, greyed, why in their bubble and under
+      // « Résolution » (maquette « format et résolution », capture 4a). They went, and nothing said what was kept.
+      const formats = node('div', 'studio-set-block studio-set-format is-locked');
+      formats.append(node('span', 'studio-label', 'Format'), keptFormats(workflow));
       settings.append(formats);
     }
     // (0.6.250) A clip filmed again: the size it is brought to, in the place of the format and the length.
@@ -9523,7 +9764,10 @@ export function setupStudio({
       // Of a ratio no format is close to (1280 × 800 asked in the Chat), the nearest format (0.6.92):
       // left as they were, the format and the size shown were those of the take before.
       const format = nearestFormat(made.width, made.height);
-      if (format) Object.assign(draft, { format: format.id, size: sizeKey(made), formatChosen: true });
+      // (0.6.518) Its size as it was. No named resolution in hand: none was chosen here (a cran clicked is kept from
+      // one model to another, a size put back is not); its cran is lit when it is one (resolutionLine).
+      if (format)
+        Object.assign(draft, { format: format.id, size: sizeKey(made), formatChosen: true, resolution: null });
     }
     const lengths = workflow.lengths?.seconds ?? [],
       // The whole clip; of a continuation, what it added to the clip it started from.
@@ -9758,7 +10002,7 @@ export function setupStudio({
     pinned = record.id;
     extending = null;
     finishing = animated = null;
-    formatsOpen = false;
+    formatsOpen = sizesOpen = false;
     failure = '';
     if (info && modelsOf(target).some(item => item.id === record.workflowId)) {
       // (0.6.206, point 5 of LOTS.md) « Plus de réglages » is not opened for it any more: a window now, it
@@ -9785,7 +10029,7 @@ export function setupStudio({
     // put back under it, went with « Générer » as changes of the user.
     if (!looked || working || proposal || checking || ai) return;
     leaveLook();
-    formatsOpen = false;
+    formatsOpen = sizesOpen = false;
     failure = '';
     render();
   }
@@ -9899,6 +10143,62 @@ export function setupStudio({
     if (!formatsOpen || event.target?.closest?.('.studio-formats-wrap')) return;
     closeFormats();
   });
+  /**
+   * (0.6.518) The list « ··· » of the resolution: a window of glass at the left of the column of the Réglages, over the
+   * preview, as « Plus de réglages », level with its line (maquette « format et résolution », capture 2b); it closes at
+   * a press outside it, at Échap (the focus back on « ··· »), at a size chosen. One list open at a time.
+   */
+  function showSizes(menu, more) {
+    if (formatsOpen) closeFormats();
+    if (advanced) closeMore();
+    const column = document.querySelector?.('#studio-view .studio-block.is-settings'),
+      line = more.closest?.('.studio-res-line');
+    openPopup(menu, more, { beside: column });
+    const top = line?.getBoundingClientRect?.().top,
+      tall = menu.getBoundingClientRect?.().height;
+    if (Number.isFinite(top) && Number.isFinite(tall))
+      menu.style.top = Math.round(Math.max(8, Math.min(top - 24, (globalThis.innerHeight ?? 800) - tall - 8))) + 'px';
+    const first =
+      menu.querySelector?.('.is-chosen:not(.is-off)') ?? menu.querySelector?.('.studio-size-item:not(.is-off)');
+    first?.focus?.();
+  }
+  function closeSizes({ refocus = false } = {}) {
+    sizesOpen = false;
+    const menu = document.querySelector?.('#studio-view .studio-size-menu'),
+      more = document.querySelector?.('#studio-view .studio-cran.is-more');
+    if (menu) closePopup(menu);
+    more?.setAttribute?.('aria-expanded', 'false');
+    if (refocus) more?.focus?.();
+  }
+  document.addEventListener?.('pointerdown', event => {
+    if (!sizesOpen || event.target?.closest?.('.studio-crans-wrap')) return;
+    closeSizes();
+  });
+  // The list left open while the window changes size is placed again beside the column, which moved with it.
+  globalThis.addEventListener?.('resize', () => {
+    const menu = document.querySelector?.('#studio-view .studio-size-menu'),
+      more = document.querySelector?.('#studio-view .studio-cran.is-more');
+    if (sizesOpen && menu && more && !menu.hidden) showSizes(menu, more);
+  });
+  document.addEventListener?.(
+    'keydown',
+    event => {
+      if (!sizesOpen || document.querySelector?.('dialog[open]')) return;
+      const menu = document.querySelector?.('#studio-view .studio-size-menu');
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation?.();
+        return closeSizes({ refocus: true });
+      }
+      // The arrows go from one size it makes to the next, as in the lists of glass (glass-menu.mjs).
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !menu?.contains?.(document.activeElement)) return;
+      event.preventDefault();
+      const items = [...menu.querySelectorAll('[role="option"]:not(.is-off)')],
+        at = items.indexOf(document.activeElement);
+      items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus?.();
+    },
+    true,
+  );
   document.addEventListener?.(
     'keydown',
     event => {

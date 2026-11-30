@@ -2746,9 +2746,14 @@ try {
       js(`(() => {
         const view = document.getElementById('bobine-view'), row = view.querySelector('.montage-transport'), list = view.querySelector('.bobine-lines'), line = view.querySelector('.bobine-line');
         const face = row?.querySelector('button.montage-format'), full = row?.querySelector('.montage-full');
-        if (!row || !list || !line || !face || !full || view.querySelector('.bobine-piece-menu')) return false;
+        // (0.6.519) The resolution beside the format, between it and « Plein écran », whole too.
+        const res = row?.querySelector('button.montage-resolution');
+        if (!row || !list || !line || !face || !res || !full || view.querySelector('.bobine-piece-menu')) return false;
         const edge = row.getBoundingClientRect(), at = full.getBoundingClientRect(), shown = face.getBoundingClientRect(), box = line.querySelector('.bobine-piece-box')?.getBoundingClientRect();
-        return at.right <= edge.right - 15 && shown.right <= at.left && row.scrollWidth <= row.clientWidth + 1 && !face.querySelector('.glass-select-more')?.getClientRects().length &&
+        const beside = res.getBoundingClientRect();
+        return at.right <= edge.right - 15 && shown.right <= beside.left && beside.right <= at.left &&
+          row.scrollWidth <= row.clientWidth + 1 &&
+          !face.querySelector('.glass-select-more')?.getClientRects().length &&
           list.scrollHeight <= list.clientHeight + 1 && Math.round(box?.height ?? 0) === 30 && document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
       })()`),
     { within: 2500 },

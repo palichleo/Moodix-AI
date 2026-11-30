@@ -7,11 +7,17 @@ import {
   creationOf,
   holeAt,
   linkOf,
+  montageResolution,
+  montageResolutions,
   montageSeconds,
+  montageShapeOf,
+  montageSizeIn,
+  montageSizes,
   placed,
   planAt,
   planStarts,
   shownSeconds,
+  sizeHeld,
   snapped,
   soundRows,
   takeSeconds,
@@ -37,6 +43,50 @@ const record = (n, mediaType, more = {}) => ({ id: id(n), conversationId: C, med
 const clip = (n, seconds) => record(n, 'video', { workflowName: 'Wan 2.2', parameters: { frames: seconds * 16, fps: 16 } });
 const empty = () => newMontage({ id: id(900), now: '2026-11-20T03:00:00.000Z' });
 const kept = montage => validateMontage(montage);
+
+// (0.6.519, maquette « format et résolution », variant A) The resolution of a bobine, apart from its format: sizes
+// its server takes, kept across a format, fixed by a video.
+test('(0.6.519) the named resolutions of a bobine', () => {
+  const named = format =>
+    montageResolutions(format).map(step => (step.off ? [step.id, step.off] : [step.id, step.width, step.height]));
+  assert.deepEqual(named('16:9'), [
+    ['480p', 768, 448],
+    ['720p', 1344, 768],
+    ['1080p', 1920, 1088],
+  ]);
+  assert.deepEqual(named('21:9'), [
+    ['480p', 'Pas de 480p en 21:9 dans une bobine.'],
+    ['720p', 1792, 768],
+    ['1080p', 'Pas de 1080p en 21:9 dans une bobine.'],
+  ]);
+  // Every one is a size of its list, which the server takes (lib/montages.mjs, unchanged).
+  for (const format of ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'])
+    for (const step of montageResolutions(format).filter(step => !step.off)) {
+      assert.ok(montageSizes(format).some(size => size.width === step.width && size.height === step.height));
+      kept({ ...empty(), format, width: step.width, height: step.height });
+    }
+  // A new bobine is 720p; its 720p in another format, and its own size where no name is.
+  const bobine = empty();
+  assert.equal(montageResolution(bobine), '720p');
+  assert.deepEqual(montageSizeIn(bobine, '9:16'), { width: 768, height: 1344 });
+  assert.deepEqual(montageSizeIn({ ...bobine, width: 768, height: 448 }, '21:9'), { width: 896, height: 384 });
+  assert.equal(montageResolution({ ...bobine, width: 1024, height: 576 }), null);
+  // Fixed by a video laid, made or taken from « Prises »; not by an image nor a take to create.
+  const image = withTake(bobine, record(2, 'image'), { id: id(12) }),
+    todo = withTodoDrawn(image, { at: 10, seconds: 3, id: id(13) }).montage;
+  assert.deepEqual([sizeHeld(bobine), sizeHeld(image), sizeHeld(todo), todo.plans.length], [false, false, false, 2]);
+  assert.equal(sizeHeld(withTake(todo, clip(1, 5), { id: id(11) })), true);
+  // The format and the size a bobine takes from its first video.
+  assert.deepEqual(
+    [montageShapeOf(288, 512), montageShapeOf(1280, 720), montageShapeOf(848, 480), montageShapeOf(0, 0)],
+    [
+      { format: '9:16', width: 288, height: 512 },
+      { format: '16:9', width: 1344, height: 768 },
+      { format: '16:9', width: 768, height: 448 },
+      null,
+    ],
+  );
+});
 
 test('a creation goes where its kind belongs: a clip or an image on the plans, a sound on its track (0.6.137)', () => {
   assert.deepEqual(
