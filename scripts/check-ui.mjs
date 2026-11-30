@@ -22,6 +22,7 @@ import { Gallery } from '../lib/gallery.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
+import { LIVE_TIP, PLACEHOLDER as VOICE_PLACEHOLDER, START_PHRASE, TIP } from '../public/voice-mode.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const local = process.env.LOCALAPPDATA || '';
@@ -483,6 +484,10 @@ try {
   // of each sound the page posted (its WAV is read in the page: a body of a Blob is not shown to Fetch).
   let dictationSaid = null;
   const dictationPosted = [];
+  // (0.6.523) The steps of the conversation vocale (voiceSteps): what the dictation writes of each phrase, in turn
+  // (null: the dictation as above), and the requests of an answer the page made.
+  let voiceSaid = null;
+  const chatAsked = [];
   // (0.6.466) A creation of the Studio, simulated for the steps of its queue (studioQueue): its requests answered here,
   // the take under way said by /api/status as the server says it. `fail`: the reason its next answer gives; `asked`:
   // the prompts of the requests that went.
@@ -561,6 +566,10 @@ try {
       });
     try {
       if (dictationSaid !== null && /\/api\/dictation(\/|\?|$)/.test(request.url)) {
+        // (0.6.523) The conversation vocale: each beep of the microphone is a phrase; what it says comes from
+        // `voiceSaid` in turn, nothing once it is empty, and at once (two beeps a second).
+        if (voiceSaid && /\/api\/dictation\/transcribe$/.test(request.url))
+          return await answer(JSON.stringify({ text: voiceSaid.shift() ?? '', seconds: 0.2, spent: 0.01 }));
         if (/\/api\/dictation\/transcribe$/.test(request.url)) {
           dictationPosted.push(Object.entries(request.headers ?? {}).find(([name]) => /^content-type$/i.test(name))?.[1] ?? '');
           // (A moment, as the engine takes: « Transcription… » is seen.)
@@ -592,8 +601,15 @@ try {
         });
       }
       if (/\/api\/studio(\?|$)/.test(request.url)) return await answer(JSON.stringify(simulated.studio));
-      if (/\/api\/chat(\?|$)/.test(request.url))
+      if (/\/api\/chat(\?|$)/.test(request.url)) {
+        // (0.6.523) What the page asked, for the steps of the conversation vocale.
+        try {
+          chatAsked.push(JSON.parse(request.postData ?? 'null'));
+        } catch {
+          chatAsked.push(null);
+        }
         return await answer(simulated.replies.shift() ?? simulated.silence, 'text/event-stream; charset=utf-8');
+      }
       // (0.6.510) The plan of a film handed over to the Bobine, as the chat model would give it.
       if (simulated.arrangement && /\/api\/montages\/arrange$/.test(request.url))
         return await answer(JSON.stringify(simulated.arrangement));
@@ -2578,6 +2594,220 @@ try {
     await send('Fetch.enable', { patterns: [studio] });
     dictationSaid = null;
   }
+  /**
+   * (0.6.523) La conversation vocale (claude_design/vocal-continu-30-11, V1 to V6): the wave at the left of the
+   * microphone, its amber dot; a click listens (the strip of the dictation without its time), the voice says « Que
+   * voulez-vous créer ? »; a phrase heard leaves as a message typed, the model's line « VOIX : » said and never shown,
+   * its consigne at the end of the message of the user and no reflection; Moodix speaking, five bars beside its name and
+   * the bars of the microphone lowered; « stop » cuts the voice; a video proposed: the application's phrase, a phrase
+   * heard while the card waits goes in the box; Échap leaves; three minutes without a word leave too. Every beep of the
+   * microphone of the browser is a phrase here (window.moodixVoiceTune), the dictation and the model are simulated,
+   * and the voice is counted, never played (engine 'silent').
+   */
+  async function voiceSteps() {
+    const strip = '#chat-form .composer-options.is-dictating > .live-strip',
+      chatReply = (...events) => stream([...events, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+      words = text => ({ choices: [{ delta: { content: text } }] }),
+      voiceSaidNow = () => js(`JSON.stringify(window.__voiceSaid ?? [])`).then(JSON.parse),
+      tune = values => js(`(() => { window.moodixVoiceTune = Object.assign(window.moodixVoiceTune ?? {}, ${said(values)}); return true; })()`),
+      // The greeting said, the voice quiet again (a phrase heard while it speaks would only be « stop »).
+      quiet = () => until(() => js(`Boolean(document.querySelector(${said(strip)})) && !document.querySelector(${said(strip + '.is-hushed')})`), 4000);
+    // What a step found wrong, said beside it when it fails (its parts named).
+    let wrong = [];
+    const explained = parts => {
+      wrong = parts.filter(([, ok]) => !ok).map(([name]) => name);
+      return !wrong.length;
+    };
+    const told = () => {
+      if (results.at(-1)?.[1] === false && wrong.length) problems.push([step, 'détail', wrong.join(' ; ')]);
+    };
+    dictationSaid = '';
+    voiceSaid = [];
+    chatAsked.length = 0;
+    simulated = { replies: [], silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]) };
+    await send('Fetch.enable', {
+      patterns: [
+        { urlPattern: '*/api/dictation*', requestStage: 'Request' },
+        { urlPattern: '*/api/chat', requestStage: 'Request' },
+        { urlPattern: '*/api/tools/*', requestStage: 'Request' },
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    await js(`(() => { window.__voiceSaid = []; return true; })()`);
+    await tune({ engine: 'silent', silentMs: 20, startMs: 40, silenceMs: 250, minSpeech: 0.05 });
+    await run('Vocal : la vague à gauche du micro, sa pastille ambre', () => emptied('#prompt'), () =>
+      js(`(() => {
+        const live = document.getElementById('live'), mark = live?.querySelector('.live-mark'), a = live?.getBoundingClientRect(), b = document.getElementById('dictate').getBoundingClientRect();
+        return live?.nextElementSibling?.id === 'dictate' && Math.round(a.width) === 34 && Math.round(a.height) === 34 && ${beside('a', 'b')} &&
+          getComputedStyle(mark).backgroundColor === 'rgb(214, 183, 126)' && live.getAttribute('aria-pressed') === 'false' &&
+          [${said(TIP)}, ${said(UNAVAILABLE)}].includes(live.dataset.tip || live.title);
+      })()`));
+    await run('Vocal : la vague aux quatre tailles', () => true, () =>
+      filmSizes('vocal-0-repos', `(() => {
+        const a = document.getElementById('live').getBoundingClientRect();
+        return a.width === 34 && a.left >= 0 && a.right <= innerWidth && a.bottom <= innerHeight;
+      })()`));
+    await run(
+      'Vocal : un clic écoute, la vague allumée, « Que voulez-vous créer ? »',
+      () => tap('#live'),
+      async () =>
+        (await voiceSaidNow())[0] === START_PHRASE &&
+        js(`(() => {
+          const live = document.getElementById('live'), band = document.querySelector(${said(strip)});
+          return live.classList.contains('is-live') && live.getAttribute('aria-pressed') === 'true' && (live.dataset.tip || live.title) === ${said(LIVE_TIP)} &&
+            document.getElementById('chat-form').classList.contains('is-live-mode') && !document.getElementById('dictate').getClientRects().length &&
+            band?.querySelectorAll('.dictation-bars > i').length === 34 && !band.querySelector('.dictation-time, .dictation-hint') &&
+            ['attach', 'model-choice', 'effort-choice'].every(id => !document.getElementById(id).getClientRects().length) &&
+            document.getElementById('prompt').placeholder === ${said(VOICE_PLACEHOLDER)};
+        })()`),
+      { within: 5000 },
+    );
+    await run('Vocal : la bande aux quatre tailles', () => quiet(), () =>
+      filmSizes('vocal-1-ecoute', `(() => { const band = document.querySelector(${said(strip)})?.getBoundingClientRect(), live = document.getElementById('live').getBoundingClientRect();
+        return !!band && band.right <= live.left && live.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight; })()`));
+    const line = 'Un chat roux sur un toit, au soleil couchant.',
+      written = 'Je peux faire une image d’un chat roux sur un toit, au soleil couchant.';
+    await run(
+      'Vocal : une phrase dite part, sa ligne dite et jamais montrée',
+      async () => {
+        await quiet();
+        simulated.replies.push(chatReply(words('VOIX : ' + line.slice(0, 20)), words(line.slice(20) + '\n\n'), words(written)));
+        voiceSaid.push('Un chat roux sur un toit.');
+        return true;
+      },
+      async () => {
+        const asked = chatAsked.at(-1),
+          last = asked?.messages?.findLast(message => message.role === 'user'),
+          text = typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content ?? '');
+        return explained([
+          ['la ligne dite', (await voiceSaidNow()).includes(line)],
+          ['sans réflexion', asked?.thinking === false],
+          ['le message tel que dit', text.startsWith('Un chat roux sur un toit.')],
+          ['la consigne au bout du message', text.includes('« VOIX : »')],
+          ['la consigne du Chat inchangée', !String(asked?.messages?.[0]?.content).includes('VOIX')],
+          [
+            'le fil (message, réponse sans la ligne)',
+            await js(`(() => {
+              const user = [...document.querySelectorAll('#messages > article.message.user')].at(-1), answer = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1);
+              return Boolean(user?.textContent.includes('Un chat roux sur un toit.')) && answer?.querySelector('.message-body').textContent.trim() === ${said(written)} &&
+                !document.getElementById('messages').textContent.includes('VOIX');
+            })()`),
+          ],
+        ]);
+      },
+      { within: 8000 },
+    );
+    told();
+    const long = 'Je décris le chat roux, sa fourrure, ses yeux verts, le toit de tuiles et la lumière orange du soir.';
+    await run(
+      'Vocal : Moodix parle, cinq barres à côté de son nom, les barres du micro baissées',
+      async () => {
+        await until(() => js(`document.getElementById('cancel').hidden`), 3000);
+        await quiet();
+        await tune({ silentMs: 150 });
+        simulated.replies.push(chatReply(words('VOIX : ' + long + '\n\n'), words('Le chat est roux, ses yeux sont verts.')));
+        voiceSaid.push('Décris-le.');
+        return true;
+      },
+      () =>
+        js(`(() => {
+          const answer = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1), voice = answer?.querySelector('.message-name + .live-voice');
+          return voice?.querySelectorAll('i').length === 5 && voice.getAttribute('aria-label') === 'Moodix parle' && Boolean(document.querySelector(${said(strip + '.is-hushed')}));
+        })()`),
+      { within: 8000 },
+    );
+    await run('Vocal : Moodix parle, aux quatre tailles', () => true, () =>
+      filmSizes('vocal-2-parle', `(() => { const voice = document.querySelector('#messages .live-voice')?.getBoundingClientRect();
+        return !!voice && voice.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`));
+    await run(
+      'Vocal : « stop » coupe la voix, le carré un instant',
+      async () => {
+        voiceSaid.push('Stop.');
+        return true;
+      },
+      () => js(`Boolean(document.querySelector(${said(strip + ' .live-stop')})) && !document.querySelector('#messages .live-voice')`),
+      { within: 4000 },
+    );
+    // A video proposed: the card waits for its click; what the voice says is the application's, and a phrase heard
+    // meanwhile goes in the box, not sent.
+    await run(
+      'Vocal : une vidéo proposée, « La vidéo attend votre accord. »',
+      async () => {
+        await tune({ silentMs: 20 });
+        await until(() => js(`!document.querySelector(${said(strip + ' .live-stop')})`), 3000);
+        await quiet();
+        simulated.replies.push(
+          stream([words('VOIX : Voici la vidéo du phare, comme demandé.\n\n'), { local_tool_request: { ...proposal, requestId: 'vocal-1', approvalToken: 'vocal-1' } }, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] }]),
+        );
+        voiceSaid.push('Fais bouger la mer autour du phare.');
+        return true;
+      },
+      async () =>
+        (await voiceSaidNow()).at(-1) === 'La vidéo attend votre accord.' &&
+        !(await voiceSaidNow()).includes('Voici la vidéo du phare, comme demandé.') &&
+        js(`(() => { const card = document.querySelector('#messages .proposal-card'); return !!card && card.querySelector('.proposal-status')?.textContent === 'En attente de votre accord' && document.getElementById('live').classList.contains('is-live'); })()`),
+      { within: 10000 },
+    );
+    await run(
+      'Vocal : pendant la carte, la phrase dite va dans la case',
+      async () => {
+        await quiet();
+        voiceSaid.push('Plutôt la nuit.');
+        return true;
+      },
+      () => js(`document.getElementById('prompt').value === 'Plutôt la nuit.' && document.querySelectorAll('#messages > article.message.user').length === 3`),
+      { within: 5000 },
+    );
+    await run('Vocal : la carte aux quatre tailles', () => true, () => filmSizes('vocal-3-carte', inChat('#messages .proposal-card')));
+    await run(
+      'Vocal : Échap quitte, la barre comme avant',
+      async () => {
+        await key('Escape', 'Escape', 27);
+        return true;
+      },
+      async () =>
+        explained(
+          Object.entries(
+            await js(`(() => {
+              const live = document.getElementById('live'),
+                form = document.getElementById('chat-form'),
+                words = document.getElementById('prompt').placeholder;
+              return {
+                'la vague éteinte': !live.classList.contains('is-live') && live.getAttribute('aria-pressed') === 'false',
+                'la bande partie': !document.querySelector('#chat-form .live-strip, #chat-form .is-dictating'),
+                'le micro de la dictée revenu':
+                  !form.classList.contains('is-live-mode') && document.getElementById('dictate').getClientRects().length > 0,
+                'les choix revenus': document.getElementById('attach').getClientRects().length > 0,
+                // (Its words of a conversation begun: the page changed them meanwhile, under those of the mode.)
+                ['le texte de la case revenu (' + words + ')']: words === 'Écrivez à Moodix…',
+                'le Chat': document.body.dataset.view === 'chat',
+              };
+            })()`),
+          ),
+        ),
+      { within: 2000 },
+    );
+    told();
+    await run('Vocal : la carte annulée', () => click('#messages .proposal-card .proposal-cancel'), () =>
+      js(`!document.querySelector('#messages .proposal-card .proposal-go') && document.getElementById('cancel').hidden`), { within: 5000 });
+    // Three minutes without a word (a moment here, nothing heard): the mode leaves by itself.
+    await run(
+      'Vocal : sans un mot, le mode s’arrête seul',
+      async () => {
+        await emptied('#prompt');
+        await tune({ idleMs: 1500, threshold: 0.99 });
+        if (!(await tap('#live'))) return false;
+        return (await until(() => js(`document.getElementById('live').classList.contains('is-live')`), 3000)) === true;
+      },
+      () => js(`!document.getElementById('live').classList.contains('is-live') && !document.querySelector('#chat-form .live-strip')`),
+      { within: 6000 },
+    );
+    await js(`(() => { delete window.moodixVoiceTune; return true; })()`);
+    await send('Fetch.disable');
+    simulated = null;
+    voiceSaid = null;
+    dictationSaid = null;
+  }
 
   await send('Runtime.enable');
   await send('Log.enable');
@@ -3235,6 +3465,8 @@ try {
       document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
   await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => fromMenu('#thread-conversation', '.thread-action')), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
+  // (0.6.523) La conversation vocale, in this new conversation.
+  await voiceSteps();
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that
   // gesture until 0.6.1; Escape never does).

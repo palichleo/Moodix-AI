@@ -142,6 +142,10 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
     DICTATING,
     setupDictation: () => ({ adopt() {}, watch() {}, busy: () => false }),
+    // (0.6.523) The conversation vocale: off here.
+    setupVoiceMode: () => ({ on: () => false, turn: () => null }),
+    appended() {},
+    withVoiceNote: messages => messages,
     setupDictationSettings: () => ({
       load: async () => {},
       draft: () => null,

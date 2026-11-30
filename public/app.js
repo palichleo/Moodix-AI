@@ -40,6 +40,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
+import { appended, setupVoiceMode, withVoiceNote } from './voice-mode.mjs';
 import { proposalCard } from './proposal-card.mjs';
 import { FILM_SAID, filmCard, filmDeclined, filmOf, filmProposed, filmReceipt, filmSent } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -3452,8 +3453,12 @@ function dropUnsentNote() {
   return thread;
 }
 
-/** `talk`: who holds the conversation of the turn (state, or the conversation set aside, 0.6.81). */
-function chatRequest(messages, tools = true, resources = true, talk = state) {
+/**
+ * `talk`: who holds the conversation of the turn (state, or the conversation set aside, 0.6.81). (0.6.523) `spoken`:
+ * a turn of the conversation vocale (public/voice-mode.mjs): its consigne at the end of the user's last message, the
+ * consigne of the Chat unchanged (read again from the cache of llama.cpp), and no reflection.
+ */
+function chatRequest(messages, tools = true, resources = true, talk = state, spoken = false) {
   const context = talk.conversationInstructions ?? (talk.messages?.length ? '' : state.globalInstructions || '');
   const instructions = context
     ? '\n\nContexte fourni par l’utilisateur au démarrage de cette conversation :\n' + context
@@ -3467,10 +3472,10 @@ function chatRequest(messages, tools = true, resources = true, talk = state) {
           instructions,
       },
       // The consigne of a creation that failed is for the message it failed in, not the next ones.
-      ...settledNotes(messages),
+      ...(spoken ? withVoiceNote(settledNotes(messages)) : settledNotes(messages)),
     ],
     // The switch of the local model; a remote one reflects with the effort chosen for it (model-choice.mjs).
-    thinking: state.status?.remote ? true : state.thinking,
+    thinking: spoken ? false : state.status?.remote ? true : state.thinking,
     tools,
     resources,
     // The references the model knows are those of the conversation's project.
@@ -3929,6 +3934,8 @@ async function sendMessage(event) {
   notice('');
   scrollToBottom();
   state.onChatSent?.();
+  // (0.6.523) Sent in the conversation vocale: the line to say read out of each answer (null otherwise).
+  const voiceTurn = state.voice?.turn() ?? null;
   // What a message keeps of the reflection of Moodix: its text, and how long it took once known.
   const thoughtOf = (view, reasoning) =>
     reasoning
@@ -4081,7 +4088,7 @@ async function sendMessage(event) {
         response = await api(
           'chat',
           {
-            ...chatRequest(history, allowTools, resourceReads < 8, talk()),
+            ...chatRequest(history, allowTools, resourceReads < 8, talk(), Boolean(voiceTurn)),
             // Only deciding whether to chain another tool: thinking would cost seconds for nothing shown.
             // A plan put to the user before a video is a few lines: no thinking either.
             ...(silent || briefing ? { thinking: false } : {}),
@@ -4109,6 +4116,8 @@ async function sendMessage(event) {
         }
         void assetsUI.refresh().catch(() => {});
       }
+      // (0.6.523) Its words withheld (an unseen image), or over a card: its line is not said.
+      voiceTurn?.next({ quiet: silent || briefing });
       await readSSE(response.body, chunk => {
         // The gauge of the message box is that of the conversation shown.
         if (shownHere(talkId)) contextMeter.observe(chunk);
@@ -4118,7 +4127,8 @@ async function sendMessage(event) {
         if (chunk.local_tool_request?.stills?.length) void assetsUI.refresh().catch(() => {});
         const choice = chunk.choices?.[0],
           delta = choice?.delta || {};
-        if (!leaked) output += delta.content || '';
+        // (0.6.523) The line « VOIX : » never on screen, nor in what the conversation keeps.
+        if (!leaked) output += voiceTurn ? voiceTurn.feed(delta.content || '') : delta.content || '';
         if (!leaked) {
           // With tools on offer, only what is unmistakably a call (a reply may quote the tags).
           const cut = output.search(
@@ -4133,6 +4143,12 @@ async function sendMessage(event) {
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
       });
+      // (0.6.523) What it held back at the end goes on screen; the line, the phrase of a creation or the first
+      // sentence is said.
+      if (voiceTurn) {
+        const rest = voiceTurn.ended(request);
+        if (!leaked) output += rest;
+      }
       // The stream ended: the Éclipse rests (a tool, or the answer written).
       view.waiting = false;
       markThinking(view, false);
@@ -4949,6 +4965,7 @@ async function sendMessage(event) {
     state.generating = false;
     state.waitingForModel = false;
     state.controller = null;
+    voiceTurn?.close();
     endTurn();
     endWork(work);
     turnActions();
@@ -5465,8 +5482,47 @@ function showInStudio(record) {
 state.dictation = setupDictation({ api, icon, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
-state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '' });
+state.dictation.adopt($('dictate'), 'chat', {
+  scope: () => state.conversationId ?? '',
+  // (0.6.523) The conversation vocale holds the microphone (Ctrl+M too).
+  held: () => (state.voice?.on() ? 'La conversation vocale écoute déjà.' : ''),
+});
 state.dictation.watch(() => updateControls());
+/**
+ * (0.6.523) La conversation vocale (public/voice-mode.mjs), on its button at the left of the dictation: a phrase heard
+ * leaves as a message typed, or goes in the box while a creation is made or a card waits; « stop » ends the reply
+ * under way as « Annuler » does, never a creation.
+ */
+state.voice = setupVoiceMode({
+  api,
+  notice,
+  icon,
+  dictation: state.dictation,
+  button: $('live'),
+  hooks: {
+    field: () => $('prompt'),
+    phase: () => {
+      const making =
+        (state.status?.toolJob && !state.status.toolJob.blocked) || state.proposalCard || state.studio?.queueHolds?.();
+      return making ? 'making' : state.generating || state.preparing ? 'reply' : '';
+    },
+    interrupt: () => {
+      if (state.controller && !state.status?.toolJob && !state.proposalCard) state.controller.abort();
+    },
+    // Said again after a « stop » that sent the last phrase back to the box: that phrase is let go.
+    send: (text, before = '') => {
+      const box = $('prompt');
+      if (before && box.value.trim() === before.trim()) box.value = '';
+      appended(box, text);
+      updateControls();
+      $('chat-form').requestSubmit();
+    },
+    write: text => {
+      appended($('prompt'), text);
+      updateControls();
+    },
+  },
+});
 // Paramètres › Moodix AI › Dictée: its model at once, its settings with « Enregistrer » (public/dictation-settings.mjs).
 const dictationUI = setupDictationSettings({
   $,

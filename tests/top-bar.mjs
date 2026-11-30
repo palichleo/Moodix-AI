@@ -269,7 +269,8 @@ test('(0.6.454) the share of the context is a ring at the left of the dictation,
     css = await read('moodix.css');
   const tools = html.slice(html.indexOf('<div class="send-tools">'), html.indexOf('</form>'));
   const order = [...tools.matchAll(/ id="([\w-]+)"/g)].map(([, id]) => id);
-  assert.deepEqual(order, ['compose-state', 'composer-recover', 'cancel', 'context-meter', 'dictate', 'send']);
+  // (0.6.523) The conversation vocale has its button between the ring and the dictation.
+  assert.deepEqual(order, ['compose-state', 'composer-recover', 'cancel', 'context-meter', 'live', 'dictate', 'send']);
   // Still a progress bar for screen readers and the keyboard; nothing of it left under the box.
   assert.match(tools, /<div id="context-meter" class="context-meter" role="progressbar" tabindex="0" aria-label="Contexte utilisé dans cette conversation" aria-valuemin="0">/);
   assert.equal(html.match(/id="context-meter"/g).length, 1);

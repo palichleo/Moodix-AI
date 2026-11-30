@@ -22900,6 +22900,77 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
     animation: none;
   }
 }
+/* (0.6.523) La conversation vocale (claude_design/vocal-continu-30-11, V1 to V9): the wave in a tile the size of the
+   microphone, at its left, an amber dot at its corner (« expérimental », as « jamais essayé » on the ball of the
+   camera). On, the tile lit (light, not coral: the coral stays the dot of the open microphone), a ring around it,
+   the microphone of the dictation hidden (one microphone open at a time), and the strip of the dictation without its
+   time nor « Échap annule » (the mode lasts). */
+.live-mic .live-mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  box-shadow: 0 0 0 2px var(--composer-bg, #101115);
+  pointer-events: none;
+}
+#chat-form .live-mic.is-live {
+  color: var(--text-1);
+  background: rgba(238, 232, 222, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.3);
+}
+#chat-form .live-mic.is-live::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.16);
+  pointer-events: none;
+}
+#chat-form .live-mic.is-live .live-mark,
+.live-mic[aria-disabled='true'] .live-mark {
+  display: none;
+}
+#chat-form.is-live-mode #dictate {
+  display: none;
+}
+.live-strip .live-mark-place {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+/* Moodix speaks: the microphone waits for « stop » alone, its bars a tone lower. */
+.live-strip.is-hushed .dictation-bars i {
+  background: rgba(238, 232, 222, 0.2);
+}
+.live-strip.is-hushed .dictation-bars i.is-now {
+  background: rgba(240, 147, 141, 0.4);
+}
+/* « stop » heard: the square of a stop in the place of the dot, a moment. */
+.live-strip .live-stop {
+  width: 14px;
+  height: 14px;
+  color: var(--text-1);
+  fill: currentColor;
+  stroke: none;
+}
+/* The voice of Moodix: five bars beside « MOODIX », of the colour of the text, still. */
+#messages .live-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+#messages .live-voice i {
+  display: block;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text-1);
+}
 /* Paramètres › Moodix AI › Dictée (D12, D13): the rows, segments and list are those of the settings; the trial of the
    microphone (its level in ten segments) and the width of its list are its own. The words to write well, as the box of
    the Consignes globales, on two lines. */
