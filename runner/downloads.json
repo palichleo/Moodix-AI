@@ -824,5 +824,66 @@
       "url": "https://spdx.org/licenses/CC-BY-4.0.html",
       "limits": "Pocket TTS de Kyutai : usage personnel et commercial permis, en citant Kyutai (fait dans les notices)."
     }
+  },
+  "TRELLIS-image-large": {
+    "repo": "microsoft/TRELLIS-image-large",
+    "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+    "folder": true,
+    "size": 2664024791,
+    "license": {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html"
+    },
+    "files": [
+      {
+        "path": "pipeline.json",
+        "size": 1987
+      },
+      {
+        "path": "ckpts/ss_flow_img_dit_L_16l8_fp16.json",
+        "size": 385
+      },
+      {
+        "path": "ckpts/ss_flow_img_dit_L_16l8_fp16.safetensors",
+        "size": 1130770840,
+        "sha256": "96dc6bfd4136fd950af564dd16b4ae533c9ba6af8f26c670646b2a9f2789b1db"
+      },
+      {
+        "path": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+        "size": 245
+      },
+      {
+        "path": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+        "size": 147591972,
+        "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a"
+      },
+      {
+        "path": "ckpts/slat_flow_img_dit_L_64l8p2_fp16.json",
+        "size": 442
+      },
+      {
+        "path": "ckpts/slat_flow_img_dit_L_64l8p2_fp16.safetensors",
+        "size": 1203755136,
+        "sha256": "693fb2a58ad497bd222007301eeec49d14d60f8c12d2f2f00c221fa747b4c66c"
+      },
+      {
+        "path": "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.json",
+        "size": 372
+      },
+      {
+        "path": "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.safetensors",
+        "size": 181903412,
+        "sha256": "3e87aba94b5786407eb06d0502c1ed0885a0027a3f2b8537bfe15b0a92c01859"
+      }
+    ]
+  },
+  "dinov2_vitl14_reg4_pretrain.pth": {
+    "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth",
+    "size": 1217607321,
+    "sha256": "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    }
   }
 }

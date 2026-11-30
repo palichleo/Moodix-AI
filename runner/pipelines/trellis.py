@@ -1,0 +1,248 @@
+"""TRELLIS-image-large (Microsoft, MIT; DINOv2 of Meta, Apache-2.0): one image of an object → the object in 3D, a
+GLB coloured by vertex, with its picture (0.6.526, lot 1: the engine only, the application does not offer it yet;
+runner/families/trellis.json says why).
+
+The background is cut first (runner/objects/cutout.py: a plain background only, else the image is refused with the
+reason). Then the steps of TRELLIS (runner/trellis), each network loaded on the card for its step and let go after
+it (5.4 GB of weights for 12 GB): DINOv2 reads the image; the flow of the sparse structure samples its latent
+(25 steps) and its decoder gives the occupied voxels of 64³; the flow of the structured latent samples 8 values on
+each voxel (25 steps); the mesh decoder subdivides them to 256³ and FlexiCubes extracts the mesh (0.7 to 1.3
+million faces). The faces are then reduced to the fineness asked (runner/objects/reduce.py), the GLB is written
+(runner/objects/glb.py) with a picture of the object seen from three quarters (runner/objects/thumbnail.py).
+
+The prototype of 30/11 (F:\\Programmation\\essai-3d, the code of TRELLIS as it is with spconv and xformers
+replaced) gave on a 4070 SUPER: 11 to 20 s on the card, a peak of 3.4 to 6.9 GB, 250 000 faces in 6.3 MB.
+"""
+
+import json
+from pathlib import Path
+import time
+
+# The fineness of the object: the number of faces it keeps (runner/objects/reduce.py).
+DEFAULT_DETAIL = 'normal'
+# The files of TRELLIS-image-large it reads (pipeline.json names the networks; the two of Gaussians and radiance
+# fields are not used: a mesh only).
+NETWORKS = dict(
+    sparse_structure_flow_model='structure flow',
+    sparse_structure_decoder='structure decoder',
+    slat_flow_model='latent flow',
+    slat_decoder_mesh='mesh decoder',
+)
+STEPS = ('sparse_structure_sampler', 'slat_sampler')
+# glTF has y up; TRELLIS makes its objects with z up.
+Z_UP_TO_Y_UP = ((1, 0, 0), (0, 0, -1), (0, 1, 0))
+
+
+def _source(job):
+    return next(item for item in job['references'] if item['role'] == 'source_image')
+
+
+def check(job, family):
+    if not any(item['role'] == 'source_image' for item in job['references']):
+        raise ValueError('TRELLIS needs one image of the object')
+
+
+def _settings(folder):
+    """The arguments of pipeline.json, and the paths of the networks used (config, weights), checked."""
+    folder = Path(folder)
+    try:
+        args = json.loads((folder / 'pipeline.json').read_text(encoding='utf-8'))['args']
+        paths = {}
+        for name in NETWORKS:
+            base = folder / args['models'][name]
+            paths[name] = (base.with_name(base.name + '.json'), base.with_name(base.name + '.safetensors'))
+        for name in STEPS:
+            if args[name]['name'] != 'FlowEulerGuidanceIntervalSampler':
+                raise ValueError(name)
+        if any(len(args['slat_normalization'][key]) != 8 for key in ('mean', 'std')):
+            raise ValueError('slat_normalization')
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ValueError('Ce dossier n’est pas celui de TRELLIS-image-large (microsoft/TRELLIS-image-large).') \
+            from error
+    for config, weights in paths.values():
+        if not config.is_file() or not weights.is_file():
+            raise ValueError('Il manque un fichier de TRELLIS-image-large : ' + weights.name)
+    return args, paths
+
+
+def preflight(job, config):
+    from runner.media import open_image
+    from runner.models.headers import header
+    from runner.objects import cutout
+
+    _, paths = _settings(job['components']['model'])
+    for _, weights in paths.values():
+        header(weights)
+    if not Path(job['components']['imageEncoder']).is_file():
+        raise ValueError('Il manque DINOv2 (dinov2_vitl14_reg4_pretrain.pth).')
+    with open_image(_source(job)['path']) as image:
+        if not cutout.plain(image):
+            raise ValueError(cutout.REFUSED)
+
+
+class Stage:
+    """A step on the card: its time, the most memory PyTorch held through it, the networks it loaded."""
+
+    def __init__(self, torch, name, facts):
+        self.torch, self.name, self.facts = torch, name, facts
+
+    def __enter__(self):
+        self.torch.cuda.synchronize()
+        self.torch.cuda.reset_peak_memory_stats()
+        self.start = time.perf_counter()
+        return self
+
+    def __exit__(self, *exc):
+        self.torch.cuda.synchronize()
+        self.facts['seconds'][self.name] = round(time.perf_counter() - self.start, 2)
+        self.facts['peak_gib'][self.name] = round(self.torch.cuda.max_memory_allocated() / 1024**3, 2)
+        self.torch.cuda.empty_cache()
+
+
+def generate(job, config, progress):
+    import numpy as np
+    import torch
+
+    from runner.media import manifest_path, open_image, output_place, publish, subfolder
+    from runner.models.residency import RESIDENCY, open_store
+    from runner.objects import cutout, glb, reduce, thumbnail
+    from runner.trellis import dinov2, models, pipeline, samplers, submconv
+
+    if not torch.cuda.is_available():
+        raise RuntimeError('TRELLIS requires CUDA')
+    start = time.perf_counter()
+    device = torch.device('cuda')
+    p = job['parameters']
+    detail = p.get('detail', DEFAULT_DETAIL)
+    target = reduce.DETAILS[detail]
+    args, paths = _settings(job['components']['model'])
+    facts = dict(seconds={}, peak_gib={})
+
+    progress(stage='cutting background')
+    moment = time.perf_counter()
+    with open_image(_source(job)['path']) as image:
+        cut = cutout.cut(image)
+    if cut is None:
+        raise ValueError(cutout.REFUSED)
+    picture = pipeline.preprocess_image(cut)
+    facts['seconds']['cutout'] = round(time.perf_counter() - moment, 2)
+
+    def network(name):
+        config_path, weights = paths[name]
+        with open_store(str(weights)) as store:
+            return models.load(config_path, store, device)
+
+    total = sum(args[name]['params']['steps'] for name in STEPS)
+    done = [0]
+
+    def step(index, steps):
+        progress(stage='sampling', step=done[0] + index, total=total)
+
+    torch.cuda.reset_peak_memory_stats()
+    try:
+        with torch.inference_mode():
+            with Stage(torch, 'image', facts):
+                progress(stage='reading image')
+                encoder = dinov2.load(job['components']['imageEncoder'], device)
+                cond = pipeline.get_cond(encoder, picture, device)
+                del encoder
+            # (torch.manual_seed(seed) then the default generator in TRELLIS: the same numbers from this one)
+            generator = torch.Generator().manual_seed(p['seed'])
+            with Stage(torch, 'structure', facts):
+                progress(stage='loading structure')
+                flow = network('sparse_structure_flow_model')
+                sampler = samplers.FlowEulerGuidanceIntervalSampler(**args['sparse_structure_sampler']['args'])
+                z_s = pipeline.sample_sparse_structure(flow, sampler, args['sparse_structure_sampler']['params'],
+                                                       cond, generator, device, step)
+                del flow
+                decoder = network('sparse_structure_decoder')
+                coords = pipeline.decode_structure(decoder, z_s)
+                del decoder, z_s
+            done[0] += args['sparse_structure_sampler']['params']['steps']
+            voxels = int(coords.shape[0])
+            if not voxels:
+                raise RuntimeError('TRELLIS made no voxel of this image')
+            with Stage(torch, 'latent', facts):
+                progress(stage='loading latent')
+                flow = network('slat_flow_model')
+                sampler = samplers.FlowEulerGuidanceIntervalSampler(**args['slat_sampler']['args'])
+                slat = pipeline.sample_slat(flow, sampler, args['slat_sampler']['params'],
+                                            args['slat_normalization'], cond, coords, generator, device, step)
+                del flow, cond, coords
+            submconv.forget()
+            with Stage(torch, 'mesh', facts):
+                progress(stage='making mesh')
+                decoder = network('slat_decoder_mesh')
+                cubes = decoder.features(slat)
+                del slat
+                extractor = decoder.mesh_extractor
+                del decoder
+                submconv.forget()
+                torch.cuda.empty_cache()
+                mesh = extractor(cubes[0])
+                del cubes
+                vertices = mesh.vertices.float().cpu().numpy()
+                faces = mesh.faces.cpu().numpy()
+                colours = mesh.vertex_attrs[:, :3].float().clamp(0, 1).cpu().numpy()
+                del mesh
+        peak = torch.cuda.max_memory_allocated() / 1024**3
+    finally:
+        submconv.forget()
+        torch.cuda.empty_cache()
+    card_seconds = round(time.perf_counter() - start, 2)
+    if not faces.shape[0]:
+        raise RuntimeError('TRELLIS made no surface of this image')
+    vertices = vertices @ np.array(Z_UP_TO_Y_UP, dtype=np.float32)
+
+    progress(stage='reducing faces')
+    raw_faces = int(faces.shape[0])
+    vertices, faces, colours, reduction = reduce.reduce(vertices, faces, colours, target)
+    moment = time.perf_counter()
+    data = glb.encode(vertices, faces, colours)
+    facts['seconds']['glb'] = round(time.perf_counter() - moment, 2)
+    moment = time.perf_counter()
+    picture = thumbnail.render(vertices, faces, colours)
+    facts['seconds']['thumbnail'] = round(time.perf_counter() - moment, 2)
+
+    destination, output = output_place(config, job, 'object', '.glb')
+    image_path = output.with_suffix('.png')
+    temporary = destination / (output.name + '.tmp')
+    temporary_image = destination / (image_path.name + '.tmp')
+    metadata = dict(
+        job=job,
+        backend='pytorch-trellis-image-large',
+        detail=detail,
+        voxels=voxels,
+        raw_faces=raw_faces,
+        faces=int(faces.shape[0]),
+        vertices=int(vertices.shape[0]),
+        bytes=len(data),
+        seconds=round(time.perf_counter() - start, 2),
+        card_seconds=card_seconds,
+        steps_seconds=facts['seconds'],
+        peak_vram_gib=round(peak, 3),
+        steps_peak_vram_gib=facts['peak_gib'],
+        reduction=reduction,
+        residency=RESIDENCY.summary(),
+    )
+    descriptor = dict(
+        filename=output.name,
+        subfolder=subfolder(config, output),
+        type='output',
+        faces=int(faces.shape[0]),
+        vertices=int(vertices.shape[0]),
+        thumbnail=image_path.name,
+    )
+    result = dict(jobId=job['id'], outputs=[descriptor], metadata=metadata)
+    try:
+        temporary.write_bytes(data)
+        picture.save(temporary_image, format='PNG')
+        temporary_image.replace(image_path)
+        publish(temporary, output, manifest_path(config, output.stem), result)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        temporary_image.unlink(missing_ok=True)
+        if not output.exists():
+            image_path.unlink(missing_ok=True)
+        raise
+    return result

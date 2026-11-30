@@ -1,0 +1,75 @@
+{
+  "family": "trellis",
+  "label": "TRELLIS",
+  "hidden": "Objets 3D, lot 1 (0.6.526) : le moteur seul, pas encore proposé dans l’application.",
+  "mediaType": "object",
+  "model": {
+    "name": "TRELLIS",
+    "does": "Un objet en 3D d’après une image.",
+    "group": "object",
+    "order": 1,
+    "version": "Image Large"
+  },
+  "tasks": ["create_object"],
+  "hardware": { "cuda": true },
+  "requires": ["torch", "PIL", "numpy", "safetensors", "accelerate"],
+  "components": {
+    "model": {
+      "label": "TRELLIS-image-large (dossier Hugging Face)",
+      "folder": "3d",
+      "required": true,
+      "picker": "directory",
+      "note": "Dossier microsoft/TRELLIS-image-large avec pipeline.json et ckpts/ (les quatre réseaux du maillage)."
+    },
+    "imageEncoder": {
+      "label": "DINOv2 ViT-L/14 avec registres",
+      "folder": "3d",
+      "required": true,
+      "note": "dinov2_vitl14_reg4_pretrain.pth (Meta, Apache-2.0)."
+    }
+  },
+  "parameters": {
+    "seed": { "type": "integer", "min": 0, "max": 9007199254740991 },
+    "detail": {
+      "type": "string",
+      "choices": ["light", "normal", "fine"],
+      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000."
+    }
+  },
+  "requiredParameters": ["seed"],
+  "roles": {
+    "source_image": {
+      "as": "source",
+      "media": "image",
+      "max": 1,
+      "label": "Image de l’objet"
+    }
+  },
+  "template": {
+    "name": "Objet 3D TRELLIS",
+    "description": "Makes a 3D object (GLB, coloured) from one image of it on a plain background.",
+    "components": {
+      "model": { "policy": "fixed", "asset": "select-local-model" },
+      "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" }
+    },
+    "parameters": {
+      "seed": { "policy": "random", "type": "integer" },
+      "detail": {
+        "policy": "model",
+        "type": "string",
+        "choices": ["light", "normal", "fine"],
+        "default": "normal",
+        "description": "Fineness of the object; normal unless the user asks for a lighter or a finer one."
+      }
+    },
+    "loras": [],
+    "references": [
+      {
+        "id": "source",
+        "name": "Image de l’objet",
+        "role": "source_image",
+        "required": true
+      }
+    ]
+  }
+}

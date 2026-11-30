@@ -55,7 +55,7 @@ def manifest_path(config, name):
 
 
 # The folder of each kind of creation, under the folder of the outputs.
-FOLDERS = dict(image='image', video='video', audio='son')
+FOLDERS = dict(image='image', video='video', audio='son', object='objet')
 
 
 def output_place(config, job, kind, extension):
@@ -91,10 +91,11 @@ def subfolder(config, output):
 # What this engine writes in the folder of the outputs while a creation is made, and nothing else:
 # the name of a creation (the one the application gives, a date and a time first, or 32 hexadecimal
 # digits without one: see output_place), then the ending of one of its temporary files (save_image
-# and save_audio here, runner.video.stream.output_paths and VideoWriter, runner.video.export).
+# and save_audio here, runner.video.stream.output_paths and VideoWriter, runner.video.export; the
+# object of runner/pipelines/trellis.py and its picture: .glb.tmp and .png.tmp, 0.6.526).
 TEMPORARY = re.compile(
     r'(?:[0-9a-f]{32}|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_[a-z0-9]+(?:[_-][a-z0-9]+)*)'
-    r'(?:\.tmp\.mp4|\.tmp\.wav|\.tmp\.mux\.mp4|\.mux\.mp4|\.png\.tmp|\.wav\.tmp)'
+    r'(?:\.tmp\.mp4|\.tmp\.wav|\.tmp\.mux\.mp4|\.mux\.mp4|\.png\.tmp|\.wav\.tmp|\.glb\.tmp)'
 )
 # A temporary file older than this belongs to no creation in progress: one being written changes
 # all the time, and the longest step that leaves it alone (the sound added to a video) takes minutes.
