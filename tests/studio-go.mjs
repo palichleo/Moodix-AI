@@ -90,7 +90,11 @@ test('(0.6.466) the queue: « Générer ensuite », « Reprendre » and its line
   const foot = rule('.work-mini.is-docked .work-mini-foot');
   assert.match(foot, /position: sticky;[^]*bottom: 0;[^]*background: var\(--surface\);/);
   // Nothing fades in, nothing blinks; no size under 12 px but that of the small capitals.
-  const queue = css.slice(css.indexOf('(0.6.466) The queue of the Studio'));
+  // (0.6.520) Its own rules: the lines of the resolution (0.6.518) were written after them, with what they grey.
+  const from = css.indexOf('(0.6.466) The queue of the Studio'),
+    to = css.indexOf('/* (0.6.518, maquette « format et résolution »', from),
+    queue = css.slice(from, to > from ? to : undefined);
+  assert.ok(from > 0 && queue.length > 2000, 'the rules of the queue are read');
   assert.doesNotMatch(queue, /animation|opacity|transition: (?!none;)/);
   const sizes = [...queue.matchAll(/font(?:-size)?: (?:\d+ )?(\d+(?:\.\d+)?)px/g)].map(([, size]) => Number(size));
   assert.ok(sizes.length > 4 && sizes.every(size => size >= 12), sizes.join(' '));

@@ -611,6 +611,8 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     // Sounds: never made with boxes.
     ['library.mjs', "String(record.prompt || 'Son')"],
     ['montage.mjs', "if (id !== 'plans' && record?.prompt)"],
+    // (0.6.520) A sound brought from the computer (0.6.517): what stands for its prompt is the name of its file.
+    ['montage.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
     // « Chercher une prise »: the words of its boxes when it has some (layoutOf, the line before).
     ['montage-model.mjs', ': record?.prompt,'],
     // Opened again in the Studio: boxes.adopt, on the next line, puts the caption in the field.
