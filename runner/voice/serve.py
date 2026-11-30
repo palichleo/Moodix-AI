@@ -81,7 +81,11 @@ class Voice:
         except MemoryError:
             self.fail('Plus assez de mémoire pour charger la voix.')
         except Exception as error:  # noqa: BLE001 - said to the application, which stops the mode
-            self.fail(f'{type(error).__name__}: {error}')
+            # (0.6.525) PyTorch says a lack of memory in its own words (« DefaultCPUAllocator: not enough memory »),
+            # Windows in its (« WinError 1455 », the paging file too small as a library loads).
+            said = f'{type(error).__name__}: {error}'
+            memory = any(word in said for word in ('not enough memory', 'DefaultCPUAllocator', '1455', 'bad_alloc'))
+            self.fail('Plus assez de mémoire pour charger la voix.' if memory else said)
 
     def fail(self, message):
         self.state = 'failed'

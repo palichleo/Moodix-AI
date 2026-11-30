@@ -23,6 +23,7 @@ import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 import { LIVE_TIP, PLACEHOLDER as VOICE_PLACEHOLDER, START_PHRASE, TIP } from '../public/voice-mode.mjs';
+import { licenseTip } from '../public/voice-settings.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const local = process.env.LOCALAPPDATA || '';
@@ -3490,6 +3491,21 @@ try {
         trial.disabled && languages.length === 3 && chosen(languages) === 'fr' && places.length === 2 && chosen(places) === 'cpu' && places[1].dataset.value === 'gpu' && places[1].getAttribute('aria-disabled') === 'true' &&
         document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(section.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
+  // (0.6.525) Paramètres › Moodix AI › Voix, under the Dictée: « Télécharger » with its licence under the pointer, its
+  // size, nothing more (this copy has not the voice); at the four sizes.
+  const VOICE_LICENSE_TIP = licenseTip({ name: 'CC-BY-4.0' }),
+    voiceSection = `(() => {
+      const panel = document.getElementById('settings-panel-ai'), section = document.getElementById('voice-settings'),
+        get = document.getElementById('voice-get'), line = document.getElementById('voice-model').textContent;
+      if (!panel || panel.hidden || !panel.contains(section) || section.previousElementSibling?.id !== 'dictation-settings') return false;
+      section.scrollIntoView({ block: 'center' });
+      const box = section.getBoundingClientRect(), button = get.getBoundingClientRect();
+      return get.textContent === 'Télécharger' && /^Estelle, de Kyutai · [\\d,]+ (Mo|Go) à télécharger · CC BY 4\\.0$/.test(line) &&
+        (get.dataset.tip || get.title) === ${JSON.stringify(VOICE_LICENSE_TIP)} && !get.disabled && get.getAttribute('aria-disabled') !== 'true' &&
+        document.getElementById('voice-state').hidden && box.left >= 0 && box.right <= innerWidth && button.right <= box.right;
+    })()`;
+  await run('Configuration : la Voix', async () => true, () => js(voiceSection), { within: 2500 });
+  await run('Configuration : la Voix aux quatre tailles', () => true, () => filmSizes('voix-reglages', voiceSection));
   // The editor of a workflow, at 1280 × 720 (17/11): taller than the window, its body scrolls, to
   // the wheel as to the keys, and its foot (« Enregistrer le workflow ») stays in sight.
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });

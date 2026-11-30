@@ -5,11 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { NOT_INSTALLED, Voice, voicePython } from '../lib/voice.mjs';
+import { FILES, NO_MEMORY_START, NO_NETWORK, NOT_INSTALLED, Voice, voicePython } from '../lib/voice.mjs';
 
 async function folder() {
   const root = await mkdtemp(join(tmpdir(), 'moodix-voix-'));
@@ -32,13 +33,40 @@ function fakeProcess(lines = ['PORT 41234', 'READY']) {
   return child;
 }
 
+/** (0.6.525) A catalog of the three files of the voice, small ones, and their bytes (for a fake Hugging Face). */
+async function smallCatalog(root) {
+  const real = JSON.parse(await readFile(new URL('../runner/downloads.json', import.meta.url), 'utf8')),
+    catalog = {},
+    bytes = {};
+  for (const file of Object.values(FILES)) {
+    const data = Buffer.from(`contenu de ${file}`);
+    bytes[real[file].path] = data;
+    catalog[file] = { ...real[file], size: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+  }
+  const catalogPath = join(root, 'downloads.json');
+  await writeFile(catalogPath, JSON.stringify(catalog));
+  return { catalogPath, catalog, bytes };
+}
+
+/** Where Hugging Face keeps a file of the voice, under `hf`. */
+const kept = (hf, source) =>
+  join(hf, 'hub', 'models--kyutai--pocket-tts-without-voice-cloning', 'snapshots', source.revision, ...source.path.split('/'));
+
+/** The voice of a trial (MOODIX_VOICE_PYTHON), its three files there. */
 async function installed(root) {
   const python = join(root, 'venv', 'Scripts', 'python.exe'),
-    hf = join(root, 'hf');
+    hf = join(root, 'hf'),
+    { catalogPath, catalog, bytes } = await smallCatalog(root);
   await mkdir(join(root, 'venv', 'Scripts'), { recursive: true });
   await writeFile(python, '');
-  await mkdir(join(hf, 'hub', 'models--kyutai--pocket-tts-without-voice-cloning'), { recursive: true });
-  return { MOODIX_VOICE_PYTHON: python, MOODIX_VOICE_HF_HOME: hf, HF_TOKEN: 'hf_secret', PATH: process.env.PATH };
+  for (const source of Object.values(catalog)) {
+    await mkdir(dirname(kept(hf, source)), { recursive: true });
+    await writeFile(kept(hf, source), bytes[source.path]);
+  }
+  return {
+    env: { MOODIX_VOICE_PYTHON: python, MOODIX_VOICE_HF_HOME: hf, HF_TOKEN: 'hf_secret', PATH: process.env.PATH },
+    catalogPath,
+  };
 }
 
 test('without its environment, the voice is not installed and says so', async () => {
@@ -77,13 +105,14 @@ test('the Python a venv was made from runs the voice, with the site-packages of 
 test('a phrase starts the voice on the processor, without a token, and its sound is passed on', async () => {
   const { root, done } = await folder();
   try {
-    const env = await installed(root),
+    const { env, catalogPath } = await installed(root),
       started = [],
       asked = [];
     const voice = new Voice({
       dataDir: join(root, 'data'),
       modelsDir: join(root, 'models'),
       env,
+      catalogPath,
       spawnProcess: (command, args, options) => {
         started.push({ command, args, options });
         return fakeProcess();
@@ -125,19 +154,183 @@ test('a phrase starts the voice on the processor, without a token, and its sound
 test('a voice that does not load says why, and the next phrase tries again', async () => {
   const { root, done } = await folder();
   try {
-    const env = await installed(root);
+    const { env, catalogPath } = await installed(root);
     let lines = ['PORT 41235', 'FAILED Plus assez de mémoire pour charger la voix.'];
     const voice = new Voice({
       dataDir: join(root, 'data'),
       modelsDir: join(root, 'models'),
       env,
+      catalogPath,
       spawnProcess: command => (command === 'taskkill' ? fakeProcess([]) : fakeProcess(lines)),
       fetchImpl: async () => new Response(new Uint8Array([1, 2])),
     });
-    await assert.rejects(voice.speak('Bonjour.'), /mémoire/);
+    await assert.rejects(voice.speak('Bonjour.'), error => error.message === NO_MEMORY_START);
     assert.equal(voice.state, 'stopped');
     lines = ['PORT 41236', 'READY'];
     assert.ok(await voice.speak('Bonjour.'));
+    await voice.close();
+  } finally {
+    await done();
+  }
+});
+
+/** (0.6.525) An environment of the voice as lib/python-environment.mjs makes it, without uv: made at its first ensure. */
+function fakeEnvironment(root, { fails = null } = {}) {
+  const environment = {
+    directory: join(root, 'data', 'engines', 'voice'),
+    made: false,
+    ensured: [],
+    interpreter: () => join(environment.directory, 'venv', 'Scripts', 'python.exe'),
+    prepared: async () => environment.made,
+    async ensure(options) {
+      environment.ensured.push(options);
+      if (fails) throw new Error(fails);
+      await mkdir(join(environment.directory, 'venv'), { recursive: true });
+      await writeFile(join(environment.directory, 'verified.json'), '{}');
+      environment.made = true;
+      return environment.interpreter();
+    },
+    cancel: async () => {},
+    close: async () => {},
+  };
+  return environment;
+}
+
+/** Hugging Face as the downloads ask it: /<repo>/resolve/<revision>/<path>, the bytes of the small catalog. */
+const fakeHub = (bytes, asked = []) => async (url, init = {}) => {
+  asked.push({ url, headers: init.headers ?? {} });
+  const [, rest] = new URL(url).pathname.split('/resolve/'),
+    path = rest.split('/').slice(1).map(decodeURIComponent).join('/');
+  return bytes[path] ? new Response(bytes[path]) : new Response('absent', { status: 404 });
+};
+const roomy = async () => ({ bavail: 10 ** 12, bsize: 1 });
+const HUB = 'https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve';
+
+test('(0.6.525) « Télécharger »: the files of Kyutai where Hugging Face keeps them, then the environment, one bar', async () => {
+  const { root, done } = await folder();
+  try {
+    const { catalogPath, catalog, bytes } = await smallCatalog(root),
+      environment = fakeEnvironment(root),
+      asked = [],
+      modelsDir = join(root, 'models');
+    const voice = new Voice({
+      dataDir: join(root, 'data'),
+      modelsDir,
+      env: { HF_TOKEN: 'hf_secret' },
+      catalogPath,
+      environment,
+      statfs: roomy,
+      fetchImpl: fakeHub(bytes, asked),
+    });
+    let status = await voice.status();
+    const files = Object.values(catalog).reduce((sum, source) => sum + source.size, 0);
+    assert.equal(status.installed, false);
+    assert.equal(status.model.left, files + 239839698, 'its files and its environment');
+    assert.deepEqual(status.model.license.name, 'CC-BY-4.0');
+    assert.equal(status.available, true);
+    await voice.download();
+    await voice.task;
+    status = await voice.status();
+    assert.equal(status.job.state, 'done', status.job.error);
+    assert.equal(status.installed, true);
+    // Laid where Pocket asks Hugging Face for them (snapshots/<revision>/<path>), offline from then on.
+    for (const source of Object.values(catalog))
+      assert.deepEqual(await readFile(kept(join(modelsDir, 'voice', 'hf'), source)), bytes[source.path]);
+    assert.deepEqual(
+      asked.map(({ url }) => url).sort(),
+      Object.values(catalog)
+        .map(({ revision, path }) => `${HUB}/${revision}/${path}`)
+        .sort(),
+    );
+    assert.ok(asked.every(({ headers }) => !headers.Authorization), 'no token: the repository is open');
+    assert.deepEqual(environment.ensured, [{ engineReads: false }], 'its environment made once, checked');
+    // « Retirer »: nothing of it is left.
+    status = await voice.remove();
+    assert.equal(status.installed, false);
+    assert.equal(await stat(join(modelsDir, 'voice')).catch(() => null), null);
+    assert.equal(await stat(environment.directory).catch(() => null), null);
+    await voice.close();
+  } finally {
+    await done();
+  }
+});
+
+test('(0.6.525) an installation that fails says why in the words of the user: no network, a full disk', async () => {
+  const { root, done } = await folder();
+  try {
+    const { catalogPath, bytes } = await smallCatalog(root);
+    const tried = async options => {
+      const voice = new Voice({
+        dataDir: join(root, 'data'),
+        modelsDir: join(root, 'models'),
+        env: {},
+        catalogPath,
+        environment: fakeEnvironment(root, options),
+        statfs: options.statfs ?? roomy,
+        fetchImpl: options.fetchImpl ?? fakeHub(bytes),
+      });
+      await voice.download();
+      await voice.task;
+      const { job, installed: there } = await voice.status();
+      await voice.close();
+      await rm(join(root, 'models'), { recursive: true, force: true });
+      return { ...job, there };
+    };
+    const offline = async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    };
+    assert.deepEqual(await tried({ fetchImpl: offline }), { state: 'error', error: NO_NETWORK, there: false });
+    // uv without network, once the files are there.
+    const uv = await tried({ fails: 'error sending request for url (https://pypi.org/simple/torch/): dns error' });
+    assert.deepEqual(uv, { state: 'error', error: NO_NETWORK, there: false });
+    const full = await tried({ statfs: async () => ({ bavail: 1000, bsize: 1 }) });
+    assert.equal(full.state, 'error');
+    assert.match(full.error, /^Pas assez de place sur le disque pour la voix : libérez [\d,]+ (Mo|Go) environ/);
+    // Anything else, with its reason.
+    const other = await tried({ fails: 'uv a refusé le verrou' });
+    assert.equal(
+      other.error,
+      'La voix ne s’est pas installée : son environnement n’a pas pu être préparé : uv a refusé le verrou',
+    );
+  } finally {
+    await done();
+  }
+});
+
+test('(0.6.525) the voice of a trial is neither downloaded nor taken away from the application', async () => {
+  const { root, done } = await folder();
+  try {
+    const { env, catalogPath } = await installed(root);
+    const voice = new Voice({ dataDir: join(root, 'data'), modelsDir: join(root, 'models'), env, catalogPath });
+    assert.equal((await voice.status()).installed, true);
+    await assert.rejects(voice.remove(), error => error.status === 409);
+    assert.ok((await readdir(join(root, 'hf'))).length, 'its files stay');
+  } finally {
+    await done();
+  }
+});
+
+test('(0.6.525) the voice that Windows ends for want of memory says so, as the page reads it', async () => {
+  const { root, done } = await folder();
+  try {
+    const { env, catalogPath } = await installed(root);
+    const voice = new Voice({
+      dataDir: join(root, 'data'),
+      modelsDir: join(root, 'models'),
+      env,
+      catalogPath,
+      spawnProcess: command => {
+        const child = fakeProcess(command === 'taskkill' ? [] : ['PORT 41237']);
+        if (command !== 'taskkill')
+          setTimeout(() => {
+            child.exitCode = 3221225477;
+            child.emit('exit', 3221225477);
+          }, 20);
+        return child;
+      },
+    });
+    await assert.rejects(voice.speak('Bonjour.'), error => error.message === NO_MEMORY_START);
+    assert.match(NO_MEMORY_START, /mémoire/, 'public/voice-out.mjs: outOfMemory');
     await voice.close();
   } finally {
     await done();

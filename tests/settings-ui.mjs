@@ -153,6 +153,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       revert() {},
       close() {},
     }),
+    // (0.6.525) Paramètres › Moodix AI › Voix: nothing kept at « Enregistrer ».
+    setupVoiceSettings: () => ({ load: async () => {}, close() {} }),
     setupSettingsGuard,
     setupCopy() {},
     setupContextMeter: options => {

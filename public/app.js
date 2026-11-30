@@ -40,6 +40,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
+import { setupVoiceSettings } from './voice-settings.mjs';
 import { appended, setupVoiceMode, withVoiceNote } from './voice-mode.mjs';
 import { proposalCard } from './proposal-card.mjs';
 import { FILM_SAID, filmCard, filmDeclined, filmOf, filmProposed, filmReceipt, filmSent } from './film-card.mjs';
@@ -2324,6 +2325,8 @@ function openSettings() {
   void refreshToken();
   // (0.6.452) The dictation: its model, a download under way, its settings.
   void dictationUI.load();
+  // (0.6.525) And the voice of the conversation vocale.
+  void voiceUI.load();
   Promise.all([
     api('bootstrap').then(response => response.json()),
     workflowsUI.refresh(),
@@ -5532,9 +5535,12 @@ const dictationUI = setupDictationSettings({
   // Read after the rest of the settings: what it holds is what is kept, not a change to ask about.
   onLoaded: () => settingsGuard.markPartSaved('dictation'),
 });
+// (0.6.525) Paramètres › Moodix AI › Voix: the voice of the conversation vocale, installed or taken away at once.
+const voiceUI = setupVoiceSettings({ $, api, voice: state.voice });
 $('settings').addEventListener('close', () => {
   dictationUI.revert();
   dictationUI.close();
+  voiceUI.close();
 });
 const studioUI = setupStudio({
   api,

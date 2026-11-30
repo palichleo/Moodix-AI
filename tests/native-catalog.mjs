@@ -322,7 +322,8 @@ test('every source names its licence, as the table of the notices gives it; one 
     } else
       assert.match(
         license.name,
-        /^(Apache-2\.0|MIT|BSD-3-Clause)$/,
+        // (0.6.525) CC-BY-4.0: Pocket TTS, the voice of the conversation vocale; Kyutai is credited in the notices.
+        /^(Apache-2\.0|MIT|BSD-3-Clause|CC-BY-4\.0)$/,
         file + ': neither free nor marked with conditions',
       );
     // A file behind a licence gate is under a licence with conditions.

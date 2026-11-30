@@ -23017,6 +23017,12 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   font-size: 13px;
   color: var(--text-2);
 }
+/* (0.6.525) Paramètres › Moodix AI › Voix: « Télécharger » greyed where the voice cannot run, its reason under the
+   pointer (not disabled: a disabled button shows no bubble). */
+#voice-get[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 /* ------------------------------------------------------------------ (0.6.466) The queue of the Studio */
 /* claude_design/maquette-file-studio (its file.css, under the names of the product). « ▸ Générer ensuite · 46 % | ■ »

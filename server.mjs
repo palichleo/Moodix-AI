@@ -176,6 +176,7 @@ const staticFiles = new Map([
   ['/dictation-settings.mjs', ['dictation-settings.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.523) The conversation vocale: its mode, its voice, the words as a voice says them.
   ['/voice-chain.mjs', ['voice-chain.mjs', 'text/javascript; charset=utf-8']],
+  ['/voice-settings.mjs', ['voice-settings.mjs', 'text/javascript; charset=utf-8']],
   ['/voice-mode.mjs', ['voice-mode.mjs', 'text/javascript; charset=utf-8']],
   ['/voice-out.mjs', ['voice-out.mjs', 'text/javascript; charset=utf-8']],
   ['/voice-words.mjs', ['voice-words.mjs', 'text/javascript; charset=utf-8']],
@@ -1038,7 +1039,16 @@ export async function createApplication({
       cardBusy: () => runtime.active,
     }).load());
   // (0.6.524) La voix de la conversation vocale: Pocket TTS in a process of its own, on the processor.
-  const voice = givenVoice ?? new Voice({ dataDir, modelsDir, spawnProcess });
+  // (0.6.525) Installed from Paramètres › Moodix AI › Voix: its files from the catalog of the downloads.
+  const voice =
+    givenVoice ??
+    new Voice({
+      dataDir,
+      modelsDir,
+      spawnProcess,
+      root,
+      catalogPath: builtinWorkflowDir ? join(builtinWorkflowDir, '..', 'downloads.json') : join(dataDir, 'no-downloads'),
+    });
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -2068,6 +2078,13 @@ export async function createApplication({
         return send(202, {});
       }
       if (path === '/api/voice/stop') return send(200, { stopped: await voice.hush() });
+      // (0.6.525) Paramètres › Moodix AI › Voix: « Télécharger », « Annuler », « Retirer », at once.
+      if (path === '/api/voice/download') return send(202, await voice.download());
+      if (path === '/api/voice/cancel') {
+        voice.cancel();
+        return send(200, await voice.status());
+      }
+      if (path === '/api/voice/remove') return send(200, await voice.remove());
       if (path === '/api/voice/speak') {
         if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
         if (typeof body.text !== 'string') throw problem('Rien à dire.');
