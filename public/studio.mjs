@@ -7596,8 +7596,9 @@ export function setupStudio({
   // focus, all of them and « Ouvrir » under a right click or a long press; a click shows it whole
   // with its details; a deletion is asked on the picture itself.
   const KIND = { video: 'Clip', image: 'Image', audio: 'Son' };
-  // What the Sortie shows: the whole project, images, clips and sounds (16/11: its button at the
-  // right is pressed to begin with); released, the kind of the mode only.
+  // What the Sortie shows: the whole project to begin with (16/11); (0.6.559, his word of 1/12: « j'aimais bien
+  // quand le bouton permettait de choisir entre image, video, sons, (3d maintenant) ») its button at the right
+  // unfolds the kinds again, and one of them is chosen.
   const SORTS = [
     { id: 'all', icon: 'grid', label: 'Tout', none: 'Aucune création dans ce projet pour l’instant' },
     // A mode without takes (etats-maquette.md, 55): what the Sortie will hold, the last at the left.
@@ -7607,7 +7608,8 @@ export function setupStudio({
     // (0.6.555) The objects in 3D of the page Objet 3D.
     { id: 'object', icon: 'cube', label: 'Objets 3D', none: 'Rien pour l’instant. Vos objets apparaîtront ici.' },
   ];
-  let sortieAll = true; // the Sortie shows the whole project, not only the kind of the mode
+  let sortieKind = 'all', // the kind the Sortie shows
+    sortOpen = false; // its button unfolded
   let menuFor = null, // the creation whose menu is open
     confirmFor = null, // the creation whose deletion waits for its confirmation
     pressed = false; // a long press opened a menu: the click that ends it selects nothing
@@ -8178,9 +8180,9 @@ export function setupStudio({
     used = new Set();
     const section = node('section', 'studio-block is-output studio-results'),
       own = SORTS.find(item => item.id === mode) ?? SORTS[0],
-      sort = sortieAll ? SORTS[0] : own,
+      sort = SORTS.find(item => item.id === sortieKind) ?? SORTS[0],
       // Of the whole project, whatever the conversation open (a new one too): they are shared in it.
-      shown = sortieAll ? runs : runs.filter(record => mediaOf(record) === mode);
+      shown = sort.id === 'all' ? runs : runs.filter(record => mediaOf(record) === sort.id);
     section.setAttribute('aria-label', 'Sortie');
     // (0.6.478, variante A) The requests of the queue are in the window at the bottom right alone, under the settings
     // (work-miniature.mjs): the Sortie keeps the take under way and the takes made. The take under way is drawn
@@ -8202,7 +8204,7 @@ export function setupStudio({
     if (!shown.length && !ahead) {
       const empty = node('div', 'studio-empty-strip');
       empty.append(node('span', '', sort.none));
-      row.append(empty, sortButton(own));
+      row.append(empty, sortButton(sort));
       return section;
     }
     const strip = node('div', 'studio-strip studio-timeline');
@@ -8228,7 +8230,7 @@ export function setupStudio({
     // The wheel of a mouse scrolls it sideways, the pointer anywhere over the Sortie (a mouse has
     // no sideways wheel); a sideways move of a trackpad is left to the browser.
     section.onwheel = event => scrollSideways(strip, event);
-    row.append(strip, sortButton(own));
+    row.append(strip, sortButton(sort));
     // Those no longer shown (another mode, a creation removed) are let go.
     for (const key of pictures.keys()) if (!used.has(key)) pictures.delete(key);
     return section;
@@ -8323,20 +8325,58 @@ export function setupStudio({
     setTimeout(() => canvas.remove(), 0);
   }
   /**
-   * The button at the right of the Sortie: pressed, the whole project (as it is to begin with);
-   * released, the kind of the mode only; a click goes from one to the other.
+   * The button at the right of the Sortie: the icon of what it shows (the whole project to begin with). (0.6.559)
+   * A click unfolds the other kinds at its left, on its line; one of them chosen, the Sortie shows that kind.
    */
-  function sortButton(own) {
-    const box = node('div', 'studio-sort'),
+  function sortButton(sort) {
+    const focus = () => document.querySelector?.('#studio-view .studio-sort-go')?.focus?.(),
+      box = node('div', 'studio-sort' + (sortOpen ? ' is-open' : '') + (sort.id === 'all' ? '' : ' is-sorted')),
       main = button('studio-sort-go is-current', '', () => {
-        sortieAll = !sortieAll;
+        sortOpen = !sortOpen;
         render();
-        document.querySelector?.('#studio-view .studio-sort-go')?.focus?.();
-      }, 'grid');
-    main.setAttribute('aria-label', 'Trier la Sortie · ' + (sortieAll ? 'tout' : own.label.toLowerCase()));
-    main.setAttribute('aria-pressed', String(sortieAll));
-    main.title = 'Toutes les prises du projet';
+        focus();
+      }, sort.icon);
+    main.setAttribute('aria-label', 'Trier la Sortie · ' + (sort.id === 'all' ? 'tout' : sort.label.toLowerCase()));
+    main.setAttribute('aria-haspopup', 'menu');
+    main.setAttribute('aria-expanded', String(sortOpen));
+    main.title = sort.id === 'all' ? 'Tout le projet' : sort.label + ' seulement';
+    if (sortOpen) {
+      const menu = node('div', 'studio-sort-menu');
+      menu.setAttribute('role', 'menu');
+      menu.setAttribute('aria-label', 'Trier la Sortie');
+      for (const other of SORTS.filter(item => item.id !== sort.id)) {
+        const choice = button('studio-sort-choice', '', () => {
+            sortieKind = other.id;
+            sortOpen = false;
+            render();
+            focus();
+          }, other.icon),
+          named = other.id === 'all' ? 'Tout le projet' : other.label + ' seulement';
+        choice.dataset.kind = other.id;
+        choice.setAttribute('role', 'menuitemradio');
+        choice.setAttribute('aria-checked', 'false');
+        choice.setAttribute('aria-label', named);
+        choice.title = named;
+        menu.append(choice);
+      }
+      box.append(menu);
+    }
     box.append(main);
+    box.onkeydown = event => {
+      if (event.key !== 'Escape' || !sortOpen) return;
+      event.preventDefault();
+      event.stopPropagation?.();
+      sortOpen = false;
+      render();
+      focus();
+    };
+    // Closed when the focus leaves it for another control, as the menu of a take (listened to: `onfocusout` is no
+    // property of an element in Chromium); a press beside it closes it too (at the end of setupStudio).
+    box.addEventListener?.('focusout', event => {
+      if (!sortOpen || !event.relatedTarget || box.contains?.(event.relatedTarget)) return;
+      sortOpen = false;
+      render();
+    });
     return box;
   }
   /** A turn of the wheel, as so many pixels sideways along `strip` (nothing when it all shows). */
@@ -10594,6 +10634,11 @@ export function setupStudio({
     'pointerdown',
     event => {
       if (menuFor && !event.target?.closest?.('.studio-item-menu')) dropMenu();
+      // (0.6.559) The kinds of the Sortie unfolded: a press beside them folds them.
+      if (sortOpen && !event.target?.closest?.('.studio-sort')) {
+        sortOpen = false;
+        render();
+      }
     },
     true,
   );

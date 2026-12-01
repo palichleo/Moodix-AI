@@ -1477,6 +1477,11 @@ const sizes = { width: { min: 256, max: 2048, multipleOf: 32 }, height: { min: 2
  * the proposal not laid yet, its model was not the one expected, and a « Générer » clicked on the locked Studio
  * answered nothing, the test waiting for good (and the tests after it in the file given up with it).
  */
+/** (0.6.559) The button of the Sortie unfolded, and one of its kinds chosen ('all', 'image', 'video', 'audio', 'object'). */
+const sortBy = (body, kind) => {
+  body.find('studio-sort-go')[0].onclick();
+  body.find('studio-sort-choice').find(choice => choice.dataset.kind === kind).onclick();
+};
 const settle = async () => {
   await new Promise(resolve => setTimeout(resolve, 15));
   for (let at = 0; at < 500 && lastView?.inert; at++) await new Promise(resolve => setTimeout(resolve, 2));
@@ -1830,8 +1835,8 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
     const items = () => body.find('studio-item'),
       numbers = () => body.find('studio-item-number').map(badge => badge.textContent),
       references = () => body.find('studio-slot-badge').map(badge => badge.textContent);
-    // Its button released: the kind of the mode only.
-    body.find('studio-sort-go')[0].onclick();
+    // Its button: the images only.
+    sortBy(body, 'image');
     // The kind of the mode (16/11), the newest at the left, numbered with the others (never two
     // « #1 »); under each its number (« PRISE n » once it has one), a continuation « ↳ SUITE »
     // (studio-maquette.md); no title (their names are for screen readers and in their tooltips).
@@ -1857,8 +1862,10 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
     strip.scrollWidth = 400;
     wheel(100);
     assert.deepEqual([strip.scrollLeft, stopped], [220, 2]);
-    // In Vidéo, the clips.
+    // In Vidéo, the kind chosen stays (0.6.559: it is the user's); the clips once chosen.
     mode(1);
+    assert.deepEqual(numbers(), ['#4', '#2']);
+    sortBy(body, 'video');
     assert.deepEqual(numbers(), ['↳ SUITE', '#1']);
     // A clip: its continuation said too; « Prolonger » is its round button; no « Lire ».
     assert.equal(
@@ -1932,6 +1939,7 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
     const start = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0')?.children[0]?.children[0]?.src ?? null,
       subjects = () => body.find('studio-slot').filter(tile => tile.dataset.slot?.startsWith('reference-') && tile.className.includes('is-filled')).length;
     mode(0);
+    sortBy(body, 'image');
     assert.equal(items()[0].find('studio-item-main')[0].attributes['aria-label'], 'Animer · #4');
     items()[0].find('studio-item-main')[0].onclick();
     assert.equal(body.dataset.mode, 'video');
@@ -2131,8 +2139,8 @@ test('in the Sortie, an upscale or an interpolation of a clip is said so, with i
     ];
   const { body, restore, mode } = await studioPage({ create_video: [video] }, {}, { runs });
   try {
-    body.find('studio-sort-go')[0].onclick();
     mode(1);
+    sortBy(body, 'video');
     const items = body.find('studio-item'),
       captions = items.map(item => item.find('studio-item-caption')[0].children.map(part => part.textContent));
     assert.deepEqual(captions, [
@@ -7503,22 +7511,35 @@ test('the Sortie shows the whole project to begin with; its button released, the
     // the newest at the left, each with its number; the button pressed.
     assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
     assert.equal(go().attributes['aria-label'], 'Trier la Sortie · tout');
-    assert.equal(go().attributes['aria-pressed'], 'true');
+    assert.equal(go().attributes['aria-expanded'], 'false');
+    assert.deepEqual(body.find('studio-sort-choice'), []);
     assert.deepEqual(body.find('studio-item-number').map(badge => badge.textContent), ['#3', '#2', '#1']);
     // Another mode: still everything.
     page.mode(1);
     assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
-    // Released: the kind of the mode (capture 20: no clip among the images); a creation keeps its number.
+    // (0.6.559) Its button unfolds the other kinds, each one a choice (the one shown is the button itself).
     go().onclick();
+    assert.equal(go().attributes['aria-expanded'], 'true');
+    assert.deepEqual(body.find('studio-sort-choice').map(choice => [choice.dataset.kind, choice.title]), [
+      ['image', 'Images seulement'],
+      ['video', 'Vidéos seulement'],
+      ['audio', 'Sons seulement'],
+      ['object', 'Objets 3D seulement'],
+    ]);
+    assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
+    // A kind chosen (no clip among the images, capture 20); a creation keeps its number; the kinds folded.
+    body.find('studio-sort-choice')[1].onclick();
     assert.deepEqual(ids(), ['c1']);
     assert.equal(go().attributes['aria-label'], 'Trier la Sortie · vidéos');
-    assert.equal(go().attributes['aria-pressed'], 'false');
+    assert.equal(go().attributes['aria-expanded'], 'false');
     assert.deepEqual(body.find('studio-item-number').map(badge => badge.textContent), ['#2']);
-    // It stays released from one mode to the other, until it is pressed again.
+    // The kind chosen stays from one mode to the other: it is the user's, not the mode's.
     page.mode(0);
-    assert.deepEqual(ids(), ['p1']);
-    assert.equal(go().attributes['aria-label'], 'Trier la Sortie · images');
-    go().onclick();
+    assert.deepEqual(ids(), ['c1']);
+    sortBy(body, 'audio');
+    assert.deepEqual(ids(), ['s1']);
+    assert.equal(go().attributes['aria-label'], 'Trier la Sortie · sons');
+    sortBy(body, 'all');
     assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
   } finally {
     page.restore();
@@ -7528,13 +7549,13 @@ test('the Sortie shows the whole project to begin with; its button released, the
   try {
     const { body } = page;
     assert.deepEqual(body.find('studio-item').map(tile => tile.dataset.id), ['s1']);
-    body.find('studio-sort-go')[0].onclick();
+    sortBy(body, 'image');
     assert.equal(body.find('studio-item').length, 0);
     assert.equal(
       body.find('studio-empty-strip')[0].children[0].textContent,
       'Rien pour l’instant. Vos images apparaîtront ici, la dernière à gauche.',
     );
-    body.find('studio-sort-go')[0].onclick();
+    sortBy(body, 'all');
     assert.deepEqual(body.find('studio-item').map(tile => tile.dataset.id), ['s1']);
   } finally {
     page.restore();
@@ -14383,7 +14404,7 @@ test('(0.6.466, B2) a project with no take of the kind shown: « EN COURS » and
     const { body, takes } = other;
     await settle();
     other.mode(0);
-    body.find('studio-sort-go')[0].onclick();
+    sortBy(body, 'image');
     assert.equal(body.find('studio-empty-strip').length, 1);
     other.type('un phare');
     other.press();

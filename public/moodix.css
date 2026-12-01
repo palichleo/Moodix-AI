@@ -7291,9 +7291,16 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-sort button:focus-visible {
   color: var(--text-1);
 }
-#studio-view .studio-sort button[aria-pressed='true'] {
+/* (0.6.559) Unfolded, or showing one kind only: its button lit; the other kinds at its left, on its line. */
+#studio-view .studio-sort.is-open .studio-sort-go,
+#studio-view .studio-sort.is-sorted .studio-sort-go {
   background: rgba(238, 232, 222, 0.1);
   color: var(--text-1);
+}
+.studio-sort-menu {
+  display: flex;
+  gap: 2px;
+  margin-right: 6px;
 }
 /* Empty (moodix-design.md 7 bis 18): the icon of the mode and what it says, centred, without a
    frame; dashes are kept for the empty image slots, where a file can really be dropped. */
@@ -10267,6 +10274,22 @@ body:not([data-view='chat']) .resume {
   border-radius: 0 0 0 9px;
   background: linear-gradient(to bottom, rgba(11, 12, 15, 0), #0b0c0f 88%);
   pointer-events: none;
+}
+/* (0.6.559) The box of the prompt is of glass: the band painted over its foot, in the old colour of the field,
+   showed as a dark rectangle that stopped short of its right edge. The text itself fades at its foot now,
+   and nothing is painted over the box. */
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich::after,
+#studio-view .studio-block.is-input .studio-prompt-field.is-folded.is-cut::after {
+  content: none;
+}
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich textarea,
+#studio-view .studio-block.is-input .studio-prompt-field.is-folded.is-cut textarea {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent calc(100% - 6px));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent calc(100% - 6px));
+}
+/* Its last line stops above the buttons (they cover the last 36 px of the text): it ran under them. */
+#studio-view .studio-block.is-input .studio-prompt-field.has-enrich:not(.is-folded) textarea {
+  padding-bottom: 40px;
 }
 #studio-view .studio-prompt-field .studio-prompt-more {
   position: absolute;
