@@ -9,7 +9,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # « unstable » : deux vues dans une fenêtre (la barre de titre, et la page de Moodix sous elle).
-tauri = { version = "2", features = ["unstable"] }
+# « tray-icon » : l'icône près de l'horloge.
+tauri = { version = "2", features = ["unstable", "tray-icon"] }
+serde_json = "1"
 
 [profile.release]
 opt-level = "s"
