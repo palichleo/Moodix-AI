@@ -10,7 +10,8 @@
  */
 export const DELETE_TIP = 'Supprimer de sa conversation (le fichier reste dans le dossier output)';
 // (0.6.198) « cette vidéo », as the filters of the Archives say « Vidéos » (« ce clip » before).
-const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son' };
+// (0.6.527) « cet objet 3D ».
+const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son', object: 'cet objet 3D' };
 
 /**
  * « Supprimer la prise 12 ? »: the number of the take, as its badge says it (« PRISE 12 »; « #12 » before

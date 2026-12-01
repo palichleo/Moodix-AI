@@ -28,6 +28,7 @@ import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { refusedCall } from './lib/refused-call.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
+import { objectPicture } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
 import http from 'node:http';
 import { compactSession } from './public/update-ui.mjs';
@@ -136,6 +137,8 @@ const staticFiles = new Map([
   ['/glass-menu.mjs', ['glass-menu.mjs', 'text/javascript; charset=utf-8']],
   ['/reflection.mjs', ['reflection.mjs', 'text/javascript; charset=utf-8']],
   ['/media-info.mjs', ['media-info.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.527) What a take of an object in 3D is, and what it may not do.
+  ['/objects.mjs', ['objects.mjs', 'text/javascript; charset=utf-8']],
   ['/transcript.mjs', ['transcript.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-guard.mjs', ['settings-guard.mjs', 'text/javascript; charset=utf-8']],
   ['/context-meter.mjs', ['context-meter.mjs', 'text/javascript; charset=utf-8']],
@@ -927,6 +930,16 @@ export async function createApplication({
               ...(thumbnails.has(Thumbnails.key(record.conversationId, record.id, index))
                 ? { thumbUrl: thumbUrl(record.conversationId, record.id, index) }
                 : {}),
+              // (0.6.527) An object in 3D: the picture the engine made beside its GLB, wherever a take is shown
+              // small (its `thumbUrl` too, so that no page makes one of the GLB). The GLB is `originalUrl`.
+              ...(record.mediaType === 'object'
+                ? {
+                    pictureUrl: pictureUrl(record.conversationId, record.id, index),
+                    ...(thumbnails.has(Thumbnails.key(record.conversationId, record.id, index))
+                      ? {}
+                      : { thumbUrl: pictureUrl(record.conversationId, record.id, index) }),
+                  }
+                : {}),
               // (0.6.459) What its piece shows on the timeline of the Bobine: read when first asked (filmOf).
               ...(['video', 'audio'].includes(record.mediaType) ? { filmUrl: filmUrl(record.conversationId, record.id, index) } : {}),
             }
@@ -942,8 +955,12 @@ export async function createApplication({
   const thumbUrl = (conversationId, runId, index) =>
     `/media/thumbs/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'thumb')}` +
     `&v=${thumbnails.version(Thumbnails.key(conversationId, runId, index)).toString(36)}`;
+  // (0.6.527) The picture of an object in 3D (objectPicture): written once with its GLB, never changed.
+  const pictureUrl = (conversationId, runId, index) =>
+    `/media/pictures/${conversationId}/${runId}/${index}?key=` +
+    mediaKey(conversationId + '/' + runId + '/' + index, 'picture');
   // (0.6.459) The film of a take and the strip of its pictures: written once, as a take never changes.
-  const filmUrl = (conversationId, runId, index) =>
+  const filmUrl =(conversationId, runId, index) =>
     `/media/films/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'film')}`;
   const stripUrl = (conversationId, runId, index) =>
     `/media/strips/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'strip')}`;
@@ -1008,7 +1025,10 @@ export async function createApplication({
       if (thumbnails.has(key)) return { bytes: await thumbnails.read(key), mime: 'image/jpeg', thumbnail: true };
       const record = await gallery.get(conversationId, runId, { includeImages: false });
       if (record.provider !== 'native' || ['video', 'audio'].includes(record.mediaType)) return null;
-      const { handle, mime } = await generatedMedia(outputDir, record.outputs[0].source);
+      // (0.6.527) An object in 3D: its picture, never its GLB.
+      const shown = record.mediaType === 'object' ? objectPicture(record.outputs[0].source) : record.outputs[0].source;
+      if (!shown) return null;
+      const { handle, mime } = await generatedMedia(outputDir, shown);
       try {
         return { bytes: await handle.readFile(), mime };
       } finally {
@@ -1394,6 +1414,18 @@ export async function createApplication({
         if (record.provider !== 'native')
           throw problem('Original ComfyUI non disponible : seule la copie compressée est conservée.', 410);
         await sendResourceMedia(req, res, await generatedMedia(outputDir, source));
+        return;
+      }
+      // (0.6.527) The picture of an object in 3D (pictureUrl): the PNG beside its GLB; nothing for another take.
+      const pictured = path.match(/^\/media\/pictures\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9]{1,3})$/);
+      if (pictured) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        checkKey(requestURL, pictured.slice(1).join('/'), 'picture');
+        const record = await gallery.get(pictured[1], pictured[2], { includeImages: false }),
+          object = record.mediaType === 'object' && record.provider === 'native',
+          picture = object ? objectPicture(record.outputs[Number(pictured[3])]?.source) : null;
+        if (!picture) throw problem('Sortie introuvable.', 404);
+        await sendResourceMedia(req, res, await generatedMedia(outputDir, picture));
         return;
       }
       const media = path.match(/^\/media\/resources\/([0-9a-f-]{36})\/(original|preview)$/);

@@ -63,6 +63,7 @@ import { QUEUE_MOST, createQueue, queueParts } from './studio-queue.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
+import { OBJECT_MARK, objectPicture } from './objects.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -7756,11 +7757,12 @@ export function setupStudio({
       for (const part of [head, wave]) part.setAttribute('aria-hidden', 'true');
       pick.append(head, wave, node('span', 'studio-sound-name', title));
     } else {
-      const small = output.thumbUrl,
+      // (0.6.527) An object in 3D: its picture, never its GLB.
+      const small = media === 'object' ? objectPicture(output) : output.thumbUrl,
         key = record.id + '|' + (small || output.originalUrl || '');
       let picture = pictures.get(key);
       if (picture) used.add(key);
-      else if (small || media === 'image') {
+      else if (small || media === 'image' || media === 'object') {
         picture = node('img');
         // The tile is what is dragged, not the picture as a file of the browser.
         Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', draggable: false });
@@ -7824,6 +7826,8 @@ export function setupStudio({
       node(
         'span',
         'studio-item-meta',
+        // (0.6.527) An object in 3D: « 3D » where an image says its format (capture 1b of objets-3d-30-11).
+        media === 'object' ? OBJECT_MARK :
         media === 'image' ? (shape ? (formatOf(shape.width, shape.height)?.id ?? '') : '') : length ? (from ? '+' : '') + figures(length) : '',
       ),
     );
@@ -9659,7 +9663,8 @@ export function setupStudio({
   }
   /** The models a mode offers, whatever is being continued: its own and, for a video, those that follow one. */
   const modelsOf = id => [
-    ...(info?.tools?.[modeOf(id).verb] ?? []),
+    // (0.6.527) None for a kind the Studio has no mode for (an object in 3D, the newest take of a conversation).
+    ...(info?.tools?.[modeOf(id)?.verb] ?? []),
     ...(id === 'video' ? (info?.tools?.replace_character ?? []) : []),
   ];
   /**

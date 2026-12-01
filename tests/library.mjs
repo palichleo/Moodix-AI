@@ -1032,3 +1032,34 @@ test('a bobine card follows the bobine its click opens: length, takes, format (0
   await f.library.refresh();
   assert.notEqual(card(f, 'b1'), drawn);
 });
+
+// (0.6.527) Objets 3D, lot 2: an object in 3D is a take of the Archives as an image is, shown by its picture.
+test('(0.6.527) an object in 3D: its picture (never its GLB), « 3D » at its corner, in « Tout » only', async () => {
+  const picture = '/media/pictures/c1/o1/0?key=k',
+    object = {
+      id: 'o1',
+      conversationId: 'c1',
+      projectId: 'p1',
+      mediaType: 'object',
+      prompt: 'Un champignon',
+      createdAt: '2026-11-14T11:00:00.000Z',
+      outputs: [output('c1', 'o1', { pictureUrl: picture, thumbUrl: picture })],
+    };
+  assert.equal(mediaOf(object), 'object');
+  assert.deepEqual(filtered([object], { media: 'image' }), []);
+  assert.deepEqual(filtered([object], { media: 'all' }), [object]);
+  const f = fixture({ runs: [object, ...RUNS] });
+  await f.library.show();
+  const tile = card(f, 'o1'),
+    pictures = walk(tile).filter(item => item.tag === 'img'),
+    videos = walk(tile).filter(item => item.tag === 'video');
+  assert.equal(tile.dataset.media, 'object');
+  assert.deepEqual(pictures.map(item => item.src), [picture]);
+  assert.deepEqual(videos, []);
+  assert.equal(find(tile, 'library-length').textContent, '3D');
+  // No page makes a thumbnail of it: its picture is one already.
+  assert.equal(pictures[0].onload, undefined);
+  find(tile, 'library-pick').onclick();
+  assert.deepEqual(f.viewed, [['o1', 0]]);
+  assert.match(deleteWords({ outputs: [{}] }, 'object'), /^Supprimer cet objet 3D\s\?$/);
+});

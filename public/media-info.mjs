@@ -5,6 +5,7 @@
  * - PNG: an `iTXt` chunk named « moodix », before the pixels.
  * - MP4: a `uuid` box of Moodix's own, after everything else (players skip a box they do not know).
  * - WAV: a `MDIX` chunk, after the sound.
+ * - GLB (0.6.527, an object in 3D): `extras.moodix` of its JSON, the field glTF keeps for what an application adds.
  * Each holds the same JSON (`{ moodix: 1, … }`, written by lib/media-info.mjs). This module reads it,
  * in the page as on the server, and builds the bytes that hold it; it never touches a file.
  */
@@ -52,9 +53,11 @@ export function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** Which of the three a file is, from its first twelve bytes; null for anything else. */
+/** Which of the four a file is, from its first twelve bytes; null for anything else. */
 export function kindOf(head) {
   if (head.length >= 8 && same(head, 0, [137, 80, 78, 71, 13, 10, 26, 10])) return 'png';
+  // (0.6.527) An object in 3D: a GLB (glTF 2.0 in one file), its sheet in `extras` of its JSON (glbJson).
+  if (head.length >= 12 && ascii(head, 0, 4) === 'glTF' && le32(head, 4) === 2) return 'glb';
   if (head.length >= 12 && ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 4) === 'WAVE') return 'wav';
   if (head.length >= 12 && ascii(head, 4, 4) === 'ftyp') return 'mp4';
   return null;
@@ -77,6 +80,20 @@ export function wavChunk(info) {
   return join([encoder.encode(CHUNK), put32(body.length, true), body, body.length % 2 ? Uint8Array.of(0) : new Uint8Array(0)]);
 }
 
+/** (0.6.527) No GLB of Moodix has a longer JSON (ours: a few hundred bytes); one longer is not read. */
+export const MAX_GLB_JSON = 4 * 1024 * 1024;
+const GLB_JSON = 0x4e4f534a;
+/**
+ * (0.6.527) The JSON chunk of a GLB with the sheet in `extras.moodix` (glTF lets any object carry `extras`; the
+ * other keys of `extras` are kept): its header and its text, padded with spaces to four bytes as glTF asks.
+ */
+export function glbJson(gltf, info) {
+  const extras = gltf.extras && typeof gltf.extras === 'object' && !Array.isArray(gltf.extras) ? gltf.extras : {},
+    text = encoder.encode(JSON.stringify({ ...gltf, extras: { ...extras, moodix: info } })),
+    padded = join([text, new Uint8Array((4 - (text.length % 4)) % 4).fill(0x20)]);
+  return join([put32(padded.length, true), put32(GLB_JSON, true), padded]);
+}
+
 function parse(bytes) {
   try {
     const info = JSON.parse(decoder.decode(bytes));
@@ -96,6 +113,7 @@ export async function layout(source) {
   const head = await source.read(0, Math.min(12, source.size)),
     kind = kindOf(head);
   if (!kind) return null;
+  if (kind === 'glb') return glbLayout(source, head);
   const parts = [];
   let info = null,
     count = 0,
@@ -165,6 +183,42 @@ export async function layout(source) {
   // Not read to its end (more pieces than any file Moodix makes): not a file to write in.
   if (count >= 8192 && at < source.size) return null;
   return { kind, parts, info };
+}
+
+/**
+ * (0.6.527) The pieces of a GLB: its JSON chunk first (`gltf`, read; `mine` when it holds a sheet), then the others
+ * (its binary chunk). Null when it is not formed as glTF says (its length, its first chunk, a JSON that cannot be
+ * read or is too long to be Moodix's).
+ */
+async function glbLayout(source, head) {
+  if (le32(head, 8) !== source.size || source.size < 20) return null;
+  const parts = [];
+  let gltf = null,
+    info = null;
+  for (let at = 12, count = 0; at < source.size; count++) {
+    if (at + 8 > source.size || count >= 64) return null;
+    const header = await source.read(at, 8),
+      length = le32(header, 0),
+      type = le32(header, 4),
+      size = 8 + length;
+    if (at + size > source.size || (count === 0 && type !== GLB_JSON)) return null;
+    let mine = false;
+    if (count === 0) {
+      if (length > MAX_GLB_JSON) return null;
+      try {
+        gltf = JSON.parse(decoder.decode(await source.read(at + 8, length)));
+      } catch {
+        return null;
+      }
+      if (!gltf || typeof gltf !== 'object' || Array.isArray(gltf)) return null;
+      const kept = gltf.extras?.moodix;
+      mine = Boolean(kept && typeof kept === 'object');
+      if (kept?.moodix === 1 && JSON.stringify(kept).length <= MAX_INFO) info = kept;
+    }
+    parts.push({ type: count === 0 ? 'JSON' : ascii(header, 4, 4), at, size, mine });
+    at += size;
+  }
+  return parts.length ? { kind: 'glb', parts, info, gltf } : null;
 }
 
 /** The sheet a file carries, or null: `source` as for `layout`. */

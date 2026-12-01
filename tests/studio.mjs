@@ -14881,3 +14881,41 @@ test('(0.6.503, queue) a request whose model lacks only the engine: its tile say
     page.restore();
   }
 });
+
+// (0.6.527) Objets 3D, lot 2: an object in 3D in the Sortie, as on capture 1b of objets-3d-30-11.
+const objectTake = {
+  id: 'o',
+  mediaType: 'object',
+  workflowName: 'TRELLIS',
+  prompt: 'un champignon',
+  parameters: { seed: 1, detail: 'normal' },
+  outputs: [{ take: 4, originalUrl: '/objet.glb', pictureUrl: '/objet.png', thumbUrl: '/objet.png' }],
+};
+const objectTool = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, settings: [] };
+objectTool.size = { width: 1024, height: 1024 };
+test('(0.6.527) an object in the Sortie: its picture, never its GLB; « 3D » in place of a format', async () => {
+  const picture = { id: 'p', prompt: 'un champignon', outputs: [{ take: 1, originalUrl: '/p.png', width: 1024 }] },
+    opened = [],
+    image = objectTool;
+  const { body, restore } = await studioPage(
+    { create_image: [image] },
+    {},
+    { runs: [objectTake, picture], viewOutput: record => opened.push(record.id) },
+  );
+  try {
+    const tile = body.find('studio-item').find(item => item.dataset.id === 'o');
+    assert.equal(tile.dataset.media, 'object');
+    const [pick] = tile.find('studio-item-pick'),
+      [shown] = pick.children;
+    assert.deepEqual([shown.tag, shown.src], ['img', '/objet.png']);
+    assert.deepEqual(tile.find('studio-item-number').map(item => item.textContent), ['PRISE 4']);
+    assert.deepEqual(tile.find('studio-item-meta').map(item => item.textContent), ['3D']);
+    // Neither « Animer » nor « Prolonger » on it: its bin only. A click opens its window.
+    assert.deepEqual(tile.find('studio-item-main'), []);
+    assert.equal(tile.find('studio-item-del').length, 1);
+    pick.onclick();
+    assert.deepEqual(opened, ['o']);
+  } finally {
+    restore();
+  }
+});

@@ -121,8 +121,9 @@ test('a model in a name: lower case, no accent, hyphens for the rest, thirty-two
 });
 
 test('what a job may ask as a name, and where a creation may be', () => {
-  assert.deepEqual(OUTPUT_FOLDERS, { image: 'image', video: 'video', audio: 'son' });
-  for (const value of ['', 'image', 'video', 'son']) assert.equal(outputFolder(value), true, value);
+  // (0.6.527) And `objet`, the folder of the objects in 3D (tests/objects-3d.mjs).
+  assert.deepEqual(OUTPUT_FOLDERS, { image: 'image', video: 'video', audio: 'son', object: 'objet' });
+  for (const value of ['', 'image', 'video', 'son', 'objet']) assert.equal(outputFolder(value), true, value);
   for (const value of [...FOREIGN, undefined, null, 0, ['image'], 'audio', 'output']) assert.equal(outputFolder(value), false, String(value));
   for (const value of ['2026-11-17_14-32-05_krea-2_a3f9', 'a', 'a-b_c', '0'.repeat(96)]) assert.equal(outputName(value), true, value);
   for (const value of ['', '.', '..', 'a.png', 'a/b', 'a\\b', 'C:a', 'A', 'a b', '_a', 'a_', 'a__b', '-a', 'é', '0'.repeat(97), 5, null, undefined])

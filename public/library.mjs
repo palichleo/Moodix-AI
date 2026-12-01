@@ -20,6 +20,7 @@ import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { stillClip } from './take-player.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
 
 export const KINDS = [
   { id: 'all', icon: 'grid', label: 'Tout' },
@@ -29,13 +30,15 @@ export const KINDS = [
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
-const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son' };
+const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
 const ROW = 196;
 
 /** The kind of a creation: its media type, or what its first file says. */
 export function mediaOf(record) {
   if (record.mediaType === 'video' || record.mediaType === 'audio') return record.mediaType;
+  // (0.6.527) An object in 3D: shown by its picture, « 3D » at its bottom right (objects.mjs).
+  if (record.mediaType === 'object') return 'object';
   const mime = String(record.outputs?.[0]?.mime ?? record.outputs?.[0]?.source?.mime ?? '');
   if (mime.startsWith('video/')) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
@@ -237,6 +240,11 @@ export function setupLibrary({
       listen.onclick = () => play(kept.record, listen);
       foot.append(listen, node('span', 'library-sound-name', [name, lengthText(secondsOf(record))].filter(Boolean).join(' · ')));
       kept.foot = foot;
+    } else if (media === 'object') {
+      // (0.6.527) Its picture, never its GLB.
+      const picture = node('img');
+      Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: objectPicture(output) });
+      pick.append(picture);
     } else if (output.thumbUrl || media === 'image') {
       const picture = node('img');
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: output.thumbUrl || output.originalUrl || '' });
@@ -253,7 +261,8 @@ export function setupLibrary({
       pick.append(clip);
     }
     // On a clip, its length only (« 06.04 S »), at its bottom right.
-    const length = media === 'video' ? lengthText(secondsOf(record)) : '';
+    // (0.6.527) On an object in 3D, « 3D » at the same place.
+    const length = media === 'video' ? lengthText(secondsOf(record)) : media === 'object' ? OBJECT_MARK : '';
     if (length) {
       const badge = node('span', 'library-length', length);
       badge.setAttribute('aria-hidden', 'true');
