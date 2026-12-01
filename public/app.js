@@ -6815,12 +6815,58 @@ try {
   contextMeter.schedule();
   updateControls();
   // The Studio read ahead: drawn whole the first time it comes on screen.
-  void studioUI.prefetch();
+  void firstScreens();
 } catch (error) {
   // Nothing is left waiting: each action then says itself what it could not do.
   tokenKnown();
   notice(error.message);
   updateControls();
+  screensReady();
+}
+/**
+ * (0.6.565, his word of 1/12: « inclure absolument toutes les choses qui sont à charger dans le chargement de
+ * Moodix ») What the first screens show, read before the page says it is ready: its fonts (a text drawn before its
+ * font changed shape as it came), the tools and the takes of the Studio, and the Studio drawn once out of sight, so
+ * that its pictures are there. Measured on a first opening of the Studio just after the launch: its pictures came
+ * 160 to 200 ms after the click, and it was drawn again twice (at 350 and 760 ms). The window of Moodix (desktop/)
+ * keeps its screen of launch until then; in a browser nothing waits for it. Never more than six seconds.
+ */
+function screensReady() {
+  document.documentElement.dataset.ready = 'true';
+  // Started: a file of the program that fails at a later loading is a first failure again (boot-guard.js).
+  try {
+    sessionStorage.removeItem('moodix-boot-retry');
+  } catch {
+    // (No storage.)
+  }
+}
+async function firstScreens() {
+  const within = ms => new Promise(done => setTimeout(done, ms)),
+    // A picture of the Studio is not read while the Studio is out of sight: read here by its address, it is there
+    // (kept by the browser) when the Studio shows it.
+    read = address =>
+      new Promise(done => {
+        const picture = new Image();
+        picture.onload = picture.onerror = done;
+        picture.src = address;
+      });
+  try {
+    await Promise.race([
+      (async () => {
+        const fonts = [...(document.fonts ?? [])].map(face => face.load().catch(() => {}));
+        await studioUI.prefetch();
+        // Out of sight (the Chat is on screen): its pictures are asked for now, not at the first click on « Studio ».
+        if (document.body.dataset.view !== 'studio') studioUI.render();
+        const pictures = [...$('studio-view').querySelectorAll('img')].map(image => image.currentSrc || image.src);
+        await Promise.all([...fonts, ...[...new Set(pictures.filter(Boolean))].map(read)]);
+      })(),
+      within(6000),
+    ]);
+  } catch {
+    // Said when the Studio opens, which reads them again.
+  } finally {
+    screensReady();
+  }
 }
 // The welcome of the chat comes and goes with the first message: the words of the message box and
 // the line « Reprendre » follow it (« Écrivez à Moodix… » in a conversation).

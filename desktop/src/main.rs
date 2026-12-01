@@ -1,12 +1,15 @@
-// Moodix en logiciel (branche claude/logiciel, 1/12) : une fenêtre du système, sans le cadre de Windows.
+// Moodix en logiciel (1/12) : une fenêtre du système, sans le cadre de Windows.
 // - En haut, 36 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre.
 // - Dessous : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa vue :
 //   rien ne change dans les pages (elles se mesurent à 100vh).
-// - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fermeture) ; sinon le lanceur de
-//   Moodix (scripts/launch.mjs) est démarré, et arrêté proprement à la fermeture (/api/shutdown).
+// - Devant elle, l'écran de démarrage (dist/index.html), jusqu'à ce que la page se dise prête : ses polices, le
+//   Studio et ses images sont alors chargés, et rien ne se dessine en deux fois (sa demande du 1/12).
+// - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fin) ; sinon le lanceur de Moodix
+//   (scripts/launch.mjs) est démarré, et arrêté proprement à la fin (/api/shutdown).
 // - Fermer (sa décision du 1/12 : « cette question, elle doit jamais s'afficher ») ne ferme pas et ne demande rien :
-//   la fenêtre se range près de l'horloge, et ce qui tourne continue. Un clic sur l'icône la rouvre ; son clic
-//   droit, « Fermer Moodix », arrête tout, même pendant une génération.
+//   la fenêtre se range près de l'horloge, une petite fenêtre en bas à droite le dit, et ce qui tourne continue.
+//   Le modèle de chat local, lui, est rendu : fenêtre fermée, il ne doit pas garder la mémoire sans qu'on le sache.
+//   Un clic sur l'icône rouvre la fenêtre ; son clic droit, « Fermer Moodix », arrête tout, même une génération.
 //   MOODIX_ROOT : le dossier de Moodix (par défaut, celui qui contient desktop/). MOODIX_PORT : son port (8787).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -14,22 +17,52 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl, WindowBuilder,
-    WindowEvent,
+    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl,
+    WebviewWindowBuilder, WindowBuilder, WindowEvent,
 };
 
 const BAR: f64 = 36.0;
+// Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
 const START: Duration = Duration::from_secs(90);
+const READY_WITHIN: Duration = Duration::from_secs(25);
+// La petite fenêtre de la fermeture : sa taille, son écart aux bords, le temps qu'elle reste.
+const NOTICE: (f64, f64) = (340.0, 76.0);
+const NOTICE_GAP: f64 = 16.0;
+const NOTICE_FOR: Duration = Duration::from_secs(6);
+// Le titre que la page prend quand elle est prête (WATCH) : la fenêtre le lit, personne ne le voit.
+const READY: &str = "Moodix · prêt";
+// Posé dans la page de Moodix à sa création : elle n'a aucun droit sur la fenêtre, elle dit seulement « prête »
+// quand son démarrage est fini (public/app.js, firstScreens : `data-ready` sur <html>).
+const WATCH: &str = r#"(() => {
+  if (location.hostname !== '127.0.0.1') return;
+  const said = () => { document.title = 'Moodix · prêt'; };
+  const watch = () => {
+    const root = document.documentElement;
+    if (root.dataset.ready) return said();
+    new MutationObserver((list, observer) => {
+      if (!root.dataset.ready) return;
+      observer.disconnect();
+      said();
+    }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
+  };
+  if (document.documentElement) watch();
+  else addEventListener('DOMContentLoaded', watch, { once: true });
+})();"#;
 
 struct Server {
     port: u16,
     // Le lanceur démarré par cette fenêtre ; rien quand Moodix tournait déjà.
     child: Mutex<Option<Child>>,
+    // La fenêtre est rangée près de l'horloge.
+    hidden: AtomicBool,
+    // Le numéro de la dernière petite fenêtre de fermeture montrée.
+    notices: AtomicU64,
 }
 
 /// Une demande au serveur de Moodix, sur cet ordinateur seulement ; le corps de sa réponse.
@@ -66,6 +99,16 @@ fn get(port: u16, path: &str, key: Option<&str>) -> Option<serde_json::Value> {
     serde_json::from_str(&body).ok()
 }
 
+fn post(port: u16, path: &str, key: &str) -> Option<String> {
+    ask(
+        port,
+        &format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\
+             Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        ),
+    )
+}
+
 /// La clé de l'instance de Moodix qui répond sur ce port, s'il y en a une.
 fn token(port: u16) -> Option<String> {
     let boot = get(port, "/api/bootstrap?brief=1", None)?;
@@ -78,14 +121,24 @@ fn token(port: u16) -> Option<String> {
 /// L'arrêt propre : le moteur, le modèle de chat et la dictée rendent la carte et la mémoire.
 fn shutdown(port: u16) {
     if let Some(key) = token(port) {
-        ask(
-            port,
-            &format!(
-                "POST /api/shutdown HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\
-                 Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
-            ),
-        );
+        post(port, "/api/shutdown", &key);
     }
+}
+
+/// Fenêtre fermée : le modèle de chat local est rendu (comme par son bouton d'arrêt : la dictée, la voix et les
+/// modèles gardés entre deux créations avec lui). Faux tant qu'il faut attendre : une création ou une réponse est en
+/// cours, et rien ne les arrête. Vrai quand il n'y a plus rien à rendre (un modèle en ligne, rien de chargé).
+fn release(port: u16) -> bool {
+    let Some(key) = token(port) else { return true };
+    let Some(status) = get(port, "/api/status", Some(&key)) else { return true };
+    if !status["remote"].is_null() || !matches!(status["state"].as_str(), Some("ready" | "loading")) {
+        return true;
+    }
+    if !status["toolJob"].is_null() || status["busy"].as_bool() == Some(true) {
+        return false;
+    }
+    post(port, "/api/stop", &key);
+    true
 }
 
 fn root() -> PathBuf {
@@ -113,8 +166,28 @@ fn launch(port: u16) -> std::io::Result<Child> {
     command.spawn()
 }
 
-/// La fenêtre revient devant, depuis l'icône près de l'horloge.
+/// La page est prête (ou a trop tardé) : la barre va au bout, puis l'écran de démarrage laisse la place.
+fn reveal(handle: &AppHandle) {
+    let Some(splash) = handle.get_webview("splash") else { return };
+    let _ = splash.eval("window.moodixAvance?.(1)");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(260));
+        let _ = splash.close();
+    });
+}
+
+/// La petite fenêtre de la fermeture, fermée si elle est encore là.
+fn drop_notice(handle: &AppHandle) {
+    let turn = handle.state::<Server>().notices.fetch_add(1, Ordering::SeqCst);
+    if let Some(notice) = handle.get_webview_window(&format!("notice-{turn}")) {
+        let _ = notice.close();
+    }
+}
+
+/// La fenêtre revient devant, depuis l'icône près de l'horloge ou la petite fenêtre de la fermeture.
 fn reopen(handle: &AppHandle) {
+    handle.state::<Server>().hidden.store(false, Ordering::SeqCst);
+    drop_notice(handle);
     if let Some(window) = handle.get_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -122,10 +195,65 @@ fn reopen(handle: &AppHandle) {
     }
 }
 
+/// Fermer : la fenêtre rangée, dit en bas à droite de l'écran, et le modèle de chat local rendu dès que rien ne
+/// tourne. Hors du fil de la fenêtre : une fenêtre ne se crée pas depuis l'événement d'une autre.
+fn put_away(handle: AppHandle) {
+    let server = handle.state::<Server>();
+    server.hidden.store(true, Ordering::SeqCst);
+    let port = server.port;
+    let Some(main) = handle.get_window("main") else { return };
+    let _ = main.hide();
+    drop_notice(&handle);
+    let turn = server.notices.load(Ordering::SeqCst);
+    // En bas à droite de l'écran où était la fenêtre, au-dessus de la barre des tâches.
+    if let Some(monitor) = main.current_monitor().ok().flatten().or(main.primary_monitor().ok().flatten()) {
+        let (scale, area) = (monitor.scale_factor(), monitor.work_area());
+        let right = (area.position.x as f64 + area.size.width as f64) / scale;
+        let bottom = (area.position.y as f64 + area.size.height as f64) / scale;
+        let built = WebviewWindowBuilder::new(&handle, format!("notice-{turn}"), WebviewUrl::App("notice.html".into()))
+            .title("Moodix")
+            .inner_size(NOTICE.0, NOTICE.1)
+            .position(right - NOTICE.0 - NOTICE_GAP, bottom - NOTICE.1 - NOTICE_GAP)
+            .decorations(false)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .shadow(true)
+            .build();
+        if let Ok(notice) = built {
+            // Un clic dessus (elle prend alors le focus) rouvre Moodix.
+            let again = handle.clone();
+            notice.on_window_event(move |event| {
+                if let WindowEvent::Focused(true) = event {
+                    reopen(&again);
+                }
+            });
+        }
+    }
+    // Elle part seule ; et le modèle local est rendu, tout de suite ou à la fin de ce qui tourne.
+    let (began, mut released, mut asked) = (Instant::now(), false, None::<Instant>);
+    while handle.state::<Server>().hidden.load(Ordering::SeqCst) {
+        // Demandé tout de suite, puis toutes les trois secondes tant qu'une création ou une réponse est en cours.
+        if !released && asked.map_or(true, |at| at.elapsed() > Duration::from_secs(3)) {
+            released = release(port);
+            asked = Some(Instant::now());
+        }
+        let shown = handle.state::<Server>().notices.load(Ordering::SeqCst) == turn;
+        if shown && began.elapsed() > NOTICE_FOR {
+            drop_notice(&handle);
+        }
+        if released && (!shown || began.elapsed() > NOTICE_FOR) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+}
+
 fn main() {
     let port = std::env::var("MOODIX_PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(8787u16);
     let app = tauri::Builder::default()
-        .manage(Server { port, child: Mutex::new(None) })
+        .manage(Server { port, child: Mutex::new(None), hidden: AtomicBool::new(false), notices: AtomicU64::new(0) })
         .setup(move |app| {
             let window = WindowBuilder::new(app, "main")
                 .title("Moodix")
@@ -135,35 +263,51 @@ fn main() {
                 .shadow(true)
                 .build()?;
             let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
+            let under = LogicalSize::new(size.width, (size.height - BAR).max(0.0));
             window.add_child(
                 WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into())),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(size.width, BAR),
             )?;
-            // La page de Moodix ne commande rien de la fenêtre.
+            // La page de Moodix ne commande rien de la fenêtre : elle dit seulement qu'elle est prête, par son titre.
             let page = window.add_child(
-                WebviewBuilder::new("page", WebviewUrl::App("index.html".into())),
+                WebviewBuilder::new("page", WebviewUrl::App("vide.html".into()))
+                    .initialization_script(WATCH)
+                    .on_document_title_changed(|webview, title| {
+                        if title == READY {
+                            reveal(webview.app_handle());
+                        }
+                    }),
                 LogicalPosition::new(0.0, BAR),
-                LogicalSize::new(size.width, (size.height - BAR).max(0.0)),
+                under,
+            )?;
+            // Devant elle, l'écran de démarrage.
+            let splash = window.add_child(
+                WebviewBuilder::new("splash", WebviewUrl::App("index.html".into())),
+                LogicalPosition::new(0.0, BAR),
+                under,
             )?;
             let follow = window.clone();
             window.on_window_event(move |event| match event {
-                // Les deux vues suivent la fenêtre.
+                // Les vues suivent la fenêtre.
                 WindowEvent::Resized(physical) => {
                     let Ok(scale) = follow.scale_factor() else { return };
                     let size = physical.to_logical::<f64>(scale);
                     if let Some(bar) = follow.get_webview("bar") {
                         let _ = bar.set_size(LogicalSize::new(size.width, BAR));
                     }
-                    if let Some(page) = follow.get_webview("page") {
-                        let _ = page.set_position(LogicalPosition::new(0.0, BAR));
-                        let _ = page.set_size(LogicalSize::new(size.width, (size.height - BAR).max(0.0)));
+                    for label in ["page", "splash"] {
+                        if let Some(view) = follow.get_webview(label) {
+                            let _ = view.set_position(LogicalPosition::new(0.0, BAR));
+                            let _ = view.set_size(LogicalSize::new(size.width, (size.height - BAR).max(0.0)));
+                        }
                     }
                 }
-                // Fermer (la croix, Alt+F4) : jamais de question, rien ne s'arrête ; la fenêtre se range près de l'horloge.
+                // Fermer (la croix, Alt+F4) : jamais de question, rien ne s'arrête ; la fenêtre se range.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    let _ = follow.hide();
+                    let handle = follow.app_handle().clone();
+                    std::thread::spawn(move || put_away(handle));
                 }
                 _ => {}
             });
@@ -189,11 +333,12 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
-            // Le serveur, hors du fil de la fenêtre : repris s'il tourne, démarré sinon, puis sa page.
+            // Le serveur, hors du fil de la fenêtre : repris s'il tourne, démarré sinon, puis sa page sous l'écran de
+            // démarrage, qui reste jusqu'à ce qu'elle soit prête.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let fail = |reason: &str| {
-                    let _ = page.eval(format!("window.moodixEchec?.({reason:?})"));
+                    let _ = splash.eval(format!("window.moodixEchec?.({reason:?})"));
                 };
                 if token(port).is_none() {
                     match launch(port) {
@@ -204,12 +349,16 @@ fn main() {
                 let began = Instant::now();
                 while token(port).is_none() {
                     if began.elapsed() > START {
-                        return fail("Moodix ne répond pas. Fermez cette fenêtre et relancez-le.");
+                        return fail("Moodix ne répond pas. Fermez-le par son icône près de l’horloge, puis relancez-le.");
                     }
                     std::thread::sleep(Duration::from_millis(300));
                 }
+                let _ = splash.eval("window.moodixAvance?.(0.6)");
                 let url: Url = format!("http://127.0.0.1:{port}/").parse().expect("adresse");
                 let _ = page.navigate(url);
+                // Une page qui ne se dit jamais prête (une version d'avant) : montrée quand même.
+                std::thread::sleep(READY_WITHIN);
+                reveal(&handle);
             });
             Ok(())
         })

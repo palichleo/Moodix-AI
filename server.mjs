@@ -90,6 +90,7 @@ const staticFiles = new Map([
   ['/assets/watermark-eclipse-nom.svg', ['assets/watermark-eclipse-nom.svg', 'image/svg+xml']],
   ['/update-ui.mjs', ['update-ui.mjs', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/boot-guard.js', ['boot-guard.js', 'text/javascript; charset=utf-8']],
   ['/project-navigation.mjs', ['project-navigation.mjs', 'text/javascript; charset=utf-8']],
   ['/library.mjs', ['library.mjs', 'text/javascript; charset=utf-8']],
   ['/take-delete.mjs', ['take-delete.mjs', 'text/javascript; charset=utf-8']],

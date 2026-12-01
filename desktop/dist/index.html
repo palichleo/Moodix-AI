@@ -2,25 +2,101 @@
 <html lang="fr">
 <meta charset="utf-8">
 <title>Moodix</title>
-<!-- L'attente du démarrage (provisoire : l'écran 20 de la maquette, fond animé et barre, reste à poser). -->
+<!-- L'écran de démarrage (option A du canvas « Moodix — écran de démarrage », claude_design/demarrage/demarrage.html) :
+     l'Éclipse qui se trace et respire, son halo, « Moodix », la barre. Aucun texte, sauf en cas d'échec.
+     Il reste devant la page de Moodix jusqu'à ce qu'elle se dise prête (main.rs). -->
 <style>
-  html, body { height: 100%; margin: 0; background: #0c0b0e; color: #aaa7af; font: 400 14px/1.4 'Segoe UI', system-ui, sans-serif; }
-  body { display: grid; place-items: center; }
-  main { display: grid; justify-items: center; gap: 18px; }
-  svg { width: 44px; height: 44px; color: #eee8de; }
-  p { margin: 0; }
-  .echec { max-width: 520px; color: #e7b76a; text-align: center; }
+  @font-face { font-family: 'Gloock'; src: url('fonts/Gloock-latin.woff2') format('woff2'); font-display: block; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid; place-items: center; overflow: hidden;
+    background: radial-gradient(ellipse 70% 60% at 50% 44%, #15141a 0%, #0c0b0e 70%) #0c0b0e;
+    color: #eee8de; font: 400 14px/1.4 'Segoe UI', system-ui, sans-serif;
+  }
+  main { display: flex; flex-direction: column; align-items: center; gap: 30px; }
+  .logo { position: relative; width: 104px; height: 104px; }
+  .halo {
+    position: absolute; left: -170px; top: -170px; width: 444px; height: 444px; border-radius: 50%;
+    background-image: radial-gradient(circle, #2d5666 0%, transparent 46%), radial-gradient(circle, #5b5f80 0%, transparent 44%), radial-gradient(circle, #d5b8d2 0%, transparent 36%);
+    background-size: 190% 190%; filter: blur(54px); opacity: .30;
+    animation: flux 6.4s ease-in-out infinite alternate;
+  }
+  .logo svg { position: relative; display: block; width: 104px; height: 104px; overflow: visible;
+    transform-origin: 50% 50%; animation: souffle 2.4s ease-in-out infinite alternate; }
+  .trace { stroke-dasharray: 100; stroke-dashoffset: 100; animation: trace 1.4s cubic-bezier(.33, 1, .68, 1) forwards; }
+  .reflet { animation: reflet 4.2s cubic-bezier(.45, 0, .2, 1) 1.2s infinite; transform: translateX(-14px) skewX(-18deg); }
+  .nom { font-family: 'Gloock', serif; font-size: 40px; line-height: 1; letter-spacing: .01em; }
+  .barre { position: relative; width: 260px; height: 2px; margin-top: 18px; border-radius: 2px; background: rgba(238, 232, 222, .08); }
+  .barre > i {
+    position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px;
+    background-image: linear-gradient(90deg, #4f7f99, #a8c9cd 28%, #c3bcda 56%, #e6f1f8 78%, #a8c9cd 100%);
+    background-size: 220% 100%; box-shadow: 0 0 10px #a8c9cd55;
+    animation: coule 2.6s linear infinite;
+  }
+  .grain { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .06; }
+  #echec { display: none; max-width: 520px; margin: 0; color: #e7b76a; text-align: center; }
+  body.echec #echec { display: block; }
+  body.echec .halo, body.echec svg, body.echec .reflet, body.echec .barre > i { animation-play-state: paused; }
+  @keyframes trace { to { stroke-dashoffset: 0; } }
+  @keyframes souffle { from { transform: scale(1); } to { transform: scale(1.035); } }
+  @keyframes flux { from { background-position: 0% 30%, 100% 70%, 50% 100%; } to { background-position: 100% 60%, 0% 30%, 40% 0%; } }
+  @keyframes coule { from { background-position: 0% 0; } to { background-position: -220% 0; } }
+  @keyframes reflet { 0% { transform: translateX(-14px) skewX(-18deg); } 60%, 100% { transform: translateX(40px) skewX(-18deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .halo, .logo svg, .reflet, .barre > i { animation: none; }
+    .trace { animation: none; stroke-dashoffset: 0; }
+  }
 </style>
 <body>
 <main>
-  <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15.2" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.3" vector-effect="non-scaling-stroke"/><path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z" fill="currentColor" stroke="none"/></svg>
-  <p id="ligne">Démarrage de Moodix…</p>
+  <div class="logo">
+    <div class="halo" aria-hidden="true"></div>
+    <svg viewBox="0 0 32 32" fill="none" role="img" aria-label="Moodix">
+      <defs>
+        <clipPath id="croissant"><path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z"/></clipPath>
+        <linearGradient id="bande" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#e6f1f8" stop-opacity="0"/>
+          <stop offset=".5" stop-color="#e6f1f8" stop-opacity=".9"/>
+          <stop offset="1" stop-color="#c3bcda" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <circle cx="16" cy="16" r="15.2" stroke="#eee8de" stroke-opacity=".12" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+      <circle class="trace" cx="16" cy="16" r="15.2" stroke="#eee8de" stroke-opacity=".7" stroke-width="1.6" vector-effect="non-scaling-stroke" pathLength="100" transform="rotate(-90 16 16)"/>
+      <path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z" fill="#eee8de"/>
+      <g clip-path="url(#croissant)"><rect class="reflet" x="0" y="-4" width="9" height="40" fill="url(#bande)"/></g>
+    </svg>
+  </div>
+  <div class="nom">Moodix</div>
+  <div class="barre" role="progressbar" aria-label="Démarrage de Moodix" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+  <p id="echec" role="alert"></p>
 </main>
+<svg class="grain" aria-hidden="true"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#grain)"/></svg>
 <script>
+  // La barre suit une estimation sur un démarrage à froid d'environ 16 s : elle monte vite, ralentit, et s'arrête à
+  // 92 %. Les vraies étapes la poussent en avant, jamais en arrière (main.rs) : le serveur répond, la page est prête.
+  const remplissage = document.querySelector('.barre > i');
+  const barre = document.querySelector('.barre');
+  const debut = performance.now();
+  let fini = false,
+    plancher = 0;
+  const tic = maintenant => {
+    if (fini) return;
+    const x = Math.min((maintenant - debut) / 16000, 1);
+    const p = Math.max(92 * (1 - Math.pow(1 - x, 1.7)), plancher);
+    remplissage.style.width = p.toFixed(2) + '%';
+    barre.setAttribute('aria-valuenow', Math.round(p));
+    requestAnimationFrame(tic);
+  };
+  requestAnimationFrame(tic);
+  // Une étape franchie, de 0 à 1 : la barre y est au moins.
+  window.moodixAvance = part => {
+    plancher = Math.max(plancher, Math.min(1, Number(part) || 0) * 100);
+  };
+  // Appelée par le lanceur (main.rs) si le serveur ne démarre pas : tout s'immobilise, la raison s'écrit en ambre.
   window.moodixEchec = raison => {
-    const ligne = document.getElementById('ligne');
-    ligne.className = 'echec';
-    ligne.textContent = raison;
+    fini = true;
+    document.body.classList.add('echec');
+    document.getElementById('echec').textContent = raison;
   };
 </script>
 </body>
