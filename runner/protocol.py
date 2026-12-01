@@ -7,7 +7,17 @@ import threading
 
 from runner import warm
 from runner.contracts import fields
-from runner.engine import assemble, capabilities, diagnostics, frames, generate, preflight, release, unload
+from runner.engine import (
+    assemble,
+    capabilities,
+    diagnostics,
+    frames,
+    generate,
+    make_scene,
+    preflight,
+    release,
+    unload,
+)
 from runner.models.headers import unique_object
 
 MAX_LINE = 1024 * 1024
@@ -98,12 +108,22 @@ def _serve(config, source, destination):
                 ):
                     request_id = None
                     raise ValueError('Invalid request id')
-                known = ('diagnostics', 'preflight', 'generate', 'frames', 'assemble', 'release', 'unload', 'shutdown')
+                known = (
+                    'diagnostics',
+                    'preflight',
+                    'generate',
+                    'frames',
+                    'assemble',
+                    'make_scene',
+                    'release',
+                    'unload',
+                    'shutdown',
+                )
                 if method not in known:
                     raise ValueError('Unsupported worker method')
                 if not isinstance(params, dict):
                     raise ValueError('Worker params must be an object')
-                if method not in ('preflight', 'generate', 'frames', 'assemble', 'release') and params:
+                if method not in ('preflight', 'generate', 'frames', 'assemble', 'make_scene', 'release') and params:
                     raise ValueError('This method accepts no parameters')
 
                 def progress(**data):
@@ -118,7 +138,7 @@ def _serve(config, source, destination):
 
                 # One thread imports at a time: what the worker imports in the background stands
                 # aside for a request that needs the libraries, and goes on after it.
-                turn = warm.aside() if method in ('preflight', 'generate', 'frames') else nullcontext()
+                turn = warm.aside() if method in ('preflight', 'generate', 'frames', 'make_scene') else nullcontext()
                 with redirect_stdout(sys.stderr), turn:
                     if method == 'diagnostics':
                         result = diagnostics(config)
@@ -128,6 +148,8 @@ def _serve(config, source, destination):
                         result = generate(params, config, progress)
                     elif method == 'frames':
                         result = frames(params, config)
+                    elif method == 'make_scene':
+                        result = make_scene(params, config)
                     elif method == 'assemble':
                         result = assemble(params, config, progress)
                     elif method == 'unload':

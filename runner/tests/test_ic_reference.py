@@ -169,6 +169,34 @@ class FactorTests(unittest.TestCase):
                 with self.subTest(said=said), self.assertRaisesRegex(ValueError, said):
                     ic.validate(value)
 
+    def test_an_ic_lora_whose_file_says_nothing_is_known_by_its_sheet(self):
+        # (0.6.534) « Layout to Render » declares no factor: its sheet gives it, and its two passes.
+        from unittest import mock
+
+        guides = [reference(ic.ROLE, 'layout.mp4')]
+        with tempfile.TemporaryDirectory() as folder:
+            layout = lora_file(folder, 'layout.safetensors')
+            crossview = lora_file(folder, 'crossview.safetensors', {ic.FACTOR: '1'})
+            style = lora_file(folder, 'style.safetensors', {'other': 'x'})
+            size = Path(layout['path']).stat().st_size
+            self.assertNotEqual(Path(style['path']).stat().st_size, size)
+            with mock.patch.object(ic, 'sheets', lambda: [dict(size=size, factor=1, passes=2)]):
+                self.assertEqual(ic.recipe(job(guides, [style, layout])), dict(lora=1, factor=1, passes=2))
+                self.assertEqual(ic.validate(job(guides, [layout])), 1)
+                self.assertEqual(ic.recipe(job(guides, [crossview])), dict(lora=0, factor=1, passes=1))
+                self.assertIsNone(ic.recipe(job((), [style])))
+                with self.assertRaisesRegex(ValueError, 'needs its reference videos'):
+                    ic.recipe(job((), [layout]))
+            with mock.patch.object(ic, 'sheets', lambda: []), self.assertRaisesRegex(ValueError, 'require their'):
+                ic.recipe(job(guides, [layout]))
+
+    def test_ltx_knows_layout_to_render(self):
+        sheet = next(found for found in ic.sheets() if found['name'] == 'Layout to Render')
+        self.assertEqual(
+            (sheet['file'], sheet['size'], sheet['factor'], sheet['passes']),
+            ('ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors', 1308787439, 1, 2),
+        )
+
     def test_the_contract_takes_two_reference_videos_beside_an_image_only(self):
         guides = [reference(ic.ROLE, 'warp.mkv'), reference(ic.ROLE, 'video.mp4')]
         lora = dict(id='crossview', path=str(Path('crossview.safetensors').resolve()), strength=1.0)
@@ -202,6 +230,54 @@ class SizeTests(unittest.TestCase):
         components = dict(upscaler='upscaler.safetensors')
         self.assertIsNotNone(first_pass_size(parameters, components))
         self.assertIsNone(first_pass_size(parameters, components, guided=True))
+
+
+class Layer:
+    def __init__(self, location, adapters):
+        self.location, self.adapters = location, adapters
+
+
+class WithoutTests(unittest.TestCase):
+    """(0.6.534) The refining pass of a video guided in two passes runs without its IC-LoRA."""
+
+    def model(self):
+        import torch
+
+        alone = Layer(('model', 'a'), [('lora-1', 'down', 'up', 1.0)])
+        shared = Layer(('model', 'b'), [('lora-0', 'down', 'up', 1.0), ('lora-1', 'down', 'up', 0.5)])
+        other = Layer(('model', 'c'), [('lora-0', 'down', 'up', 1.0)])
+        plain = Layer(('model', 'd'), [])
+        pair = (torch.zeros(4, 2), torch.zeros(2, 4))
+        merged = {layer.location: pair for layer in (alone, shared, other)}
+        pool = SimpleNamespace(merged=merged, merged_bytes=96, bytes=1096)
+        transformer = SimpleNamespace(modules=lambda: [alone, shared, other, plain])
+        return transformer, pool, (alone, shared, other, plain), pair
+
+    def test_only_that_lora_leaves_its_layers_and_comes_back(self):
+        import torch
+
+        transformer, pool, (alone, shared, other, plain), pair = self.model()
+        with ic.without(transformer, pool, 'lora-1') as layers:
+            self.assertEqual(layers, 2)
+            self.assertEqual((alone.adapters, shared.adapters), ([], [('lora-0', 'down', 'up', 1.0)]))
+            self.assertEqual(other.adapters, [('lora-0', 'down', 'up', 1.0)])
+            # The shared layer merges the LoRA it keeps again (pool.adapter), for the time being.
+            self.assertNotIn(shared.location, pool.merged)
+            pool.merged[shared.location] = (torch.zeros(2, 2), torch.zeros(2, 2))
+            pool.merged_bytes += 32
+            pool.bytes += 32
+        self.assertEqual(alone.adapters, [('lora-1', 'down', 'up', 1.0)])
+        self.assertEqual(len(shared.adapters), 2)
+        self.assertIs(pool.merged[shared.location], pair)
+        self.assertEqual((pool.merged_bytes, pool.bytes), (96, 1096))
+        self.assertEqual(plain.adapters, [])
+
+    def test_the_lora_comes_back_after_an_error(self):
+        transformer, pool, (alone, shared, _other, _plain), pair = self.model()
+        with self.assertRaises(RuntimeError), ic.without(transformer, pool, 'lora-1'):
+            raise RuntimeError('out of memory')
+        self.assertEqual((len(alone.adapters), len(shared.adapters)), (1, 2))
+        self.assertIs(pool.merged[shared.location], pair)
 
 
 class PixelTests(unittest.TestCase):

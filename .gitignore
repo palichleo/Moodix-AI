@@ -10,6 +10,9 @@ history/
 *.pt
 *.pth
 *.bin
+# The small files downloaded beside them (configurations, tokenizers) stay local too.
+/models/3d/
+/models/voice/
 
 # The first Python experiment (Krea 2) left the repository in 0.6.73: it stays on the branch
 # experiment/krea2-python. What a checkout still holds of it is local.

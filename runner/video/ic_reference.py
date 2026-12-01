@@ -12,7 +12,17 @@ height and width axes multiplied by the factor the LoRA was trained with (its fi
 learned marker of LTX 2.5's keyframes is left off them, as it is off every appended token (see
 `keyframe_marker` in runner.pipelines.ltx25). The pipeline drops them from the result with the
 other appended tokens. As in the IC-LoRA and DFR pipelines of diffusers' LTX2 (Apache-2.0).
+
+(0.6.534) An IC-LoRA whose file does not say its factor is known by its sheet (`icLoras` of
+runner/families/ltx25.json, found by the file's exact size): « Layout to Render » of Lightricks, whose
+header holds only its licence and model version, reads its guide as large as the video (1, what
+Lightricks takes without the key). The sheet also says in how many passes its video is made: two for
+it, as Lightricks' IC-LoRA pipeline makes it (ltx_pipelines/ic_lora.py), the guide read at half the
+size in the first pass, and the second refining without the guide nor the IC-LoRA (`without`).
 """
+
+from contextlib import contextmanager
+import os
 
 ROLE = 'reference_video'
 FACTOR = 'reference_downscale_factor'
@@ -42,22 +52,81 @@ def guides(job):
     return [ref for ref in job['references'] if ref['role'] == ROLE]
 
 
-def validate(job):
-    """Reference videos come with one IC-LoRA, and an IC-LoRA with its reference videos: alone,
-    it would change the model for nothing it can read. Returns the LoRA's downscale factor (None
-    without reference videos)."""
+def sheets():
+    """The IC-LoRAs LTX 2.5 knows by their sheet (runner/families/ltx25.json, `icLoras`)."""
+    from runner.registry import family
+
+    return family('ltx25').get('icLoras', [])
+
+
+def sheet(path):
+    """The sheet of a LoRA file, found by its exact size in bytes, or None."""
+    size = os.path.getsize(path)
+    return next((found for found in sheets() if found['size'] == size), None)
+
+
+def recipe(job):
+    """How the IC-LoRA of a job reads its reference videos: {'lora': its index among the job's
+    LoRAs, 'factor': how much smaller, 'passes': 1 or 2}, or None without reference videos.
+
+    Reference videos come with one IC-LoRA, and an IC-LoRA with its reference videos: alone, it
+    would change the model for nothing it can read. The factor is the one its file declares, else
+    its sheet's; the passes are its sheet's, one without."""
     from runner.models.headers import header
 
-    found = [factor for factor in (downscale_factor(header(item['path'])) for item in job['loras']) if factor]
+    found = []
+    for index, item in enumerate(job['loras']):
+        declared = downscale_factor(header(item['path']))
+        known = sheet(item['path'])
+        factor = declared or (known or {}).get('factor')
+        if factor:
+            found.append(dict(lora=index, factor=factor, passes=(known or {}).get('passes', 1)))
     if len(found) > 1:
         raise ValueError('This LTX2.5 executor supports one IC-LoRA at a time')
     if guides(job):
         if not found:
-            raise ValueError(f'Reference videos require their IC-LoRA (a LoRA whose file declares {FACTOR})')
+            raise ValueError(
+                f'Reference videos require their IC-LoRA (a LoRA whose file declares {FACTOR}, or one LTX 2.5 knows)'
+            )
         return found[0]
     if found:
         raise ValueError('An IC-LoRA needs its reference videos: add them, or remove the LoRA')
     return None
+
+
+def validate(job):
+    """The downscale factor of the job's IC-LoRA, None without reference videos (see `recipe`)."""
+    found = recipe(job)
+    return found and found['factor']
+
+
+@contextmanager
+def without(transformer, pool, source):
+    """The model without one of its LoRAs (`source`, the name of its store in `pool`) for a while:
+    its layers leave it out, the others keep theirs. A layer it shares with other LoRAs reads
+    theirs from a pair merged for the time being (pool.adapter keeps one pair a layer), which
+    leaves the GPU after. Yields how many layers it was taken off."""
+    changed = []
+    for module in transformer.modules():
+        adapters = getattr(module, 'adapters', None)
+        if not adapters or not hasattr(module, 'location') or all(entry[0] != source for entry in adapters):
+            continue
+        kept = [entry for entry in adapters if entry[0] != source]
+        merged = pool.merged.pop(module.location, None) if kept else None
+        changed.append((module, adapters, merged))
+        module.adapters = kept
+    try:
+        yield len(changed)
+    finally:
+        for module, adapters, merged in changed:
+            if merged is not None:
+                made = pool.merged.pop(module.location, None)
+                if made is not None:
+                    size = sum(value.numel() * value.element_size() for value in made)
+                    pool.merged_bytes -= size
+                    pool.bytes -= size
+                pool.merged[module.location] = merged
+            module.adapters = adapters
 
 
 def latent_size(parameters, factor):

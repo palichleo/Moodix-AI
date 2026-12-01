@@ -885,5 +885,46 @@
       "name": "Apache-2.0",
       "url": "https://spdx.org/licenses/Apache-2.0.html"
     }
+  },
+  "depth-anything-v2-small": {
+    "repo": "depth-anything/Depth-Anything-V2-Small-hf",
+    "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+    "folder": true,
+    "size": 99175385,
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    },
+    "files": [
+      {
+        "path": "config.json",
+        "size": 950,
+        "sha256": "c56698d3643dde1f83ea2212759e6b31a22b8f827246a36dd007ee8a22b3ff75"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 775,
+        "sha256": "d41175c0d889477ca8fc67191e540faef14baf6275157b3fdecf78469e6bbf84"
+      },
+      {
+        "path": "model.safetensors",
+        "size": 99173660,
+        "sha256": "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70"
+      }
+    ]
+  },
+  "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors": {
+    "repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
+    "revision": "892901ee494ccc0b19b0928c68c12c230fa3a06b",
+    "path": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
+    "size": 1308787439,
+    "gated": true,
+    "page": "https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render",
+    "license": {
+      "name": "LTX-2.x Community License Agreement",
+      "url": "https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x",
+      "limits": "Licence payante à partir de 10 millions de dollars de chiffre d’affaires annuel. Pas dans un produit ou un service en concurrence directe avec ceux de Lightricks sans leur accord. Les sorties publiées doivent être signalées comme créées par une machine ; le filigrane et les marques de provenance ne se retirent pas.",
+      "restricted": true
+    }
   }
 }

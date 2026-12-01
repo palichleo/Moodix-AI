@@ -270,6 +270,16 @@
       }
     ]
   },
+  "icLoras": [
+    {
+      "name": "Layout to Render",
+      "file": "ltx-2.5-22b-ic-lora-layout-to-render-1.0.safetensors",
+      "size": 1308787439,
+      "factor": 1,
+      "passes": 2,
+      "note": "Filme la scène d’une maquette grise. Fichier sans facteur ; voir runner/video/ic_reference.py."
+    }
+  ],
   "profiles": ["width", "height", "steps", "frames", "fps"],
   "template": {
     "name": "LTX2.5 video",

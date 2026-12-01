@@ -186,9 +186,20 @@ def assemble(params, config, progress):
     return montage.assemble(params, validate_config(config), progress)
 
 
+def make_scene(params, config):
+    """(0.6.536) The grey scene of a first image, for the page to film along the camera of the ball
+    (runner.scene): on the processor, no video memory."""
+    from runner.scene import make_scene as made
+
+    return made(params, validate_config(config))
+
+
 def unload():
     """Everything the worker keeps between generations leaves RAM and VRAM: the model files
     held in RAM (and pinned for fast transfers), then the GPU allocator's cache."""
+    scene = sys.modules.get('runner.scene')
+    if scene is not None:
+        scene.drop()
     residency = sys.modules.get('runner.models.residency')
     freed = 0.0
     if residency is not None:

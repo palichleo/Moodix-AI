@@ -1,6 +1,6 @@
 """Native distilled LTX2.5: encode, bounded INT8 sample, tiled diffusion decode."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import gc
 import sys
 import time
@@ -59,7 +59,8 @@ def first_pass_size(parameters, components, guided=False):
     result is doubled in latent space and three steps at the full size restore the detail:
     the model's own two-pass recipe. Odd latent sizes round the half up; the doubled result
     is cropped back. A video `guided` by reference videos is made in one pass, at its size:
-    they are read at that size (runner.video.ic_reference).
+    they are read at that size (runner.video.ic_reference). (0.6.534) Its IC-LoRA's sheet may say two
+    passes: it is not `guided` here then, the first reads them at half the size.
     """
     if guided or 'upscaler' not in components:
         return None
@@ -304,10 +305,14 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
     subjects = sum(ref['role'] == 'msr_image' for ref in job['references'])
     from runner.video import ic_reference
 
-    # The reference videos of an IC-LoRA, in their order, and how much smaller it reads them.
+    # The reference videos of an IC-LoRA, in their order, how much smaller it reads them, and in how
+    # many passes its video is made (its sheet's, runner.video.ic_reference).
     guides = ic_reference.guides(job)
-    factor = ic_reference.validate(job) or 1
-    first = first_pass_size(p, job['components'], bool(guides))
+    recipe = ic_reference.recipe(job) or dict(factor=1, passes=1)
+    factor, two_guided = recipe['factor'], bool(guides) and recipe['passes'] == 2
+    first = first_pass_size(p, job['components'], bool(guides) and not two_guided)
+    # What the second pass reads beside the video: nothing when guided in two.
+    refined_guides = 0 if two_guided else len(guides)
     require(
         'LTX 2.5',
         working_gib(p, *(first or (p['width'], p['height'])), subjects, len(guides), factor),
@@ -422,9 +427,11 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
         # are built (below).
         beside = 0.0
 
-        def share(width, height):
-            """GiB of the DiT kept on the GPU while sampling at this size."""
-            working = working_gib(p, width, height, subjects, len(guides), factor)
+        def share(width, height, references=None):
+            """GiB of the DiT kept on the GPU while sampling at this size, beside these many
+            reference videos (all of them unless said)."""
+            references = len(guides) if references is None else references
+            working = working_gib(p, width, height, subjects, references, factor)
             kept = max(0, free - beside - working - AHEAD_GIB)
             return min(config['cacheGiB'], kept) if 'cacheGiB' in config else kept
 
@@ -493,7 +500,9 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             # beyond the first is locked too when RAM allows, else read from the file as before.
             reserve = int(RAM_RESERVE_GIB * 1024**3)
             copied = hot.streamed().get('model', ())
-            later = max(LOCK_MARGIN_GIB, budget - share(p['width'], p['height'])) if first else LOCK_MARGIN_GIB
+            later = LOCK_MARGIN_GIB
+            if first:
+                later = max(LOCK_MARGIN_GIB, budget - share(p['width'], p['height'], refined_guides))
             locked = stores['model'].keep(copied, reserve, spare=hot.streamed(later, onward=True).get('model', ()))
             if not locked and first:
                 locked = stores['model'].keep(
@@ -729,7 +738,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             if first:
                 # The full size leaves less room for weights: all of them leave the GPU, so that
                 # what is free is in one piece for the upscaler and the larger activations.
-                budget = share(p['width'], p['height'])
+                budget = share(p['width'], p['height'], refined_guides)
                 hot.resize(0)
                 progress(stage='upscaling video latents', gpu_cache_limit_gib=round(budget, 3))
                 with open_store(job['components']['upscaler'], False) as source:
@@ -748,19 +757,28 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 # Where the first pass left the noise: the second starts there, and so does its
                 # retry below (0.6.268), not where its failed attempt left it.
                 state = generator.get_state()
-                try:
-                    video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
-                except torch.OutOfMemoryError:
-                    video = None
-                if video is None:
-                    # Memory ran short with weights kept on the GPU: three steps again with
-                    # none kept (each a little slower) cost far less than starting over.
-                    due.clear()
-                    hot.resize(0)
-                    generator.set_state(state)
-                    progress(stage='refining video', gpu_cache_limit_gib=0)
-                    video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
-                    budget = 0
+                # (0.6.534) A video guided in two passes refines without its guide and its IC-LoRA,
+                # which the model gets back after, whatever happens.
+                muted = nullcontext(0)
+                if two_guided:
+                    pipe.ic_references = []
+                    muted = ic_reference.without(transformer, hot, 'lora-' + str(recipe['lora']))
+                with muted as layers:
+                    if two_guided:
+                        progress(stage='refining video', ic_lora='off', layers_muted=layers)
+                    try:
+                        video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
+                    except torch.OutOfMemoryError:
+                        video = None
+                    if video is None:
+                        # Memory ran short with weights kept on the GPU: three steps again with
+                        # none kept (each a little slower) cost far less than starting over.
+                        due.clear()
+                        hot.resize(0)
+                        generator.set_state(state)
+                        progress(stage='refining video', gpu_cache_limit_gib=0)
+                        video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
+                        budget = 0
             video = video.cpu()
             audio_latents = _audio.cpu()
             cache = dict(
@@ -827,7 +845,9 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             timeOffsets=list(range(-len(msr_refs), 0)),
         )
     if guides:
-        metadata['referenceVideos'] = dict(count=len(guides), downscaleFactor=factor, strength=1.0, encoded=encoded)
+        metadata['referenceVideos'] = dict(
+            count=len(guides), downscaleFactor=factor, strength=1.0, encoded=encoded, passes=recipe['passes']
+        )
     # (0.6.242) A clip whose camera is changed is written as the job it was asked by, with its own sound.
     if finish is not None:
         result = finish(pixels, metadata)
