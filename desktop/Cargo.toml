@@ -8,7 +8,8 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# « unstable » : deux vues dans une fenêtre (la barre de titre, et la page de Moodix sous elle).
+tauri = { version = "2", features = ["unstable"] }
 
 [profile.release]
 opt-level = "s"

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Moodix</title>
+<!-- La barre de titre (claude_design/maquette-logiciel, écran 07) : l'Éclipse, la zone qui déplace la fenêtre,
+     Réduire · Agrandir · Fermer. 36 px ; Fermer sans rouge (l'ambre est la seule couleur d'alerte). -->
+<style>
+  :root { --bg: #0c0b0e; --text-1: #eee8de; --text-2: #aaa7af; --text-4: #615e67; --hover: rgba(238, 232, 222, 0.07); }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
+  .barre { display: flex; align-items: center; height: 36px; padding: 0 4px 0 13px; box-sizing: border-box;
+    box-shadow: inset 0 -1px 0 rgba(238, 232, 222, 0.05); user-select: none; }
+  .barre-logo { width: 16px; height: 16px; color: var(--text-1); pointer-events: none; }
+  .barre-zone { flex: 1 1 auto; align-self: stretch; }
+  .barre-boutons { display: flex; gap: 2px; }
+  .barre-bouton { display: grid; place-items: center; width: 38px; height: 28px; padding: 0; border: 0;
+    border-radius: 8px; background: transparent; color: var(--text-2); }
+  .barre-bouton svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3;
+    stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .barre-bouton:hover { background: var(--hover); color: var(--text-1); }
+  .barre-bouton.is-fermer:hover { background: rgba(238, 232, 222, 0.14); color: #ffffff; }
+  [data-active='false'] :is(.barre-logo, .barre-bouton) { color: var(--text-4); }
+  [data-etat='agrandie'] .icone-agrandir, [data-etat='normale'] .icone-restaurer { display: none; }
+</style>
+<body>
+<header class="barre" data-etat="normale" data-active="true" data-tauri-drag-region>
+  <svg class="barre-logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15.2" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z" fill="currentColor" stroke="none"/></svg>
+  <div class="barre-zone" data-tauri-drag-region></div>
+  <div class="barre-boutons">
+    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5h8"/></svg></button>
+    <button type="button" class="barre-bouton" id="agrandir" aria-label="Agrandir" title="Agrandir">
+      <svg class="icone-agrandir" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.8"/></svg>
+      <svg class="icone-restaurer" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="4.5" width="7" height="7" rx="1.6"/><path d="M4.6 4.5V3.9c0-.77.63-1.4 1.4-1.4h4.1c.77 0 1.4.63 1.4 1.4V8c0 .77-.63 1.4-1.4 1.4h-.6"/></svg>
+    </button>
+    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3.5 3.5 7 7M10.5 3.5l-7 7"/></svg></button>
+  </div>
+</header>
+<script>
+  const fenetre = window.__TAURI__.window.getCurrentWindow(),
+    barre = document.querySelector('.barre'),
+    agrandir = document.getElementById('agrandir');
+  async function etat() {
+    const grande = await fenetre.isMaximized();
+    barre.dataset.etat = grande ? 'agrandie' : 'normale';
+    agrandir.title = grande ? 'Restaurer' : 'Agrandir';
+    agrandir.setAttribute('aria-label', agrandir.title);
+  }
+  document.getElementById('reduire').onclick = () => fenetre.minimize();
+  agrandir.onclick = () => fenetre.toggleMaximize();
+  document.getElementById('fermer').onclick = () => fenetre.close();
+  fenetre.onResized(etat);
+  fenetre.onFocusChanged(({ payload }) => (barre.dataset.active = String(payload)));
+  addEventListener('contextmenu', event => event.preventDefault());
+  etat();
+</script>
+</body>
+</html>
