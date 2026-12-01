@@ -52,7 +52,7 @@ import { setupFirstLaunch } from './first-launch.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
-import { saysGo } from './studio-explain.mjs';
+import { saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
@@ -3042,6 +3042,10 @@ async function sendFilm(message, talkId, { show = true, said = '', call = null }
     held = state.studio.heldProject();
   if (held && held !== project)
     throw new Error('Une création est en cours dans un autre projet : montez ce film après elle.');
+  // (0.6.558, relecture B1) The Bobine lays it in the project shown: another one opened during the answer, it is not
+  // laid there (its bobine came in P2, named after this conversation of P1). It stays « non posé » in its
+  // conversation, its receipt offering it again there.
+  if ((state.projectId || 'inbox') !== project) return;
   const reel = state.studio.bobine(),
     waits = reel.filmWait().kind === 'bobine',
     bobine = await reel.film({ request: data.request, name: filmName(talkId), said, call });
@@ -3217,7 +3221,10 @@ async function againTake(failed, { edit = false, figure = null, container }) {
     history = [...state.messages];
   updateControls();
   try {
-    const request = await (await api('tools/again', { requestId: failed.requestId }, { signal })).json();
+    const asked = { requestId: failed.requestId, ...(edit ? { edit: true } : {}) },
+      request = await (await api('tools/again', asked, { signal })).json();
+    // (0.6.558, relecture A2) To be changed first: it waits for « Générer » whatever the settings (held by the server).
+    if (edit) request.autoAllow = false;
     figure?.remove();
     // (0.6.551) « Modifier la proposition »: set in the Studio, followed there; a model the Studio has not (an
     // action on a take) asks in the window of confirmation.
@@ -3854,17 +3861,44 @@ function sendAfterDictation() {
         },
   );
 }
+/**
+ * (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, as the voice sends
+ * one (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
+ * Alone: the draft of the Chat (its words, its files) stays in its box. True once it has left, false when it could not:
+ * its field keeps it then.
+ */
+function answerQuestion(text) {
+  return new Promise(resolve => {
+    if (state.sendHeld) return resolve(false);
+    sendMessage({ preventDefault() {}, answer: text, sent: () => resolve(true) }).then(
+      () => resolve(false),
+      () => resolve(false),
+    );
+  });
+}
 async function sendMessage(event) {
   event.preventDefault();
+  // (0.6.558, relecture B2) The answer to a question of the Studio (answerQuestion): its words alone, not the box's.
+  const answer = typeof event.answer === 'string' ? event.answer.trim() : null,
+    origin = state.conversationId;
+  // Its proposal gone, an answer that could not leave: back in the box of the Chat, or said, never lost in silence.
+  const unsent = () => {
+    if (answer === null) return;
+    if (shownHere(origin) && !$('prompt').value.trim()) {
+      $('prompt').value = answer;
+      updateControls();
+    } else notice('Votre réponse n’est pas partie : « ' + answer + ' ».');
+  };
   // (0.6.514) The arrow pressed while the dictation listens or writes in the box: it ends, and the message leaves
   // after it. Sent from elsewhere (« Reprendre la demande »): nothing, as before, while its words are to come.
-  if (state.dictation?.busy('chat')) return event.submitter === $('send') ? sendAfterDictation() : undefined;
+  if (answer === null && state.dictation?.busy('chat'))
+    return event.submitter === $('send') ? sendAfterDictation() : undefined;
   // One work at a time (0.6.81): written in another conversation, the message waits for its end.
   if (state.work && !shownHere(state.work.conversationId)) return notice(workHeld());
-  if ($('send').disabled) {
+  if (answer === null ? $('send').disabled : state.sendHeld) {
     // (0.6.466, B3) Written while a creation is made here (a take, the queue of the Studio): the message waits, and
     // Entrée says why. It said nothing.
-    const written = $('prompt').value.trim() || state.images.length || state.videos.length,
+    const written = answer || $('prompt').value.trim() || state.images.length || state.videos.length,
       making = (state.status?.toolJob && !state.status.toolJob.blocked) || state.studio?.queueHolds?.();
     if (written && making) notice(state.studio?.queueReason?.() || 'Le chat attend la fin de la génération en cours.');
     return;
@@ -3875,20 +3909,32 @@ async function sendMessage(event) {
     const written = state.conversationId;
     // (0.6.551) « vas-y » alone, typed or said: its « Générer » there. Declined by it, the same proposal came back
     // to wait for « Générer » again.
-    const go = !state.images.length && !state.videos.length && saysGo($('prompt').value);
-    if (go && state.studio?.go?.()) {
-      $('prompt').value = '';
-      return updateControls();
+    // (0.6.558, relecture A3) « Oui », « OK », « D’accord » alone too, to a proposal that asks no question (to a
+    // question, they are its answer). (B3) Said before the proposal is set, it waits for it; greyed, « Générer »
+    // stays so and says why: the words stay in the box, never taken for a refusal.
+    const words = answer ?? $('prompt').value,
+      bare = answer !== null || (!state.images.length && !state.videos.length),
+      go = bare && (saysGo(words) || (saysYes(words) && !state.studio?.asking?.()));
+    if (go && state.studio?.proposing?.()) {
+      const pressed = (await state.studio.go?.()) ?? { gone: true };
+      if (pressed.went) {
+        if (answer === null && $('prompt').value === words) $('prompt').value = '';
+        event.sent?.();
+        return updateControls();
+      }
+      if (!pressed.gone) return notice(pressed.why || 'La proposition ne peut pas partir maintenant.');
     }
     if (!state.studio?.decline?.()) return;
     await state.turnEnded;
-    if (state.generating) return;
+    if (state.generating) return unsent();
     // Another conversation opened while that turn ended, or the box emptied (0.6.332): what the box holds now
     // is not this message (the draft of the other one left in it). Its own waits in the draft of its conversation.
-    if (!shownHere(written) || (!$('prompt').value.trim() && !state.images.length && !state.videos.length)) return;
+    const empty = !$('prompt').value.trim() && !state.images.length && !state.videos.length;
+    if (!shownHere(written) || (answer === null && empty)) return unsent();
   }
   // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
   if (!state.status?.remote && (!state.config.enginePath || !state.config.modelPath)) {
+    unsent();
     notice('Choisissez votre LLM dans Paramètres › Moodix AI avant le premier envoi.');
     return openSettings();
   }
@@ -3896,6 +3942,7 @@ async function sendMessage(event) {
   updateControls();
   try {
     if (!(await assetsUI.flush())) {
+      unsent();
       notice('La description de ressource n’a pas été enregistrée. Réessayez avant l’envoi.');
       return;
     }
@@ -3906,10 +3953,10 @@ async function sendMessage(event) {
   // Without the history, the conversation set aside would be reached no more (0.6.90): asked before
   // anything of the message is kept or shown, so that a « non » leaves nothing (its images copied, the
   // identifier of a conversation not begun, under which its draft was kept then).
-  if (!mayBeginBeside()) return;
+  if (!mayBeginBeside()) return unsent();
   // The label of a shortcut (« Image × », the listener of the capture) begins it (0.6.330); with an image
   // alone, what it asks is the message (it left as « Décris les images. »).
-  const typed = $('prompt').value.trim(),
+  const typed = answer ?? $('prompt').value.trim(),
     asked = event.label?.dataset.prompt ?? '',
     text = !asked || typed.startsWith(asked.trim()) ? typed : typed ? asked + typed : asked.trim();
   state.conversationId ||= crypto.randomUUID();
@@ -3921,7 +3968,7 @@ async function sendMessage(event) {
   state.preparing = true;
   updateControls();
   try {
-    images = await storeAttachments(state.images, state.conversationId);
+    images = await storeAttachments(answer !== null ? [] : state.images, state.conversationId);
   } catch (error) {
     notice(`Image jointe non enregistrée : ${error.message}`);
     return;
@@ -3929,10 +3976,10 @@ async function sendMessage(event) {
     state.preparing = false;
     updateControls();
   }
-  const videos = state.videos;
+  const videos = answer !== null ? [] : state.videos;
   const content = userContent(withVideos(text, videos), images);
-  // (The line of a message that waited in the box goes: this one leaves, 0.6.103.)
-  dropUnsentNote();
+  // (The line of a message that waited in the box goes: this one leaves, 0.6.103. Not for an answer: it stays.)
+  if (answer === null) dropUnsentNote();
   const history = [...state.messages, { role: 'user', content }],
     userView = userMessage(text, images, videos);
   state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
@@ -3966,12 +4013,16 @@ async function sendMessage(event) {
   });
   turnActions();
   $('welcome').hidden = true;
-  $('prompt').value = '';
-  // Its label goes with it; one chosen meanwhile is for the next message (0.6.330).
-  if (event.label && event.label === promptLabel) setPromptLabel(null);
-  state.images = [];
-  state.videos = [];
-  renderAttachments();
+  if (answer === null) {
+    $('prompt').value = '';
+    // Its label goes with it; one chosen meanwhile is for the next message (0.6.330).
+    if (event.label && event.label === promptLabel) setPromptLabel(null);
+    state.images = [];
+    state.videos = [];
+    renderAttachments();
+  }
+  // (0.6.558) An answer of the Studio has left: its field may be emptied now.
+  event.sent?.();
   state.waitingForModel = true;
   state.controller = new AbortController();
   state.stickToBottom = true;
@@ -4303,6 +4354,8 @@ async function sendMessage(event) {
         }
         break;
       }
+      // (0.6.558, relecture A9) Asked again, it ended by a call: the note of its reflection cut is no longer true.
+      if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
       await historyWrite;
       // Nor a creation (0.6.103): a save of this answer was refused, another tab having written the
       // conversation meanwhile. Its words stay; the conversation is read again once the turn is over.
@@ -4807,7 +4860,8 @@ async function sendMessage(event) {
                     // them there, as runForTurn's. Set in the Studio of the one shown, it took its
                     // drafts and put this conversation's take on its screen.
                     // (0.6.551) Its receipt in the Chat says what it waits for (« Attend « Générer » »).
-                    card.waiting?.(proposal.autoAllow !== true);
+                    // (0.6.558, relecture B4) With its question: « Attend votre réponse », the question shown.
+                    card.waiting?.(proposal.autoAllow !== true, proposal.question || request.question || '');
                     await backHere(talkId, abort);
                     // With the words Moodix wrote for it, said at the top of the Studio (0.6.95).
                     // Not brought on screen when the user was elsewhere: it waits there for its receipt.
@@ -5751,13 +5805,8 @@ const studioUI = setupStudio({
   openAgent: () => void openChat(),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
-  // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, as the voice
-  // sends one (it declines the proposal that waits, sendMessage; the model proposes again with it).
-  answer: text => {
-    appended($('prompt'), text);
-    updateControls();
-    $('chat-form').requestSubmit();
-  },
+  // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
+  answer: text => answerQuestion(text),
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.
   openStudio: () => showStudio(),
   // A take of its Chat being made (0.6.96): in the Studio of that conversation, its screen and its settings.

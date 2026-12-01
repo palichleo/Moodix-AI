@@ -274,3 +274,11 @@ const GO = new RegExp(
   'iu',
 );
 export const saysGo = text => GO.test(String(text ?? '').trim());
+/**
+ * (0.6.558, relecture A3) An accord alone: « Oui. », « OK. », « D’accord. », « Ouais. », « Parfait. ». To a proposal
+ * that waits without a question, it is a « vas-y » (the voice says « La vidéo attend votre accord. »: answered so, it
+ * was declined); to a question, it is the answer (app.js, sendMessage).
+ */
+const YES =
+  /^(?:oui|ouais|ok|okay|d[’']accord|parfait|bien sûr)(?:[\s,]+(?:oui|ok|d[’']accord|merci|parfait))*[\s.!…]*$/iu;
+export const saysYes = text => YES.test(String(text ?? '').trim());

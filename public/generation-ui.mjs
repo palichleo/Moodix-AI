@@ -18,6 +18,10 @@ export const receiptKind = (media, model = '') =>
   [RECEIPT_KINDS[media] ?? RECEIPT_KINDS.image, model].filter(Boolean).join(' · ');
 // (0.6.551) What it waits for or where it is at, at its right (moodix.css: small capitals).
 export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: 'Créée dans le Studio' };
+// (0.6.558, relecture B4) A proposal that asks a question: it waits for an answer, its question where « Dans le
+// Studio » is said.
+RECEIPT.answer = 'Attend votre réponse';
+RECEIPT.where = 'Dans le Studio';
 /** A length as the Studio writes it everywhere (moodix-design.md 27): « 05.04 S » in capitals. */
 const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
 const figures = value => twoFigures(value) + ' S';
@@ -241,7 +245,7 @@ export function setupGenerationUI({
       // its picture, « PRISE 7 », « Image · Krea 2 », « Créée dans le Studio » and « Ouvrir ». Nothing to set in it.
       const text = node('div', 'card-text');
       title = node('span', 'card-title', receiptKind(request.mediaType, request.workflowName));
-      meta = node('span', 'card-meta', 'Dans le Studio');
+      meta = node('span', 'card-meta', RECEIPT.where);
       status = node('span', 'card-status');
       text.append(title, meta);
       open = node('button', 'card-open proposal-go');
@@ -873,10 +877,17 @@ export function setupGenerationUI({
       withdraw,
       finish,
       dispose,
-      /** (0.6.551) A receipt whose proposal waits for the user in the Studio (`on`), or no longer does. */
-      waiting(on = true) {
+      /**
+       * (0.6.551) A receipt whose proposal waits for the user in the Studio (`on`), or no longer does. (0.6.558) With
+       * its `question`: it waits for an answer, and shows the question (not seen when the Studio is not on screen).
+       */
+      waiting(on = true, question = '') {
         if (!compact || disposed || finished || record) return;
-        for (const target of tiles) if (target.status) target.status.textContent = on ? RECEIPT.waiting : '';
+        const asking = on && Boolean(String(question).trim());
+        for (const target of tiles) {
+          if (target.status) target.status.textContent = on ? (asking ? RECEIPT.answer : RECEIPT.waiting) : '';
+          if (target.meta) target.meta.textContent = asking ? String(question).trim() : RECEIPT.where;
+        }
       },
       async load(conversationId, runId) {
         try {

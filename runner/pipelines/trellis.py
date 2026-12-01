@@ -31,6 +31,9 @@ NETWORKS = dict(
 STEPS = ('sparse_structure_sampler', 'slat_sampler')
 # glTF has y up; TRELLIS makes its objects with z up.
 Z_UP_TO_Y_UP = ((1, 0, 0), (0, 0, -1), (0, 1, 0))
+# (0.6.558, relecture B8) Said under the screen of the Studio when TRELLIS draws nothing from the image (no voxel,
+# no surface): in French and short, where an English sentence was said before.
+NOTHING_MADE = 'Cette image n’a donné aucun objet : essayez-en une autre.'
 
 
 def _source(job):
@@ -161,7 +164,7 @@ def generate(job, config, progress):
             done[0] += args['sparse_structure_sampler']['params']['steps']
             voxels = int(coords.shape[0])
             if not voxels:
-                raise RuntimeError('TRELLIS made no voxel of this image')
+                raise RuntimeError(NOTHING_MADE)
             with Stage(torch, 'latent', facts):
                 progress(stage='loading latent')
                 flow = network('slat_flow_model')
@@ -191,7 +194,7 @@ def generate(job, config, progress):
         torch.cuda.empty_cache()
     card_seconds = round(time.perf_counter() - start, 2)
     if not faces.shape[0]:
-        raise RuntimeError('TRELLIS made no surface of this image')
+        raise RuntimeError(NOTHING_MADE)
     vertices = vertices @ np.array(Z_UP_TO_Y_UP, dtype=np.float32)
 
     progress(stage='reducing faces')

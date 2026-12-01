@@ -725,14 +725,16 @@ test('(0.6.551) « vas-y » alone to a proposal that waits is its « Générer �
   assert.match(
     app,
     new RegExp(
-      String.raw`const go = !state\.images\.length && !state\.videos\.length && saysGo\(\$\('prompt'\)\.value\);` +
-        String.raw`\s+if \(go && state\.studio\?\.go\?\.\(\)\) \{[\s\S]{0,80}` +
+      // (0.6.558, relecture A3 and B3) An accord alone too, without a question; pressed once it is set, never past
+      // « Générer » greyed (its reason said, the words kept): never taken for a refusal.
+      String.raw`go = bare && \(saysGo\(words\) \|\| \(saysYes\(words\) && !state\.studio\?\.asking\?\.\(\)\)\);` +
+        String.raw`\s+if \(go && state\.studio\?\.proposing\?\.\(\)\) \{` +
+        String.raw`\s+const pressed = \(await state\.studio\.go\?\.\(\)\) \?\? \{ gone: true \};[\s\S]{0,300}` +
+        String.raw`if \(!pressed\.gone\) return notice\([\s\S]{0,80}\s+\}` +
         String.raw`\s+if \(!state\.studio\?\.decline\?\.\(\)\) return;`,
     ),
   );
   const studio = (await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(
-    studio,
-    /go: \(\) => \(proposal\?\.values && !working && !checking \? \(void approve\(\), true\) : false\),/,
-  );
+  assert.match(studio, /go: \(\) => goWhenSet\(\),/);
+  assert.match(studio, /const why = greyedWhy\(\);\n\s+if \(why\) return \{ why: why\.text \};\n\s+void approve\(\);/);
 });

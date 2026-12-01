@@ -8144,12 +8144,66 @@ test('(0.6.551) « vas-y » to the proposal that waits is its « Générer »; n
     { tools, runs } = replayStudio();
   const page = await studioPage(tools, {}, { runs, targets: true });
   try {
-    assert.equal(page.studio.go(), false);
+    assert.deepEqual(await page.studio.go(), { gone: true });
     const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await until(setAndWaiting(page));
-    assert.equal(page.studio.go(), true);
+    assert.deepEqual(await page.studio.go(), { went: true });
     assert.equal(await answer, 'once');
-    assert.equal(page.studio.go(), false);
+    assert.deepEqual(await page.studio.go(), { gone: true });
+  } finally {
+    page.restore();
+  }
+});
+
+test('(0.6.558) « vas-y » said before the proposal is set waits for it, never past « Générer » greyed', async () => {
+  // (Relecture B3) Said at once, it found no values yet: false, and the Chat declined the proposal. Set, it went
+  // past what greys « Générer » (its model not ready here).
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  const page = await studioPage(tools, {}, { runs, targets: true });
+  try {
+    const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal),
+      early = page.studio.go();
+    assert.equal(page.studio.asking(), false);
+    assert.deepEqual(await early, { went: true });
+    assert.equal(await answer, 'once');
+  } finally {
+    page.restore();
+  }
+  const greyed = replayStudio();
+  for (const workflow of greyed.tools.create_video)
+    workflow.unavailable = 'Ce modèle n’est pas prêt sur cet ordinateur.';
+  const held = await studioPage(greyed.tools, {}, { runs: greyed.runs, targets: true });
+  try {
+    let answered = false;
+    void held.studio
+      .propose(structuredClone(recorded.request), new AbortController().signal)
+      .then(() => (answered = true), () => (answered = true));
+    assert.deepEqual(await held.studio.go(), { why: 'Ce modèle n’est pas prêt sur cet ordinateur.' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(answered, false, 'it still waits for « Générer »');
+    assert.equal(held.studio.proposing(), true);
+  } finally {
+    held.restore();
+  }
+});
+
+test('(0.6.558) the cube of the maquette under a proposal of Moodix AI: greyed, why in its bubble', async () => {
+  // (Relecture B6) Lit under a proposal of LTX 2.5: its scene was made, but « Générer » makes the video without it.
+  const { MAQUETTE_SAID } = await import('../public/maquette.mjs');
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  Object.assign(tools.create_video[1], { family: 'ltx25', camera: true });
+  const page = await studioPage(tools, {}, { runs, targets: true });
+  try {
+    const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal);
+    await until(setAndWaiting(page));
+    const cube = () => page.body.find('maquette-vue-tab').find(tab => tab.dataset.maquette === 'cube');
+    assert.deepEqual([cube().dataset.tip, cube().attributes['aria-disabled']], [MAQUETTE_SAID.proposed, 'true']);
+    assert.equal(page.asked.some(([route]) => route === 'studio/scene'), false);
+    page.studio.decline();
+    assert.equal(await answer, 'deny');
+    assert.notEqual(cube().dataset.tip, MAQUETTE_SAID.proposed);
   } finally {
     page.restore();
   }
@@ -8339,6 +8393,40 @@ test('(0.6.552) the question of Moodix AI over « Générer »: its answer typed
     assert.equal(asked(), null, 'nothing asked while its take is made');
   } finally {
     restore();
+  }
+});
+
+test('(0.6.558) the field of the question is emptied once its answer has left only', async () => {
+  // (Relecture B2) Emptied before: « Envoyer » greyed, the answer disappeared from it without a word.
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  let leaves = false;
+  const answers = [];
+  const answer = async text => (answers.push(text), leaves);
+  const page = await studioPage(tools, {}, { runs, targets: true, extra: { answer } });
+  const words = () => page.body.find('studio-ask')[0].find('studio-ask-words')[0];
+  try {
+    const question = 'Plutôt au couchant, ou en plein jour ?';
+    void page.studio.propose({ ...structuredClone(recorded.request), question }, new AbortController().signal, {});
+    await until(setAndWaiting(page));
+    words().value = 'Au couchant';
+    words().oninput();
+    words().onkeydown({ key: 'Enter', preventDefault() {} });
+    await settle();
+    assert.deepEqual(answers, ['Au couchant']);
+    assert.equal(words().value, 'Au couchant', 'not left: kept');
+    page.studio.render();
+    assert.equal(words().value, 'Au couchant', 'kept from one drawing to the next');
+    leaves = true;
+    words().onkeydown({ key: 'Enter', preventDefault() {} });
+    await settle();
+    assert.deepEqual(answers, ['Au couchant', 'Au couchant']);
+    assert.equal(words().value, '');
+    page.studio.render();
+    assert.equal(words().value, '');
+    page.studio.decline();
+  } finally {
+    page.restore();
   }
 });
 

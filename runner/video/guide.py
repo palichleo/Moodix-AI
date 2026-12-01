@@ -14,6 +14,8 @@ import sys
 
 FPS = 24
 SETTINGS = ('-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart')
+# (0.6.558, relecture B8) Said under the screen of the Studio (lib/maquette.mjs, encodeGuide): « No frame to write ».
+NO_FRAME = 'La maquette n’a donné aucune image à filmer.'
 
 
 def command(frames, out, ffmpeg):
@@ -28,7 +30,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     frames = Path(args.frames)
     if not (frames / '0000.png').is_file():
-        sys.exit('No frame to write')
+        sys.exit(NO_FRAME)
     import imageio_ffmpeg
 
     subprocess.run(command(frames, args.out, imageio_ffmpeg.get_ffmpeg_exe()), check=True)

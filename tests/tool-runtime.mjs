@@ -898,6 +898,29 @@ test('a failed creation made again by itself is no longer an image of its series
   assert.equal(rt.owed, null);
 });
 
+test('(0.6.558) « Modifier la proposition » of a failed take waits for « Générer », whatever is set', async () => {
+  // (Relecture A2) Images allowed to go by themselves: the proposal to change went off at once in the Studio.
+  let runs = 0;
+  const { rt, ask, make } = seriesFixture({
+    run: async () => {
+      if (++runs === 1) throw Error('échec');
+      return { outputs: [{ filename: 'x.png', subfolder: '', type: 'output' }] };
+    },
+  });
+  const first = await ask(2);
+  assert.equal((await make(first)).state, 'error');
+  // « Relancer » goes as the settings say; « Modifier la proposition » (`edit`) waits.
+  assert.equal((await rt.again({ requestId: first.requestId })).autoAllow, true);
+  const changed = await rt.again({ requestId: first.requestId, edit: true });
+  assert.equal(changed.autoAllow, false);
+  await assert.rejects(
+    rt.execute({ requestId: changed.requestId, permission: 'auto', approvalToken: changed.approvalToken }),
+    /attend « Générer »|autorisation/,
+  );
+  assert.equal(runs, 1, 'nothing started by itself');
+  assert.equal((await make(changed)).state, 'done');
+});
+
 test('a call gets an identifier of its own in its conversation when a service gives each the same one (0.6.87)', async () => {
   // « functions.create_image:0 » in each answer (made « functions_create_image_0 » by the chat): the
   // take of a page reloaded meanwhile went to the first call of that identifier, and Claude refuses

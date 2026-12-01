@@ -129,6 +129,9 @@ const GO_WORDS = new Set([
   'bas', 'pass',
 ]);
 const TO_WORDS = new Set(['moi', 'nous', 'dans', 'sur', 'à', 'a', 'au', 'aux', 'vers', 'en', 'la', 'le', 'les', 'l']);
+// (0.6.558, relecture A4) « Montre-moi le chat », « regarde le chat »: the animal of a take, a request. To the page
+// Chat, a word that goes there only (« va », « retourne », « reviens », « ouvre »…), never one that looks.
+const LOOK_WORDS = new Set(['montre', 'montrez', 'affiche', 'affichez', 'regarde', 'regardez']);
 const POLITE = /(?:\s(?:s il te plait|s il te plaît|s il vous plait|s il vous plaît|stp|svp|maintenant|merci))+$/;
 /** (0.6.556) The page a phrase heard asks for alone: 'chat', 'studio', 'bobine', 'library', or ''. */
 export function pageAsked(text) {
@@ -136,7 +139,7 @@ export function pageAsked(text) {
   if (words.length < 2 || words.length > 9) return '';
   const said = words.join(' ').replace(POLITE, '').split(' '),
     page = PAGE_WORDS[said.at(-1)] ?? '';
-  if (!page || !GO_WORDS.has(said[0])) return '';
+  if (!page || !GO_WORDS.has(said[0]) || (page === 'chat' && LOOK_WORDS.has(said[0]))) return '';
   return said.slice(1, -1).every(word => TO_WORDS.has(word)) ? page : '';
 }
 /** What the voice says once the page is shown (the mock-up of 1/12, h3). */

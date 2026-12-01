@@ -2584,7 +2584,11 @@ export async function createApplication({
         return send(200, { released, status: status() });
       }
       // (0.6.548) The scene of a start image at the size of the take, for its maquette (lib/maquette.mjs).
-      if (path === '/api/studio/scene') return send(200, await maquette.scene(body));
+      if (path === '/api/studio/scene') {
+        // (0.6.558, relecture C4) Not during an update or a shutdown, as its guide.
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        return send(200, await maquette.scene(body));
+      }
       // A creation leaves the Studio of its conversation (or the former Studio); its file stays in output.
       if (path === '/api/studio/delete') {
         if (runtime.active || clearingHistory || persistingGallery) throw problem('Une opération est en cours.', 409);

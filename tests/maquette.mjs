@@ -220,6 +220,9 @@ test('(0.6.548) why the cube is greyed: the model, a new video, the start image,
   assert.equal(maquetteReason({ ...ready, workflow: wan }, none), PAGE_SAID.model('Wan 2.2'));
   assert.equal(PAGE_SAID.model('Wan 2.2'), 'Wan 2.2 ne suit pas une maquette : LTX 2.5 le fait.');
   assert.equal(maquetteReason({ ...ready, other: true }, none), PAGE_SAID.other);
+  // (0.6.558, relecture B6) Under a proposal of Moodix AI, made without a guide: greyed, said in its bubble.
+  assert.equal(maquetteReason({ ...ready, proposed: true }, none), PAGE_SAID.proposed);
+  assert.equal(PAGE_SAID.proposed, 'La vidéo proposée par Moodix AI ne suit pas la maquette.');
   assert.equal(
     maquetteReason({ ...ready, start: null }, none),
     'Il faut une image de début : Moodix en tire la maquette.',
@@ -229,6 +232,103 @@ test('(0.6.548) why the cube is greyed: the model, a new video, the start image,
   assert.equal(maquetteReason({ ...ready, ball: null }, none), PAGE_SAID.noCamera);
   assert.equal(maquetteReason(ready, none, { error: 'La scène a échoué.' }), 'La scène a échoué.');
   assert.equal(maquetteReason(ready, none), '');
+});
+
+test('(0.6.558) the preview of the maquette gives its memory back when its view is left', async t => {
+  // (Relecture B7) Looked at, then another mode: its WebGL drawing and its shadow of 4096 stayed on the card.
+  const { createMaquette } = await import('../public/maquette.mjs');
+  const fake = () => {
+    const made = {
+      children: [],
+      parentNode: null,
+      isConnected: true,
+      style: {},
+      dataset: {},
+      attributes: {},
+      classList: { add() {}, remove() {} },
+      setAttribute: (name, value) => (made.attributes[name] = value),
+      getAttribute: name => made.attributes[name] ?? null,
+      removeAttribute: name => delete made.attributes[name],
+      append: (...items) => {
+        for (const item of items) {
+          made.children.push(item);
+          item.parentNode = made;
+        }
+      },
+      replaceChildren: (...items) => {
+        made.children = [];
+        made.append(...items);
+      },
+      contains: item => made.children.includes(item),
+      remove: () => {
+        if (made.parentNode) made.parentNode.children = made.parentNode.children.filter(item => item !== made);
+        made.parentNode = null;
+      },
+      getBoundingClientRect: () => ({ width: 320 }),
+    };
+    return made;
+  };
+  const kept = { document: globalThis.document, raf: globalThis.requestAnimationFrame };
+  globalThis.document = {};
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame ??= () => {};
+  t.after(() => {
+    globalThis.document = kept.document;
+    globalThis.requestAnimationFrame = kept.raf;
+  });
+  const width = 64,
+    height = 32,
+    info = { width, height, fov: 40, distance: 4, subject: [0, 0, -4] };
+  const routes = {
+    'studio/maquette': { lora: '', depth: '' },
+    'studio/scene': { key: 'k', width, height, info },
+  };
+  const api = async route => ({
+    json: async () => routes[route],
+    arrayBuffer: async () => new ArrayBuffer(4 * width * height),
+  });
+  const ctx = {
+    mode: 'video',
+    workflow: { name: 'LTX 2.5', family: 'ltx25' },
+    start: { source: { resource: 'r' } },
+    ball: { start: { azimuth: 0, elevation: 0, distance: 1 }, end: { azimuth: 20, elevation: 0, distance: 1 } },
+    size: { width: 768, height: 448 },
+    seconds: 5,
+  };
+  const worlds = [];
+  const draw = async () => {
+    const made = { canvas: fake(), disposed: 0, draw() {}, dispose: () => made.disposed++ };
+    worlds.push(made);
+    return made;
+  };
+  const maquette = createMaquette({ api, node: fake, icon: fake, context: () => ctx, draw, canDraw: () => true });
+  const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+  maquette.state();
+  await tick();
+  maquette.state();
+  await tick();
+  const frame = fake();
+  maquette.views();
+  maquette.place(frame);
+  const cube = () => maquette.views().children.find(tab => tab.dataset.maquette === 'cube');
+  cube().onclick();
+  await tick();
+  assert.equal(worlds.length, 1, 'drawn once');
+  assert.equal(worlds[0].disposed, 0);
+  // Another mode: given back at once.
+  ctx.mode = 'image';
+  maquette.place(frame);
+  assert.equal(worlds[0].disposed, 1);
+  // The cube chosen again in Vidéo: drawn anew.
+  ctx.mode = 'video';
+  maquette.place(frame);
+  cube().onclick();
+  await tick();
+  assert.equal(worlds.length, 2);
+  // The image chosen: given back too.
+  maquette.views().children.find(tab => tab.dataset.maquette !== 'cube').onclick();
+  maquette.place(frame);
+  assert.equal(worlds[1].disposed, 1);
 });
 
 test('(0.6.550) the warnings, never a limit: a path into the scene, a foreground very near', () => {

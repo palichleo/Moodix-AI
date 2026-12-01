@@ -472,6 +472,27 @@ test('lot 7 · the pages asked alone, never a request that names one', () => {
     assert.equal(pageAsked(text), '', text);
   assert.equal(PAGE_SAID.bobine, 'Voici la Bobine.');
 });
+test('(0.6.558) « Montre-moi le chat » is the animal of a take: a request, as phrases of its kind', () => {
+  // (Relecture A4) It opened the page Chat, « Voici le Chat. », and the request never left.
+  for (const text of [
+    'Montre-moi le chat.',
+    'Regarde le chat.',
+    'Affiche le chat.',
+    'Montre-moi une bobine de fil.',
+    'Le studio de Paul.',
+    'Montre-moi le studio de Paul.',
+    'Regarde la bobine de fil.',
+  ])
+    assert.equal(pageAsked(text), '', text);
+  for (const [text, page] of [
+    ['Va au chat.', 'chat'],
+    ['Retourne dans le chat.', 'chat'],
+    ['Ouvre le chat.', 'chat'],
+    ['Montre-moi la bobine.', 'bobine'],
+    ['Regarde le studio.', 'studio'],
+  ])
+    assert.equal(pageAsked(text), page, text);
+});
 test('D8 · the short answers, never a noise written by the dictation', () => {
   for (const text of ['Oui.', 'oui', 'Non.', 'Ok.', 'vas-y', 'D’accord.', "d'accord."])
     assert.equal(shortAnswer(text), true, text);

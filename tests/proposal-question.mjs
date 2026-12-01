@@ -61,13 +61,9 @@ test('(0.6.552) the server holds a proposal that asks', async () => {
 // the proposal that waits, and Moodix AI proposes again with it).
 test('(0.6.552) the answer to a question leaves as a message', async () => {
   const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(
-    app,
-    new RegExp(
-      String.raw`answer: text => \{\n\s+appended\(\$\('prompt'\), text\);\n\s+updateControls\(\);\n\s+` +
-        String.raw`\$\('chat-form'\)\.requestSubmit\(\);`,
-    ),
-  );
+  // (0.6.558, relecture B2) Alone, never with the draft of the Chat (tests/chat-turn.mjs follows it through).
+  assert.match(app, /answer: text => answerQuestion\(text\),/);
+  assert.match(app, /sendMessage\(\{ preventDefault\(\) \{\}, answer: text, sent: \(\) => resolve\(true\) \}\)/);
   // The question stays in the conversation, over its answer: in the message, and in the result of the call (read
   // again, and by the model).
   assert.match(app, /if \(request\.question && !output\.trim\(\)\) view\.body\.textContent = request\.question;/);

@@ -66,7 +66,9 @@ const server = http.createServer(async (req, res) => {
   setTimeout(() => {
     if (res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ type: 'transcript.text.done', text: ' language French<asr_text>Un chat roux  sur un toit. ' }));
+    // (FAKE_TEXT: what it writes instead, as a test asks.)
+    const text = process.env.FAKE_TEXT ?? 'Un chat roux  sur un toit. ';
+    res.end(JSON.stringify({ type: 'transcript.text.done', text: ' language French<asr_text>' + text }));
   }, Number(process.env.FAKE_DELAY || 0));
 });
 // A model that takes its time to load (FAKE_LOAD): /health answers only once it is loaded.

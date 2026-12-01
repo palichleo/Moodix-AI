@@ -112,6 +112,23 @@ test('(0.6.556) a breath written as the list of the words to expect is nothing s
   assert.equal(echoesWords('Stop, Arrête, Chut, Attends, Bobine, Studio (language: fr).', prompt), true);
   for (const said of ['Stop.', 'Ouvre la bobine.', 'Stop, arrête, chut, ça suffit.', 'Bobine, studio.', ''])
     assert.equal(echoesWords(said, prompt), false, said);
+  // (0.6.558, relecture A1) Shouted again and again, a word of stop is one: it was erased, and stopped nothing.
+  const shouted = ['Stop. Stop. Stop.', 'Stop, stop, stop.', 'Arrête, arrête, arrête.', 'Attends, attends, attends.'];
+  for (const said of [...shouted, 'Stop, arrête, chut.', 'Bobine. Bobine. Bobine.'])
+    assert.equal(echoesWords(said, prompt), false, said);
+});
+
+test('(0.6.558) a dictation of names of the list stays, out of the conversation vocale', async t => {
+  const names = async () => ['Krea 2', 'MOSS Image', 'Qwen-Image-Edit'],
+    { dictation } = await setup(t, { names, env: { FAKE_TEXT: 'Krea 2, MOSS Image, Qwen-Image-Edit.' } });
+  assert.equal((await dictation.transcribe(wav(1))).text, 'Krea 2, MOSS Image, Qwen-Image-Edit.');
+  // In the conversation vocale, where a breath came back so: nothing was said.
+  assert.equal((await dictation.transcribe(wav(1), { live: true })).text, '');
+});
+
+test('(0.6.558) « Stop. Stop. Stop. » heard in the conversation vocale is written, to stop', async t => {
+  const { dictation } = await setup(t, { env: { FAKE_TEXT: 'Stop. Stop. Stop.' } });
+  assert.equal((await dictation.transcribe(wav(1), { live: true })).text, 'Stop. Stop. Stop.');
 });
 
 test('a WAV is taken only as the page makes it, and its length is read from it', () => {

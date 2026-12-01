@@ -23,6 +23,7 @@ export const MAQUETTE_SAID = {
   noStart: 'Il faut une image de début : Moodix en tire la maquette.',
   model: name => `${name} ne suit pas une maquette : LTX 2.5 le fait.`,
   other: 'La maquette part de l’image de début d’une nouvelle vidéo.',
+  proposed: 'La vidéo proposée par Moodix AI ne suit pas la maquette.',
   preparing: 'Moodix prépare la maquette',
   noCamera: 'Allumez la caméra : la maquette en joue le mouvement.',
   noWebgl: 'Ce navigateur ne dessine pas la maquette en 3D.',
@@ -134,6 +135,8 @@ export function maquetteReason(context, status, scene = null) {
   const workflow = context?.workflow;
   if (workflow?.family !== 'ltx25') return MAQUETTE_SAID.model(workflow?.name || 'Ce modèle');
   if (context.other) return MAQUETTE_SAID.other;
+  // (0.6.558, relecture B6) Its video is made without a guide (approve sends none): nothing is made for it.
+  if (context.proposed) return MAQUETTE_SAID.proposed;
   if (!context.start) return MAQUETTE_SAID.noStart;
   if (status?.lora) return status.lora;
   if (status?.depth) return status.depth;
@@ -333,7 +336,7 @@ function webgl() {
  * each use (`{ mode, workflow, other, start, ball, size, seconds, busy, conversationId }`); `onChange()`: draws the
  * Studio again (the scene came, the cube changed).
  */
-export function createMaquette({ api, node, icon, context, onChange = () => {} }) {
+export function createMaquette({ api, node, icon, context, onChange = () => {}, draw = world, canDraw = webgl }) {
   let status = null,
     statusAt = 0,
     statusAsked = null,
@@ -345,7 +348,7 @@ export function createMaquette({ api, node, icon, context, onChange = () => {} }
     previewKey = '',
     moved = null,
     shownAt = 1;
-  let canWebgl = typeof document === 'undefined' ? false : webgl(),
+  let canWebgl = typeof document === 'undefined' ? false : canDraw(),
     losses = 0;
   const
     screen = typeof document === 'undefined' ? null : node('div', 'maquette-ecran'),
@@ -498,6 +501,9 @@ export function createMaquette({ api, node, icon, context, onChange = () => {} }
       if (view === 'maquette' && (now.reason || ctx.busy)) view = 'image';
       stop();
       detach();
+      // (0.6.558, relecture B7) Its view left (another mode, the image): its drawing and its shadow given back to
+      // the card, shared with the engine and the chat model; drawn again when the cube is chosen again.
+      if (view !== 'maquette') forget();
       return;
     }
     frame.classList.add('maquette-has-decor');
@@ -534,7 +540,7 @@ export function createMaquette({ api, node, icon, context, onChange = () => {} }
         preview?.dispose();
         preview = null;
         previewKey = key;
-        const made = await world(current.data, width, height, () => lostPreview(key));
+        const made = await draw(current.data, width, height, () => lostPreview(key));
         // (Another size asked meanwhile: this one goes, its memory given back.)
         if (previewKey !== key) return made.dispose();
         preview = made;
@@ -574,6 +580,16 @@ export function createMaquette({ api, node, icon, context, onChange = () => {} }
       gone?.dispose();
     } catch {}
     retry();
+  }
+  function forget() {
+    const gone = preview;
+    preview = null;
+    previewKey = '';
+    if (!gone) return;
+    screen.replaceChildren(line);
+    try {
+      gone.dispose();
+    } catch {}
   }
   function retry() {
     if (++losses > 4) {
@@ -664,7 +680,7 @@ export function createMaquette({ api, node, icon, context, onChange = () => {} }
       made = await ask(ctx, size);
     if (!made?.data) throw Error(made?.error || MAQUETTE_SAID.failed);
     signal?.throwIfAborted();
-    const drawn = await world(made.data, width, height),
+    const drawn = await draw(made.data, width, height),
       pngs = [];
     try {
       for (const pose of posesOf(asked.ball, made.data.info, frames)) {

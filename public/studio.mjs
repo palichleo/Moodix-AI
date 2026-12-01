@@ -594,6 +594,8 @@ export function setupStudio({
       mode,
       workflow: workflow ? { name: workflow.name, family: workflow.family } : null,
       other: Boolean(extending || refilming() || finishOn()),
+      // (0.6.558, relecture B6) A proposal of Moodix AI on the screen: the cube greyed, its reason in its bubble.
+      proposed: answering(),
       start: start?.source ? { source: start.source } : null,
       ball: workflow?.camera && draft.camera ? ballAs(ballIn(draft.camera), true) : null,
       size: width && height ? { width, height } : null,
@@ -6181,7 +6183,13 @@ export function setupStudio({
       if (wanted.maquette && proposed.maquette) {
         working.label = 'Moodix prépare la maquette';
         progress();
-        await maquette.guide(proposed, wanted.maquette, { signal: controller.signal });
+        try {
+          await maquette.guide(proposed, wanted.maquette, { signal: controller.signal });
+        } catch (error) {
+          // (0.6.558, relecture C2) Refused or its drawing lost: its proposal let go on the server too.
+          api('tools/cancel', { requestId: proposed.requestId }).catch(() => {});
+          throw error;
+        }
       }
       if (followed) {
         // What it is made with: its model, its text, its format, its length, its photos (the Flux starts from them).
@@ -6989,6 +6997,36 @@ export function setupStudio({
    * « Générer » on a proposal: the user's changes are sent, then the generation is theirs to watch. `alone`
    * (0.6.538): started by itself as the settings allow, answered « auto » for the server to decide.
    */
+  /**
+   * (0.6.558, relecture B3) « vas-y », or « oui » to a proposal without a question: its « Générer », once the proposal
+   * is set (its values read, Moodix AI done setting it), and only as « Générer » would go, never past what greys it.
+   * Said too early, it was taken for a refusal (app.js declined the proposal); during the setting of its scene, it went
+   * without the prompt written from it. Resolves { went } once pressed, { why } when « Générer » stays greyed or the
+   * proposal is not set in 30 s, { gone } when no proposal is there (any more). Asked twice, one answer.
+   */
+  let going = null;
+  function goWhenSet() {
+    if (!proposal) return Promise.resolve({ gone: true });
+    if (going?.proposal === proposal) return going.promise;
+    const current = proposal,
+      unset = () => !current.values || Boolean(ai) || aiWorking;
+    const promise = (async () => {
+      for (let tries = 0; tries < 600 && proposal === current && unset(); tries++) await wait(50);
+      if (proposal !== current) return { gone: true };
+      if (unset()) return { why: 'La proposition se prépare encore : réessayez dans un instant.' };
+      if (working || checking) return { why: whyNot() || BUSY_HERE };
+      if (mode !== current.mode) setMode(current.mode);
+      const why = greyedWhy();
+      if (why) return { why: why.text };
+      void approve();
+      return { went: true };
+    })();
+    going = { proposal: current, promise };
+    void promise.finally(() => {
+      if (going?.promise === promise) going = null;
+    });
+    return promise;
+  }
   async function approve({ alone = false } = {}) {
     if (!proposal || working) return;
     const current = proposal,
@@ -7133,11 +7171,21 @@ export function setupStudio({
         send.title = send.disabled ? 'Écrivez ou dites votre réponse' : 'Envoyer la réponse';
       };
     send.setAttribute('aria-label', 'Envoyer la réponse');
-    function sendAnswer() {
-      if (!said() || proposal !== current) return;
+    // (0.6.558, relecture B2) Emptied once the message has left only (`answer` true): held, its words stay here.
+    async function sendAnswer() {
+      if (!said() || proposal !== current || current.sending) return;
       const text = words.value.trim();
-      current.answer = '';
-      answer(text);
+      current.sending = true;
+      let left = false;
+      try {
+        left = Boolean(await answer(text));
+      } finally {
+        current.sending = false;
+      }
+      // (What was typed meanwhile stays.)
+      if (left && (current.answer ?? text).trim() === text) current.answer = '';
+      if (left && words.value.trim() === text) words.value = '';
+      paint();
     }
     words.oninput = () => {
       current.answer = words.value;
@@ -10558,8 +10606,11 @@ export function setupStudio({
     busy: () => Boolean(working) || enriching,
     propose,
     decline,
-    // (0.6.551) « vas-y » to the proposal that waits (app.js, sendMessage): its « Générer ». False when none waits.
-    go: () => (proposal?.values && !working && !checking ? (void approve(), true) : false),
+    // (0.6.551) « vas-y » to the proposal that waits (app.js, sendMessage): its « Générer ». (0.6.558) Once it is set,
+    // and only as « Générer » would go (goWhenSet).
+    go: () => goWhenSet(),
+    // (0.6.558, relecture A3) Whether the proposal asks a question: a « oui » answers it then, it starts nothing.
+    asking: () => Boolean(proposal?.question),
     followAgain,
     busyChanged,
     follow,

@@ -21,8 +21,10 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(made[-1], 'out.mp4')
 
     def test_a_folder_without_frames_is_refused(self):
-        with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit) as refused:
             guide.main([folder, str(Path(folder) / 'out.mp4')])
+        # (0.6.558, relecture B8) In French: it is said under the screen of the Studio.
+        self.assertEqual(refused.exception.code, 'La maquette n’a donné aucune image à filmer.')
 
     def test_two_frames_become_a_video_of_two_frames(self):
         from PIL import Image

@@ -561,6 +561,15 @@ class FamilyTests(unittest.TestCase):
             json.loads(p.read_text(encoding='utf-8')).get('pipeline') == 'trellis'
             for p in (ROOT / 'runner' / 'workflows').glob('*.json')))
 
+    def test_an_image_that_gives_nothing_is_said_in_french(self):
+        # (0.6.558, relecture B8) Said under the screen of the Studio: « TRELLIS made no voxel of this image ».
+        from runner.pipelines import trellis
+
+        self.assertEqual(trellis.NOTHING_MADE, 'Cette image n’a donné aucun objet : essayez-en une autre.')
+        source = Path(trellis.__file__).read_text(encoding='utf-8')
+        self.assertEqual(source.count('raise RuntimeError(NOTHING_MADE)'), 2)
+        self.assertNotIn('TRELLIS made no', source)
+
     def test_a_take_is_never_left_without_its_sheet(self):
         # (0.6.555, relecture du 1/12, point 10) The GLB put in place, its sheet not: nothing of the take stays.
         from runner.media import publish

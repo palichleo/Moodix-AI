@@ -13,7 +13,7 @@ import { runSeries } from '../public/image-series.mjs';
 import { takesOf } from '../public/take-recovery.mjs';
 import * as detached from '../public/detached-takes.mjs';
 import * as filmCards from '../public/film-card.mjs';
-import { saysGo } from '../public/studio-explain.mjs';
+import { saysGo, saysYes } from '../public/studio-explain.mjs';
 import { takeContent } from '../public/generation-runtime.mjs';
 // (0.6.477) What app.js reads of a prompt of boxes (runInStudio): its caption and how many, never their JSON.
 import * as layoutBoxes from '../public/layout-boxes.mjs';
@@ -230,6 +230,7 @@ function page({
     reflection,
     thoughtTime,
     saysGo,
+    saysYes,
     // (0.6.557) A request of the conversation vocale (chatRequest, spoken).
     withVoiceNote,
     readSSE,
@@ -299,6 +300,9 @@ function page({
         // (`progressed`: what each progress handed to it, its time included.)
         const take = { container, request, options, told: [], progressed: [], progress: (...given) => take.progressed.push(given), image() {} };
         for (const name of ['finish', 'fail', 'failed', 'withdraw']) take[name] = (...given) => take.told.push([name, ...given]);
+        // (0.6.558) What its receipt says it waits for (generation-ui.mjs, waiting), in its order.
+        take.waits = [];
+        take.waiting = (...given) => take.waits.push(given);
         seen.takes.push(take);
         return take;
       },
@@ -488,7 +492,7 @@ const asApproved = async (request, signal, onProgress, onImage, options) =>
  * (`proposed`); the pointer presses « Générer » itself when it may, else it rests there until
  * `generate()` (the user's click) or `decline()` (« Refuser », a new message). `screen`: the take on its screen.
  */
-function studioOf({ screen = null } = {}) {
+function studioOf({ screen = null, goes = false } = {}) {
   let answer = null;
   const give = decision => {
     const resolve = answer;
@@ -511,6 +515,14 @@ function studioOf({ screen = null } = {}) {
     waiting: () => Boolean(answer),
     generate: () => give('once'),
     decline: () => Boolean(answer) && (give('deny'), true),
+    // (0.6.558) « vas-y », « oui »: its « Générer » as public/studio.mjs presses it (goWhenSet); `greyed`, its reason.
+    // Only when asked (`goes`): the tests before it answer « go » in words, as a message.
+    proposing: () => goes && Boolean(answer),
+    question: '',
+    greyed: '',
+    asking: () => Boolean(answer && studio.question),
+    go: async () =>
+      !answer ? { gone: true } : studio.greyed ? { why: studio.greyed } : (give('once'), { went: true }),
   };
   return studio;
 }
@@ -3754,6 +3766,145 @@ test('the copies of an analysis are said gone at the next message, and once reop
 });
 
 
+test('(0.6.558) « Oui. » to a proposal that asks nothing is its « Générer »; to its question, the answer', async () => {
+  // (Relecture A3) The voice says « La vidéo attend votre accord. »; answered « Oui. », the proposal was declined.
+  for (const yes of ['Oui.', 'OK.', 'D’accord.', 'Ouais.']) {
+    const studio = studioOf({ goes: true });
+    const agent = page({
+      state: { view: 'studio', studio },
+      chat: (body, n) => (n === 1 ? videoAnswer(body, 'call_1') : n === 2 ? said(PLAN) : said('La voici.')),
+      requestTool: asApproved,
+    });
+    const turn = agent.send('Fais une vidéo d’un renard');
+    await until(() => studio.waiting());
+    await agent.send(yes);
+    await turn;
+    assert.equal(agent.state.messages.filter(message => message.role === 'user').length, 1, yes);
+    assert.deepEqual(resultsOf(agent.state.messages, 'call_1').map(result => result.status), ['success']);
+    assert.equal(agent.$('prompt').value, '');
+  }
+  // A question asked over « Générer »: « Oui. » answers it, as a message; nothing starts.
+  const studio = studioOf({ goes: true });
+  studio.question = 'En vertical ou en paysage ?';
+  const agent = page({
+    state: { view: 'studio', studio },
+    chat: (body, n) => (n === 1 ? videoAnswer(body, 'call_1') : n === 2 ? said(PLAN) : said('Entendu.')),
+    requestTool: asApproved,
+  });
+  const turn = agent.send('Fais une vidéo d’un renard');
+  await until(() => studio.waiting());
+  await agent.send('Oui.');
+  await turn;
+  assert.deepEqual(resultsOf(agent.state.messages, 'call_1').map(result => result.status), ['denied']);
+  assert.equal(agent.state.messages.filter(message => message.role === 'user').at(-1).content, 'Oui.');
+});
+
+test('(0.6.558) « vas-y » to a proposal whose « Générer » is greyed: its reason, the words kept', async () => {
+  // (Relecture B3) Not set yet, or greyed: it was taken for a refusal, and « vas-y » left as a new message.
+  const studio = studioOf({ goes: true });
+  studio.greyed = 'Ce modèle n’est pas prêt sur cet ordinateur.';
+  const agent = page({
+    state: { view: 'studio', studio },
+    chat: (body, n) => (n === 1 ? videoAnswer(body, 'call_1') : said(PLAN)),
+    requestTool: asApproved,
+  });
+  const turn = agent.send('Fais une vidéo d’un renard');
+  await until(() => studio.waiting());
+  await agent.send('vas-y');
+  assert.equal(studio.waiting(), true, 'still waiting for « Générer »');
+  assert.equal(agent.$('prompt').value, 'vas-y');
+  assert.equal(agent.notices.at(-1), 'Ce modèle n’est pas prêt sur cet ordinateur.');
+  assert.equal(agent.requests.length, 2);
+  studio.decline();
+  await turn;
+});
+
+test('(0.6.558) the answer to the question of the Studio leaves alone: the draft stays in its box', async () => {
+  // (Relecture B2) It left as « brouillon + réponse », and « Envoyer » greyed, it was hidden in the box in silence.
+  const studio = studioOf();
+  studio.question = 'En vertical ou en paysage ?';
+  const agent = page({
+    state: { view: 'studio', studio },
+    chat: (body, n) => (n === 1 ? videoAnswer(body, 'call_1') : n === 2 ? said(PLAN) : said('Entendu.')),
+    requestTool: asApproved,
+  });
+  const turn = agent.send('Fais une vidéo d’un renard');
+  await until(() => studio.waiting());
+  agent.$('prompt').value = 'Un brouillon pour plus tard';
+  agent.state.images = ['une image jointe'];
+  // Held (a work elsewhere, the history read…): it does not leave, its field keeps it.
+  agent.state.sendHeld = true;
+  assert.equal(await agent.context.answerQuestion('En paysage'), false);
+  assert.equal(studio.waiting(), true);
+  agent.state.sendHeld = false;
+  assert.equal(await agent.context.answerQuestion('En paysage'), true);
+  await turn;
+  await until(() => !agent.state.generating);
+  const users = agent.state.messages.filter(message => message.role === 'user');
+  assert.equal(users.at(-1).content, 'En paysage');
+  assert.equal(agent.$('prompt').value, 'Un brouillon pour plus tard');
+  assert.deepEqual([...agent.state.images], ['une image jointe']);
+  assert.deepEqual(resultsOf(agent.state.messages, 'call_1').map(result => result.status), ['denied']);
+});
+
+test('(0.6.558) a proposal that asks a question: its receipt waits for an answer, and shows it', async () => {
+  // (Relecture B4) Set in a Studio not on screen, its receipt said « Attend « Générer » », its question nowhere.
+  const question = 'En vertical ou en paysage ?',
+    studio = studioOf();
+  const agent = page({
+    state: { view: 'chat', studio },
+    chat: (body, n) => {
+      if (n !== 1) return said(PLAN);
+      const [first, second] = videoAnswer(body, 'call_1');
+      return [first, { local_tool_request: { ...second.local_tool_request, question } }];
+    },
+    requestTool: asApproved,
+  });
+  const turn = agent.send('Fais une vidéo d’un renard');
+  await until(() => studio.waiting());
+  assert.deepEqual(agent.takes.at(-1).waits, [[true, question]]);
+  studio.decline();
+  await turn;
+  assert.deepEqual(agent.takes.at(-1).waits.at(-1), [false]);
+});
+
+test('(0.6.558) a film asked in a conversation of P1 is never laid in P2, opened during the answer', async () => {
+  // (Relecture B1) Its new bobine was made in the project shown, named after the conversation of P1.
+  const films = [];
+  const reel = {
+    filmWait: () => ({ kind: '' }),
+    state: () => ({}),
+    filmQueued: () => false,
+    film: async asked => (films.push(asked), { project: 'p1', id: 'b1', name: asked.name }),
+  };
+  const filmCall = () =>
+    called({ kind: 'film', call: functionCall('make_film', 'call_1', '{"request":"Un film"}'), request: 'Un film' });
+  const turnOf = move => {
+    const agent = page({
+      state: { view: 'library', projectId: 'p1', studio: { heldProject: () => '', bobine: () => reel } },
+      chat: (body, n) => {
+        if (n === 1 && move) {
+          // The user opens a conversation of P2 while Moodix answers.
+          agent.context.setAside(true);
+          Object.assign(agent.state, { conversationId: 'c4444444-4444-4444-8444-444444444444', projectId: 'p2' });
+        }
+        return filmCall();
+      },
+    });
+    return agent;
+  };
+  // Nothing changed: laid at once in P1.
+  const stays = turnOf(false);
+  await stays.send('Fais-moi un film de 30 s');
+  assert.equal(films.length, 1);
+  // P2 opened meanwhile: not laid; its result keeps it « non posé », for its receipt to offer it again in P1.
+  const moved = turnOf(true);
+  await moved.send('Fais-moi un film de 30 s');
+  assert.equal(films.length, 1, 'no bobine made in P2');
+  const kept = moved.state.aside.messages.find(message => message.role === 'tool');
+  assert.equal(JSON.parse(kept.content).status, 'film_proposed');
+});
+
 // (0.6.557, essai réel du 1/12) The local model reflects until the limit of its output: no word, no call.
 const LOOPED = 'Le plan large… non, reprenons. '.repeat(40);
 const reflectedOnly = (words, reason = 'length') => [
@@ -3783,6 +3934,23 @@ test('the limit reached while the local model reflects: the same request once mo
     assert.doesNotMatch(JSON.stringify(messages), /reprenons/);
   }
   assert.equal(asked.saves.at(-1).incomplete, false);
+});
+
+test('(0.6.558) asked again, it ends by a call: the note of its reflection cut does not stay', async () => {
+  // (Relecture A9) « Réflexion trop longue : Moodix AI répond sans réfléchir… » stayed under the proposal.
+  const studio = studioOf();
+  const agent = page({
+    state: { view: 'studio', studio },
+    chat: (body, n) => (n === 1 ? reflectedOnly('') : n === 2 ? videoAnswer(body, 'call_1') : said(PLAN)),
+    requestTool: asApproved,
+  });
+  const turn = agent.send('Fais une vidéo d’un renard');
+  await until(() => studio.waiting());
+  assert.equal(agent.requests[1].thinking, false);
+  for (const view of agent.views) assert.doesNotMatch(view.note.textContent, /Réflexion trop longue/);
+  studio.decline();
+  await turn;
+  for (const view of agent.views) assert.doesNotMatch(view.note.textContent, /Réflexion trop longue/);
 });
 
 test('asked again once only: its own limit reached too, the turn ends as before', async () => {

@@ -830,6 +830,16 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
   assert.equal(find('card-status').textContent, 'Attend « Générer »');
   card.waiting(false);
   assert.equal(find('card-status').textContent, '');
+  // (0.6.558, relecture B4) Its proposal asks a question (a Studio not on screen does not show it): it waits for an
+  // answer, the question where « Dans le Studio » was; answered, as before.
+  card.waiting(true, 'En vertical ou en paysage ?');
+  assert.equal(find('card-status').textContent, 'Attend votre réponse');
+  assert.equal(find('card-text').children[1].textContent, 'En vertical ou en paysage ?');
+  card.waiting(false);
+  assert.deepEqual(
+    [find('card-status').textContent, find('card-text').children[1].textContent],
+    ['', 'Dans le Studio'],
+  );
   const open = find('card-open proposal-go');
   assert.equal(open.children.at(-1).textContent, 'Ouvrir dans le Studio');
   // Waiting for « Générer » in the Studio: « Ouvrir » goes there.
