@@ -11479,8 +11479,15 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       outputs: [{ take: 5, originalUrl: '/v/5.mp4', thumbUrl: '/t/5.webp' }],
     };
   // The parts of the block, found again after each drawing.
-  const parts = body => {
-    const block = body.find('studio-camera-block')[0];
+  // (0.6.564) The block is one line at every size: its whole ball is in the window its small ball opens. `closed`:
+  // as it is drawn, without opening it.
+  const parts = (body, { closed = false } = {}) => {
+    let block = body.find('studio-camera-block')[0];
+    const small = block?.find('camera-block-ball')[0];
+    if (!closed && small && !small.disabled && !block.find('camera-block-pane')[0]) {
+      small.onclick();
+      block = body.find('studio-camera-block')[0];
+    }
     return {
       block,
       toggle: block?.find('camera-block-switch')[0],
@@ -11551,7 +11558,7 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
     const column = body.find('studio-inputs')[0];
     assert.deepEqual(column.children.map(block => block.className), [
       'studio-input-block studio-plateau',
-      'studio-input-block studio-camera-block',
+      'studio-input-block studio-camera-block is-line',
     ]);
     let { block, toggle, name, stage, gauge, knob, ball, globe, chips, ends } = now();
     assert.deepEqual([block.tag, block.attributes['aria-label'], block.find('camera-block-title')[0].textContent], [
@@ -11559,16 +11566,18 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       'Caméra',
       'Caméra',
     ]);
-    // Its head (the title, the switch), the name, the ball between its gauge and its chips, « Début » and « Fin ».
+    // (0.6.564) One line at every size: its head (the title, the switch), its small ball, the name; the whole ball
+    // between its gauge and its chips, « Début » and « Fin », in the window the small ball opens.
+    assert.match(block.className, / is-line/);
     assert.deepEqual(block.children.map(part => part.className.split(' ').at(-1)), [
       'camera-block-head',
+      'camera-block-ball',
       'camera-block-name',
-      'camera-block-stage',
-      'camera-block-ends',
+      'camera-block-pane',
     ]);
     assert.deepEqual(stage.children.map(part => part.className), ['camera-gauge', 'camera-block-globe', 'camera-block-effects']);
-    // Nothing of the menu of 0.6.257: no small ball, no speed, no sentence, no degree.
-    for (const gone of ['camera-menu', 'camera-ball', 'camera-block-speeds', 'camera-menu-added', 'camera-block-ball'])
+    // Nothing of the menu of 0.6.257: no speed, no sentence, no degree.
+    for (const gone of ['camera-menu', 'camera-ball', 'camera-block-speeds', 'camera-menu-added'])
       assert.equal(body.find(gone).length, 0, gone);
     // At the start, « Au choix du modèle »: the switch off, the ball dimmed.
     assert.deepEqual(
@@ -11878,10 +11887,14 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       now().block.className.includes('is-off'),
       body.find('studio-plateau-note').map(line => line.children[1].textContent),
     ];
-    assert.deepEqual(form(), [false, false, []]);
+    // (0.6.564) On one line already, as at every size.
+    assert.deepEqual(form(), [true, false, []]);
     model('w');
     assert.deepEqual(form(), [true, false, ['L’image de fin ne partira pas avec Wan 2.2.']]);
-    shown = now();
+    // Its window closed again (a click on the small ball), as it is before a click.
+    if (parts(body, { closed: true }).pane) parts(body, { closed: true }).opener.onclick();
+    studio.render();
+    shown = parts(body, { closed: true });
     assert.deepEqual(
       [shown.opener.attributes['aria-haspopup'], shown.opener.attributes['aria-expanded'], shown.opener.attributes['aria-label'], shown.stage ?? null],
       ['dialog', 'false', 'Caméra · Panoramique gauche', null],
@@ -11913,7 +11926,8 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
     ]);
     shown.pane.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
     studio.render();
-    assert.deepEqual([now().pane ?? null, now().opener.attributes['aria-expanded']], [null, 'false']);
+    const closed = parts(body, { closed: true });
+    assert.deepEqual([closed.pane ?? null, closed.opener.attributes['aria-expanded']], [null, 'false']);
     model('o');
     assert.deepEqual(form(), [false, true, ['L’image de fin et la caméra ne partiront pas avec MiniMax H3 Omni.']]);
   } finally {
@@ -11988,8 +12002,14 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
   const block = body => body.find('studio-camera-block')[0],
     film = body => block(body).find('camera-block-switch')[0].onclick(),
     // (0.6.521) A panoramic to the left, by the keys on the ball (its aim).
+    opened = body => {
+      const found = body.find('studio-camera-block')[0],
+        small = found?.find('camera-block-ball')[0];
+      if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
+      return body.find('studio-camera-block')[0];
+    },
     pan = body => {
-      const ball = block(body).find('camera-block-globe')[0];
+      const ball = opened(body).find('camera-block-globe')[0];
       for (let step = 0; step < 6; step++) ball.onkeydown({ key: 'ArrowLeft', shiftKey: true, preventDefault() {} });
     },
     named = body => block(body).find('camera-block-name')[0].textContent;
@@ -12060,11 +12080,17 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
   try {
     page.mode(0);
     const block = () => body.find('studio-camera-block')[0],
-      ball = () => block().find('camera-block-globe')[0],
+      opened = () => {
+      const found = body.find('studio-camera-block')[0],
+        small = found?.find('camera-block-ball')[0];
+      if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
+      return body.find('studio-camera-block')[0];
+    },
+      ball = () => opened().find('camera-block-globe')[0],
       name = () => block().find('camera-block-name')[0],
       said = () => [name().textContent, name().dataset.state, name().dataset.tip ?? ''],
-      chips = () => block().find('camera-block-effects')[0].children,
-      ends = () => block().find('camera-block-ends')[0].children,
+      chips = () => opened().find('camera-block-effects')[0].children,
+      ends = () => opened().find('camera-block-ends')[0].children,
       globe = () => ball().find('camera-globe')[0],
       model = id => {
         const chosen = body.find('studio-model-pick')[0];

@@ -1981,8 +1981,9 @@ try {
     );
   }
   /**
-   * (0.6.262, 0.6.521) The ball of the camera at the keys, at 1440 × 900 under LTX 2.5, the camera off: Tab from its
-   * switch goes to the gauge, then to the ball; Maj and the arrows there raise its aim (the camera on again, a
+   * (0.6.262, 0.6.521) The ball of the camera at the keys, at 1440 × 900 under LTX 2.5, the camera off. (0.6.564) The
+   * block is one line at every size: its small ball opens the whole one beside it. Tab from the small ball goes to the
+   * gauge, then to the ball; Maj and the arrows there raise its aim (the camera on again, a
    * panoramic up); Maj+Tab back to the gauge, Début (Home) as near as it goes, a travelling forwards; Tab twice,
    * « Zoom », Entrée: a zoom. Each with the focus seen.
    */
@@ -2012,7 +2013,7 @@ try {
         })()`),
       );
     await run(
-      'Studio : Tab du bouton de la Caméra à sa jauge, le focus vu (1440 × 900)',
+      'Studio : Tab de la petite boule de la Caméra à sa jauge, le focus vu (1440 × 900)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const ready = await js(`(async () => {
@@ -2026,8 +2027,11 @@ try {
           const toggle = () =>
             document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-switch');
           if (toggle()?.getAttribute('aria-checked') === 'true') toggle().click();
-          toggle()?.focus();
-          return Boolean(toggle());
+          const small = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-ball');
+          if (!document.querySelector('#studio-view .camera-block-pane:popover-open')) small()?.click();
+          await new Promise(resolve => setTimeout(resolve, 100));
+          small()?.focus();
+          return Boolean(toggle() && document.querySelector('#studio-view .camera-block-pane:popover-open'));
         })()`);
         if (!ready) return false;
         await key('Tab', 'Tab', 9);

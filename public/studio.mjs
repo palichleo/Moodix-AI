@@ -2385,9 +2385,10 @@ export function setupStudio({
       kind = kept ? (angleMove(draft.camera?.move)?.kind ?? true) : cameraKind(workflow),
       off = kept ? `Caméra gardée : ${workflow.name} ne la prend pas.` : '',
       held = off ? '' : locked() ? whyNot() || BUSY_HERE : '',
-      // (0.6.262) Pieces kept for another model (their line under the plateau), or a short window: on one line, so that
-      // the column does not scroll; the ball beside it.
-      line = !off && (row || cameraTight || Boolean(globalThis.matchMedia?.(CAMERA_SHORT)?.matches));
+      // (0.6.564, his word of 1/12: « garde ça comme ça, même quand la fenêtre est grande, c'est beaucoup plus
+      // stylé ») Always on one line, whatever the size of the window: its small ball opens the whole one beside it.
+      // (It was so in a short window only, or with pieces kept: 0.6.262.)
+      line = !off;
     if (off || held || !line) cameraMenu = false;
     const block = node(
         'section',

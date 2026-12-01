@@ -1516,8 +1516,15 @@ test('(0.6.211, 0.6.521) Studio · the camera, from its ball to the engine: the 
       block = () => body.find('studio-camera-block')[0],
       named = () => block().find('camera-block-name')[0].textContent,
       // Its aim raised by the keys (Maj and the arrows on the ball, 5° each).
+      // (0.6.564) The block is one line at every size: its whole ball is in the window its small ball opens.
+      opened = () => {
+        const found = body.find('studio-camera-block')[0],
+          small = found?.find('camera-block-ball')[0];
+        if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
+        return body.find('studio-camera-block')[0];
+      },
       raise = steps => {
-        const ball = block().find('camera-block-globe')[0];
+        const ball = opened().find('camera-block-globe')[0];
         for (let step = 0; step < steps; step++) ball.onkeydown({ key: 'ArrowUp', shiftKey: true, preventDefault() {} });
       },
       sentence = 'The camera slowly tilts up.';
@@ -1599,9 +1606,16 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
       add = () => body.find('studio-add')[0],
       // (0.6.521) Its own piece « Caméra » and its small scenes are gone: the block of the others, the same ball.
       block = () => body.find('studio-camera-block')[0],
-      ball = () => block().find('camera-block-globe')[0],
+      // (0.6.564) The block is one line at every size: its whole ball is in the window its small ball opens.
+      opened = () => {
+        const found = body.find('studio-camera-block')[0],
+          small = found?.find('camera-block-ball')[0];
+        if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
+        return body.find('studio-camera-block')[0];
+      },
+      ball = () => opened().find('camera-block-globe')[0],
       name = () => block().find('camera-block-name')[0],
-      chips = () => block().find('camera-block-effects')[0].children,
+      chips = () => opened().find('camera-block-effects')[0].children,
       keys = (key, times, more = {}) => {
         for (let step = 0; step < times; step++) ball().onkeydown({ key, ...more, preventDefault() {} });
       },
