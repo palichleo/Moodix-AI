@@ -85,6 +85,8 @@ export async function remakeOutputCopy({ api, conversationId, runId, index = 0, 
   const record = await (await api(`gallery/${conversationId}/${runId}`, undefined, { signal })).json();
   const output = record.outputs?.[index];
   if (!output || record.provider !== 'native') throw Error('Le fichier original de cette sortie est indisponible.');
+  // (0.6.528) An object in 3D has no copy for the model: its GLB is never read as an image.
+  if (record.mediaType === 'object') return;
   const images = record.outputs.map(() => null);
   let frames;
   if (record.mediaType === 'video') {

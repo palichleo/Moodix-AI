@@ -14919,3 +14919,39 @@ test('(0.6.527) an object in the Sortie: its picture, never its GLB; « 3D » in
     restore();
   }
 });
+
+test('(0.6.528) an object is never on the screen of the Studio nor in a case of an image', async () => {
+  const image = {
+      id: 'w',
+      name: 'Image',
+      roles: { source: { count: 1, media: ['image'], many: false } },
+      limits: sizes,
+      size: { width: 1024, height: 1024 },
+      settings: [],
+    },
+    picture = { id: 'p', conversationId: 'c1', prompt: 'un joueur', outputs: [{ take: 1, originalUrl: '/p.png' }] },
+    runs = [picture, { ...objectTake, conversationId: 'c1' }],
+    page = await studioPage({ create_image: [image] }, {}, { runs }),
+    { body, notices, restore } = page;
+  try {
+    const carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {}, types: [] } },
+      tile = () => body.find('studio-item').find(item => item.dataset.id === 'o'),
+      slot = () => body.find('studio-slot')[0];
+    // Carried into a case of an image: refused, the case empty.
+    tile().find('studio-item-pick')[0].ondragstart(carried);
+    slot().ondrop(carried);
+    assert.equal(notices.at(-1), 'Un objet 3D ne sert pas d’image.');
+    assert.equal(/is-filled/.test(slot().className), false);
+    // On the screen, or « Afficher dans le Studio » from elsewhere: refused, nothing of the Studio changed.
+    tile().find('studio-item-pick')[0].ondragstart(carried);
+    body.find('studio-stage')[0].ondrop(carried);
+    assert.equal(notices.at(-1), 'Le Studio ne montre pas encore les objets 3D.');
+    notices.length = 0;
+    page.studio.show(objectTake);
+    assert.deepEqual(notices, ['Le Studio ne montre pas encore les objets 3D.']);
+    page.studio.render();
+    assert.equal(body.find('studio-look-back').length, 0, 'no « Revenir »: nothing was looked at');
+  } finally {
+    restore();
+  }
+});

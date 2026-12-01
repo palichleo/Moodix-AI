@@ -276,7 +276,8 @@ export function setupGenerationRuntime({
         for (const [index, output] of record.outputs.entries()) {
           try {
             originalsSignal.throwIfAborted();
-            const played = ['video', 'audio'].includes(record.mediaType),
+            // (0.6.528) An object in 3D: its GLB is never fetched as an image, nor copied for the model.
+            const played = ['video', 'audio', 'object'].includes(record.mediaType),
               blob = played ? null : await original(record, index, originalsSignal);
             try {
               onImage({ record, index, blob });
@@ -284,7 +285,7 @@ export function setupGenerationRuntime({
               notice('Affichage de l’original indisponible : ' + error.message);
             }
             // A sound reaches the model as its description only: it cannot hear it.
-            if (record.mediaType === 'audio') continue;
+            if (record.mediaType === 'audio' || record.mediaType === 'object') continue;
             if (record.mediaType === 'video') {
               if (!output.originalUrl) throw Error('Lien de lecture vidéo indisponible.');
               const video = await prepareStoryboard(output.originalUrl, {
@@ -530,5 +531,14 @@ export function takeContent(
           : images.length
             ? 'Les images jointes sont les copies réduites des sorties identifiées par analysis_outputs (indices à partir de zéro). Les sorties sans copie ne sont pas vérifiables visuellement. Les entrées optionnelles absentes conservent leurs valeurs dans le workflow ; elles ne sont pas des références fournies par l’utilisateur. Les originaux sont dans la galerie.'
             : 'Les originaux sont dans la galerie. Aucune copie visuelle n’est disponible pour vérifier le résultat.',
+    // (0.6.528) An object in 3D, shown to the user: its own words, never those of an image.
+    ...(record.mediaType === 'object'
+      ? {
+          note:
+            'Objet 3D généré et affiché à l’utilisateur. Tu ne peux pas le voir : n’écris ni commentaire ni ' +
+            'description. Ce n’est pas une image : il ne s’agrandit pas, ne s’anime pas et ne sert pas d’image ' +
+            'de départ. Sinon termine sans texte.',
+        }
+      : {}),
   });
 }

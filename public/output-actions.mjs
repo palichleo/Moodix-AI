@@ -11,13 +11,19 @@
  * (0.6.198) The reason says « modèle » and « agrandir », as the rest of the application (« Aucun
  * workflow d’upscale image actif » before).
  */
+import { OBJECT_REFUSED } from './objects.mjs';
+
+/**
+ * (0.6.528) An object in 3D (objects.mjs): Ouvrir, and « Afficher dans le Studio » greyed with its reason; never
+ * Agrandir nor Animer, as a sound has neither.
+ */
 const ACTIONS = [
   {
     id: 'details',
     label: 'Ouvrir',
     tip: 'Ouvrir : l’original, ses paramètres, Télécharger',
     icon: 'act-open',
-    media: ['image', 'video', 'audio'],
+    media: ['image', 'video', 'audio', 'object'],
   },
   {
     id: 'extend',
@@ -71,7 +77,9 @@ const ACTIONS = [
     label: 'Afficher dans le Studio',
     tip: 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
     icon: 'act-studio',
-    media: ['image', 'video', 'audio'],
+    media: ['image', 'video', 'audio', 'object'],
+    // (0.6.528) An object in 3D: there, greyed with its reason (« griser, pas cacher »), until its screen shows one.
+    refused: { object: OBJECT_REFUSED.studio },
   },
 ];
 /** (0.6.198) The words of each action under the pointer, by its id: the Studio says them too (its « Ouvrir », « Animer »). */
@@ -131,7 +139,7 @@ export function outputActions({
     return svg;
   }
   return function actions(record, index) {
-    const media = ['video', 'audio'].includes(record.mediaType) ? record.mediaType : 'image',
+    const media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
       row = node('div', 'output-actions');
     row.setAttribute('role', 'group');
     row.setAttribute('aria-label', 'Actions sur cette prise');
@@ -149,6 +157,11 @@ export function outputActions({
       // bubble: only one greyed says why in its own.
       if (!rail) button.title = tipOf(action);
       button.append(icon(action.icon), node('span', '', rail ? (action.name ?? action.label) : action.label));
+      const refused = action.refused?.[media];
+      if (refused) {
+        button.disabled = true;
+        button.title = rail ? refused : tipOf(action, refused);
+      }
       button.onclick = () => {
         if (button.disabled) return void onGreyed?.(button);
         if (action.id === 'details') onDetails(record, index);

@@ -951,3 +951,40 @@ test('a replacement made from a creation of another conversation says where to f
     reference: { output: 'face' },
   });
 });
+
+test('(0.6.528) an object in 3D: shown, its GLB never fetched as an image nor copied for the model', async () =>
+  fixture(async ({ ui, state, calls, setIntercept }) => {
+    state.conversationId = 'conversation';
+    const record = {
+        ...generatedRecord,
+        mediaType: 'object',
+        workflowName: 'TRELLIS',
+        outputs: [{ source: { filename: 'objet.glb', subfolder: 'objet' }, originalUrl: '/media/objet.glb' }],
+      },
+      shown = [];
+    setIntercept(route =>
+      route === 'tools/execute'
+        ? Response.json({ id: 'mine', state: 'done', record })
+        : route === 'gallery/conversation'
+          ? Response.json({ runs: [record] })
+          : route === 'gallery/analysis'
+            ? Response.json({})
+            : undefined,
+    );
+    const result = await ui.requestTool(
+      { autoAllow: true, requestId: 'mine' },
+      new AbortController().signal,
+      () => {},
+      event => shown.push([event.index, event.blob ?? null]),
+    );
+    assert.deepEqual(shown, [[0, null]]);
+    assert.deepEqual(
+      calls.filter(call => /mine\/\d+$/.test(call.route) || call.route === 'gallery/analysis'),
+      [],
+    );
+    assert.deepEqual([result.record?.id, result.failed, result.images], ['mine', false, []]);
+    const told = JSON.parse(result.content);
+    assert.equal(told.media_type, 'object');
+    assert.match(told.note, /^Objet 3D généré/);
+    assert.match(told.note, /Ce n’est pas une image/);
+  }));

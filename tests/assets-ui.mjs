@@ -740,3 +740,68 @@ test('(0.6.211) the window of a take names its camera after what it was made fro
   }
   $('original-close').onclick();
 });
+
+test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its picture, its GLB to download', async t => {
+  const { ui, $ } = await fixture(t),
+    saved = [],
+    click = Element.prototype.click;
+  // A browser without WebGL 2: the canvas of the viewer gives no context (this document goes with the test).
+  globalThis.document.createElement = tag => Object.assign(new Element(tag), { getContext: () => null });
+  Element.prototype.click = function () {
+    saved.push([this.href, this.download]);
+  };
+  Element.prototype.remove = function () {
+    this.removed = true;
+  };
+  t.after(() => {
+    Element.prototype.click = click;
+    delete Element.prototype.remove;
+  });
+  const image = {
+      id: 'picture',
+      conversationId: 'conversation',
+      workflowName: 'Krea 2',
+      prompt: 'Une lampe',
+      parameters: {},
+      outputs: [{ source: { filename: 'lampe.png' }, take: 3 }],
+    },
+    object = {
+      id: 'object',
+      conversationId: 'conversation',
+      mediaType: 'object',
+      workflowName: 'TRELLIS',
+      prompt: 'Une lampe',
+      createdAt: '2026-11-30T10:00:00Z',
+      parameters: { seed: 7, detail: 'normal', references: [{ role: 'source_image', output_id: 'picture' }] },
+      outputs: [
+        {
+          source: { filename: 'lampe.glb', subfolder: 'objet' },
+          originalUrl: '/media/generated/lampe.glb',
+          pictureUrl: '/media/pictures/lampe',
+          thumbUrl: '/media/pictures/lampe',
+          take: 4,
+        },
+      ],
+    };
+  await ui.viewOutput(object, 0, undefined, { list: () => [object, image], at: () => 0 });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal($('media-title').textContent, 'PRISE 4 · OBJET 3D');
+  const texts = $('media-metadata').children.map(item => item.textContent),
+    rows = Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
+  // Capture 2a: Modèle, Image de départ, Finesse; never a format, a size in pixels nor a length.
+  assert.deepEqual([rows['Modèle'], rows['Image de départ'], rows['Finesse'], rows['Seed']], [
+    'TRELLIS',
+    'PRISE 3',
+    'Normale',
+    '7',
+  ]);
+  for (const label of ['Format', 'Résolution', 'Durée', 'Image agrandie']) assert.equal(label in rows, false, label);
+  // Its picture shown, never its GLB; this browser cannot turn it: said, the picture stays.
+  assert.deepEqual([$('original-image').src, $('original-image').hidden], ['/media/pictures/lampe', false]);
+  assert.equal($('media-error').textContent, 'Ce navigateur ne sait pas montrer un objet 3D.');
+  // « Télécharger » gives its GLB, under its name.
+  assert.equal($('media-download').disabled, false);
+  $('media-download').onclick();
+  assert.deepEqual(saved, [['/media/generated/lampe.glb', 'lampe.glb']]);
+  $('original-close').onclick();
+});

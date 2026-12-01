@@ -63,7 +63,7 @@ import { QUEUE_MOST, createQueue, queueParts } from './studio-queue.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
-import { OBJECT_MARK, objectPicture } from './objects.mjs';
+import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -1324,6 +1324,8 @@ export function setupStudio({
       if (carried) {
         const record = carried;
         carried = null;
+        // (0.6.528) An object in 3D is never an image of a take: said in its words.
+        if (record?.mediaType === 'object') return notice(OBJECT_REFUSED.picture);
         if (mediaOf(record) !== media)
           return notice(media === 'video' ? 'Cette case attend une vidéo.' : 'Cette case attend une image.');
         return putCreation(record, role, index);
@@ -9966,6 +9968,8 @@ export function setupStudio({
    */
   /** Why a creation of this kind cannot be put on the screen now, or '' when it can. */
   function cannotLook(kind) {
+    // (0.6.528) An object in 3D has no screen in the Studio yet: its window shows it (Ouvrir).
+    if (kind === 'object') return OBJECT_REFUSED.studio;
     if (working) return 'Une création est en cours : attendez sa fin pour en regarder une autre.';
     if (proposal || ai) return 'Moodix AI est en train de proposer';
     // Nor while a character waits for its check (0.6.88): looked at, the image to check left the screen.

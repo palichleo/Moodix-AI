@@ -102,7 +102,9 @@ export function takesIn(messages) {
       continue;
     }
     const media = result?.media_type === 'video' ? 'video' : result?.media_type === 'audio' ? 'audio' : 'image';
-    if (typeof result?.run_id === 'string') kinds.set(result.run_id, media);
+    // (0.6.528) An object in 3D is counted as what it is.
+    const kind = result?.media_type === 'object' ? 'object' : media;
+    if (typeof result?.run_id === 'string') kinds.set(result.run_id, kind);
     for (const image of Array.isArray(result?.images) ? result.images : []) if (typeof image?.run_id === 'string') kinds.set(image.run_id, 'image');
     if (typeof result?.character_image?.output === 'string') kinds.set(result.character_image.output, 'image');
   }
@@ -123,9 +125,11 @@ export function leavingQuestion(messages) {
     // « un son » is the only masculine one: « il quittera », « ils resteront ».
     masculine = same === 'audio',
     noun = same === 'video' ? 'vidéo' : same === 'audio' ? 'son' : same === 'image' ? 'image' : 'prise',
-    pronoun = masculine ? (one ? 'il' : 'ils') : one ? 'elle' : 'elles';
+    pronoun = masculine || same === 'object' ? (one ? 'il' : 'ils') : one ? 'elle' : 'elles',
+    // (0.6.528) « un objet 3D », « 2 objets 3D »: masculine too.
+    named = same === 'object' ? (one ? 'objet 3D' : 'objets 3D') : `${noun}${one ? '' : 's'}`;
   return (
-    `Cette réponse a ${count} ${noun}${one ? '' : 's'} : ${pronoun} ${one ? 'quittera' : 'quitteront'} la conversation ` +
+    `Cette réponse a ${count} ${named} : ${pronoun} ${one ? 'quittera' : 'quitteront'} la conversation ` +
     `et ${one ? 'restera' : 'resteront'} dans les Archives. Continuer ?`
   );
 }

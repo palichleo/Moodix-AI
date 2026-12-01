@@ -257,6 +257,8 @@ function laidAt(plans, block, seconds, near = 0) {
  */
 export function trackOf(record) {
   const media = record?.mediaType || 'image';
+  // (0.6.528) An object in 3D goes on no track: 'object' (public/objects.mjs).
+  if (media === 'object') return 'object';
   if (media !== 'audio') return media === 'video' ? 'video' : 'image';
   const seconds = Number(record.parameters?.seconds) || 0;
   return /musi|ace-?step|song/i.test(record.workflowName || '') || seconds > 20 ? 'music' : 'effects';
@@ -304,6 +306,8 @@ const sourceOf = (record, output = 0) =>
 export function withTake(montage, record, { id, index, at, near = 0 } = {}) {
   const track = trackOf(record),
     length = takeSeconds(record);
+  // (0.6.528) An object in 3D never goes on the bobine: handed back as it is.
+  if (track === 'object') return montage;
   // (A bobine that is full is handed back as it is.)
   if ((track === 'video' || track === 'image' ? montage.plans.length >= MONTAGE_LIMITS.plans : montage.sounds.length >= MONTAGE_LIMITS.sounds)) return montage;
   montage = placed(montage);

@@ -334,6 +334,73 @@ const STUDIO_LAYOUT = `(async () => {
   return found;
 })()`;
 
+/**
+ * (0.6.528) A cube in a GLB, as runner/objects/glb.py writes an object: POSITION, NORMAL, COLOR_0 (bytes), indices of
+ * 32 bits; a colour per face, for a drag to change what is seen. Written by this check, never kept in the repository.
+ */
+function cubeGlb() {
+  const faces = [
+      [[1, 0, 0], [0, 1, 0], [0, 0, 1], [201, 143, 122]],
+      [[-1, 0, 0], [0, 0, 1], [0, 1, 0], [122, 160, 201]],
+      [[0, 1, 0], [0, 0, 1], [1, 0, 0], [230, 222, 205]],
+      [[0, -1, 0], [1, 0, 0], [0, 0, 1], [90, 80, 78]],
+      [[0, 0, 1], [1, 0, 0], [0, 1, 0], [140, 190, 120]],
+      [[0, 0, -1], [0, 1, 0], [1, 0, 0], [200, 180, 90]],
+    ],
+    positions = [],
+    normals = [],
+    colours = [],
+    indices = [];
+  for (const [normal, u, v, colour] of faces) {
+    const first = positions.length / 3;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      positions.push(...normal.map((n, k) => (n + a * u[k] + b * v[k]) * 0.5));
+      normals.push(...normal);
+      colours.push(...colour, 255);
+    }
+    indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  }
+  const arrays = [
+      new Float32Array(positions),
+      new Float32Array(normals),
+      new Uint8Array(colours),
+      new Uint32Array(indices),
+    ],
+    pieces = arrays.map(array => Buffer.from(array.buffer));
+  let offset = 0;
+  const views = pieces.map(piece => {
+    offset += piece.length;
+    return { buffer: 0, byteOffset: offset - piece.length, byteLength: piece.length };
+  });
+  const count = positions.length / 3,
+    gltf = {
+      asset: { version: '2.0', generator: 'Moodix' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, COLOR_0: 2 }, indices: 3, mode: 4 }] }],
+      buffers: [{ byteLength: offset }],
+      bufferViews: views,
+      accessors: [
+        { bufferView: 0, componentType: 5126, count, type: 'VEC3', min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] },
+        { bufferView: 1, componentType: 5126, count, type: 'VEC3' },
+        { bufferView: 2, componentType: 5121, normalized: true, count, type: 'VEC4' },
+        { bufferView: 3, componentType: 5125, count: indices.length, type: 'SCALAR' },
+      ],
+    };
+  let text = Buffer.from(JSON.stringify(gltf));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const binary = Buffer.concat(pieces),
+    words = values => Buffer.from(new Uint32Array(values).buffer);
+  return Buffer.concat([
+    words([0x46546c67, 2, 28 + text.length + binary.length]),
+    words([text.length, 0x4e4f534a]),
+    text,
+    words([binary.length, 0x004e4942]),
+    binary,
+  ]);
+}
+
 const data = await mkdtemp(join(tmpdir(), 'moodix-check-data-')),
   profile = await mkdtemp(join(tmpdir(), 'moodix-check-browser-'));
 // A LLM registered, so that the message box is there (without one, the card of the first launch
@@ -893,6 +960,188 @@ try {
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     await run('Chat depuis les Archives (clips)', () => click('#chat-open'), view('chat'));
+  }
+  /**
+   * (0.6.527, 0.6.528) Objets 3D: a conversation with an image and the object made from it, a cube whose GLB is
+   * written here and whose picture the page draws (nothing of the user's). In the Sortie of the Studio and in the
+   * Archives: its picture loaded, « 3D » at its corner, never its GLB in an image. Its window: the viewer drawn on
+   * its canvas (with or without the card: WebGL 2 of the browser), turned by a drag of the pointer, its rows those of
+   * capture 2a (« Image de départ », « Finesse »; no format, no size); Échap takes it away.
+   */
+  async function objects() {
+    const picture = await js(`(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }),
+        context = canvas.getContext('2d');
+      context.fillStyle = '#2a2727';
+      context.fillRect(0, 0, 256, 256);
+      context.fillStyle = '#c98f7a';
+      context.fillRect(72, 72, 112, 112);
+      return canvas.toDataURL('image/png').split(',')[1] || null;
+    })()`).catch(() => null);
+    if (!picture) return void console.log('Objets 3D sautés : ce navigateur ne dessine pas d’image.');
+    const conversation = randomUUID(),
+      image = randomUUID(),
+      object = randomUUID(),
+      gallery = new Gallery({ historyDir: join(data, 'history') });
+    await mkdir(join(data, 'output', 'objet'), { recursive: true });
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-depart.png'), Buffer.from(picture, 'base64'));
+    await writeFile(join(data, 'output', 'objet', 'verification-cube.png'), Buffer.from(picture, 'base64'));
+    await writeFile(join(data, 'output', 'objet', 'verification-cube.glb'), cubeGlb());
+    const at = Date.now() + 10000;
+    await gallery.put(
+      {
+        id: image,
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Un cube',
+        parameters: { width: 256, height: 256 },
+        createdAt: new Date(at).toISOString(),
+        outputs: [{ source: { filename: 'verification-depart.png', subfolder: 'image', type: 'output' }, take: 1 }],
+      },
+      { persist: true },
+    );
+    await gallery.put(
+      {
+        id: object,
+        conversationId: conversation,
+        provider: 'native',
+        mediaType: 'object',
+        workflowId: 'verification-objet',
+        workflowName: 'TRELLIS',
+        prompt: 'Un cube',
+        parameters: {
+          seed: 7,
+          detail: 'normal',
+          references: [{ role: 'source_image', output_id: image, output_index: 0 }],
+        },
+        createdAt: new Date(at + 1000).toISOString(),
+        outputs: [{ source: { filename: 'verification-cube.glb', subfolder: 'objet', type: 'output' }, take: 2 }],
+      },
+      { persist: true },
+    );
+    // In the project the page shows (the steps before left it in another one than « Conversations »).
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      named = await js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
+      listed = await fetch(app.url + '/api/projects', { headers: { Authorization: 'Bearer ' + token } }),
+      here = ((await listed.json()).projects ?? []).find(item => item.name === named)?.id,
+      saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: conversation,
+          ...(here ? { projectId: here } : {}),
+          messages: [
+            { role: 'user', content: 'Un objet 3D à regarder' },
+            ...[image, object].flatMap((run, index) => {
+              const call = 'call_objet' + index,
+                asked = { id: call, type: 'function', function: { name: 'create_image', arguments: '{}' } },
+                result = JSON.stringify({ status: 'done', run_id: run, studio: true });
+              return [
+                { role: 'assistant', content: '', tool_calls: [asked] },
+                { role: 'tool', tool_call_id: call, content: result },
+              ];
+            }),
+          ],
+        }),
+      });
+    if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await run(
+      'rechargement avec un objet 3D',
+      () => send('Page.reload').then(() => wait(2000)),
+      () => js(`Boolean(document.getElementById('studio-open'))`),
+    );
+    await run('conversation à l’objet 3D', async () => {
+      if (!(await click('#chat-open'))) return false;
+      await wait(300);
+      await click('#thread-conversation');
+      await wait(200);
+      return js(`(() => {
+        const line = [...document.querySelectorAll('.thread-menu .thread-choice')]
+          .find(item => item.textContent.includes('Un objet 3D'));
+        line?.click();
+        return !!line;
+      })()`);
+    }, view('chat'));
+    // Its picture where a take is small, « 3D » at its corner; its GLB in no image.
+    const small = (tile, mark) => `(() => {
+      const tile = document.querySelector(${JSON.stringify(tile)}), shown = tile?.querySelector('img');
+      return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/pictures\\//.test(shown.src)
+        && tile.querySelector(${JSON.stringify(mark)})?.textContent.trim() === '3D' && !tile.querySelector('video')
+        && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
+    })()`;
+    const sortie = `#studio-view .studio-item[data-media="object"]`;
+    await run('Studio : un objet 3D dans la Sortie, son image et « 3D »', () => click('#studio-open'), () =>
+      js(small(sortie, '.studio-item-meta')), { within: 5000 });
+    // Its canvas read by the page: how many of its pixels are drawn, and a print of them.
+    const canvas = `(() => {
+      const shown = document.querySelector('#original-dialog[open] .object-viewer');
+      if (!shown?.width) return null;
+      const copy = Object.assign(document.createElement('canvas'), { width: 96, height: 96 }),
+        context = copy.getContext('2d');
+      context.drawImage(shown, 0, 0, 96, 96);
+      const data = context.getImageData(0, 0, 96, 96).data;
+      let drawn = 0, print = 0;
+      for (let at = 0; at < data.length; at += 4) {
+        if (data[at + 3] > 0) drawn++;
+        print = (print * 31 + data[at] + data[at + 1] * 3 + data[at + 2] * 7 + data[at + 3]) % 1000000007;
+      }
+      const box = shown.getBoundingClientRect();
+      return JSON.stringify({ drawn, print, x: Math.round(box.left + box.width / 2),
+        y: Math.round(box.top + box.height / 2) });
+    })()`;
+    let before = null;
+    const rowsOf = `[...document.querySelectorAll('#media-metadata > *')].map(item => item.textContent).join(' | ')`;
+    const opening = () => click(`${sortie} .studio-item-pick`);
+    await run('Fenêtre d’un objet 3D : la visionneuse dessinée, ses lignes', opening, async () => {
+      before = JSON.parse((await until(() => js(canvas).then(seen => seen ?? false), 5000)) || 'null');
+      if (!before || before.drawn < 300) {
+        problems.push([step, 'état', 'la visionneuse ne dessine pas l’objet : ' + JSON.stringify(before)]);
+        return false;
+      }
+      const rows = await js(rowsOf),
+        title = await js(`document.getElementById('media-title').textContent`),
+        wanted = [];
+      for (const word of ['Image de départ', 'Finesse', 'Normale'])
+        if (!rows.includes(word)) wanted.push('la fenêtre ne dit pas « ' + word + ' » : ' + rows);
+      for (const word of ['Format', 'Résolution', 'Durée'])
+        if (rows.includes(word)) wanted.push('la fenêtre dit « ' + word + ' »');
+      if (title !== 'PRISE 2 · OBJET 3D') wanted.push('son titre : ' + title);
+      if (!(await js(`document.documentElement.scrollHeight <= innerHeight + 1`))) wanted.push('la page défile');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    const mouse = (type, x, y, buttons) =>
+      send('Input.dispatchMouseEvent', {
+        type,
+        x,
+        y,
+        button: 'left',
+        buttons,
+        clickCount: type === 'mouseMoved' ? 0 : 1,
+      });
+    await run('Fenêtre d’un objet 3D : un glissé le tourne', async () => {
+      if (!before) return false;
+      const { x, y } = before;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await mouse('mousePressed', x, y, 1);
+      for (const moved of [20, 40, 60, 80]) await mouse('mouseMoved', x + moved, y + moved / 4, 1);
+      await mouse('mouseReleased', x + 80, y + 20, 0);
+    }, async () => {
+      const after = JSON.parse((await js(canvas)) || 'null');
+      if (after && after.drawn >= 300 && after.print !== before.print) return true;
+      problems.push([step, 'état', 'le glissé ne change pas l’image : ' + JSON.stringify([before, after])]);
+      return false;
+    });
+    await run('Échap (fenêtre de l’objet 3D)', () => key('Escape', 'Escape', 27), () =>
+      js(`!document.querySelector('dialog[open]') && !document.querySelector('.object-viewer')`));
+    await run('Archives : un objet 3D, son image et « 3D »', () => click('#library-open'), () =>
+      js(small('#library-view .library-tile[data-media="object"]', '.library-length')), { within: 3000 });
+    await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
@@ -3725,6 +3974,8 @@ try {
   await stillInPlace();
   // (0.6.466) Then its queue, with a creation simulated.
   await studioQueue();
+  // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
+  await objects();
   await send('Fetch.disable');
   laidOut = false;
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);

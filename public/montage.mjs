@@ -32,6 +32,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { DICTATING } from './dictation.mjs';
+import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -666,6 +667,8 @@ export function setupMontage({
   };
   const pictureOf = record => {
     const output = record?.outputs?.[0] ?? {};
+    // (0.6.528) An object in 3D: its picture, never its GLB.
+    if (record?.mediaType === 'object') return objectPicture(output);
     return output.thumbUrl || (record?.mediaType === 'video' || record?.mediaType === 'audio' ? '' : output.originalUrl) || '';
   };
   const button = (className, text, onclick, glyph, tip = '') => {
@@ -1879,6 +1882,13 @@ export function setupMontage({
     tile.dataset.id = record.id;
     tile.title = name + ' : cliquez pour l’ouvrir en grand, double-cliquez pour la poser à la fin, ou glissez-la sur la bobine';
     tile.setAttribute('aria-label', name);
+    // (0.6.528) An object in 3D: there, greyed with its reason (« griser, pas cacher »); it opens, it is never laid.
+    const refused = track === 'object' ? OBJECT_REFUSED.bobine : '';
+    if (refused) {
+      tile.title = `${name} : ${refused}`;
+      tile.setAttribute('aria-disabled', 'true');
+      tile.classList?.add?.('is-refused');
+    }
     const small = pictureOf(record);
     if (small) picture.append(Object.assign(node('img'), { src: small, alt: '', loading: 'lazy', draggable: false }));
     else if (track === 'video' && output.originalUrl) {
@@ -1899,6 +1909,7 @@ export function setupMontage({
     const foot = node('span', 'montage-take-foot'),
       length = node('span', 'montage-take-length', track === 'image' ? '' : seconds ? mono(seconds) + ' s' : '');
     if (track === 'image') length.append(icon('image'));
+    if (track === 'object') length.textContent = OBJECT_MARK;
     foot.append(node('span', 'montage-take-number', Number.isInteger(output.take) ? 'Prise ' + output.take : ''), length);
     tile.append(picture, foot);
     // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
@@ -1918,16 +1929,20 @@ export function setupMontage({
     tile.ondblclick = () => {
       if (opening) timers.clear(opening);
       opening = null;
+      if (refused) return;
       lay(record);
     };
     tile.onkeydown = event => {
       if (event.key !== 'Enter') return;
+      // (0.6.528) An object in 3D: Entrée opens it, as the click.
+      if (refused) return void showTake(record);
       // (Entrée lays it, as before: not the click a button gets from it, which would open it too.)
       event.preventDefault?.();
       lay(record);
     };
-    tile.draggable = true;
+    tile.draggable = !refused;
     tile.ondragstart = event => {
+      if (refused) return void event.preventDefault?.();
       if (opening) timers.clear(opening);
       opening = null;
       carried = record;

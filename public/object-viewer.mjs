@@ -1,0 +1,253 @@
+/**
+ * (0.6.528) Objets 3D, lot 3: the viewer of an object in the window of its take (capture 2a of objets-3d-30-11).
+ * Written for Moodix (from the viewer of the mock-up, outil/visionneur.js): WebGL 2, no library. It reads the GLB
+ * TRELLIS gives (runner/objects/glb.py: one mesh, POSITION, NORMAL, COLOR_0, indices) and shows it lit.
+ * Dragged: it turns; the wheel: nearer or further; a double click: back to where it started. It draws only when
+ * something changes: nothing turns by itself, nothing blinks.
+ */
+const VERTEX = `#version 300 es
+in vec3 p; in vec3 n; in vec4 c;
+uniform mat4 mvp; uniform mat3 nm;
+out vec3 vn; out vec3 vc;
+void main() { gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; }`;
+const FRAGMENT = `#version 300 es
+precision mediump float;
+in vec3 vn; in vec3 vc; out vec4 o;
+void main() {
+  vec3 N = normalize(vn);
+  if (!gl_FrontFacing) N = -N;
+  vec3 key = normalize(vec3(-0.45, 0.7, 0.55)), back = normalize(vec3(0.6, 0.2, -0.4));
+  float l = 0.5 + 0.62 * max(dot(N, key), 0.0) + 0.22 * max(dot(N, back), 0.0) + 0.08 * N.y;
+  o = vec4(vc * l, 1.0);
+}`;
+const TYPES = {
+  5120: Int8Array,
+  5121: Uint8Array,
+  5122: Int16Array,
+  5123: Uint16Array,
+  5125: Uint32Array,
+  5126: Float32Array,
+};
+const WIDTHS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+const JSON_CHUNK = 0x4e4f534a,
+  BIN_CHUNK = 0x004e4942;
+
+/**
+ * The mesh of a GLB (an ArrayBuffer): `{ positions, normals, colours, indices, min, max }`, each an array over the
+ * bytes (nothing copied). Thrown when it is not a GLB of one mesh of triangles with its positions and indices.
+ */
+export function readGlb(bytes) {
+  const view = new DataView(bytes);
+  if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) throw new Error('Ce fichier n’est pas un GLB.');
+  let at = 12,
+    gltf = null,
+    binary = -1;
+  while (at + 8 <= bytes.byteLength) {
+    const length = view.getUint32(at, true),
+      kind = view.getUint32(at + 4, true);
+    if (kind === JSON_CHUNK) gltf = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, at + 8, length)));
+    if (kind === BIN_CHUNK) binary = at + 8;
+    at += 8 + length;
+  }
+  const primitive = gltf?.meshes?.[0]?.primitives?.[0];
+  if (!primitive || binary < 0 || primitive.indices === undefined || primitive.attributes?.POSITION === undefined)
+    throw new Error('Ce GLB n’a pas d’objet à montrer.');
+  const read = index => {
+    const accessor = gltf.accessors[index],
+      part = gltf.bufferViews[accessor.bufferView],
+      Type = TYPES[accessor.componentType],
+      start = binary + (part.byteOffset || 0) + (accessor.byteOffset || 0);
+    return { accessor, data: new Type(bytes, start, accessor.count * WIDTHS[accessor.type]) };
+  };
+  const { attributes } = primitive,
+    positions = read(attributes.POSITION),
+    indices = read(primitive.indices);
+  return {
+    positions: positions.data,
+    normals: attributes.NORMAL !== undefined ? read(attributes.NORMAL).data : null,
+    colours: attributes.COLOR_0 !== undefined ? read(attributes.COLOR_0).data : null,
+    indices: indices.data,
+    min: positions.accessor.min ?? [-1, -1, -1],
+    max: positions.accessor.max ?? [1, 1, 1],
+  };
+}
+
+const multiply = (a, b) => {
+  const out = new Float32Array(16);
+  for (let i = 0; i < 4; i++)
+    for (let j = 0; j < 4; j++) {
+      let sum = 0;
+      for (let k = 0; k < 4; k++) sum += a[k * 4 + j] * b[i * 4 + k];
+      out[i * 4 + j] = sum;
+    }
+  return out;
+};
+const perspective = (fov, aspect, near, far) => {
+  const f = 1 / Math.tan(fov / 2),
+    out = new Float32Array(16);
+  out[0] = f / aspect;
+  out[5] = f;
+  out[10] = (far + near) / (near - far);
+  out[11] = -1;
+  out[14] = (2 * far * near) / (near - far);
+  return out;
+};
+const turnY = t => {
+  const c = Math.cos(t),
+    s = Math.sin(t);
+  return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]);
+};
+const turnX = t => {
+  const c = Math.cos(t),
+    s = Math.sin(t);
+  return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]);
+};
+const move = (x, y, z) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1]);
+/** Where the view starts (degrees): from three quarters, a little above, as the picture of the take. */
+export const START = { yaw: 35, pitch: 18 };
+/** How a drag and the wheel change the view (pure: tests/objects-3d-window.mjs). */
+export function turned(view, dx, dy) {
+  return { ...view, yaw: view.yaw + dx * 0.01, pitch: Math.max(-1.45, Math.min(1.45, view.pitch + dy * 0.01)) };
+}
+export function wheeled(view, deltaY) {
+  return { ...view, distance: Math.max(0.45, Math.min(2.5, view.distance * Math.exp(deltaY * 0.001))) };
+}
+
+/**
+ * Shows the object of `url` (its GLB) in `host`, in a canvas of its size. Resolves `{ canvas, view(), turn(dx, dy),
+ * close() }`; refused when the browser has no WebGL 2 or the file is no object (the window then shows its picture).
+ * `signal`: given up when it aborts (the window closed or another take shown meanwhile).
+ */
+export async function mountViewer(host, url, { signal, fetcher = globalThis.fetch } = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'object-viewer';
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Objet 3D : glisser pour le tourner, molette pour la distance');
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
+  if (!gl) throw new Error('Ce navigateur ne sait pas montrer un objet 3D.');
+  const response = await fetcher(url, { signal });
+  if (!response.ok) throw new Error('Objet indisponible.');
+  const mesh = readGlb(await response.arrayBuffer());
+  signal?.throwIfAborted?.();
+  const program = gl.createProgram();
+  for (const [kind, source] of [
+    [gl.VERTEX_SHADER, VERTEX],
+    [gl.FRAGMENT_SHADER, FRAGMENT],
+  ]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'WebGL');
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  gl.useProgram(program);
+  const buffers = [];
+  const attribute = (name, data, size, type, normalized) => {
+    const buffer = gl.createBuffer(),
+      place = gl.getAttribLocation(program, name);
+    buffers.push(buffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(place);
+    gl.vertexAttribPointer(place, size, type, normalized, 0, 0);
+  };
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  attribute('p', mesh.positions, 3, gl.FLOAT, false);
+  if (mesh.normals) attribute('n', mesh.normals, 3, gl.FLOAT, false);
+  else gl.vertexAttrib3f(gl.getAttribLocation(program, 'n'), 0, 1, 0);
+  if (mesh.colours) attribute('c', mesh.colours, 4, gl.UNSIGNED_BYTE, true);
+  else gl.vertexAttrib4f(gl.getAttribLocation(program, 'c'), 0.8, 0.8, 0.8, 1);
+  const elements = gl.createBuffer();
+  buffers.push(elements);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+  const wide = mesh.indices instanceof Uint32Array,
+    kind = wide ? gl.UNSIGNED_INT : mesh.indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_BYTE,
+    count = mesh.indices.length,
+    centre = [0, 1, 2].map(k => (mesh.min[k] + mesh.max[k]) / 2),
+    radius = Math.hypot(...[0, 1, 2].map(k => mesh.max[k] - mesh.min[k])) / 2 || 1,
+    mvp = gl.getUniformLocation(program, 'mvp'),
+    nm = gl.getUniformLocation(program, 'nm'),
+    first = { yaw: (START.yaw * Math.PI) / 180, pitch: (START.pitch * Math.PI) / 180, distance: 1 };
+  let view = { ...first },
+    closed = false;
+  function draw() {
+    if (closed) return;
+    const ratio = globalThis.devicePixelRatio || 1,
+      width = Math.max(1, Math.round(host.clientWidth * ratio)),
+      height = Math.max(1, Math.round(host.clientHeight * ratio));
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    const fov = (28 * Math.PI) / 180,
+      aspect = width / height,
+      // Far enough for the object to fit in the smaller side.
+      distance = (radius / Math.sin(fov / 2)) * (aspect < 1 ? 1 / aspect : 1) * 0.92 * view.distance,
+      model = multiply(turnX(view.pitch), multiply(turnY(-view.yaw), move(-centre[0], -centre[1], -centre[2]))),
+      seen = multiply(move(0, 0, -distance), model);
+    gl.uniformMatrix4fv(mvp, false, multiply(perspective(fov, aspect, distance / 20, distance * 4), seen));
+    const turning = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(k => seen[k]);
+    gl.uniformMatrix3fv(nm, false, new Float32Array(turning));
+    gl.drawElements(gl.TRIANGLES, count, kind, 0);
+  }
+  const turn = (dx, dy) => {
+    view = turned(view, dx, dy);
+    draw();
+  };
+  let held = null;
+  canvas.addEventListener('pointerdown', event => {
+    held = [event.clientX, event.clientY];
+    canvas.setPointerCapture?.(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!held) return;
+    turn(event.clientX - held[0], event.clientY - held[1]);
+    held = [event.clientX, event.clientY];
+  });
+  for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, () => (held = null));
+  canvas.addEventListener(
+    'wheel',
+    event => {
+      event.preventDefault();
+      view = wheeled(view, event.deltaY);
+      draw();
+    },
+    { passive: false },
+  );
+  canvas.addEventListener('dblclick', () => {
+    view = { ...first };
+    draw();
+  });
+  // Turned by the keys too: ← → ↑ ↓ (its focus is its own, the arrows of the window move between takes).
+  canvas.tabIndex = 0;
+  canvas.addEventListener('keydown', event => {
+    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    turn(...step);
+  });
+  host.append(canvas);
+  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null;
+  watch?.observe(host);
+  draw();
+  return {
+    canvas,
+    view: () => ({ ...view }),
+    turn,
+    close() {
+      if (closed) return;
+      closed = true;
+      watch?.disconnect();
+      for (const buffer of buffers) gl.deleteBuffer(buffer);
+      gl.deleteVertexArray(vao);
+      gl.deleteProgram(program);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      canvas.remove();
+    },
+  };
+}

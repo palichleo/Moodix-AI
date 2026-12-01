@@ -270,3 +270,26 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
   assert.equal(loads, 3);
   assert.equal(labels(later), undefined);
 });
+
+test('(0.6.528) an object in 3D named by a reply: its picture, never its GLB; said « Objet 3D »', async () => {
+  forgetCitedTakes();
+  const object = run('o', 21, {
+      mediaType: 'object',
+      outputs: [{ take: 21, originalUrl: '/media/o.glb', pictureUrl: '/picture/o', thumbUrl: '' }],
+    }),
+    cited = setupCitedTakes({
+      node: (...args) => new Element(...args),
+      icon: name => new Element('svg', name),
+      load: async () => [object],
+      project: () => 'p3',
+      references: () => [],
+      viewOutput: () => {},
+    }),
+    view = { body: new Element('div') };
+  cited.show(view, 'Voici la prise 21.');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const [tile] = view.body.next.children;
+  assert.deepEqual([tile.children[0].children[0].tag, tile.children[0].children[0].src], ['img', '/picture/o']);
+  assert.match(tile.attributes['aria-label'], /^Ouvrir la prise 21 · Objet 3D/);
+  forgetCitedTakes();
+});

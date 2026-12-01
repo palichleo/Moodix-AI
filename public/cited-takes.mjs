@@ -7,6 +7,7 @@
  */
 import { stillClip } from './take-player.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { OBJECT_KIND, objectPicture } from './objects.mjs';
 
 /** At most this many pictures under one reply. */
 export const MOST = 8;
@@ -157,12 +158,12 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
     }
     const { record, index: at } = item.found,
       output = record.outputs[at] ?? {},
-      media = record.mediaType === 'video' || record.mediaType === 'audio' ? record.mediaType : 'image',
+      media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
       open = node('button', 'message-cited-item'),
       // The picture in its filet; « PRISE 12 » under it, as in the Sortie.
       frame = node('span', 'message-cited-picture');
     open.type = 'button';
-    const what = { image: 'Image', video: 'Vidéo', audio: 'Son' }[media],
+    const what = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND }[media],
       // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
       said = layoutCaption(record.prompt);
     open.setAttribute('aria-label', `Ouvrir la prise ${item.number} · ${what}${said ? ' · ' + said : ''}`);
@@ -175,6 +176,11 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
     if (media === 'audio') {
       open.classList.add('is-sound');
       frame.append(icon('wave'));
+    } else if (media === 'object') {
+      // (0.6.528) An object in 3D: its picture, never its GLB.
+      const picture = node('img');
+      Object.assign(picture, { src: objectPicture(output), alt: '', loading: 'lazy', decoding: 'async' });
+      frame.append(picture);
     } else if (output.thumbUrl || media === 'image') {
       const picture = node('img');
       Object.assign(picture, { src: output.thumbUrl || output.originalUrl || '', alt: '', loading: 'lazy', decoding: 'async' });

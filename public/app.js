@@ -5149,6 +5149,8 @@ async function runInStudio(proposal, { signal, onProgress, conversationId = stat
   view.generation = true;
   const generation = generationUI.mount(view.generations, proposal, { compact: true });
   const kinds = { image: 'Image', video: 'Vidéo', audio: 'Son' };
+  // (0.6.528) An object in 3D is said as what it is, never « Image ».
+  kinds.object = 'Objet 3D';
   // Its line and its call are kept as it starts (0.6.82): the page reloaded meanwhile, the conversation
   // exists, in its project, and the page that shows it next finds its take (take-recovery.mjs). Taken
   // back when nothing is made: a creation of the Studio that fails says nothing in the conversation.

@@ -23690,3 +23690,35 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
     width: 28px;
   }
 }
+/* (0.6.528) Objets 3D: the object in the window of its take, on the whole stage (capture 2a of objets-3d-30-11),
+   turned by the pointer. Nothing moves by itself: the viewer draws only when it is turned. */
+#original-dialog .media-stage.is-object {
+  background: radial-gradient(ellipse at 50% 58%, #2a2727, #141416 72%);
+}
+#original-dialog .media-stage .media-object {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+#original-dialog .media-stage .object-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#original-dialog .media-stage .object-viewer:active {
+  cursor: grabbing;
+}
+#original-dialog .media-stage .object-viewer:focus-visible {
+  outline: 1px solid rgba(238, 232, 222, 0.4);
+  outline-offset: -2px;
+}
+/* (0.6.528) An object in 3D among « Prises » of the Bobine: there, greyed (its reason in its bubble), never laid. */
+.montage-take.is-refused {
+  cursor: default;
+}
+.montage-take.is-refused .montage-take-picture {
+  opacity: 0.42;
+  filter: grayscale(0.6);
+}

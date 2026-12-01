@@ -7,8 +7,11 @@ import { clipPlayer } from './take-player.mjs';
 import { elapsedClock, madeIn } from './generation-time.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
 
 const KINDS = { image: 'IMAGE', video: 'VIDÉO', audio: 'SON' };
+// (0.6.528) An object in 3D (objects.mjs).
+KINDS.object = 'OBJET 3D';
 /** A length as the Studio writes it everywhere (moodix-design.md 27): « 05.04 S » in capitals. */
 const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
 const figures = value => twoFigures(value) + ' S';
@@ -16,6 +19,8 @@ const figures = value => twoFigures(value) + ' S';
 export { clipSeconds };
 /** What a card says of a creation: its kind, its format and its length (« VIDÉO · 16:9 · 05.04 S »). */
 export function cardMeta({ media = 'image', width, height, seconds, added = false } = {}) {
+  // (0.6.528) An object in 3D: its kind alone, neither a format nor a length.
+  if (media === 'object') return KINDS.object;
   const format =
     media === 'audio' ? '' : (formatOf(width, height)?.id ?? (width && height ? width + '×' + height : ''));
   // (`added`: the length a continuation adds to its clip, « SUITE · + 05.00 S ».)
@@ -52,6 +57,16 @@ export function takeLine(record, index) {
     height = output.height ?? p.height,
     seconds = media === 'audio' ? p.seconds : clipSeconds(p),
     format = formatOf(width, height)?.id ?? (width && height ? `${width} × ${height}` : '');
+  // (0.6.528) An object in 3D: « 3D » where the format of an image is written.
+  if (media === 'object')
+    return {
+      number: Number.isInteger(output.take) ? `PRISE ${output.take}` : '',
+      format: OBJECT_MARK,
+      seconds: '',
+      loras: '',
+      lorasTitle: '',
+      time: madeIn(record),
+    };
   return {
     number: Number.isInteger(output.take) ? `PRISE ${output.take}` : '',
     format:
@@ -614,6 +629,33 @@ export function setupGenerationUI({
         onResize();
         return;
       }
+      if (record.mediaType === 'object') {
+        // (0.6.528) An object in 3D: its picture, never its GLB (no original fetched, no copy for the model);
+        // a click opens the window of its take, where it turns.
+        const output = record.outputs?.[index] ?? {},
+          button = node('button', 'generation-original'),
+          img = node('img'),
+          still = objectPicture(output);
+        button.type = 'button';
+        button.setAttribute('aria-label', 'Ouvrir l’objet 3D');
+        img.alt = layoutCaption(record.prompt) || OBJECT_KIND;
+        img.decoding = 'async';
+        img.hidden = !still;
+        if (still) img.src = still;
+        button.style.aspectRatio = '1';
+        dimensions(1, 1, target);
+        button.append(img);
+        button.onclick = () => openOutput(record, index);
+        slots.set(index, { index, button, img, visible: false, blob: null, url: null, pending: false, tile: target });
+        frame.replaceChildren(button);
+        target.figure.classList.add('is-object');
+        target.figure.append(buttons(record, index));
+        frame.classList.add('has-image');
+        frame.setAttribute('aria-busy', 'false');
+        caption(OBJECT_KIND + ' · ' + record.workflowName);
+        onResize();
+        return;
+      }
       const button = node('button', 'generation-original'),
         img = node('img');
       button.type = 'button';
@@ -775,7 +817,10 @@ export function setupGenerationUI({
       else if (result.failed) fail(madeHeld(result.error) || result.error || 'Image produite · analyse indisponible.');
       else if (record) {
         const count = record.parameters?.reference_count;
-        caption(
+        // (0.6.528) An object in 3D: its kind, never « Image originale ».
+        if (record.mediaType === 'object') caption(OBJECT_KIND + ' · ' + record.workflowName);
+        else
+          caption(
           `${record.mediaType === 'video' ? (record.parameters.stage === 'draft' ? 'Brouillon vidéo' : 'Vidéo finale') : record.mediaType === 'audio' ? 'Son' + (record.parameters.seconds ? ' · ' + twoFigures(record.parameters.seconds) + ' s' : '') : 'Image originale'} · ${record.workflowName}${Number.isInteger(count) ? ' · ' + count + ' référence(s) transmise(s)' : ''}`,
         );
       }

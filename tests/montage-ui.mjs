@@ -7063,3 +7063,38 @@ test('(0.6.519) a take to create whose model does not make the size of the bobin
     WORKFLOWS.of = null;
   }
 });
+
+test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », greyed with its reason', async () => {
+  const object = take(9, 'object', {
+      workflowName: 'TRELLIS',
+      outputs: [{ take: 9, originalUrl: '/media/9.glb', pictureUrl: '/picture/9', thumbUrl: '/picture/9' }],
+    }),
+    f = await setup({ extra: [object] }).open(),
+    tile = f.get('montage-take').find(item => item.dataset.kind === 'object');
+  assert.ok(tile, 'there, not hidden');
+  assert.deepEqual(
+    [tile.title, tile.attributes['aria-disabled'], tile.draggable],
+    ['Prise 9 : Un objet 3D ne va pas sur la bobine.', 'true', false],
+  );
+  // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length.
+  const [picture] = find(tile, 'montage-take-picture');
+  assert.deepEqual(
+    picture.children.map(item => item.src),
+    ['/picture/9'],
+  );
+  assert.deepEqual(
+    find(tile, 'montage-take-length').map(item => item.textContent),
+    ['3D'],
+  );
+  // A double click, Entrée, a drag: nothing laid; Entrée opens it as a click does.
+  tile.ondblclick();
+  tile.onkeydown({ key: 'Enter', preventDefault() {} });
+  let prevented = false;
+  tile.ondragstart({ preventDefault: () => (prevented = true) });
+  const { plans, sounds } = f.ui.state().montage;
+  assert.deepEqual([f.plans().length, plans.length, sounds.length, prevented], [0, 0, 0, true]);
+  assert.deepEqual(
+    f.calls.filter(call => call.route === 'open').map(call => call.body),
+    [object.id],
+  );
+});

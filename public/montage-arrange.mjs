@@ -307,6 +307,9 @@ function takeLaid(montage, { take, seconds }, { recordOf, newId, tell }) {
   const record = recordOf(take),
     track = record ? trackOf(record) : null;
   if (!record) return void tell(null, `La prise ${take} n’est pas dans ce projet : elle n’est pas posée.`);
+  // (0.6.528) An object in 3D is never laid on the bobine: said as what it is.
+  if (track === 'object')
+    return void tell(null, `La prise ${take} est un objet 3D : elle n’est pas posée sur la bobine.`);
   if (track !== 'video' && track !== 'image') return void tell(null, `La prise ${take} est un son : elle n’est pas posée sur la bobine.`);
   const id = newId();
   let next = withTake(montage, record, { id });

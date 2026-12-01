@@ -139,6 +139,8 @@ const staticFiles = new Map([
   ['/media-info.mjs', ['media-info.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.527) What a take of an object in 3D is, and what it may not do.
   ['/objects.mjs', ['objects.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.528) The viewer of an object in 3D, in the window of its take.
+  ['/object-viewer.mjs', ['object-viewer.mjs', 'text/javascript; charset=utf-8']],
   ['/transcript.mjs', ['transcript.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-guard.mjs', ['settings-guard.mjs', 'text/javascript; charset=utf-8']],
   ['/context-meter.mjs', ['context-meter.mjs', 'text/javascript; charset=utf-8']],

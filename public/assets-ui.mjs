@@ -9,6 +9,8 @@ import { cameraLabel, cameraOf, cameraSentence } from './camera.mjs';
 import { orbitLabel, orbitOf } from './camera-orbit.mjs';
 import { LAYOUT_NAMES, layoutCaption, layoutOf } from './layout-boxes.mjs';
 import { takeBoxes, takeEye } from './take-eye.mjs';
+import { mountViewer } from './object-viewer.mjs';
+import { detailWord, objectPicture } from './objects.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 /** (0.6.477, B33) A box of a take in « Plus de détails »: the words of a text box between « », then its description. */
@@ -45,6 +47,8 @@ export function setupAssets({
     // (0.6.477) The eye of a take made with boxes (take-eye.mjs), and what follows the size of its stage.
     eyeOver = null,
     eyeWatch = null,
+    // (0.6.528) The viewer of an object in 3D shown (object-viewer.mjs).
+    viewer = null,
     ready = false,
     activity = Promise.resolve();
   const size = value => (value >= 1024 ** 2 ? (value / 1024 ** 2).toFixed(1) + ' Mo' : Math.ceil(value / 1024) + ' Ko');
@@ -134,6 +138,11 @@ export function setupAssets({
     objectURL = null;
     eyeOver?.element.remove?.();
     eyeOver = null;
+    // (0.6.528) An object in 3D: its viewer goes, its canvas and what WebGL held with it.
+    viewer?.close();
+    viewer = null;
+    $('media-stage').querySelector?.('.media-object')?.remove();
+    $('media-stage').classList?.remove('is-object');
   }
   $('original-close').onclick = () => $('original-dialog').close();
   $('original-dialog').addEventListener('close', cleanViewer);
@@ -282,7 +291,7 @@ export function setupAssets({
    * (« Image de début : PRISE 1 »; capture 33 of 16/11: the prompt of a clip made from a picture
    * speaks of the scene asked, the clip may keep the picture).
    */
-  function inputsOf(parameters, list) {
+  function inputsOf(parameters, list, media = 'image') {
     const names = {
         start_image: 'Image de début',
         end_image: 'Image de fin',
@@ -302,7 +311,9 @@ export function setupAssets({
     for (const ref of parameters.references ?? []) {
       if (!ref?.output_id) continue;
       // (0.6.190) A role this page does not know: an input, not a guess.
-      const label = names[ref.role] ?? 'Entrée',
+      // (0.6.528) The image an object in 3D was made from (capture 2a): never « agrandie ».
+      const started = media === 'object' && ref.role === 'source_image',
+        label = (started ? 'Image de départ' : names[ref.role]) ?? 'Entrée',
         made = list.find(item => item.id === ref.output_id),
         take = made?.outputs?.[ref.output_index ?? 0]?.take,
         value = Number.isInteger(take) ? 'PRISE ' + take : 'Une création';
@@ -310,10 +321,41 @@ export function setupAssets({
     }
     return [...lines].map(([label, values]) => [label, values.join(', ')]);
   }
+  /**
+   * (0.6.528) An object in 3D in the window of its take (capture 2a): the object itself, to turn with the pointer,
+   * on the whole stage; its picture while its GLB comes, and in its place when this browser cannot show it.
+   * « Télécharger » gives its GLB.
+   */
+  async function showObject(record, output, version) {
+    const stage = $('media-stage'),
+      host = node('div', 'media-object'),
+      picture = $('original-image'),
+      still = objectPicture(output);
+    stage.classList?.add('is-object');
+    shape(1, 1);
+    if (still) {
+      picture.src = still;
+      picture.hidden = false;
+    }
+    stage.append(host);
+    download(output.originalUrl, output.source.filename);
+    $('media-download').disabled = !output.originalUrl;
+    try {
+      const shown = await mountViewer(host, output.originalUrl, { signal: viewController.signal });
+      if (version !== viewVersion) return void shown.close();
+      viewer = shown;
+      picture.hidden = true;
+      $('media-error').textContent = '';
+    } catch (error) {
+      if (version !== viewVersion || error?.name === 'AbortError') return;
+      host.remove();
+      $('media-error').textContent = error.message || 'Objet indisponible.';
+    }
+  }
   async function viewOutput(record, index, originalBlob, context = null) {
     const output = record.outputs[index],
       version = begin(output.source.filename),
-      media = record.mediaType === 'video' || record.mediaType === 'audio' ? record.mediaType : 'image',
+      media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
       parameters = record.parameters ?? {};
     viewController = new AbortController();
     // Its head: « PRISE 31 · VIDÉO » and « 2 / 46 »; « PRISE 31 » on the take too.
@@ -322,7 +364,7 @@ export function setupAssets({
     const list = context?.list?.() ?? [],
       at = context ? placeOf(list, record) : -1,
       take = Number.isInteger(output.take) ? 'PRISE ' + output.take : '',
-      kind = { image: 'IMAGE', video: 'VIDÉO', audio: 'SON' }[media];
+      kind = { image: 'IMAGE', video: 'VIDÉO', audio: 'SON', object: 'OBJET 3D' }[media];
     $('media-title').textContent = [take, kind].filter(Boolean).join(' · ');
     $('media-position').textContent = at >= 0 && list.length ? `${at + 1} / ${list.length}` : '';
     $('media-take').textContent = take;
@@ -363,12 +405,16 @@ export function setupAssets({
     if (media !== 'audio' && width > 0 && height > 0) shape(width, height);
     else stage.style.removeProperty?.('--media-ratio');
     row('Modèle', record.workflowName);
-    if (media !== 'audio') row('Format', width && height ? (formatOf(width, height)?.id ?? 'Autre') : null);
-    const resolution = media === 'audio' ? null : row('Résolution', width && height ? `${width} × ${height}` : null);
+    // (0.6.528) An object in 3D has neither a format nor a size in pixels, nor a length.
+    const flat = media !== 'audio' && media !== 'object';
+    if (flat) row('Format', width && height ? (formatOf(width, height)?.id ?? 'Autre') : null);
+    const resolution = !flat ? null : row('Résolution', width && height ? `${width} × ${height}` : null);
     // (0.6.477, his decision 2 of 21/11, B32) How many boxes it was made with; each one in « Plus de détails ».
     if (laid?.items.length) row('Boîtes', String(laid.items.length));
-    const length = media === 'image' ? null : row('Durée', seconds ? duration(seconds) : null);
-    for (const [label, value] of inputsOf(parameters, list)) row(label, value);
+    const length = media === 'image' || media === 'object' ? null : row('Durée', seconds ? duration(seconds) : null);
+    for (const [label, value] of inputsOf(parameters, list, media)) row(label, value);
+    // (0.6.528) The fineness it was made at, in words (capture 2a: « Finesse · Normale »).
+    if (media === 'object') row('Finesse', detailWord(parameters.detail) || null);
     // (0.6.211, capture 107) The camera it was made with, after what it was made from: « Travelling avant, lent ».
     // (0.6.222) Read by the model itself (Wan 2.2 Caméra), it is two of its settings: named the same way.
     const camera = cameraLabel(cameraOf(parameters));
@@ -450,6 +496,7 @@ export function setupAssets({
     $('media-take-actions').replaceChildren(...(takeActions ? [takeActions(record, index)] : []));
     $('media-download').disabled = true;
     $('media-error').textContent = 'Chargement de l’original…';
+    if (media === 'object') return void showObject(record, output, version);
     if (record.mediaType === 'audio') {
       // A sound plays in the same player, as a bar of controls without a picture.
       const player = $('original-video'),

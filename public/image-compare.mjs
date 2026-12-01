@@ -7,7 +7,8 @@
 
 /** The source image of an upscale record, as recorded with its references; null otherwise. */
 export function comparedSource(record) {
-  if (record?.mediaType === 'video') return null;
+  // (0.6.528) An object in 3D is never compared with the image it was made from.
+  if (record?.mediaType === 'video' || record?.mediaType === 'object') return null;
   return record?.parameters?.references?.find(ref => ref.role === 'source_image' && ref.original) ?? null;
 }
 
