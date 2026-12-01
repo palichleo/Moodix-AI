@@ -818,12 +818,22 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
   );
   const [figure] = container.children,
     find = cls => figure.children.find(child => child.cls === cls);
+  // (0.6.551, g1) Its receipt on one line: what it is, where, what it waits for, « Ouvrir dans le Studio »; no
+  // picture yet, nothing of its settings.
   assert.equal(figure.cls, 'generation-card is-compact');
-  assert.equal(find('card-text').children[0].textContent, 'Un renard se lève');
-  // The true length of what is made, two figures each side of the point (121 frames at 24 a second).
-  assert.equal(find('card-text').children[1].textContent, 'VIDÉO · 16:9 · 05.04 S');
+  assert.equal(figure.classList.contains('is-receipt'), true);
+  assert.equal(figure.children[0].hidden, true, 'no picture before it is under way');
+  assert.equal(find('card-text').children[0].textContent, 'Vidéo');
+  assert.equal(find('card-text').children[1].textContent, 'Dans le Studio');
+  assert.equal(find('card-status').textContent, '');
+  card.waiting();
+  assert.equal(find('card-status').textContent, 'Attend « Générer »');
+  card.waiting(false);
+  assert.equal(find('card-status').textContent, '');
+  const open = find('card-open proposal-go');
+  assert.equal(open.children.at(-1).textContent, 'Ouvrir dans le Studio');
   // Waiting for « Générer » in the Studio: « Ouvrir » goes there.
-  find('card-open').onclick();
+  open.onclick();
   assert.deepEqual(opened, [null]);
   const record = {
     id: 'r',
@@ -832,10 +842,21 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
     prompt: 'Un renard se lève',
     workflowName: 'MiniMax',
     parameters: { width: 1344, height: 768, frames: 121, fps: 24 },
-    outputs: [{ thumbUrl: '/thumb.jpg', originalUrl: '/clip.mp4' }],
+    outputs: [{ thumbUrl: '/thumb.jpg', originalUrl: '/clip.mp4', take: 12 }],
   };
   card.image({ record, index: 0 });
   card.finish({ record });
+  // (g2) Made: its picture, « PRISE 12 » (its prompt in its bubble), « Vidéo · MiniMax », « Créée dans le Studio »,
+  // « Ouvrir »; no caption of a take under it.
+  assert.equal(figure.children[0].hidden, false);
+  assert.deepEqual(
+    [...find('card-text').children.map(child => child.textContent), find('card-status').textContent],
+    ['Prise 12', 'Vidéo · MiniMax', 'Créée dans le Studio'],
+  );
+  assert.equal(find('card-text').children[0].title, 'Un renard se lève');
+  assert.equal(open.children.at(-1).textContent, 'Ouvrir');
+  assert.equal(find('take-caption'), undefined);
+  assert.equal(figure.classList.contains('has-take'), false);
   // Made: its first picture as it is (no grain over it) and its round play button, the player of a
   // take over it as on a take of a reply (0.6.97); « Ouvrir » puts it on the screen.
   const [wrapper] = figure.children[0].children;
@@ -848,7 +869,7 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
   assert.equal(video.preload, 'none', 'its file read once played');
   assert.equal(player.cls, 'take-player');
   assert.equal(play.cls, 'take-play take-player-play');
-  find('card-open').onclick();
+  open.onclick();
   assert.deepEqual(opened, [null, 'r']);
   // Played where it is, by the player of a take: never the browser's controls.
   let played = 0;
@@ -913,10 +934,51 @@ test('a proposal declined leaves nothing; stopped, it leaves its card without «
   declined.finish({ denied: true });
   assert.deepEqual(container.children, []);
   const card = ui.mount(container, proposal, { compact: true });
-  const open = container.children[0].children.find(child => child.cls === 'card-open');
+  const [figure] = container.children,
+    find = cls => figure.children.find(child => child.cls === cls),
+    open = find('card-open proposal-go');
   assert.equal(open.disabled, false, 'waiting: it leads to the Studio');
   card.fail('Génération interrompue.');
   assert.equal(open.disabled, true);
+  // (0.6.551) Said on its line, in place of « Dans le Studio ».
+  assert.equal(find('card-text').children[1].textContent, 'Génération interrompue.');
+});
+
+// (0.6.551) Failed, its receipt says it on its line, « Relancer » and « Modifier la proposition » under it.
+test('(0.6.551) a receipt that failed says it on its line', () => {
+  const container = new Element(),
+    again = [];
+  const ui = setupGenerationUI({
+    api: async () => {
+      throw Error('No request expected');
+    },
+    node: (...args) => new Element(...args),
+    openOutput: () => {},
+    onOpen: () => {},
+    onAgain: (request, { edit }) => again.push([request.requestId, edit]),
+  });
+  const card = ui.mount(container, { requestId: 'q', workflowName: 'Krea 2' }, { compact: true }),
+    [figure] = container.children,
+    find = cls => figure.children.find(child => child.cls === cls);
+  card.progress('Génération · 2/8', 0.2);
+  assert.equal(figure.children[0].hidden, false, 'under way: its picture so far');
+  assert.equal(find('card-status').textContent, 'En cours');
+  card.failed('Mémoire vidéo épuisée.');
+  assert.equal(figure.classList.contains('is-failed'), true);
+  assert.equal(figure.children[0].hidden, true, 'no veil in a frame this small');
+  assert.equal(figure.children[0].children.some(child => child.cls === 'generation-failure'), false);
+  assert.deepEqual(
+    [find('card-text').children[1].textContent, find('card-status').textContent],
+    ['Mémoire vidéo épuisée.', 'Échec'],
+  );
+  assert.equal(find('card-open proposal-go').disabled, true);
+  const [relaunch, edit] = find('generation-failure-actions').children;
+  relaunch.onclick();
+  edit.onclick();
+  assert.deepEqual(again, [
+    ['q', false],
+    ['q', true],
+  ]);
 });
 
 test('a creation of the Studio being made is drawn in the conversation as the other takes: the Flux, its line at the foot of its picture (0.6.96)', async () => {
@@ -963,8 +1025,9 @@ test('a creation of the Studio being made is drawn in the conversation as the ot
     const bar = frame.children.find(child => child.cls === 'generation-progress');
     assert.ok(bar, 'the line in the frame');
     assert.equal(find('generation-caption').children.includes(bar), false, 'not at the foot of the card');
-    assert.equal(find('card-text').children[0].textContent, 'Le petit lac');
-    assert.ok(find('card-open'));
+    // (0.6.551) Its receipt: what it is and « Ouvrir dans le Studio ».
+    assert.equal(find('card-text').children[0].textContent, 'Vidéo · LTX 2.5');
+    assert.ok(find('card-open proposal-go'));
     // Its stage over it, its time from its go at its right (0.6.93), its line filling, as the others.
     card.progress('Génération · 3/8', 0.4, null, { ms: 5200, running: true });
     assert.equal(bar.style['--generation-progress'], '0.4');

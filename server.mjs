@@ -12,6 +12,7 @@ import {
 } from './lib/resources.mjs';
 import { citedAsked, citedImages, citedMessage, citedSaid, citedUnused, citedNumbers } from './lib/cited-resources.mjs';
 import { briefMissing, cardBrief, seenBefore, studioBrief } from './lib/video-brief.mjs';
+import { questionFor } from './lib/proposal-question.mjs';
 import { shortTitle, titleRequest } from './lib/conversation-title.mjs';
 import { CAPABLE, CAPABLE_CARD, CAPABLE_STUDIO, capableMessages, screenOf, takesContext, wordingOf } from './lib/model-wording.mjs';
 import { listedSources } from './lib/listed-takes.mjs';
@@ -155,7 +156,6 @@ const staticFiles = new Map([
   ['/image-series.mjs', ['image-series.mjs', 'text/javascript; charset=utf-8']],
   ['/images.mjs', ['images.mjs', 'text/javascript; charset=utf-8']],
   ['/video-plan.mjs', ['video-plan.mjs', 'text/javascript; charset=utf-8']],
-  ['/proposal-card.mjs', ['proposal-card.mjs', 'text/javascript; charset=utf-8']],
   ['/film-card.mjs', ['film-card.mjs', 'text/javascript; charset=utf-8']],
   ['/pieces.mjs', ['pieces.mjs', 'text/javascript; charset=utf-8']],
   ['/camera.mjs', ['camera.mjs', 'text/javascript; charset=utf-8']],
@@ -3610,6 +3610,13 @@ export async function createApplication({
                   // because the user had seen this proposal: it does not start by itself either.
                   else if (request && !request.missing && !capable && !seenBefore(body.messages, request.call ?? call))
                     request.autoAllow = runtime.hold(request.requestId);
+                  // (0.6.552) A question of Moodix AI (lib/proposal-question.mjs): asked over « Générer », and nothing
+                  // starts before its answer, whatever the settings. One per proposal.
+                  const question = request && !request.missing ? questionFor(body.messages, call) : '';
+                  if (question) {
+                    request.question = question;
+                    request.autoAllow = runtime.hold(request.requestId);
+                  }
                   // Said where the user confirms: what the prompt was written from.
                   // (0.6.547) Kept as Moodix AI wrote it: a few words, why in the bubble under the pointer
                   // (`noteTips`, by the words of the note) — « trop de texte, c'est chiant ».
@@ -3679,6 +3686,8 @@ export async function createApplication({
         ...(error.busy ? { busy: true } : {}),
         // A save on a copy older than the disk's (0.6.103): the page reads the conversation again.
         ...(error.stale ? { stale: true } : {}),
+        // (0.6.554) A proposal held for « Générer », a setting changed since it was made (ToolRuntime.execute).
+        ...(error.held ? { held: true } : {}),
       });
       if (!error.status && error.name !== 'AbortError') console.error(error);
     }

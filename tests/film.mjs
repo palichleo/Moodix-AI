@@ -9,18 +9,19 @@ import { FILM_NOTE, ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import {
   FILM_SAID,
-  filmCard,
   filmDeclined,
   filmOf,
   filmProposed,
   filmReceipt,
   filmSent,
+  filmUnplaced,
   receiptWords,
 } from '../public/film-card.mjs';
 import { callNote } from '../public/transcript.mjs';
 
 // (0.6.510, maquette « du Chat à la Bobine » du 28/11) A film asked in the Chat is handed over to the Bobine: the tool
-// of the chat model, the net of the application, the card « Proposition · Film » and its receipt.
+// of the chat model, the net of the application, and its receipt. (0.6.553) Laid at once in the Bobine: no card any
+// more, a receipt « Film · non posé » for one that could not be.
 
 const call = (name, args) => ({ id: 'call_1', type: 'function', function: { name, arguments: JSON.stringify(args) } });
 const ASKED = 'Fais un film de 30 secondes en trois plans sur un astronaute.';
@@ -182,66 +183,41 @@ test('what the conversation keeps of a film draws its card again; any other resu
   assert.match(FILM_SAID, /se monte dans la Bobine/);
 });
 
-test('the card « Proposition · Film »: the request, the new bobine, « Annuler » and « Monter dans la Bobine » (maquette 1A)', async () => {
+test('(0.6.553) a film not laid: its receipt « Film · non posé », « Poser dans la Bobine »; why it failed, on its line',
+  async () => {
   const host = node('div'),
-    sent = [],
-    cancelled = [];
-  let held = { kind: '', said: '' },
-    name = 'Un film d’astronaute',
-    fail = null;
-  const { card, tune } = filmCard({
+    sent = [];
+  let fail = null;
+  const { card } = filmUnplaced({
     host,
     node,
     data: filmProposed(ASKED),
-    place: () => ({ project: 'Space', name }),
-    wait: () => held,
     send: async () => {
       sent.push(1);
       if (fail) throw new Error(fail);
     },
-    cancel: () => cancelled.push(1),
   });
   const said = cls => find(card, cls).map(item => item.textContent),
     go = () => find(card, 'film-go')[0];
   assert.equal(host.children[0], card);
-  assert.deepEqual([card.className, card.dataset.phase], ['proposal-card film-card', 'waiting']);
-  assert.deepEqual([said('proposal-title'), said('proposal-status')], [['Proposition · Film'], ['En attente de votre accord']]);
-  assert.deepEqual(said('film-card-ask'), [ASKED]);
-  assert.deepEqual(said('film-card-value'), ['Space › Un film d’astronaute · neuve']);
+  assert.deepEqual([card.className, card.dataset.phase], ['proposal-card film-receipt is-unplaced', 'waiting']);
   assert.deepEqual(
-    [said('proposal-note')[0], said('proposal-cancel'), said('proposal-go-word'), go().attributes['aria-label'], under(card).filter(item => item.attributes.class === 'film-go-icon').length],
-    ['Moodix AI y posera les plans en prises à créer. Rien ne se crée avant « Créer » dans la Bobine.', ['Annuler'], ['Monter dans la Bobine'], 'Monter dans la Bobine', 1],
+    [said('proposal-title'), said('film-receipt-where'), said('proposal-go-word'), go().attributes['aria-label']],
+    [['Film · non posé'], [ASKED], ['Poser dans la Bobine'], 'Poser dans la Bobine'],
   );
-  // The conversation named meanwhile: its bobine will have that name.
-  name = 'Astronaute sur la Lune';
-  tune();
-  assert.deepEqual(said('film-card-value'), ['Space › Astronaute sur la Lune · neuve']);
-  // The Bobine creates a take: the film waits, the button and the note say so (maquette 5b, la file).
-  held = { kind: 'bobine', said: 'La Bobine crée « Raccords » : prise 2 sur 3.' };
-  tune();
-  assert.deepEqual(
-    [said('proposal-go-word'), said('proposal-note')[0]],
-    [['Monter après la création'], 'La Bobine crée « Raccords » : prise 2 sur 3. La bobine neuve s’ouvrira à la fin, et Moodix AI y posera les plans.'],
-  );
-  held = { kind: 'outside', said: 'Une création est en cours.' };
-  tune();
-  assert.match(said('proposal-note')[0], /^Une création est en cours\. La bobine neuve s’ouvre tout de suite ; Moodix AI y posera/);
-  held = { kind: '', said: '' };
-  tune();
-  // The click: sent once, the buttons held meanwhile; what could not be done is said in the card, which stays.
+  assert.equal(find(card, 'film-receipt-where')[0].title, ASKED);
+  // No card: nothing to cancel, nothing in its words but the request.
+  assert.equal(find(card, 'proposal-cancel').length, 0);
+  // The click: sent once, its button held meanwhile; what could not be done is said on its line, which stays.
   fail = 'Une création est en cours dans un autre projet : montez ce film après elle.';
   const clicked = go().onclick();
-  assert.deepEqual([go().disabled, find(card, 'proposal-cancel')[0].disabled], [true, true]);
+  assert.equal(go().disabled, true);
   go().onclick();
   await clicked;
-  assert.deepEqual([sent.length, go().disabled], [1, false]);
-  const problem = find(card, 'film-card-problem')[0];
-  assert.deepEqual([problem.hidden, problem.textContent, problem.attributes.role], [false, fail, 'alert']);
+  assert.deepEqual([sent.length, go().disabled, said('film-receipt-where')], [1, false, [fail]]);
   fail = null;
   await go().onclick();
-  assert.deepEqual([sent.length, problem.hidden], [2, true]);
-  find(card, 'proposal-cancel')[0].onclick();
-  assert.equal(cancelled.length, 1);
+  assert.deepEqual([sent.length, said('film-receipt-where')], [2, [ASKED]]);
 });
 
 test('the receipt says where its bobine is at, and opens it again; gone, its button is greyed with why (maquette 4A)', async () => {
@@ -320,22 +296,58 @@ test('the receipt says where its bobine is at, and opens it again; gone, its but
   assert.deepEqual([said('proposal-status'), reads], [['2 prises créées'], 6]);
 });
 
-test('the page shows the card of a film without holding the turn, and draws it again from the conversation', async () => {
+test('(0.6.553) the page lays a film at once in the Bobine, without holding the turn; its receipt read again',
+  async () => {
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  // In the turn: its result kept, its card shown, the turn over.
+  // In the turn: its result kept, laid at once (the Bobine on screen only when nothing is taken from the user), its
+  // receipt shown, the turn over.
   assert.match(
     app,
-    /if \(request\.kind === 'film'\) \{[\s\S]{0,900}content: JSON\.stringify\(filmProposed\(request\.request\)\),[\s\S]{0,120}showFilm\(view, kept, talkId\);\s+scrollToBottom\(\);\s+complete = true;\s+break;/,
+    new RegExp(
+      String.raw`if \(request\.kind === 'film'\) \{[\s\S]{0,900}` +
+        String.raw`content: JSON\.stringify\(filmProposed\(request\.request\)\),` +
+        String.raw`[\s\S]{0,700}await sendFilm\(kept, talkId, ` +
+        String.raw`\{ show: mayLead\(talkId\), said, call: request\.call \}\);` +
+        String.raw`[\s\S]{0,120}showFilm\(view, kept, talkId\);\s+scrollToBottom\(\);\s+complete = true;\s+break;`,
+    ),
   );
-  // Read again: the same card, or its receipt.
+  // Read again: its receipt, laid or not.
   assert.match(app, /showFilm\(view, result\);/);
-  // Sent: a new bobine named after the conversation; the page goes to the Bobine unless the Bobine is at work.
-  assert.match(app, /bobine = await reel\.film\(\{ request: data\.request, name: filmName\(talkId\) \}\);/);
+  assert.match(app, /Not laid: its receipt « Film · non posé »[\s\S]{0,120}filmUnplaced\(\{/);
+  assert.doesNotMatch(app, /filmCard/);
+  // Laid: a new bobine named after the conversation; the page goes to the Bobine unless the Bobine is at work, or
+  // the user elsewhere.
+  assert.match(app, /bobine = await reel\.film\(\{ request: data\.request, name: filmName\(talkId\), said, call \}\);/);
   assert.match(app, /waits = reel\.filmWait\(\)\.kind === 'bobine',/);
-  assert.match(app, /if \(!waits\) showBobine\(\);/);
+  assert.match(app, /if \(!waits && show\) showBobine\(\);/);
   // Never in another project than the one a work holds the Studio in.
   assert.match(app, /if \(held && held !== project\)\s+throw new Error\('Une création est en cours dans un autre projet/);
   const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  for (const rule of ['.film-card-ask {', '.film-card-value {', '.film-receipt-row {', '.film-receipt-where {'])
+  for (const rule of ['.film-receipt-row {', '.film-receipt-where {', '.bobine-said {', '.bobine-said-text {'])
     assert.ok(css.includes(rule), rule);
+  for (const gone of ['.film-card-ask {', '.film-card-value {', '.film-card-problem {'])
+    assert.ok(!css.includes(gone), gone);
+});
+
+test('(0.6.553) the summary of a film over the field of the Bobine: the Chat, else the Bobine, else its plans',
+  async () => {
+  const { filmSummary } = await import('../public/studio-explain.mjs');
+  // The line « VOIX : » of the words of Moodix AI in the Chat, then their first sentence.
+  const voiced = 'VOIX : Un phare au crépuscule, une femme entre.\n\nJe le pose.';
+  assert.equal(
+    filmSummary({ said: voiced, say: 'Trois plans.', count: 3 }),
+    'Un phare au crépuscule, une femme entre.',
+  );
+  assert.equal(
+    filmSummary({ said: 'Un phare au crépuscule, puis la mer. Je le pose.', count: 3 }),
+    'Un phare au crépuscule, puis la mer.',
+  );
+  // No words in the Chat: the first sentence of what the Bobine's Moodix AI said as it laid it.
+  assert.equal(
+    filmSummary({ said: '', say: 'Trois plans de 10 s, avec des coupes franches. Relisez-les.', count: 3 }),
+    'Trois plans de 10 s, avec des coupes franches.',
+  );
+  // Nothing said at all: how many plans it holds.
+  assert.equal(filmSummary({ count: 3 }), 'Un film en 3 plans.');
+  assert.equal(filmSummary({ count: 1 }), 'Un film en 1 plan.');
 });

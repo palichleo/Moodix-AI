@@ -595,13 +595,22 @@ test('the tools of a capable model are contracts: no plan agreed in words, every
     // Whatever the conversation holds, the same definitions, to the character: the cache of the
     // provider keeps them from one request to the next, one project to another, after a creation.
     assert.equal(JSON.stringify(tools), JSON.stringify(generic), context);
-    // The tools and arguments of the local model when nothing narrows them, sources by number.
+    // The tools and arguments of the local model when nothing narrows them, sources by number. (0.6.552) Its
+    // `question` aside: offered to a capable model only, the wording of the local one kept as it is measured.
     const shape = list =>
       list.map(tool => [
         tool.function.name,
-        Object.keys(tool.function.parameters.properties),
+        Object.keys(tool.function.parameters.properties).filter(key => key !== 'question'),
         tool.function.parameters.required,
       ]);
+    assert.deepEqual(
+      tools.filter(tool => 'question' in tool.function.parameters.properties).map(tool => tool.function.name),
+      ['create_image', 'create_video', 'extend_video', 'replace_character', 'create_audio'].filter(name =>
+        tools.some(tool => tool.function.name === name),
+      ),
+      context,
+    );
+    assert.ok(rails.every(tool => !('question' in tool.function.parameters.properties)), context);
     assert.deepEqual(shape(tools), shape(rails), context);
     assert.doesNotMatch(
       JSON.stringify(tools),

@@ -33,6 +33,7 @@ import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { DICTATING } from './dictation.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { filmSummary } from './studio-explain.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -278,6 +279,8 @@ export function setupMontage({
   arrange = null,
   // (0.6.452) The dictation (public/dictation.mjs): its microphone in that field, at the left of its arrow (D10).
   dictation = null,
+  // (0.6.553) « ‹ Chat » of the summary of a film of the Chat, over the field: back to its conversation.
+  openConversation = () => {},
   // (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head, a CSS
   // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen).
   light = color => page?.document?.documentElement?.style?.setProperty?.('--bobine-light', color),
@@ -363,6 +366,11 @@ export function setupMontage({
     // until its bobine can be opened and Moodix AI asked (startFilm); the bobine whose arrangement comes from it.
     filmAsked = null,
     chatFilm = null,
+    // (0.6.553, the mock-up of 1/12, f1) What Moodix AI said of that film in the Chat ({ said, call }), for its
+    // summary over the field; the takes it laid there, lit ({ bobine, plans: id → the plan as laid }): a take changed
+    // since (its text, its length, made) is another object, and its light is gone.
+    chatSaid = null,
+    chatLit = null,
     lit = null,
     // (0.6.153, capture 78) The take whose line or piece is under the pointer: lit on both sides, drawn again so.
     hovered = null,
@@ -3911,6 +3919,8 @@ export function setupMontage({
    */
   function answerOf() {
     if (!laid) return [];
+    // (0.6.553) A film of the Chat laid: its summary, in the place of the line of what was laid.
+    if (laid.summary) return [saidBox()];
     const done = Boolean(laid.count || laid.filled),
       line = node('div', 'bobine-ask-done'),
       facts = node('span', 'bobine-ask-facts'),
@@ -4018,8 +4028,12 @@ export function setupMontage({
         if (typing && root && (!focused || focused === root || focused === page.document.body)) live.ask?.field?.focus?.({ preventScroll: true });
       };
     // (0.6.510) Asked for a film the Chat handed over to this bobine (startFilm): said where its takes are laid.
-    const fromChat = chatFilm === montage.id;
+    const fromChat = chatFilm === montage.id,
+      told = fromChat ? chatSaid : null;
     chatFilm = null;
+    chatSaid = null;
+    // (0.6.553) Another request: what the film of the Chat had lit goes out.
+    chatLit = null;
     const controller = new AbortController(),
       mine = (arranging = { request, controller, bobine: montage.id, loading: false });
     laid = null;
@@ -4081,8 +4095,42 @@ export function setupMontage({
       chat: fromChat && result.added.length > 0,
       open: fromChat && result.added.length > 0,
     };
+    // (0.6.553, the mock-up of 1/12, f1) Laid for a film of the Chat: its takes lit, its summary in the place of
+    // « 3 prises du Chat ». « Créer » still waits for the user.
+    if (laid.chat && result.montage !== before) {
+      const added = new Set(result.added),
+        ours = montage.plans.filter(item => added.has(item.id));
+      chatLit = { bobine: montage.id, plans: new Map(ours.map(item => [item.id, item])) };
+      laid.summary = filmSummary({ said: told?.said, call: told?.call, say: plan.say, count: result.added.length });
+    }
     draw();
     back();
+  }
+  /** (0.6.553) Whether the take `id` of the bobine shown wears the light of Moodix AI: laid by the film, untouched. */
+  function aiLit(id) {
+    if (!chatLit || chatLit.bobine !== montage?.id) return false;
+    const laidPlan = chatLit.plans.get(id);
+    return Boolean(laidPlan) && montage.plans.some(item => item === laidPlan);
+  }
+  /**
+   * (0.6.553, the mock-up of 1/12, f1) The summary of a film of the Chat over the field, as at the top of the screen of
+   * the Studio: « MOODIX AI » and its sentence, then « ‹ Chat », which goes back to the conversation.
+   */
+  function saidBox() {
+    const box = node('div', 'bobine-said'),
+      line = node('p', 'bobine-said-text'),
+      back = node('button', 'studio-explain-back bobine-said-back');
+    // (A space between them: read aloud, « Moodix AI » is not one word with the first of its words.)
+    const who = node('span', 'studio-explain-who', 'Moodix AI');
+    line.append(who, node('span', '', ' '), node('span', 'bobine-said-words', laid.summary));
+    line.title = laid.summary;
+    back.type = 'button';
+    back.dataset.tip = 'Revenir à la conversation';
+    back.setAttribute('aria-label', 'Revenir à la conversation');
+    back.append(icon('chevron'), node('span', 'studio-explain-back-word', 'Chat'));
+    back.onclick = () => openConversation();
+    box.append(line, back);
+    return box;
   }
   /**
    * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with LTX 2.5 by name, when the
@@ -4153,6 +4201,7 @@ export function setupMontage({
     if (outside()) return;
     filmAsked = null;
     chatFilm = montage.id;
+    chatSaid = { said: asked.said ?? '', call: asked.call ?? null };
     void ask();
   }
   /** « Arrêter »: its request is let go at once; its words are in the field again. */
@@ -4558,6 +4607,17 @@ export function setupMontage({
           if (todo) piece.dataset.enrichable = String(Boolean(enrich) && Boolean(item.todo.prompt.trim()));
           if (lit === item.id) piece.dataset.lit = 'true';
           if (enrichingId === item.id) piece.dataset.enriching = 'true';
+          // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
+          if (aiLit(item.id)) {
+            const glow = node('span', 'ai-lit'),
+              mark = node('span', 'ai-lit-mark');
+            piece.dataset.aiLit = 'take';
+            glow.setAttribute('aria-hidden', 'true');
+            mark.dataset.tip = 'Posé par Moodix AI';
+            mark.append(icon('lit'));
+            glow.append(mark);
+            piece.append(glow);
+          }
         }
         piece.setAttribute('aria-pressed', String(chosen === item.id));
         // (0.6.459, Bobine Pro, B01) Two pixels between two neighbours, the surface showing between them; a suite too,
@@ -5323,7 +5383,7 @@ export function setupMontage({
      * the Bobine can (startFilm). Gives { project, id, name } for the receipt of the Chat; throws why it could not
      * be kept.
      */
-    async film({ request, name }) {
+    async film({ request, name, said = '', call = null }) {
       const place = project(),
         known = (await (await api('montages/' + encodeURIComponent(place))).json()).montages ?? [],
         taken = new Set(known.map(item => item.name)),
@@ -5335,7 +5395,8 @@ export function setupMontage({
       // (In the menu of the fil, when the bobines of that project are those the page has read.)
       if (readFor === place)
         list = [{ id: made.id, name: named, updatedAt: kept.updatedAt }, ...list.filter(item => item.id !== made.id)];
-      filmAsked = { id: made.id, request: String(request ?? '').trim().slice(0, 2000), place, auto: true };
+      // (0.6.553) With what Moodix AI said of it in the Chat, for its summary over the field.
+      filmAsked = { id: made.id, request: String(request ?? '').trim().slice(0, 2000), place, auto: true, said, call };
       if (root && montage) fil();
       startFilm();
       return { project: place, id: made.id, name: named };

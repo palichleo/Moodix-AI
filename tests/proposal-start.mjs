@@ -103,11 +103,14 @@ test('an image starts by itself only as the settings say when it runs, never on 
   const allowed = await ask('create_image', { prompt: 'un phare' });
   assert.equal(allowed.autoAllow, true);
   assert.equal(await make(allowed, 'auto'), 'done');
-  // The setting switched off between the proposal and its start: it waits for the user.
+  // The setting switched off between the proposal and its start: it waits for the user. (0.6.554) Held for their
+  // « Générer » (409, `held`): a 403 lost it, the page let it go.
   const proposal = await ask('create_image', { prompt: 'un autre phare' });
   config.autoAllow = false;
-  await assert.rejects(make(proposal, 'auto'), { status: 403 });
+  await assert.rejects(make(proposal, 'auto'), { status: 409, held: true });
   assert.equal(seen.runs, 1);
+  // Held: never by itself any more.
+  await assert.rejects(make(proposal, 'auto'), { status: 403 });
   // Not with an unknown permission either; with « Générer » it goes.
   await assert.rejects(make(proposal, 'peut-être'), { status: 403 });
   assert.equal(await make(proposal, 'once'), 'done');
@@ -136,8 +139,10 @@ test('a video starts by itself with its token as « vidéos seules » says, unle
   // « Vidéos seules » switched off before it runs: it waits.
   const later = await ask('create_video', { intention: 'Une forêt' });
   config.autoAllowVideos = false;
+  await assert.rejects(make(later, 'auto'), { status: 409, held: true });
   await assert.rejects(make(later, 'auto'), /confirmation explicite/);
   assert.equal(seen.runs, 2);
+  assert.equal(await make(later, 'once'), 'done');
 });
 
 test('« Arrêter » stops the engine at once, and the series of the image being made with it', async () => {
@@ -168,12 +173,40 @@ test('« Arrêter » stops the engine at once, and the series of the image being
   await assert.rejects(rt.next({ series: first.series.id }), /terminée/);
 });
 
+test('(0.6.554) a stop after the end, the card still held, leaves the series as it is', async () => {
+  // (Review of 1/12, point 9) `active` is true too while the card is not given back (gpuBlocked): a « Arrêter »
+  // that came after the image was over took its series away, and the next image said « terminée ».
+  const { rt, ask } = fixture({ autoAllow: true }, { run: async () => Promise.reject(Error('rien')) });
+  const given = rt.clientFactory;
+  rt.clientFactory = () => ({ ...given(), free: async () => Promise.reject(Error('carte prise')) });
+  const first = await ask('create_image', { prompt: 'image 1', series: ['image 2'] });
+  await rt.execute({ requestId: first.requestId, permission: 'auto', approvalToken: first.approvalToken });
+  await rt.finished;
+  assert.deepEqual([rt.job.state, rt.gpuBlocked, rt.active], ['error', true, true]);
+  assert.ok(rt.series.has(first.series.id), 'its series is still there');
+  rt.cancel({ requestId: first.requestId });
+  assert.ok(rt.series.has(first.series.id), 'a stop of what is over takes nothing away');
+});
+
 test('a video kept for the user is held where its page is told so: with its words, or not seen yet', async () => {
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   const held = server.match(/request\.autoAllow = runtime\.hold\(request\.requestId\);/g) ?? [];
-  assert.equal(held.length, 2);
+  // (0.6.552) And a proposal that asks a question (tests/proposal-question.mjs).
+  assert.equal(held.length, 3);
   assert.doesNotMatch(server, /request\.autoAllow = false;/);
   // The page asks « auto » and never says « once » for what it did not ask the user.
   const page = await readFile(new URL('../public/generation-runtime.mjs', import.meta.url), 'utf8');
   assert.match(page, /if \(request\.autoAllow\) return 'auto';/);
+});
+
+test('(0.6.554) the help of the settings says how a proposal starts now, in short', async () => {
+  // (Review of 1/12, point 4) « une série d’images que vous demandez part toujours seule, dans le Studio aussi »:
+  // its first image waits since 0.6.538 when images wait; and since 0.6.551 nothing of the Chat is on a card.
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const tip = id => html.match(new RegExp('<label class="history-toggle" title="([^"]*)"><input id="' + id + '"'))?.[1];
+  assert.equal(tip('generation-auto'), 'Pour une image proposée par Moodix AI, dans le Studio ou depuis le Chat. ' +
+    'Dans une série, la première suit ce réglage, les suivantes partent seules.');
+  assert.doesNotMatch(html, /part toujours seule|sur sa carte|carte de proposition|se créent tout de suite/);
+  for (const id of ['generation-auto-video', 'generation-confirm-replace'])
+    assert.doesNotMatch(tip(id), /Dans le Studio seulement/, id);
 });

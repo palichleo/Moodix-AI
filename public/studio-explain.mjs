@@ -166,6 +166,18 @@ export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
 }
 
 /**
+ * (0.6.553, the mock-up of 1/12, f1) The summary of a film of the Chat over the field of the Bobine: the words of
+ * Moodix AI in the Chat for its call (`said`: its line « VOIX : », its first sentence), else the first sentence of what
+ * the Bobine's Moodix AI said as it laid it (`say`), else the number of its plans.
+ */
+export function filmSummary({ said = '', call = null, say = '', count = 0 } = {}) {
+  const { words, spoken } = summaryOf({ said, request: { call } });
+  if (spoken) return words;
+  const own = firstSentence(say);
+  return typeset(own || `Un film en ${count} plan${count > 1 ? 's' : ''}.`);
+}
+
+/**
  * The line at the top of the screen for a proposal (0.6.540, the mock-up of 1/12): « ‹ Chat », which goes back to
  * the conversation, then who says it and its summary, on two lines at most beside Image · Vidéo · Son, where the
  * step under way is said during a creation by hand. Two lines keep the head of the screen at its height: the
@@ -250,3 +262,15 @@ export function foldPrompt({ node, icon, field, box, state, onToggle = () => {} 
   paint();
   return measure;
 }
+
+/**
+ * (0.6.551) « vas-y », and only that, to a proposal that waits for « Générer » (typed, or said in the conversation
+ * vocale, which sends it as typed): its « Générer » (app.js, sendMessage). Any other words answer it as a message.
+ */
+const GO = new RegExp(
+  String.raw`^(?:(?:oui|ok|okay|d[’']accord|parfait|super|bon)[\s,]+)?` +
+    String.raw`(?:vas[- ]y|go|lance(?:[- ]l[ae])?|c[’']est parti|génère|genere)` +
+    String.raw`(?:[\s,]+(?:alors|maintenant|stp|s[’']il te plaît))?[\s.!…]*$`,
+  'iu',
+);
+export const saysGo = text => GO.test(String(text ?? '').trim());

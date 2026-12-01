@@ -208,6 +208,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(relist ? { relist } : {}),
     // (0.6.514) The dictation of its field (public/dictation.mjs), as the test makes it.
     ...(dictation ? { dictation } : {}),
+    // (0.6.553) « ‹ Chat » of the summary of a film of the Chat.
+    ...(arguments[0]?.openConversation ? { openConversation: arguments[0].openConversation } : {}),
     // (0.6.519) The workflows of the Studio, their names and their sizes, when a test gives them (WORKFLOWS).
     ...(WORKFLOWS.of ? { workflowOf: WORKFLOWS.of } : {}),
     halt: () => void halted++,
@@ -6780,14 +6782,18 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
     }),
     // LTX 2.5 lacks its files here; MiniMax H3 alone is ready.
     models = [video('ltx25', 'LTX 2.5', { missing: { files: [] } }), video('minimax_h3', 'MiniMax H3')],
+    backs = [],
     { f, asked, box, field, link, answer } = await asking({
       videoModels: () => models,
       stored: [reel(700, 'Un film d’astronaute')],
+      openConversation: () => backs.push(1),
     });
   const before = f.ui.state().montage.id;
   // Nothing holds it: said so to its card.
   assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
-  const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute' });
+  // (0.6.553) With the words of Moodix AI in the Chat, for its summary over the field.
+  const said = 'VOIX : Un astronaute marche sur la Lune, puis regarde la Terre.\n\nJe le pose dans la Bobine.';
+  const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute', said });
   // Its name is taken in the project: « … 2 ». Kept at once, empty.
   assert.deepEqual([made.project, made.name, made.id === before], ['inbox', 'Un film d’astronaute 2', false]);
   assert.deepEqual([f.kept.get(made.id).name, f.kept.get(made.id).plans], ['Un film d’astronaute 2', []]);
@@ -6807,14 +6813,25 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
     f.ui.state().montage.plans.map(plan => [plan.todo.prompt, plan.to - plan.from, plan.todo.model]),
     THREE.add.map(item => [item.text, 10, 'ltx25']),
   );
-  // Said where they come from; « Détail » open once, with what to do, then the words of Moodix AI.
-  assert.equal(find(box(), 'bobine-ask-facts')[0].textContent, '3 prises du Chat');
-  assert.equal(link('Détail').attributes['aria-expanded'], 'true');
+  // (0.6.553, the mock-up of 1/12, f1) Its summary over the field, in the place of « 3 prises du Chat »: « MOODIX AI »,
+  // the line « VOIX : » of the Chat, « ‹ Chat » back to the conversation. Its three takes lit; « Créer » waits.
+  assert.equal(find(box(), 'bobine-ask-facts').length, 0);
+  const [summary] = find(box(), 'bobine-said');
   assert.deepEqual(
-    find(box(), 'bobine-ask-say').map(item => item.textContent),
-    ['Relisez les 3 plans, puis « Créer 3 prises ».', THREE.say],
+    [find(summary, 'studio-explain-who')[0].textContent, find(summary, 'bobine-said-words')[0].textContent],
+    ['Moodix AI', 'Un astronaute marche sur la Lune, puis regarde la Terre.'],
   );
-  assert.deepEqual([field().value, f.ui.state().laid.chat], ['', true]);
+  find(summary, 'bobine-said-back')[0].onclick();
+  assert.equal(backs.length, 1);
+  const litTakes = () => f.get('montage-piece').filter(piece => piece.dataset.aiLit === 'take');
+  assert.equal(litTakes().length, 3);
+  assert.deepEqual([field().value, f.ui.state().laid.chat, f.ui.state().making], ['', true, null]);
+  // One of them changed by the user (its text in « À créer »): its light goes, the others keep theirs.
+  const first = f.ui.state().montage.plans[0].id,
+    words = f.get('bobine-line-words').find(item => item.dataset.id === first);
+  Object.assign(words, { value: 'Un autre texte.' }).oninput();
+  await settle();
+  assert.deepEqual([litTakes().length, litTakes().some(piece => piece.dataset.id === first)], [2, false]);
   // The next request typed in that bobine is the user's own: « prise ajoutée » again, « Détail » closed.
   Object.assign(field(), { value: 'Encore un plan.' }).oninput();
   field().onkeydown({ key: 'Enter', preventDefault() {} });
@@ -6906,8 +6923,10 @@ test('(0.6.511) « Détail » of a film of the Chat names the button as it is: p
   assert.equal(f.ui.state().montage.id, made.id);
   await answer(THREE);
   assert.equal(f.go(), 'Créer 6 prises');
-  assert.equal(find(box(), 'bobine-ask-facts')[0].textContent, '3 prises du Chat');
-  assert.equal(find(box(), 'bobine-ask-say')[0].textContent, 'Relisez les 3 plans, puis « Créer 6 prises ».');
+  // (0.6.553, the mock-up of 1/12, f1) No sentence over it any more: the summary of the film, here what the Bobine's
+  // Moodix AI said as it laid it (no words of the Chat), and the button as it is.
+  assert.equal(find(box(), 'bobine-ask-say').length, 0);
+  assert.equal(find(box(), 'bobine-said-words')[0].textContent, THREE.say);
 });
 
 test('(0.6.516) the styles of the timeline: square corners on what is laid there; lower', async () => {

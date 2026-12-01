@@ -79,9 +79,18 @@ const PLACES = {
     bars: 22,
     high: 16,
   },
+  // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio.mjs, askBox).
+  ask: {
+    field: '#studio-ask-words',
+    host: field => field.closest?.('.studio-ask-field') ?? null,
+    tip: 'Répondre à voix haute',
+    bars: 16,
+    high: 16,
+  },
 };
-// Ctrl+M out of a box: the place on screen, the Studio and the Bobine before the chat they open over.
-const ORDER = ['studio', 'bobine', 'chat'];
+// Ctrl+M out of a box: the place on screen, the Studio and the Bobine before the chat they open over. (0.6.552) The
+// answer to a question first: it is what the Studio waits for.
+const ORDER = ['ask', 'studio', 'bobine', 'chat'];
 
 /**
  * The words said, put in the text at its cursor (`start` to `end`, what is selected replaced): a space between them
@@ -729,7 +738,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       field.placeholder = LISTEN_PLACEHOLDER;
     }
     host.classList.add('is-dictating');
-    if (mine.where === 'bobine') {
+    // (0.6.552) The answer to a question as the Bobine: in the place of its words, at the left of its microphone.
+    if (mine.where === 'bobine' || mine.where === 'ask') {
       const button = host.querySelector('.dictation-mic');
       if (mine.strip.parentNode !== host || mine.strip.nextSibling !== button) host.insertBefore(mine.strip, button);
     } else if (mine.strip.parentNode !== host) host.append(mine.strip);

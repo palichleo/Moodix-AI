@@ -42,8 +42,7 @@ import { DICTATING, setupDictation } from './dictation.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupVoiceSettings } from './voice-settings.mjs';
 import { appended, setupVoiceMode, withVoiceNote } from './voice-mode.mjs';
-import { proposalCard } from './proposal-card.mjs';
-import { FILM_SAID, filmCard, filmDeclined, filmOf, filmProposed, filmReceipt, filmSent } from './film-card.mjs';
+import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -53,6 +52,7 @@ import { setupFirstLaunch } from './first-launch.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
+import { saysGo } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
@@ -265,6 +265,8 @@ async function api(route, body, options = {}) {
       busy: data.busy === true,
       // A save on a copy older than the disk's (0.6.103): the conversation is read again.
       stale: data.stale === true,
+      // (0.6.554) A proposal held for « Générer », a setting changed since (generation-runtime.mjs, requestTool).
+      held: data.held === true,
     });
   }
   return response;
@@ -1010,6 +1012,9 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
           // « Annuler » of a card: its line, where the card was (16/11); declined otherwise, nothing.
           if (data?.status === 'denied' && data.cancelled === 'card')
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
+          // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
+          if (data?.status === 'denied' && typeof data.question === 'string' && data.question && !text)
+            view.body.textContent = data.question;
           // A card left without an answer (the page closed while it waited): said where it was.
           if (data?.status === 'cancelled' && data.unanswered === true && text && !made)
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition restée sans réponse.'));
@@ -1432,7 +1437,7 @@ function updateControls() {
       ? workHeld()
       : '';
   // A proposal waits (in the Studio, or in a card of the conversation): a new message declines it.
-  const proposing = !away && Boolean(state.studio?.proposing?.() || state.proposalCard);
+  const proposing = !away && Boolean(state.studio?.proposing?.());
   // (0.6.466) The queue of the Studio holds the chat until its end, from one of its requests to the next too (no take
   // is made for a second between two: a message would take the card from the next one). Never queued itself.
   const queueHolds = !away && Boolean(state.studio?.queueHolds?.()),
@@ -1494,8 +1499,8 @@ function updateControls() {
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
   $('model-choice').disabled = $('effort-choice').disabled = state.generating || toolBusy || !state.connected;
   state.modelChoice?.render();
-  // A card of Moodix waits: an image may go with the message that answers it (in its conversation).
-  $('attach').disabled = Boolean(away) || (state.generating && !state.proposalCard) || state.preparing || state.loadingHistory;
+  // A proposal of Moodix waits: an image may go with the message that answers it (in its conversation).
+  $('attach').disabled = Boolean(away) || (state.generating && !proposing) || state.preparing || state.loadingHistory;
   // Its usual words come back once the work is over.
   const attach = $('attach');
   if (away && attach.dataset) {
@@ -1508,8 +1513,6 @@ function updateControls() {
   $('prompt').disabled = state.loadingHistory;
   $('compose-state').textContent = away
     ? workHeld({ short: true })
-    : state.proposalCard
-    ? ''
     : held
     ? HELD_WORDS
     : proposing
@@ -1545,7 +1548,7 @@ function updateControls() {
     stateLine.removeAttribute?.('tabindex');
   }
   if (goTo) stateLine.dataset.tip = `Aller à « ${titleOf(goTo.conversationId) || 'Nouvelle conversation'} »`;
-  else if (held && !away && !state.proposalCard) stateLine.dataset.tip = HELD_WORDS;
+  else if (held && !away) stateLine.dataset.tip = HELD_WORDS;
   else delete stateLine.dataset.tip;
   workflowsUI.setBusy(
     s.busy || toolBusy || state.generating || state.operation || state.settingsLoading || !state.connected,
@@ -2626,13 +2629,12 @@ async function addFiles(files) {
   if (
     state.projectWorking ||
     state.status.toolJob ||
-    (state.generating && !state.proposalCard) ||
+    (state.generating && !state.studio?.proposing?.()) ||
     state.preparing ||
     state.loadingHistory
   )
     return;
-  // Joined while a card of Moodix waits: it is for the message that answers it, so the card waits too.
-  state.proposalCard?.stop();
+  // (0.6.551) Joined while a proposal of Moodix waits in the Studio: it is for the message that answers it.
   if (files.filter(file => !isVideo(file)).length + state.images.length > 64)
     return notice('Vous pouvez joindre 64 images au maximum par message.');
   state.preparing = true;
@@ -2891,11 +2893,6 @@ function turnTime(view, started) {
   (grids.at(-1) ?? view.generations)?.setAttribute?.('data-time', text);
 }
 
-/**
- * A proposal of Moodix in the Chat (direction-artistique.md, « La proposition vidéo »): an image is
- * made at once, a video or a sound waits in a card of its message (proposal-card.mjs); allowed in
- * the settings, a video runs at once too. Resolves the decision of the user.
- */
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
 async function projectTakes() {
   const route =
@@ -2904,25 +2901,55 @@ async function projectTakes() {
   return (await (await api(route)).json()).runs ?? [];
 }
 /**
- * In the Chat (16/11): an image is made at once, a video (a new one, a continuation, a character
- * replaced) or a sound always waits for the user on its card, which never starts by itself. What the
- * settings allow to start alone is the agent's of the Studio, not the Chat's.
+ * Whether a creation asked in this turn is set in the Studio of its conversation. (0.6.551, the mock-up of 1/12)
+ * Asked in the Chat too: no card in the Chat any more, the Studio is where it is set, lit, and answered; the Chat
+ * keeps its receipt (generation-ui.mjs, a card of the Studio). Where the page may go for it: mayLead.
  */
-function proposalChoice(view, proposal, abort) {
-  const asked = proposal.mediaType === 'video' || proposal.mediaType === 'audio';
-  if (!asked) return 'once';
-  return cardChoice(view.generations, proposal, abort, 0);
+const setInStudio = request => Boolean(state.studio?.accepts?.(request.tool || request.call?.function?.name));
+/**
+ * (0.6.551) Whether a proposal of this turn may bring the Studio on screen (PLAN.md, part 3: the view is never
+ * stolen): only from the Chat or the Studio of its own conversation, the settings closed, nothing being typed in a
+ * field, and not in the conversation vocale, which lives in the Chat (it ends when the Chat leaves the screen). Else
+ * it is set off screen, and waits for its receipt to open it.
+ */
+function mayLead(talkId) {
+  if (!shownHere(talkId) || !['chat', 'studio'].includes(state.view) || $('settings')?.open) return false;
+  if (state.voice?.on?.()) return false;
+  const field = document.activeElement;
+  const typed = field?.matches?.(
+    'textarea, input:not([type]), input[type="text"], input[type="search"], [contenteditable="true"]',
+  );
+  return !(typed && String(field.value ?? field.textContent ?? '').trim());
 }
 /**
- * Whether a creation asked in this turn is set in the Studio (its agent's chat) rather than in the
- * Chat: only in the Studio of its own conversation (`conversationId`); left meanwhile, it waits on a
- * card in its conversation (0.6.81).
+ * (0.6.552) A proposal that asked a question, declined by its answer: its result keeps the question, read again in
+ * the message (renderTranscript), and by the model, which knows the next message answers it.
  */
-const setInStudio = (request, conversationId = state.conversationId) =>
-  state.view === 'studio' &&
-  state.conversationId === conversationId &&
-  Boolean(state.studio?.accepts?.(request.tool || request.call?.function?.name));
-// What stands over the card when the model wrote nothing, or said the video was there.
+function withQuestion(content, question) {
+  if (typeof question !== 'string' || !question) return content;
+  try {
+    const data = JSON.parse(content);
+    if (data && typeof data === 'object' && data.status === 'denied') return JSON.stringify({ ...data, question });
+  } catch {
+    // (Not a result of a call: kept as it is.)
+  }
+  return content;
+}
+/**
+ * (0.6.551) The result of a creation set in the Studio from the Chat says so (`studio`), as one asked from the Studio:
+ * read again, the conversation shows it as its receipt (renderTranscript), as it was shown when it was made.
+ */
+function studioResult(content) {
+  try {
+    const data = JSON.parse(content);
+    if (data && typeof data === 'object' && !data.studio && (data.run_id || Array.isArray(data.images)))
+      return JSON.stringify({ ...data, studio: true });
+  } catch {
+    // (Not a result of a take: kept as it is.)
+  }
+  return content;
+}
+// What stood over the card when the model wrote nothing (before 0.6.551): taken out of what the Studio says.
 const PLAN_FALLBACK =
   'Voici ce que je propose : la carte ci-dessous montre la durée, le format et le prompt. Modifiez ce que vous ' +
   'voulez, puis appuyez sur « Générer » si cela vous convient ; rien ne part sans votre accord.';
@@ -2955,35 +2982,24 @@ function saidFor(messages, call) {
   for (const line of [PLAN_FALLBACK_STUDIO, PLAN_FALLBACK]) said = said.replace(line, '');
   return said.trim();
 }
-/** The card of a proposal in `host`, until the user answers (`delay`: the count of a video). */
-function cardChoice(host, proposal, abort, delay) {
-  const pending = proposalCard({
-    host,
-    request: proposal,
-    signal: abort,
-    node,
-    api,
-    ...(delay !== undefined ? { delay } : {}),
-    composer: $('prompt'),
-    // « + » on an input of the card: « Créations du projet » in the card; a file dropped or pasted on
-    // it is kept as a reference of the project first. The image goes in its case, without a message.
-    takes: () => projectTakes(),
-    importImage: file => assetsUI.importFiles([file], { project: state.projectId || 'inbox' }).then(list => list[0] ?? null),
-    onChange: () => scrollToBottom(),
-    // (0.6.493) A model downloaded from the card: the Studio and the Bobine read their models again (as missingFile).
-    onFetched: () => state.studio?.invalidate?.({ tools: true }),
-  });
-  state.proposalCard = pending;
+/**
+ * (0.6.551) « Modifier la proposition » of a take that failed: its proposal set in the Studio, as any proposal now
+ * (the card of the Chat is gone), the Studio brought on screen as it was asked by a click. Resolves the decision.
+ */
+async function proposeInStudio(proposal, abort) {
+  const answer = state.studio.propose(proposal, abort, { show: true });
   updateControls();
-  return pending.answer.finally(() => {
-    if (state.proposalCard === pending) state.proposalCard = null;
+  try {
+    return await answer;
+  } finally {
     updateControls();
-  });
+  }
 }
 
 // (0.6.510, maquette « du Chat à la Bobine » du 28/11) A film asked in the Chat is handed over to the Bobine: its
-// card « Proposition · Film », then its receipt (public/film-card.mjs), drawn from the result of its call, which the
-// conversation keeps. Those on the page, to say again what they wait for and where their bobine is at.
+// receipt (public/film-card.mjs), drawn from the result of its call, which the conversation keeps; « Film · non
+// posé » until it is laid (0.6.553: the card « Proposition · Film » before). Those on the page, to say again what
+// they wait for and where their bobine is at.
 const filmsShown = new Set();
 const projectNamed = id =>
   !id || id === 'inbox' ? 'Sans projet' : (state.projects || []).find(entry => entry.id === id)?.name || 'Sans projet';
@@ -3011,11 +3027,14 @@ async function keepFilm(talkId) {
   await persistConversation(talkId);
 }
 /**
- * « Monter dans la Bobine »: a new bobine of the project of the conversation, named after it, where Moodix AI lays
+ * A film of the Chat laid in a new bobine of the project of the conversation, named after it, where Moodix AI lays
  * the film (public/montage.mjs, film); the result of the call keeps it, and the page goes to the Bobine. While the
  * Bobine creates a take it cannot open another bobine: the page stays here, the receipt says what waits.
+ * (0.6.553) At once in the turn (no card any more), or by « Poser dans la Bobine » of a receipt. `show`: false when
+ * the Bobine is not to come on screen (mayLead); `said` and `call`: the words of Moodix AI and its call, for the
+ * summary over the field of the Bobine.
  */
-async function sendFilm(message, talkId) {
+async function sendFilm(message, talkId, { show = true, said = '', call = null } = {}) {
   const data = filmOf(message.content);
   if (data?.status !== 'film_proposed') return;
   if (state.updating || state.closingApp || state.loadingHistory)
@@ -3026,10 +3045,10 @@ async function sendFilm(message, talkId) {
     throw new Error('Une création est en cours dans un autre projet : montez ce film après elle.');
   const reel = state.studio.bobine(),
     waits = reel.filmWait().kind === 'bobine',
-    bobine = await reel.film({ request: data.request, name: filmName(talkId) });
+    bobine = await reel.film({ request: data.request, name: filmName(talkId), said, call });
   message.content = JSON.stringify(filmSent(data.request, bobine));
   await keepFilm(talkId);
-  if (!waits) showBobine();
+  if (!waits && show) showBobine();
 }
 /** « Ouvrir la bobine » of a receipt: its bobine in the Bobine, as a card of the Archives opens one (openBobine). */
 async function openFilm({ bobine, request }) {
@@ -3086,21 +3105,14 @@ function showFilm(view, message, talkId = state.conversationId) {
             queued: filmQueued,
             open: () => void openFilm(data),
           })
-        : filmCard({
+        : // (0.6.553) Not laid: its receipt « Film · non posé », « Poser dans la Bobine » (no card any more).
+          filmUnplaced({
             host,
             node,
             data,
-            place: () => ({ project: projectNamed(holderOf(talkId).projectId), name: filmName(talkId) }),
-            wait: () => state.studio.bobine().filmWait(),
             send: async () => {
               await sendFilm(message, talkId);
               draw();
-            },
-            cancel: () => {
-              message.content = JSON.stringify(filmDeclined());
-              drop();
-              host.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
-              void keepFilm(talkId);
             },
           });
     filmsShown.add(shown);
@@ -3208,6 +3220,9 @@ async function againTake(failed, { edit = false, figure = null, container }) {
   try {
     const request = await (await api('tools/again', { requestId: failed.requestId }, { signal })).json();
     figure?.remove();
+    // (0.6.551) « Modifier la proposition »: set in the Studio, followed there; a model the Studio has not (an
+    // action on a take) asks in the window of confirmation.
+    const inStudio = edit && setInStudio(request);
     const generation = generationUI.mount(container, request);
     // Its call is kept before its take is made (0.6.82, take-recovery.mjs).
     const begun = holderOf(talkId);
@@ -3223,16 +3238,19 @@ async function againTake(failed, { edit = false, figure = null, container }) {
         signal,
         (progress, fraction, preview, time) => {
           generation.progress(progress, fraction, preview, time);
+          if (inStudio) state.studio.follow(progress, fraction, preview, time);
           scrollToBottom();
         },
         image => generation.image(image),
         {
           conversationId: talkId,
-          ...(edit ? { approve: (proposal, abort) => cardChoice(container, proposal, abort, 0) } : { confirmed: true }),
+          ...(inStudio ? { approve: proposeInStudio } : edit ? {} : { confirmed: true }),
         },
       );
       generation.finish(result);
+      if (inStudio) void state.studio.settled(result);
     } catch (error) {
+      if (inStudio) void state.studio.settled({ error: signal.aborted ? 'Génération arrêtée.' : error.message });
       if (signal.aborted) generation.withdraw();
       else generation.failed(error.message);
       throw error;
@@ -3584,7 +3602,7 @@ function workHeld({ short = false } = {}) {
     // (moodix.css, « The bar of the chat stays on one line »); the miniature names the conversation.
     // (Non-breaking spaces inside the guillemets: a line never begins with « » ».)
     const name = `« ${titleOf(work.conversationId) || 'Nouvelle conversation'} »`;
-    if (state.proposalCard || state.studio?.proposing?.())
+    if (state.studio?.proposing?.())
       return short ? 'Moodix attend votre accord ailleurs' : `Moodix attend votre accord dans ${name} : répondez-lui d’abord.`;
     // (0.6.466) Between two requests of the queue of the Studio too: no take on the server for a second.
     if ((job && !job.blocked) || (work.kind === 'studio' && state.studio?.queueHolds?.()))
@@ -3853,11 +3871,17 @@ async function sendMessage(event) {
     return;
   }
   if (state.generating) {
-    // A proposal of Moodix waits (a card, or the Studio): this message answers it instead, and
-    // the card goes (Moodix answers with another).
+    // A proposal of Moodix waits in the Studio: this message answers it instead, and it goes (Moodix
+    // answers with another).
     const written = state.conversationId;
-    if (state.proposalCard) state.proposalCard.decline();
-    else if (!state.studio?.decline?.()) return;
+    // (0.6.551) « vas-y » alone, typed or said: its « Générer » there. Declined by it, the same proposal came back
+    // to wait for « Générer » again.
+    const go = !state.images.length && !state.videos.length && saysGo($('prompt').value);
+    if (go && state.studio?.go?.()) {
+      $('prompt').value = '';
+      return updateControls();
+    }
+    if (!state.studio?.decline?.()) return;
     await state.turnEnded;
     if (state.generating) return;
     // Another conversation opened while that turn ended, or the box emptied (0.6.332): what the box holds now
@@ -4351,6 +4375,16 @@ async function sendMessage(event) {
           content: JSON.stringify(filmProposed(request.request)),
         };
         history.push(kept);
+        // (0.6.553, the mock-up of 1/12, f1) No card: laid at once in a new bobine, the Bobine brought on screen when
+        // nothing is taken from the user (mayLead), its takes lit, its summary over its field; « Créer » waits.
+        // Not laid (a creation in another project): its receipt « Film · non posé » offers it again.
+        try {
+          // (The sentence of the application put in place of no words is no summary of this film.)
+          const said = calling.content === FILM_SAID ? '' : saidFor(history, request.call);
+          await sendFilm(kept, talkId, { show: mayLead(talkId), said, call: request.call });
+        } catch (error) {
+          notice(error.message);
+        }
         showFilm(view, kept, talkId);
         scrollToBottom();
         complete = true;
@@ -4664,9 +4698,10 @@ async function sendMessage(event) {
       }
       iterations++;
       view.generation = true;
-      // From the Studio (its agent's chat), a creation is set in the Studio: the pointer of Moodix
-      // sets it there and « Générer » is the user's answer. In the Chat, a video or a sound is a card
-      // of the message (an image is made at once): proposalChoice below.
+      // From the Studio (its agent's chat), a creation is set in the Studio: Moodix AI sets it there
+      // and « Générer » is the user's answer, or it starts by itself as the settings allow.
+      // (0.6.551) From the Chat too: set in the Studio of its conversation, its receipt in the message (a card of the
+      // Studio); the page goes there only as mayLead allows.
       const viaStudio = setInStudio(request, talkId);
       const generation = generationUI.mount(view.generations, request, { compact: viaStudio });
       // A video is commented by the model only when the user chose it in the settings: the
@@ -4678,7 +4713,8 @@ async function sendMessage(event) {
         lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series;
       // Made from the Studio, the generator keeps its models for the next creation, and the chat
       // model comes back with the next message: unless it has a creation to look at.
-      const kept = viaStudio && !(review && request.mediaType === 'video') && !lookAtImage;
+      // (0.6.551) Asked in the Chat and set in the Studio: the chat model comes back after it, as in the Chat before.
+      const kept = fromStudio && viaStudio && !(review && request.mediaType === 'video') && !lookAtImage;
       let result,
         // The image in hand was made at once, the Studio of its conversation not on screen (0.6.88).
         away = false;
@@ -4714,8 +4750,10 @@ async function sendMessage(event) {
                     // video whose prompt the pointer writes from the character (`scene`).
                     // (0.6.538) An image of a series too only as the server says (its first one waits when
                     // « lancer seules les images » is off).
-                    away =
-                      !(shownHere(talkId) && state.view === 'studio') && !proposal.scene && proposal.autoAllow === true;
+                    // (0.6.551) Asked in the Chat of its conversation, it is set in the Studio, brought on screen
+                    // (mayLead), and starts there; only elsewhere is it made at once, without the Studio.
+                    const lead = (shownHere(talkId) && state.view === 'studio') || mayLead(talkId);
+                    away = !lead && !proposal.scene && proposal.autoAllow === true;
                     if (away) {
                       // With the LoRAs of the user its Studio has for that conversation, as « Générer »
                       // adds them there (studio.mjs, edits): left out, the images made meanwhile had none,
@@ -4740,19 +4778,28 @@ async function sendMessage(event) {
                     // meanwhile (an image of a series asked from the Studio); the proposal waits for
                     // them there, as runForTurn's. Set in the Studio of the one shown, it took its
                     // drafts and put this conversation's take on its screen.
+                    // (0.6.551) Its receipt in the Chat says what it waits for (« Attend « Générer » »).
+                    card.waiting?.(proposal.autoAllow !== true);
                     await backHere(talkId, abort);
                     // With the words Moodix wrote for it, said at the top of the Studio (0.6.95).
-                    const answer = state.studio.propose(proposal, abort, { said: saidFor(history, request.call) });
+                    // Not brought on screen when the user was elsewhere: it waits there for its receipt.
+                    const said = saidFor(history, request.call),
+                      answer = state.studio.propose(proposal, abort, { said, show: lead });
                     updateControls();
                     try {
                       return await answer;
                     } finally {
+                      card.waiting?.(false);
                       updateControls();
                     }
                   },
                   studio: kept,
                 }
-              : { approve: (proposal, abort) => proposalChoice(view, proposal, abort) }),
+              : // (0.6.551) No Studio to set it in: an image at once, as in the Chat before; a video or a sound in
+                // the window of confirmation (no card in the Chat any more).
+                request.mediaType
+                ? {}
+                : { confirmed: true }),
           },
         );
       const settle = outcome => {
@@ -4765,7 +4812,9 @@ async function sendMessage(event) {
       };
       // The result of the call in the conversation: one for its call at any time. A series keeps
       // what it has made so far after each image, which the next result takes the place of.
-      const answer = content => {
+      const answer = given => {
+        // (0.6.551) Set in the Studio from the Chat: kept so (studioResult), its receipt drawn again when read back.
+        const content = withQuestion(viaStudio && !kept ? studioResult(given) : given, request.question);
         const last = history.at(-1);
         if (last?.role === 'tool' && last.tool_call_id === request.call.id) last.content = content;
         else history.push({ role: 'tool', tool_call_id: request.call.id, content });
@@ -4863,6 +4912,8 @@ async function sendMessage(event) {
       if (result.denied) {
         // Refused in the confirmation window: the turn ends there, without an analysis of the
         // refusal. The model keeps it in its context for what the user asks next.
+        // (0.6.552) Its question, answered by the next message: said in the message, which said nothing else.
+        if (request.question && !output.trim()) view.body.textContent = request.question;
         complete = true;
         break;
       }
@@ -5543,14 +5594,14 @@ state.voice = setupVoiceMode({
       const making = (state.status?.toolJob && !state.status.toolJob.blocked) || state.studio?.queueHolds?.();
       if (making) return 'making';
       // (0.6.547, L1) A card that waits runs nothing: a phrase leaves as a message typed, which answers it
-      // (sendMessage).
-      if (state.proposalCard) return '';
+      // (sendMessage). (0.6.551) A proposal that waits in the Studio, its card of the Chat before.
+      if (state.studio?.proposing?.()) return '';
       return state.generating || state.preparing ? 'reply' : '';
     },
     // (0.6.547, L2) Where the user is: a page reached by a gesture of theirs ends the mode, by the application not.
     view: () => state.view + ' ' + (document.body.dataset.chat ?? ''),
     interrupt: () => {
-      if (state.controller && !state.status?.toolJob && !state.proposalCard) state.controller.abort();
+      if (state.controller && !state.status?.toolJob && !state.studio?.proposing?.()) state.controller.abort();
     },
     // (0.6.537) « stop » during a creation: its button of stop pressed, where that button is shown (a card that
     // waits for an accord runs nothing, and has none).
@@ -5634,11 +5685,9 @@ const studioUI = setupStudio({
   elsewhere: () =>
     workHeld() ||
     (state.work && shownHere(state.work.conversationId) && !state.studio?.holds?.()
-      ? state.proposalCard
-        ? 'Moodix attend votre accord dans le Chat : répondez-lui d’abord.'
-        : state.status.toolJob
-          ? 'Génération en cours dans cette conversation : attendez sa fin.'
-          : 'Moodix répond : attendez la fin de sa réponse.'
+      ? state.status.toolJob
+        ? 'Génération en cours dans cette conversation : attendez sa fin.'
+        : 'Moodix répond : attendez la fin de sa réponse.'
       : ''),
   nameOf: id => titleOf(id),
   // The pointer of Moodix AI sets the Studio: the places of the page wait for it (2 to 3 s).
@@ -5656,6 +5705,13 @@ const studioUI = setupStudio({
   openAgent: () => void openChat(),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
+  // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, as the voice
+  // sends one (it declines the proposal that waits, sendMessage; the model proposes again with it).
+  answer: text => {
+    appended($('prompt'), text);
+    updateControls();
+    $('chat-form').requestSubmit();
+  },
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.
   openStudio: () => showStudio(),
   // A take of its Chat being made (0.6.96): in the Studio of that conversation, its screen and its settings.

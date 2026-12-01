@@ -13,6 +13,7 @@ import { runSeries } from '../public/image-series.mjs';
 import { takesOf } from '../public/take-recovery.mjs';
 import * as detached from '../public/detached-takes.mjs';
 import * as filmCards from '../public/film-card.mjs';
+import { saysGo } from '../public/studio-explain.mjs';
 import { takeContent } from '../public/generation-runtime.mjs';
 // (0.6.477) What app.js reads of a prompt of boxes (runInStudio): its caption and how many, never their JSON.
 import * as layoutBoxes from '../public/layout-boxes.mjs';
@@ -227,6 +228,7 @@ function page({
     ...layoutBoxes,
     reflection,
     thoughtTime,
+    saysGo,
     readSSE,
     runSeries,
     takesOf,
@@ -509,17 +511,6 @@ function studioOf({ screen = null } = {}) {
   };
   return studio;
 }
-/** The cards of the Chat (proposal-card.mjs) of a page: each waits for `generate()` or `decline()`. */
-function cardsOf(target) {
-  const cards = [];
-  target.context.proposalCard = ({ request }) => {
-    let give;
-    const card = { request: plain(request), answer: new Promise(resolve => (give = resolve)), generate: () => give('once'), decline: () => give('deny') };
-    cards.push(card);
-    return card;
-  };
-  return cards;
-}
 const resultsOf = (messages, id) => messages.filter(message => message.role === 'tool' && message.tool_call_id === id).map(message => JSON.parse(message.content));
 
 test('in the Studio a video the user has not seen is set there with the words of Moodix and waits on « Générer »: one click, one result', async t => {
@@ -660,32 +651,40 @@ test('in the Studio the same proposal sent again after the user answered in word
   assert.equal(corrected.requests.length, 4);
 });
 
-test('in the Chat nothing changes: the card with the words of Moodix at the first call, the card alone when the same call comes back', async () => {
-  const chat = page({
-    chat: (body, n) => (n === 1 || n === 3 ? videoAnswer(body, 'call_' + n) : n === 2 ? said(PLAN) : said('')),
-    requestTool: asApproved,
-  });
-  const cards = cardsOf(chat);
+// (0.6.551) In the Chat a proposal is set in the Studio as from there: its words first, then it waits; back after
+// « go », it starts as the settings allow.
+test('(0.6.551) in the Chat a proposal is set in the Studio as from there', async () => {
+  const studio = studioOf(),
+    chat = page({
+      state: { studio },
+      chat: (body, n) => (n === 1 || n === 3 ? videoAnswer(body, 'call_' + n) : n === 2 ? said(PLAN) : said('')),
+      requestTool: asApproved,
+    });
+  assert.equal(chat.state.view, 'chat');
   const turn = chat.send('Fais une vidéo d’un renard');
-  await until(() => cards.length === 1);
+  await until(() => studio.waiting());
+  // Its words before it (the note of the Studio: no card any more), and it waits on « Générer » there.
   assert.equal(chat.requests.length, 2);
-  assert.deepEqual(JSON.parse(chat.requests[1].messages.at(-1).content), { status: 'waiting_for_user', message: 'WORDS OVER THE CARD' });
-  assert.equal(chat.state.messages.length, 0, 'the turn waits on its card');
-  // The user answers in words: the card goes, and the same call of the model brings it back alone.
+  assert.deepEqual(JSON.parse(chat.requests[1].messages.at(-1).content), {
+    status: 'waiting_for_user',
+    message: 'WORDS BEFORE THE STUDIO',
+  });
+  const asked = () => studio.proposed.map(proposal => [proposal.call.id, proposal.autoAllow]);
+  assert.deepEqual(asked(), [['call_1', false]]);
+  assert.deepEqual(studio.said, [PLAN]);
+  assert.equal(chat.state.messages.length, 0, 'the turn waits on its proposal');
+  // The user answers in words: the proposal goes, and the same call of the model brings it back alone, which starts
+  // as the settings allow (`autoAllow` of the server).
   const next = chat.send('go');
-  await until(() => cards.length === 2);
-  assert.equal(chat.requests.length, 3, 'no words asked for the card that comes back');
-  assert.equal(cards[1].request.call.id, 'call_3');
-  // It waits there whatever the settings allow: in the Chat a video never starts by itself.
-  assert.equal(chat.state.generating, true);
-  cards[1].generate();
   await Promise.all([turn, next]);
+  assert.deepEqual(asked(), [['call_1', false], ['call_3', true]]);
+  assert.equal(chat.requests.length, 4, 'no words asked a second time; from the Chat the model comes back after it');
   const messages = chat.state.messages;
-  assert.deepEqual(roles(messages), ['user', 'assistant', 'tool', 'user', 'assistant', 'tool']);
+  assert.deepEqual(roles(messages).slice(0, 6), ['user', 'assistant', 'tool', 'user', 'assistant', 'tool']);
   assert.deepEqual([messages[1].planned, messages[1].content], [true, PLAN]);
-  assert.deepEqual([messages[4].planned, messages[4].content], [undefined, '']);
   assert.deepEqual(resultsOf(messages, 'call_1').map(result => result.status), ['denied']);
-  assert.deepEqual(resultsOf(messages, 'call_3').map(result => result.status), ['success']);
+  // Made from the Chat in the Studio: read again, its receipt (renderTranscript).
+  assert.deepEqual(resultsOf(messages, 'call_3').map(result => [result.status, result.studio]), [['success', true]]);
   // From the Chat nothing is said of a screen.
   assert.ok(chat.requests.every(request => !('screen' in request)));
   // Nor that it comes from the Studio: the server takes the LoRAs saved for the model.
@@ -1490,19 +1489,24 @@ test('a file joined while a creation of the Studio runs is refused in words, not
 });
 
 test('a creation made by a turn of the Chat tells the Studio to read its takes again', async () => {
-  const studioOf = () => {
-    const studio = { read: 0, shown: [], accepts: () => true, propose: async () => 'once', follow() {} };
+  const studioOf = (accepts = true) => {
+    const studio = { read: 0, shown: [], accepts: () => accepts, propose: async () => 'once', follow() {} };
     studio.invalidate = () => studio.read++;
     studio.settled = result => studio.shown.push(result);
     return studio;
   };
   const image = { call: functionCall('create_image'), workflowName: 'Krea', requestId: 'r2' },
     turnOf = (state, requestTool) => page({ state, requestTool, chat: (body, n) => (n === 1 ? called(image) : said('')) });
-  // Made from the Chat: the Sortie and the screen of the Studio did not know of the take.
-  const chat = turnOf({ studio: studioOf() }, async () => made(IMAGE, 'image'));
+  // Made in the Chat (a tool the Studio does not take): the Sortie and its screen did not know of the take.
+  const chat = turnOf({ studio: studioOf(false) }, async () => made(IMAGE, 'image'));
   await chat.send('Une image de renard');
   assert.equal(chat.state.studio.read, 1);
   assert.deepEqual(chat.state.studio.shown, []);
+  // (0.6.551) Asked in the Chat, set in the Studio: the Studio is given the take itself, as from there.
+  const set = turnOf({ studio: studioOf() }, async () => made(IMAGE, 'image'));
+  await set.send('Une image de renard');
+  assert.equal(set.state.studio.read, 0);
+  assert.equal(set.state.studio.shown[0]?.record.id, IMAGE);
   // Nothing made (declined): nothing to read again.
   const declined = turnOf({ studio: studioOf() }, async () => ({ content: JSON.stringify({ status: 'denied' }), images: [], denied: true }));
   await declined.send('Une image de renard');
@@ -1523,12 +1527,24 @@ test('a take in the making hands its card, and the Studio that follows it, how l
       onProgress('Génération · 5/8', 0.42, null, time);
       return made(IMAGE, 'image');
     },
-    studio = { accepts: () => true, propose: async () => 'once', follow: (...given) => followed.push(given), invalidate() {}, settled() {} },
+    studioOf = accepts => ({
+      accepts: () => accepts,
+      propose: async () => 'once',
+      follow: (...given) => followed.push(given),
+      invalidate() {},
+      settled() {},
+    }),
+    studio = studioOf(true),
     turnOf = state => page({ state, requestTool, chat: (body, n) => (n === 1 ? called(image) : said('')) });
-  const chat = turnOf({ studio });
+  const chat = turnOf({ studio: studioOf(false) });
   await chat.send('Une image de renard');
   assert.deepEqual(chat.takes[0].progressed, [['Génération · 5/8', 0.42, null, time]]);
   assert.deepEqual(followed, [], 'made in the Chat: the Studio follows nothing');
+  // (0.6.551) Asked in the Chat, set in the Studio: its screen counts the same.
+  const set = turnOf({ studio });
+  await set.send('Une image de renard');
+  assert.deepEqual(set.takes[0].progressed, [['Génération · 5/8', 0.42, null, time]]);
+  assert.deepEqual(followed.splice(0), [['Génération · 5/8', 0.42, null, time]]);
   // Made by the agent of the Studio: its screen counts the same.
   const agent = turnOf({ view: 'studio', studio });
   await agent.send('Une image de renard');
@@ -3511,16 +3527,17 @@ test('a message that answers a card leaves only from where it was written (0.6.3
       { role: 'user', content: 'Fais une vidéo' },
       { role: 'assistant', content: 'Voici ma proposition.' },
     ],
-    // Entrée while a card of Moodix waits: the card goes, the message waits for the end of its turn.
+    // Entrée while a proposal of Moodix waits (in the Studio since 0.6.551): it goes, the message waits for the end of
+    // its turn.
     answering = () => {
       const shown = page({ state: { conversationId: ID, generating: true, messages: [...proposal] } });
       let end;
-      shown.state.proposalCard = { decline() {} };
+      shown.state.studio = { proposing: () => shown.state.generating, decline: () => true };
       shown.state.turnEnded = new Promise(resolve => (end = resolve));
       shown.$('prompt').value = 'Non, plutôt la nuit';
       const sending = shown.send();
       const over = () => {
-        Object.assign(shown.state, { generating: false, proposalCard: null });
+        shown.state.generating = false;
         end();
         return sending;
       };

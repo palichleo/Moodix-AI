@@ -2,24 +2,21 @@ import { isTodo, montageSeconds } from './montage-model.mjs';
 import { symbol } from './video-plan.mjs';
 
 /**
- * (0.6.510, maquette « du Chat à la Bobine » du 28/11, variantes A) A film asked in the Chat: the card that proposes
- * to put it together in the Bobine, then its receipt.
- * - The card « Proposition · Film »: the request as it will go in the field of the Bobine, the new bobine it goes to
- *   (« Space › Un film d’astronaute · neuve »), « Annuler » and « Monter dans la Bobine ». It never starts by itself
- *   and holds nothing: the turn is over when it comes, and it can be answered later, after a reload too.
- * - While a creation goes on, its button is « Monter après la création » and its note says what waits for what.
- * - Clicked, it becomes a receipt of one line, « Film · Dans la Bobine », which says where the bobine is at and
- *   opens it again.
- * Both are drawn from what the conversation keeps as the result of the call (`filmOf`): the same card comes back
+ * (0.6.510, maquette « du Chat à la Bobine » du 28/11, variantes A) A film asked in the Chat, in the Chat: its
+ * receipt of one line, « Film · Dans la Bobine », which says where the bobine is at and opens it again.
+ * (0.6.553, the mock-up of 1/12) No card « Proposition · Film » any more: the film is laid at once in a new bobine
+ * (app.js, sendFilm), where its takes wait for « Créer ». One that could not be laid, or a card of before read
+ * again, is a receipt « Film · non posé » with « Poser dans la Bobine » (filmUnplaced).
+ * Both are drawn from what the conversation keeps as the result of the call (`filmOf`): the same receipt comes back
  * when the conversation is read again.
  */
 
-/** What the conversation keeps of a film proposed, for the model and for the card drawn again. */
+/** What the conversation keeps of a film not laid yet, for the model and for the receipt drawn again. */
 export const filmProposed = request => ({
   status: 'film_proposed',
   request,
   message:
-    'Une carte propose à l’utilisateur de monter ce film dans la Bobine, la page de montage : rien n’est créé ici. ' +
+    'Ce film attend dans la conversation d’être posé dans la Bobine, la page de montage : rien n’est créé ici. ' +
     'N’écris rien de plus et n’appelle aucun outil pour ce film.',
 });
 /** The same once the user has sent it to the Bobine: its bobine, { project, id, name }. */
@@ -77,7 +74,7 @@ export function receiptWords(montage, { making = false } = {}) {
   return { state, facts: `${plural(plans.length, 'plan')} · ${lasting(montageSeconds(montage))}` };
 }
 
-/** « Monter dans la Bobine », « Ouvrir la bobine »: the glass button of a card, the reel in place of ▶. */
+/** « Poser dans la Bobine », « Ouvrir la bobine »: the glass button of a card, the reel in place of ▶. */
 function reelButton(node, said) {
   const go = node('button', 'proposal-go film-go'),
     word = node('span', 'proposal-go-word', said);
@@ -88,77 +85,49 @@ function reelButton(node, said) {
 }
 
 /**
- * The card « Proposition · Film » in `host`.
+ * (0.6.553, the mock-up of 1/12) The receipt of a film not laid in the Bobine, in `host`: « Film · non posé », its
+ * request on one line (whole in its bubble), « Poser dans la Bobine ». A film of the Chat is laid at once (no card
+ * any more); this one could not be (a creation in another project, Moodix busy), or was proposed before 0.6.553 and
+ * never sent (its card, read again, is this receipt).
  * - `data`: what the conversation keeps (`filmProposed`).
- * - `place()`: { project, name }, the names of the project and of the bobine it would make, as they are now.
- * - `wait()`: { kind, said }, why the film would wait (public/montage.mjs, filmWait).
- * - `send()`: the click; resolves once the bobine is made (the card is then replaced by whoever asked), rejects with
- *   why it could not be: said in the card, which stays.
- * - `cancel()`: « Annuler ».
- * Gives { card, tune() }: `tune` says again the names and what it waits for (cheap: no request).
+ * - `send()`: the click; resolves once the bobine is made (the receipt is then replaced by whoever asked), rejects
+ *   with why it could not be: said on its line, the receipt stays.
+ * Gives { card, tune() } (`tune`: nothing to say again without a request).
  */
-export function filmCard({ host, node, data, place, wait = () => ({ kind: '', said: '' }), send, cancel }) {
-  const card = node('section', 'proposal-card film-card'),
-    head = node('header', 'proposal-head'),
-    body = node('div', 'proposal-body'),
-    grid = node('div', 'proposal-grid'),
-    row = node('div', 'proposal-field'),
-    where = node('span', 'film-card-value'),
-    note = node('p', 'field-help proposal-note'),
-    problem = node('p', 'field-help proposal-note film-card-problem'),
-    foot = node('footer', 'proposal-foot'),
-    back = node('button', 'proposal-cancel', 'Annuler'),
-    { go, word } = reelButton(node, 'Monter dans la Bobine');
-  card.setAttribute('aria-label', 'Proposition de Moodix');
+export function filmUnplaced({ host, node, data, send }) {
+  const card = node('section', 'proposal-card film-receipt is-unplaced'),
+    row = node('div', 'film-receipt-row'),
+    main = node('div', 'film-receipt-main'),
+    head = node('div', 'proposal-head'),
+    state = node('p', 'proposal-status'),
+    line = node('span', 'film-receipt-where', data.request),
+    { go } = reelButton(node, 'Poser dans la Bobine');
+  card.setAttribute('aria-label', 'Un film à poser dans la Bobine');
   card.tabIndex = -1;
   card.dataset.phase = 'waiting';
-  back.type = 'button';
-  const status = node('p', 'proposal-status', 'En attente de votre accord');
-  head.append(node('p', 'proposal-title', 'Proposition · Film'), status);
-  row.append(node('span', '', 'Bobine'), where);
-  grid.append(row);
-  problem.setAttribute('role', 'alert');
-  problem.hidden = true;
-  body.append(node('blockquote', 'film-card-ask', data.request), grid, note, problem);
-  foot.append(back, go);
-  card.append(head, body, foot);
+  state.setAttribute('role', 'status');
+  line.title = data.request;
+  head.append(node('p', 'proposal-title', 'Film · non posé'), state);
+  main.append(head, line);
+  row.append(main, go);
+  card.append(row);
   let sending = false;
-  function tune() {
-    const { project, name } = place(),
-      held = wait(),
-      label = held.kind ? 'Monter après la création' : 'Monter dans la Bobine',
-      said =
-        held.kind === 'bobine'
-          ? `${held.said} La bobine neuve s’ouvrira à la fin, et Moodix AI y posera les plans.`
-          : held.kind === 'outside'
-            ? `${held.said} La bobine neuve s’ouvre tout de suite ; Moodix AI y posera les plans dès la fin.`
-            : 'Moodix AI y posera les plans en prises à créer. Rien ne se crée avant « Créer » dans la Bobine.';
-    where.replaceChildren(node('span', '', `${project} › ${name}`), node('em', '', ' · neuve'));
-    if (word.textContent !== label) word.textContent = label;
-    go.setAttribute('aria-label', label);
-    if (note.textContent !== said) note.textContent = said;
-    go.disabled = back.disabled = sending;
-  }
   go.onclick = async () => {
     if (sending) return;
     sending = true;
-    problem.hidden = true;
-    tune();
+    go.disabled = true;
+    line.textContent = data.request;
     try {
       await send();
     } catch (error) {
-      problem.textContent = error?.message || 'La bobine n’a pas pu être créée.';
-      problem.hidden = false;
+      // (Why, in the place of its request: the request is in the bubble still.)
+      line.textContent = error?.message || 'La bobine n’a pas pu être créée.';
     }
     sending = false;
-    if (card.isConnected !== false) tune();
+    go.disabled = false;
   };
-  back.onclick = () => {
-    if (!sending) cancel();
-  };
-  tune();
   host.append(card);
-  return { card, tune };
+  return { card, tune: () => {} };
 }
 
 /**

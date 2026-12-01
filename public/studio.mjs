@@ -532,6 +532,8 @@ export function setupStudio({
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
   openStudio = () => {},
+  // (0.6.552) The answer to the question of a proposal (askBox), sent as a message of its conversation.
+  answer = () => {},
   // The take of the Chat being made in the conversation shown (0.6.96): { request, running, label,
   // fraction, preview, ended }, or null. Its other view, the Studio follows it (watch).
   making = () => null,
@@ -980,6 +982,8 @@ export function setupStudio({
     // (0.6.464) Read again once a download made in the Bobine ends, or the settings closed: its list said a model missing
     // that was there. (The Studio reads them so too, when it comes on screen.)
     relist: () => load(),
+    // (0.6.553) « ‹ Chat » of the summary of a film of the Chat, over the field of the Bobine.
+    openConversation: () => openConversation(),
     // (0.6.146) What happens in a plan, written by Moodix AI from its photos: the chat model comes
     // back first when it has left the card, as for « Enrichir le prompt »; the takes of the conversation shown
     // are named in the request, the others by their own conversation.
@@ -1055,6 +1059,8 @@ export function setupStudio({
     for (const entry of referenceInputs(values.references)) keys.add(`slot:${entry.role}-${entry.index}`);
     // (0.6.540) Its summary, kept at the top of the screen as long as its light is shown.
     const made = { conversation: conversation(), mode: current.mode, keys, explain: current.explain ?? null };
+    // (0.6.554) The length of a continuation stays its own: « Générer » lets go of the clip (`extending`).
+    made.length = extending ? 'extension' : 'length';
     // What each one is set to: changed since, by the user or by anything else, it is lit no more (lightUp).
     made.values = new Map([...keys].map(key => [key, litValue(made, key)]));
     return made;
@@ -1078,7 +1084,7 @@ export function setupStudio({
     if (key === 'model') return draft.workflow;
     if (key === 'ratio') return draft.format;
     if (key === 'size') return draft.size;
-    if (key === 'duration') return draft[extending ? 'extension' : 'length'];
+    if (key === 'duration') return draft[shown.length ?? (extending ? 'extension' : 'length')];
     if (key === 'seed') return draft.seed;
     if (key.startsWith('setting-')) return JSON.stringify(draft.settings[draft.workflow]?.[key.slice(8)] ?? null);
     const [, role, index] = key.match(/^slot:(.+)-(\d+)$/) ?? [],
@@ -5920,6 +5926,9 @@ export function setupStudio({
     // (The user said no to what it costs: nothing to say again in the Bobine.)
     // (0.6.254) Once for a series: its first try. (0.6.466) Once for a queue: its first request.
     if (!follows && !mayBegin()) return refuse('');
+    // (0.6.554) A creation that is not the proposal's (a proposal goes by approve): what Moodix AI set and its summary
+    // go. Stopped, they stayed (the mock-up, c4), and stayed on during a take of the user's own, for good if it failed.
+    if (!follows) lit = null;
     // (0.6.254) « × 3 »: three takes one after the other, said on « Générer » (« 1 SUR 3 · 46 % »). Not a take
     // of the Bobine nor an action on a take, which make one; a take of the Bobine puts the tries back to 1.
     // (0.6.260) Nor the page Agrandir (Interpoler): it made the same enlargement three times.
@@ -6471,8 +6480,10 @@ export function setupStudio({
    * they decline; rejects when the turn is stopped. `said`: the words Moodix AI wrote for it, said at
    * the top of the screen meanwhile ('' when it wrote none: the Studio says the proposal in a sentence
    * of its own, 0.6.95); `purpose`: 'character', the image of a character made for a replacement.
+   * (0.6.551) `show`: false when the page may not be taken there (the user elsewhere, typing, in the voice mode):
+   * the proposal is set all the same, and waits off screen for its receipt in the Chat to open it.
    */
-  function propose(request, signal, { said = '', purpose = '' } = {}) {
+  function propose(request, signal, { said = '', purpose = '', show = true } = {}) {
     const target = MODE_OF_VERB[request.tool || request.call?.function?.name] ?? request.mediaType ?? 'image';
     return new Promise((resolve, reject) => {
       const settle = () => {
@@ -6503,6 +6514,9 @@ export function setupStudio({
         // the proposal is answered (0.6.95): one line made for it, moved from one drawing to the next.
         // (0.6.540) Its summary stays while its take is made, with the light (lit.explain).
         explain: explanation({ node, icon, said, request, purpose, onBack: () => openConversation() }),
+        // (0.6.552) The question of Moodix AI asked over « Générer » (askBox), and the answer being written.
+        question: typeof request.question === 'string' ? request.question : '',
+        answer: '',
         fold: { open: false, cut: false },
         resolve: decision => {
           settle();
@@ -6510,13 +6524,15 @@ export function setupStudio({
         },
       };
       proposal = mine;
+      // (0.6.554) Held by the server after its « Générer » (a setting changed since): that « Préparation… » is over.
+      if (request.askedAgain && working?.external) working = null;
       // Its conversation, the one shown (0.6.81): left meanwhile, the proposal waits there.
       holdAt();
       signal?.addEventListener('abort', abort, { once: true });
       // Locked from now until it is set (setUp), or the proposal goes (endSetUp).
       lockStudio(true);
       failure = '';
-      const shown = reveal();
+      const shown = show ? reveal() : Promise.resolve();
       void (async () => {
         // The Studio comes on screen first (from the chat, its movement), then it is set.
         try {
@@ -6949,6 +6965,55 @@ export function setupStudio({
     render();
     letGo();
     return true;
+  }
+  /**
+   * (0.6.552, the mock-up of 1/12, c1 and c2) The question of Moodix AI over « Générer »: its sentence, and a field for
+   * its answer, typed or said (its own microphone), sent with Entrée or the arrow as a message of the conversation
+   * (`answer`, app.js). That message declines the proposal; Moodix AI proposes again with it. What is typed stays
+   * from one drawing to the next (`answer` of the proposal).
+   */
+  function askBox(current) {
+    const box = node('div', 'studio-ask'),
+      mark = node('span', 'studio-ask-mark'),
+      field = node('div', 'studio-ask-field'),
+      words = node('input', 'studio-ask-words');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Question de Moodix AI');
+    mark.setAttribute('aria-hidden', 'true');
+    mark.append(icon('lit'));
+    words.id = 'studio-ask-words';
+    words.type = 'text';
+    words.autocomplete = 'off';
+    words.placeholder = 'Répondre…';
+    words.setAttribute('aria-label', 'Votre réponse à Moodix AI');
+    words.value = current.answer ?? '';
+    const said = () => !dictation?.busy?.('ask') && Boolean(words.value.trim()),
+      send = button('studio-ask-send', '', () => sendAnswer(), 'arrow'),
+      paint = () => {
+        send.disabled = !said();
+        send.title = send.disabled ? 'Écrivez ou dites votre réponse' : 'Envoyer la réponse';
+      };
+    send.setAttribute('aria-label', 'Envoyer la réponse');
+    function sendAnswer() {
+      if (!said() || proposal !== current) return;
+      const text = words.value.trim();
+      current.answer = '';
+      answer(text);
+    }
+    words.oninput = () => {
+      current.answer = words.value;
+      paint();
+    };
+    words.onkeydown = event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      sendAnswer();
+    };
+    const mic = dictation?.mic('ask') ?? null;
+    field.append(words, ...(mic ? [mic] : []), send);
+    paint();
+    box.append(mark, node('p', 'studio-ask-text', current.question), field);
+    return box;
   }
   /** The seed drawn for a proposal was its own: the next creation by hand draws again, unless the user typed one. */
   function giveBackSeed(answered) {
@@ -9197,7 +9262,10 @@ export function setupStudio({
       under.append(absent.line);
       wholeInBubble(absent.line);
     }
-    preview.append(under, bar);
+    // (0.6.552, the mock-up of 1/12, c1 and c2) The question of Moodix AI over « Générer », while its proposal waits:
+    // nothing starts before its answer (the server holds it), typed or said, sent as a message of the conversation.
+    const ask = proposal?.question && answering() ? askBox(proposal) : null;
+    preview.append(under, ...(ask ? [ask] : []), bar);
 
     desk.append(...[write, preview, settings].map(grained), grained(outputs()));
     desk.classList.toggle('is-generating', Boolean(working));
@@ -10313,6 +10381,8 @@ export function setupStudio({
     busy: () => Boolean(working) || enriching,
     propose,
     decline,
+    // (0.6.551) « vas-y » to the proposal that waits (app.js, sendMessage): its « Générer ». False when none waits.
+    go: () => (proposal?.values && !working && !checking ? (void approve(), true) : false),
     followAgain,
     busyChanged,
     follow,

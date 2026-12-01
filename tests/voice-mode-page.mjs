@@ -549,7 +549,8 @@ function appHooks(state, sendDisabled = false) {
 }
 
 test('L1 · a card that waits runs nothing: a phrase leaves as a message typed, which answers it', () => {
-  const { hooks } = appHooks({ generating: true, proposalCard: { decline() {} }, status: {} });
+  // (0.6.551) A proposal that waits in the Studio, its card of the Chat before.
+  const { hooks } = appHooks({ generating: true, studio: { proposing: () => true }, status: {} });
   assert.equal(hooks.phase(), '');
   assert.equal(appHooks({ generating: true, status: { toolJob: {} } }).hooks.phase(), 'making');
   assert.equal(appHooks({ generating: true, status: {} }).hooks.phase(), 'reply');
@@ -564,4 +565,27 @@ test('D3 · the page says whether the phrase left', () => {
   const sent = {};
   assert.equal(appHooks(sent).hooks.send('Une vidéo.'), true);
   assert.equal(sent.submitted, true);
+});
+
+test('(0.6.551) « vas-y » alone to a proposal that waits is its « Générer »; other words answer it', async () => {
+  const { saysGo } = await import('../public/studio-explain.mjs');
+  const go = ['vas-y', 'Vas-y.', 'Oui, vas-y !', 'Lance-la', 'go', 'C’est parti', 'génère', 'Ok vas-y maintenant'];
+  for (const said of go) assert.equal(saysGo(said), true, said);
+  for (const said of ['Plutôt la nuit.', 'vas-y mais de nuit', 'lance une autre vidéo', 'Gogo', '', null])
+    assert.equal(saysGo(said), false, String(said));
+  // Typed or said (the conversation vocale sends a phrase as typed): the Studio generates, nothing is declined.
+  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(
+    app,
+    new RegExp(
+      String.raw`const go = !state\.images\.length && !state\.videos\.length && saysGo\(\$\('prompt'\)\.value\);` +
+        String.raw`\s+if \(go && state\.studio\?\.go\?\.\(\)\) \{[\s\S]{0,80}` +
+        String.raw`\s+if \(!state\.studio\?\.decline\?\.\(\)\) return;`,
+    ),
+  );
+  const studio = (await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(
+    studio,
+    /go: \(\) => \(proposal\?\.values && !working && !checking \? \(void approve\(\), true\) : false\),/,
+  );
 });

@@ -594,6 +594,43 @@ test('a video allowed in the settings starts at once, with its token, without it
       approvalToken: 'first-token',
     });
   }));
+test('(0.6.554) held by the server, a setting changed since: shown again for « Générer », never lost', async () => {
+  // (Review of 1/12, point 5) The page answered « auto », the server said 403: the proposal was let go (cancelled),
+  // and had to be asked again. Held (409, `held`), it is shown again in the Studio, waiting for the user.
+  const held = () =>
+    Object.assign(Error('Ce réglage a changé : la création attend « Générer ».'), { status: 409, held: true });
+  for (const answer of ['once', 'deny'])
+    await fixture(async ({ ui, calls, setIntercept }) => {
+      let executes = 0;
+      setIntercept(route => {
+        if (route === 'tools/cancel') return Response.json({});
+        if (route !== 'tools/execute') return undefined;
+        if (executes++ === 0) throw held();
+        return Response.json({ id: 'job', state: 'error', error: 'test boundary' });
+      });
+      const asked = [];
+      const approve = async request => {
+        asked.push([request.autoAllow, request.askedAgain === true]);
+        return asked.length === 1 ? 'auto' : answer;
+      };
+      const result = await ui.requestTool({ ...videoProposal(), autoAllow: true }, new AbortController().signal,
+        () => {}, () => {}, { approve });
+      // Asked again, as waiting for « Générer » this time.
+      assert.deepEqual(asked, [[true, false], [false, true]]);
+      const sent = calls.filter(call => ['tools/execute', 'tools/cancel'].includes(call.route))
+        .map(call => call.route + ':' + (call.body.permission ?? ''));
+      if (answer === 'once') {
+        assert.deepEqual(sent, ['tools/execute:auto', 'tools/execute:once'], 'nothing cancelled meanwhile');
+      } else {
+        assert.deepEqual(sent, ['tools/execute:auto', 'tools/cancel:']);
+        assert.equal(result.denied, true);
+      }
+    });
+  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
+    app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(server, /\.\.\.\(error\.held \? \{ held: true \} : \{\}\),/);
+  assert.match(app, /held: data\.held === true,/);
+});
 test('video confirm sends the exact proposal token once and final label is explicit', async () =>
   fixture(async ({ ui, nodes, calls, setIntercept }) => {
     setIntercept(route =>

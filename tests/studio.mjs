@@ -8133,6 +8133,216 @@ test('(0.6.540) the summary of Moodix AI heads the screen with « ‹ Chat », u
   }
 });
 
+test('(0.6.551) « vas-y » to the proposal that waits is its « Générer »; nothing waits, nothing goes', async () => {
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  const page = await studioPage(tools, {}, { runs, targets: true });
+  try {
+    assert.equal(page.studio.go(), false);
+    const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal);
+    await until(setAndWaiting(page));
+    assert.equal(page.studio.go(), true);
+    assert.equal(await answer, 'once');
+    assert.equal(page.studio.go(), false);
+  } finally {
+    page.restore();
+  }
+});
+
+test('(0.6.554) a creation by hand after a proposal stopped: the summary and the light of Moodix AI go', async () => {
+  // (Review of 1/12, point 1) Stopped, they stay (the mock-up, c4); the user then wrote a prompt of their own and
+  // pressed « Générer »: during their creation the head of the screen still said the summary of Moodix AI, and
+  // « Arrêter » its word, for good if it failed.
+  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 },
+    settings: [], seeded: true };
+  let finish;
+  const page = await studioPage(
+    { create_image: [image] },
+    {
+      'tools/action': () => ({ requestId: 'q2', plan: { parameters: {} } }),
+      'tools/execute': () => ({ id: 'j', state: 'running', progress: 'Génération…' }),
+      'tools/job': () => new Promise(resolve => (finish = () => resolve({ id: 'j', state: 'error', error: 'rien' }))),
+    },
+    { runs: [] },
+  );
+  try {
+    const prompt = 'Un chat roux dort sur un toit de Paris.',
+      args = JSON.stringify({ prompt, intention: 'Un chat roux sur un toit.' });
+    const request = {
+      requestId: 'q',
+      approvalToken: 't',
+      tool: 'create_image',
+      autoAllow: true,
+      workflowName: 'Image',
+      args: { workflow_id: 'w' },
+      call: { id: 'call', type: 'function', function: { name: 'create_image', arguments: args } },
+      plan: { prompt, parameters: { prompt, width: 1024, height: 1024, seed: 3 },
+        editable: { prompt: true, parameters: [] }, references: [] },
+    };
+    assert.equal(await page.studio.propose(request, new AbortController().signal), 'auto');
+    await page.studio.settled({ record: null, error: 'Génération arrêtée.' });
+    const said = () => page.body.find('studio-explain-said')[0]?.textContent ?? '';
+    assert.match(said(), /chat roux/, 'stopped: its summary stays');
+    page.prompt().value = 'Un phare dans la tempête.';
+    page.prompt().oninput();
+    const made = page.body.find('studio-go')[0].onclick();
+    for (let tries = 0; !finish && tries < 120; tries++) await settle();
+    assert.ok(finish, 'the creation by hand began');
+    assert.doesNotMatch(said(), /chat roux/, 'the summary of the proposal no longer heads the screen');
+    assert.equal(litOf(page).length, 0, 'nothing lit');
+    finish();
+    await made;
+  } finally {
+    page.restore();
+  }
+});
+
+test('(0.6.554) a proposal held by the server after « Générer » waits on screen for « Générer » again', async () => {
+  // (Review of 1/12, point 5) A setting changed between the proposal and its start: the server holds it (409,
+  // `held`), the page proposes it again (generation-runtime.mjs). The Studio still said « Préparation… » of the
+  // first « Générer », which answered nothing any more.
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  const page = await studioPage(tools, {}, { runs, targets: true });
+  const { body, studio, restore } = page;
+  try {
+    const first = studio.propose(structuredClone(recorded.request), new AbortController().signal);
+    await until(setAndWaiting(page));
+    await body.find('studio-go')[0].onclick();
+    assert.equal(await first, 'once');
+    const heldBack = Object.assign(structuredClone(recorded.request), { autoAllow: false, askedAgain: true }),
+      again = studio.propose(heldBack, new AbortController().signal);
+    await until(setAndWaiting(page));
+    assert.ok(studio.proposing());
+    await body.find('studio-go')[0].onclick();
+    const late = new Promise(resolve => setTimeout(() => resolve('rien'), 300));
+    assert.equal(await Promise.race([again, late]), 'once', '« Générer » answers it');
+  } finally {
+    restore();
+  }
+});
+
+test('(0.6.554) the light of a continuation stays on its length while its take is made', async () => {
+  // (Review of 1/12, point 6) « Générer » let go of the clip continued (`extending`): the light read the length of a
+  // new video, and went out at once, when it stays during the creation. (An image joined to the message leaves its
+  // case at « Générer », releaseInputs: its light has nothing left to be on.)
+  const extend = {
+      id: 'ltx',
+      name: 'LTX 2.5',
+      verb: 'extend_video',
+      roles: { source: { count: 1, media: ['video'], many: false, required: true } },
+      limits: sizes,
+      size: { width: 768, height: 448 },
+      stages: true,
+      seeded: true,
+      lengths: { seconds: [4, 5, 6], standard: 5 },
+      settings: [],
+    },
+    create = { ...extend, verb: 'create_video', roles: { start_image: { count: 1, media: ['image'] } },
+      lengths: { seconds: [121 / 24, 145 / 24], standard: 121 / 24 } },
+    clip = { id: 'clip', prompt: 'Un phare', mediaType: 'video', workflowId: 'ltx',
+      parameters: { width: 768, height: 448, frames: 121, fps: 24 },
+      outputs: [{ take: 4, thumbUrl: '/clip.webp', originalUrl: '/clip.mp4', width: 768, height: 448 }] },
+    request = {
+      requestId: 'q1',
+      approvalToken: 't1',
+      tool: 'extend_video',
+      mediaType: 'video',
+      workflowName: 'LTX 2.5',
+      resolution: { width: 768, height: 448 },
+      call: { id: 'c1', type: 'function', function: { name: 'extend_video', arguments: '{"duration":4}' } },
+      plan: {
+        prompt: 'The beam of the lighthouse sweeps the sea.',
+        stage: 'draft',
+        parameters: { width: 768, height: 448, frames: 105, fps: 24, seed: 5, overlap_frames: 9 },
+        editable: { prompt: true, stages: [], parameters: [{ key: 'frames', type: 'integer', value: 105 }],
+          references: [[]] },
+        references: [{ input: 'source', role: 'source_video', as: 'source', output_id: 'clip', output_index: 0,
+          take: 4, label: 'Prise 4', roleLabel: 'Vidéo à prolonger' }],
+        loras: [],
+      },
+    };
+  const page = await studioPage({ create_video: [create], extend_video: [extend] }, {},
+    { runs: [clip], targets: true });
+  const { body, studio, restore } = page;
+  try {
+    const answer = studio.propose(structuredClone(request), new AbortController().signal);
+    await until(setAndWaiting(page));
+    assert.ok(litOf(page).includes('duration'), litOf(page).join(' | '));
+    await body.find('studio-go')[0].onclick();
+    assert.equal(await answer, 'once');
+    studio.render();
+    assert.ok(litOf(page).includes('duration'), 'its length stays lit while it is made: ' + litOf(page).join(' | '));
+  } finally {
+    restore();
+  }
+});
+
+test('(0.6.552) the question of Moodix AI over « Générer »: its answer typed, kept, sent as a message', async () => {
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio(),
+    answers = [];
+  const page = await studioPage(tools, {}, { runs, targets: true, extra: { answer: text => answers.push(text) } });
+  const { body, studio, restore } = page;
+  const asked = () => body.find('studio-ask')[0] ?? null;
+  try {
+    // Without a question: nothing over « Générer ».
+    let answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, {});
+    await until(setAndWaiting(page));
+    assert.equal(asked(), null);
+    studio.decline();
+    assert.equal(await answer, 'deny');
+    // With one: its sentence and its field, between the line under the screen and the bar of « Générer ».
+    const question = 'Plutôt au couchant, comme la prise 3, ou en plein jour ?';
+    answer = studio.propose({ ...structuredClone(recorded.request), question }, new AbortController().signal, {});
+    await until(setAndWaiting(page));
+    const box = asked(),
+      [under] = body.find('studio-under'),
+      holder = body.find('studio-block-body').find(block => block.children.includes(under)),
+      names = holder.children.map(child => child.className);
+    assert.ok(box, 'the question is shown');
+    assert.equal(box.attributes['aria-label'], 'Question de Moodix AI');
+    assert.equal(box.find('studio-ask-text')[0].textContent, question);
+    assert.ok(names.indexOf('studio-ask') === names.indexOf('studio-under') + 1, names.join(' | '));
+    const [words] = box.find('studio-ask-words'),
+      [send] = box.find('studio-ask-send');
+    assert.equal(words.id, 'studio-ask-words');
+    assert.equal(words.placeholder, 'Répondre…');
+    // Empty: the arrow greyed, its reason in its bubble; nothing sent.
+    assert.equal(send.disabled, true);
+    assert.equal(send.title, 'Écrivez ou dites votre réponse');
+    send.onclick();
+    assert.deepEqual(answers, []);
+    // Typed: kept from one drawing to the next.
+    words.value = 'Au couchant';
+    words.oninput();
+    assert.equal(send.disabled, false);
+    studio.render();
+    const [again] = asked().find('studio-ask-words');
+    assert.equal(again.value, 'Au couchant');
+    // Entrée sends it, as a message of the conversation; Maj + Entrée does not.
+    let prevented = 0;
+    again.onkeydown({ key: 'Enter', shiftKey: true, preventDefault: () => prevented++ });
+    assert.deepEqual(answers, []);
+    again.onkeydown({ key: 'Enter', preventDefault: () => prevented++ });
+    assert.deepEqual(answers, ['Au couchant']);
+    assert.equal(prevented, 1);
+    // « Générer » still answers too: pressed, the question goes with the proposal.
+    await body.find('studio-go')[0].onclick();
+    assert.equal(await answer, 'once');
+    assert.equal(asked(), null, 'nothing asked while its take is made');
+  } finally {
+    restore();
+  }
+});
+
+test('(0.6.552) the dictation answers a question in its own place, first for Ctrl+M', async () => {
+  const { readFile } = await import('node:fs/promises'),
+    source = (await readFile(new URL('../public/dictation.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(source, /ask: \{\n\s+field: '#studio-ask-words',/);
+  assert.match(source, /const ORDER = \['ask', 'studio', 'bobine', 'chat'\];/);
+});
+
 test('(0.6.540) the summary: the call, the line « VOIX : », the first sentence, else the Studio', async () => {
   const { summaryOf, firstSentence } = await import('../public/studio-explain.mjs');
   const call = args => ({ call: { function: { name: 'create_video', arguments: JSON.stringify(args) } } });

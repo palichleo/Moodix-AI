@@ -12,6 +12,12 @@ import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
 const KINDS = { image: 'IMAGE', video: 'VIDÉO', audio: 'SON' };
 // (0.6.528) An object in 3D (objects.mjs).
 KINDS.object = 'OBJET 3D';
+// (0.6.551) What the receipt of a creation set in the Studio says it is: « Image · Krea 2 » (in capitals on the page).
+const RECEIPT_KINDS = { image: 'Image', video: 'Vidéo', audio: 'Son', object: 'Objet 3D' };
+export const receiptKind = (media, model = '') =>
+  [RECEIPT_KINDS[media] ?? RECEIPT_KINDS.image, model].filter(Boolean).join(' · ');
+// (0.6.551) What it waits for or where it is at, at its right (moodix.css: small capitals).
+export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: 'Créée dans le Studio' };
 /** A length as the Studio writes it everywhere (moodix-design.md 27): « 05.04 S » in capitals. */
 const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
 const figures = value => twoFigures(value) + ' S';
@@ -32,19 +38,6 @@ export function cardMeta({ media = 'image', width, height, seconds, added = fals
     .filter(Boolean)
     .join(' · ');
 }
-/** Whether a proposal continues a clip (its video to follow among its inputs). */
-const continues = request => (request.plan?.references ?? []).some(ref => ref?.role === 'source_video');
-const recordMeta = record => {
-  const p = record.parameters ?? {},
-    output = record.outputs?.[0] ?? {},
-    media = record.mediaType || 'image';
-  return cardMeta({
-    media,
-    width: p.width ?? output.width,
-    height: p.height ?? output.height,
-    seconds: media === 'audio' ? p.seconds : clipSeconds(p),
-  });
-};
 /**
  * Under a take: its number in its project (« PRISE 12 ») and its format (« 1:1 », « 16:9 · 768 × 448 »
  * for a clip, its length for a sound); `seconds`: the length written on a clip (« 06.04 S »).
@@ -87,24 +80,6 @@ export function takeLine(record, index) {
     time: madeIn(record),
   };
 }
-const requestMeta = request => {
-  const p = request.plan?.parameters ?? {},
-    media = request.mediaType || 'image';
-  return cardMeta({
-    media,
-    width: request.resolution?.width ?? p.width,
-    height: request.resolution?.height ?? p.height,
-    // A continuation proposed: what it adds to its clip (the frames it shares with it left out).
-    seconds:
-      media === 'audio'
-        ? p.seconds
-        : p.frames && p.fps
-          ? (p.frames - (continues(request) && p.overlap_frames > 0 ? p.overlap_frames : 0)) / p.fps
-          : null,
-    added: continues(request),
-  });
-};
-
 /**
  * The creations of a conversation. A creation of the Studio (`compact`) is a card: its picture
  * as it is, what it is (« VIDÉO · 16:9 · 05 S ») and « Ouvrir », which shows it on the
@@ -257,25 +232,34 @@ export function setupGenerationUI({
     figure.append(frame);
     let title = null,
       meta = null,
-      open = null;
+      open = null,
+      status = null,
+      word = null;
     if (compact) {
+      // (0.6.551, the mock-up of 1/12, g1 and g2) The receipt of a creation set in the Studio, on one line: what it
+      // is (« IMAGE · KREA 2 »), where (« Dans le Studio »), what it waits for, « Ouvrir dans le Studio »; once made,
+      // its picture, « PRISE 7 », « Image · Krea 2 », « Créée dans le Studio » and « Ouvrir ». Nothing to set in it.
       const text = node('div', 'card-text');
-      // (0.6.477) A creation with boxes (MOSS Image) by its caption, never by their JSON.
-      const said = layoutCaption(request.plan?.prompt || request.args?.prompt);
-      title = node('span', 'card-title', said || 'Création du Studio');
-      meta = node('span', 'card-meta', requestMeta(request));
+      title = node('span', 'card-title', receiptKind(request.mediaType, request.workflowName));
+      meta = node('span', 'card-meta', 'Dans le Studio');
+      status = node('span', 'card-status');
       text.append(title, meta);
-      open = node('button', 'card-open', 'Ouvrir');
+      open = node('button', 'card-open proposal-go');
+      word = node('span', 'card-open-word', 'Ouvrir dans le Studio');
+      open.append(node('span', 'proposal-go-play'), word);
       open.type = 'button';
       // Before its creation exists, « Ouvrir » leads to the Studio, where it is set or followed.
       open.title = 'Afficher dans le Studio';
       open.disabled = !onOpen;
       open.onclick = () => onOpen?.(null);
-      figure.append(text, open);
+      // Nothing to show until it is under way: no picture, no light of a take being made (g1).
+      frame.hidden = true;
+      figure.classList.add('is-receipt');
+      figure.append(text, status, open);
     }
     figure.append(caption);
     container.append(figure);
-    return { figure, frame, caption, label, progress, title, meta, open };
+    return { figure, frame, caption, label, progress, title, meta, open, status, word };
   }
   function mount(container, request = {}, { compact = false, live: made = false } = {}) {
     container.classList.add('generation-grid');
@@ -378,6 +362,12 @@ export function setupGenerationUI({
     tell({ type: 'start' });
     function progress(value, fraction, preview, time) {
       if (disposed || finished) return;
+      // (0.6.551) A receipt: under way, its picture so far in its frame, « En cours » at its right.
+      if (compact && !record)
+        for (const target of tiles) {
+          target.frame.hidden = false;
+          target.status.textContent = RECEIPT.running;
+        }
       // (Until its take is there: from then, its own time says it.)
       if (!record) clock.update(time);
       followSize();
@@ -493,13 +483,18 @@ export function setupGenerationUI({
         });
     }
     /** A card names its creation and opens it in the Studio. */
-    function describe(target) {
+    function describe(target, index = [...slots.values()].find(slot => slot.tile === target)?.index ?? 0) {
       if (!compact || !record) return;
-      // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
-      const words = layoutCaption(record.prompt);
-      target.title.textContent = words || 'Création du Studio';
+      // (0.6.551) Its receipt once made (g2): « PRISE 7 », « Image · Krea 2 », « Créée dans le Studio », « Ouvrir »;
+      // its prompt in the bubble of its number. (0.6.477) A take made with boxes by its caption, never their JSON.
+      const words = layoutCaption(record.prompt),
+        take = record.outputs?.[index]?.take;
+      target.title.textContent = Number.isInteger(take) ? `Prise ${take}` : receiptKind(record.mediaType);
       target.title.title = words || '';
-      target.meta.textContent = recordMeta(record);
+      target.meta.textContent = receiptKind(record.mediaType, record.workflowName);
+      target.status.textContent = RECEIPT.made;
+      target.word.textContent = 'Ouvrir';
+      target.frame.hidden = false;
       target.open.disabled = !onOpen;
       const shown = record;
       target.open.onclick = () => onOpen?.(shown);
@@ -555,8 +550,9 @@ export function setupGenerationUI({
         { frame } = target;
       if (target !== first) tiles.push(target);
       unwatch(target.figure);
-      describe(target);
-      dress(target, record, index);
+      describe(target, index);
+      // (0.6.551) A receipt says its take on its own line (g2): no caption of a take under it, no line over them.
+      if (!target.figure.classList.contains('is-receipt')) dress(target, record, index);
       if (record.mediaType === 'video') target.figure.classList.add('is-video');
       if (record.mediaType === 'audio') {
         // A sound: its player, and the actions on the output beside it.
@@ -726,6 +722,8 @@ export function setupGenerationUI({
       // Refused, stopped or failed: nothing was made, nothing to open in the Studio.
       if (!record) for (const target of tiles) if (target.open) target.open.disabled = true;
       caption(message || 'Génération interrompue.');
+      // (0.6.551) A receipt says it on its line, in place of « Dans le Studio ».
+      if (!record) for (const target of tiles) if (target.status) onLine(target, message || 'Génération interrompue.');
       onResize();
     }
     /**
@@ -734,6 +732,36 @@ export function setupGenerationUI({
      * kept). In the middle what failed, « Relancer » and « Modifier la proposition »; over it, the
      * stage it stopped at, with an amber point.
      */
+    /** « Relancer » and « Modifier la proposition » of a take that failed. */
+    function againRow(target) {
+      const row = node('div', 'generation-failure-actions'),
+        again = node('button', 'generation-again'),
+        edit = node('button', 'generation-edit', 'Modifier la proposition');
+      again.type = edit.type = 'button';
+      again.append(node('span', 'generation-again-play'), node('span', '', 'Relancer'));
+      again.title = 'Relancer avec les mêmes réglages';
+      edit.title = 'Rouvrir la proposition pour la modifier';
+      again.onclick = () => onAgain(request, { edit: false, figure: target.figure, container });
+      edit.onclick = () => onAgain(request, { edit: true, figure: target.figure, container });
+      // Greyed while another creation runs, its reason under the pointer (`busy`).
+      for (const button of [again, edit]) {
+        retries.set(button, button.title);
+        ownRetries.push(button);
+        if (retrying) {
+          button.disabled = true;
+          button.title = retrying;
+        }
+      }
+      row.append(again, edit);
+      return row;
+    }
+    /** (0.6.551) What a receipt says in place of « Dans le Studio » (its whole sentence in its bubble). */
+    function onLine(target, words, status = '') {
+      target.meta.textContent = words;
+      target.meta.title = words;
+      target.status.textContent = status;
+      target.frame.hidden = true;
+    }
     function failed(message) {
       if (disposed) return;
       finished = true;
@@ -743,6 +771,18 @@ export function setupGenerationUI({
       untimed();
       for (const target of tiles) {
         unwatch(target.figure);
+        if (target.status) {
+          // (0.6.551) A receipt that failed, on its line: « ÉCHEC » at its right, what failed in place of « Dans le
+          // Studio », « Relancer » and « Modifier la proposition » under it; nothing to open.
+          target.figure.classList.remove('is-warned');
+          target.figure.classList.add('is-failed');
+          onLine(target, String(message || 'La génération a échoué.').trim(), 'Échec');
+          target.progress.classList.add('is-complete');
+          target.progress.setAttribute('aria-hidden', 'true');
+          target.open.disabled = true;
+          if (onAgain && request.requestId) target.figure.append(againRow(target));
+          continue;
+        }
         target.figure.classList.remove('is-warned');
         target.figure.classList.add('is-failed');
         target.frame.hidden = false;
@@ -761,28 +801,7 @@ export function setupGenerationUI({
         failures.add(failure);
         ownFailures.push(failure);
         veil.append(kicker, said);
-        if (onAgain && request.requestId) {
-          const row = node('div', 'generation-failure-actions'),
-            again = node('button', 'generation-again'),
-            edit = node('button', 'generation-edit', 'Modifier la proposition');
-          again.type = edit.type = 'button';
-          again.append(node('span', 'generation-again-play'), node('span', '', 'Relancer'));
-          again.title = 'Relancer avec les mêmes réglages';
-          edit.title = 'Rouvrir la proposition pour la modifier';
-          again.onclick = () => onAgain(request, { edit: false, figure: target.figure, container });
-          edit.onclick = () => onAgain(request, { edit: true, figure: target.figure, container });
-          // Greyed while another creation runs, its reason under the pointer (`busy`).
-          for (const button of [again, edit]) {
-            retries.set(button, button.title);
-            ownRetries.push(button);
-            if (retrying) {
-              button.disabled = true;
-              button.title = retrying;
-            }
-          }
-          row.append(again, edit);
-          veil.append(row);
-        }
+        if (onAgain && request.requestId) veil.append(againRow(target));
         target.frame.append(node('span', 'generation-failed-chip', 'Échec'), veil);
         if (target.open) target.open.disabled = true;
       }
@@ -854,6 +873,11 @@ export function setupGenerationUI({
       withdraw,
       finish,
       dispose,
+      /** (0.6.551) A receipt whose proposal waits for the user in the Studio (`on`), or no longer does. */
+      waiting(on = true) {
+        if (!compact || disposed || finished || record) return;
+        for (const target of tiles) if (target.status) target.status.textContent = on ? RECEIPT.waiting : '';
+      },
       async load(conversationId, runId) {
         try {
           const response = await (

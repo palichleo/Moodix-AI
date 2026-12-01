@@ -38,6 +38,8 @@ async function exchange({
   brief = false,
   // The turn is the agent's of the Studio.
   inStudio = false,
+  // (0.6.551) Asked in the Chat, with a Studio to set it in.
+  chatStudio = false,
   // What the take says went wrong, when something did (`failed`).
   error = 'Model restart failed',
   // Written by the model with its call.
@@ -78,7 +80,12 @@ async function exchange({
     status: { state: 'ready', vision: true, busy: false },
     thinking: true,
     generation: { maxIterations: Math.max(5, generationCalls), reviewVideos, reviewImages },
-    ...(inStudio ? { view: 'studio', studio: { accepts: () => true, propose: async () => 'once', follow() {}, settled() {} } } : {}),
+    ...(inStudio || chatStudio
+      ? {
+          view: inStudio ? 'studio' : 'chat',
+          studio: { accepts: () => true, propose: async () => 'once', follow() {}, settled() {} },
+        }
+      : {}),
   };
   const requests = [],
     toolOptions = [],
@@ -544,18 +551,23 @@ test('restored generations share a response until the next real user message', a
   assert.equal(roots[0].children.find(item => item.className === 'message-body').textContent, 'Plan before generation');
 });
 
-test('in the Chat a video not talked over yet comes with the words of Moodix, then its card: one call, one result', async () => {
+// (0.6.551) Then set in the Studio, where it waits.
+test('in the Chat a video not talked over yet comes with the words of Moodix: one call, one result', async () => {
   const plan = 'L’éléphant lève sa trompe au coucher du soleil, cinq secondes. Cela vous convient ?';
-  const result = await exchange({ mediaType: 'video', brief: true, finalText: plan });
-  // 1: the call. 2: its words, without tools nor thinking, after the note for them. 3: after the take.
+  const result = await exchange({ mediaType: 'video', brief: true, chatStudio: true, finalText: plan });
+  // 1: the call. 2: its words, without tools nor thinking, after the note for them. 3: after the take (asked in the
+  // Chat, the model comes back).
   assert.equal(result.requests.length, 3);
   const [, wording, after] = result.requests;
   assert.equal(wording.tools, false);
   assert.equal(wording.thinking, false);
-  assert.deepEqual(JSON.parse(wording.messages.at(-1).content), { status: 'waiting_for_user', message: 'WORDS OVER THE CARD' });
-  // The proposal was then put to the user (requestTool: its card), once.
+  // (0.6.551) The note of the Studio: no card under its words any more.
+  const studioNote = { status: 'waiting_for_user', message: 'WORDS BEFORE THE STUDIO' };
+  assert.deepEqual(JSON.parse(wording.messages.at(-1).content), studioNote);
+  // The proposal was then put to the user in the Studio, once, and waits there.
   assert.equal(result.toolOptions.length, 1);
   assert.equal(typeof result.toolOptions[0].approve, 'function');
+  assert.equal(result.proposals[0].autoAllow, false);
   // What the model is sent afterwards, and what is kept: its words on the call they are about, then
   // the one result of that call; the note for the words is gone.
   for (const messages of [after.messages, result.state.messages]) {
@@ -565,21 +577,39 @@ test('in the Chat a video not talked over yet comes with the words of Moodix, th
     const results = messages.filter(message => message.role === 'tool' && message.tool_call_id === call.id);
     assert.equal(results.length, 1);
     assert.match(results[0].content, /success/);
-    assert.doesNotMatch(JSON.stringify(messages), /waiting_for_user|WORDS OVER THE CARD/);
+    assert.doesNotMatch(JSON.stringify(messages), /waiting_for_user|WORDS BEFORE THE STUDIO/);
   }
-  // Its words are on the page, above the grid where the card comes: written in the first block.
+  // Its words are on the page, above the grid where its receipt comes: written in the first block.
   assert.equal(result.views.length >= 1, true);
 
   // The model answers « here is the video » (it did): never shown nor kept as such.
-  const lied = await exchange({ mediaType: 'video', brief: true, finalText: 'Voici la vidéo de l’éléphant dansant.' });
+  const lied = await exchange({
+    mediaType: 'video',
+    brief: true,
+    chatStudio: true,
+    finalText: 'Voici la vidéo de l’éléphant dansant.',
+  });
   const said = lied.state.messages.find(message => message.tool_calls).content;
-  assert.match(said, /^Voici ce que je propose : la carte ci-dessous/);
+  assert.match(said, /^Voici ce que je propose : le Studio montre/);
   assert.doesNotMatch(said, /éléphant dansant/);
   // What it wrote with its call stays before its words.
-  const led = await exchange({ mediaType: 'video', brief: true, callText: 'Je confirme : qu’il danse.', finalText: plan });
+  const led = await exchange({
+    mediaType: 'video',
+    brief: true,
+    chatStudio: true,
+    callText: 'Je confirme : qu’il danse.',
+    finalText: plan,
+  });
   assert.equal(led.state.messages.find(message => message.tool_calls).content, 'Je confirme : qu’il danse.\n\n' + plan);
-  // A video already talked over (no note with the proposal): its card at once, as before.
-  const agreed = await exchange({ mediaType: 'video' });
+  // Without a Studio to set it in (none read yet), the note of before and the window of the go.
+  const alone = await exchange({ mediaType: 'video', brief: true, finalText: plan });
+  assert.deepEqual(JSON.parse(alone.requests[1].messages.at(-1).content), {
+    status: 'waiting_for_user',
+    message: 'WORDS OVER THE CARD',
+  });
+  assert.equal(alone.toolOptions[0].approve, undefined);
+  // A video already talked over (no note with the proposal): set at once, as before.
+  const agreed = await exchange({ mediaType: 'video', chatStudio: true });
   assert.equal(agreed.requests.length, 2);
   assert.equal(agreed.state.messages.find(message => message.tool_calls).planned, undefined);
 });
@@ -623,27 +653,59 @@ test('in the Studio a video not seen yet comes with the words of Moodix too, the
   assert.equal(image.proposals[0].autoAllow, undefined);
 });
 
-test('in the Chat an image starts at once and a video always waits on its card, whatever the settings allow', async () => {
+// (0.6.551) Brought on screen only where it steals nothing.
+test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     text = source.replace(/\r\n/g, '\n'),
-    choice = text.slice(text.indexOf('function proposalChoice('), text.indexOf('/** The card of a proposal in `host`'));
-  const cards = [];
-  const context = { state: { view: 'chat' }, cardChoice: (host, proposal, abort, delay) => (cards.push([proposal.mediaType, delay]), 'card') };
-  runInNewContext(choice + '\nthis.proposalChoice = proposalChoice; this.planWords = planWords; this.setInStudio = setInStudio;', context);
-  const view = { generations: {} };
-  // « May start alone » (the settings, for the agent of the Studio) changes nothing here.
-  for (const autoAllow of [true, false]) {
-    assert.equal(context.proposalChoice(view, { autoAllow }, null), 'once', 'an image');
-    assert.equal(context.proposalChoice(view, { mediaType: 'video', autoAllow }, null), 'card');
-    assert.equal(context.proposalChoice(view, { mediaType: 'audio', autoAllow }, null), 'card');
+    helpers = text.slice(text.indexOf('const setInStudio = '), text.indexOf('async function proposeInStudio('));
+  assert.doesNotMatch(text, /proposalCard|proposal-card\.mjs/, 'no card of the Chat any more');
+  const settings = { open: false },
+    document = { activeElement: null },
+    state = { view: 'chat', conversationId: 'c', studio: { accepts: name => name !== 'make_film' } },
+    context = {
+      state,
+      document,
+      $: id => (id === 'settings' ? settings : null),
+      shownHere: id => state.conversationId === id,
+      spokenText: words => words,
+    };
+  const named = ['mayLead', 'planWords', 'setInStudio', 'studioResult']
+    .map(name => `this.${name} = ${name};`)
+    .join(' ');
+  runInNewContext(helpers + '\n' + named, context);
+  // Every creation the Studio takes is set there, an image as a video (whatever the settings allow).
+  assert.equal(context.setInStudio({ tool: 'create_image' }), true);
+  assert.equal(context.setInStudio({ call: { function: { name: 'create_video' } } }), true);
+  assert.equal(context.setInStudio({ tool: 'make_film' }), false);
+  // From the Chat or the Studio of its conversation it comes on screen; never elsewhere.
+  assert.equal(context.mayLead('c'), true);
+  state.view = 'studio';
+  assert.equal(context.mayLead('c'), true);
+  assert.equal(context.mayLead('other'), false, 'another conversation shown');
+  for (const view of ['bobine', 'archives', 'models']) {
+    state.view = view;
+    assert.equal(context.mayLead('c'), false, view);
   }
-  // The card never starts by itself: no count.
-  assert.deepEqual(cards, [['video', 0], ['audio', 0], ['video', 0], ['audio', 0]]);
+  state.view = 'chat';
+  settings.open = true;
+  assert.equal(context.mayLead('c'), false, 'the settings open');
+  settings.open = false;
+  // Something being typed in a field: it waits there (an empty field steals nothing).
+  document.activeElement = { matches: () => true, value: 'Non, plutôt' };
+  assert.equal(context.mayLead('c'), false);
+  document.activeElement = { matches: () => true, value: ' ' };
+  assert.equal(context.mayLead('c'), true);
+  // The conversation vocale lives in the Chat: nothing moves.
+  state.voice = { on: () => true };
+  assert.equal(context.mayLead('c'), false);
+  // Its result read again shows its receipt.
+  assert.equal(JSON.parse(context.studioResult('{"status":"success","run_id":"r"}')).studio, true);
+  assert.equal(context.studioResult('{"status":"denied"}'), '{"status":"denied"}');
   // Its words: a real plan stays; « here is the video » and nothing do not.
   const plan = 'Voici la vidéo que je propose : l’éléphant marche vers la caméra pendant cinq secondes, puis lève sa trompe, et la lumière baisse doucement sur la savane. Cela vous convient ?';
   assert.equal(context.planWords(plan), plan);
   for (const wrong of ['', '  ', 'Voici la vidéo de l’éléphant dansant.', 'Here is your video!', 'La vidéo est prête, regardez-la.'])
-    assert.match(context.planWords(wrong), /^Voici ce que je propose : la carte ci-dessous/);
+    assert.match(context.planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
   // A take stopped by the user goes; the message says it, once (the take said it again, in English):
   // in a turn of the chat, in the Studio, for a character, and for an action on a take (0.6.31).
   assert.equal(text.match(/if \(signal\.aborted\) generation\.withdraw\(\);/g).length, 4);

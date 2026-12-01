@@ -204,37 +204,55 @@ export function setupGenerationRuntime({
     }
     // 'cancel': « Annuler » of a card, which leaves its line in the conversation; 'deny': declined
     // otherwise (a new message, « Refuser » in the Studio), without a trace (16/11).
+    const declined = answer => ({
+      content: JSON.stringify({
+        status: 'denied',
+        ...(answer === 'cancel' ? { cancelled: 'card' } : {}),
+        message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.',
+      }),
+      images: [],
+      denied: true,
+    });
     if (decision === 'deny' || decision === 'cancel') {
       await cancel();
-      return {
-        content: JSON.stringify({
-          status: 'denied',
-          ...(decision === 'cancel' ? { cancelled: 'card' } : {}),
-          message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.',
-        }),
-        images: [],
-        denied: true,
-      };
+      return declined(decision);
     }
     signal.throwIfAborted();
+    const execute = () =>
+      api('tools/execute', {
+        requestId: request.requestId,
+        permission: decision,
+        // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
+        ...(['video', 'audio'].includes(request.mediaType) || decision === 'auto'
+          ? { approvalToken: request.approvalToken }
+          : {}),
+        ...(studio ? { studio: true } : {}),
+        ...(bobine ? { bobine } : {}),
+      });
     return follow(request, signal, onProgress, onImage, options, cancel, async () => {
-      const job = await (
-        await api('tools/execute', {
-          requestId: request.requestId,
-          permission: decision,
-          // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
-          ...(['video', 'audio'].includes(request.mediaType) || decision === 'auto'
-            ? { approvalToken: request.approvalToken }
-            : {}),
-          ...(studio ? { studio: true } : {}),
-          ...(bobine ? { bobine } : {}),
-        })
-      ).json();
+      let response;
+      for (;;)
+        try {
+          response = await execute();
+          break;
+        } catch (error) {
+          // (0.6.554) Held by the server (a setting changed since it was proposed): asked again, as waiting for
+          // « Générer » this time. Declined then: as any proposal declined (follow cancels it).
+          if (!error.held || !approve || decision !== 'auto') throw error;
+          Object.assign(request, { autoAllow: false, askedAgain: true });
+          decision = await approve(request, signal);
+          signal.throwIfAborted();
+          if (decision === 'deny' || decision === 'cancel') throw Object.assign(error, { declined: decision });
+        }
+      const job = await response.json();
       if (signal.aborted) {
         cancel();
         signal.throwIfAborted();
       }
       return job;
+    }).catch(error => {
+      if (error?.declined && !signal.aborted) return declined(error.declined);
+      throw error;
     });
   }
   /**

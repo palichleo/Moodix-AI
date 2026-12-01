@@ -5828,6 +5828,86 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   background: var(--surface);
   border: 1px solid var(--line);
 }
+/* (0.6.551, the mock-up of 1/12, g1 and g2) The receipt of a creation set in the Studio, the width of the message, in
+   the glass of the receipt of a film: « IMAGE · KREA 2 » over « Dans le Studio », what it waits for at its right in
+   small capitals, « ▶ Ouvrir dans le Studio »; once made, its picture at its left. Nothing to set in it. */
+#messages .generation-grid > .generation-card.is-compact.is-receipt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'thumb text status open' 'thumb actions actions actions';
+  align-items: center;
+  gap: 0 14px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  padding: 12px 14px 12px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--glass, var(--surface));
+  -webkit-backdrop-filter: blur(24px) saturate(1.15);
+  backdrop-filter: blur(24px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
+}
+/* Nothing under way yet (g1): no picture, its words from its left. */
+#messages .generation-grid > .generation-card.is-compact.is-receipt:has(> .generation-frame[hidden]) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'text status open' 'actions actions actions';
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame[hidden] {
+  display: none;
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame {
+  grid-area: thumb;
+  width: 72px;
+  min-width: 0;
+  height: 41px;
+  border-radius: 6px;
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt .card-text {
+  display: flex;
+  gap: 7px;
+}
+#messages .generation-card.is-receipt .card-title,
+#messages .generation-card.is-receipt .card-status {
+  margin: 0;
+  color: var(--text-2);
+  font: 500 var(--size-label)/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+#messages .generation-card.is-receipt .card-status {
+  grid-area: status;
+  align-self: start;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+#messages .generation-card.is-receipt.is-failed .card-status {
+  color: var(--alert);
+}
+#messages .generation-card.is-receipt .card-meta {
+  color: var(--text-1);
+  font: 400 14px/1.25 var(--font-ui);
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
+  display: inline-flex;
+  height: 36px;
+  min-height: 0;
+  padding: 0 16px 0 14px;
+  border-radius: var(--radius-l);
+  font-size: 14px;
+}
+/* Under way, its picture so far and its fine line of progress in its frame (« EN COURS » at its right says the
+   rest); failed, what failed in its words. Nothing to set: the actions on a take are in the Studio. */
+#messages .generation-grid > .generation-card.is-compact.is-receipt > :is(.generation-caption, .output-actions) {
+  display: none;
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt > :is(audio, .generation-failure-actions) {
+  grid-column: 1 / -1;
+  margin-top: 12px;
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-failure-actions {
+  justify-content: flex-start;
+}
 .generation-grid:has(.is-compact) {
   display: flex;
   flex-direction: column;
@@ -9974,40 +10054,12 @@ body:not([data-view='chat']) .resume {
   color: var(--text-3);
   font: italic 400 14px/1.5 var(--font-ui);
 }
-/* (0.6.510, maquette « du Chat à la Bobine », variantes A) La carte « Proposition · Film » : la demande telle qu'elle
-   partira dans le champ de la Bobine, la bobine neuve où elle va, et le bouton de la Bobine (sa pellicule à la place
-   du ▶ de « Générer »). Cliquée, elle devient un reçu d'une ligne qui rouvre la bobine. */
-#messages .proposal-card.film-card .proposal-body {
-  gap: 0;
-}
-.film-card-ask {
-  margin: 0 0 8px;
-  padding: 10px 14px;
-  border-left: 2px solid rgba(238, 232, 222, 0.2);
-  border-radius: 0 10px 10px 0;
-  background: rgba(238, 232, 222, 0.04);
-  color: var(--text-1);
-  font: 400 14px/1.5 var(--font-ui);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  /* Une demande très longue défile dans son cadre : la carte tient dans la page. */
-  max-height: 9em;
-  overflow-y: auto;
-}
-.film-card-value {
-  min-width: 0;
-  color: var(--text-1);
-  font: 400 14px/1.3 var(--font-ui);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.film-card-value em,
+/* (0.6.510, maquette « du Chat à la Bobine », variantes A) Le reçu d'une ligne d'un film du Chat, qui rouvre sa
+   bobine, avec le bouton de la Bobine (sa pellicule à la place du ▶ de « Générer »). (0.6.553, maquette du 1/12) Plus
+   de carte « Proposition · Film » : le film est posé tout de suite ; non posé, son reçu « Film · non posé » le pose. */
 .film-receipt-where em {
   font-style: normal;
   color: var(--text-3);
-}
-.film-card-problem {
-  color: var(--warning);
 }
 #messages .proposal-card .proposal-go .film-go-icon {
   position: relative;
@@ -10308,6 +10360,112 @@ body:not([data-view='chat']) .resume {
   line-height: 19px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* (0.6.552, the mock-up of 1/12, c1 and c2) The question of Moodix AI over « Générer »: its Éclipse, its sentence
+   and the field of its answer, lit as what Moodix AI set (a fixed light, nothing blinks). The screen gives it room. */
+#studio-view .studio-ask {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+  align-self: center;
+  width: min(460px, 100%);
+  padding: 12px 14px;
+  border: 1px solid var(--ai-lit);
+  border-radius: 14px;
+  background: rgba(24, 23, 29, 0.92);
+  box-shadow: 0 0 26px var(--ai-lit-glow);
+}
+#studio-view .studio-ask-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ai-lit-soft);
+  color: var(--ai-lit);
+}
+#studio-view .studio-ask-mark svg {
+  width: 15px;
+  height: 15px;
+}
+#studio-view .studio-ask-text {
+  margin: 0;
+  color: var(--text-1);
+  font: 500 15px/1.35 var(--font-ui);
+}
+#studio-view .studio-ask-field {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border: 1px solid rgba(238, 232, 222, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+#studio-view .studio-ask-field:focus-within {
+  border-color: rgba(238, 232, 222, 0.28);
+}
+#studio-view .studio-ask-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-1);
+  font: 400 14px/1.3 var(--font-ui);
+}
+#studio-view .studio-ask-words::placeholder {
+  color: var(--text-3);
+}
+#studio-view .studio-ask-field.is-dictating > .studio-ask-words {
+  display: none !important;
+}
+#studio-view .studio-ask-field > .dictation-strip.in-ask {
+  flex: 1 1 auto;
+  height: 30px;
+  gap: 8px;
+}
+#studio-view .studio-ask-field .dictation-mic.in-ask,
+#studio-view .studio-ask-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+}
+#studio-view .studio-ask-send {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+#studio-view .studio-ask-field .dictation-mic.in-ask.is-listening {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+#studio-view .studio-ask-field .dictation-mic.in-ask[aria-disabled='true'] {
+  color: var(--text-4);
+}
+#studio-view .studio-ask-send:disabled {
+  background: transparent;
+  color: var(--text-4);
+  cursor: not-allowed;
+}
+#studio-view .studio-ask-field .dictation-mic.in-ask svg,
+#studio-view .studio-ask-send svg {
+  width: 15px;
+  height: 15px;
 }
 .studio-screen-head {
   position: relative;
@@ -19699,6 +19857,53 @@ body[data-view='bobine'] .chat-panel {
   border-radius: 0;
   background: none;
   backdrop-filter: none;
+}
+/* (0.6.553, maquette du 1/12, f1) Le résumé d'un film du Chat au-dessus du champ, comme en tête de l'écran du
+   Studio : « MOODIX AI » et sa phrase (trois lignes au plus, entière dans sa bulle), puis « ‹ Chat ». */
+.bobine-said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 4px;
+}
+.bobine-said-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font: 400 15px/20px var(--font-ui);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+/* Les prises posées par ce film, tant qu'on n'y touche pas : la lumière de Moodix AI, un trait plein à la place
+   des tirets d'une prise à créer (survolée ou choisie aussi), dans la prise (la piste coupe ce qui en sort) ; son
+   Éclipse en haut à droite, sa durée juste avant. */
+#bobine-view .montage-track .montage-piece.is-todo[data-ai-lit]:not(.is-making) {
+  border-style: solid;
+  border-color: var(--ai-lit);
+}
+#bobine-view .montage-piece > .ai-lit {
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  box-shadow: inset 0 0 22px var(--ai-lit-soft);
+}
+#bobine-view .montage-piece.is-todo[data-ai-lit] > .montage-piece-length {
+  right: 28px;
+}
+#bobine-view .montage-piece > .ai-lit > .ai-lit-mark {
+  top: 5px;
+  right: 6px;
+  width: 16px;
+  height: 16px;
+}
+#bobine-view .montage-piece > .ai-lit > .ai-lit-mark svg {
+  width: 11px;
+  height: 11px;
 }
 .bobine-ask-gap {
   flex: 1 1 auto;
