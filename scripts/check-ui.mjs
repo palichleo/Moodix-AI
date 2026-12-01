@@ -27,7 +27,6 @@ import {
   MUTE_TIP,
   MUTED_PLACEHOLDER,
   PLACEHOLDER as VOICE_PLACEHOLDER,
-  START_PHRASE,
   TIP,
   UNMUTE_TIP,
 } from '../public/voice-mode.mjs';
@@ -2986,10 +2985,10 @@ try {
         return a.width === 34 && a.left >= 0 && a.right <= innerWidth && a.bottom <= innerHeight;
       })()`));
     await run(
-      'Vocal : un clic écoute, la vague allumée, « Que voulez-vous créer ? »',
+      'Vocal : un clic écoute, la vague allumée, sans un mot',
       () => tap('#live'),
       async () =>
-        (await voiceSaidNow())[0] === START_PHRASE &&
+        (await voiceSaidNow()).length === 0 &&
         js(`(() => {
           const live = document.getElementById('live'), band = document.querySelector(${said(strip)});
           return live.classList.contains('is-live') && live.getAttribute('aria-pressed') === 'true' && (live.dataset.tip || live.title) === ${said(LIVE_TIP)} &&

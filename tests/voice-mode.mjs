@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import {
   NOT_MADE,
   PAGE_SAID,
-  START_PHRASE,
   VOICE_NOTE,
   creationPhrase,
   earlyPhrase,
@@ -45,8 +44,7 @@ test('the phrase of a creation is the application’s, never « made », never t
   for (const kind of ['retry', 'invalid', 'resource', 'output', 'outputs'])
     assert.equal(creationPhrase({ kind }), null);
   assert.equal(creationPhrase(null), null);
-  for (const phrase of [START_PHRASE, creationPhrase({ tool: 'create_image' })]) assert.doesNotMatch(phrase, /Moodix/);
-  assert.equal(START_PHRASE, 'Que voulez-vous créer ?');
+  assert.doesNotMatch(creationPhrase({ tool: 'create_image' }), /Moodix/);
 });
 
 test('the consigne goes at the end of the last message of the user, the system message unchanged', () => {

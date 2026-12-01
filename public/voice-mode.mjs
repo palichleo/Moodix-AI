@@ -42,7 +42,6 @@ import { sentences, speakable, trimmed } from './voice-words.mjs';
  *   and the like open the page asked (pageAsked), and a proposal of Moodix AI brings its Studio on screen.
  * Nothing changes for whoever does not press it: the dictation, its one-press send (0.6.514) and the Chat are the same.
  */
-export const START_PHRASE = 'Que voulez-vous créer ?';
 export const PLACEHOLDER = 'Parlez : Moodix écoute.';
 // (0.6.547) Its microphone cut, the box says so in the same place: « Moodix écoute » was a lie then.
 export const MUTED_PLACEHOLDER = 'Micro coupé.';
@@ -1025,10 +1024,13 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       mine.watch = new page.MutationObserver(() => session === mine && place(mine));
       mine.watch.observe(document.body, { childList: true, subtree: true });
     }
-    if (out.engine() === 'pocket')
+    // (0.6.560, his word of 1/12: « ce serait bien qu'elle te laisse parler et qu'elle ne parle pas ») It says nothing
+    // as it starts: it listens. Its voice is made ready meanwhile (the phrase said at the start did it).
+    if (out.engine() === 'pocket') {
+      void api('voice/warm', {}).catch(() => {});
       mine.warmTimer = page.setInterval(() => session === mine && void api('voice/warm', {}).catch(() => {}), WARM_MS);
+    }
     paint();
-    speak(START_PHRASE);
   }
   /** Leaves the mode: the microphone let go, the voice cut, the strip gone; what is under way goes on. */
   function leave() {

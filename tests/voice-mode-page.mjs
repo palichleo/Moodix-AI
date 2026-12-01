@@ -400,6 +400,9 @@ test('D4 · while Pocket starts (no sound yet), what the user says is no echo: w
   const ended = { read: async () => ({ done: true }), cancel: async () => {} };
   const transcripts = ['Fais-moi une image d’un chat qui saute.'],
     t = await started({ engine: 'pocket', transcripts, speakApi: cold });
+  // (0.6.560) Nothing is said as the mode starts: a phrase of its own, as a reply would be.
+  assert.equal(t.voice.voice.speaking(), false);
+  void t.voice.voice.say('Je prépare l’image.');
   assert.equal(t.voice.voice.speaking(), true);
   assert.equal(t.voice.voice.sounding(), false, 'nothing heard yet');
   await t.say(2000);
@@ -718,6 +721,11 @@ test('(0.6.551) « vas-y » alone to a proposal that waits is its « Générer �
   const { saysGo } = await import('../public/studio-explain.mjs');
   const go = ['vas-y', 'Vas-y.', 'Oui, vas-y !', 'Lance-la', 'go', 'C’est parti', 'génère', 'Ok vas-y maintenant'];
   for (const said of go) assert.equal(saysGo(said), true, said);
+  // (0.6.560) What he said on 1/12, taken for messages: the proposal was declined and written all again.
+  for (const said of ['vas-y génère pour voir', 'ouais vas-y vas-y génère', 'vas-y génère, génère', 'Tu peux générer la vidéo.'])
+    assert.equal(saysGo(said), true, said);
+  const others = ['ouais vas-y génère ouais attends non non la résolution', 'génère une vidéo de chien', 'oui', 'la vidéo'];
+  for (const said of others) assert.equal(saysGo(said), false, said);
   for (const said of ['Plutôt la nuit.', 'vas-y mais de nuit', 'lance une autre vidéo', 'Gogo', '', null])
     assert.equal(saysGo(said), false, String(said));
   // Typed or said (the conversation vocale sends a phrase as typed): the Studio generates, nothing is declined.

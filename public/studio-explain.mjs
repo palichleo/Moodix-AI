@@ -267,13 +267,36 @@ export function foldPrompt({ node, icon, field, box, state, onToggle = () => {} 
  * (0.6.551) « vas-y », and only that, to a proposal that waits for « Générer » (typed, or said in the conversation
  * vocale, which sends it as typed): its « Générer » (app.js, sendMessage). Any other words answer it as a message.
  */
-const GO = new RegExp(
-  String.raw`^(?:(?:oui|ok|okay|d[’']accord|parfait|super|bon)[\s,]+)?` +
-    String.raw`(?:vas[- ]y|go|lance(?:[- ]l[ae])?|c[’']est parti|génère|genere)` +
-    String.raw`(?:[\s,]+(?:alors|maintenant|stp|s[’']il te plaît))?[\s.!…]*$`,
-  'iu',
-);
-export const saysGo = text => GO.test(String(text ?? '').trim());
+// (0.6.560, his trial of 1/12 in the conversation vocale) « vas-y génère pour voir », « ouais vas-y vas-y génère »,
+// « vas-y génère, génère » were taken for messages: the proposal was declined, Moodix AI wrote it all again and it
+// waited again. Words of going (one at least) among words of accord and small words, and nothing else.
+const GOES = ['vas y', 'allez y', 'go', 'lance', 'lance la', 'lance le', 'lance ça', "c'est parti", 'génère', 'genere'],
+  GOES_MORE = ['génère la', 'génère le', 'génère ça', 'générer', 'tu peux y aller', 'on y va', 'envoie'],
+  AROUND = ['oui', 'ouais', 'ok', 'okay', "d'accord", 'parfait', 'super', 'bon', 'allez', 'alors', 'maintenant'],
+  AROUND_MORE = ['stp', "s'il te plaît", "s'il vous plaît", 'pour voir', 'tu peux', 'la vidéo', "l'image", 'le film'],
+  SMALL = ['le son', 'la génération', 'donc', 'bah', 'ben', 'hein', 'merci', 'voilà', "c'est bon"];
+const phrases = list => list.map(item => item.split(' ')).sort((a, b) => b.length - a.length),
+  GO_PHRASES = phrases([...GOES, ...GOES_MORE]),
+  OTHER_PHRASES = phrases([...AROUND, ...AROUND_MORE, ...SMALL]);
+export function saysGo(text) {
+  const words = String(text ?? '')
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/[-.,;:!?…«»"]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length || words.length > 14) return false;
+  const at = (list, from) => list.find(phrase => phrase.every((word, index) => words[from + index] === word));
+  let goes = false;
+  for (let index = 0; index < words.length; ) {
+    const go = at(GO_PHRASES, index),
+      found = go ?? at(OTHER_PHRASES, index);
+    if (!found) return false;
+    goes ||= Boolean(go);
+    index += found.length;
+  }
+  return goes;
+}
 /**
  * (0.6.558, relecture A3) An accord alone: « Oui. », « OK. », « D’accord. », « Ouais. », « Parfait. ». To a proposal
  * that waits without a question, it is a « vas-y » (the voice says « La vidéo attend votre accord. »: answered so, it
