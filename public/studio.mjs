@@ -4529,6 +4529,9 @@ export function setupStudio({
     screen.append(box);
     // A take of the Sortie, or a file of the computer, dropped on the screen: shown there with what
     // made it (inspect, inspectFile). Not an image of a case, which only changes case.
+    // (0.6.566, his word of 1/12: « on peut pas drag and drop dans le truc vide là, dans l'image de l'objet ») In
+    // the page Objet 3D, the screen is the large empty place under the pointer: an image dropped there is the image
+    // of the object, as in its small case (it was shown with what made it, and the case stayed empty).
     const takes = event => Boolean(carried) || (!dragged && [...(event.dataTransfer?.types ?? [])].includes('Files'));
     box.ondragover = event => {
       if (!takes(event)) return;
@@ -4543,13 +4546,16 @@ export function setupStudio({
       event.stopPropagation?.();
       box.classList.remove('is-target');
       carrying(null);
+      const objectPage = promptless(mode);
       if (carried) {
         const record = carried;
         carried = null;
-        return inspect(record);
+        return objectPage && mediaOf(record) === 'image' ? objectImage({ record }) : inspect(record);
       }
       const [file] = event.dataTransfer.files ?? [];
-      if (file) void inspectFile(file);
+      if (!file) return;
+      if (objectPage && IMAGE_TYPES.includes(file.type)) objectImage({ file });
+      else void inspectFile(file);
     };
     watching?.disconnect();
     if (typeof ResizeObserver === 'function') {
@@ -7646,6 +7652,13 @@ export function setupStudio({
     setMode('object');
     putCreation(record, 'source', 0);
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+  /** (0.6.566) The image of the object, dropped on the screen of the page Objet 3D: a take of the Sortie or a file. */
+  function objectImage({ record = null, file = null }) {
+    if (working) return notice(whyNot() || BUSY_HERE);
+    if (proposal) return notice('Moodix AI est en train de proposer');
+    if (record) return putCreation(record, 'source', 0);
+    void fill('source', 0, file);
   }
   /** A creation of the Sortie (of any conversation of the project) in a slot of the mode shown. */
   function putCreation(record, role, index = 0) {

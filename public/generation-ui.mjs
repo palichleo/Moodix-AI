@@ -428,7 +428,10 @@ export function setupGenerationUI({
         return;
       }
       slot.compare?.release();
-      if (slot.url) URL.revokeObjectURL(slot.url);
+      // (0.6.566) Its small picture alone was shown: left as it is. Given its address again, it was read and drawn
+      // once more at each passage.
+      if (!slot.url) return;
+      URL.revokeObjectURL(slot.url);
       slot.url = null;
       slot.blob = null;
       // Out of view: back to the small picture, the copy the model saw or the kept thumbnail.
@@ -456,6 +459,30 @@ export function setupGenerationUI({
       slot.img.hidden = false;
       slot.img.src = slot.url;
       slot.button.setAttribute('aria-busy', 'false');
+    }
+    /**
+     * (0.6.566, his word of 1/12: « dans les conversations, il y a beaucoup de photos, ça saccade ») Whether the small
+     * picture of a card is enough for the size it is drawn at: a card of the Chat is 212 px wide, its small picture
+     * up to 512. Its original (several MB, 1 to 4 K a side) was fetched and decoded for every card that came in sight,
+     * let go when it left, fetched again when it came back: measured on a conversation of 48 photos scrolled twice,
+     * 208 originals, 341 MB, for pictures drawn 212 px wide. Read only when the small one would be blurred (a
+     * screen of high density, a card drawn larger), or when there is none.
+     */
+    function sharpEnough(slot) {
+      const drawn = (slot.button.clientWidth || 0) * (globalThis.devicePixelRatio || 1);
+      return slot.img.naturalWidth > 0 && drawn > 0 && slot.img.naturalWidth >= drawn * 0.9;
+    }
+    /** The original of a card in sight, when its small picture is not enough (asked once the small one is read). */
+    function sharpen(slot, small) {
+      if (!small) return loadOriginal(slot);
+      if (slot.img.complete && slot.img.naturalWidth) return sharpEnough(slot) ? undefined : loadOriginal(slot);
+      slot.img.addEventListener?.(
+        'load',
+        () => {
+          if (!disposed && slot.visible && !slot.url && !sharpEnough(slot)) loadOriginal(slot);
+        },
+        { once: true },
+      );
     }
     function loadOriginal(slot) {
       if (disposed || !slot.visible || slot.url || slot.pending) return;
@@ -699,7 +726,7 @@ export function setupGenerationUI({
         else img.hidden = true;
         watch(button, visible => {
           slot.visible = visible;
-          if (visible) loadOriginal(slot);
+          if (visible) sharpen(slot, small);
           else release(slot);
         });
       }

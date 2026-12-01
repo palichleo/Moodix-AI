@@ -104,21 +104,23 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
     /body:has\(> \.work-mini:not\(\[hidden\]\):not\(\.is-foot\)\) #library-view > \.library-creations \{\n {2}(.*);/,
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
-  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 10px;/);
-  // (0.6.281) The rule that sizes them: 196 px times their ratio as a start, at their format (the width and
-  // the height of 196 px written before it never acted).
-  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(196px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.566) The takes against one another: no space in a row nor between two rows, no rounded corner.
+  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 0;/);
+  assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 0;/);
+  assert.doesNotMatch(css.match(/#library-view \.library-pick \{[^}]*\}/)[0], /outline/);
+  // (0.6.281) The rule that sizes them: 340 px times their ratio as a start (0.6.566; 196 px before), at their
+  // format (the width and the height written before it never acted).
+  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(340px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.566) No action on a take of the Archives: its bin alone, the rest once it is opened.
+  assert.doesNotMatch(css, /#library-view \.library-tile \.output-actions|@container library-tile/);
   assert.doesNotMatch(css, /\.library-pill|\.library-project-more|\.library-title|\.library-doors/);
   // « Tous les projets » alone; the number of takes of a line of the menus in mono.
   assert.match(css, /\.thread\[data-scope='all'\] :is\(\.thread-slash, \.thread-conversation\) \{\n {2}display: none;/);
   assert.match(css, /\.thread-choice-count \{[^}]*font: 400 12px\/1 var\(--font-mono\);/);
-  // A narrow take (9:16): its actions in one column at its right edge, not in stretched rows (17/11).
-  // Under the width of a square take (196 px), which keeps its row.
-  assert.match(css, /#library-view \.library-tile \{\r?\n {2}container: library-tile \/ inline-size;/);
-  assert.match(
-    css,
-    /@container library-tile \(max-width: 184px\) \{\r?\n {2}#library-view \.library-tile \.output-actions \{\r?\n {4}flex-direction: column;/,
-  );
+  // (0.6.566) Its bin alone on a take, 16 px in the 28 px inside its line: centred to the pixel (15 px sat half a
+  // pixel up and to the left).
+  assert.match(css, /#library-view \.library-del \{[^}]*top: 10px;\s+left: 10px;[^}]*width: 30px;\s+height: 30px;/);
+  assert.match(css, /#library-view \.library-del svg \{\n {2}display: block;\n {2}width: 16px;\n {2}height: 16px;\n {2}margin: 0;/);
   // The words of a tile over its foot, under the pointer or the keyboard's focus only.
   assert.match(css, /\.library-veil \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
   assert.match(css, /\.library-tile:hover \.library-veil,\n\.library-tile:focus-within \.library-veil \{\n {2}opacity: 1;/);

@@ -7,8 +7,8 @@
  * conversation shown, through `count` and `choose`; then the number of takes; Tout · Images ·
  * Vidéos · Sons at the right. The takes are a contact sheet by day (« AUJOURD'HUI · 16 NOV. »),
  * each in its own format at one height; a sound is a card that plays. Under the pointer, a veil
- * with its prompt and where and when it was made, and at its top right the actions of the
- * conversation. A click shows it whole with its details; on its conversation, opens it.
+ * with its prompt and where and when it was made. A click shows it whole with its details and its
+ * actions (0.6.566: none on the take itself any more); on its conversation, opens it.
  * (0.6.147) At its top left, the bin of the Sortie of the Studio: any take goes, after the Studio's
  * question asked on it (take-delete.mjs), by the Studio's own deletion.
  * (0.6.154, capture 92) The bobines « Enregistrer » put there take their place in the days too, at the
@@ -32,7 +32,7 @@ export const KINDS = [
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
-const ROW = 196;
+const ROW = 340;
 
 /** The kind of a creation: its media type, or what its first file says. */
 export function mediaOf(record) {
@@ -96,7 +96,6 @@ export function setupLibrary({
   openConversation,
   newConversation,
   onFilter = () => {},
-  actions = null,
   // (0.6.147) `remove(record)`: the take leaves its conversation (the Studio's deletion); whether it
   // went. Without it, no bin. `busy()`: why nothing can be deleted now ('' when it can), said by `notice`.
   remove = null,
@@ -204,7 +203,7 @@ export function setupLibrary({
    * A tile: the picture alone (a click shows it whole), at its format; the length of a clip at its
    * bottom right; a sound, a card (« PRISE n » and its kind, its stripes, ▶, its name and length).
    * Over its foot, under the pointer or the keyboard's focus: its prompt, then where it was made (a
-   * click opens it) and when; at its top right, the actions of the conversation.
+   * click opens it) and when.
    */
   function build(record) {
     const media = mediaOf(record),
@@ -294,8 +293,7 @@ export function setupLibrary({
     veil.append(said, meta);
     card.append(pick, veil);
     if (kept.foot) card.append(kept.foot);
-    // The actions of a take, as in the conversation (output-actions.mjs).
-    if (actions && !record.legacy && !record.unsaved) card.append(actions(record, 0));
+    // (0.6.566) No action on the take itself: they are at the foot of its window, once it is opened.
     // (0.6.147) The bin at its top left, under the pointer, as in the Sortie of the Studio: on every
     // take, those of the Studio of before and of a conversation never saved too.
     if (remove) {

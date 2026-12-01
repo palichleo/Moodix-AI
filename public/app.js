@@ -5546,8 +5546,6 @@ const libraryUI = setupLibrary({
     state.libraryProject = filter.project;
     projectUI.render();
   },
-  // On a take, the actions of the conversation (Ouvrir, Prolonger…), done in its conversation.
-  actions: (record, index) => libraryActions(record, index),
   // (0.6.147) « Supprimer » on any take: the deletion of the Studio itself (its Sortie and its montage
   // read again), never during a generation (the server refuses it then): the bin says why.
   remove: record => studioUI.remove(record),
@@ -5583,13 +5581,6 @@ const viewerActions = outputActions({
 });
 // Leaving the Pellicule (switchView): its sound stops.
 state.hushLibrary = () => libraryUI.hush();
-const libraryActions = outputActions({
-  api,
-  node,
-  onDetails: (record, index) => assetsUI.viewOutput(record, index),
-  onAction: (record, index, action) => actOnTake(record, index, action),
-  onShow: record => showInStudio(record),
-});
 /**
  * (0.6.256, lot 4 of the Studio) A button of a take: Agrandir and Interpoler prepare their page in the Studio, as
  * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).

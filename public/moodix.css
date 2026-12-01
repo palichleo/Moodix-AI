@@ -11457,28 +11457,30 @@ body[data-view='library'] .library-view {
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
 }
+/* (0.6.566, option A du canvas « Moodix — archives », 1/12) The takes against one another, square, larger: no
+   space in a row nor between two rows, no rounded corner on any medium (images, clips, sounds, objects, bobines),
+   no line around a take at rest. Under the pointer or the keyboard, its line inside the take. */
 .library-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 0;
 }
-/* Each take in its format, 196 px high: upright ones narrow, square ones square, wide ones wide. */
+/* Each take in its format, 340 px high: upright ones narrow, square ones square, wide ones wide. */
 #library-view .library-tile {
   position: relative;
-  border-radius: 6px;
+  border-radius: 0;
 }
 #library-view .library-pick {
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
-  border-radius: 6px;
+  border-radius: 0;
   background: rgba(0, 0, 0, 0.3);
-  outline: 1px solid rgba(238, 232, 222, 0.1);
-  outline-offset: -1px;
 }
 #library-view .library-tile:hover .library-pick,
 #library-view .library-tile:focus-within .library-pick {
   outline: 1.5px solid var(--text-1);
+  outline-offset: -1.5px;
 }
 #library-view .library-tile:hover .library-pick > :is(img, video) {
   transform: none;
@@ -11573,11 +11575,10 @@ body[data-view='library'] .library-view {
 #library-view .library-tile.is-sound .library-veil {
   display: none;
 }
-/* Under the pointer: the veil rises from the foot (its prompt, where and when), the actions of the
-   conversation at the top right, the filet lights up. */
+/* Under the pointer: the veil rises from the foot (its prompt, where and when), the filet lights up. */
 #library-view .library-veil {
   padding: 40px 14px 12px;
-  border-radius: 0 0 6px 6px;
+  border-radius: 0;
   background: linear-gradient(to top, rgba(10, 9, 12, 0.9), rgba(10, 9, 12, 0.6) 55%, transparent);
   transform: translateY(6px);
   transition:
@@ -11595,85 +11596,10 @@ body[data-view='library'] .library-view {
   color: var(--text-2);
   font: 400 12px/1.4 var(--font-ui);
 }
-#library-view .library-tile .output-actions {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: flex;
-  gap: 2px;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(18, 17, 22, 0.86);
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-#library-view .library-tile:is(:hover, :focus-within) .output-actions {
-  opacity: 1;
-}
-@media (hover: none) {
-  #library-view .library-tile .output-actions {
-    opacity: 1;
-  }
-}
-#library-view .output-action {
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-}
-#library-view .output-action > span {
-  display: none;
-}
-#library-view .output-action svg {
-  margin: 0;
-}
-#library-view .output-action:hover:enabled,
-#library-view .output-action:focus-visible {
-  background: rgba(238, 232, 222, 0.12);
-}
-#library-view .output-action:disabled {
-  opacity: 0.38;
-}
-/* A narrow take (a 9:16 one is 110 px wide): its actions in one column down its right edge, at their
-   size, rather than in rows stretched over its picture (17/11). Not a square one (196 px), which
-   keeps them in a row. */
-#library-view .library-tile {
-  container: library-tile / inline-size;
-}
-#library-view .library-tile .output-action {
-  flex: none;
-}
-/* (0.6.240) A clip has six actions with « Changer la caméra »: its row is 220 px wide. In a tile too narrow for
-   it, the column as below, its buttons against one another (a row of the Archives is some 225 px tall). */
-@container library-tile (max-width: 242px) {
-  #library-view .library-tile .output-actions:has(> .output-action:nth-child(6)) {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: 0;
-    padding: 2px;
-  }
-  #library-view .library-tile:has(.output-action:nth-child(6)) .library-veil {
-    padding-right: 54px;
-  }
-}
-@container library-tile (max-width: 184px) {
-  #library-view .library-tile .output-actions {
-    flex-direction: column;
-    flex-wrap: nowrap;
-  }
-  /* Its prompt and where it was made beside the column, not under it. */
-  #library-view .library-veil {
-    padding-right: 54px;
-  }
-}
-/* (0.6.147) The bin of a take, at its top left under the pointer or the keyboard, as in the Sortie of
-   the Studio (pellicule-suppression-maquette.md, B): the square of the bar of its actions. */
+/* (0.6.566, his word of 1/12: « retire les boutons de la galerie, à part le bouton supprimer ») No action on a take
+   of the Archives any more: they are at the foot of the take once opened (a click). Its bin alone stays.
+   (0.6.147) The bin of a take, at its top left under the pointer or the keyboard, as in the Sortie of
+   the Studio (pellicule-suppression-maquette.md, B). */
 #library-view .library-del {
   position: absolute;
   top: 10px;
@@ -11692,10 +11618,13 @@ body[data-view='library'] .library-view {
   opacity: 0;
   transition: opacity 0.15s ease;
 }
+/* (0.6.566) 16 px in the 28 px inside its line: 6 px on each side. At 15 px it sat half a pixel off, drawn up
+   and to the left (« la corbeille, elle va un peu vers le haut à gauche »). */
 #library-view .library-del svg {
   display: block;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 #library-view .library-tile:is(:hover, :focus-within) .library-del {
   opacity: 1;
@@ -12682,14 +12611,12 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
    corners of 8 over a take and in the panel of a take opened; 46 px with corners of 10 under the
    screen of the Studio. */
 #messages .output-action,
-#library-view .output-action,
 .media-take-actions .output-action {
   width: 34px;
   height: 34px;
   border-radius: 8px;
 }
 #messages .output-action svg,
-#library-view .output-action svg,
 .media-take-actions .output-action svg,
 #studio-view .studio-actionbar .output-action svg {
   width: 18px;
@@ -13538,15 +13465,15 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 }
 
 /* The sheet of the Pellicule (16/11): its rows go to the right edge, their height growing so that
-   the takes fill the line, each at its format; the last row of a day keeps 196 px (what is left of
-   it is taken by nothing). */
+   the takes fill the line, each at its format; the last row of a day keeps 340 px (0.6.566; 196 px before:
+   what is left of it is taken by nothing). */
 #library-view .library-row::after {
   content: '';
   flex: 1000000 1 0;
 }
 #library-view .library-tile,
 #library-view .library-tile.is-sound {
-  flex: var(--ratio, 1) 1 calc(196px * var(--ratio, 1));
+  flex: var(--ratio, 1) 1 calc(340px * var(--ratio, 1));
   width: auto;
   max-width: none;
   height: auto;
@@ -13558,7 +13485,7 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 @media (max-width: 720px) {
   #library-view .library-tile,
   #library-view .library-tile.is-sound {
-    flex-basis: calc(140px * var(--ratio, 1));
+    flex-basis: calc(200px * var(--ratio, 1));
     width: auto;
     height: auto;
   }

@@ -203,7 +203,7 @@ test('restored chat resolves the saved Comfy output and releases display blobs w
   ui.clear();
 });
 
-test('restoring a long conversation defers originals, serializes transfers and revokes offscreen blobs', async t => {
+test('restoring a long conversation defers originals, reads them only when the small picture would be blurred, serializes transfers and revokes offscreen blobs', async t => {
   const previous = globalThis.IntersectionObserver;
   let observed;
   globalThis.IntersectionObserver = class {
@@ -257,6 +257,26 @@ test('restoring a long conversation defers originals, serializes transfers and r
   await new Promise(setImmediate);
   assert.equal(calls.length, 1);
   const [first, second] = container.children.map(figure => figure.children[0].children[0]);
+  // (0.6.566) A card of the Chat is 212 px wide and its small picture up to 512: in sight, it is enough, and its
+  // original (several MB) is not read. Scrolled twice, a conversation of 48 photos read 208 originals, 341 MB.
+  for (const button of [first, second]) Object.assign(button, { clientWidth: 212 }) && Object.assign(button.children[0], { complete: true, naturalWidth: 512 });
+  observed.callback([
+    { target: first, isIntersecting: true },
+    { target: second, isIntersecting: true },
+  ]);
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 1, 'a small picture that is sharp enough: no original read');
+  // Out of sight and back: its small picture is left as it is (it was given its address again, and read again).
+  first.children[0].src = 'compressed-preview';
+  let given = 0;
+  const kept = first.children[0];
+  Object.defineProperty(kept, 'src', { configurable: true, get: () => 'compressed-preview', set: () => given++ });
+  observed.callback([{ target: first, isIntersecting: false }]);
+  assert.equal(given, 0, 'nothing drawn again as it leaves');
+  delete kept.src;
+  kept.src = 'compressed-preview';
+  // Drawn larger than its small picture (a card of 800 px, a screen of high density): the original, one at a time.
+  for (const button of [first, second]) button.clientWidth = 800;
   observed.callback([
     { target: first, isIntersecting: true },
     { target: second, isIntersecting: true },
