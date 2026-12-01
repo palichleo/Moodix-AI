@@ -1284,20 +1284,25 @@ function updatePanel(step, text = '') {
 }
 
 let firstLaunch = null;
-/** The card of the first launch, made once: its steps save the engine and the LLM as Paramètres does. */
+/** The card of the first launch, made once: the model chosen there is saved as Paramètres does. */
 function firstLaunchCard() {
   firstLaunch ??= setupFirstLaunch({
     api,
     node,
     icon,
     host: $('setup-card'),
+    // (0.6.562) « En ligne »: Paramètres › Moodix AI, where a service and its account are chosen.
+    openOnline: () => {
+      openSettings();
+      settingsTabs.select('ai');
+    },
     config: () => state.config,
     onConfig: (config, models) => {
       state.config = config;
       if (models) state.models = models;
       updateControls();
     },
-    // Both steps done: the message box comes back and the model loads.
+    // Its model chosen (and its engine come): the message box comes back and the model loads.
     onDone: () => {
       api('start', {})
         .then(response => response.json())
@@ -1486,8 +1491,8 @@ function updateControls() {
       : 'Interrompre la réponse';
   // The model loading under a message sent: « EN ATTENTE » and « Annuler », in words (51).
   $('cancel').classList.toggle('is-word', Boolean(state.waitingForModel));
-  // Before the first message (etats-maquette.md, 50): no engine or no LLM, the card in place of
-  // the message box, without shortcuts nor « Reprendre ».
+  // Before the first message (etats-maquette.md, 50): no model of chat, the card in place of the message box,
+  // without shortcuts nor « Reprendre » (0.6.562: one choice, the model; its engine comes by itself).
   if (state.booted) {
     // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
     const setup = !s.remote && !(state.config.enginePath && state.config.modelPath);
@@ -1670,7 +1675,7 @@ function raisedOver(form) {
   const box = form?.getBoundingClientRect?.(),
     page = document.documentElement;
   if (!box?.width || !page?.clientWidth) return 0;
-  // (0.6.505) Over what lies above the input of a new conversation too, its welcome (« Racontez-moi votre idée. »)
+  // (0.6.505) Over what lies above the input of a new conversation too, its welcome
   // or the card before the first message: risen over the input alone, opened, it covered the end of that title
   // (1168 × 788).
   const shown = [$('welcome'), $('setup-card')].map(item => !item?.hidden && item?.getBoundingClientRect?.()),

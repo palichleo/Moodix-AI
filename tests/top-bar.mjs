@@ -219,15 +219,13 @@ test('nothing left of the panel of files in the styles', async () => {
   }
 });
 
-test('the welcome: no logo, an invitation in Gloock; a box of glass, which says « Écrivez à Moodix… » in a conversation and in the Studio', async () => {
+test('the welcome: no logo, no title (0.6.562); a box of glass, which says « Écrivez à Moodix… » in a conversation and in the Studio', async () => {
   const html = await read('index.html'),
     css = await read('moodix.css');
   const welcome = html.slice(html.indexOf('<div id="welcome"'), html.indexOf('<form class="composer"'));
-  // « Récit » (direction-artistique.md): the word « idée » in the colour of the room.
-  assert.match(welcome, /<h1>Racontez-moi votre <span class="welcome-accent">idée<\/span>\.<\/h1>/);
-  assert.doesNotMatch(welcome, /welcome-logo|mdx-white|Votre modèle|Votre machine/);
-  assert.match(css, /#welcome h1 \{[^}]*font-family: var\(--font-display\);[^}]*font-size: 66px;/);
-  assert.match(css, /\.welcome-accent \{\n {2}color: var\(--accent\);/);
+  // (0.6.562, his word of 1/12: « Racontez-moi votre idée, ça dégage ») No title above the box: the fil, then the box.
+  assert.equal(welcome.trim(), '<div id="welcome" class="welcome"></div><section id="setup-card" class="setup-card" aria-label="Avant le premier message" hidden></section>');
+  assert.doesNotMatch(html, /Racontez-moi|welcome-logo|mdx-white/);
   // Its box says what to write; in a conversation, « Écrivez à Moodix… » (on vouvoie partout).
   assert.match(html, /<textarea id="prompt" rows="1" maxlength="100000" placeholder="Une image, un plan, un son… quelques mots suffisent\."><\/textarea>/);
   assert.match(await read('app.js'), /\? 'Écrivez à Moodix…'\n {4}: 'Une image, un plan, un son… quelques mots suffisent\.';/);

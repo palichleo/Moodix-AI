@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setupFirstLaunch } from '../public/first-launch.mjs';
+import { NO_BUILD, setupFirstLaunch } from '../public/first-launch.mjs';
 import { missingFileCard, roomText, sizeText } from '../public/missing-file.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { preparationBytes } from '../lib/python-environment.mjs';
@@ -42,76 +42,112 @@ const under = root => [root, ...root.children.flatMap(child => under(child))];
 const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name));
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
-test('50 · before the first message: the engine, then the LLM; both done, the message box comes back', async () => {
-  let config = { enginePath: '', modelPath: '' };
-  const host = new Element('section'),
-    asked = [],
-    jobs = [
-      { state: 'idle' },
-      { state: 'downloading', received: 64, total: 100 },
-      { state: 'done', result: { enginePath: 'C:/llama/llama-server.exe' } },
-    ];
-  let done = 0;
+// (0.6.562) One choice, the model. A file of this computer: its engine comes by itself, the card is its log.
+const firstLaunch = ({ jobs, check = { tag: 'b12359', candidates: [{ label: 'CUDA 13.5', size: 578 * 1048576 }] }, start }) => {
+  const page = { config: { enginePath: '', modelPath: '', ...start }, host: new Element('section'), asked: [], done: 0, online: 0 };
   const answers = {
     llama: () => jobs.shift() ?? { state: 'done', result: { enginePath: 'C:/llama/llama-server.exe' } },
-    'llama/check': () => ({ tag: 'b12359', candidates: [{ label: 'CUDA 13.5', size: 578 * 1048576 }] }),
+    'llama/check': () => check,
     'llama/install': () => ({}),
-    'files/choose': () => ({ path: 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf' }),
+    'files/choose': ({ kind }) => ({ path: kind === 'engine' ? 'D:/Outils/llama-server.exe' : 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf' }),
+    config: body => ({ config: body }),
     'models/add': body => ({ profile: { id: 'q', ...body }, models: [{ id: 'q' }] }),
-    'models/select': () => ({ config: { ...config, modelPath: 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf' } }),
+    'models/select': () => ({ config: { ...page.config, modelPath: 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf' } }),
   };
-  const card = setupFirstLaunch({
+  page.card = setupFirstLaunch({
     api: async (route, body) => {
-      asked.push([route, body]);
+      page.asked.push([route, body]);
       return { json: async () => answers[route](body) };
     },
     node,
     icon,
-    host,
-    config: () => config,
+    host: page.host,
+    config: () => page.config,
     onConfig: next => {
-      config = next;
-      card.sync(!(config.enginePath && config.modelPath));
+      page.config = next;
+      page.card.sync(!(page.config.enginePath && page.config.modelPath));
     },
-    onDone: () => done++,
+    onDone: () => page.done++,
+    openOnline: () => page.online++,
   });
-  card.sync(true);
+  page.lines = () => find(page.host, 'setup-log-line').map(line => line.children.slice(1).map(part => part.textContent).join(' | '));
+  return page;
+};
+
+test('50 · before the first message: the model alone is chosen; its engine comes by itself, with its log', async () => {
+  const page = firstLaunch({
+    jobs: [{ state: 'idle' }, { state: 'downloading', received: 64, total: 100 }, { state: 'trying' }],
+  });
+  page.card.sync(true);
   await settle();
   await settle();
-  assert.equal(find(host, 'setup-kicker')[0].textContent, 'Avant le premier message');
-  assert.equal(find(host, 'setup-count')[0].textContent, '0 / 2');
-  const [engine, llm] = find(host, 'setup-text').map(item => item.textContent);
-  assert.equal(
-    engine,
-    'llama-server fait tourner Moodix AI sur cet ordinateur. La version officielle pour votre carte : b12359 · CUDA 13.5 · 578 Mo.',
-  );
-  assert.match(llm, /^Un fichier GGUF sur cet ordinateur/);
-  assert.equal(find(host, 'setup-foot')[0].textContent, 'Les images, les vidéos et les sons se règlent ensuite, dans Paramètres › Modèles.');
-  // « Installer »: « TÉLÉCHARGEMENT · 64 % », the step ringed, then done.
-  const install = find(host, 'setup-install')[0];
-  const installing = install.onclick();
-  await settle();
-  await settle();
-  await settle();
+  // Two choices and nothing else: no engine named, no count of steps, no line under them.
+  assert.equal(find(page.host, 'setup-kicker')[0].textContent, 'Votre modèle');
   assert.deepEqual(
-    find(host, 'setup-progress-head')[0].children.map(item => item.textContent),
-    ['Téléchargement', '64 %'],
+    find(page.host, 'setup-choice').map(choice => find(choice, 'setup-choice-title')[0].textContent + ' · ' + find(choice, 'setup-choice-text')[0].textContent),
+    ['Sur cet ordinateur · Un fichier GGUF', 'En ligne · ChatGPT, Claude, OpenRouter'],
   );
-  assert.equal(find(host, 'is-current').length, 1);
+  for (const gone of ['setup-count', 'setup-step', 'setup-install', 'setup-own', 'setup-foot', 'setup-log'])
+    assert.equal(find(page.host, gone).length, 0, gone);
+  assert.equal(page.asked.some(([route]) => route === 'llama/install'), false);
+  // « En ligne »: the settings of Moodix AI, nothing installed.
+  find(page.host, 'setup-online')[0].onclick();
+  assert.equal(page.online, 1);
+  // « Sur cet ordinateur »: its file registered and chosen, then its engine asked without a click.
+  const chosen = find(page.host, 'setup-local')[0].onclick();
+  for (let turn = 0; turn < 8; turn++) await settle();
+  assert.deepEqual(page.asked.find(([route]) => route === 'models/add')[1], {
+    name: 'Qwen3.5-9B-Instruct-Q5_K_M',
+    modelPath: 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf',
+    projectorPath: '',
+  });
+  assert.equal(page.asked.filter(([route]) => route === 'llama/install').length, 1);
+  assert.equal(find(page.host, 'setup-choice').length, 0, 'the log takes their place');
+  // The log: the model, the build found, then each step as it comes, the one under way with its figure.
+  assert.deepEqual(page.lines(), [
+    'Qwen3.5-9B-Instruct-Q5_K_M',
+    'Recherche du moteur',
+    'llama.cpp b12359 | CUDA 13.5 · 578 Mo',
+    'Téléchargement | 64 %',
+  ]);
+  assert.equal(find(page.host, 'is-current').length, 1);
+  assert.equal(find(page.host, 'setup-progress-line').length, 1);
   await new Promise(resolve => setTimeout(resolve, 900));
-  await installing;
-  assert.equal(config.enginePath, 'C:/llama/llama-server.exe');
-  assert.equal(find(host, 'setup-count')[0].textContent, '1 / 2');
-  assert.equal(done, 0, 'the LLM is still to choose');
-  // The LLM: a file of this computer, registered and chosen; both done, the card goes.
-  await find(host, 'setup-model')[0].onclick();
+  assert.deepEqual(page.lines().slice(3), ['Téléchargement', 'Décompression', 'Essai']);
+  await new Promise(resolve => setTimeout(resolve, 900));
+  await chosen;
+  assert.equal(page.config.enginePath, 'C:/llama/llama-server.exe');
+  assert.equal(page.host.hidden, true);
+  assert.equal(page.done, 1, 'the model loads');
+});
+
+test('50 · the engine that cannot come is said in the log, with « Réessayer » and then only a file of one’s own', async () => {
+  // No build for this computer (or no network): nothing is installed.
+  const page = firstLaunch({ jobs: [{ state: 'idle' }], check: { tag: '', candidates: [] } });
+  page.card.sync(true);
   await settle();
-  assert.deepEqual(
-    asked.find(([route]) => route === 'models/add')[1],
-    { name: 'Qwen3.5-9B-Instruct-Q5_K_M', modelPath: 'D:/Modeles/Qwen3.5-9B-Instruct-Q5_K_M.gguf', projectorPath: '' },
-  );
-  assert.equal(host.hidden, true);
-  assert.equal(done, 1, 'the model loads');
+  await find(page.host, 'setup-local')[0].onclick();
+  await settle();
+  assert.equal(page.asked.some(([route]) => route === 'llama/install'), false);
+  assert.deepEqual(page.lines(), ['Qwen3.5-9B-Instruct-Q5_K_M', NO_BUILD]);
+  assert.equal(find(page.host, 'is-error')[0].attributes.role, 'alert');
+  assert.deepEqual(find(page.host, 'setup-actions')[0].children.map(item => item.textContent), ['Réessayer', 'Choisir un llama-server…']);
+  await find(page.host, 'setup-own')[0].onclick();
+  await settle();
+  assert.equal(page.config.enginePath, 'D:/Outils/llama-server.exe');
+  assert.equal(page.done, 1);
+  // A file chosen at an earlier launch, its engine never come: it comes at once, without a click.
+  const later = firstLaunch({
+    jobs: [{ state: 'idle' }, { state: 'unpacking' }],
+    start: { modelPath: 'D:/Modeles/Gemma-4.gguf' },
+  });
+  later.card.sync(true);
+  for (let turn = 0; turn < 8; turn++) await settle();
+  assert.equal(later.asked.filter(([route]) => route === 'llama/install').length, 1);
+  assert.equal(later.lines()[0], 'Gemma-4');
+  assert.equal(later.lines().at(-1), 'Décompression');
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.equal(later.config.enginePath, 'C:/llama/llama-server.exe');
 });
 
 test('53 · a missing file: its card, the download as it goes, « Arrêter », and the request again once it is there', async () => {
@@ -647,7 +683,7 @@ test('53 · while Windows holds a file just downloaded, the card says it waits, 
   assert.deepEqual(said, [['wan2.2_scail_14B.safetensors : en attente que Windows libère le fichier'], []]);
 });
 
-test('50 · while Windows holds a file of llama.cpp it just wrote, the first launch says it waits, under its line (0.6.90)', async () => {
+test('50 · while Windows holds a file of llama.cpp it just wrote, the first launch says it waits, in its log (0.6.90)', async () => {
   const host = new Element('section'),
     waiting = 'llama-b12359-bin-win-cuda-13.5-x64.zip : en attente que Windows libère le fichier…',
     done = { state: 'done', result: { enginePath: 'C:/llama/llama-server.exe' } },
@@ -669,20 +705,16 @@ test('50 · while Windows holds a file of llama.cpp it just wrote, the first lau
     node,
     icon,
     host,
-    config: () => ({ enginePath: '', modelPath: '' }),
+    // (0.6.562) Its file chosen already: the engine comes by itself, as the card shows.
+    config: () => ({ enginePath: '', modelPath: 'D:/Modeles/Gemma-4.gguf' }),
     onConfig: () => {},
   });
   card.sync(true);
-  await settle();
-  await settle();
-  const installing = find(host, 'setup-install')[0].onclick();
-  await settle();
-  await settle();
-  await settle();
-  assert.deepEqual(find(host, 'setup-progress-note').map(item => item.textContent), [waiting]);
+  for (let turn = 0; turn < 8; turn++) await settle();
+  assert.deepEqual(find(host, 'setup-log-note').map(item => item.textContent), [waiting]);
   await new Promise(resolve => setTimeout(resolve, 900));
-  assert.deepEqual(find(host, 'setup-progress-note'), [], 'let go: its line alone again');
-  await installing;
+  assert.deepEqual(find(host, 'setup-log-note'), [], 'let go: its line alone again');
+  await new Promise(resolve => setTimeout(resolve, 900));
 });
 
 test('(0.6.225) a model converted after its download says the room it needs, on the card of the missing file', async () => {
