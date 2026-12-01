@@ -473,8 +473,9 @@ const videoAnswer = (body, id, args = FOX) => {
   });
 };
 // A generation as generation-runtime.mjs runs it: the answer of the user first, where the page asks for it.
+// (0.6.538) « auto »: started by itself, the server deciding (lib/tool-runtime.mjs, execute).
 const asApproved = async (request, signal, onProgress, onImage, options) =>
-  (await options.approve(request, signal)) === 'once'
+  ['once', 'auto'].includes(await options.approve(request, signal))
     ? made()
     : { content: JSON.stringify({ status: 'denied', message: 'L’utilisateur a refusé cette génération. Ne réessaie pas sans nouvelle demande.' }), images: [], denied: true };
 /**
@@ -500,7 +501,7 @@ function studioOf({ screen = null } = {}) {
     propose: (proposal, signal, options) => {
       studio.proposed.push(plain(proposal));
       studio.said.push(options?.said);
-      return proposal.autoAllow === true ? Promise.resolve('once') : new Promise(resolve => (answer = resolve));
+      return proposal.autoAllow === true ? Promise.resolve('auto') : new Promise(resolve => (answer = resolve));
     },
     waiting: () => Boolean(answer),
     generate: () => give('once'),
@@ -2164,8 +2165,8 @@ test('made at once away from its Studio, it is followed there once that is on sc
     requestTool: async (request, signal, onProgress, onImage, options) => {
       reach();
       await gate;
-      // Made at once: its Studio is not on screen.
-      assert.equal(await options.approve(request, signal), 'once');
+      // Made at once: its Studio is not on screen (0.6.538: « auto », the server decides).
+      assert.equal(await options.approve(request, signal), 'auto');
       home();
       await returned;
       onProgress('Génération · 2/8', 0.25);
@@ -2220,7 +2221,8 @@ test('made at once away from its Studio, a creation has the LoRAs of the user th
   go();
   await turn;
   assert.deepEqual(revised, [{ requestId: 'r1', approvalToken: 't1', edits: { styles: grain } }]);
-  assert.deepEqual(ran, [['once', 'r2', grain]]);
+  // (0.6.538) Started by itself: « auto », the server decides.
+  assert.deepEqual(ran, [['auto', 'r2', grain]]);
   // The same LoRAs already: nothing to change.
   studio.stylesFor = () => [];
   const plainAgent = page({

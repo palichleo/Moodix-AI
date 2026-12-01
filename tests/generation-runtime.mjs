@@ -587,9 +587,10 @@ test('a video allowed in the settings starts at once, with its token, without it
     );
     await ui.requestTool({ ...videoProposal(), autoAllow: true }, new AbortController().signal, () => {});
     assert.ok(!nodes.get('tool-dialog').open, 'no window to confirm in');
+    // (0.6.538) Asked as « auto »: the server decides, its settings read again.
     assert.deepEqual(calls.find(call => call.route === 'tools/execute').body, {
       requestId: 'proposal',
-      permission: 'once',
+      permission: 'auto',
       approvalToken: 'first-token',
     });
   }));

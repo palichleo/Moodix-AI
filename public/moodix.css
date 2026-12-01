@@ -5943,108 +5943,92 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   height: 14px;
 }
 
-/* ------------------------------------------------------------------ the pointer of Moodix AI */
-/* A white pointer in a soft halo, with a label of what it does; it glides in 0.25 s (the steps
-   of studio.mjs wait for it: glide, stepTo). */
-.ai-cursor {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 70;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(var(--ai-x, 50vw), var(--ai-y, 50vh));
-  transition:
-    transform 0.25s cubic-bezier(0.45, 0, 0.2, 1),
-    opacity 0.25s ease;
+/* ------------------------------------------------------------------ the light of Moodix AI (0.6.539) */
+/* What Moodix AI set wears a frame laid over its field, nothing of the field moves: a clear line, a still halo,
+   its Éclipse at the corner (the mock-up of 1/12). No fade, nothing blinks: it is there, then gone, when the
+   field is touched or the creation made (studio.mjs, lightUp). It took the place of the pointer. */
+:root {
+  --ai-lit: rgba(222, 214, 238, 0.95);
+  --ai-lit-soft: rgba(208, 202, 221, 0.14);
+  --ai-lit-glow: rgba(208, 202, 221, 0.22);
 }
-.ai-cursor.is-visible {
-  opacity: 1;
+:where([data-ai-lit]) {
+  position: relative;
 }
-.ai-cursor-halo {
+.ai-lit {
   position: absolute;
-  left: -32px;
-  top: -32px;
-  width: 64px;
-  height: 64px;
-  border-radius: 999px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.08) 45%, transparent 70%);
-}
-.ai-cursor-ring {
-  position: absolute;
-  left: -14px;
-  top: -14px;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.8);
-}
-.ai-cursor-arrow {
-  position: absolute;
-  left: -3px;
-  top: -3px;
-  width: 22px;
-  height: 22px;
-}
-.ai-cursor-arrow path {
-  fill: #ffffff;
-  stroke: #0b0c0f;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-/* Its place beside the pointer is set by studio-pointer.mjs (--ai-label-x: at its right, or at its left,
-   always whole in the window), and it glides there with the pointer, in the same time and the same
-   curve: from one place to the next it never leaves the window (0.6.101). */
-.ai-cursor-label {
-  position: absolute;
-  left: 0;
-  top: 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: #ffffff;
-  color: #0b0c0f;
-  font-size: var(--size-1);
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  transform: translateX(var(--ai-label-x, 22px));
-  transition: transform 0.25s cubic-bezier(0.45, 0, 0.2, 1);
-}
-.ai-cursor.is-placing .ai-cursor-label {
-  transition: none;
-}
-.ai-cursor-label strong {
-  font-weight: 800;
-}
-.ai-cursor-label span::before {
-  content: '· ';
-}
-.ai-cursor-label span:empty {
-  display: none;
-}
-/* The setting being changed has a clear ring; once set, a fine trace while the pointer works. */
-[data-ai-active] {
+  z-index: 4;
+  inset: -3px;
+  border: 1px solid var(--ai-lit);
+  border-radius: 14px;
+  background: rgba(208, 202, 221, 0.045);
   box-shadow:
-    0 0 0 2px rgba(255, 255, 255, 0.85),
-    0 0 24px rgba(255, 255, 255, 0.25) !important;
+    0 0 0 4px var(--ai-lit-soft),
+    0 0 26px var(--ai-lit-glow);
+  pointer-events: none;
 }
-[data-ai-touched]:not([data-ai-active]) {
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28) !important;
+/* A line of the Réglages: inside its column, off its edges and the next line. */
+.studio-block.is-settings .ai-lit {
+  inset: 4px 8px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 22px var(--ai-lit-soft);
 }
-@media (prefers-reduced-motion: reduce) {
-  .ai-cursor {
-    transition: opacity 0.25s ease;
-  }
-  .ai-cursor-label {
-    transition: none;
-  }
+.kind-tabs > .ai-lit {
+  border-radius: 12px;
 }
-
-.ai-cursor.is-placing {
-  transition: none;
+/* (The tabs in the head of the screen are set static: their light would frame the whole head.) */
+#studio-view .studio-screen-head > #studio-kinds.kind-tabs[data-ai-lit] {
+  position: relative;
+}
+/* The prompt is the top of its block, which cuts what goes beyond it: the light on its edges. */
+.studio-prompt-field > .ai-lit {
+  inset: 1px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 26px var(--ai-lit-soft);
+}
+/* A bar (Durée, Résolution): the light around its name and its bar. */
+.studio-block.is-settings .studio-bar-line > .ai-lit {
+  inset: -4px -10px;
+}
+/* The name of the line set takes the colour of the light. */
+[data-ai-lit] .studio-set-label,
+[data-ai-lit] .studio-bar-name,
+[data-ai-lit] > span:first-child,
+[data-ai-lit] .studio-set-name {
+  color: var(--ai-lit) !important;
+}
+/* The mark of Moodix AI at the corner of a field it set: who set it, without a word (its name in its bubble). */
+.ai-lit-mark {
+  position: absolute;
+  z-index: 5;
+  top: -9px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--ai-lit);
+  border-radius: 50%;
+  background: #17161c;
+  color: var(--ai-lit);
+  pointer-events: auto;
+}
+.ai-lit-mark svg {
+  width: 12px;
+  height: 12px;
+}
+/* A creation it set, being made: « Arrêter » named beside its square, well in sight. */
+#studio-view .studio-go-group:not(.is-checking) .studio-go-glass .studio-stop.is-named {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding: 0 16px 0 14px;
+  color: var(--text-1);
+}
+.studio-stop-word {
+  font: 500 15px/1 var(--font-ui);
 }
 .studio-frame-sound {
   position: absolute;
@@ -10363,82 +10347,37 @@ body:not([data-view='chat']) .resume {
 .studio-screen-head .studio-progress .studio-elapsed:empty {
   display: none;
 }
-/* What Moodix AI understood (0.6.95, studio-explain.mjs), while its pointer sets a proposal and while
-   the proposal waits: beside Image · Vidéo · Son, in the place of « MOODIX AI RÈGLE LE STUDIO » (its
-   name keeps the capitals of that line), its words on two lines at most. Two lines keep the head at its
-   40 px: the screen does not move when a proposal comes or goes. Cut, the end of the second line fades
-   under a round arrow, as the prompt of a take opened; unfolded, the words take the room they need, the
-   screen easing smaller under them (nothing over it), and scroll past a third of the window. */
+/* What Moodix AI understood (0.6.95, studio-explain.mjs), while its proposal waits and while its take is made
+   (0.6.540, the mock-up of 1/12): beside Image · Vidéo · Son, « ‹ Chat », then MOODIX AI in its small capitals and
+   its summary, on two lines at most. Two lines keep the head at its 40 px: the screen does not move when a
+   proposal comes or goes. Cut, its words are whole in its bubble; nothing fades, nothing unfolds. */
 .studio-screen-head .studio-explain {
   display: flex;
   flex: 1 1 auto;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
   margin: 0;
 }
-.studio-screen-head:has(> .studio-explain.is-open) {
-  align-items: flex-start;
-}
-.studio-explain-text {
-  display: -webkit-box;
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-2);
-  font: 400 var(--size-2)/1.45 var(--font-ui);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.studio-explain.is-cut:not(.is-open) .studio-explain-text {
-  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(to left, transparent, #000 72px);
-  mask-image: linear-gradient(#000, #000), linear-gradient(to left, transparent, #000 72px);
-  -webkit-mask-size: 100% 50%;
-  mask-size: 100% 50%;
-  -webkit-mask-position: top left, bottom left;
-  mask-position: top left, bottom left;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-.studio-explain.is-open .studio-explain-text {
-  display: block;
-  max-height: 32vh;
-  overflow-y: auto;
-  -webkit-line-clamp: unset;
-  line-clamp: none;
-  scrollbar-width: thin;
-}
-.studio-explain-who {
-  margin-right: 6px;
-  color: var(--accent);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-/* The sentence of the application, when Moodix AI wrote nothing: headed as the card of the Chat is. */
-.studio-explain.is-sentence .studio-explain-who {
-  color: var(--text-2);
-}
-.studio-explain-more {
-  display: grid;
+.studio-explain-back {
+  display: inline-flex;
   flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
   min-height: 0;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 50%;
+  padding: 0 12px 0 8px;
+  border: 1px solid rgba(238, 232, 222, 0.16);
+  border-radius: 999px;
   background: rgba(24, 23, 29, 0.86);
+  color: var(--text-2);
+  font: 500 13px/1 var(--font-ui);
+}
+.studio-explain-back:hover {
+  border-color: rgba(238, 232, 222, 0.32);
   color: var(--text-1);
 }
-.studio-explain-more:hover {
-  border-color: rgba(238, 232, 222, 0.42);
-}
-.studio-explain-more svg {
+.studio-explain-back svg {
   width: 13px;
   height: 13px;
   fill: none;
@@ -10446,10 +10385,32 @@ body:not([data-view='chat']) .resume {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
-.studio-explain.is-open .studio-explain-more svg {
-  transform: rotate(-90deg);
+.studio-explain-text {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  /* (20 px a line, not the 21 of the mock-up: its two lines keep the head at its 40 px.) */
+  font: 400 15px/20px var(--font-ui);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.studio-explain-who {
+  margin-right: 8px;
+  color: var(--ai-lit);
+  font: 500 10.5px/1 var(--font-ui);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+/* The sentence of the application, when Moodix AI wrote nothing: headed as the card of the Chat is. */
+.studio-explain.is-sentence .studio-explain-who {
+  color: var(--text-2);
 }
 /* Image · Vidéo · Son: a row of three in a dark ground; the one chosen, lighter, says its name. */
 #studio-view .studio-screen-head > #studio-kinds.kind-tabs {
@@ -13489,54 +13450,12 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 }
 
 /* A drag (16/11, capture 25): what is carried fades at its place (35 %); the case under the hand
-   grows (106 %) and shows what comes in it. The pointer of Moodix AI carries a take the same way:
-   its picture by the arrow, 104 % of a case, tilted by −3°, its shadow, « PRISE n » on it. */
+   grows (106 %) and shows what comes in it. */
 #studio-view .studio-item.is-carried .studio-item-pick {
   opacity: 0.35;
 }
 #studio-view .studio-slot.is-target .studio-slot-pick {
   position: relative;
-}
-#studio-view .studio-slot.is-target[style*='--carried'] .studio-slot-pick::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  background: var(--carried) center / cover no-repeat;
-}
-.ai-cursor-carry {
-  position: absolute;
-  left: 8px;
-  top: 14px;
-  display: none;
-  width: 54px;
-  height: 54px;
-  border-radius: 6px;
-  background: #000 center / cover no-repeat;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
-  transform: rotate(-3deg);
-}
-.ai-cursor.is-carrying .ai-cursor-carry {
-  display: block;
-}
-.ai-cursor-carry-take {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  padding: 3px 5px;
-  border-radius: 4px;
-  background: rgba(12, 11, 14, 0.78);
-  color: #eee8de;
-  font: 400 8.5px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-.ai-cursor-carry-take:empty {
-  display: none;
-}
-.ai-cursor.is-carrying .ai-cursor-label {
-  top: -30px;
 }
 /* The Éclipse of the Agent half, drawn with its own mask: it breathes while Moodix AI proposes. */
 #studio-view .studio-agent .eclipse {
@@ -15621,11 +15540,6 @@ button.glass-select::after {
    list (work-miniature.mjs says its height), and 56 px more, as before (224 + 56). */
 body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
-}
-/* The pointer of Moodix AI belongs to the Studio on screen: never over another page (0.6.81, a
-   proposal waiting on « Générer » while the user looks elsewhere); back there, it is there again. */
-body:not([data-view='studio']) .ai-cursor {
-  visibility: hidden;
 }
 
 /* ------------------------------------------------------------------ the Studio held elsewhere (0.6.81) */

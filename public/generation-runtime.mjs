@@ -51,7 +51,8 @@ export function setupGenerationRuntime({
       confirmed = video || request.mediaType === 'audio';
     // Allowed in the settings: an image runs at once, a video too with its token (the server
     // marks a video so only when the user allowed videos); a sound always asks.
-    if (request.autoAllow) return confirmed ? 'once' : undefined;
+    // (0.6.538) Asked as « auto »: the server decides, reading its settings again.
+    if (request.autoAllow) return 'auto';
     const title = () =>
       ($('tool-title').textContent = video
         ? request.plan?.stage === 'draft'
@@ -221,7 +222,10 @@ export function setupGenerationRuntime({
         await api('tools/execute', {
           requestId: request.requestId,
           permission: decision,
-          ...(['video', 'audio'].includes(request.mediaType) ? { approvalToken: request.approvalToken } : {}),
+          // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
+          ...(['video', 'audio'].includes(request.mediaType) || decision === 'auto'
+            ? { approvalToken: request.approvalToken }
+            : {}),
           ...(studio ? { studio: true } : {}),
           ...(bobine ? { bobine } : {}),
         })

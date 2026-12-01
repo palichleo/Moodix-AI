@@ -1,15 +1,15 @@
 import { formatOf } from './formats.mjs';
 
 /**
- * What Moodix AI understood, said at the top of the Studio's screen while its pointer sets a
- * proposal and while the proposal waits for « Générer » (0.6.95). In the Chat the user reads the
- * words of Moodix over the card of the proposal; in the Studio they saw the settings move and a long
- * prompt, and nothing said what was meant unless they opened the chat of the Agent again.
+ * What Moodix AI understood, said at the top of the Studio's screen while the proposal waits for « Générer »
+ * (0.6.95), and while its take is made (0.6.540). In the Chat the user reads the words of Moodix over the card of
+ * the proposal; in the Studio nothing said what was meant unless they opened the chat of the Agent again.
  *
- * The words are those Moodix AI wrote for that proposal: its message with the call, as the chat
- * shows it. When it wrote none (the local model often calls its tool without a word), the
- * application says the proposal itself, from what it holds. Nothing is asked of the model for it:
- * the local chat model follows long instructions badly, what must hold comes from the application.
+ * (0.6.540) One sentence, the summary of the mock-up of 1/12 (summaryOf): what the call says of itself, the line
+ * « VOIX : », the first sentence of the words of Moodix AI; when there is none (the local model often calls its
+ * tool without a word), the application says the proposal itself, from what it holds. Nothing more is asked of
+ * the model for it: the local chat model follows long instructions badly, what must hold comes from the
+ * application.
  */
 
 /** The words of the model as one paragraph of plain text: without the marks of Markdown. */
@@ -121,63 +121,92 @@ export function proposalSentence(request = {}, { purpose = '' } = {}) {
   return said + '.';
 }
 
+// ------------------------------------------------------------------ the summary (0.6.540)
+/** The arguments of the call as the model wrote them ({} when they cannot be read). */
+function argumentsOf(request) {
+  try {
+    const args = JSON.parse(request?.call?.function?.arguments || '{}');
+    return args && typeof args === 'object' ? args : {};
+  } catch {
+    return {};
+  }
+}
+/** The line « VOIX : » at the head of the words of the model (voice-mode.mjs asks it for), without its marks. */
+const VOICE_HEAD = /^\s*(?:[*_]{1,2})?\s*voix\s*(?:[*_]{1,2})?\s*[:：]\s*(?:[*_]{1,2})?[ \t]*/i;
+function voiceLine(said) {
+  const found = VOICE_HEAD.exec(String(said ?? ''));
+  if (!found) return '';
+  return plainWords(String(said).slice(found[0].length).split('\n')[0].replace(/[*_]+\s*$/, ''));
+}
 /**
- * The line at the top of the screen for a proposal: who says it, then what, on two lines at most
- * beside Image · Vidéo · Son, where the step under way is said during a generation. Two lines keep the
- * head of the screen at its height: the screen does not move when a proposal comes or goes (an image
- * of a series comes and goes every few seconds). Cut, its end fades under a round arrow that shows it
- * whole there, the screen easing smaller (nothing is drawn over the screen or the settings); the
- * arrow, turned up, folds it again.
- *
- * Made once for a proposal and moved from one drawing of the Studio to the next (the Studio draws
- * itself again at each step of its pointer): unfolded, it stays so. `said`: the words of Moodix AI
- * for it, '' when it wrote none.
+ * The first sentence of the words of the model, in plain words, when it is a true one: of its first line, not a
+ * list, a title, a quote or a code, not one that ends on « : », nor of fewer than three words (« Voici : »,
+ * « D’accord. »); '' otherwise. A sentence ends on . ! ? … before a capital or a guillemet.
  */
-export function explanation({ node, icon, said = '', request = {}, purpose = '' }) {
-  const words = plainWords(said),
-    spoken = Boolean(words),
-    shown = typeset(words || proposalSentence(request, { purpose })),
+export function firstSentence(said) {
+  const start = String(said ?? '').trimStart();
+  if (/^(?:[-*+•]\s|#|>|\||```|\d{1,2}[.)]\s)/.test(start)) return '';
+  const words = plainWords(start.split('\n')[0]),
+    first = words.split(/(?<=[.!?…])\s+(?=[«"(A-ZÀ-ÖØ-Þ])/u)[0]?.trim() ?? '';
+  if (!first || /:\s*$/.test(first) || first.split(/\s+/).length < 3) return '';
+  return first;
+}
+/**
+ * (0.6.540) The summary of a proposal at the top of the Studio (PLAN.md of 1/12, part 4), in this order: what the
+ * call says of itself (`resume`, then `intention`, which a video asks for: « shown on the card »), the line
+ * « VOIX : » of the words of Moodix AI, their first sentence; else the sentence of the application. `spoken`:
+ * false for that last one, headed « Proposition » (the application speaks, not Moodix AI).
+ */
+export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
+  const args = argumentsOf(request),
+    own = ['resume', 'intention'].map(key => (typeof args[key] === 'string' ? plainWords(args[key]) : '')),
+    words = own.find(Boolean) || voiceLine(said) || firstSentence(said);
+  if (words) return { words: typeset(words), spoken: true };
+  return { words: typeset(proposalSentence(request, { purpose })), spoken: false };
+}
+
+/**
+ * The line at the top of the screen for a proposal (0.6.540, the mock-up of 1/12): « ‹ Chat », which goes back to
+ * the conversation, then who says it and its summary, on two lines at most beside Image · Vidéo · Son, where the
+ * step under way is said during a creation by hand. Two lines keep the head of the screen at its height: the
+ * screen does not move when a proposal comes or goes. Cut, its words are whole in its bubble; nothing unfolds,
+ * nothing fades.
+ *
+ * Made once for a proposal and moved from one drawing of the Studio to the next. `said`: the words of Moodix AI for
+ * it, '' when it wrote none; `onBack`: « ‹ Chat » pressed.
+ */
+export function explanation({ node, icon, said = '', request = {}, purpose = '', onBack = () => {} }) {
+  const { words, spoken } = summaryOf({ said, request, purpose }),
     box = node('div', 'studio-explain' + (spoken ? '' : ' is-sentence')),
-    line = node('p', 'studio-explain-text'),
-    more = node('button', 'studio-explain-more');
+    back = node('button', 'studio-explain-back'),
+    line = node('p', 'studio-explain-text');
   line.id = 'studio-explain-text';
+  back.type = 'button';
+  back.dataset.tip = 'Revenir à la conversation';
+  back.setAttribute('aria-label', 'Revenir à la conversation');
+  if (icon) back.append(icon('chevron'));
+  back.append(node('span', 'studio-explain-back-word', 'Chat'));
+  back.onclick = () => onBack();
   // Who says it: Moodix AI for its own words; « Proposition » for the sentence of the application, as
   // the card of the Chat heads it (« PROPOSITION · VIDÉO · LTX 2.5 »).
   // (A space between them: read aloud, « Moodix AI » is not one word with the first of its words.)
-  line.append(node('span', 'studio-explain-who', spoken ? 'Moodix AI' : 'Proposition'), ' ', node('span', 'studio-explain-said', shown));
-  more.type = 'button';
-  more.hidden = true;
-  more.setAttribute('aria-controls', line.id);
-  if (icon) more.append(icon('chevron'));
-  box.append(line, more);
-  let open = false,
-    watch = null;
-  const say = () => {
-    const text = open ? 'Replier l’explication' : 'Lire toute l’explication';
-    more.title = text;
-    more.setAttribute('aria-label', text);
-    more.setAttribute('aria-expanded', String(open));
-  };
-  /** Whether its words go past its two lines: only then the arrow, and the fade. */
+  const who = node('span', 'studio-explain-who', spoken ? 'Moodix AI' : 'Proposition');
+  line.append(who, ' ', node('span', 'studio-explain-said', words));
+  box.append(back, line);
+  let watch = null;
+  /** Whether its words go past its two lines: only then are they whole in its bubble. */
   function measure() {
-    const cut = !open && line.scrollHeight > line.clientHeight + 1;
+    const cut = line.scrollHeight > line.clientHeight + 1;
     box.classList?.toggle?.('is-cut', cut);
-    more.hidden = !(open || cut);
+    if (cut) line.dataset.tip = words;
+    else delete line.dataset.tip;
   }
-  more.onclick = () => {
-    open = !open;
-    box.classList?.toggle?.('is-open', open);
-    if (!open) line.scrollTop = 0;
-    say();
-    measure();
-  };
-  say();
   // Measured again when its width changes (the window).
   if (typeof ResizeObserver === 'function') {
     watch = new ResizeObserver(() => measure());
     watch.observe(line);
   }
-  return { element: box, measure, dispose: () => watch?.disconnect() };
+  return { element: box, measure, words, dispose: () => watch?.disconnect() };
 }
 
 /**

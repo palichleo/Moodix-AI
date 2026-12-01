@@ -182,8 +182,8 @@ const STUDIO_LAYOUT = `(async () => {
       // Scrolled out of sight in its block: reached by scrolling it, not here.
       if (right - left < 2 || lower - upper < 2) continue;
       const hit = document.elementFromPoint((left + right) / 2, (upper + lower) / 2);
-      // (A bubble of help, or the pointer of Moodix AI, passes over the page: no part of its layout.)
-      if (hit?.closest('.help-bubble, .ai-cursor')) continue;
+      // (A bubble of help passes over the page: no part of its layout.)
+      if (hit?.closest('.help-bubble')) continue;
       // (0.6.206) Nor the window of « Plus de réglages » the user opened over the preview (capture 110: it hides
       // the screen and « Son » while it is open): what it covers is reached once it is closed. Its own controls
       // are read as the others.
@@ -3367,14 +3367,16 @@ try {
   await dictationSteps();
   await run('Agent', () => click('#studio-view .studio-agent'), () => js(`document.body.dataset.chat === 'open'`));
   await run('Échap (Agent)', () => key('Escape', 'Escape', 27), () => js(`document.body.dataset.chat !== 'open'`));
-  // (0.6.95) A video proposed from the chat of the Agent: the pointer sets it in the Studio, and what
-  // Moodix AI understood is said at the top of the screen, its prompt folded under it, without moving
-  // the Studio; both unfold; « Refuser » takes them away. The model and the tools of the Studio are
-  // simulated (a real LLM, a real engine are not there), the page is the page.
+  // (0.6.95) A video proposed from the chat of the Agent: set at once in the Studio (0.6.539), and what
+  // Moodix AI understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
+  // without moving the Studio; the prompt unfolds; « Refuser » takes them away. The model and the tools of the
+  // Studio are simulated (a real LLM, a real engine are not there), the page is the page.
   const words =
     'Un plan fixe de six secondes en 9:16 : la mer se lève doucement autour du phare, puis la lumière du phare ' +
     'balaie la brume, sans mouvement de caméra. Je garde la lumière bleue du soir et un cadrage serré, pour que ' +
     'le mouvement reste discret. Dites-moi si vous préférez une nuit plus noire.';
+  // (0.6.540) Its summary at the top of the screen: the first sentence of its words.
+  const summary = words.slice(0, words.indexOf('caméra.') + 'caméra.'.length);
   const asked =
     'Plan fixe, cadrage serré sur un phare de pierre au crépuscule. La mer se lève doucement autour du rocher, ' +
     'des vagues lentes viennent battre la base du phare et retombent en écume. Au milieu du plan, la lumière du ' +
@@ -3444,48 +3446,77 @@ try {
       await wait(600);
       if (!(await click('#agent-open'))) return false;
       await wait(500);
-      // (0.6.101) Where the label of the pointer is, at each drawing of the page while it shows: it
-      // must stay whole in the window, from the column of the prompt to the settings too.
-      await js(`(() => {
-        const cursor = document.getElementById('ai-cursor'), label = cursor.querySelector('.ai-cursor-label');
-        window.__label = { seen: 0, left: Infinity, right: -Infinity };
-        const look = () => {
-          if (!cursor.hidden && cursor.classList.contains('is-visible')) {
-            const box = label.getBoundingClientRect();
-            window.__label.seen++;
-            window.__label.left = Math.min(window.__label.left, box.left);
-            window.__label.right = Math.max(window.__label.right, box.right);
-          }
-          window.__labelLook = requestAnimationFrame(look);
-        };
-        look();
-      })()`);
       await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Fais bouger la mer autour du phare.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       return click('#send');
     },
     () =>
       js(`(() => {
         const explain = ${explained}, view = document.getElementById('studio-view'), head = view.querySelector('.studio-screen-head');
-        return !!explain && document.getElementById('ai-cursor-text')?.textContent === 'attend votre accord' && view.inert === false &&
-          explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') === ${JSON.stringify(words)} &&
-          !explain.querySelector('.studio-explain-more').hidden && head.getBoundingClientRect().height <= 41 &&
+        // (0.6.539) No pointer any more: its kind and its prompt lit, fixed (no fade, nothing moves), its
+        // Éclipse on each.
+        const lit = [...document.querySelectorAll('[data-ai-lit]')],
+          style = glow => getComputedStyle(glow),
+          still = glow => style(glow).transitionDuration === '0s' && style(glow).animationName === 'none',
+          glowOf = host => host.querySelector(':scope > .ai-lit');
+        return !!explain && !document.getElementById('ai-cursor') && view.inert === false &&
+          lit.map(host => host.dataset.aiLit).sort().join() === 'kind,prompt' &&
+          lit.every(host => glowOf(host)?.querySelector('.ai-lit-mark svg') && still(glowOf(host))) &&
+          explain.querySelector('.studio-explain-said')?.textContent.replace(/\\u00a0/g, ' ') ===
+            ${JSON.stringify(summary)} &&
+          !!explain.querySelector('.studio-explain-back') && !explain.querySelector('.studio-explain-more') &&
+          head.getBoundingClientRect().height <= 41 &&
           !!view.querySelector('.studio-prompt-field.is-folded.is-cut') && !view.querySelector('.studio-prompt-more').hidden &&
           view.scrollHeight <= view.clientHeight + 1 &&
           // (0.6.101) The empty screen does not tell to « laisser Moodix AI régler le Studio » while it
-          // does so; the label of its pointer was whole in the window all along. (0.6.200) Nor where the
-          // take comes, under the prompt it wrote. (0.6.253, generer-maquette.md, A00) No sentence there at all any
-          // more: the format and the size to come, alone.
+          // does so. (0.6.200) Nor where the take comes, under the prompt it wrote. (0.6.253, generer-maquette.md,
+          // A00) No sentence there at all any more: the format and the size to come, alone.
           !!view.querySelector('.studio-frame.is-empty .studio-blank-size:not([hidden])') &&
-          !view.querySelector('.studio-blank > :not(.studio-blank-size)') &&
-          window.__label.seen > 0 && window.__label.left >= 0 && window.__label.right <= innerWidth;
+          !view.querySelector('.studio-blank > :not(.studio-blank-size)');
       })()`),
     { within: 15000 },
   );
-  await js(`cancelAnimationFrame(window.__labelLook)`);
-  await run('explication dépliée', () => click('#studio-view .studio-explain-more'), () =>
-    js(`${explained}?.classList.contains('is-open') && ${explained}.querySelector('.studio-explain-more').getAttribute('aria-expanded') === 'true' && document.querySelector('#studio-view .studio-screen-head').getBoundingClientRect().height > 41`), { within: 1500 });
+  // (0.6.540) The summary beside Image · Vidéo · Son, on its two lines: « ‹ Chat », MOODIX AI in its small capitals
+  // of 10.5 px, its words of 15 px, whole in its bubble when cut; nothing over the screen.
+  await run(
+    'résumé en tête de l’écran',
+    async () => true,
+    () =>
+      js(`(() => {
+        const explain = ${explained}, back = explain?.querySelector('.studio-explain-back'),
+          line = explain?.querySelector('.studio-explain-text'), who = explain?.querySelector('.studio-explain-who'),
+          kinds = document.getElementById('studio-kinds'),
+          screen = document.querySelector('#studio-view .studio-frame');
+        if (!back || !line || !who || !kinds || !screen) return false;
+        const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize);
+        const cut = line.scrollHeight > line.clientHeight + 1;
+        return back.textContent.trim() === 'Chat' && back.getAttribute('aria-label') === 'Revenir à la conversation' &&
+          box(back).left >= box(kinds).right && Math.abs(size(who) - 10.5) < 0.05 && size(line) === 15 &&
+          getComputedStyle(who).textTransform === 'uppercase' && box(line).bottom <= box(screen).top + 1 &&
+          (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') === ${JSON.stringify(summary)} : !line.dataset.tip);
+      })()`),
+    { within: 1500 },
+  );
   await run('prompt déplié', () => click('#studio-view .studio-prompt-more'), () =>
     js(`!document.querySelector('#studio-view .studio-prompt-field.is-folded') && document.querySelector('#studio-view .studio-prompt-more')?.getAttribute('aria-expanded') === 'true'`), { within: 1500 });
+  // (0.6.539) The user writes in the prompt Moodix AI set: its light goes at once, the kind keeps its own.
+  await run(
+    'lumière : le prompt changé s’éteint',
+    async () => {
+      await js(`(() => {
+        const box = document.getElementById('studio-prompt');
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      })()`);
+      await send('Input.insertText', { text: ' ' });
+    },
+    () =>
+      js(`(() => {
+        const field = document.querySelector('#studio-view .studio-prompt-field');
+        return !!field && !field.hasAttribute('data-ai-lit') && !field.querySelector(':scope > .ai-lit') &&
+          document.getElementById('studio-kinds')?.dataset.aiLit === 'kind';
+      })()`),
+    { within: 1500 },
+  );
   // (Refused in the Studio, the turn ends there, without a word of the model: 16/11.)
   // (0.6.505) And the step waits for that end: « Générer » no longer held by « Moodix répond : attendez la fin de sa
   // réponse. », « Interrompre » gone. It comes after the Studio is drawn without the proposal (its call let go, the
@@ -3499,6 +3530,7 @@ try {
         const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go'),
           agent = document.getElementById('agent-open');
         return !view.querySelector('.studio-explain') && !view.querySelector('.studio-prompt-more') &&
+          !document.querySelector('[data-ai-lit], .ai-lit') &&
           !view.querySelector('.studio-decline') && !agent.classList.contains('is-thinking') &&
           Boolean(go) && !go.classList.contains('is-unavailable') && document.getElementById('cancel').hidden;
       })()`),

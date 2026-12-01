@@ -4684,10 +4684,10 @@ async function sendMessage(event) {
                     // as long as they were elsewhere, and its proposal expired after 15 minutes; set in
                     // the Studio, it took the page back there from the Pellicule at each image. Not a
                     // video whose prompt the pointer writes from the character (`scene`).
+                    // (0.6.538) An image of a series too only as the server says (its first one waits when
+                    // « lancer seules les images » is off).
                     away =
-                      !(shownHere(talkId) && state.view === 'studio') &&
-                      !proposal.scene &&
-                      (Boolean(proposal.series) || proposal.autoAllow === true);
+                      !(shownHere(talkId) && state.view === 'studio') && !proposal.scene && proposal.autoAllow === true;
                     if (away) {
                       // With the LoRAs of the user its Studio has for that conversation, as « Générer »
                       // adds them there (studio.mjs, edits): left out, the images made meanwhile had none,
@@ -4705,7 +4705,8 @@ async function sendMessage(event) {
                         ).json();
                         Object.assign(proposal, revised);
                       }
-                      return 'once';
+                      // (0.6.538) Started by itself: the server decides (« auto »).
+                      return 'auto';
                     }
                     // In the Studio of this conversation (0.6.87): the user may have opened another
                     // meanwhile (an image of a series asked from the Studio); the proposal waits for
@@ -5046,7 +5047,10 @@ async function runForTurn(proposal, { view, signal, auto = false, talkId = state
           const answer = state.studio.propose(asked, abort, { said, purpose });
           updateControls();
           try {
-            return await answer;
+            // (0.6.538) The image of a character is the application's own step, started at once (16/11): not
+            // left to the settings of the agent (« auto »).
+            const decision = await answer;
+            return auto && decision === 'auto' ? 'once' : decision;
           } finally {
             updateControls();
           }
@@ -5610,6 +5614,8 @@ const studioUI = setupStudio({
   onConversation: () => showLastReply(),
   afterMove,
   openAgent: () => void openChat(),
+  // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
+  openConversation: () => showChat(),
   // A mode chosen while the Studio is not on screen: the Studio opens, in that mode.
   openStudio: () => showStudio(),
   // A take of its Chat being made (0.6.96): in the Studio of that conversation, its screen and its settings.

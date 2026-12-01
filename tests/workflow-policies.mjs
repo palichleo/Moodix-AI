@@ -220,27 +220,8 @@ async function studioPage(w, { runs = null } = {}) {
   const page = Object.fromEntries(
     ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover'].map(id => [id, new Element()]),
   );
-  // The pointer of Moodix AI: what it says is kept in `said`.
-  const said = [],
-    // (0.6.253) What the bubble of « Générer » greyed and pressed says at once.
-    tipped = [],
-    classes = new Set();
-  page['ai-cursor'] = {
-    hidden: true,
-    style: { setProperty() {} },
-    classList: {
-      add: name => classes.add(name),
-      remove: name => classes.delete(name),
-      toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
-      contains: name => classes.has(name),
-    },
-    querySelector: () => null,
-  };
-  page['ai-cursor-text'] = {
-    set textContent(label) {
-      if (label) said.push(label);
-    },
-  };
+  // (0.6.253) What the bubble of « Générer » greyed and pressed says at once.
+  const tipped = [];
   const globals = {
     document: {
       getElementById: id => page[id] ?? null,
@@ -333,7 +314,12 @@ async function studioPage(w, { runs = null } = {}) {
     page,
     body,
     asked,
-    said,
+    // (0.6.539) The keys of the fields that wear the light of Moodix AI; a proposal set and waiting for the user.
+    lit: () => {
+      const walk = node => (Array.isArray(node?.children) ? [node, ...node.children.flatMap(walk)] : [node]);
+      return [...new Set([page['studio-kinds'], ...walk(body)])].map(node => node?.dataset?.aiLit).filter(Boolean);
+    },
+    waiting: () => studio.proposing() && page['studio-view'].inert === false,
     tipped,
     notices,
     restore: () => Object.assign(globalThis, before),
@@ -1082,16 +1068,16 @@ test('« Proposé à Moodix AI » off takes the workflow out of Moodix AI’s to
 
 // ------------------------------------------------------------------ (c) the Studio set by Moodix AI
 
-test('Studio set by Moodix AI · an « Assistant » setting is set by the pointer and stays the user’s to change; a « Fixe » one is shown at its value, never as its choice', async () => {
+test('Studio set by Moodix AI · an « Assistant » setting set, lit, the user’s; a « Fixe » one never', async () => {
   const assistant = variant('krea2', { steps: { policy: 'model', type: 'integer', default: 8, min: 1, max: 50 } });
   const w = world([assistant]),
     page = await studioPage(w);
   try {
     const proposal = await ask(w, 'create_image', { prompt: 'A red fox in the snow.', steps: 20 });
     const answer = page.studio.propose(proposal, new AbortController().signal);
-    await until(() => page.said.includes('attend votre accord'));
-    // (0.6.102: by its name, « règle steps » before.)
-    assert.ok(page.said.includes('règle étapes'), page.said.join(' · '));
+    await until(page.waiting);
+    // (0.6.539) Named by its call: lit.
+    assert.ok(page.lit().includes('setting-steps'), page.lit().join(' · '));
     assert.equal(page.field('Étapes').value, '20', 'the value of Moodix AI');
     page.field('Étapes').value = '30';
     page.field('Étapes').oninput();
@@ -1103,21 +1089,21 @@ test('Studio set by Moodix AI · an « Assistant » setting is set by the pointe
   } finally {
     page.restore();
   }
-  // (0.6.102) « Fixe »: at its value from the start, the pointer does not set it (it is no choice of
-  // Moodix AI), what Moodix AI sent for it is said left aside; the user may change it.
+  // (0.6.102) « Fixe »: at its value from the start, never lit (it is no choice of Moodix AI), what Moodix AI
+  // sent for it is said left aside; the user may change it.
   const wide = variant('krea2', { width: FIXED(1344), height: FIXED(768) }),
     v = world([wide]),
     fixedPage = await studioPage(v);
   try {
     const proposal = await ask(v, 'create_image', { prompt: 'A red fox in the snow.', steps: 20, width: 1024, height: 1024 });
     const answer = fixedPage.studio.propose(proposal, new AbortController().signal);
-    await until(() => fixedPage.said.includes('attend votre accord'));
+    await until(fixedPage.waiting);
     assert.equal(fixedPage.field('Étapes').value, '8');
     assert.deepEqual(sizeShown(fixedPage), ['1344 × 768', '16:9'], 'the size it fixes, shown at once');
     assert.equal(
-      fixedPage.said.some(label => /étapes|passe en/.test(label)),
+      fixedPage.lit().some(key => /steps|size|ratio/.test(key)),
       false,
-      'nothing of it set by the pointer: ' + fixedPage.said.join(' · '),
+      'nothing of it lit: ' + fixedPage.lit().join(' · '),
     );
     assert.deepEqual(fixedPage.body.find('studio-proposal-note').map(note => note.textContent), [
       'Étapes : valeur ignorée, fixée par le workflow Krea 2.',

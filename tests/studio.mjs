@@ -1339,33 +1339,13 @@ async function studioPage(tools, routes = {}, options = {}) {
     ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover'].map(id => [id, new Element()]),
   );
   lastView = page['studio-view'];
-  // The pointer of Moodix AI (options.cursor: the list where what it says is written).
-  if (options.cursor) {
-    const classes = new Set();
-    page['ai-cursor'] = {
-      hidden: true,
-      style: { setProperty() {} },
-      classList: {
-        add: name => classes.add(name),
-        remove: name => classes.delete(name),
-        toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
-        contains: name => classes.has(name),
-      },
-      querySelector: () => null,
-    };
-    page['ai-cursor-text'] = {
-      set textContent(label) {
-        if (label) options.cursor.push(label);
-      },
-    };
-  }
   // What the page itself listens to: keys pressed with the focus on no field.
   const pageKeys = [],
     pagePointers = [];
   const globals = {
     document: {
       getElementById: id => page[id] ?? null,
-      // A setting the pointer goes to (options.targets): somewhere on the page. (options.querySelector:
+      // A setting Moodix AI sets (options.targets): somewhere on the page. (options.querySelector:
       // the page a test lays out itself, 0.6.102.)
       querySelector: options.querySelector
         ? options.querySelector
@@ -6076,40 +6056,45 @@ function replayStudio() {
 const until = async (check, tries = 400) => {
   for (let at = 0; at < tries && !check(); at++) await new Promise(resolve => setTimeout(resolve, 2));
 };
+/** (0.6.539) What wears the light of Moodix AI on the page of a test: the keys of the fields it set. */
+function litOf({ page }) {
+  const walk = element => (Array.isArray(element?.children) ? [element, ...element.children.flatMap(walk)] : [element]);
+  // (The bar of the modes is in the head of the screen, in the body: once.)
+  const elements = new Set([page['studio-kinds'], ...walk(page['studio-body'])]);
+  return [...elements].map(element => element?.dataset?.aiLit).filter(Boolean);
+}
+/** (0.6.539) A proposal set and waiting for the user: the Studio theirs again (not inert), its light on. */
+const setAndWaiting = studio => () =>
+  studio.studio.proposing() && studio.page['studio-view'].inert === false && litOf(studio).length > 0;
 
-test('a recorded proposal replayed: the pointer does what Moodix AI proposes, in turn, and waits on « Générer »', async () => {
+test('(0.6.539) a recorded proposal replayed: set at once, what its call named lit, « Générer » waits', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [];
-  const studio = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+    { tools, runs } = replayStudio();
+  const studio = await studioPage(tools, {}, { runs, targets: true });
   const { body, asked, restore } = studio;
   try {
     const answer = studio.studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    // Each setting it changes, said as it is done (studio-maquette.md): the mode, the model, the
-    // prompt written, the take carried to its case (16/11: no « Créations du projet » any more), the
-    // format, the length; then « Générer ».
-    assert.deepEqual(said, [
-      'passe en Vidéo',
-      'choisit LTX 2.5',
-      'écrit le prompt',
-      'pose la prise 1 en début',
-      'passe en 9:16',
-      'règle la durée',
-      'attend votre accord',
-    ]);
+    await until(setAndWaiting(studio));
+    // No pointer any more (the mock-up of 1/12): the mode, the model, the prompt, the take in its case, the
+    // format, the length, all set at once, each wearing the light of Moodix AI, its Éclipse at the corner.
+    assert.deepEqual(litOf(studio).sort(), ['duration', 'kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
+    assert.equal(body.find('ai-lit-mark').length, litOf(studio).length);
+    assert.equal(body.find('ai-lit-mark')[0].dataset.tip, 'Réglé par Moodix AI');
+    assert.equal(body.find('ai-lit-mark')[0].children[0].glyph, 'lit');
+    assert.equal(studio.page['ai-cursor'], undefined);
     assert.equal(body.dataset.mode, 'video');
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
     assert.equal(body.find('studio-slot')[0].children[0].children[0].src, '/portrait.webp');
     const duration = body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
     assert.equal(duration.attributes['aria-valuetext'], '06.04 S');
-    // It stays there, « Refuser » beside it; nothing starts by itself.
-    assert.equal(studio.page['ai-cursor'].classList.contains('is-visible'), true);
+    // It waits, « Refuser » beside « Générer »; nothing starts by itself.
     assert.equal(body.find('studio-decline').length, 1);
     assert.equal(body.find('studio-shelf').length, 0);
     assert.equal(asked.filter(([route]) => route.startsWith('tools/')).length, 0);
     studio.studio.decline();
     assert.equal(await answer, 'deny');
+    // Declined: nothing of it is lit any more.
+    assert.deepEqual(litOf(studio), []);
   } finally {
     restore();
   }
@@ -6138,16 +6123,15 @@ test('a model that cannot do without a subject asks for « un sujet »; Moodix A
   } finally {
     page.restore();
   }
-  // A take Moodix AI lays in that case: its pointer says where, in the same word.
+  // A take Moodix AI lays in that case: the case of the subject wears its light (0.6.539).
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [];
+    { tools, runs } = replayStudio();
   Object.assign(recorded.request.plan.references[0], { input: 'subject-1', role: 'msr_image', roleLabel: 'Sujet' });
-  const replay = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+  const replay = await studioPage(tools, {}, { runs, targets: true });
   try {
     const answer = replay.studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.ok(said.includes('pose la prise 1 comme sujet'), said.join(' | '));
+    await until(setAndWaiting(replay));
+    assert.ok(litOf(replay).includes('slot:reference-0'), litOf(replay).join(' | '));
     assert.equal(replay.body.find('studio-references')[0].find('studio-slot')[0].children[0].children[0].src, '/portrait.webp');
     replay.studio.decline();
     assert.equal(await answer, 'deny');
@@ -6156,53 +6140,42 @@ test('a model that cannot do without a subject asks for « un sujet »; Moodix A
   }
 });
 
-test('while Moodix AI sets the Studio nothing in it answers the user and nothing stops it; on « Générer » all is theirs again', async () => {
+test('while Moodix AI sets the Studio nothing answers; set, a field changed loses its light alone', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [],
-    locked = [];
-  let view = null;
-  // At each word of the pointer, whether the Studio was locked then (inert: the page gives it no
-  // click, no key, no drop).
-  Object.defineProperty(said, 'push', {
-    value(label) {
-      locked.push(view?.inert === true);
-      return Array.prototype.push.call(this, label);
-    },
-  });
-  const studio = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+    { tools, runs } = replayStudio();
+  const studio = await studioPage(tools, {}, { runs, targets: true });
   const { body, page, restore } = studio;
-  view = page['studio-view'];
+  const view = page['studio-view'];
   const duration = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
   try {
     const answer = studio.studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(() => said.includes('écrit le prompt'));
+    // Locked (inert: the page gives it no click, no key, no drop) until it is set, in one go.
     assert.equal(view.inert, true);
-    // A touch that would reach it anyway changes nothing: the pointer goes on, to the end, and the
-    // values are those of Moodix AI.
-    const onDuration = { closest: () => ({ dataset: { ai: 'duration' } }) };
-    view.listeners.pointerdown({ isTrusted: true, target: onDuration });
-    view.listeners.input({ isTrusted: true, type: 'input', target: onDuration });
-    await until(() => said.includes('attend votre accord') && view.inert === false);
-    assert.deepEqual(said, [
-      'passe en Vidéo',
-      'choisit LTX 2.5',
-      'écrit le prompt',
-      'pose la prise 1 en début',
-      'passe en 9:16',
-      'règle la durée',
-      'attend votre accord',
-    ]);
-    assert.equal(locked.length, said.length);
-    assert.ok(locked.every(Boolean), 'locked from its first step to « Générer »');
-    assert.equal(page['ai-cursor'].classList.contains('is-visible'), true);
+    const early = { closest: () => page['studio-kinds'] };
+    view.listeners.input({ isTrusted: true, type: 'input', target: early });
+    await until(setAndWaiting(studio));
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
     assert.equal(duration().attributes['aria-valuetext'], '06.04 S');
-    // Resting on « Générer »: nothing is locked any more, the settings answer.
+    assert.ok(litOf(studio).includes('kind'), 'a touch while it was set took nothing away');
+    // Set: nothing is locked any more, the settings answer. (0.6.539) The field changed loses its light at once,
+    // the others keep theirs; one changed by a script (not the user) keeps it until it is drawn again.
     assert.equal(view.inert, false);
+    const onDuration = { closest: () => duration() };
+    view.listeners.input({ isTrusted: false, type: 'input', target: onDuration });
+    assert.ok(litOf(studio).includes('duration'));
+    view.listeners.input({ isTrusted: true, type: 'input', target: onDuration });
+    assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
     duration().value = '2';
     duration().oninput();
     assert.equal(duration().attributes['aria-valuetext'], '08.04 S');
+    // Drawn again, what was changed stays out, the rest stays lit.
+    studio.studio.render();
+    assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
+    // Changed however it was (here the prompt written, then the Studio drawn): its light goes as it is drawn.
+    studio.prompt().value = 'Un autre plan.';
+    studio.prompt().oninput();
+    studio.studio.render();
+    assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'ratio', 'slot:start_image-0']);
     studio.studio.decline();
     assert.equal(await answer, 'deny');
     assert.equal(view.inert, false);
@@ -6317,7 +6290,9 @@ test('Moodix AI sets its proposal in the Studio and waits: « Générer » is th
     assert.equal(studio.studio.proposing(), false);
     assert.equal(studio.studio.busy(), true);
     studio.studio.follow('Génération…', 0.42);
-    assert.equal(body.find('studio-progress')[0].hidden, false);
+    // (0.6.540) Its summary in the place of the step while its take is made (the button says how far it is).
+    assert.equal(body.find('studio-progress')[0].hidden, true);
+    assert.equal(body.find('studio-explain').length, 1);
     await studio.studio.settled({ record: null, error: 'Mémoire insuffisante.' });
     assert.equal(studio.studio.busy(), false);
     assert.match(body.find('studio-error')[0].textContent, /Mémoire insuffisante/);
@@ -6706,7 +6681,7 @@ test('a proposal of Moodix AI switches the LoRAs of the workflow as it has them;
   }
 });
 
-test('a replacement proposed in the chat is set by the pointer: the model, the video, the character, who is who', async () => {
+test('a replacement proposed in the chat is set in the Studio: model, video, character, who is who', async () => {
   const scail = {
       id: 's',
       name: 'SCAIL-2',
@@ -6761,28 +6736,15 @@ test('a replacement proposed in the chat is set by the pointer: the model, the v
       ],
     },
   };
-  // (0.6.204) What the pointer says at each step, and the window of a piece open at that moment.
-  const said = [],
-    seen = [];
-  let page = null;
-  said.push = words => (seen.push([words, page.find('studio-piece-window').map(pane => pane.attributes['aria-label'])]), Array.prototype.push.call(said, words));
-  const studio = await studioPage({ create_video: [clip], replace_character: [scail] }, {}, { runs, cursor: said, targets: true });
+  const studio = await studioPage({ create_video: [clip], replace_character: [scail] }, {}, { runs, targets: true });
   const { body, restore } = studio;
-  page = body;
   try {
     assert.equal(studio.studio.accepts('replace_character'), true);
     const answer = studio.studio.propose(request, new AbortController().signal);
-    // Allowed in the settings: the pointer sets it, then starts it.
-    assert.equal(await answer, 'once');
-    // (0.6.204) Who is who lives in the window of its piece: the pointer opens that of the video for « qui
-    // remplacer », that of the character for « qui dessiner », one at a time, where it then sets the field.
-    assert.deepEqual(
-      seen.filter(([words]) => /^règle qui/.test(words)),
-      [
-        ['règle qui remplacer', ['Vidéo à suivre']],
-        ['règle qui dessiner', ['Personnage']],
-      ],
-    );
+    // Allowed in the settings: set at once, then started (« auto », the server deciding: 0.6.538).
+    assert.equal(await answer, 'auto');
+    // (0.6.539) What it set stays lit while its take is made: its kind, its prompt, the video and the character.
+    assert.deepEqual(litOf(studio).sort(), ['kind', 'prompt', 'slot:reference-0', 'slot:source-0']);
     assert.equal(body.dataset.mode, 'video');
     const pick = body.find('studio-model-pick')[0];
     assert.equal(pick.value, 's');
@@ -6798,6 +6760,8 @@ test('a replacement proposed in the chat is set by the pointer: the model, the v
     body.find('studio-slot-pick')[0].onclick();
     assert.equal(body.find('studio-piece-window').length, 0, 'the take is being made');
     await studio.studio.settled({ record: null, error: 'Arrêtée.' });
+    // (0.6.539) Stopped: what it had set keeps its light (the mock-up, c4).
+    assert.deepEqual(litOf(studio).sort(), ['kind', 'prompt', 'slot:reference-0', 'slot:source-0']);
     const set = index => {
       body.find('studio-slot-pick')[index].onclick();
       return body.find('studio-piece-window')[0].find('studio-field').map(field => [field.children[0].textContent, field.children[1].value]);
@@ -6820,12 +6784,10 @@ test('a replacement proposed in the chat is set by the pointer: the model, the v
   }
   // (0.6.205) A proposal that waits for « Générer »: who is who set, the window of the last piece set is left
   // open, where the user sees its value (as « Plus de réglages » was for a setting of its own).
-  const words = [],
-    waiting = await studioPage({ create_video: [clip], replace_character: [scail] }, {}, { runs, cursor: words, targets: true });
+  const waiting = await studioPage({ create_video: [clip], replace_character: [scail] }, {}, { runs, targets: true });
   try {
     const answer = waiting.studio.propose({ ...structuredClone(request), autoAllow: false }, new AbortController().signal);
-    await until(() => words.includes('attend votre accord'), 1500);
-    assert.ok(words.includes('règle qui dessiner') && words.includes('attend votre accord'), words.join(' | '));
+    await until(setAndWaiting(waiting), 1500);
     assert.deepEqual(
       waiting.body.find('studio-piece-window').map(pane => [pane.attributes['aria-label'], pane.find('studio-field')[0].children[1].value]),
       [['Personnage', 'man']],
@@ -6839,6 +6801,21 @@ test('a replacement proposed in the chat is set by the pointer: the model, the v
     assert.equal(await answer, 'deny');
   } finally {
     waiting.restore();
+  }
+  // (0.6.539) Who is who left as its model has it (« person »): no window opens over the Studio for it.
+  const plain = await studioPage({ create_video: [clip], replace_character: [scail] }, {}, { runs, targets: true });
+  try {
+    const asked = structuredClone(request);
+    Object.assign(asked, { autoAllow: false });
+    Object.assign(asked.plan.parameters, { subject: 'person', reference_subject: 'person' });
+    for (const item of asked.plan.editable.parameters) if (item.type === 'string') item.value = 'person';
+    const answer = plain.studio.propose(asked, new AbortController().signal);
+    await until(setAndWaiting(plain), 1500);
+    assert.equal(plain.body.find('studio-piece-window').length, 0);
+    plain.studio.decline();
+    assert.equal(await answer, 'deny');
+  } finally {
+    plain.restore();
   }
 });
 
@@ -6959,7 +6936,8 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
     { runs },
   );
   try {
-    assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'once');
+    // (Allowed in the settings: started by itself, « auto », 0.6.538.)
+    assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'auto');
     // The chat model sees the video and the character where they were made, with what the user
     // asked and the prompt of Moodix AI as a draft.
     assert.deepEqual(studio.asked.find(([route]) => route === 'studio/enrich')[1], {
@@ -6987,7 +6965,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
     { runs },
   );
   try {
-    assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'once');
+    assert.equal(await studio.studio.propose(proposal(), new AbortController().signal), 'auto');
     assert.equal(studio.notices.at(-1), 'Prompt de Moodix AI gardé : Ce modèle de chat ne voit pas les images.');
     assert.equal(studio.prompt().value, drafted);
     assert.equal(studio.asked.filter(([route]) => route === 'tools/revise').length, 0);
@@ -6999,7 +6977,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
   studio = await studioPage({ replace_character: [scail] }, {}, { runs });
   try {
     const { scene, ...given } = proposal();
-    assert.equal(await studio.studio.propose(given, new AbortController().signal), 'once');
+    assert.equal(await studio.studio.propose(given, new AbortController().signal), 'auto');
     assert.equal(studio.asked.filter(([route]) => route === 'studio/enrich').length, 0);
   } finally {
     studio.restore();
@@ -7866,16 +7844,15 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
         loras: [],
       },
     };
-  const said = [];
   const page = await studioPage(
     { create_video: [create], extend_video: [extend] },
     {},
-    { runs: [], cursor: said, targets: true, resource: id => (id === view.id ? view : null) },
+    { runs: [], targets: true, resource: id => (id === view.id ? view : null) },
   );
   const { body, studio, restore } = page;
   try {
     const answer = studio.propose(structuredClone(request), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.equal(body.dataset.mode, 'video');
     // The clip continued is named, and on the screen: it is not a take of the Sortie. (0.6.198) A video
     // without a number of take: « Suite de la vidéo » (« Suite du clip » before). (0.6.207) On its piece, the
@@ -7921,13 +7898,12 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
 
 test('a proposal without images shows empty cases: an image left there by the user is not part of what will be made', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [];
+    { tools, runs } = replayStudio();
   // The same proposal, with no image at all.
   const request = structuredClone(recorded.request);
   request.plan.references = [];
   request.plan.editable.references = [];
-  const page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   const filled = () => body.find('studio-slot').filter(tile => tile.className.includes('is-filled')).map(tile => tile.dataset.slot);
   try {
@@ -7938,9 +7914,9 @@ test('a proposal without images shows empty cases: an image left there by the us
     body.find('studio-slot')[0].ondrop(event);
     assert.equal(filled().length, 1);
     const answer = studio.propose(request, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.deepEqual(filled(), [], 'nothing shown that the proposal does not use');
-    assert.equal(said.some(word => word.startsWith('pose ')), false);
+    assert.equal(litOf(page).some(key => key.startsWith('slot:')), false);
     studio.decline();
     assert.equal(await answer, 'deny');
   } finally {
@@ -8022,18 +7998,17 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
 
 test('what a proposal of Moodix AI says of itself is read in the Studio, at the head of its column, while it waits', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [];
+    { tools, runs } = replayStudio();
   const request = structuredClone(recorded.request),
     note = '#ref2 n’est pas transmise : LTX 2.5 ne prend pas d’image pour la suite d’une vidéo. Le générateur ne la verra pas, seul le prompt peut la décrire.';
   request.notes = [note, 'Durée ajoutée : 10 s → 8 s, la plus proche que LTX 2.5 permet.'];
-  const page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   const notes = () => body.find('studio-proposal-note').map(line => line.textContent);
   try {
     assert.deepEqual(notes(), [], 'nothing to say without a proposal');
     const answer = studio.propose(request, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.deepEqual(notes(), request.notes);
     // In the column of the inputs, before the prompt: read without scrolling it.
     const [write] = body.find('studio-write')[0].find('studio-block-body'),
@@ -8058,34 +8033,32 @@ const explained = body => {
     : null;
 };
 
-test('what Moodix AI understood is said at the top of the screen, in its words, from the first step of its pointer to the answer (0.6.95)', async () => {
+test('(0.6.540) the summary of Moodix AI heads the screen with « ‹ Chat », until its take is made', async () => {
   // In the Chat its words come over the card; in the Studio the settings moved under a long prompt,
   // and nothing said what was meant unless the chat of the Agent was opened again.
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [],
-    heads = [];
-  // An image model too: the Studio opens in Image with its screen, before « passe en Vidéo ».
+    { tools, runs } = replayStudio();
+  // An image model too: the Studio opens in Image with its screen, then goes to Vidéo for the proposal.
   tools.create_image = [{ id: 'k', name: 'Krea 2', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] }];
-  let page = null;
-  // At each word of the pointer, what the head of the screen said then.
-  Object.defineProperty(said, 'push', {
-    value(label) {
-      heads.push(page ? explained(page.body) : null);
-      return Array.prototype.push.call(this, label);
-    },
-  });
-  page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+  let chats = 0;
+  const page = await studioPage(tools, {}, { runs, targets: true, extra: { openConversation: () => chats++ } });
   const { body, studio, restore } = page;
   try {
     assert.equal(explained(body), null, 'nothing to say without a proposal');
     let answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
-    await until(() => said.includes('attend votre accord'));
-    assert.equal(said.length, 7);
-    assert.deepEqual(new Set(heads.map(head => JSON.stringify(head))), new Set([JSON.stringify(['Moodix AI', recorded.content])]), 'at every step');
-    assert.deepEqual(explained(body), ['Moodix AI', recorded.content]);
-    // As French sets them: « Dites « / Générer » » never cut at the guillemet, nor « : » alone on a line.
-    assert.match(body.find('studio-explain-said')[0].textContent, /Studio : LTX 2\.5.*« Générer »/);
+    await until(setAndWaiting(page));
+    // Its first sentence (the mock-up of 1/12: one sentence), as French sets it: « : » never alone on a line.
+    const first = 'Je règle le Studio : LTX 2.5, le portrait en image de début, 6 secondes en 9:16.';
+    assert.deepEqual(explained(body), ['Moodix AI', first]);
+    assert.match(body.find('studio-explain-said')[0].textContent, /Studio : LTX 2\.5/);
+    // « ‹ Chat » goes back to the conversation; nothing unfolds there any more.
+    const [back] = body.find('studio-explain-back');
+    assert.equal(back.attributes['aria-label'], 'Revenir à la conversation');
+    assert.equal(back.dataset.tip, 'Revenir à la conversation');
+    assert.equal(back.find('studio-explain-back-word')[0].textContent, 'Chat');
+    back.onclick();
+    assert.equal(chats, 1);
+    assert.equal(body.find('studio-explain-more').length, 0);
     // In the place of « Moodix AI règle le Studio »: the step of a generation is said there too.
     assert.equal(body.find('studio-ai-line').length, 0);
     assert.equal(body.find('studio-progress')[0].hidden, true);
@@ -8094,51 +8067,87 @@ test('what Moodix AI understood is said at the top of the screen, in its words, 
     assert.equal(await answer, 'deny');
     assert.equal(explained(body), null);
 
-    // Another proposal says its own words; a word of Markdown is read as plain text.
+    // Another proposal says its own words; a word of Markdown is read as plain text, its list left out.
     answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, {
-      said: '**Plan fixe** de 6 s :\n\n- la neige tombe ;\n- elle lève la tête.',
+      said: '**Plan fixe** de 6 s : la neige tombe, elle lève la tête.\n\n- la neige ;\n- la tête.',
     });
-    await until(() => said.filter(label => label === 'attend votre accord').length === 2);
-    assert.deepEqual(explained(body), ['Moodix AI', 'Plan fixe de 6 s : la neige tombe ; elle lève la tête.']);
-    // Its words cut on their two lines: the round arrow shows them whole there, and folds them again.
-    const [line] = body.find('studio-explain-text'),
-      [more] = body.find('studio-explain-more');
-    assert.equal(more.hidden, true, 'nothing cut, no arrow');
+    await until(setAndWaiting(page));
+    const words = 'Plan fixe de 6 s : la neige tombe, elle lève la tête.';
+    assert.deepEqual(explained(body), ['Moodix AI', words]);
+    // Its words cut on their two lines: whole in its bubble, nothing to unfold.
+    const [line] = body.find('studio-explain-text');
+    assert.equal(line.dataset.tip, undefined, 'nothing cut, no bubble');
     Object.assign(line, { scrollHeight: 120, clientHeight: 38 });
     studio.render();
-    assert.equal(more.hidden, false);
-    assert.equal(more.attributes['aria-expanded'], 'false');
-    assert.equal(more.attributes['aria-label'], 'Lire toute l’explication');
-    more.onclick();
-    assert.equal(more.attributes['aria-expanded'], 'true');
-    assert.equal(more.attributes['aria-label'], 'Replier l’explication');
-    // Drawn again (each step of the pointer draws the Studio), it stays unfolded: the same line.
-    studio.render();
-    assert.equal(body.find('studio-explain-more')[0], more);
-    assert.equal(more.attributes['aria-expanded'], 'true');
-    // « Générer »: it goes as the creation begins; the step of the take and its time (0.6.93) are said
-    // in its place, never beside it.
+    assert.equal(line.dataset.tip.replace(/ /g, ' '), words);
+    assert.equal(body.find('studio-explain-text')[0], line, 'the same line from one drawing to the next');
+    // « Générer »: it stays while its take is made, with the light (the mock-up, a2), in the place of the step.
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
+    assert.deepEqual(explained(body), ['Moodix AI', words]);
+    assert.equal(body.find('studio-progress')[0].hidden, true);
+    // Made: it goes with the light.
+    const record = {
+      id: 'r1',
+      conversationId: 'c1',
+      mediaType: 'video',
+      workflowId: 'ltx',
+      workflowName: 'LTX 2.5',
+      prompt: 'neige',
+      parameters: {},
+      outputs: [{ originalUrl: '/r1.mp4', thumbUrl: '/r1.jpg', take: 9 }],
+    };
+    await studio.settled({ record });
     assert.equal(explained(body), null);
-    const [step] = body.find('studio-progress');
-    assert.equal(step.hidden, false);
-    assert.equal(step.find('studio-elapsed').length, 1);
+    assert.equal(litOf(page).length, 0);
   } finally {
     restore();
   }
 });
 
+test('(0.6.540) the summary: the call, the line « VOIX : », the first sentence, else the Studio', async () => {
+  const { summaryOf, firstSentence } = await import('../public/studio-explain.mjs');
+  const call = args => ({ call: { function: { name: 'create_video', arguments: JSON.stringify(args) } } });
+  const astronaut = 'Une astronaute marche sur Mars au couchant.',
+    request = { ...call({ prompt: 'x', intention: astronaut }), mediaType: 'video' };
+  const spaced = text => text.replace(/ /g, ' ');
+  // The intention a video asks for (« shown on the card of the proposal »), before any word of the message.
+  const voice = 'VOIX : Autre chose.\n\nEt encore.';
+  assert.deepEqual(summaryOf({ said: voice, request }), { words: astronaut, spoken: true });
+  // `resume`, were the tools to ask for it (not asked today), before the intention.
+  const resumed = summaryOf({ request: call({ resume: 'Un phare la nuit.', intention: 'Autre.' }) });
+  assert.equal(resumed.words, 'Un phare la nuit.');
+  // An intention left empty: the next one, the line « VOIX : » (with its marks), and only it.
+  const image = { tool: 'create_image', workflowName: 'Krea 2', call: { function: { arguments: '{"intention":""}' } } };
+  const voiced = summaryOf({
+    said: '**VOIX :** Un phare seul sur sa falaise.\n\nUn phare, la nuit, en tempête.',
+    request: image,
+  });
+  assert.deepEqual(voiced, { words: 'Un phare seul sur sa falaise.', spoken: true });
+  // The first sentence of its words, set as French sets it.
+  const told = summaryOf({ said: 'Je fais 4 affiches : Mars, un phare. Dites « Générer ».', request: image });
+  assert.equal(spaced(told.words), 'Je fais 4 affiches : Mars, un phare.');
+  // No true sentence (a list, « Voici : », two words, a code): the sentence of the application, « Proposition ».
+  const square = { ...image, plan: { parameters: { width: 1024, height: 1024 } } },
+    plain = { words: 'Une image en 1:1 avec Krea 2.', spoken: false };
+  for (const said of ['', 'Voici :\n- un phare', 'D’accord.', '```json\n{}\n```'])
+    assert.deepEqual(summaryOf({ said, request: square }), plain, said);
+  // A call that cannot be read is no summary either.
+  const unread = { tool: 'create_video', call: { function: { arguments: '{' } } };
+  assert.equal(summaryOf({ request: unread }).words, 'Une vidéo.');
+  const shot = 'Une vidéo de 6.5 s, puis la caméra recule.';
+  assert.equal(firstSentence(shot + ' Ensuite rien.'), shot);
+});
+
 test('when Moodix AI wrote nothing the Studio says the proposal in a sentence of its own, from the proposal (0.6.95)', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [];
-  const page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+    { tools, runs } = replayStudio();
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
     // (The local model often calls its tool without a word: nothing is asked of it for this.)
     const answer = studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.deepEqual(explained(body), ['Proposition', 'Une vidéo de 6 secondes en 9:16 avec LTX 2.5, qui part de la prise 1.']);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -8209,9 +8218,7 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
   // generer-maquette.md, A00) It says how to begin no more at all, nor where the take comes: the format and the size
   // to come, alone, in place. A hint is now a line of the empty screen other than that one.
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [],
-    hints = [];
+    { tools, runs } = replayStudio();
   let page = null;
   // (0.6.200) What is shown of it: its lines are drawn hidden, and shown again in place (sayBlank).
   const shownHints = () =>
@@ -8221,38 +8228,16 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
           .flatMap(blank => blank.children)
           .filter(line => line.className !== 'studio-blank-size' && !line.hidden).length
       : null;
-  Object.defineProperty(said, 'push', {
-    value(label) {
-      hints.push(shownHints());
-      return Array.prototype.push.call(this, label);
-    },
-  });
-  // (0.6.200) Whether the empty screen says where the take comes, each time the pointer types a letter of the prompt.
-  const typed = [],
-    target = () => ({
-      getBoundingClientRect: () => ({ left: 100, top: 100, width: 40, height: 40 }),
-      scrollIntoView() {},
-      style: { setProperty() {} },
-      classList: { toggle() {} },
-      querySelector: () => null,
-      setAttribute() {},
-    }),
-    querySelector = selector =>
-      selector === '#studio-view [data-ai="prompt"]'
-        ? Object.defineProperty(target(), 'value', { set: () => typed.push(page.body.find('studio-blank-size')[0] ?? null) })
-        : target();
-  page = await studioPage(tools, {}, { runs, cursor: said, querySelector });
+  page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   const size = () => body.find('studio-blank-size').map(line => [line.textContent, line.hidden]);
   try {
     const answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
-    await until(() => said.includes('attend votre accord'));
-    // (0.6.200) The Studio is not drawn again at each letter: (0.6.253) the same line of the size at each one.
-    assert.deepEqual([typed.length > 1, typed[0] !== null, new Set(typed).size], [true, true, 1]);
-    // At each step of the pointer, then while it waits: nothing more than the size (what is proposed is said at
-    // the top of the screen).
-    assert.deepEqual(hints, [0, 0, 0, 0, 0, 0, 0]);
-    // (0.6.253) The format and the size Moodix AI set, under the prompt the pointer wrote: what will be made.
+    await until(setAndWaiting(page));
+    // (0.6.539) Set at once, then while it waits: nothing more than the size (what is proposed is said at the top
+    // of the screen).
+    assert.equal(shownHints(), 0);
+    // (0.6.253) The format and the size Moodix AI set, under its prompt: what will be made.
     assert.deepEqual(size(), [['9:16 · 448 × 768', false]]);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -8272,9 +8257,7 @@ test('(0.6.200) in a project without takes, how to begin is not said either whil
   const recorded = await recordedProposal(),
     { tools } = replayStudio(),
     request = structuredClone(recorded.request),
-    call = JSON.parse(request.call.function.arguments),
-    said = [],
-    hints = [];
+    call = JSON.parse(request.call.function.arguments);
   delete call.start_image;
   delete request.plan.references;
   request.call.function.arguments = JSON.stringify(call);
@@ -8282,22 +8265,17 @@ test('(0.6.200) in a project without takes, how to begin is not said either whil
   // (0.6.253) How to begin is said no more (generer-maquette.md, A00): what the empty screen says, line by line.
   const shownHints = () =>
     page ? page.body.find('studio-blank').flatMap(blank => blank.children.filter(line => !line.hidden).map(line => line.textContent)) : null;
-  Object.defineProperty(said, 'push', {
-    value(label) {
-      hints.push(shownHints());
-      return Array.prototype.push.call(this, label);
-    },
-  });
   // The Studio opens on an image model, its screen empty: how to begin is said there.
   const image = { id: 'k', name: 'Krea 2', verb: 'create_image', direct: true, roles: {}, inputs: {}, limits: sizes, settings: [] };
-  page = await studioPage({ create_image: [image], ...tools }, {}, { runs: [], cursor: said, targets: true });
+  page = await studioPage({ create_image: [image], ...tools }, {}, { runs: [], targets: true });
   const { body, studio, restore } = page;
   try {
     assert.deepEqual([body.dataset.mode, shownHints()], ['image', ['1:1 · 1024 × 1024']]);
     const answer = studio.propose(request, new AbortController().signal, { said: recorded.content });
-    await until(() => said.includes('attend votre accord'));
-    // At each step, the format and the size alone (those Moodix AI sets), no sentence.
-    assert.ok(hints.length > 2 && hints.every(lines => lines.length === 1 && / × /.test(lines[0])), JSON.stringify(hints));
+    await until(setAndWaiting(page));
+    // Set, the format and the size alone (those Moodix AI set), no sentence.
+    const hints = shownHints();
+    assert.ok(hints.length === 1 && / × /.test(hints[0]), JSON.stringify(hints));
     // Refused, its prompt taken away: the format and the size of the Studio of the user.
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -8405,88 +8383,18 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
   }
 });
 
-test('the label of the pointer of Moodix AI is whole in the window wherever it rests, and its new words are put back first where it is (0.6.101)', async () => {
-  // It went to the left of the pointer at once, out of a window of 1280 px while the pointer left the
-  // column of the prompt for the settings (it glides with it now, moodix.css: check-ui follows it).
-  const { setupPointer } = await import('../public/studio-pointer.mjs');
-  let words = '';
-  const set = [],
-    transitions = [],
-    label = {
-      // As wide as its words (about the width of the page's).
-      get offsetWidth() {
-        return 70 + 6 * words.length;
-      },
-      style: {
-        set transition(value) {
-          transitions.push(value);
-        },
-      },
-    },
-    text = {
-      set textContent(value) {
-        words = value;
-      },
-      closest: () => label,
-    },
-    cursor = {
-      hidden: true,
-      style: { setProperty: (name, value) => set.push([name, parseFloat(value), label.offsetWidth]) },
-      classList: { add() {}, remove() {}, toggle() {} },
-      querySelector: () => null,
-    },
-    host = { innerWidth: 1280, matchMedia: () => ({ matches: false }), requestAnimationFrame: run => run(), setTimeout };
-  const pointer = setupPointer({ cursor, text, host }),
-    at = x => ({ getBoundingClientRect: () => ({ left: x - 20, top: 300, width: 40, height: 40 }) });
-  /** The edges of the label in the window each time its place is set: [left, right]. */
-  const edges = () => {
-    let x = null;
-    return set.flatMap(([name, value, width]) => {
-      if (name === '--ai-x') x = value;
-      return name === '--ai-label-x' ? [[x + value, x + value + width]] : [];
-    });
-  };
-  // The start of the prompt, the bar of the length at the right, the modes at the left edge, a word
-  // long at the right edge: at its right where it holds, at its left where it does not.
-  pointer.move(at(67), 'pose la prise 1 en début');
-  pointer.move(at(1122), 'règle la durée');
-  pointer.move(at(10), 'passe en Vidéo');
-  pointer.move(at(1270), 'lance la génération (autorisé dans les Paramètres)');
-  const placed = edges();
-  assert.ok(placed.every(([left, right]) => left >= 8 && right <= 1272), JSON.stringify(placed));
-  // Each new place (after the first) begins with its new words where the pointer is, at once (no
-  // glide), then goes with it: the words of « règle la durée » first at the start of the prompt.
-  assert.deepEqual(placed.slice(0, 3), [[89, 89 + 214], [89, 89 + 154], [950, 1104]]);
-  assert.deepEqual(transitions, ['none', '', 'none', '', 'none', '']);
-  // A window narrower than its words: their beginning stays in sight.
-  host.innerWidth = 300;
-  pointer.move(at(150), 'lance la génération (autorisé dans les Paramètres)');
-  assert.equal(edges().at(-1)[0], 8);
-});
-
 test('the prompt of a proposal is folded under what Moodix AI understood while it is set and waits; its arrow shows it whole (0.6.95)', async () => {
   const recorded = await recordedProposal(),
-    { tools, runs } = replayStudio(),
-    said = [],
-    folds = [];
-  let page = null;
-  Object.defineProperty(said, 'push', {
-    value(label) {
-      const [field] = page?.body.find('studio-prompt-field') ?? [];
-      folds.push(Boolean(field && field.className.split(' ').includes('is-folded')));
-      return Array.prototype.push.call(this, label);
-    },
-  });
-  page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+    { tools, runs } = replayStudio();
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   const field = () => body.find('studio-prompt-field')[0],
     folded = () => Boolean(field()?.className.split(' ').includes('is-folded'));
   try {
     assert.equal(body.find('studio-prompt-more').length, 0);
     let answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
-    await until(() => said.includes('attend votre accord'));
-    // Folded from the moment the Studio shows the mode of the proposal (« passe en Vidéo » first).
-    assert.deepEqual(folds, [false, true, true, true, true, true, true]);
+    await until(setAndWaiting(page));
+    // Folded as the proposal is set (0.6.539: at once).
     assert.equal(folded(), true);
     assert.equal(page.prompt().value, recorded.request.plan.prompt, 'the prompt is all there, folded');
     // Its arrow shows it whole; drawn again, it stays so; the arrow, turned up, folds it again.
@@ -8511,7 +8419,7 @@ test('the prompt of a proposal is folded under what Moodix AI understood while i
     assert.equal(body.find('studio-prompt-more').length, 0);
     // A new proposal is folded again.
     answer = studio.propose(structuredClone(recorded.request), new AbortController().signal);
-    await until(() => said.filter(label => label === 'attend votre accord').length === 2);
+    await until(setAndWaiting(page));
     assert.equal(folded(), true);
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
@@ -8690,9 +8598,8 @@ function continuation() {
   };
 }
 
-test('(0.6.207) a continuation whose model takes an end image keeps that case at the end of its line; the pointer of Moodix AI sets what is read with its clip in the window of that clip', async () => {
-  const said = [],
-    { tools, runs } = continuing();
+test('(0.6.207) a continuation keeps its end image last; Moodix AI sets in the window of its clip', async () => {
+  const { tools, runs } = continuing();
   // (As LTX 2.5 continues a clip: an end image it may take, the images taken again from its clip. A start image
   // named among its roles is none of a continuation: its clip is its start.)
   Object.assign(tools.extend_video[0], {
@@ -8700,7 +8607,7 @@ test('(0.6.207) a continuation whose model takes an end image keeps that case at
     roles: { ...tools.extend_video[0].roles, start_image: { count: 1, media: ['image'] }, end_image: { count: 1, media: ['image'] } },
     settings: [{ key: 'overlap_frames', type: 'integer', choices: [1, 9, 17], default: 9, onlyWith: { role: 'source_video' } }],
   });
-  const page = await studioPage(tools, {}, { runs, cursor: said, targets: true });
+  const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
     page.mode(1);
@@ -8718,8 +8625,7 @@ test('(0.6.207) a continuation whose model takes an end image keeps that case at
     proposal.plan.parameters.overlap_frames = 17;
     proposal.plan.editable.parameters.push({ key: 'overlap_frames', type: 'integer', value: 17, choices: [1, 9, 17] });
     const answer = studio.propose(proposal, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.ok(said.includes('règle images de chevauchement'), said.join(' | '));
+    await until(setAndWaiting(page));
     const opened = body.find('studio-prolong')[0].find('studio-piece-window');
     assert.deepEqual(
       [opened.map(pane => pane.attributes['aria-label']), opened[0]?.find('studio-field')[0].children[1].value, body.find('studio-more-pill')[0]?.attributes['aria-expanded'] ?? 'false'],
@@ -8789,14 +8695,14 @@ test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was b
     { tools, runs } = continuing(),
     film = { id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
   Object.assign(tools.extend_video[0], { inputs: { source_video: 'source' } });
-  const page = await studioPage({ ...tools, refilm_video: [film] }, {}, { runs, cursor: said, targets: true });
+  const page = await studioPage({ ...tools, refilm_video: [film] }, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
     page.mode(1);
     body.find('studio-item').find(tile => tile.dataset.id === 'film').find('studio-item-second')[0].onclick();
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer la caméra']);
     const answer = studio.propose(continuation(), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-orbit').length, body.find('studio-guide').length, prolonged(body).length], [0, 0, 0, 1]);
     assert.match(prolonged(body)[0], /^À prolonger · /);
     studio.decline();
@@ -9503,10 +9409,9 @@ test('the LoRAs of the user show on a proposal of Moodix AI and go with « Gén�
   }
 });
 
-test('an image of a series the user asked for goes by itself in the Studio, the setting off; the pointer says which', async () => {
+test('an image of a series the user asked for goes by itself, the setting off; lit while it is made', async () => {
   const krea = { id: 'k', name: 'Krea 2', verb: 'create_image', family: 'krea2', seeded: true, direct: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] };
-  const said = [];
-  const page = await studioPage({ create_image: [krea] }, {}, { runs: [], cursor: said, targets: true });
+  const page = await studioPage({ create_image: [krea] }, {}, { runs: [], targets: true });
   const { studio, restore } = page;
   try {
     const answer = studio.propose(
@@ -9515,7 +9420,7 @@ test('an image of a series the user asked for goes by itself in the Studio, the 
         approvalToken: 't',
         tool: 'create_image',
         workflowName: 'Krea 2',
-        // Marked so by the server for every image of a series (lib/tool-runtime.mjs, beginSeries).
+        // Marked so by the server for every image of a series after a first one started (0.6.538, next).
         autoAllow: true,
         series: { id: 's', index: 2, total: 3 },
         resolution: { width: 1024, height: 1024 },
@@ -9524,10 +9429,55 @@ test('an image of a series the user asked for goes by itself in the Studio, the 
       },
       new AbortController().signal,
     );
-    // No « Générer » to press: it starts once set.
+    // No « Générer » to press: it starts once set (« auto », the server deciding: 0.6.538).
+    assert.equal(await answer, 'auto');
+    // (0.6.539) What it set stays lit while it is made, « Arrêter » named beside its square.
+    assert.deepEqual(litOf(page).sort(), ['kind', 'prompt']);
+    assert.deepEqual(page.body.find('studio-stop-word').map(word => word.textContent), ['Arrêter']);
+    // Made: its light goes.
+    const made = { id: 'r9', mediaType: 'image', prompt: 'a whale', parameters: {} };
+    made.outputs = [{ originalUrl: '/r9.png' }];
+    await studio.settled({ record: made });
+    assert.deepEqual(litOf(page), []);
+    assert.deepEqual(page.body.find('studio-stop-word'), []);
+  } finally {
+    restore();
+  }
+});
+
+test('(0.6.538) the first image of a series waits for « Générer » when the server says so', async () => {
+  const size = { width: 1024, height: 1024 },
+    krea = { id: 'k', name: 'Krea 2', verb: 'create_image', family: 'krea2', seeded: true, direct: true, roles: {} };
+  Object.assign(krea, { limits: sizes, size, settings: [] });
+  const options = { runs: [], targets: true },
+    { studio, body, restore } = await studioPage({ create_image: [krea] }, {}, options);
+  try {
+    let answered = null;
+    const answer = studio.propose(
+      {
+        requestId: 'q1',
+        approvalToken: 't',
+        tool: 'create_image',
+        workflowName: 'Krea 2',
+        autoAllow: false,
+        series: { id: 's', index: 1, total: 3 },
+        resolution: size,
+        call: { id: 'call', type: 'function', function: { name: 'create_image', arguments: '{}' } },
+        plan: {
+          prompt: 'a whale',
+          parameters: { prompt: 'a whale', ...size, seed: 3 },
+          editable: { prompt: true, parameters: [] },
+          references: [],
+        },
+      },
+      new AbortController().signal,
+    );
+    void answer.then(decision => (answered = decision));
+    await settle();
+    assert.equal(answered, null, 'nothing starts by itself');
+    assert.equal(body.find('studio-stop').length, 0);
+    await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
-    assert.ok(said.includes('lance l’image 2 sur 3 demandée'), said.join(' | '));
-    assert.equal(said.includes('attend votre accord'), false);
   } finally {
     restore();
   }
@@ -9767,17 +9717,16 @@ test('(0.6.205) a setting the engine reads with one piece alone is set in the wi
 });
 
 test('(0.6.205) a proposal of Moodix AI that sets a bar of « Plus de réglages » opens it; one set with a piece does not', async () => {
-  const said = [],
-    krea = kreaWithDenoise();
+  const krea = kreaWithDenoise();
   krea.settings.push({ key: 'shift', type: 'number', min: 0, max: 1, default: 0.5 });
-  const page = await studioPage({ create_image: [krea] }, {}, { runs: [], cursor: said, targets: true });
+  const page = await studioPage({ create_image: [krea] }, {}, { runs: [], targets: true });
   const { body, studio, restore } = page;
   try {
     const proposal = kreaProposal({ denoise: 0.7 });
     proposal.plan.parameters.shift = 0.8;
     proposal.plan.editable.parameters.push({ key: 'shift', type: 'number', value: 0.8, min: 0, max: 1 });
     const answer = studio.propose(proposal, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     const shift = body.find('studio-bar').find(bar => bar.dataset.ai === 'setting-shift');
     assert.deepEqual(
       [body.find('studio-more-pill')[0].attributes['aria-expanded'], body.find('studio-rare')[0].hidden, shift.attributes['aria-valuetext']],
@@ -9785,7 +9734,7 @@ test('(0.6.205) a proposal of Moodix AI that sets a bar of « Plus de réglages 
     );
     // (Its help above it, as every bar of the column: only a bar in a window says it beside the window.)
     assert.equal(body.find('studio-rare')[0].find('studio-bar-line')[0].dataset.tipSide, undefined);
-    // « Débruitage » is not among them: in the window of its image, where the pointer set it first. (0.6.206)
+    // « Débruitage » is not among them: in the window of its image, set first. (0.6.206)
     // One thing open at a time: that window closed for « Plus de réglages », the last one set.
     assert.deepEqual(body.find('studio-rare')[0].find('studio-bar').map(bar => bar.dataset.ai), ['setting-shift']);
     assert.deepEqual(body.find('studio-piece-window'), []);
@@ -9801,18 +9750,15 @@ test('(0.6.205) a proposal of Moodix AI that sets a bar of « Plus de réglages 
   }
   // The other way round (a model whose settings come in that order), the bar of « Plus de réglages » first,
   // then the one of the piece: that window is the one left open, « Plus de réglages » closed for it.
-  const words = [],
-    reversed = kreaWithDenoise();
+  const reversed = kreaWithDenoise();
   reversed.settings.unshift({ key: 'shift', type: 'number', min: 0, max: 1, default: 0.5 });
-  const other = await studioPage({ create_image: [reversed] }, {}, { runs: [], cursor: words, targets: true });
+  const other = await studioPage({ create_image: [reversed] }, {}, { runs: [], targets: true });
   try {
     const proposal = kreaProposal({ denoise: 0.62 });
     proposal.plan.parameters.shift = 0.3;
     proposal.plan.editable.parameters.push({ key: 'shift', type: 'number', value: 0.3, min: 0, max: 1 });
     const answer = other.studio.propose(proposal, new AbortController().signal);
-    await until(() => words.includes('attend votre accord'));
-    const [first, then] = ['règle décalage (shift)', 'règle débruitage'].map(step => words.indexOf(step));
-    assert.ok(first >= 0 && first < then, words.join(' | '));
+    await until(setAndWaiting(other));
     assert.deepEqual(
       [
         other.body.find('studio-piece-window').map(pane => pane.find('studio-bar')[0].attributes['aria-valuetext']),
@@ -9918,17 +9864,14 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
   } finally {
     restore();
   }
-  // A proposal that sets a field of it (« Étapes »): the window is opened for it, where the pointer goes and the
-  // user sees the value (closed, the pointer went to a field that was not shown).
-  const said = [],
-    proposed = await studioPage({ create_image: [krea] }, {}, { runs: [], cursor: said, targets: true });
+  // A proposal that sets a field of it (« Étapes »): the window is opened for it, where the user sees the value.
+  const proposed = await studioPage({ create_image: [krea] }, {}, { runs: [], targets: true });
   try {
     const proposal = kreaProposal({ image: false });
     proposal.plan.parameters.steps = 12;
     proposal.plan.editable.parameters.push({ key: 'steps', type: 'integer', value: 12, min: 1, max: 50 });
     const answer = proposed.studio.propose(proposal, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.ok(said.includes('règle étapes'), said.join(' | '));
+    await until(setAndWaiting(proposed));
     const steps = proposed.body.find('studio-rare')[0].find('studio-field').map(line => [line.find('studio-label')[0].textContent, line.children[1].value]);
     assert.deepEqual(
       [proposed.body.find('studio-more-window')[0].hidden, proposed.body.find('studio-more-pill')[0].attributes['aria-expanded'], steps],
@@ -10004,22 +9947,23 @@ function kreaProposal({ denoise = 0.7, image = true, id = 'q' } = {}) {
   };
 }
 
-test('a proposal of Moodix AI sets « Débruitage » with the pointer; changed by the user, it goes with « Générer »; without an image it is left alone', async () => {
-  const said = [];
+test('Moodix AI sets « Débruitage », lit when named; changed, it goes with « Générer »; no image, none', async () => {
   const page = await studioPage(
     { create_image: [kreaWithDenoise()] },
     { 'tools/revise': ({ edits }) => ({ requestId: 'q2', approvalToken: 't2', revised: edits }) },
-    { runs: [], cursor: said, targets: true },
+    { runs: [], targets: true },
   );
   const { body, studio, asked, restore } = page;
   const revisions = () => asked.filter(([route]) => route === 'tools/revise').map(([, sent]) => sent.edits);
   try {
-    // 0.7 proposed with its image: the pointer sets the bar, as its other settings.
-    let answer = studio.propose(kreaProposal({ denoise: 0.7 }), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.ok(said.includes('règle débruitage'), said.join(' | '));
-    // (0.6.205) The window of the image to modify was opened for it, and is left open: the pointer goes to
-    // nothing hidden, and the user sees the value set. « Plus de réglages » stays closed: it is not there.
+    // 0.7 proposed with its image, named by its call: the bar is set, as its other settings, and lit (0.6.539).
+    const named = kreaProposal({ denoise: 0.7 });
+    named.call.function.arguments = JSON.stringify({ prompt: named.plan.prompt, denoise: 0.7 });
+    let answer = studio.propose(named, new AbortController().signal);
+    await until(setAndWaiting(page));
+    assert.ok(litOf(page).includes('setting-denoise'), litOf(page).join(' | '));
+    // (0.6.205) The window of the image to modify was opened for it, and is left open: the user sees the value
+    // set. « Plus de réglages » stays closed: it is not there.
     assert.deepEqual(body.find('studio-piece-window').map(pane => pane.attributes['aria-label']), ['Image à modifier']);
     assert.equal(body.find('studio-more-pill')[0].attributes['aria-expanded'], 'false');
     assert.match(body.find('studio-slot')[0].className, /is-filled/);
@@ -10031,11 +9975,10 @@ test('a proposal of Moodix AI sets « Débruitage » with the pointer; changed b
     assert.deepEqual(revisions(), [{ denoise: 0.66 }]);
     await studio.settled({ record: null });
 
-    // Proposed at the value the Studio shows already: nothing to move, nothing to send.
-    said.length = 0;
+    // Proposed at the value the Studio shows already, its call naming nothing: nothing lit, nothing to send.
     answer = studio.propose(kreaProposal({ denoise: 0.66, id: 'r' }), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.equal(said.includes('règle débruitage'), false, said.join(' | '));
+    await until(setAndWaiting(page));
+    assert.equal(litOf(page).includes('setting-denoise'), false, litOf(page).join(' | '));
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
     assert.equal(revisions().length, 1);
@@ -10043,10 +9986,9 @@ test('a proposal of Moodix AI sets « Débruitage » with the pointer; changed b
 
     // A proposal without an image to modify (its job says 1): the Studio keeps its own value, shown
     // nowhere (no image, no bar), and sends nothing of it.
-    said.length = 0;
     answer = studio.propose(kreaProposal({ image: false, id: 's' }), new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
-    assert.equal(said.includes('règle débruitage'), false);
+    await until(setAndWaiting(page));
+    assert.equal(litOf(page).includes('setting-denoise'), false);
     assert.equal(denoiseShown(body), null);
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
@@ -13089,7 +13031,7 @@ test('the model of a request is found by its identifier, not by a name two model
     page = await studioPage(
       { create_image: [first, { ...first, id: 'w2', seeded: true }] },
       {},
-      { cursor: said, targets: true, extra: { making: () => take } },
+      { targets: true, extra: { making: () => take } },
     );
   try {
     const { body, studio } = page,
@@ -13100,7 +13042,7 @@ test('the model of a request is found by its identifier, not by a name two model
       shown = () => [body.find('studio-model-pick')[0].value, seed()];
     // Proposed by Moodix AI.
     const answer = studio.propose(request, new AbortController().signal);
-    await until(() => said.includes('attend votre accord'));
+    await until(setAndWaiting(page));
     assert.deepEqual(shown(), ['w2', '3']);
     studio.decline();
     await answer;
@@ -13140,41 +13082,23 @@ test('the words of Moodix AI keep a size written with a star, « 1024*1024 » (0
 });
 
 
-test('the pointer of Moodix AI hidden before its first frame does not come back visible after it (0.6.406)', async () => {
-  // « is-visible » was added by the frame that followed, on a pointer hidden meanwhile: at its next move it
-  // was there at once, without its fade.
-  const { setupPointer } = await import('../public/studio-pointer.mjs');
-  const classes = new Set(),
-    frames = [],
-    timers = [],
-    cursor = {
-      hidden: true,
-      style: { setProperty() {} },
-      classList: { add: name => classes.add(name), remove: name => classes.delete(name), toggle() {} },
-      querySelector: () => null,
-    },
-    label = { offsetWidth: 100, style: {} },
-    text = { textContent: '', closest: () => label },
-    host = {
-      innerWidth: 1280,
-      matchMedia: () => ({ matches: false }),
-      requestAnimationFrame: run => frames.push(run),
-      setTimeout: run => timers.push(run),
-    },
-    pointer = setupPointer({ cursor, text, host }),
-    target = { getBoundingClientRect: () => ({ left: 100, top: 300, width: 40, height: 40 }) },
-    pass = queue => queue.splice(0).forEach(run => run());
-  pointer.move(target, 'pose la prise 1');
-  // A step given up at once: hidden before the frame in which it fades in.
-  pointer.hide();
-  pass(frames);
-  pass(timers);
-  assert.deepEqual([[...classes], cursor.hidden, pointer.visible], [[], true, false]);
-  // Shown again, it fades in as the first time: placed, then visible one frame later.
-  pointer.move(target, 'pose la prise 1');
-  assert.deepEqual([[...classes], cursor.hidden], [['is-placing'], false]);
-  pass(frames);
-  assert.deepEqual([[...classes], cursor.hidden, pointer.visible], [['is-visible'], false, true]);
+test('(0.6.539) the pointer of Moodix AI is gone: no module, no element, no style; its light never moves', async () => {
+  const { readFile, access } = await import('node:fs/promises'),
+    read = name => readFile(new URL('../' + name, import.meta.url), 'utf8'),
+    [studio, css, html, server] = await Promise.all(
+      ['public/studio.mjs', 'public/moodix.css', 'public/index.html', 'server.mjs'].map(read),
+    );
+  await assert.rejects(access(new URL('../public/studio-pointer.mjs', import.meta.url)));
+  for (const text of [studio, css, html, server]) assert.doesNotMatch(text, /studio-pointer|ai-cursor|setupPointer/);
+  assert.doesNotMatch(css, /data-ai-active|data-ai-touched/);
+  // The light (the mock-up of 1/12): fixed, no fade, nothing that blinks or moves.
+  const block = /\n\/\* -+ the light of Moodix AI[\s\S]*?\n\.studio-stop-word \{[^}]*\}/,
+    light = css.replace(/\r\n/g, '\n').match(block);
+  assert.ok(light, 'the block of the light');
+  assert.doesNotMatch(light[0], /transition|animation|@keyframes|opacity/);
+  assert.match(light[0], /\.ai-lit \{[^}]*border: 1px solid var\(--ai-lit\);/);
+  assert.match(light[0], /\.ai-lit-mark \{[^}]*border-radius: 50%;/);
+  assert.match(html, /<symbol id="i-lit" viewBox="0 0 32 32">/);
 });
 
 

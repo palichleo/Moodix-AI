@@ -105,7 +105,6 @@ const staticFiles = new Map([
   ['/fonts/Jost-latin-ext.woff2', ['fonts/Jost-latin-ext.woff2', 'font/woff2']],
   ['/assets/tramage-64.png', ['assets/tramage-64.png', 'image/png']],
   ['/fonts/JetBrainsMono-Variable.ttf', ['fonts/JetBrainsMono-Variable.ttf', 'font/ttf']],
-  ['/studio-pointer.mjs', ['studio-pointer.mjs', 'text/javascript; charset=utf-8']],
   ['/studio-explain.mjs', ['studio-explain.mjs', 'text/javascript; charset=utf-8']],
   ['/montage.mjs', ['montage.mjs', 'text/javascript; charset=utf-8']],
   ['/montage-model.mjs', ['montage-model.mjs', 'text/javascript; charset=utf-8']],
@@ -3527,11 +3526,13 @@ export async function createApplication({
                     request.brief = true;
                     request.cardBrief = capable ? CAPABLE_CARD : cardBrief();
                     request.studioBrief = capable ? CAPABLE_STUDIO : studioBrief();
+                    // (0.6.538) It waits for the user whatever the settings: the server holds it (execute).
+                    request.autoAllow = runtime.hold(request.requestId);
                   }
                   // (0.6.428) Spared its words because the local model had talked (`talked`), not
                   // because the user had seen this proposal: it does not start by itself either.
                   else if (request && !request.missing && !capable && !seenBefore(body.messages, request.call ?? call))
-                    request.autoAllow = false;
+                    request.autoAllow = runtime.hold(request.requestId);
                   // Said where the user confirms: what the prompt was written from.
                   if (replacing && request)
                     request.notes = [

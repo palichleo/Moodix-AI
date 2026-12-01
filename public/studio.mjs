@@ -4,7 +4,6 @@ import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { ACTION_TIPS, outputActions } from './output-actions.mjs';
-import { setupPointer } from './studio-pointer.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
@@ -273,7 +272,7 @@ const WHO = {
 /**
  * (0.6.206) Whether a setting of a workflow is one of « Plus de réglages »: not the lyrics of a song (under the
  * prompt), nor who is who (in the windows of its pieces), nor the length of a sound (on the bar of Durée). One
- * rule for its lines and for the pointer of Moodix AI, which opens its window for them.
+ * rule for its lines and for Moodix AI, which opens its window for them.
  */
 const rareSetting = setting =>
   !(setting.key === 'lyrics' && setting.type === 'string') &&
@@ -435,7 +434,7 @@ export function proposedValues(request, offered = []) {
   const settings = {},
     roles = references.map(ref => ref.role),
     // (0.6.102) What its workflow fixes is no choice of Moodix AI: shown at once, as it will be made,
-    // the pointer does not set it (a size « Fixe » neither: `assistantSize`).
+    // it is not lit (a size « Fixe » neither: `assistantSize`).
     fixed = new Set((workflow?.settings ?? []).filter(setting => setting.fixed).map(setting => setting.key));
   // (Not a setting read only with an input the proposal does not have: the Studio keeps its own.)
   for (const setting of workflow?.settings ?? [])
@@ -501,7 +500,7 @@ export function setupStudio({
   elsewhere = () => '',
   // The name of a conversation, said where the Studio is held by it.
   nameOf = () => '',
-  // The few seconds the pointer of Moodix AI sets the Studio begin (true) or end (false).
+  // The moment Moodix AI sets the Studio begins (true) or ends (false).
   onLock = () => {},
   // Runs an approved proposal in the conversation and writes it there; the result of the
   // generation. Without it, the Studio follows the job itself and nothing is written.
@@ -515,7 +514,7 @@ export function setupStudio({
   // Resolves once the page has stopped moving (a change of view): drawing the Studio again then
   // made the movement stutter.
   afterMove = () => Promise.resolve(),
-  // The pace of the pointer: 1 as it is seen, 0 at once (the tests).
+  // The pace of what moves: 1 as it is seen, 0 at once (the tests).
   pace = 1,
   // The last generation left the card held (its engine did not say it let it go): « Libérer le GPU ».
   gpuBlocked = () => false,
@@ -528,6 +527,8 @@ export function setupStudio({
   mark = null,
   // « Agent »: opens the chat of Moodix AI, as the band at the foot of the Studio did.
   openAgent = () => {},
+  // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
+  openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
   openStudio = () => {},
   // The take of the Chat being made in the conversation shown (0.6.96): { request, running, label,
@@ -588,7 +589,11 @@ export function setupStudio({
     blankLines = null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
     proposal = null, // a proposal of Moodix AI waiting for « Générer »
     checking = null, // { record, resolve }: the character Moodix AI made, waiting for the user
-    ai = null, // { stopped, active, touched } while the pointer sets the Studio
+    ai = null, // { stopped } while Moodix AI sets the Studio (its prompt written from a video, writeScene)
+    // (0.6.539) What Moodix AI set, lit until the user changes it or its creation is made:
+    // { conversation, mode, keys, values } (litFor).
+    lit = null,
+    aimed = [], // [element, key] of the drawing under way: the fields that may wear the light (lightUp)
     seenConversation, // the conversation the creations were read for
     runsFor, // where they were read from: the conversation and its project (where)
     runsStale = false, // something was made elsewhere since
@@ -754,8 +759,9 @@ export function setupStudio({
   picker.accept = 'image/png,image/jpeg,image/webp';
   picker.hidden = true;
   $('studio-view')?.append(picker);
-  const cursor = $('ai-cursor'),
-    pointer = cursor ? setupPointer({ cursor, text: $('ai-cursor-text') ?? cursor }) : null;
+  // (0.6.539) Less motion asked: what writes itself (the wand) is written at once; without a browser (the tests) too.
+  const stillAsked = () =>
+    !pace || !globalThis.matchMedia || Boolean(globalThis.matchMedia('(prefers-reduced-motion: reduce)')?.matches);
 
   const modeOf = id => MODES.find(item => item.id === id);
   /**
@@ -995,14 +1001,103 @@ export function setupStudio({
     // (0.6.452) The microphone of the dictation in the field of the Arrangeur.
     dictation,
   });
-  // The setting Moodix AI is changing wears a ring, those it has set a fine trace, while it works.
-  // Once it has stopped, nothing is framed any more. (0.6.92: no mark on the settings it may change
-  // any more; there would be one on almost every setting.)
+  // What a setting is to Moodix AI (`data-ai`): the field it may set. (0.6.539) The fields it set wear a fixed light,
+  // put on once the Studio is drawn (lightUp).
   function aiTarget(element, key) {
     element.dataset.ai = key;
-    if (ai?.active === key) element.setAttribute('data-ai-active', '');
-    if (ai?.touched.has(key)) element.setAttribute('data-ai-touched', '');
+    aimed.push([element, key]);
     return element;
+  }
+  // (0.6.539) Where the light of a field is seen: its line, its block, its case (the mock-up of 1/12).
+  const LIT_HOSTS =
+    '.studio-prompt-field, .studio-set-block, .studio-bar-line, .studio-set-line, .studio-field, ' +
+    '.studio-slot, .kind-tabs';
+  /**
+   * (0.6.539) What a proposal of Moodix AI set, from the arguments of its call (never from what differs): its kind, its
+   * prompt, and what the call named (model, format, length, size, seed, settings, the images it put in their cases).
+   */
+  function litFor(current, workflow) {
+    const { request, values } = current,
+      args = calledArgs(request),
+      named = key => args[key] !== undefined && args[key] !== null,
+      keys = new Set(['kind']);
+    if (String(values.prompt ?? '').trim()) keys.add('prompt');
+    if (named('workflow') || named('workflow_id')) keys.add('model');
+    // (What its workflow fixes is no choice of Moodix AI, named or not: never lit, 0.6.102.)
+    if (named('format') && values.sizeFree) keys.add('ratio');
+    if ([args.duration, args.seconds].some(Number.isFinite) && values.framesFree && workflow.lengths)
+      keys.add('duration');
+    if (['width', 'height', 'size', 'resolution'].some(named) && values.sizeFree) keys.add('size');
+    if (named('seed') && values.seedFree) keys.add('seed');
+    for (const setting of workflow.settings ?? [])
+      if (named(setting.key) && values.settingsFree[setting.key]) keys.add('setting-' + setting.key);
+    for (const entry of referenceInputs(values.references)) keys.add(`slot:${entry.role}-${entry.index}`);
+    // (0.6.540) Its summary, kept at the top of the screen as long as its light is shown.
+    const made = { conversation: conversation(), mode: current.mode, keys, explain: current.explain ?? null };
+    // What each one is set to: changed since, by the user or by anything else, it is lit no more (lightUp).
+    made.values = new Map([...keys].map(key => [key, litValue(made, key)]));
+    return made;
+  }
+  /** (0.6.539) The call as the model wrote it: the arguments of the request are those the server completed. */
+  const calledArgs = request => (request.call ? argsOf(request.call) : (request.args ?? {}));
+  /** The arguments of a call as the model wrote them; {} when they cannot be read. */
+  function argsOf(call) {
+    try {
+      const args = JSON.parse(call?.function?.arguments || '{}');
+      return args && typeof args === 'object' ? args : {};
+    } catch {
+      return {};
+    }
+  }
+  /** (0.6.539) What a lit field holds now in the draft of its mode (`key` of litFor). */
+  function litValue(shown, key) {
+    const draft = drafts[shown.mode];
+    if (key === 'kind') return shown.mode;
+    if (key === 'prompt') return draft.prompt;
+    if (key === 'model') return draft.workflow;
+    if (key === 'ratio') return draft.format;
+    if (key === 'size') return draft.size;
+    if (key === 'duration') return draft[extending ? 'extension' : 'length'];
+    if (key === 'seed') return draft.seed;
+    if (key.startsWith('setting-')) return JSON.stringify(draft.settings[draft.workflow]?.[key.slice(8)] ?? null);
+    const [, role, index] = key.match(/^slot:(.+)-(\d+)$/) ?? [],
+      item = role ? draft.inputs[role]?.[Number(index)] : null;
+    return JSON.stringify(item?.source ?? item?.preview ?? null);
+  }
+  const litShown = () => (lit && lit.mode === mode && lit.conversation === conversation() ? lit : null);
+  /** (0.6.539) The light on the fields of this drawing that Moodix AI set: a fixed frame, its Éclipse at the corner. */
+  function lightUp() {
+    const shown = litShown();
+    for (const key of shown?.keys ?? []) if (litValue(shown, key) !== shown.values.get(key)) shown.keys.delete(key);
+    for (const [element, key] of aimed.splice(0)) {
+      if (!shown?.keys.has(key)) continue;
+      const host = element.closest?.(LIT_HOSTS) ?? element;
+      if (host.dataset.aiLit) continue;
+      host.dataset.aiLit = key;
+      const glow = node('span', 'ai-lit'),
+        mark = node('span', 'ai-lit-mark');
+      glow.setAttribute('aria-hidden', 'true');
+      mark.dataset.tip = 'Réglé par Moodix AI';
+      mark.append(icon('lit'));
+      glow.append(mark);
+      host.append(glow);
+    }
+  }
+  /** (0.6.539) The user changed a lit field (`event`): its light goes at once, the others stay. */
+  function unlight(event) {
+    const host = event.target?.closest?.('[data-ai-lit]'),
+      key = host?.dataset?.aiLit;
+    if (!lit || !key) return;
+    lit.keys.delete(key);
+    putOut(host);
+  }
+  /** (0.6.539) The light of `host` taken off (a node without remove(): the pages of the tests). */
+  function putOut(host) {
+    delete host.dataset.aiLit;
+    const all = [...(host.children ?? [])],
+      glows = all.filter(child => child.className === 'ai-lit');
+    for (const glow of glows) if (glow.remove) glow.remove();
+    if (glows.some(glow => !glow.remove)) host.replaceChildren(...all.filter(child => !glows.includes(child)));
   }
   function field(label, control, { help, tip, side = '', wide = false } = {}) {
     const wrapper = node('label', 'studio-field' + (wide ? ' is-wide' : '')),
@@ -1101,11 +1196,9 @@ export function setupStudio({
     const format = formatOf(image.width, image.height);
     if (format) Object.assign(draft, { format: format.id, size: null });
   }
-  // The take the pointer of Moodix AI carries: { id, role, index, preview, over } (over: above its case).
-  let aiCarry = null;
   // While Moodix AI sets the Studio, the whole Studio is locked (16/11): no click, no key, no drop
-  // reaches it (inert), and nothing stops the pointer. It is the user's again when the pointer rests
-  // on « Générer » (settings, « Refuser », « Générer »), or when the proposal goes.
+  // reaches it (inert). (0.6.539) It is set at once: locked only while its prompt is written from a video
+  // (writeScene); then the user's again (settings, « Refuser », « Générer »), or when the proposal goes.
   let aiWorking = false;
   // The last picture of a take in progress: veiled on the screen when the card stays held (54).
   let seenPreview = '';
@@ -1116,7 +1209,7 @@ export function setupStudio({
     aiWorking = on;
     const view = $('studio-view');
     if (view) view.inert = on;
-    // The page holds its places too meanwhile (0.6.81): the pointer sets the Studio on screen.
+    // The page holds its places too meanwhile (0.6.81): Moodix AI sets the Studio on screen.
     if (changed) onLock(on);
   }
   // The slot an image is being dragged from: dropped on another, the image changes role.
@@ -1216,14 +1309,13 @@ export function setupStudio({
       refused = clash.length ? `Ne se combine pas avec : ${clash.map(other => ROLES[other]).join(', ')}` : '',
       // The inputs of a proposal are those Moodix AI chose: they change role, not image.
       chosenByAi = answering(),
-      // The case the pointer of Moodix AI brings its take to: grown, the take shown in it.
-      aiOver = Boolean(aiCarry?.over && aiCarry.role === role && aiCarry.index === index),
       tile = node(
         'div',
-        'studio-slot' + (value ? ' is-filled' : '') + (refused ? ' is-blocked' : '') + (off ? ' is-off' : '') + (aiOver ? ' is-target' : ''),
+        'studio-slot' + (value ? ' is-filled' : '') + (refused ? ' is-blocked' : '') + (off ? ' is-off' : ''),
       );
     tile.dataset.slot = role + '-' + index;
-    if (aiOver && aiCarry.preview) tile.style.setProperty?.('--carried', `url("${aiCarry.preview}")`);
+    // (0.6.539) The case of an image Moodix AI put there wears its light (lightUp).
+    if (value) aimed.push([tile, `slot:${role}-${index}`]);
     const pick = button('studio-slot-pick', '', () => {
       // (0.6.202) Kept for a model that takes it: a click says so, as its tooltip does.
       if (off) return notice(off);
@@ -5215,7 +5307,7 @@ export function setupStudio({
       draft.before = text;
       // The text rewritten writes itself in the box, in half a second (at once with less motion).
       const box = document.querySelector?.('#studio-view [data-ai="prompt"]');
-      if (box && pointer && !pointer.reduced()) {
+      if (box && !stillAsked()) {
         const step = Math.max(2, Math.ceil(result.prompt.length / 36));
         for (let index = step; index < result.prompt.length + step; index += step) {
           box.value = result.prompt.slice(0, index);
@@ -5266,10 +5358,9 @@ export function setupStudio({
       // The user wrote their own meanwhile: theirs stays.
       if (draft.prompt !== before) return;
       draft.before = before;
-      enriching = false;
-      render();
-      if (ai && !ai.stopped) await typePrompt(draft, result.prompt);
+      // (0.6.539) Written at once, as all that Moodix AI sets: lit as its own.
       draft.prompt = result.prompt;
+      lit?.values.set('prompt', draft.prompt);
     } catch (error) {
       // Stopped with the turn: nothing to say.
       if (!signal?.aborted) notice('Prompt de Moodix AI gardé : ' + error.message);
@@ -6026,6 +6117,8 @@ export function setupStudio({
           // (0.6.142) In the Studio of before the conversations, a take of the bobine leaves the screen of the mode as it was.
           if (record && !onTake?.montage) {
             kept[asked] = record;
+            // (0.6.539) A creation made: what Moodix AI had set is lit no more (stopped, it stayed lit).
+            if (lit?.mode === asked) lit = null;
             // (0.6.256) Agrandie or interpolée: on the screen, its page left (as a continuation is once made).
             if (wanted.finish && finishing?.record.id === wanted.finish.record.id) finishing = null;
             // Made from what was looked at: those settings are the user's now, nothing to come back to.
@@ -6254,7 +6347,8 @@ export function setupStudio({
       go.title = workTip();
     }
     if (line) {
-      line.hidden = false;
+      // (0.6.540) Not over the summary of Moodix AI, said in its place while its take is made (render).
+      line.hidden = Boolean(litShown()?.explain);
       line.textContent = working.label || '';
       // (Its time stays beside it: the words of the step change, not the count.)
       if (elapsedNode) line.append(elapsedNode);
@@ -6295,73 +6389,13 @@ export function setupStudio({
   }
 
   // ------------------------------------------------------------------ Moodix AI sets the Studio
-  /** Said to screen readers while the pointer works; nothing shown: a touch of the user takes over. */
+  /** Said to screen readers as Moodix AI sets the Studio. */
   function status(on) {
     const live = $('live-status');
     if (live && on) live.textContent = 'Moodix AI règle le Studio.';
   }
-  /** Where the pointer goes for a setting: the element that wears its key. */
-  const targetOf = key => {
-    if (key !== 'kind') return document.querySelector?.(`#studio-view [data-ai="${key}"]`);
-    const tab = document.querySelector?.(`#studio-kinds [data-mode="${proposal?.mode ?? mode}"]`);
-    return tab && tab.checkVisibility?.({ visibilityProperty: true }) !== false ? tab : null;
-  };
   /**
-   * The pointer glides to `element` (0.25 s), saying what it does; false once it was stopped. The
-   * first time it appears there, without a way to go: nothing to wait for.
-   */
-  async function glide(element, label, anchor) {
-    if (!ai || ai.stopped) return false;
-    const travels = Boolean(pointer?.visible);
-    pointer?.move(element, label, anchor);
-    await wait(pointer?.reduced() || !travels ? 0 : 260);
-    return Boolean(ai && !ai.stopped);
-  }
-  /**
-   * One step of the pointer, the whole animation in 2 to 3 s (16/11): it goes (0.25 s), it rings, it
-   * sets, it leaves a trace. `hold`: what the change itself takes, a model or a setting 0.3 s (the
-   * ring, the new value, the trace); a bar moves in its own 0.3 s, a prompt is written in 1 s at most.
-   */
-  async function stepTo(key, label, apply, { anchor, hold = 0, rare = false } = {}) {
-    if (!ai || ai.stopped) return false;
-    // The prompt is written without a mark (studio-maquette.md): no ring, no trace on it.
-    const marked = key !== 'prompt';
-    // `rare`: a setting under « Plus de réglages », opened for it: the pointer does not go to what
-    // is folded, and the user sees the value it sets, theirs to change before « Générer ».
-    if (rare) {
-      advanced = true;
-      pieceOpen = null;
-    }
-    // (0.6.204) A setting that lives in the window of a piece (who is who; 0.6.205, « Débruitage »): its window
-    // opened for it, for the same reason, and left open: the user sees the value set there, as under « Plus de
-    // réglages » (one window at a time: the last piece set).
-    const inWindow = windowOf(key);
-    if (inWindow) {
-      pieceOpen = inWindow;
-      advanced = false;
-    }
-    ai.active = marked ? key : null;
-    render();
-    // (Its window is shown once on the page: the pointer goes to its field where it is then.)
-    if (inWindow) await null;
-    if (!(await glide(targetOf(key), label, anchor))) return false;
-    if (hold) await wait(hold / 2);
-    await apply();
-    if (hold) {
-      render();
-      await wait(hold / 2);
-    }
-    if (!ai || ai.stopped) return false;
-    if (marked) ai.touched.add(key);
-    ai.active = null;
-    render();
-    // (Drawn again, its window is shown once on the page: the pointer follows its field there.)
-    if (inWindow) await null;
-    pointer?.follow(targetOf(key), anchor);
-    return Boolean(ai && !ai.stopped);
-  }
-  /**
-   * (0.6.204) The piece whose window holds the setting the pointer goes to (`key`: « setting-subject »), when
+   * (0.6.204) The piece whose window holds the setting Moodix AI sets (`key`: « setting-subject »), when
    * that piece is given; null for a setting of the column.
    */
   function windowOf(key) {
@@ -6382,69 +6416,10 @@ export function setupStudio({
     if (role === 'camera') return index === 0 ? (drafts[mode].camera ?? null) : null;
     return drafts[mode].inputs[role]?.[index] ?? null;
   }
-  /** The prompt written as it is typed: about 40 letters a second, 1 s at most whatever its length (16/11). */
-  async function typePrompt(draft, text, { instant = false } = {}) {
-    const box = document.querySelector?.('#studio-view [data-ai="prompt"]');
-    if (instant || pointer?.reduced() || !box) {
-      draft.prompt = text;
-      return;
-    }
-    const length = Math.min(1000, (text.length / 40) * 1000),
-      ticks = Math.max(1, Math.round(length / 33)),
-      step = Math.max(1, Math.ceil(text.length / ticks));
-    for (let index = step; index < text.length + step; index += step) {
-      if (!ai || ai.stopped) return;
-      draft.prompt = text.slice(0, index);
-      box.value = draft.prompt;
-      box.scrollTop = box.scrollHeight;
-      // (0.6.200) Nothing said on the empty screen under the words being written.
-      sayBlank();
-      await wait(length / ticks);
-    }
-    draft.prompt = text;
-  }
-  // Where a take goes, said by the pointer: « pose la prise 26 en fin », « pose la prise 2 comme sujet » (0.6.190).
-  const WHERE = {
-    start_image: 'en début',
-    end_image: 'en fin',
-    reference: 'comme sujet',
-    source: 'à modifier',
-    source_video: 'en vidéo à suivre',
-  };
   /**
-   * A take of the project put in its case (studio-maquette.md, step 2): the pointer goes to the case
-   * carrying the take, the case grows and shows it (0.2 s), and it is put down. A reference that is
-   * no take is put at once.
-   */
-  async function dragIn(draft, entry, { instant = false } = {}) {
-    const put = () => ((draft.inputs[entry.role] ??= [])[entry.index] = entry.item);
-    const record = entry.ref.output_id ? runs.find(item => item.id === entry.ref.output_id) : null,
-      take = record?.outputs?.[entry.ref.output_index ?? 0]?.take;
-    if (instant || !pointer || pointer.reduced() || !record) {
-      put();
-      return true;
-    }
-    const label = 'pose ' + (Number.isInteger(take) ? 'la prise ' + take : 'l’image') + ' ' + (WHERE[entry.role] ?? ''),
-      caseOf = () => document.querySelector?.(`#studio-view .studio-slot[data-slot="${entry.role}-${entry.index}"]`);
-    aiCarry = { id: record.id, role: entry.role, index: entry.index, preview: entry.item.preview, over: false };
-    pointer.carry(entry.item.preview, Number.isInteger(take) ? 'PRISE ' + take : '');
-    render();
-    if (!(await glide(caseOf(), label))) return false;
-    aiCarry.over = true;
-    render();
-    // It marks 0.2 s over its case (16/11): the case grown, the take shown in it.
-    await wait(200);
-    if (!ai || ai.stopped) return false;
-    put();
-    aiCarry = null;
-    pointer.carry(null);
-    render();
-    return Boolean(ai && !ai.stopped);
-  }
-  /**
-   * Shows a proposal of Moodix AI in the Studio. What its workflow leaves to the assistant is
-   * set by the pointer, the rest is shown as it will be made; the pointer stops on « Générer »
-   * and waits. Resolves 'once' when the user generates (their changes sent first), 'deny' when
+   * Shows a proposal of Moodix AI in the Studio, set at once (0.6.539): what its call named wears a fixed
+   * light, the rest is shown as it will be made, and « Générer » waits for the user, or it starts by itself
+   * as the settings allow. Resolves 'once' when the user generates (their changes sent first), 'deny' when
    * they decline; rejects when the turn is stopped. `said`: the words Moodix AI wrote for it, said at
    * the top of the screen meanwhile ('' when it wrote none: the Studio says the proposal in a sentence
    * of its own, 0.6.95); `purpose`: 'character', the image of a character made for a replacement.
@@ -6454,12 +6429,14 @@ export function setupStudio({
     return new Promise((resolve, reject) => {
       const settle = () => {
         signal?.removeEventListener('abort', abort);
-        endPointer();
+        endSetUp();
       };
       const abort = () => {
         settle();
         proposal = null;
         failure = '';
+        // (0.6.539) Stopped before « Générer »: nothing of it is lit any more.
+        lit = null;
         // (0.6.316) What it set is given back, as when declined: stopped during « Préparation… » of « Générer »
         // on it, its seed stayed for every creation by hand after it, and the page « Générer la suite ».
         if (mine.extending) extending = null;
@@ -6473,11 +6450,11 @@ export function setupStudio({
         request,
         mode: target,
         values: null,
-        touched: new Set(),
         signal,
         // What Moodix AI understood, at the top of the screen, and its prompt folded under it, until
         // the proposal is answered (0.6.95): one line made for it, moved from one drawing to the next.
-        explain: explanation({ node, icon, said, request, purpose }),
+        // (0.6.540) Its summary stays while its take is made, with the light (lit.explain).
+        explain: explanation({ node, icon, said, request, purpose, onBack: () => openConversation() }),
         fold: { open: false, cut: false },
         resolve: decision => {
           settle();
@@ -6488,12 +6465,12 @@ export function setupStudio({
       // Its conversation, the one shown (0.6.81): left meanwhile, the proposal waits there.
       holdAt();
       signal?.addEventListener('abort', abort, { once: true });
-      // Locked from now until the pointer rests on « Générer », or the proposal goes (endPointer).
+      // Locked from now until it is set (setUp), or the proposal goes (endSetUp).
       lockStudio(true);
       failure = '';
       const shown = reveal();
       void (async () => {
-        // The Studio comes on screen first (from the chat, its movement), then the pointer works.
+        // The Studio comes on screen first (from the chat, its movement), then it is set.
         try {
           await shown;
         } catch {
@@ -6519,11 +6496,17 @@ export function setupStudio({
           return;
         }
         proposal.values = proposedValues(request, here());
-        await animate(proposal);
+        await setUp(proposal);
       })();
     });
   }
-  async function animate(current) {
+  /**
+   * (0.6.539) A proposal set in the Studio at once: no pointer any more (the mock-up of 1/12). Its kind, its model,
+   * its prompt, its images in their cases, its format, its length and its settings (their window, or « Plus de
+   * réglages », opened on them), as the user will see them made. What its call named is lit (litFor), until the user
+   * touches it or it is made; then « Générer » waits for the user, or it starts by itself as the settings allow.
+   */
+  async function setUp(current) {
     const { values, request } = current,
       target = current.mode,
       list = offered(values.verb),
@@ -6533,7 +6516,7 @@ export function setupStudio({
       lockStudio(false);
       return render();
     }
-    ai = { stopped: false, active: null, touched: new Set() };
+    ai = { stopped: false };
     status(true);
     // What the assistant may not change is shown at once, as it will be made.
     // (0.6.244) A clip it continues is continued, whatever was being done to its camera.
@@ -6579,60 +6562,29 @@ export function setupStudio({
     Object.assign(draft, values.boxes ? { boxes: values.boxes, layout: true } : { layout: false });
     for (const [key, value] of Object.entries(values.settings))
       if (!values.settingsFree[key]) (draft.settings[workflow.id] ??= {})[key] = value;
-    const steps = [];
-    if (mode !== target) steps.push(['kind', 'passe en ' + modeOf(target).label, () => setMode(target)]);
+    if (mode !== target) setMode(target);
     // Its model, with the LoRAs of its family (takeModel), as when the user chooses it in the list.
-    if (draft.workflow !== workflow.id && list.length > 1)
-      steps.push(['model', 'choisit ' + workflow.name, () => takeModel(draft, target, workflow), { hold: 300 }]);
-    else takeModel(draft, target, workflow);
-    if (values.promptFree)
-      steps.push(['prompt', 'écrit le prompt', options => typePrompt(draft, values.prompt, options), { anchor: { ax: 34, ay: 30 } }]);
+    takeModel(draft, target, workflow);
+    if (values.promptFree) draft.prompt = values.prompt;
     // Its cases are those of the proposal, and no other: an image the user had left in a case is not
     // part of what will be made, and shown there it said the contrary (a proposal without images
-    // left them all in place). Each image of the proposal then goes in its case, one after the other:
-    // a take of the project is carried there (dragIn).
+    // left them all in place). Each image of the proposal is in its case.
     draft.inputs = {};
-    for (const entry of referenceInputs(values.references))
-      steps.push(['inputs', '', options => dragIn(draft, entry, options), { own: true }]);
+    for (const entry of referenceInputs(values.references)) (draft.inputs[entry.role] ??= [])[entry.index] = entry.item;
     if (values.sizeFree && values.format && values.format !== draft.format && !extending)
-      steps.push([
-        'ratio',
-        'passe en ' + values.format,
-        () => Object.assign(draft, { format: values.format, size: values.size, resolution: null }),
-      ]);
+      Object.assign(draft, { format: values.format, size: values.size, resolution: null });
     else if (values.sizeFree && values.size)
       Object.assign(draft, { format: values.format ?? draft.format, size: values.size, resolution: null });
-    if (values.framesFree && values.seconds !== null && workflow.lengths)
-      steps.push([
-        'duration',
-        'règle la durée',
-        // The handle of the bar goes from where it is to the length proposed, notch after notch, in
-        // 0.3 s whatever their number (16/11).
-        async ({ instant = false } = {}) => {
-          const key = extending ? 'extension' : 'length',
-            list = workflow.lengths.seconds,
-            near = list.reduce((best, value) =>
-              Math.abs(value - values.seconds) < Math.abs(best - values.seconds) ? value : best,
-            ),
-            from = list.indexOf(lengthOf(workflow)?.value),
-            to = list.indexOf(near);
-          values.lengthShown = near;
-          if (!instant && pointer && !pointer.reduced() && from >= 0 && from !== to) {
-            const way = Math.sign(to - from),
-              pause = 300 / Math.abs(to - from);
-            for (let at = from + way; ; at += way) {
-              if (!ai || ai.stopped) break;
-              draft[key] = list[at];
-              render();
-              await wait(pause);
-              if (at === to) break;
-            }
-          }
-          draft[key] = near;
-        },
-      ]);
+    if (values.framesFree && values.seconds !== null && workflow.lengths) {
+      // The nearest length its bar has (`lengthShown`: edits() reads it).
+      const near = workflow.lengths.seconds.reduce((best, value) =>
+        Math.abs(value - values.seconds) < Math.abs(best - values.seconds) ? value : best,
+      );
+      values.lengthShown = near;
+      draft[extending ? 'extension' : 'length'] = near;
+    }
     // (A setting on a bar, « Débruitage », shows its default until it is set: proposed at that
-    // value, nothing moves. Set, « Plus de réglages » opens on it: see stepTo.)
+    // value, nothing is opened for it.)
     const onBar = key => {
       const setting = workflow.settings.find(item => item.key === key);
       return setting && fineSetting(setting) ? setting : null;
@@ -6642,73 +6594,34 @@ export function setupStudio({
       return onBar(key) ? fineValue(onBar(key), value) : (value ?? '');
     };
     // (0.6.205) A setting under « Plus de réglages », which is opened for it; one set with a piece is in the
-    // window of that piece (stepTo opens it), not there. (0.6.206) Every one of them, a field as a bar: its
-    // window closed, the pointer went to a field that was not shown.
+    // window of that piece, opened for it (0.6.204), and left open: the user sees the value set there, theirs
+    // to change before « Générer » (one window at a time: the last piece set). (0.6.539) Not for the value its
+    // model has by default (« person »): nothing of Moodix AI to see there, no window over the Studio.
+    const defaultOf = key => workflow.settings.find(item => item.key === key)?.default;
     const rareBar = key => {
       const setting = workflow.settings.find(item => item.key === key);
       return Boolean(setting) && rareSetting(setting) && !pieceOf(workflow, setting);
     };
     for (const [key, value] of Object.entries(values.settings))
-      if (values.settingsFree[key] && String(shown(key)) !== String(value))
-        steps.push([
-          'setting-' + key,
-          // (0.6.102) By its name, never its key (« règle steps »).
-          'règle ' + settingName(key).toLowerCase(),
-          () => {
-            (draft.settings[workflow.id] ??= {})[key] = value;
-            if (key === 'lyrics' && value) draft.lyrics = true;
-            if (rareBar(key)) advanced = true;
-          },
-          { hold: 300, rare: rareBar(key) },
-        ]);
-    // With less motion asked, nothing moves: the end shows at once.
-    const still = Boolean(pointer?.reduced());
-    let done = 0;
-    for (const [key, label, apply, options] of steps) {
-      if (still) await apply({ instant: true });
-      else if (!(await (options?.own ? apply() : stepTo(key, label, apply, options)))) break;
-      done++;
-    }
-    if (done < steps.length) {
-      if (proposal !== current) return;
-      // The pointer stopped before the end (« Générer » pressed from elsewhere): what is left is set
-      // at once, the proposal whole. The user cannot stop it: the Studio is locked (16/11).
-      for (const [, , apply] of steps.slice(done)) await apply({ instant: true });
-      lockStudio(false);
-      return render();
-    }
-    if (!ai || ai.stopped || proposal !== current) return;
-    // A character Moodix AI has just made: the pointer has the prompt written from the video and
-    // that image, with the wand (the chat model comes back for it, then leaves the card again).
-    if (request.scene && sceneInputs())
-      if (!(await stepTo('enrich', 'écrit le prompt d’après la vidéo et le personnage', () => writeScene(current))))
-        return;
-    if (!ai || ai.stopped || proposal !== current) return;
-    // The values it reached are those of the proposal: what changes after that is the user's.
-    current.touched = new Set(ai.touched);
-    ai.active = 'generate';
+      if (values.settingsFree[key] && String(shown(key)) !== String(value)) {
+        (draft.settings[workflow.id] ??= {})[key] = value;
+        if (key === 'lyrics' && value) draft.lyrics = true;
+        const inWindow = windowOf('setting-' + key);
+        if (String(defaultOf(key) ?? '') === String(value)) continue;
+        if (inWindow) [pieceOpen, advanced] = [inWindow, false];
+        else if (rareBar(key)) [pieceOpen, advanced] = [null, true];
+      }
+    lit = litFor(current, workflow);
     render();
-    const auto = request.autoAllow === true;
-    pointer?.move(
-      targetOf('generate'),
-      // An image of a series the user asked for goes by itself whatever the settings (image-series.mjs).
-      request.series
-        ? `lance l’image ${request.series.index} sur ${request.series.total} demandée`
-        : auto
-          ? 'lance la génération (autorisé dans les Paramètres)'
-          : 'attend votre accord',
-    );
-    await wait(still ? 0 : 260);
+    // A character Moodix AI has just made: the prompt written from the video and that image, as the wand
+    // writes it (the chat model comes back for it, then leaves the card again).
+    if (request.scene && sceneInputs()) await writeScene(current);
     if (!ai || ai.stopped || proposal !== current) return;
-    status(false);
-    if (auto) {
-      endPointer();
-      return approve();
-    }
-    // It stays on « Générer », « Refuser » beside it, until the user answers (studio-maquette.md):
-    // the Studio is theirs again, its settings, « Refuser » and « Générer » (16/11).
-    ai.waiting = true;
-    lockStudio(false);
+    endSetUp();
+    // An image of a series the user asked for goes by itself once its first one was started (image-series.mjs).
+    // (0.6.538) Asked to start by itself: the server says whether it may (« auto »), never the page.
+    if (request.autoAllow === true) return approve({ alone: true });
+    // « Générer » waits, « Refuser » beside it, until the user answers: the Studio is theirs (16/11).
   }
   /**
    * The model of a draft set without the list (a proposal of Moodix AI): the LoRAs the user added
@@ -6754,27 +6667,13 @@ export function setupStudio({
       return { role, index: counts[role], item, ref };
     });
   }
-  function endPointer() {
+  /** Moodix AI has set the Studio, or its proposal went: the Studio is the user's again. */
+  function endSetUp() {
     if (ai) ai.stopped = true;
     ai = null;
-    aiCarry = null;
     lockStudio(false);
     status(false);
-    pointer?.carry(null);
-    pointer?.hide();
     render();
-  }
-  /**
-   * A touch of the user once the pointer rests on « Générer » (« Générer » itself too): the pointer
-   * goes, the proposal stays theirs to change; nothing is drawn again (a click there, or on « Refuser »,
-   * keeps the button it was pressed on). While it works nothing takes over: the Studio is locked.
-   */
-  function takeOver() {
-    if (!ai || aiWorking) return;
-    ai.stopped = true;
-    ai = null;
-    status(false);
-    pointer?.hide();
   }
   /** What the user changed in the Studio from the proposal, as the server takes it. */
   function edits() {
@@ -6808,7 +6707,7 @@ export function setupStudio({
     const relaid = values.boxes && plan.editable?.prompt && (changes.prompt || changes.width),
       laid = relaid ? boxes.prompt(workflow, draft, prompt, changes.width ? changes : null) : null;
     if (laid) changes.prompt = laid;
-    // Only when the pointer set the length of this proposal on its bar (`lengthShown`): a workflow
+    // Only when Moodix AI set the length of this proposal on its bar (`lengthShown`): a workflow
     // whose length is « Fixe » shows no bar, and what the draft holds then is the length of another
     // model, which went as a change of the user (241 frames proposed, 121 made).
     if (values.lengthShown !== undefined && values.seconds !== null && items.has('frames') && values.fps) {
@@ -6883,10 +6782,12 @@ export function setupStudio({
         return own;
       });
   }
-  /** « Générer » on a proposal: the user's changes are sent, then the generation is theirs to watch. */
-  async function approve() {
+  /**
+   * « Générer » on a proposal: the user's changes are sent, then the generation is theirs to watch. `alone`
+   * (0.6.538): started by itself as the settings allow, answered « auto » for the server to decide.
+   */
+  async function approve({ alone = false } = {}) {
     if (!proposal || working) return;
-    if (ai) takeOver();
     const current = proposal,
       { request } = current;
     let changes;
@@ -6934,7 +6835,7 @@ export function setupStudio({
     if (extending) extending = null;
     giveBackSeed(current);
     releaseInputs(current);
-    current.resolve('once');
+    current.resolve(alone ? 'auto' : 'once');
   }
   /**
    * The image of a character Moodix AI made to put in a video, shown to the user before the
@@ -6992,6 +6893,8 @@ export function setupStudio({
     proposal = null;
     extending = null;
     failure = '';
+    // (0.6.539) Declined: nothing of it is lit any more.
+    lit = null;
     giveBackSeed(current);
     releaseInputs(current);
     current.resolve('deny');
@@ -7041,7 +6944,7 @@ export function setupStudio({
   }
   /**
    * The settings of `request` (a proposal, as the server makes it) in the draft of its mode, at once, as
-   * the pointer sets those of a proposal (animate): its model, its prompt, its format and size, its
+   * Moodix AI sets those of a proposal (setUp): its model, its prompt, its format and size, its
    * length, its seed, its settings, its LoRAs (those of the user it is made with too) and its inputs
    * (0.6.96). What was shown ({ mode, seedBefore }), or null when the Studio has not its model.
    */
@@ -7273,6 +7176,8 @@ export function setupStudio({
         kept[mediaOf(record)] = record;
         // (0.6.260) A take that Moodix AI proposed, made: one try again, as after a take of the Chat (unwatch).
         tries = 1;
+        // (0.6.539) Made: its light goes. Stopped or failed, it stays on what it had set (the mock-up, c4).
+        lit = null;
         // Shown from its request: those of its take now, its seed drawn again unless it was named.
         if (shown) adopt(record);
       } else if (external && result?.error) failure = result.error;
@@ -8581,8 +8486,8 @@ export function setupStudio({
   function kinds() {
     const bar = kindsBar();
     if (!bar) return;
-    bar.removeAttribute('data-ai-active');
-    bar.removeAttribute('data-ai-touched');
+    // (0.6.539) Its light put again, or not, with the Studio drawn (lightUp).
+    putOut(bar);
     aiTarget(bar, 'kind');
     if (bar.children.length !== MODES.length) {
       bar.replaceChildren(
@@ -8634,7 +8539,6 @@ export function setupStudio({
   function chooseMode(id) {
     if (locked() || aiWorking) return;
     if (mode === id) return;
-    if (ai) takeOver();
     setMode(id);
     release();
   }
@@ -8703,7 +8607,6 @@ export function setupStudio({
       write = node('section', 'studio-block is-input studio-write'),
       preview = node('section', 'studio-block is-preview studio-center'),
       settings = node('section', 'studio-block is-settings studio-settings');
-    if (aiCarry) desk.setAttribute('data-carrying', 'image');
     write.setAttribute('aria-label', 'Entrée');
     preview.setAttribute('aria-label', 'Aperçu et génération');
     settings.setAttribute('aria-label', 'Réglages');
@@ -8915,13 +8818,19 @@ export function setupStudio({
               ? busyElsewhere.replace(/ : .*$/, '')
               : (working?.label ?? between),
       ),
-      // What Moodix AI understood, while its pointer sets the Studio and while its proposal waits
-      // (0.6.95, studio-explain.mjs): in the place of « Moodix AI règle le Studio », its words.
-      explain = (answering() || ai) && proposal?.explain ? proposal.explain : null;
+      // What Moodix AI understood, while its proposal waits (0.6.95, studio-explain.mjs): in the place of
+      // « Moodix AI règle le Studio », its summary. (0.6.540) Kept while its light is: during its take, in the
+      // place of the step (the button says how far it is, the mock-up a2), and after a stop, unless the line
+      // has more to say then (the card still taken, another conversation at work).
+      litLine = litShown()?.explain ?? null,
+      alert = heldGpu || freed || Boolean(busyElsewhere) || Boolean(between),
+      explain =
+        (answering() || ai) && proposal?.explain ? proposal.explain : litLine && (working || !alert) ? litLine : null;
     busyDrawn = busyElsewhere + '|' + chatBusy;
     // The line of a proposal answered, or replaced, is let go (it watched its width).
-    if (explaining && explaining !== proposal?.explain) explaining.dispose();
-    explaining = proposal?.explain ?? null;
+    const kept = proposal?.explain ?? litLine;
+    if (explaining && explaining !== kept) explaining.dispose();
+    explaining = kept;
     // Image · Vidéo · Son at the left, then the step under way in the middle, or what Moodix AI
     // proposes. (The card held during a proposal says it on the screen itself: its veil, 54.)
     step.id = 'studio-progress';
@@ -9113,6 +9022,11 @@ export function setupStudio({
         words = next && queueLeft() ? 'Arrêter la génération : la file se met en pause' : 'Arrêter la génération';
       halt.setAttribute('aria-label', words);
       halt.title = words;
+      // (0.6.539) A creation that Moodix AI set, its light on: « Arrêter » is named, well in sight (the mock-up, a2).
+      if (litShown()) {
+        halt.className += ' is-named';
+        halt.append(node('span', 'studio-stop-word', 'Arrêter'));
+      }
       glass.append(go, rule, halt);
     } else if (paused) {
       // (0.6.478) Of the conversation shown: the click is not a conversation (clearQueue takes one from the window).
@@ -9290,6 +9204,7 @@ export function setupStudio({
     if (top) field.scrollTop = top;
   }
   function render() {
+    aimed = [];
     kinds();
     // (0.6.478) Once drawn, whatever it drew: the window at the bottom right says the queue, under the settings.
     if (!queueTold) {
@@ -9347,13 +9262,15 @@ export function setupStudio({
     sketched = false;
     body.replaceChildren(desk);
     keepKinds(body);
+    lightUp();
     // (0.6.260) The focus back on the same control drawn again (focusKey), else where it was said to go.
     const regained = (focusAgain && desk.querySelector?.(focusAgain)) || (focusElse && desk.querySelector?.(focusElse));
     regained?.focus?.({ preventScroll: true });
     if (!regained && writing) writeAgain(desk, writing);
     // What Moodix AI understood and its prompt, measured once on the page: an arrow only where words
-    // are cut (0.6.95). The prompt is measured again when its column changes width.
-    if (explaining && (answering() || ai)) explaining.measure();
+    // are cut (0.6.95). The prompt is measured again when its column changes width. (0.6.540) Its summary, its
+    // words whole in its bubble when they are cut, as long as it is shown.
+    if (explaining && explaining.element.isConnected !== false) explaining.measure();
     promptWatch?.disconnect();
     promptWatch = null;
     if (measurePrompt) {
@@ -9466,9 +9383,6 @@ export function setupStudio({
     // Another conversation: what was on the screen belonged to the one before.
     if (seenConversation !== undefined && seenConversation !== conversation()) forget();
     render();
-    // A proposal of Moodix AI waits on « Générer » (the page was left meanwhile, 0.6.81): its pointer
-    // is there again.
-    if (ai?.waiting && !away()) pointer?.move(targetOf('generate'), 'attend votre accord');
     const drawn = shown();
     try {
       if (!info) await load();
@@ -9618,8 +9532,6 @@ export function setupStudio({
     // A work held here goes on in its conversation (0.6.81): the Studio stays that one's, said held in
     // the one shown (render), and comes back to it as it was; it goes to the one shown at its end (letGo).
     if (heldIn && holds()) {
-      // The pointer resting on « Générer » goes with it; it comes back there with the Studio (open).
-      if (away()) pointer?.hide();
       render();
       return;
     }
@@ -10097,18 +10009,15 @@ export function setupStudio({
   const view = $('studio-view');
   if (view) {
     view.onkeydown = shortcut;
-    // While Moodix AI sets the Studio it is locked (inert, lockStudio): nothing of the user reaches it,
-    // nothing stops the pointer (16/11). Resting on « Générer », a touch of the user sends the pointer
-    // away; the proposal stays, theirs to change.
+    // While Moodix AI sets the Studio it is locked (inert, lockStudio): nothing of the user reaches it (16/11).
+    // (0.6.539) Then a field the user changes loses its light at once, the others keep theirs (what is changed
+    // otherwise, as it is drawn again: lightUp); the proposal stays, theirs.
     const touched = event => {
       if (aiWorking) return;
-      if (event.isTrusted !== false && ai) takeOver();
-      else if (event.type === 'input' && !proposal) release();
+      if (event.isTrusted !== false) unlight(event);
+      if (event.type === 'input' && !proposal) release();
     };
-    view.addEventListener?.('input', touched, true);
-    view.addEventListener?.('pointerdown', event => !aiWorking && event.isTrusted !== false && ai && takeOver(), true);
-    // Pointer and rings follow their setting when the page scrolls under them.
-    view.addEventListener?.('scroll', () => ai?.active && pointer?.follow(targetOf(ai.active)), { passive: true });
+    for (const type of ['input', 'change', 'drop']) view.addEventListener?.(type, touched, true);
   }
   // With the focus on no field (after a click beside them) the key goes to the page itself: it
   // is taken there too, while the Studio is the view on screen and no window is open over it.
@@ -10399,7 +10308,7 @@ export function setupStudio({
     heldFor: () => (heldIn && holds() ? heldIn.conversation : null),
     /** (0.6.160) The project of that work, or null: the Studio and the Bobine are that project's meanwhile. */
     heldProject: () => (heldIn && holds() ? heldIn.project : null),
-    /** The few seconds the pointer of Moodix AI sets the Studio (it is locked, the page holds its places). */
+    /** While Moodix AI sets the Studio (it is locked, the page holds its places). */
     settingUp: () => aiWorking,
     /** A work held here may be over (the page asks again): left meanwhile, the Studio follows the page. */
     letGo,

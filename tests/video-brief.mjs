@@ -215,8 +215,16 @@ test('the small local model: spared its words by a talk, a video the user has no
   assert.equal(seenBefore(hello, call('create_video', { ...BOAT, reuse_output: 'run-1' })), true);
   // The server holds it for the local model only, and only when no words are asked (they hold it too).
   const server = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  // (0.6.538) Held by the server too (ToolRuntime.hold), with its words as without.
+  const held = String.raw`request\.autoAllow = runtime\.hold\(request\.requestId\);`;
   assert.match(
     server,
-    /request\.studioBrief = capable \? CAPABLE_STUDIO : studioBrief\(\);\n\s+\}\n(?:\s+\/\/.*\n)+\s+else if \(request && !request\.missing && !capable && !seenBefore\(body\.messages, request\.call \?\? call\)\)\n\s+request\.autoAllow = false;/,
+    new RegExp(
+      String.raw`request\.studioBrief = capable \? CAPABLE_STUDIO : studioBrief\(\);\n(?:\s+\/\/.*\n)+\s+` +
+        held +
+        String.raw`\n\s+\}\n(?:\s+\/\/.*\n)+\s+else if \(request && !request\.missing && !capable && ` +
+        String.raw`!seenBefore\(body\.messages, request\.call \?\? call\)\)\n\s+` +
+        held,
+    ),
   );
 });
