@@ -4103,7 +4103,11 @@ async function sendMessage(event) {
       briefing = false,
       reviewRecord = null,
       // A creation was made in this turn: the chat model comes back from the card before its next words (0.6.99).
-      afterCreation = false;
+      afterCreation = false,
+      // (0.6.557) A request asked again with its reflection cut (`reasked`, once a turn); the next one is
+      // to be (`cutReflection`).
+      reasked = false,
+      cutReflection = false;
     while (true) {
       signal.throwIfAborted();
       let request = null,
@@ -4130,6 +4134,11 @@ async function sendMessage(event) {
       }
       // Attached images of a reopened conversation get their compressed copy from the original.
       await fillCopies(history, { api, conversationId: talkId, signal });
+      // (0.6.557) Whether the local model reflects for this request, as chatRequest and the line below ask it.
+      const quietNow = cutReflection,
+        reflected =
+          !(silent || briefing || quietNow) && !voiceTurn && !state.status?.remote && state.thinking !== false;
+      cutReflection = false;
       let response;
       try {
         response = await api(
@@ -4138,7 +4147,8 @@ async function sendMessage(event) {
             ...chatRequest(history, allowTools, resourceReads < 8, talk(), Boolean(voiceTurn)),
             // Only deciding whether to chain another tool: thinking would cost seconds for nothing shown.
             // A plan put to the user before a video is a few lines: no thinking either.
-            ...(silent || briefing ? { thinking: false } : {}),
+            // (0.6.557) Nor the request asked again after a reflection stopped by the limit of the output.
+            ...(silent || briefing || quietNow ? { thinking: false } : {}),
             ...(screen ? { screen } : {}),
             // A creation asked from the Studio is made with the LoRAs the Studio shows; from the Chat, with those saved for its model.
             ...(fromStudio ? { inStudio: true } : {}),
@@ -4268,10 +4278,29 @@ async function sendMessage(event) {
         talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
         await persistConversation(talkId);
       }
+      // (0.6.557) The local model stopped by the limit of its output while it still reflected: not a word of an
+      // answer, no call (1/12: a simple question, 282 s of reflection, then « Aucune réponse finale reçue. »). The
+      // same request once more, its reflection cut (server.mjs, lib/llm-profiles.mjs for a model that reads another
+      // word): its answer is the one shown and kept, never the reflection lost. Once a turn: its own limit reached
+      // too, the turn ends as before.
+      const onlyReflected = finishReason === 'length' && !output.trim() && Boolean(reasoning.trim());
+      if (!request && reflected && !reasked && !leaked && onlyReflected) {
+        reasked = cutReflection = true;
+        output = reasoning = finishReason = '';
+        view.reasoning.hidden = true;
+        view.thought?.hide();
+        view.note.textContent = 'Réflexion trop longue : Moodix AI répond sans réfléchir…';
+        talk().archiveSnapshot = snapshot();
+        continue;
+      }
       if (!request) {
         complete = true;
         if (finishReason === 'length') view.note.textContent = 'Limite de sortie atteinte.';
-        else turnTime(view, started);
+        else {
+          turnTime(view, started);
+          // (0.6.557) Answered without its reflection, which went past the limit: said beside its time.
+          if (reasked) view.note.textContent = 'Répondu sans réflexion · ' + view.note.textContent;
+        }
         break;
       }
       await historyWrite;

@@ -22,6 +22,7 @@ import { History, MAX_CONVERSATION_MESSAGES } from '../lib/history.mjs';
 import { nativeFields, uniqueCallIds } from '../lib/native-messages.mjs';
 import { problem } from '../lib/engine.mjs';
 import { briefMissing } from '../lib/video-brief.mjs';
+import { withVoiceNote } from '../public/voice-mode.mjs';
 
 /**
  * A turn of the chat from its first word to what is kept of it (0.6.31): the page (slices of
@@ -229,6 +230,8 @@ function page({
     reflection,
     thoughtTime,
     saysGo,
+    // (0.6.557) A request of the conversation vocale (chatRequest, spoken).
+    withVoiceNote,
     readSSE,
     runSeries,
     takesOf,
@@ -3750,6 +3753,84 @@ test('the copies of an analysis are said gone at the next message, and once reop
   assert.deepEqual([announced(read).length, settled(read).length], [0, 1]);
 });
 
+
+// (0.6.557, essai réel du 1/12) The local model reflects until the limit of its output: no word, no call.
+const LOOPED = 'Le plan large… non, reprenons. '.repeat(40);
+const reflectedOnly = (words, reason = 'length') => [
+  { choices: [{ delta: { reasoning_content: LOOPED } }] },
+  { choices: [{ delta: words ? { content: words } : {}, finish_reason: reason }] },
+];
+const ANSWER = 'Un plan large montre tout le décor ; un plan moyen cadre la personne à mi-corps.';
+
+test('the limit reached while the local model reflects: the same request once more, its reflection cut', async t => {
+  const store = await historyStore(t),
+    asked = page({ store, chat: (body, n) => (n === 1 ? reflectedOnly('') : said(ANSWER)) });
+  await asked.send('Quelle différence entre un plan large et un plan moyen ?');
+  assert.equal(asked.requests.length, 2);
+  // The first one as before, with its reflection; the second the same, its reflection cut.
+  assert.equal(asked.requests[0].thinking, true);
+  assert.equal(asked.requests[1].thinking, false);
+  assert.deepEqual(asked.requests[1].messages, asked.requests[0].messages);
+  assert.equal(asked.requests[1].tools, asked.requests[0].tools);
+  // Its answer is shown and kept once, without the reflection lost (never shown as an answer).
+  const view = asked.views[0];
+  assert.equal(view.body.textContent, ANSWER);
+  assert.match(view.note.textContent, /^Répondu sans réflexion · \d/);
+  for (const messages of [asked.state.messages, asked.saves.at(-1).messages, (await store.read(ID)).messages]) {
+    assert.deepEqual(roles(messages), ['user', 'assistant']);
+    assert.equal(messages[1].content, ANSWER);
+    assert.equal(messages[1].reasoning_content, undefined);
+    assert.doesNotMatch(JSON.stringify(messages), /reprenons/);
+  }
+  assert.equal(asked.saves.at(-1).incomplete, false);
+});
+
+test('asked again once only: its own limit reached too, the turn ends as before', async () => {
+  for (const second of [reflectedOnly(''), said('Un plan large montre', 'length')]) {
+    const asked = page({ chat: (body, n) => (n === 1 ? reflectedOnly('') : second) });
+    await asked.send('Quelle différence entre un plan large et un plan moyen ?');
+    assert.equal(asked.requests.length, 2, 'never a third');
+    assert.equal(asked.views[0].note.textContent, 'Limite de sortie atteinte.');
+    assert.equal(asked.state.messages.filter(message => message.role === 'assistant').length, 1);
+  }
+});
+
+test('not asked again: an answer begun, a remote model, the conversation vocale, the reflection off', async () => {
+  const voiced = { next() {}, feed: words => words, called() {}, ended: () => '', told() {}, close() {} };
+  const cases = [
+    // An answer begun before the limit: kept as it is, as today.
+    { chat: () => reflectedOnly('Un plan large montre') },
+    // A remote model: its own limit, its own effort (model-choice.mjs).
+    {
+      chat: () => reflectedOnly(''),
+      state: { status: { state: 'ready', vision: true, busy: false, remote: { name: 'Claude' } } },
+    },
+    // The conversation vocale reflects never (chatRequest, spoken).
+    { chat: () => reflectedOnly(''), state: { voice: { turn: () => voiced } } },
+    // The reflection turned off by the user.
+    { chat: () => reflectedOnly(''), state: { thinking: false } },
+  ];
+  for (const { chat, state } of cases) {
+    const asked = page({ chat, state });
+    await asked.send('Quelle différence entre un plan large et un plan moyen ?');
+    assert.equal(asked.requests.length, 1, JSON.stringify(state ?? 'an answer begun'));
+    assert.equal(asked.views[0].note.textContent, 'Limite de sortie atteinte.');
+  }
+});
+
+test('« Arrêter » while the request is asked again stops it: nothing more is asked', async () => {
+  const stopped = page({
+    chat: (body, n, options) => (n === 1 ? reflectedOnly('') : unfinished(said('Un plan', null), options.signal)),
+  });
+  const turn = stopped.send('Quelle différence entre un plan large et un plan moyen ?');
+  await until(() => stopped.views[0]?.body.textContent.includes('Un plan'));
+  stopped.$('cancel').onclick();
+  await turn;
+  assert.equal(stopped.requests.length, 2);
+  assert.equal(stopped.views[0].note.textContent, 'Opération interrompue à votre demande.');
+  assert.equal(stopped.state.generating, false);
+  assert.doesNotMatch(JSON.stringify(stopped.state.messages), /reprenons/);
+});
 
 test('a conversation begun without words is named by what was joined, a video or an image (0.6.408)', async () => {
   // Without the history (which names it itself), a video sent alone was « Une image à explorer ».
