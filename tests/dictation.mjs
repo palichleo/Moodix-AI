@@ -221,7 +221,7 @@ test('without its model, the dictation says where to install it', async t => {
   assert.equal(dictation.engine.state, 'stopped');
 });
 
-test('on the card: the build of the chat made for it, left to a generation, the processor meanwhile', async t => {
+test('on the card: the build of the chat made for it; ready there, it stays during a generation (0.6.561)', async t => {
   let busy = false;
   const { dictation } = await setup(t, { card: true, cardBusy: () => busy });
   assert.deepEqual((await dictation.status()).card, { available: true, label: 'CUDA 13.4' });
@@ -233,11 +233,15 @@ test('on the card: the build of the chat made for it, left to a generation, the 
   assert.equal(launched.offload, true);
   assert.equal(launched.cacheRam, '0', 'on the card too, no prompt kept in memory');
   assert.equal((await dictation.status()).engine.place, 'gpu');
-  // A generation starts: the card is given back.
+  // (0.6.561) A generation starts: ready on the card, it stays there, and writes there meanwhile.
   busy = true;
-  assert.equal(await dictation.release(), true);
-  assert.equal(dictation.engine.state, 'stopped');
-  // Meanwhile, the processor, said in the settings.
+  assert.equal(await dictation.release(), false);
+  assert.equal(dictation.engine.state, 'ready');
+  await dictation.transcribe(wav(1));
+  assert.equal(said(dictation, 'Lancé').length, 1, 'the same engine, not started again');
+  assert.deepEqual([(await dictation.status()).engine.place, (await dictation.status()).engine.note], ['gpu', '']);
+  // Rested meanwhile (stopped): it does not load on the card in the middle of the generation. The processor, said.
+  await dictation.unload();
   await dictation.transcribe(wav(1));
   [launched] = said(dictation, 'Lancé');
   assert.match(launched.command, /b200-cpu/);
