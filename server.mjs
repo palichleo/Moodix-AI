@@ -30,6 +30,7 @@ import { sendResourceMedia } from './lib/resource-media.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { objectPicture } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
+import { localRequest } from './lib/llm-profiles.mjs';
 import http from 'node:http';
 import { compactSession } from './public/update-ui.mjs';
 import { checkForUpdates } from './lib/updates.mjs';
@@ -3110,7 +3111,8 @@ export async function createApplication({
             ? await countContext({
                 base: engine.base,
                 apiKey: engine.apiKey,
-                payload,
+                // (0.6.530) Counted as it is sent (lib/chat-model.mjs, request).
+                payload: localRequest(engine.profile, payload),
                 signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
               })
             : estimateContext(payload);
