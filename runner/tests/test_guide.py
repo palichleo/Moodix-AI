@@ -1,0 +1,44 @@
+"""(0.6.549) The guide video of a maquette, written from the frames the page drew (runner/video/guide.py)."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+from runner.video import guide
+
+
+class GuideTests(unittest.TestCase):
+    def test_the_settings_of_essai_h(self):
+        made = guide.command('frames', 'out.mp4', 'ffmpeg')
+        self.assertEqual(made[0], 'ffmpeg')
+        self.assertEqual(made[made.index('-framerate') + 1], '24')
+        self.assertEqual(made[made.index('-i') + 1], str(Path('frames') / '%04d.png'))
+        settings = made[made.index('-i') + 2 : -1]
+        self.assertEqual(
+            settings,
+            ['-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'],
+        )
+        self.assertEqual(made[-1], 'out.mp4')
+
+    def test_a_folder_without_frames_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(SystemExit):
+            guide.main([folder, str(Path(folder) / 'out.mp4')])
+
+    def test_two_frames_become_a_video_of_two_frames(self):
+        from PIL import Image
+
+        from runner.video.ic_reference import read_frames
+
+        with tempfile.TemporaryDirectory() as folder:
+            for index, shade in enumerate((40, 200)):
+                Image.new('RGB', (64, 32), (shade, shade, shade)).save(Path(folder) / f'{index:04d}.png')
+            out = Path(folder) / 'guide.mp4'
+            guide.main([folder, str(out)])
+            self.assertGreater(out.stat().st_size, 0)
+            frames = read_frames(str(out), 2)
+            self.assertEqual(len(frames), 2)
+            self.assertEqual(frames[0].shape[:2], (32, 64))
+
+
+if __name__ == '__main__':
+    unittest.main()

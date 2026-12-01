@@ -27,6 +27,7 @@ import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { refusedCall } from './lib/refused-call.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
+import { GUIDE_MOST_BYTES, Maquette } from './lib/maquette.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { objectPicture } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
@@ -141,6 +142,9 @@ const staticFiles = new Map([
   ['/objects.mjs', ['objects.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.528) The viewer of an object in 3D, in the window of its take.
   ['/object-viewer.mjs', ['object-viewer.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.548) The grey maquette of a video (lib/maquette.mjs), drawn with three.js 0.170.0 (MIT, THIRD_PARTY_NOTICES).
+  ['/maquette.mjs', ['maquette.mjs', 'text/javascript; charset=utf-8']],
+  ['/vendor/three.module.min.js', ['vendor/three.module.min.js', 'text/javascript; charset=utf-8']],
   ['/transcript.mjs', ['transcript.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-guard.mjs', ['settings-guard.mjs', 'text/javascript; charset=utf-8']],
   ['/context-meter.mjs', ['context-meter.mjs', 'text/javascript; charset=utf-8']],
@@ -819,6 +823,15 @@ export async function createApplication({
       return media === 'image' ? generatedUrl(owner, ref.output_id, index) : null;
     },
   });
+  // (0.6.548) The grey maquette of a video of LTX 2.5 (lib/maquette.mjs): the scene of its start image, its guide, its
+  // LoRA (found by the generation service when the job goes to the engine, ownJob).
+  const maquette = new Maquette({
+    generation,
+    dataDir,
+    original: (ref, conversationId) => runtime.sourceMedia(ref, conversationId),
+  });
+  generation.maquette = maquette;
+  runtime.maquette = maquette;
   /**
    * A few frames of a video made earlier in a conversation, read from its file by the worker
    * (runner.video.frames): for the prompt of a character put in it. { urls, video }, or null.
@@ -1643,6 +1656,39 @@ export async function createApplication({
         const live = requestURL.searchParams.get('live') === '1';
         return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal, live }));
       }
+      // (0.6.548) The maquette of a video (lib/maquette.mjs): what the cube lacks, the depths of a scene for the page.
+      if (req.method === 'GET' && path === '/api/studio/maquette') return send(200, await maquette.status());
+      const sceneRead = req.method === 'GET' && path.match(/^\/api\/studio\/scene\/([0-9a-f]{64})$/);
+      if (sceneRead) {
+        const depths = await readFile(maquette.depths(sceneRead[1])).catch(() => null);
+        if (!depths) throw problem('Maquette introuvable.', 404);
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': depths.length,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return void res.end(depths);
+      }
+      // (0.6.549) The frames of its guide, drawn by the page for a proposal (X-Request-Id): checked, written as a
+      // video, given to that proposal, which checks its size and its length against its job.
+      if (path === '/api/studio/guide' && req.method === 'POST') {
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        if (Number(req.headers['content-length'] || 0) > GUIDE_MOST_BYTES) throw problem('Maquette trop lourde.', 413);
+        const requestId = String(req.headers['x-request-id'] || '');
+        runtime.guideWanted(requestId);
+        const parts = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > GUIDE_MOST_BYTES) throw problem('Maquette trop lourde.', 413);
+          parts.push(chunk);
+        }
+        const left = new AbortController();
+        res.once('close', () => left.abort());
+        const guide = await maquette.guide(Buffer.concat(parts), { signal: left.signal });
+        return send(200, runtime.attachGuide(requestId, guide));
+      }
       const attachmentRead = req.method === 'GET' && path.match(/^\/api\/attachments\/([0-9a-f-]{36})\/([a-z0-9.-]{1,90})$/);
       if (attachmentRead) {
         await sendResourceMedia(req, res, await history.attachment(attachmentRead[1], attachmentRead[2]));
@@ -1702,6 +1748,8 @@ export async function createApplication({
           enabled: generation.config.enabled === true,
           tools,
           styles,
+          // (0.6.549) Those that are no style (« Layout to Render »): greyed in its list, why in their bubble.
+          stylesHeld: await generation.heldStyles(styles),
           presets,
           video,
           ...(engine.state === 'ready' || engine.recovering
@@ -2535,6 +2583,8 @@ export async function createApplication({
         if (released) await engine.stop();
         return send(200, { released, status: status() });
       }
+      // (0.6.548) The scene of a start image at the size of the take, for its maquette (lib/maquette.mjs).
+      if (path === '/api/studio/scene') return send(200, await maquette.scene(body));
       // A creation leaves the Studio of its conversation (or the former Studio); its file stays in output.
       if (path === '/api/studio/delete') {
         if (runtime.active || clearingHistory || persistingGallery) throw problem('Une opération est en cours.', 409);

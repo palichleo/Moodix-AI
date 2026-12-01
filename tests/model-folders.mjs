@@ -366,6 +366,35 @@ test('without ComfyUI the Studio lists the LoRAs of the folder, and Atelier’s 
   assert.deepEqual([other.styles, other.loras], [undefined, []]);
 });
 
+test('(0.6.549) an IC-LoRA of the loras folder is no style: greyed with why, refused in words if it comes', async t => {
+  // (Relecture du 1/12, point 3.) Known by its size, as the engine knows it: the sheet of « Layout to Render », the
+  // size of a small file for the test.
+  const { family } = await import('../lib/families.mjs');
+  const root = await directory(t),
+    made = service(t, root),
+    loras = join(root, 'models', 'loras');
+  await mkdir(join(loras, 'ltx'), { recursive: true });
+  await writeFile(join(loras, 'retro.safetensors'), 'x');
+  await writeFile(join(loras, 'ltx', 'layout.safetensors'), 'layout');
+  made.icLoras = [{ ...family('ltx25').icLoras[0], size: 'layout'.length }];
+  assert.deepEqual(await made.heldStyles(['retro.safetensors']), {}, 'the real sheet: a style of one byte is one');
+  const names = await made.styles();
+  assert.deepEqual(await made.heldStyles(names), {
+    [join('ltx', 'layout.safetensors')]:
+      '« Layout to Render » guide une vidéo par sa maquette : ce n’est pas un style.',
+  });
+  const job = { id: 'v', pipeline: 'ltx25', loras: [], parameters: {} };
+  await assert.rejects(made.ownJob({ ...job, styles: [{ name: join('ltx', 'layout.safetensors'), strength: 1 }] }), {
+    status: 409,
+    message: '« Layout to Render » guide une vidéo par sa maquette : retirez-le de vos LoRA.',
+  });
+  const style = await made.ownJob({ ...job, styles: [{ name: 'retro.safetensors', strength: 1 }] });
+  assert.deepEqual(
+    style.loras.map(lora => lora.id),
+    ['style-0'],
+  );
+});
+
 test('(0.6.441) the guides of models/ and workflow/ name the pages of today, no workflow editor', async () => {
   const { readdir, readFile } = await import('node:fs/promises'),
     at = path => new URL('../' + path, import.meta.url);

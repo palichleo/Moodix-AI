@@ -81,6 +81,10 @@ def recipe(job):
         factor = declared or (known or {}).get('factor')
         if factor:
             found.append(dict(lora=index, factor=factor, passes=(known or {}).get('passes', 1)))
+            if not declared and not guides(job):
+                # (0.6.549) Known by its sheet (« Layout to Render »), chosen as a style: said in the user's words.
+                name = (known or {}).get('name') or 'Ce LoRA'
+                raise ValueError(f'« {name} » guide une vidéo par sa maquette : retirez-le de vos LoRA.')
     if len(found) > 1:
         raise ValueError('This LTX2.5 executor supports one IC-LoRA at a time')
     if guides(job):
@@ -113,19 +117,22 @@ def without(transformer, pool, source):
             continue
         kept = [entry for entry in adapters if entry[0] != source]
         merged = pool.merged.pop(module.location, None) if kept else None
-        changed.append((module, adapters, merged))
+        changed.append((module, adapters, merged, bool(kept)))
         module.adapters = kept
     try:
         yield len(changed)
     finally:
-        for module, adapters, merged in changed:
-            if merged is not None:
+        for module, adapters, merged, shared in changed:
+            if shared:
+                # (0.6.549) The pair merged meanwhile (its other LoRAs without this one) never stays, whether the
+                # layer had one before or not: kept, the next video would read that layer without the IC-LoRA.
                 made = pool.merged.pop(module.location, None)
                 if made is not None:
                     size = sum(value.numel() * value.element_size() for value in made)
                     pool.merged_bytes -= size
                     pool.bytes -= size
-                pool.merged[module.location] = merged
+                if merged is not None:
+                    pool.merged[module.location] = merged
             module.adapters = adapters
 
 

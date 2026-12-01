@@ -1,0 +1,38 @@
+"""(0.6.549) Maquette 3D, lot 5: the guide video of a maquette, from the frames the page drew (lib/maquette.mjs).
+
+    python -s -m runner.video.guide FRAMES OUT.mp4
+
+FRAMES holds 0000.png, 0001.png... (checked by the server: their count and their size). They are written as
+H.264 by the ffmpeg of imageio-ffmpeg, with the settings of essai H (essai-h/outil/rendre-scene.mjs): 24 images a
+second, CRF 10, yuv420p. The same frames give the same video as the essay's. On the processor; no model.
+"""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+
+FPS = 24
+SETTINGS = ('-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart')
+
+
+def command(frames, out, ffmpeg):
+    return [ffmpeg, '-nostdin', '-y', '-loglevel', 'error', '-framerate', str(FPS),
+            '-i', str(Path(frames) / '%04d.png'), *SETTINGS, str(out)]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('frames')
+    parser.add_argument('out')
+    args = parser.parse_args(argv)
+    frames = Path(args.frames)
+    if not (frames / '0000.png').is_file():
+        sys.exit('No frame to write')
+    import imageio_ffmpeg
+
+    subprocess.run(command(frames, args.out, imageio_ffmpeg.get_ffmpeg_exe()), check=True)
+
+
+if __name__ == '__main__':
+    main()

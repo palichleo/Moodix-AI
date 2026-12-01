@@ -185,10 +185,31 @@ class FactorTests(unittest.TestCase):
                 self.assertEqual(ic.validate(job(guides, [layout])), 1)
                 self.assertEqual(ic.recipe(job(guides, [crossview])), dict(lora=0, factor=1, passes=1))
                 self.assertIsNone(ic.recipe(job((), [style])))
-                with self.assertRaisesRegex(ValueError, 'needs its reference videos'):
+                with self.assertRaisesRegex(ValueError, '^« Ce LoRA » guide une vidéo par sa maquette'):
                     ic.recipe(job((), [layout]))
             with mock.patch.object(ic, 'sheets', lambda: []), self.assertRaisesRegex(ValueError, 'require their'):
                 ic.recipe(job(guides, [layout]))
+
+    def test_layout_to_render_chosen_as_a_style_is_refused_in_the_users_words(self):
+        # (0.6.549, relecture du 1/12, point 3) A video without a guide, « Layout to Render » ticked as a style LoRA:
+        # refused in French, with what to do; the guided video and the other LoRAs are as they were.
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            layout = lora_file(folder, 'layout.safetensors')
+            style = lora_file(folder, 'style.safetensors', {'other': 'x'})
+            size = Path(layout['path']).stat().st_size
+            sheet = dict(name='Layout to Render', size=size, factor=1, passes=2)
+            with mock.patch.object(ic, 'sheets', lambda: [sheet]):
+                with self.assertRaises(ValueError) as refused:
+                    ic.recipe(job((), [style, layout]))
+                self.assertEqual(
+                    str(refused.exception),
+                    '« Layout to Render » guide une vidéo par sa maquette : retirez-le de vos LoRA.',
+                )
+                self.assertIsNone(ic.recipe(job((), [style])))
+                guided = job([reference(ic.ROLE, 'layout.mp4')], [style, layout])
+                self.assertEqual(ic.recipe(guided), dict(lora=1, factor=1, passes=2))
 
     def test_ltx_knows_layout_to_render(self):
         sheet = next(found for found in ic.sheets() if found['name'] == 'Layout to Render')
@@ -271,6 +292,25 @@ class WithoutTests(unittest.TestCase):
         self.assertIs(pool.merged[shared.location], pair)
         self.assertEqual((pool.merged_bytes, pool.bytes), (96, 1096))
         self.assertEqual(plain.adapters, [])
+
+    def test_a_shared_layer_without_a_pair_keeps_none_made_meanwhile(self):
+        # (0.6.549, relecture du 1/12, point 8) The shared layer had no merged pair coming in (the pool cleared, a
+        # layer not reached yet): the one merged during the refining pass, without the IC-LoRA, leaves with it.
+        import torch
+
+        transformer, pool, (_alone, shared, other, _plain), pair = self.model()
+        del pool.merged[shared.location]
+        pool.merged_bytes, pool.bytes = 64, 1064
+        with ic.without(transformer, pool, 'lora-1'):
+            self.assertNotIn(shared.location, pool.merged)
+            pool.merged[shared.location] = (torch.zeros(2, 2), torch.zeros(2, 2))
+            pool.merged_bytes += 32
+            pool.bytes += 32
+        self.assertNotIn(shared.location, pool.merged)
+        self.assertEqual(len(shared.adapters), 2)
+        self.assertEqual((pool.merged_bytes, pool.bytes), (64, 1064))
+        # A layer the LoRA is not in keeps its own pair.
+        self.assertIs(pool.merged[other.location], pair)
 
     def test_the_lora_comes_back_after_an_error(self):
         transformer, pool, (alone, shared, _other, _plain), pair = self.model()

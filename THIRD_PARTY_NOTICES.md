@@ -39,6 +39,14 @@ The interface uses three fonts served by the application itself (`public/fonts/`
 | Gloock         | `public/fonts/Gloock-latin.woff2`, `public/fonts/Gloock-latin-ext.woff2` | Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock) | OFL-1.1 (`OFL-Gloock.txt`) |
 | Jost           | `public/fonts/Jost-latin.woff2`, `public/fonts/Jost-latin-ext.woff2` | Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost) | OFL-1.1 (`OFL-Jost.txt`) |
 
+## Library included in this repository
+
+The grey maquette of a video in the Studio (0.6.548, `public/maquette.mjs`) is drawn with three.js, served by the application itself: the unmodified `build/three.module.min.js` of its npm release, never a dependency of `package.json`.
+
+| Library  | File                                | Version | Copyright                                                 | License                    |
+| -------- | ----------------------------------- | ------- | --------------------------------------------------------- | -------------------------- |
+| three.js | `public/vendor/three.module.min.js` | 0.170.0 | Copyright © 2010-2024 three.js authors (https://threejs.org) | MIT (`public/vendor/three.LICENSE`) |
+
 ## Components installed separately
 
 These are not distributed with the sources. Node.js is provided by the user. llama.cpp is provided by the user or downloaded by the application from the official releases of its project on GitHub (the build that fits the computer, with the CUDA runtime libraries published beside it for an NVIDIA card). The Python packages are downloaded by uv into `data/runtime/` when generation is enabled, at the versions locked in `runner/uv.lock`.

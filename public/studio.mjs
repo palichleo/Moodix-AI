@@ -63,6 +63,7 @@ import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { createMaquette } from './maquette.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -549,6 +550,26 @@ export function setupStudio({
 }) {
   const $ = id => document.getElementById(id);
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms * pace));
+  // (0.6.548) The grey maquette of a video of LTX 2.5 (public/maquette.mjs): the cube at the right of the head of the
+  // screen, its preview over the frame, the guide of the take. Set again in place, never by drawing the Studio again.
+  const maquette = createMaquette({ api, node, icon, context: maquetteContext, onChange: () => paintCamera() });
+  function maquetteContext() {
+    const draft = drafts.video,
+      workflow = mode === 'video' ? current() : null,
+      start = draft.inputs.start_image?.[0],
+      [width, height] = /^\d+x\d+$/.test(draft.size ?? '') ? draft.size.split('x').map(Number) : [];
+    return {
+      mode,
+      workflow: workflow ? { name: workflow.name, family: workflow.family } : null,
+      other: Boolean(extending || refilming() || finishOn()),
+      start: start?.source ? { source: start.source } : null,
+      ball: workflow?.camera && draft.camera ? ballAs(ballIn(draft.camera), true) : null,
+      size: width && height ? { width, height } : null,
+      seconds: draft.length,
+      busy: Boolean(working),
+      conversationId: conversation() ?? '',
+    };
+  }
   let info = null,
     mode = 'image',
     runs = [],
@@ -2222,6 +2243,8 @@ export function setupStudio({
    */
   function setCamera(value, kind = true) {
     const draft = drafts[mode];
+    // (0.6.548) The maquette plays the movement once the hand is still.
+    if (mode === 'video') maquette.gesture();
     if (!value) {
       if (draft.camera) draft.cameraLast = draft.camera;
       draft.camera = null;
@@ -2581,13 +2604,16 @@ export function setupStudio({
   const distanceWords = distance => (distance < 0.8 ? 'près' : distance <= 1.35 ? 'moyen' : 'loin');
   /** What the block says, set again in place after a gesture (drawn again, the drag and the focus would be lost). */
   function paintCamera() {
+    maquette.refresh();
     const parts = cameraParts;
     if (!parts) return;
     const draft = drafts[mode],
       on = Boolean(draft.camera),
       value = ballAs(ballIn(draft.camera ?? draft.cameraLast), parts.kind),
       model = parts.workflow.name,
-      said = cameraFor(parts.kind, value, model),
+      // (0.6.548) With the maquette, LTX 2.5 turns and rises too: the name in white; (0.6.550) amber, and why in its
+      // bubble, when the path enters the scene or comes very near what it films. Never refused.
+      said = maquette.camera(cameraFor(parts.kind, value, model), on),
       shown = on ? said : { name: 'Au choix du modèle', state: 'ok', why: '' };
     setClass(parts.block, 'is-on', on);
     setClass(parts.block, 'is-refused', on && said.state === 'off');
@@ -3740,7 +3766,9 @@ export function setupStudio({
           'studio-lora-plus',
           '',
           () => {
-            draft.styles.push({ name: info.styles[0], strength: 1 });
+            // (0.6.549) Never a LoRA that is no style (« Layout to Render »), unless there is none other.
+            const first = info.styles.find(file => !info.stylesHeld?.[file]) ?? info.styles[0];
+            draft.styles.push({ name: first, strength: 1 });
             render();
           },
           'plus',
@@ -3841,6 +3869,13 @@ export function setupStudio({
       );
     name.className = 'studio-lora-pick';
     name.title = leaf(style.name);
+    // (0.6.549) A LoRA that is no style (« Layout to Render », which the maquette takes alone): greyed in the list,
+    // why in its bubble (glass-menu.mjs), as the rule is: greyed, not hidden.
+    for (const option of name.options ?? [])
+      if (info.stylesHeld?.[option.value]) {
+        option.disabled = true;
+        option.title = info.stylesHeld[option.value];
+      }
     name.disabled = locked();
     name.setAttribute('aria-label', 'LoRA ' + (index + 1));
     remove.title = 'Retirer ce LoRA';
@@ -5655,6 +5690,13 @@ export function setupStudio({
         if (cameraHasSpeed(camera.move)) args.camera_speed = camera.speed;
       }
     }
+    // (0.6.549) Guided by the maquette (public/maquette.mjs): its guide carries the movement, no word of the camera.
+    const guided = mode === 'video' && !laidOut ? maquette.lit() : null;
+    if (guided) {
+      delete args.camera;
+      delete args.camera_speed;
+      args.maquette = true;
+    }
     if (workflow.limits && draft.size && !extending) {
       const [width, height] = draft.size.split('x').map(Number);
       if (workflow.direct) Object.assign(args, { width, height });
@@ -5699,7 +5741,7 @@ export function setupStudio({
     const loras = loraArgs(workflow, draft);
     if (loras) args.loras = loras;
     const styles = workflow.styled && mode !== 'audio' && !extending ? draft.styles.filter(style => style.name) : [];
-    return { verb, args, edits, styles, model: workflow };
+    return { verb, args, edits, styles, model: workflow, ...(guided ? { maquette: guided } : {}) };
   }
   // The user sets the Studio to make something: the chat model leaves the GPU now, not at the
   // first « Générer ». Asked in the background, never under an answer, a message waiting for the
@@ -5990,6 +6032,12 @@ export function setupStudio({
         cancelIfStopped(proposed.requestId);
       }
       controller.signal.throwIfAborted();
+      // (0.6.549) Its maquette drawn at the size and the length of this very proposal, and given to it.
+      if (wanted.maquette && proposed.maquette) {
+        working.label = 'Moodix prépare la maquette';
+        progress();
+        await maquette.guide(proposed, wanted.maquette, { signal: controller.signal });
+      }
       if (followed) {
         // What it is made with: its model, its text, its format, its length, its photos (the Flux starts from them).
         showRequest({ tool: wanted.verb, ...proposed });
@@ -8862,7 +8910,11 @@ export function setupStudio({
       back.disabled = locked();
       head.append(back);
     }
+    // (0.6.548) The image | the maquette, at the right of the head (public/maquette.mjs, moodix.css): in Vidéo.
+    const views = maquette.views();
+    if (views) head.append(views);
     preview.append(head, screen);
+    maquette.place(screen.querySelector('.studio-frame'));
     const bar = node('div', 'studio-actionbar');
     // The actions of the take on the screen; held while Moodix AI proposes or a take is made. (0.6.255, lot 3) In a
     // column at the right of the frame, over it (studio-frame-over follows its size, whatever its format): the bar

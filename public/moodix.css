@@ -10460,6 +10460,102 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-screen-head .kind-tab[aria-selected='true'] .kind-tab-name {
   display: inline;
 }
+/* (0.6.548) The image | the maquette (public/maquette.mjs; the mock-up A of 1/12, outil/maquette.css): at the right
+   of the head of the screen, as Image · Vidéo · Son. The head keeps their room: the summary never runs under them.
+   The maquette over the frame when it is the view: « MAQUETTE » in the place of « DÉBUT », a line at its foot. */
+#studio-view .studio-screen-head:has(> .maquette-vue) {
+  padding-right: 92px;
+}
+#studio-view .studio-screen-head > .maquette-vue {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.26);
+  transform: translateY(-50%);
+}
+.maquette-vue-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.maquette-vue-tab svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.maquette-vue-tab:hover:not([aria-disabled='true']) {
+  color: var(--text-1);
+}
+.maquette-vue-tab[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+.maquette-vue-tab[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.maquette-vue-bar.generation-progress {
+  position: absolute;
+  right: 7px;
+  bottom: 3px;
+  left: 7px;
+  width: auto;
+  margin: 0;
+  transition: none;
+}
+#studio-view .studio-frame.maquette-has-decor > .studio-frame-label:not([data-maquette]),
+#studio-view .studio-frame.maquette-has-decor > .studio-frame-start {
+  visibility: hidden;
+}
+.maquette-ecran {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  background: #0b0c0f;
+  cursor: pointer;
+}
+.maquette-ecran > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#studio-view .studio-frame > [data-maquette='etiquette'] {
+  z-index: 2;
+}
+.maquette-avance {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: rgba(238, 232, 222, 0.16);
+}
+.maquette-avance > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: rgb(238, 232, 222);
+}
 /* The take in its filet (ivory at 16 %, corners of 8); « PRISE n » at its top left in mono. */
 #studio-view .studio-frame {
   border-radius: 8px;

@@ -2260,3 +2260,85 @@ test('a model greyed in the list of the card is never the one the bubble of an i
     });
   assert.ok(runtime.pending.has(pi.requestId), 'a refusal changes nothing');
 });
+
+test('(0.6.549) the maquette of the Studio: asked by hand, its guide given first, read by the job', async () => {
+  const list = shipped(),
+    ltx = of(list, 'ltx25'),
+    wan = of(list, 'wan22'),
+    jobs = [],
+    client = {
+      status: async () => ({ idle: true }),
+      stage: async () => ({ path: join(tmpdir(), 'staged.png') }),
+      upload: async () => ({ path: join(tmpdir(), 'uploaded.png') }),
+      preflight: async () => {},
+      run: async job => {
+        jobs.push(job);
+        return { outputs: [{ filename: 'made.mp4', subfolder: '', type: 'output' }], metadata: { parameters: job.parameters } };
+      },
+      free: async () => ({}),
+    },
+    START = uid(8),
+    { runtime, saved } = world({ workflows: list, client, resources: { [START]: picture('départ', 1344, 768) } });
+  let lacking = { lora: '', depth: '' };
+  runtime.maquette = { status: async () => lacking };
+  const place = { conversationId: A, turnId: turn, messages: [], byHand: true },
+    asked = { prompt: 'Le pêcheur', intention: 'Création demandée dans le Studio.', duration: 5, workflow: ltx.id },
+    ask = (args, more = place) => runtime.request([call('create_video', args, 'call-' + randomUUID())], more);
+  // Never for Moodix AI; never for another model, nor without an image of start; refused with the cube's reason.
+  await assert.rejects(
+    ask({ ...asked, start_image: { resource: START }, maquette: true }, { ...place, byHand: false }),
+  );
+  await assert.rejects(ask({ ...asked, workflow: wan.id, start_image: { resource: START }, maquette: true }), {
+    message: `${wan.name} ne suit pas une maquette : LTX 2.5 le fait.`,
+  });
+  await assert.rejects(ask({ ...asked, maquette: true }), {
+    message: 'Il faut une image de début : Moodix en tire la maquette.',
+  });
+  lacking = { lora: 'Il manque le LoRA.', depth: '' };
+  await assert.rejects(ask({ ...asked, start_image: { resource: START }, maquette: true }), {
+    status: 409,
+    message: 'Il manque le LoRA.',
+  });
+  lacking = { lora: '', depth: '' };
+  const first = await ask({ ...asked, start_image: { resource: START }, maquette: true });
+  assert.equal(first.maquette, true);
+  assert.equal(first.args.maquette, undefined, 'no argument of the workflow');
+  // Not started without its guide; a guide of another size or length is refused.
+  await assert.rejects(
+    runtime.execute({ requestId: first.requestId, permission: 'once', approvalToken: first.approvalToken }),
+    { status: 409, message: 'La maquette n’est pas encore prête : relancez « Générer ».' },
+  );
+  const { width, height, frames } = first.plan.parameters,
+    path = join(tmpdir(), 'guide.mp4');
+  assert.throws(() => runtime.attachGuide(first.requestId, { path, width, height, frames: frames - 1 }), {
+    message: 'La maquette ne correspond pas à la vidéo demandée.',
+  });
+  // Changed after its guide was given, the proposal waits for a new one.
+  runtime.attachGuide(first.requestId, { path, width, height, frames });
+  const changed = await revise(runtime, first, { prompt: 'Le pêcheur lève les yeux' });
+  assert.equal(changed.maquette, true);
+  await assert.rejects(
+    runtime.execute({ requestId: changed.requestId, permission: 'once', approvalToken: changed.approvalToken }),
+    { status: 409 },
+  );
+  assert.deepEqual(runtime.attachGuide(changed.requestId, { path, width, height, frames }), {
+    attached: true,
+    width,
+    height,
+    frames,
+  });
+  await runtime.execute({ requestId: changed.requestId, permission: 'once', approvalToken: changed.approvalToken });
+  await runtime.finished;
+  assert.equal(runtime.status().state, 'done', runtime.status().error);
+  const job = jobs.at(-1);
+  assert.equal(job.maquette, true);
+  assert.deepEqual(job.references.at(-1), { input: 'guide-1', role: 'reference_video', path });
+  assert.deepEqual(
+    job.references.map(ref => ref.role),
+    ['start_image', 'reference_video'],
+  );
+  assert.equal(saved.at(-1).parameters.maquette, true);
+  // A proposal without it has no guide to take.
+  const plain = await ask({ ...asked, start_image: { resource: START } });
+  assert.throws(() => runtime.guideWanted(plain.requestId), { message: 'Cette proposition n’a pas de maquette.' });
+});
