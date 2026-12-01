@@ -682,7 +682,12 @@ export function renderProposal(
   const notes = (request.notes || []).filter(note => !(request.heldNote && note === request.heldNote));
   if (plan.edited?.length)
     notes.push('Modifié par vous : ' + plan.edited.map(labelOf).join(', ') + '.');
-  for (const note of notes) container.append(node('p', 'field-help proposal-note', note));
+  for (const note of notes) {
+    const line = node('p', 'field-help proposal-note', note);
+    // (0.6.547) A few words; the rest in the bubble under the pointer (server.mjs, noteTips).
+    if (request.noteTips?.[note]) line.dataset.tip = request.noteTips[note];
+    container.append(line);
+  }
   // (0.6.476) What its model does not send, and what to do (« … : retirez l’image de début ou le sujet. »).
   if (request.warning) container.append(node('p', 'field-help proposal-note proposal-warning', request.warning));
   container.append(message);

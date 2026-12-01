@@ -289,6 +289,38 @@ test('closing settings cancels native refresh without surfacing an obsolete erro
   await assert.doesNotReject(pending);
 });
 
+// (0.6.547) Settings opened in the first second: their refresh was overtaken by the one of the start of the
+// page and resolved with the fields still empty, kept as such, and « Annuler » asked about changes.
+for (const later of [undefined, { settings: false }])
+  test('a refresh overtaken by a newer one resolves once the settings fields are filled (' +
+    (later ? 'newer without settings' : 'newer with settings') + ')', async t => {
+    const f = fixture(),
+      previous = globalThis.document;
+    globalThis.document = f.document;
+    t.after(() => {
+      globalThis.document = previous;
+    });
+    let calls = 0,
+      open;
+    const gate = new Promise(resolve => (open = resolve));
+    const ui = setupNativeWorkflows({
+      state: {},
+      node: f.node,
+      notice() {},
+      api: async (route, body) => {
+        if (route === 'generation' && ++calls === 2) await gate;
+        return f.api(route, body);
+      },
+    });
+    const first = ui.refresh(),
+      second = ui.refresh(later);
+    setTimeout(open, 20);
+    await first;
+    assert.equal(f.$('generation-enabled').checked, true);
+    assert.equal(f.$('generation-vae-root').value, 'C:/atelier/models/VAE');
+    await second;
+  });
+
 test('every static control used during settings initialization exists in the shipped HTML', async t => {
   const f = await setup(t);
   assert.ok(f.ui);

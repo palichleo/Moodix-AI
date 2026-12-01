@@ -41,6 +41,13 @@ import { sentences, trimmed } from './voice-words.mjs';
  */
 export const START_PHRASE = 'Que voulez-vous créer ?';
 export const PLACEHOLDER = 'Parlez : Moodix écoute.';
+// (0.6.547) Its microphone cut, the box says so in the same place: « Moodix écoute » was a lie then.
+export const MUTED_PLACEHOLDER = 'Micro coupé.';
+// (0.6.547, D2) While its voice is heard, only « stop » acts: « Moodix écoute » was not true then either.
+export const SPEAKING_PLACEHOLDER = 'Moodix parle.';
+const OURS = new Set([PLACEHOLDER, MUTED_PLACEHOLDER, SPEAKING_PLACEHOLDER]);
+// (0.6.547, L6) One tab at a time has the mode: in the others, its button is greyed with this.
+export const OTHER_TAB = 'La conversation vocale est ouverte dans un autre onglet.';
 export const TIP = 'Conversation vocale · expérimental';
 export const LIVE_TIP = 'Quitter la conversation vocale (Échap)';
 export const MUTE_TIP = 'Couper le micro';
@@ -116,9 +123,32 @@ export function creationPhrase(request) {
   if (kind === 'character' || media === 'video')
     return request.autoAllow === true ? 'Je lance la vidéo.' : 'La vidéo attend votre accord.';
   if (media === 'audio') return request.autoAllow === true ? 'Je lance le son.' : 'Le son attend votre accord.';
-  const total = Number(request.series?.total) || 0;
-  return total > 1 ? `Je lance les ${total} images.` : 'Je lance l’image.';
+  // (0.6.547, D12) An image too waits as the server says (« lancer seules les images » off): a series by its first.
+  const total = Number(request.series?.total) || 0,
+    starts = request.autoAllow === true;
+  if (total > 1) return starts ? `Je lance les ${total} images.` : `Les ${total} images attendent votre accord.`;
+  return starts ? 'Je lance l’image.' : 'L’image attend votre accord.';
 }
+
+/**
+ * (0.6.547) What the voice may say of a call as soon as its name comes in the stream, before its arguments (some 4 s
+ * of writing for the local model, measured): only what the name alone makes sure. Whether the creation starts or
+ * waits is decided by the server on the whole call (`autoAllow`, holds), so not that: that it is being prepared.
+ * The phrase of the creation (creationPhrase) follows once it is known. Null for what is no creation.
+ */
+const EARLY = {
+  create_image: 'Je prépare l’image.',
+  create_video: 'Je prépare la vidéo.',
+  extend_video: 'Je prépare la vidéo.',
+  replace_character: 'Je prépare la vidéo.',
+  create_audio: 'Je prépare le son.',
+  make_film: 'Je prépare le film.',
+};
+export function earlyPhrase(name) {
+  return EARLY[name] ?? null;
+}
+/** Said when the creation announced by its name was not made after all, and nothing said since told why. */
+export const NOT_MADE = 'Finalement, rien n’est lancé.';
 
 /**
  * The first sentence of an answer that had no line to say, when it is a true sentence (PLAN.md: not one that ends
@@ -135,6 +165,8 @@ export function firstSentence(text) {
 
 // ------------------------------------------------------------------ the line « VOIX : »
 const HEAD = /^\s*(?:[*_]{1,2})?\s*voix\s*(?:[*_]{1,2})?\s*[:：]\s*(?:[*_]{1,2})?\s*/i;
+// (0.6.547) How a call written as text begins (app.js cuts it off the screen there).
+const CALL_TAGS = ['<tool_call>', '<function='];
 /** Whether what came so far may still become « VOIX : » (held until it is known). */
 const mayBeHead = text => {
   const bare = text.replace(/[\s*_]/g, '').toLowerCase().replace('：', ':');
@@ -153,14 +185,32 @@ export function voiceTurn({ say = () => {} } = {}) {
     body = '',
     quiet = false,
     // Something said in this answer already (its line, or the first sentence).
-    said = false;
+    said = false,
+    // (0.6.547) The phrase said of a call by its name alone, in this turn (its answers sent back included), and
+    // whether it is still owed a correction (nothing said since, nothing made).
+    announced = null,
+    owed = false,
+    // (0.6.547) Something said in this answer (told: the page's words only when nothing was).
+    spokenHere = false;
   const turn = { made: false, spoke: false, over: false };
   const speak = text => {
     const words = trimmed(text);
-    if (!words || quiet || turn.over) return;
+    if (!words || quiet || turn.over) return false;
     turn.spoke = true;
+    spokenHere = true;
+    owed = false;
     say(words);
+    return true;
   };
+  /** (0.6.547) The name of a call came in the stream: what is sure of it said at once, once a turn. */
+  function called(name) {
+    const early = earlyPhrase(name);
+    if (!early || announced === early) return;
+    if (speak(early)) {
+      announced = early;
+      owed = true;
+    }
+  }
   /** The first text after the line: the line was not for a call, it is said. */
   function textCame() {
     if (line !== null && !said) {
@@ -195,12 +245,16 @@ export function voiceTurn({ say = () => {} } = {}) {
       if (phase === 'line') {
         const end = held.indexOf('\n');
         if (end < 0) {
-          // A line that never ends (no newline after 400 characters): what follows is the answer.
           if (held.length < 400) return '';
-          line = held;
+          // (0.6.547, D10) No newline after 400 characters: no line, the answer itself, all of it on screen (its
+          // first 400 characters were lost), its start said.
+          line = held.trim();
+          phase = 'body';
+          const out = held;
           held = '';
-          phase = 'gap';
-          return '';
+          body += out;
+          textCame();
+          return out;
         }
         line = held.slice(0, end).replace(/[*_]+$/, '').trim();
         held = held.slice(end + 1);
@@ -210,6 +264,10 @@ export function voiceTurn({ say = () => {} } = {}) {
       // 'gap': the blank line after the line to say.
       held = held.replace(/^\s+/, '');
       if (!held) return '';
+      // (0.6.547, D11) A call written as text after it (no tool to take it): the line, which announced it, is not
+      // said; the page says what became of it (told). Held while it may still be one.
+      if (CALL_TAGS.some(tag => held.length < tag.length && tag.startsWith(held))) return '';
+      if (CALL_TAGS.some(tag => held.startsWith(tag))) said = true;
       phase = 'body';
       const out = held;
       held = '';
@@ -223,13 +281,20 @@ export function voiceTurn({ say = () => {} } = {}) {
     let out = '';
     if (phase === 'head') out = HEAD.test(held) ? '' : held;
     else if (phase === 'line' && held.trim()) line = held.trim();
+    // (A call that was not one, held in the blank after the line: on screen.)
+    else if (phase === 'gap') out = held;
+    // (0.6.547, D9) A short answer all on its line: the line is the answer on screen too (« Aucune réponse finale
+    // reçue. » there, an empty message kept, read again by the model).
+    if (!request && line && !(body + out).trim()) out = line;
     body += out;
     held = '';
     phase = 'body';
     const creation = creationPhrase(request);
     if (creation) {
       if (!request.missing) turn.made = true;
-      speak(creation);
+      // (0.6.547) Said already by its name: not twice; another phrase (a series, a file missing) corrects it.
+      if (creation === announced && !request.missing) owed = false;
+      else speak(creation);
     } else if (!request && !said) {
       said = true;
       if (line !== null) speak(line);
@@ -238,18 +303,32 @@ export function voiceTurn({ say = () => {} } = {}) {
     }
     return out;
   }
+  /** (0.6.547, D11) What the page writes in place of the answer (a call it could not make): its first sentence said. */
+  function told(text) {
+    if (spokenHere) return;
+    said = true;
+    speak(firstSentence(text));
+  }
   function next({ quiet: still = false } = {}) {
     phase = 'head';
     held = '';
     line = null;
     body = '';
     said = false;
+    spokenHere = false;
     quiet = Boolean(still);
   }
-  function close() {
+  /**
+   * The turn is over. (0.6.547) A creation said by its name and never made (refused, failed), nothing said since:
+   * corrected in a word — not after a « stop » (`stopped`), which said its own.
+   */
+  function close({ stopped = false } = {}) {
+    // (Ours, not the model's words: said over an answer whose words are withheld too.)
+    quiet = false;
+    if (owed && !turn.made && !stopped) speak(NOT_MADE);
     turn.over = true;
   }
-  return Object.assign(turn, { feed, ended, next, close });
+  return Object.assign(turn, { feed, called, ended, told, next, close });
 }
 
 // ------------------------------------------------------------------ the phrases heard
@@ -347,6 +426,8 @@ const NOTED = 'Noté.';
 // (0.6.537) A phrase begun this long after the voice is quiet is still its echo: its start is known 80 ms after it
 // (startMs), and the speakers lag. Longer, the user who answers at once (within the 300 ms of the hush) was lost.
 const ECHO_MS = 150;
+// (0.6.547, L2) A page changed this long after a click or a key is the user's doing.
+const GESTURE_MS = 1500;
 
 function refusal(error) {
   const name = error?.name;
@@ -366,12 +447,47 @@ function refusal(error) {
  */
 export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis.window, dictation, hooks, button }) {
   const document = page?.document;
-  const out = setupVoiceOut({ api, page, onchange: speaking => spoke(speaking) });
+  const out = setupVoiceOut({
+    api,
+    page,
+    onchange: speaking => spoke(speaking),
+    // (0.6.547, D7) Pocket removed or stopped while the mode is on: the voice of the system goes on, and says so.
+    onfallback: error => {
+      notice(
+        error?.status === 409 && /voix du système/.test(error.message)
+          ? error.message
+          : 'La voix de Moodix s’est arrêtée : la conversation vocale parle avec la voix du système.',
+      );
+      void readVoice();
+    },
+  });
   let session = null,
     // Why the button is greyed after a failure (the microphone refused, the memory), until a start works.
     failed = '',
     voiceStatus = null,
-    turn = null;
+    turn = null,
+    // (0.6.547, L2) The last click or key of the user; (L6) the mode on in another tab.
+    gestureAt = -Infinity,
+    elsewhere = false;
+  // (0.6.547, L5) A window over the page (Paramètres, a question).
+  const modal = () => Boolean(page?.document?.querySelector?.('dialog[open]'));
+  // (0.6.547, L6) The tabs of Moodix tell each other when the mode is on (two of them cut each other's voice).
+  const me = Math.random().toString(36).slice(2),
+    channel = typeof page?.BroadcastChannel === 'function' ? new page.BroadcastChannel('moodix-voice-mode') : null;
+  const tell = kind => {
+    try {
+      channel?.postMessage({ kind, from: me });
+    } catch {
+      // A tab closing.
+    }
+  };
+  if (channel)
+    channel.onmessage = ({ data }) => {
+      if (!data || data.from === me) return;
+      if (data.kind === 'who') return session && tell('on');
+      elsewhere = data.kind === 'on';
+      paint();
+    };
   const element = (tag, className = '', text = '') => {
     const made = document.createElement(tag);
     if (className) made.className = className;
@@ -417,6 +533,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
 
   function why() {
     if (session) return '';
+    if (elsewhere) return OTHER_TAB;
     if (!supported()) return UNSUPPORTED;
     if (dictation?.status?.() && !dictation.status().installed) return UNAVAILABLE;
     if (!engineNow()) return NO_VOICE;
@@ -487,7 +604,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   /** What the strip shows: the square a moment after « stop », Moodix speaking (hushed), a phrase gone, listening. */
   function look(mine) {
     if (now() < mine.stopUntil) return 'stop';
-    if (out.speaking() || now() < mine.hushUntil) return 'hushed';
+    if (out.sounding() || now() < mine.hushUntil) return 'hushed';
     const waiting =
       mine.sending ||
       Boolean(mine.pending) ||
@@ -518,7 +635,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
           : kind === 'hushed'
             ? 'Conversation vocale : Moodix parle'
             : kind === 'writing'
-              ? 'Conversation vocale : phrase envoyée'
+              ? // (0.6.547) A phrase held is heard, not yet sent (« phrase envoyée » said otherwise).
+                'Conversation vocale : phrase entendue'
               : kind === 'muted'
                 ? 'Conversation vocale : micro coupé'
                 : 'Conversation vocale : écoute';
@@ -538,9 +656,10 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (!host || !mine.strip) return;
     if (mine.strip.parentNode !== host) host.append(mine.strip);
     host.classList.add('is-dictating');
-    if (field.placeholder !== PLACEHOLDER) {
-      field.dataset.livePlaceholder = field.placeholder;
-      field.placeholder = PLACEHOLDER;
+    const words = mine.muted ? MUTED_PLACEHOLDER : out.sounding() ? SPEAKING_PLACEHOLDER : PLACEHOLDER;
+    if (field.placeholder !== words) {
+      if (!OURS.has(field.placeholder)) field.dataset.livePlaceholder = field.placeholder;
+      field.placeholder = words;
     }
     mine.host = host;
     mine.field = field;
@@ -550,13 +669,13 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     // The strip of the dictation is never there in the mode (its microphone is hidden), its own class stays its own.
     if (!mine.host?.querySelector('.dictation-strip')) mine.host?.classList.remove('is-dictating');
     const field = mine.field;
-    if (field && field.placeholder === PLACEHOLDER && field.dataset.livePlaceholder !== undefined)
+    if (field && OURS.has(field.placeholder) && field.dataset.livePlaceholder !== undefined)
       field.placeholder = field.dataset.livePlaceholder;
     if (field) delete field.dataset.livePlaceholder;
   }
   /** The five bars beside « MOODIX » of the last answer, while the voice speaks (V4); nothing else on the text. */
   function paintVoice() {
-    const speaking = Boolean(session) && out.speaking(),
+    const speaking = Boolean(session) && out.sounding(),
       shown = document.querySelectorAll('#messages .live-voice');
     const last = [...document.querySelectorAll('#messages article.message.assistant')].at(-1),
       name = last?.querySelector('.message-name');
@@ -589,6 +708,13 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   async function toggle() {
     if (session) return leave();
     if (dictation?.busy?.()) return notice(ELSEWHERE);
+    // (0.6.547, L6) Asked again at the click: the other tab may have been closed without a word.
+    if (elsewhere && channel) {
+      elsewhere = false;
+      tell('who');
+      await new Promise(resolve => page.setTimeout(resolve, 200));
+      if (elsewhere) return notice(OTHER_TAB);
+    }
     // Read again when unknown or not installed: it may have been installed since (Paramètres, another tab).
     if (!dictation?.status?.()?.installed) await dictation?.refresh?.();
     if (!voiceStatus) await readVoice();
@@ -668,11 +794,17 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       saidUntil: 0,
       echoUntil: 0,
       warmTimer: null,
+      paused: false,
+      shown: true,
+      where: hooks.view?.() ?? '',
     });
     failed = '';
+    tell('on');
     mine.strip = strip(mine);
     paint();
     void api('dictation/warm', {}).catch(() => {});
+    // (0.6.547) And the model of the chat reads the start of the first request meanwhile (app.js, warmChat).
+    hooks.warmChat?.();
     // (0.6.524) Pocket starts while the microphone opens (3.3 s measured, cold).
     if (out.engine() === 'pocket') void api('voice/warm', {}).catch(() => {});
     try {
@@ -738,6 +870,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     for (const asked of mine.heard) asked.controller?.abort();
     if (mine.context && mine.context.state !== 'closed') void mine.context.close().catch(() => {});
     out.close();
+    tell('off');
     unplace(mine);
     paint();
     paintVoice();
@@ -753,8 +886,14 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   }
   function follow(mine) {
     if (session !== mine) return;
-    // The Chat gone from the screen (another page, the chat of the Studio folded): the mode ends there.
-    if (!button?.getClientRects?.().length) return leave();
+    // The Chat gone from the screen by a gesture of the user (another page, the chat of the Studio folded): the mode
+    // ends there. (0.6.547, L2) Folded by the application itself (Moodix AI sets the Studio), it goes on.
+    // Hidden by a gesture, or hidden still and another page reached by one (`hooks.view`): it ends.
+    const shown = Boolean(button?.getClientRects?.().length),
+      where = hooks.view?.() ?? '';
+    if (!shown && (mine.shown || where !== mine.where) && now() - gestureAt < GESTURE_MS) return leave();
+    mine.shown = shown;
+    mine.where = where;
     // (0.6.537) Its microphone cut, the mode waits for it, however long.
     if (phase() || out.speaking() || mine.writing || mine.muted) mine.active = now();
     if (now() - mine.active > mine.idleMs) return leave();
@@ -767,20 +906,34 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
    */
   function sendHeld(mine) {
     // (A moment after the turn: its last line, said at its end, came 0.7 s after the phrase held left, measured.)
-    if (phase() || out.speaking()) mine.busyAt = now();
+    if (phase() || out.speaking() || modal()) mine.busyAt = now();
     if (!mine.held || mine.pending || now() - (mine.busyAt ?? 0) < 1500) return;
     const held = mine.held,
       box = hooks.field?.()?.value ?? '';
     mine.held = '';
     if (box.trim() !== held.trim()) return;
+    if (hooks.send?.(held, held) === false) {
+      mine.held = held;
+      mine.busyAt = now();
+      return;
+    }
     mine.sentAt = now();
-    hooks.send?.(held, held);
     mine.lastSent = held;
   }
 
   // ------------------------------------------------------------------ what is heard
   function heard(mine, data) {
     if (session !== mine || !data?.samples?.length || mine.muted) return;
+    // (0.6.547, L5) A window over the page (Paramètres): nothing is heard behind it; what was being heard is let go.
+    if (modal()) {
+      if (!mine.paused) {
+        mine.paused = true;
+        mine.cut = cutter({ ...mine.cutOptions, rate: mine.rate });
+        mine.startedHushed = false;
+      }
+      return;
+    }
+    mine.paused = false;
     mine.levels.push(Number(data.level) || 0);
     if (mine.levels.length > 64) mine.levels.splice(0, mine.levels.length - 64);
     drawLevels(mine);
@@ -788,7 +941,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (!event) return;
     mine.active = now();
     // (0.6.537) Begun while Moodix speaks (or just after): the echo, or « stop », however long it goes on.
-    if (event.type === 'start') mine.startedHushed = out.speaking() || now() < mine.echoUntil;
+    // (0.6.547, D4) Heard, not waiting for its voice to start: nothing to echo then.
+    if (event.type === 'start') mine.startedHushed = out.sounding() || now() < mine.echoUntil;
     if (event.type === 'phrase') phrase(mine, event);
     else if (event.type === 'noise') release(mine);
   }
@@ -865,8 +1019,9 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       return;
     }
     const phaseNow = phase();
-    // Moodix writes or speaks: it waits for the end of its answer (never sent over it, never lost).
-    if (phaseNow === 'reply' || out.speaking()) {
+    // Moodix writes or speaks: it waits for the end of its answer (never sent over it, never lost). (0.6.547, L5) And
+    // for a window over the page to close.
+    if (phaseNow === 'reply' || out.speaking() || modal()) {
       mine.releaseTimer = page.setTimeout(() => release(mine), 250);
       return;
     }
@@ -878,8 +1033,14 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       speak(NOTED);
       return;
     }
+    // (0.6.547, D3) Refused by the page (« Envoyer » greyed): kept in the box with what was there, held to leave once
+    // it can, never « envoyée ». The next phrase took the place of the one before.
+    if (hooks.send?.(text, mine.lastSent) === false) {
+      mine.lastSent = '';
+      mine.held = hooks.field?.()?.value?.trim() || text;
+      return paintStrip();
+    }
     mine.sentAt = now();
-    hooks.send?.(text, mine.lastSent);
     mine.lastSent = text;
     paintStrip();
   }
@@ -894,14 +1055,25 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
    * button of stop (hooks.stopWork, its own guards), and « Arrêté. » said; a card that waits for an accord waits.
    */
   function stopNow(mine) {
+    // (0.6.547, D2) The square « arrêtée » only when something was cut: a voice, a phrase held, an answer, a creation.
+    let cut = out.speaking() || Boolean(mine.pending) || Boolean(mine.held);
     out.stop();
     mine.hushUntil = 0;
     mine.sentAt = 0;
     mine.pending = '';
+    // (0.6.547, D1) What was noted during the creation does not leave by itself after « stop » (it stays in the box).
+    mine.held = '';
     const phaseNow = phase();
     if (phaseNow === 'making') {
-      if (hooks.stopWork?.()) speak(STOPPED);
-    } else if (phaseNow === 'reply') hooks.interrupt?.();
+      if (hooks.stopWork?.()) {
+        cut = true;
+        speak(STOPPED);
+      }
+    } else if (phaseNow === 'reply') {
+      hooks.interrupt?.();
+      cut = true;
+    }
+    if (!cut) return paintStrip();
     mine.stopUntil = now() + STOP_MS;
     paintStrip();
     page.setTimeout(() => session === mine && paintStrip(), STOP_MS + 20);
@@ -918,18 +1090,19 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   }
 
   // ------------------------------------------------------------------ the keys
-  page?.addEventListener?.(
-    'keydown',
-    event => {
-      if (!session || event.key !== 'Escape' || event.isComposing) return;
-      if (document.querySelector('dialog[open]') || !session.strip?.getClientRects?.().length) return;
-      event.preventDefault();
-      event.stopPropagation();
-      leave();
-    },
-    true,
-  );
+  // (0.6.547, D5) After what is open: a menu, a list, a bubble closes first on Échap (each takes it: defaultPrevented);
+  // it went to the mode, in the capture, and the menu stayed open.
+  page?.addEventListener?.('keydown', event => {
+    if (!session || event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    if (modal() || !session.strip?.getClientRects?.().length) return;
+    event.preventDefault();
+    leave();
+  });
+  // (0.6.547, L2) The gestures of the user: a page left by one of them ends the mode, by the application not.
+  for (const type of ['pointerdown', 'keydown'])
+    page?.addEventListener?.(type, () => (gestureAt = now()), true);
   page?.addEventListener?.('pagehide', () => leave());
+  tell('who');
 
   if (button) {
     button.onclick = event => {
@@ -954,8 +1127,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       const made = voiceTurn({ say: text => speak(text) });
       const close = made.close;
       turn = made;
-      made.close = () => {
-        close();
+      made.close = options => {
+        close(options);
         if (turn === made) turn = null;
         paintStrip();
       };

@@ -4,9 +4,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  NOT_MADE,
   START_PHRASE,
   VOICE_NOTE,
   creationPhrase,
+  earlyPhrase,
   cutter,
   firstSentence,
   isStop,
@@ -27,9 +29,9 @@ test('the words of stop count only when nearly alone', () => {
 });
 
 test('the phrase of a creation is the application’s, never « made », never the name', () => {
-  assert.equal(creationPhrase({ tool: 'create_image' }), 'Je lance l’image.');
+  assert.equal(creationPhrase({ tool: 'create_image', autoAllow: true }), 'Je lance l’image.');
   const series = { id: 's', index: 1, total: 4 };
-  assert.equal(creationPhrase({ tool: 'create_image', series }), 'Je lance les 4 images.');
+  assert.equal(creationPhrase({ tool: 'create_image', series, autoAllow: true }), 'Je lance les 4 images.');
   assert.equal(creationPhrase({ mediaType: 'video', autoAllow: false }), 'La vidéo attend votre accord.');
   assert.equal(creationPhrase({ mediaType: 'video', autoAllow: true }), 'Je lance la vidéo.');
   assert.equal(creationPhrase({ kind: 'character', call: {} }), 'La vidéo attend votre accord.');
@@ -108,7 +110,7 @@ test('a call after the line: the application’s phrase in its place', () => {
     turn = voiceTurn({ say: text => said.push(text) });
   turn.next();
   assert.equal(streamed(turn, 'VOIX : Voici une image d’un renard, comme demandé.\n'), '');
-  assert.equal(turn.ended({ tool: 'create_image', call: { function: { name: 'create_image' } } }), '');
+  assert.equal(turn.ended({ tool: 'create_image', autoAllow: true, call: { function: { name: 'create_image' } } }), '');
   assert.deepEqual(said, ['Je lance l’image.']);
   assert.equal(turn.made, true);
   // The answer after the image: its own line.
@@ -173,6 +175,98 @@ test('the line said is cut to two sentences and 250 characters, closed: nothing 
   streamed(over, 'VOIX : Rien.\nTexte');
   over.ended();
   assert.deepEqual(after, []);
+});
+
+// (0.6.547) Relecture du mode vocal, D9 to D12, and the phrase said at the name of a call (point 3 of the night).
+test('D12 · an image waits as the server says, a series too', () => {
+  assert.equal(creationPhrase({ tool: 'create_image', autoAllow: false }), 'L’image attend votre accord.');
+  assert.equal(creationPhrase({ tool: 'create_image' }), 'L’image attend votre accord.');
+  const series = { total: 4 };
+  const waits = 'Les 4 images attendent votre accord.';
+  assert.equal(creationPhrase({ tool: 'create_image', autoAllow: false, series }), waits);
+  assert.equal(creationPhrase({ tool: 'create_image', autoAllow: true, series }), 'Je lance les 4 images.');
+});
+
+/** An answer streamed in pieces of 4 characters, then ended: what is shown, what is said. */
+function answered(answer, request = null) {
+  const said = [],
+    turn = voiceTurn({ say: text => said.push(text) });
+  turn.next();
+  const shown = streamed(turn, answer, 4) + turn.ended(request);
+  return { shown, said, turn };
+}
+
+test('D9 · a short answer all on its line is shown too', () => {
+  const { shown, said } = answered('VOIX : Avec plaisir, dites-moi ce que vous voulez créer.');
+  assert.deepEqual(said, ['Avec plaisir, dites-moi ce que vous voulez créer.']);
+  assert.equal(shown, 'Avec plaisir, dites-moi ce que vous voulez créer.');
+  assert.equal(answered('VOIX : Bien sûr.\n').shown, 'Bien sûr.', 'its newline written');
+  assert.equal(answered('VOIX : Je lance.\n', { tool: 'create_image', autoAllow: true }).shown, '', 'not over a call');
+});
+
+test('D10 · a line that never ends is the answer, shown whole', () => {
+  const long = 'VOIX : ' + 'Voici une réponse écrite d’un seul tenant sans retour à la ligne. '.repeat(10),
+    { shown, said } = answered(long);
+  assert.equal(shown, long.slice('VOIX : '.length));
+  const sentence = 'Voici une réponse écrite d’un seul tenant sans retour à la ligne.';
+  assert.deepEqual(said, [sentence + ' ' + sentence]);
+});
+
+test('D11 · a call written as text after the line: the line is not said, the page’s words are', () => {
+  const { said, shown, turn } = answered(
+    'VOIX : Voici une image d’un renard dans la neige.\n\n' +
+      '<tool_call>\n{"name": "create_image", "arguments": {}}\n</tool_call>',
+  );
+  assert.deepEqual(said, []);
+  assert.match(shown, /^<tool_call>/, 'on screen as before (app.js cuts it there)');
+  turn.told('Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible. Renvoyez votre demande.');
+  assert.deepEqual(said, ['Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible.']);
+  // Text that only begins with « < » is no call.
+  assert.deepEqual(answered('VOIX : Oui.\n\n<b>gras</b> et la suite.').said, ['Oui.']);
+});
+
+test('the name of a call is said at once, what became of it after; a creation not made is corrected', () => {
+  assert.equal(earlyPhrase('create_image'), 'Je prépare l’image.');
+  assert.equal(earlyPhrase('create_video'), 'Je prépare la vidéo.');
+  assert.equal(earlyPhrase('read_resource'), null);
+  const said = [],
+    turn = voiceTurn({ say: text => said.push(text) });
+  turn.next();
+  streamed(turn, 'VOIX : Voici un renard.\n');
+  turn.called('create_image');
+  turn.called('create_image');
+  assert.deepEqual(said, ['Je prépare l’image.'], 'at once, once');
+  turn.ended({ tool: 'create_image', autoAllow: false });
+  turn.close();
+  assert.deepEqual(said, ['Je prépare l’image.', 'L’image attend votre accord.']);
+  // Refused (a call sent back), then nothing more: corrected in a word.
+  const refused = [],
+    again = voiceTurn({ say: text => refused.push(text) });
+  again.next();
+  again.called('create_image');
+  again.ended({ kind: 'invalid', call: {}, message: 'prompt manquant' });
+  again.next();
+  again.called('create_image');
+  again.ended({ kind: 'invalid', call: {}, message: 'prompt manquant' });
+  again.close();
+  assert.deepEqual(refused, ['Je prépare l’image.', NOT_MADE]);
+  // Stopped by « stop », or explained by the model since: no correction.
+  const stopped = [],
+    halted = voiceTurn({ say: text => stopped.push(text) });
+  halted.next();
+  halted.called('create_image');
+  halted.close({ stopped: true });
+  assert.deepEqual(stopped, ['Je prépare l’image.']);
+  const explained = [],
+    told = voiceTurn({ say: text => explained.push(text) });
+  told.next();
+  told.called('create_image');
+  told.ended({ kind: 'invalid', call: {} });
+  told.next();
+  streamed(told, 'VOIX : Je ne peux pas utiliser cette image.\n\nElle est trop petite.');
+  told.ended();
+  told.close();
+  assert.deepEqual(explained, ['Je prépare l’image.', 'Je ne peux pas utiliser cette image.']);
 });
 
 /** Pieces of 40 ms at 16 kHz: `level` each, for `ms`. */

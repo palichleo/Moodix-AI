@@ -582,6 +582,8 @@ export async function createApplication({
   let modelOperation = Promise.resolve();
   let pickingFile = false;
   let savingGeneration = false;
+  // (0.6.547) The start of a request of the conversation vocale being read ahead (/api/chat/warm): one at a time.
+  let chatWarming = false;
   // (0.6.429) Films of the Bobine being assembled (several files for « Un fichier par prise », one after the
   // other). Nothing counted them: « Redémarrer », an update or new settings of the generation closed the
   // engine under a film that had taken minutes.
@@ -3125,6 +3127,31 @@ export async function createApplication({
         }
         return;
       }
+      // (0.6.547) The conversation vocale turned on: the start of its next request (the consigne, the tools, the
+      // conversation so far, a placeholder for the phrase to come) read by the local model at once, one token
+      // written and thrown away, so that the first phrase is not answered after reading them (4.5 s, 6 592 tokens).
+      // Nothing is shown nor kept. Never while an answer or a creation runs; a message sent meanwhile waits in
+      // llama.cpp (one slot) for what it would have read itself.
+      if (path === '/api/chat/warm') {
+        const idle = () =>
+          chat.local && chat.state === 'ready' && !chat.busy && !runtime.active && !chatWarming &&
+          !savingSettings && !savingGeneration && !pickingFile && !clearingHistory;
+        if (!idle()) return send(200, { warmed: false });
+        chatWarming = true;
+        try {
+          const payload = chatPayload(body, chat.vision, 1);
+          await includeTools(payload, body);
+          payload.stream = false;
+          delete payload.stream_options;
+          const upstream = await chat.request(payload, { signal: AbortSignal.timeout(60000) });
+          await upstream.text();
+          return send(200, { warmed: upstream.ok });
+        } catch {
+          return send(200, { warmed: false });
+        } finally {
+          chatWarming = false;
+        }
+      }
       if (path !== '/api/chat') throw problem('Route introuvable.', 404);
       if (savingSettings || savingGeneration || pickingFile)
         throw problem('Enregistrement des réglages en cours.', 409);
@@ -3534,13 +3561,21 @@ export async function createApplication({
                   else if (request && !request.missing && !capable && !seenBefore(body.messages, request.call ?? call))
                     request.autoAllow = runtime.hold(request.requestId);
                   // Said where the user confirms: what the prompt was written from.
-                  if (replacing && request)
+                  // (0.6.547) Kept as Moodix AI wrote it: a few words, why in the bubble under the pointer
+                  // (`noteTips`, by the words of the note) — « trop de texte, c'est chiant ».
+                  const kept = 'Prompt de Moodix AI : à relire.',
+                    why = skipped || 'raison inconnue';
+                  if (replacing && request) {
                     request.notes = [
                       ...(request.notes ?? []),
-                      seen
-                        ? 'Prompt écrit par l’application d’après la vidéo et l’image du personnage.'
-                        : `Prompt de Moodix AI gardé (${skipped || 'raison inconnue'}) : relisez-le, il doit décrire ce que la vidéo montre.`,
+                      seen ? 'Prompt écrit par l’application d’après la vidéo et l’image du personnage.' : kept,
                     ];
+                    if (!seen)
+                      request.noteTips = {
+                        ...request.noteTips,
+                        [kept]: `Gardé tel que Moodix AI l’a écrit (${why}) : il doit décrire ce que la vidéo montre.`,
+                      };
+                  }
                   // (0.6.510) A new video asked much longer than one clip (FILM_NOTE, 0.6.461) though the model did not
                   // hand it over to the Bobine (the local one follows its instructions badly): the application does,
                   // with the words of the user. Its proposal of one clip is let go. Not in the Studio.

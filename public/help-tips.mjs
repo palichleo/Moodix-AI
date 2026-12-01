@@ -175,7 +175,11 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
   page.addEventListener?.(
     'keydown',
     event => {
-      if (event.key === 'Escape' && current) hide();
+      if (event.key !== 'Escape' || !current) return;
+      hide();
+      // (0.6.547, D5) Taken by the bubble: what listens after it and waits for a free Échap (the conversation vocale,
+      // the settings) lets this one go.
+      event.preventDefault();
     },
     true,
   );

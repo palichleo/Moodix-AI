@@ -3487,6 +3487,27 @@ function chatRequest(messages, tools = true, resources = true, talk = state, spo
 }
 
 /**
+ * (0.6.547) The conversation vocale turned on: the local model reads at once the start of the request its first
+ * phrase will make (the consigne, the tools, the conversation so far; the phrase itself a placeholder), so that it
+ * is not read after the phrase (server.mjs, /api/chat/warm). Nothing shown, nothing kept; never while a turn runs.
+ */
+async function warmChat() {
+  const local = state.config.enginePath && state.config.modelPath;
+  if (state.status?.remote || state.generating || state.preparing || !local) return;
+  const history = [...state.messages, { role: 'user', content: '…' }];
+  try {
+    await fillCopies(history, { api, conversationId: state.conversationId });
+    await api('chat/warm', {
+      ...chatRequest(history, true, true, state, true),
+      ...(state.conversationId ? { conversationId: state.conversationId } : {}),
+      ...(state.view === 'studio' ? { inStudio: true } : {}),
+    });
+  } catch {
+    // Not read ahead: the first phrase reads it, as before.
+  }
+}
+
+/**
  * Stores each attached image as the user gave it, before it is sent: the conversation keeps
  * the original (shown on screen, passed to generation models) and the model gets the reduced
  * copy made when it was attached, held in memory for this session.
@@ -4130,6 +4151,10 @@ async function sendMessage(event) {
         if (chunk.local_tool_request?.stills?.length) void assetsUI.refresh().catch(() => {});
         const choice = chunk.choices?.[0],
           delta = choice?.delta || {};
+        // (0.6.547) The name of a call, as soon as it comes (its arguments take seconds to write): what is sure of
+        // it is said at once (voice-mode.mjs, earlyPhrase).
+        const calledName = delta.tool_calls?.[0]?.function?.name;
+        if (voiceTurn && calledName) voiceTurn.called(calledName);
         // (0.6.523) The line « VOIX : » never on screen, nor in what the conversation keeps.
         if (!leaked) output += voiceTurn ? voiceTurn.feed(delta.content || '') : delta.content || '';
         if (!leaked) {
@@ -4156,10 +4181,13 @@ async function sendMessage(event) {
       view.waiting = false;
       markThinking(view, false);
       // (While it writes its words over a card, nothing is said in their place: planWords has its own.)
-      if (leaked && !output && !planFor)
+      if (leaked && !output && !planFor) {
         output = allowTools
           ? 'Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.'
           : 'Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.';
+        // (0.6.547, D11) Said too in the conversation vocale, in place of the line that announced the creation.
+        voiceTurn?.told(output);
+      }
       if (silent && !request) {
         // Nothing true to say about an unseen image: the image itself ends the turn.
         output = '';
@@ -4969,7 +4997,8 @@ async function sendMessage(event) {
     state.generating = false;
     state.waitingForModel = false;
     state.controller = null;
-    voiceTurn?.close();
+    // (0.6.547) Stopped: a creation announced by its name and not made is not corrected (« stop » said its own).
+    voiceTurn?.close({ stopped: signal.aborted });
     endTurn();
     endWork(work);
     turnActions();
@@ -5511,10 +5540,15 @@ state.voice = setupVoiceMode({
   hooks: {
     field: () => $('prompt'),
     phase: () => {
-      const making =
-        (state.status?.toolJob && !state.status.toolJob.blocked) || state.proposalCard || state.studio?.queueHolds?.();
-      return making ? 'making' : state.generating || state.preparing ? 'reply' : '';
+      const making = (state.status?.toolJob && !state.status.toolJob.blocked) || state.studio?.queueHolds?.();
+      if (making) return 'making';
+      // (0.6.547, L1) A card that waits runs nothing: a phrase leaves as a message typed, which answers it
+      // (sendMessage).
+      if (state.proposalCard) return '';
+      return state.generating || state.preparing ? 'reply' : '';
     },
+    // (0.6.547, L2) Where the user is: a page reached by a gesture of theirs ends the mode, by the application not.
+    view: () => state.view + ' ' + (document.body.dataset.chat ?? ''),
     interrupt: () => {
       if (state.controller && !state.status?.toolJob && !state.proposalCard) state.controller.abort();
     },
@@ -5525,13 +5559,19 @@ state.voice = setupVoiceMode({
       $('cancel').onclick();
       return true;
     },
+    // (0.6.547) The mode turned on: the start of its first request read ahead by the local model.
+    warmChat: () => void warmChat(),
     // Said again after a « stop » that sent the last phrase back to the box: that phrase is let go.
     send: (text, before = '') => {
       const box = $('prompt');
       if (before && box.value.trim() === before.trim()) box.value = '';
       appended(box, text);
       updateControls();
+      // (0.6.547, D3) « Envoyer » greyed (a work elsewhere, a failure that holds its card…): it stays in the box, and
+      // the mode knows it did not leave.
+      if ($('send').disabled) return false;
       $('chat-form').requestSubmit();
+      return true;
     },
     write: text => {
       appended($('prompt'), text);

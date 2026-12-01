@@ -8622,7 +8622,13 @@ export function setupStudio({
     // used in place of the one asked for. Nothing else showed it here. At the head of the column:
     // under the cases it was out of sight in a window of 720 px (the column scrolls in itself).
     if (answering())
-      for (const note of proposal.request.notes ?? []) write.append(node('p', 'studio-proposal-note', String(note)));
+      for (const note of proposal.request.notes ?? []) {
+        const line = node('p', 'studio-proposal-note', String(note)),
+          tip = proposal.request.noteTips?.[note];
+        // (0.6.547) A few words; the rest in the bubble under the pointer (server.mjs, noteTips).
+        if (tip) line.dataset.tip = tip;
+        write.append(line);
+      }
     // (0.6.256) Agrandir, Interpoler: their prompt greyed, empty, why under the pointer; the one of the page kept.
     const finish = finishOn();
     const prompt = textarea(

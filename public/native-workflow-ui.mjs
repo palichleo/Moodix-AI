@@ -1170,16 +1170,33 @@ export function setupNativeWorkflows(options) {
     runnerStatus();
     renderList();
   }
+  // (0.6.547) A refresh overtaken by a newer one (the start of the page while the settings open) waits for
+  // it, and the newer fills the settings fields if one of them was to: resolved with nothing applied, the
+  // settings took their empty fields as kept, and « Annuler » asked about changes no one made.
+  let latest = null,
+    owed = null;
+  async function read(settings, session, refresh, signal) {
+    const current = () => session === version && refresh === refreshVersion && !signal.aborted;
+    try {
+      const result = await (await api('generation', undefined, { signal })).json();
+      if (!current()) return;
+      const fill = settings?.settings !== false || owed === session;
+      owed = null;
+      apply(result, { settings: fill });
+    } catch (failure) {
+      if (!current()) return;
+      owed = null;
+      throw failure;
+    }
+  }
   async function refresh(settings) {
     const session = version,
       refresh = ++refreshVersion,
       signal = controller.signal;
-    try {
-      const result = await (await api('generation', undefined, { signal })).json();
-      if (session === version && refresh === refreshVersion && !signal.aborted) apply(result, settings);
-    } catch (failure) {
-      if (session === version && refresh === refreshVersion && !signal.aborted) throw failure;
-    }
+    if (settings?.settings !== false) owed = session;
+    let mine = (latest = read(settings, session, refresh, signal));
+    await mine;
+    while (latest !== mine && session === version) await (mine = latest);
   }
   function saved(result) {
     if (result.generation)

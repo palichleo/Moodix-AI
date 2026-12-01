@@ -39,7 +39,9 @@ export function frenchVoice(voices) {
 export function wavHeader(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     text = (at, length) => String.fromCharCode(...bytes.subarray(at, at + length));
-  if (bytes.length < 12 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') throw new Error('son de la voix illisible');
+  // (0.6.547, L7) Its first piece shorter than the start of a header: the rest is waited for.
+  if (bytes.length < 12) return null;
+  if (text(0, 4) !== 'RIFF' || text(8, 4) !== 'WAVE') throw new Error('son de la voix illisible');
   let at = 12,
     rate = 0;
   while (at + 8 <= bytes.length) {
@@ -58,7 +60,11 @@ export function wavHeader(bytes) {
   return null;
 }
 
-export function setupVoiceOut({ api, page = globalThis.window, onchange = () => {} } = {}) {
+/**
+ * `onfallback(error)` (0.6.547, D7): Pocket failed for another reason than memory (removed, stopped by « Arrêter le
+ * modèle »): the voice of the system says the phrase again and those after it, and the page is told.
+ */
+export function setupVoiceOut({ api, page = globalThis.window, onchange = () => {}, onfallback = null } = {}) {
   const synth = page?.speechSynthesis;
   let engine = 'system',
     // The phrases waiting, the one being said ({ text, done, cut }), and the time the last one ended.
@@ -69,7 +75,9 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
     // His chain on the voice, between the pieces and the speakers (public/voice-chain.mjs).
     chain = null,
     playing = new Set(),
-    tune = {};
+    tune = {},
+    // (0.6.547, L4) The stop of the voice asked of the server: the next phrase is asked after it, never cut by it.
+    hushed = null;
   let systemVoice = null;
   const pickVoice = () => {
     systemVoice = frenchVoice(synth?.getVoices?.() ?? []);
@@ -85,6 +93,16 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
     }
   }
   const speaking = () => Boolean(current || queue.length);
+  /**
+   * (0.6.547, D4) Whether a sound is really heard: a phrase waiting for Pocket to start (3 to 10 s, cold) is none,
+   * and what the user says meanwhile is no echo of it.
+   */
+  const sounding = () => Boolean(current?.sounding);
+  function heard(phrase) {
+    if (phrase.sounding || phrase !== current) return;
+    phrase.sounding = true;
+    changed();
+  }
 
   /** Whether this engine can speak here (the system voice: a browser that has one). */
   function available(name = engine) {
@@ -128,7 +146,19 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
       phrase.resolve(!phrase.cut);
     } catch (error) {
       if (phrase.cut) phrase.resolve(false);
-      else {
+      else if (engine === 'pocket' && onfallback && available('system') && !outOfMemory(error)) {
+        // (0.6.547, D7) Said again by the voice of the system, with those after it.
+        engine = 'system';
+        phrase.sounding = false;
+        queue.unshift(phrase);
+        current = null;
+        try {
+          onfallback(error);
+        } catch {
+          // The page is told as it can.
+        }
+        return void next();
+      } else {
         // The voice failed: nothing after it is said either.
         for (const waiting of queue.splice(0)) waiting.resolve(false);
         phrase.reject(error);
@@ -143,6 +173,7 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
   function saySilent(phrase) {
     const said = (page.__voiceSaid ??= []);
     said.push(phrase.text);
+    heard(phrase);
     return new Promise(resolve => {
       // (Read at each phrase: a check makes one long, to hear « stop » over it.)
       const each = Number(page.moodixVoiceTune?.silentMs ?? tune.silentMs) || 40;
@@ -159,6 +190,7 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
       if (systemVoice) utterance.voice = systemVoice;
       // A little fast (« une voix lit rapidement un petit résumé »).
       utterance.rate = 1.15;
+      utterance.onstart = () => heard(phrase);
       utterance.onend = () => resolve();
       utterance.onerror = event =>
         ['interrupted', 'canceled'].includes(event.error) ? resolve() : reject(new Error(event.error || 'voix'));
@@ -177,16 +209,18 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
    */
   async function sayPocket(phrase) {
     if (!context) prepare('pocket', tune);
+    if (hushed) await hushed;
     let at = context.currentTime + 0.05;
     for (const sentence of sentences(phrase.text)) {
       if (phrase.cut) return;
       phrase.controller = new AbortController();
       const response = await api('voice/speak', { text: sentence }, { signal: phrase.controller.signal });
-      const reader = response.body.getReader();
+      const reader = response.body.getReader(),
+        read = () => reader.read().catch(error => (phrase.cut ? { done: true } : explained(error)));
       let header = null,
         held = new Uint8Array(0);
       for (;;) {
-        const { value, done } = await reader.read();
+        const { value, done } = await read();
         if (phrase.cut) return void reader.cancel().catch(() => {});
         if (done) break;
         const bytes = new Uint8Array(held.length + value.length);
@@ -201,6 +235,7 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
         const whole = held.length - (held.length % 2);
         if (!whole) continue;
         at = schedule(held.subarray(0, whole), header.rate, at);
+        heard(phrase);
         held = held.subarray(whole);
       }
     }
@@ -210,6 +245,15 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
       phrase.timer = page.setTimeout(resolve, left * 1000 + 30);
       phrase.stop = resolve;
     });
+  }
+  /**
+   * (0.6.547, L3) The sound of a phrase cut off (« network error »): what the voice said of it, when it said
+   * something (lib/voice.mjs, engine.phrase: its memory, read by outOfMemory), else the error itself.
+   */
+  async function explained(error) {
+    await new Promise(resolve => page.setTimeout(resolve, 200));
+    const said = await api('voice').then(answer => answer.json(), () => null).catch(() => null);
+    throw said?.engine?.phrase ? new Error(said.engine.phrase) : error;
   }
   function schedule(pcm, rate, at) {
     const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength),
@@ -247,7 +291,13 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
     }
     playing.clear();
     if (engine === 'system') synth?.cancel?.();
-    if (engine === 'pocket' && phrase) void api('voice/stop', {}).catch(() => {});
+    if (engine === 'pocket' && phrase) {
+      const asked = (hushed = api('voice/stop', {})
+        .catch(() => {})
+        .finally(() => {
+          if (hushed === asked) hushed = null;
+        }));
+    }
     changed();
   }
 
@@ -260,5 +310,5 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
     chain = null;
   }
 
-  return { prepare, say, stop, close, speaking, available, engine: () => engine };
+  return { prepare, say, stop, close, speaking, sounding, available, engine: () => engine };
 }

@@ -8022,6 +8022,34 @@ test('what a proposal of Moodix AI says of itself is read in the Studio, at the 
   }
 });
 
+// (0.6.547) « trop de texte, c'est chiant »: a note of a few words, the rest in the bubble under the pointer.
+test('a note of a proposal says its few words in the Studio and the rest under the pointer', async () => {
+  const recorded = await recordedProposal(),
+    { tools, runs } = replayStudio();
+  const request = structuredClone(recorded.request),
+    kept = 'Prompt de Moodix AI : à relire.',
+    why =
+      'Gardé tel que Moodix AI l’a écrit (le modèle de chat ne voit pas les images) : ' +
+      'il doit décrire ce que la vidéo montre.';
+  request.notes = [kept, 'Durée ajoutée : 10 s → 8 s, la plus proche que LTX 2.5 permet.'];
+  request.noteTips = { [kept]: why };
+  const page = await studioPage(tools, {}, { runs, targets: true });
+  const { body, studio, restore } = page;
+  try {
+    const answer = studio.propose(request, new AbortController().signal);
+    await until(setAndWaiting(page));
+    const lines = body.find('studio-proposal-note');
+    assert.deepEqual(
+      lines.map(line => [line.textContent, line.dataset.tip]),
+      [[kept, why], [request.notes[1], undefined]],
+    );
+    studio.decline();
+    assert.equal(await answer, 'deny');
+  } finally {
+    restore();
+  }
+});
+
 /**
  * What the head of the screen says of a proposal (studio-explain.mjs): who, then what (its non-breaking
  * spaces read as spaces); null without one.

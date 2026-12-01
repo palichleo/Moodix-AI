@@ -25,6 +25,7 @@ import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/
 import {
   LIVE_TIP,
   MUTE_TIP,
+  MUTED_PLACEHOLDER,
   PLACEHOLDER as VOICE_PLACEHOLDER,
   START_PHRASE,
   TIP,
@@ -2933,7 +2934,8 @@ try {
     const muteState = `(() => { const band = document.querySelector(${said(strip)}), mute = band?.querySelector('.live-mute');
       return mute ? { muted: band.classList.contains('is-muted'), pressed: mute.getAttribute('aria-pressed'), tip: mute.dataset.tip || mute.title,
         first: band.firstElementChild === mute, live: document.getElementById('live').classList.contains('is-live'),
-        dot: Boolean(band.querySelector('.dictation-dot')), crossed: mute.querySelector('use')?.getAttribute('href') } : null; })()`;
+        dot: Boolean(band.querySelector('.dictation-dot')), crossed: mute.querySelector('use')?.getAttribute('href'),
+        box: document.getElementById('prompt').placeholder } : null; })()`;
     await run(
       'Vocal : le micro coupé d’un clic, le mode allumé',
       () => tap(strip + ' .live-mute'),
@@ -2945,6 +2947,8 @@ try {
           ['en tête de la bande', seen?.first === true],
           ['le mode toujours allumé', seen?.live === true],
           ['le micro barré, sans pastille', seen?.crossed === '#i-mic-off' && seen.dot === false],
+          // (0.6.547) The box no longer says « Moodix écoute ».
+          ['la case : « ' + MUTED_PLACEHOLDER + ' »', seen?.box === MUTED_PLACEHOLDER],
         ]);
       },
       { within: 3000 },
@@ -2958,7 +2962,8 @@ try {
       () => tap(strip + ' .live-mute'),
       async () => {
         const seen = await js(muteState);
-        return seen?.muted === false && seen.pressed === 'false' && seen.tip === MUTE_TIP && seen.crossed === '#i-mic';
+        return seen?.muted === false && seen.pressed === 'false' && seen.tip === MUTE_TIP &&
+          seen.crossed === '#i-mic' && seen.box === VOICE_PLACEHOLDER;
       },
       { within: 3000 },
     );
@@ -3045,17 +3050,25 @@ try {
         js(`(() => { const card = document.querySelector('#messages .proposal-card'); return !!card && card.querySelector('.proposal-status')?.textContent === 'En attente de votre accord' && document.getElementById('live').classList.contains('is-live'); })()`),
       { within: 10000 },
     );
+    await run('Vocal : la carte aux quatre tailles', () => true, () => filmSizes('vocal-3-carte', inChat('#messages .proposal-card')));
+    // (0.6.547, L1) A phrase said while the card waits answers it, as a message written does: the card goes.
     await run(
-      'Vocal : pendant la carte, la phrase dite va dans la case',
+      'Vocal : pendant la carte, la phrase dite lui répond comme au clavier',
       async () => {
         await quiet();
+        simulated.replies.push(chatReply(words('VOIX : Je la refais de nuit.\n\n'), words('Je la refais de nuit.')));
         voiceSaid.push('Plutôt la nuit.');
         return true;
       },
-      () => js(`document.getElementById('prompt').value === 'Plutôt la nuit.' && document.querySelectorAll('#messages > article.message.user').length === 3`),
-      { within: 5000 },
+      () =>
+        js(`(() => {
+          const users = document.querySelectorAll('#messages > article.message.user');
+          return users.length === 4 && users[3].textContent.includes('Plutôt la nuit.') &&
+            !document.querySelector('#messages .proposal-card') && document.getElementById('prompt').value === '' &&
+            document.getElementById('cancel').hidden;
+        })()`),
+      { within: 8000 },
     );
-    await run('Vocal : la carte aux quatre tailles', () => true, () => filmSizes('vocal-3-carte', inChat('#messages .proposal-card')));
     await run(
       'Vocal : Échap quitte, la barre comme avant',
       async () => {
@@ -3085,8 +3098,12 @@ try {
       { within: 2000 },
     );
     told();
-    await run('Vocal : la carte annulée', () => click('#messages .proposal-card .proposal-cancel'), () =>
-      js(`!document.querySelector('#messages .proposal-card .proposal-go') && document.getElementById('cancel').hidden`), { within: 5000 });
+    // (0.6.547, L1) Answered by the phrase, the card left no line « Proposition annulée. », and the answer stays.
+    await run('Vocal : la carte répondue, sans trace', () => true, () =>
+      js(`(() => { const answer = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1);
+        return !document.querySelector('#messages .proposal-card, #messages .proposal-cancelled') &&
+          answer?.querySelector('.message-body')?.textContent.trim() === 'Je la refais de nuit.'; })()`),
+      { within: 3000 });
     // Three minutes without a word (a moment here, nothing heard): the mode leaves by itself.
     await run(
       'Vocal : sans un mot, le mode s’arrête seul',

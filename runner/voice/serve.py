@@ -183,6 +183,13 @@ def handler(voice, key):
                 voice.stop()
                 self.close_connection = True
                 print('FAILED Plus assez de mémoire pour la voix.', flush=True)
+            except Exception as error:
+                # (0.6.547, L3) PyTorch says its lack of memory by a RuntimeError (« DefaultCPUAllocator: not enough
+                # memory »): said as the others, on one line, the connection closed (the page read « network error »).
+                voice.stop()
+                self.close_connection = True
+                said = ' '.join(str(error).split())[:300] or type(error).__name__
+                print(f'FAILED {said}', flush=True)
 
     return Handler
 

@@ -1,0 +1,567 @@
+// (0.6.547) Relecture du mode vocal (1/12): the mode on a page made here (a few elements, a clock moved by hand, Web
+// Audio and a microphone that do nothing, the dictation and the voice simulated), after the bench of the review.
+// Each test is one of its faults turned round: it fails without its correction.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import {
+  MUTED_PLACEHOLDER,
+  OTHER_TAB,
+  PLACEHOLDER,
+  SPEAKING_PLACEHOLDER,
+  setupVoiceMode,
+} from '../public/voice-mode.mjs';
+import { setupVoiceOut, wavHeader } from '../public/voice-out.mjs';
+
+function el(tag = 'div') {
+  const classes = new Set(),
+    attrs = {};
+  const e = {
+    tag,
+    children: [],
+    parentNode: null,
+    dataset: {},
+    style: {},
+    title: '',
+    textContent: '',
+    placeholder: '',
+    value: '',
+    visible: true,
+    get className() {
+      return [...classes].join(' ');
+    },
+    set className(v) {
+      classes.clear();
+      for (const c of String(v).split(/\s+/).filter(Boolean)) classes.add(c);
+    },
+    classList: {
+      toggle: (c, on) => ((on ?? !classes.has(c)) ? classes.add(c) : classes.delete(c)),
+      add: c => classes.add(c),
+      remove: c => classes.delete(c),
+      contains: c => classes.has(c),
+    },
+    setAttribute: (k, v) => (attrs[k] = String(v)),
+    getAttribute: k => attrs[k] ?? null,
+    removeAttribute: k => delete attrs[k],
+    attrs,
+    append: (...kids) => {
+      for (const k of kids) {
+        if (k.parentNode?.children) k.parentNode.children = k.parentNode.children.filter(x => x !== k);
+        k.parentNode = e;
+        e.children.push(k);
+      }
+    },
+    replaceChildren: (...kids) => {
+      e.children = [];
+      e.append(...kids);
+    },
+    remove: () => {
+      if (e.parentNode) e.parentNode.children = e.parentNode.children.filter(x => x !== e);
+      e.parentNode = null;
+    },
+    after: () => {},
+    closest: () => null,
+    querySelector: () => null,
+    getClientRects: () => (e.visible ? [{}] : []),
+    nextElementSibling: null,
+    previousElementSibling: null,
+  };
+  return e;
+}
+function clock() {
+  let now = 0,
+    id = 0;
+  const timers = new Map();
+  const set = (fn, ms, every) => {
+    const t = ++id;
+    timers.set(t, { fn, at: now + Math.max(0, ms || 0), every: every ? Math.max(1, ms) : 0 });
+    return t;
+  };
+  return {
+    now: () => now,
+    setTimeout: (fn, ms) => set(fn, ms, false),
+    setInterval: (fn, ms) => set(fn, ms, true),
+    clearTimeout: t => timers.delete(t),
+    clearInterval: t => timers.delete(t),
+    async advance(ms, step = 10) {
+      const end = now + ms;
+      while (now < end) {
+        now = Math.min(end, now + step);
+        for (const [t, timer] of [...timers]) {
+          if (!timers.has(t) || timer.at > now) continue;
+          if (timer.every) timer.at += timer.every;
+          else timers.delete(t);
+          timer.fn();
+        }
+        await flush();
+      }
+    },
+  };
+}
+const flush = async (n = 6) => {
+  for (let i = 0; i < n; i++) await new Promise(resolve => setImmediate(resolve));
+};
+/** A node of Web Audio: every method does nothing, connect gives its target back. */
+function node() {
+  return new Proxy(
+    {},
+    {
+      get(t, p) {
+        if (p in t) return t[p];
+        if (p === 'then') return undefined;
+        if (p === 'connect') return x => x;
+        if (['gain', 'delayTime', 'frequency', 'Q', 'threshold', 'knee', 'ratio', 'attack', 'release'].includes(p))
+          return (t[p] = { value: 0 });
+        return (t[p] = () => {});
+      },
+      set(t, p, v) {
+        t[p] = v;
+        return true;
+      },
+    },
+  );
+}
+/** Tabs of one browser: what one says on the channel, the others hear. */
+function channels() {
+  const open = new Set();
+  return class {
+    constructor() {
+      this.onmessage = null;
+      open.add(this);
+    }
+    postMessage(data) {
+      for (const other of open) if (other !== this) queueMicrotask(() => other.onmessage?.({ data }));
+    }
+    close() {
+      open.delete(this);
+    }
+  };
+}
+
+function makePage({ engine = 'silent', transcripts = [], speakApi = null, system = false, broadcast = null } = {}) {
+  const c = clock(),
+    calls = [],
+    sounds = [],
+    listeners = {};
+  let dialogOpen = false;
+  const document = {
+    createElement: tag => el(tag),
+    querySelectorAll: () => [],
+    querySelector: selector => (selector === 'dialog[open]' && dialogOpen ? el('dialog') : null),
+  };
+  class FakeContext {
+    constructor() {
+      this.sampleRate = 16000;
+      this.state = 'running';
+      this.currentTime = 0;
+      this.destination = node();
+      this.audioWorklet = { addModule: async () => {} };
+      return new Proxy(this, {
+        get(t, p) {
+          if (p in t) return t[p];
+          if (p === 'createBuffer')
+            return (ch, length, rate) => ({ getChannelData: () => new Float32Array(length), duration: length / rate });
+          if (typeof p === 'string' && p.startsWith('create')) return () => node();
+          return undefined;
+        },
+      });
+    }
+    async close() {
+      this.state = 'closed';
+    }
+    async resume() {
+      this.state = 'running';
+    }
+  }
+  class FakeWorklet {
+    constructor() {
+      this.port = { onmessage: null };
+      sounds.push(this);
+    }
+    connect(x) {
+      return x;
+    }
+    disconnect() {}
+  }
+  const spoken = [];
+  const page = {
+    document,
+    performance: { now: c.now },
+    setTimeout: c.setTimeout,
+    clearTimeout: c.clearTimeout,
+    setInterval: c.setInterval,
+    clearInterval: c.clearInterval,
+    isSecureContext: true,
+    AudioContext: FakeContext,
+    AudioWorkletNode: FakeWorklet,
+    OfflineAudioContext: class {},
+    localStorage: { getItem: () => '' },
+    moodixVoiceTune: { engine, silentMs: 5 },
+    navigator: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() {}, addEventListener() {} };
+          return { getTracks: () => [track], getAudioTracks: () => [track] };
+        },
+      },
+    },
+    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
+    ...(broadcast ? { BroadcastChannel: broadcast } : {}),
+    // The voice of the system: each phrase « said » in 50 ms.
+    ...(system
+      ? {
+          SpeechSynthesisUtterance: class {
+            constructor(text) {
+              this.text = text;
+            }
+          },
+          speechSynthesis: {
+            getVoices: () => [],
+            cancel() {},
+            speak(utterance) {
+              spoken.push(utterance.text);
+              c.setTimeout(() => utterance.onstart?.(), 1);
+              c.setTimeout(() => utterance.onend?.(), 50);
+            },
+          },
+        }
+      : {}),
+  };
+  let heardCount = 0;
+  const api = async (route, body, options = {}) => {
+    calls.push({ route, body, at: c.now() });
+    if (route === 'voice') return { json: async () => ({ installed: engine === 'pocket' }) };
+    if (route.startsWith('dictation/transcribe')) {
+      const text = transcripts[heardCount++] ?? '';
+      return { json: async () => ({ text }) };
+    }
+    if (route === 'voice/speak' && speakApi) return speakApi(body, options, c);
+    return { json: async () => ({}) };
+  };
+  const field = el('textarea'),
+    host = el('div'),
+    form = el('form'),
+    button = el('button');
+  form.querySelector = selector => (selector === '.composer-options' ? host : null);
+  field.closest = selector => (selector === '#chat-form' ? form : null);
+  button.closest = () => form;
+  const state = { phase: '', sent: [], written: [], stopped: 0, interrupted: 0, accept: true, view: 'chat' };
+  const hooks = {
+    field: () => field,
+    phase: () => state.phase,
+    view: () => state.view,
+    // As app.js: the box emptied when it holds the phrase before, the phrase at its end, sent if « Envoyer » may.
+    send: (text, before) => {
+      if (before && field.value.trim() === before.trim()) field.value = '';
+      field.value = field.value ? `${field.value} ${text}` : text;
+      if (!state.accept) return false;
+      state.sent.push(field.value);
+      field.value = '';
+      return true;
+    },
+    write: text => {
+      state.written.push(text);
+      field.value = field.value ? `${field.value} ${text}` : text;
+    },
+    interrupt: () => state.interrupted++,
+    stopWork: () => {
+      state.stopped++;
+      return true;
+    },
+    warmChat: () => (state.warmed = (state.warmed ?? 0) + 1),
+  };
+  const notices = [];
+  const dictation = { busy: () => false, status: () => ({ installed: true }), refresh: async () => {}, watch() {} };
+  const voice = setupVoiceMode({
+    api,
+    notice: text => text && notices.push(text),
+    icon: name => Object.assign(el('svg'), { icon: name }),
+    page,
+    dictation,
+    hooks,
+    button,
+  });
+  async function hear(level, ms) {
+    for (let at = 0; at < ms; at += 40) {
+      sounds.at(-1)?.port.onmessage?.({ data: { samples: new Float32Array(640).fill(level), level } });
+      await c.advance(40, 40);
+    }
+  }
+  /** A phrase said: `ms` of voice, then 800 ms of silence. */
+  async function say(ms = 1200) {
+    await hear(0.2, ms);
+    await hear(0.001, 800);
+  }
+  const strip = () => host.children.at(-1);
+  const status = () => strip()?.children.find(child => child.className === 'sr-only')?.textContent;
+  const said = () => page.__voiceSaid ?? [];
+  const transcribed = () => calls.filter(call => call.route.startsWith('dictation/transcribe')).length;
+  return {
+    page, c, calls, voice, state, field, host, button, notices, hear, say, listeners, strip, status, said, spoken,
+    transcribed, setDialog: open => (dialogOpen = open),
+  };
+}
+async function started(options) {
+  const t = makePage(options);
+  t.button.onclick({ preventDefault() {} });
+  await flush(20);
+  await t.c.advance(1000);
+  await t.hear(0.001, 1000);
+  return t;
+}
+
+test('D1 · after « stop » during a creation, the phrase noted does not leave by itself', async () => {
+  const t = await started({ transcripts: ['Ajoute un chapeau au chat.', 'Stop.'] });
+  t.state.phase = 'making';
+  await t.say(1500);
+  await t.c.advance(1500);
+  assert.deepEqual(t.state.written, ['Ajoute un chapeau au chat.']);
+  assert.ok(t.said().includes('Noté.'));
+  await t.c.advance(1500);
+  await t.say(200);
+  await t.c.advance(300);
+  assert.equal(t.state.stopped, 1);
+  t.state.phase = '';
+  await t.c.advance(4000);
+  assert.deepEqual(t.state.sent, []);
+  assert.equal(t.field.value, 'Ajoute un chapeau au chat.', 'it stays in the box, the user’s');
+});
+
+test('D2 · the box says what is true (microphone cut, Moodix speaking); « stop » for nothing: no square', async () => {
+  const t = await started({ transcripts: ['Stop.'] });
+  assert.equal(t.field.placeholder, PLACEHOLDER);
+  const mute = t.strip().children.find(child => child.className === 'live-mute');
+  mute.onclick({ preventDefault() {} });
+  await t.c.advance(600);
+  assert.equal(t.field.placeholder, MUTED_PLACEHOLDER);
+  mute.onclick({ preventDefault() {} });
+  await t.c.advance(300);
+  assert.equal(t.field.placeholder, PLACEHOLDER);
+  // « stop » while nothing is under way: no « arrêtée ».
+  await t.say(200);
+  await t.c.advance(200);
+  assert.notEqual(t.status(), 'Conversation vocale : arrêtée');
+  // Moodix speaks: the box says so.
+  const turn = t.voice.turn();
+  turn.next();
+  turn.feed('VOIX : Une réponse assez longue pour durer un moment.\n\nTexte.');
+  await t.c.advance(30);
+  assert.equal(t.field.placeholder, SPEAKING_PLACEHOLDER);
+  turn.close();
+});
+
+test('D3 · refused by the page, a phrase stays and the next one does not erase it; never « envoyée »', async () => {
+  const t = await started({ transcripts: ['Une vidéo d’un chat qui saute.', 'Et en noir et blanc.'] });
+  t.state.accept = false;
+  await t.say(1500);
+  await t.c.advance(1500);
+  assert.equal(t.field.value, 'Une vidéo d’un chat qui saute.');
+  assert.equal(t.status(), 'Conversation vocale : écoute');
+  await t.c.advance(3000);
+  await t.say(1500);
+  await t.c.advance(1500);
+  assert.equal(t.field.value, 'Une vidéo d’un chat qui saute. Et en noir et blanc.');
+  // « Envoyer » free again: what is in the box leaves.
+  t.state.accept = true;
+  await t.c.advance(2500);
+  assert.deepEqual(t.state.sent, ['Une vidéo d’un chat qui saute. Et en noir et blanc.']);
+});
+
+test('D4 · while Pocket starts (no sound yet), what the user says is no echo: written, and sent after', async () => {
+  const cold = (body, options, c) =>
+    new Promise(resolve => c.setTimeout(() => resolve({ body: { getReader: () => ended } }), 8000));
+  const ended = { read: async () => ({ done: true }), cancel: async () => {} };
+  const transcripts = ['Fais-moi une image d’un chat qui saute.'],
+    t = await started({ engine: 'pocket', transcripts, speakApi: cold });
+  assert.equal(t.voice.voice.speaking(), true);
+  assert.equal(t.voice.voice.sounding(), false, 'nothing heard yet');
+  await t.say(2000);
+  await t.c.advance(1500);
+  assert.equal(t.transcribed(), 1, 'written');
+  await t.c.advance(9000);
+  assert.deepEqual(t.state.sent, ['Fais-moi une image d’un chat qui saute.']);
+});
+
+test('D5 · Échap taken by what is open first (a menu, a bubble) leaves the mode on; a free one leaves it', async () => {
+  const t = await started();
+  const press = (taken = false) => {
+    const event = { key: 'Escape', isComposing: false, defaultPrevented: taken, preventDefault() {} };
+    for (const listener of t.listeners.keydown) listener(event);
+  };
+  press(true);
+  assert.equal(t.voice.on(), true);
+  press();
+  assert.equal(t.voice.on(), false);
+});
+
+test('D7 · Pocket removed while the mode is on: the voice of the system says it again, the mode goes on', async () => {
+  const NOT_INSTALLED = 'La voix de Moodix n’est pas installée : la conversation vocale parle avec la voix du système.';
+  let refuse = false;
+  const t = await started({
+    engine: 'pocket',
+    system: true,
+    speakApi: async () => {
+      if (refuse) throw Object.assign(new Error(NOT_INSTALLED), { status: 409 });
+      return { body: { getReader: () => ({ read: async () => ({ done: true }), cancel: async () => {} }) } };
+    },
+  });
+  refuse = true;
+  const turn = t.voice.turn();
+  turn.next();
+  turn.feed('VOIX : Je peux créer des images.\n\nTexte.');
+  turn.ended(null);
+  await t.c.advance(500);
+  assert.equal(t.voice.on(), true);
+  assert.deepEqual(t.spoken, ['Je peux créer des images.']);
+  assert.equal(t.notices.at(-1), NOT_INSTALLED);
+});
+
+test('L2 · the Chat folded by the application keeps the mode; by a gesture of the user, it ends', async () => {
+  const t = await started();
+  t.button.visible = false;
+  t.state.view = 'studio';
+  await t.c.advance(3000);
+  assert.equal(t.voice.on(), true, 'folded by Moodix AI setting the Studio');
+  t.button.visible = true;
+  await t.c.advance(500);
+  for (const listener of t.listeners.pointerdown) listener({});
+  t.button.visible = false;
+  await t.c.advance(500);
+  assert.equal(t.voice.on(), false);
+});
+
+test('L5 · a window over the page: nothing heard nor sent behind it, then it listens again', async () => {
+  const t = await started({ transcripts: ['Ceci est dit à quelqu’un d’autre.', 'Une image d’un phare.'] });
+  t.setDialog(true);
+  await t.say(1500);
+  await t.c.advance(2000);
+  assert.equal(t.transcribed(), 0);
+  t.setDialog(false);
+  await t.hear(0.001, 1000);
+  await t.say(1500);
+  await t.c.advance(2000);
+  // (The first transcript is the first phrase written: the one behind the window was not.)
+  assert.deepEqual(t.state.sent, ['Ceci est dit à quelqu’un d’autre.']);
+});
+
+test('L6 · one tab at a time: the button of the other is greyed with its reason', async () => {
+  const broadcast = channels();
+  const a = await started({ broadcast }),
+    b = makePage({ broadcast });
+  await flush(10);
+  assert.equal(a.voice.on(), true);
+  assert.equal(b.button.getAttribute('aria-disabled'), 'true');
+  assert.equal(b.button.title, OTHER_TAB);
+  a.voice.leave();
+  await flush(10);
+  assert.equal(b.button.getAttribute('aria-disabled'), null);
+});
+
+test('the model of the chat reads ahead when the mode turns on (point 2 of the night)', async () => {
+  const t = await started();
+  assert.equal(t.state.warmed, 1);
+});
+
+// ------------------------------------------------------------------ the voice itself (public/voice-out.mjs)
+test('L7 · a first piece shorter than a header is waited for', () => {
+  assert.equal(wavHeader(new Uint8Array([82, 73, 70, 70])), null);
+});
+
+test('L4 · after « stop », the next phrase is asked once the stop of the voice has been', async () => {
+  const order = [];
+  let stopped;
+  const c = clock(),
+    page = { setTimeout: c.setTimeout, clearTimeout: c.clearTimeout };
+  const api = async (route, body, { signal } = {}) => {
+    order.push(route);
+    if (route === 'voice/stop') await new Promise(resolve => (stopped = resolve));
+    // (Let go when its phrase is cut, as fetch is.)
+    if (route === 'voice/speak')
+      return new Promise((resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+    return { json: async () => ({}) };
+  };
+  const voice = setupVoiceOut({ api, page: { ...page, AudioContext: FakeAudio } });
+  voice.prepare('pocket');
+  void voice.say('Une phrase.');
+  await flush();
+  voice.stop();
+  void voice.say('Arrêté.');
+  await flush();
+  assert.deepEqual(order, ['voice/speak', 'voice/stop'], 'not asked before the stop');
+  stopped();
+  await flush(20);
+  assert.deepEqual(order, ['voice/speak', 'voice/stop', 'voice/speak']);
+});
+class FakeAudio {
+  constructor() {
+    this.currentTime = 0;
+    this.sampleRate = 24000;
+    this.state = 'running';
+    this.destination = node();
+    this.createBuffer = (channels, length, rate) => ({
+      getChannelData: () => new Float32Array(length),
+      duration: length / rate,
+    });
+    return new Proxy(this, {
+      get: (t, p) => (p in t ? t[p] : typeof p === 'string' && p.startsWith('create') ? () => node() : undefined),
+    });
+  }
+  async close() {}
+  async resume() {}
+}
+
+test('L3 · the sound of a phrase cut off: what the voice said of it (its memory), not « network error »', async () => {
+  const c = clock();
+  const api = async route => {
+    const phrase = 'Plus assez de mémoire pour la voix.';
+    if (route === 'voice') return { json: async () => ({ engine: { state: 'ready', error: '', phrase } }) };
+    // (Its sound cut off on the way.)
+    const broken = { read: () => Promise.reject(new TypeError('network error')), cancel() {} };
+    if (route === 'voice/speak') return { body: { getReader: () => broken } };
+    return { json: async () => ({}) };
+  };
+  const page = { setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, AudioContext: FakeAudio },
+    voice = setupVoiceOut({ api, page });
+  voice.prepare('pocket');
+  const said = voice.say('Une phrase.').catch(error => error.message);
+  await c.advance(400);
+  assert.equal(await said, 'Plus assez de mémoire pour la voix.');
+});
+
+// ------------------------------------------------------------------ what app.js gives the mode
+const source = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+function appHooks(state, sendDisabled = false) {
+  const start = source.indexOf('state.voice = setupVoiceMode({'),
+    from = source.indexOf('  hooks: {', start),
+    end = source.indexOf('\n});', from);
+  const form = { requestSubmit: () => (state.submitted = true) },
+    elements = { prompt: { value: '' }, send: { disabled: sendDisabled }, 'chat-form': form };
+  const sandbox = {
+    state,
+    $: id => elements[id],
+    appended: (box, text) => (box.value = box.value ? `${box.value} ${text}` : text),
+    updateControls() {},
+    warmChat() {},
+    document: { body: { dataset: {} } },
+  };
+  return { hooks: runInNewContext('({' + source.slice(from, end) + '})', sandbox).hooks, elements };
+}
+
+test('L1 · a card that waits runs nothing: a phrase leaves as a message typed, which answers it', () => {
+  const { hooks } = appHooks({ generating: true, proposalCard: { decline() {} }, status: {} });
+  assert.equal(hooks.phase(), '');
+  assert.equal(appHooks({ generating: true, status: { toolJob: {} } }).hooks.phase(), 'making');
+  assert.equal(appHooks({ generating: true, status: {} }).hooks.phase(), 'reply');
+});
+
+test('D3 · the page says whether the phrase left', () => {
+  const refused = {},
+    { hooks, elements } = appHooks(refused, true);
+  assert.equal(hooks.send('Une vidéo.'), false);
+  assert.equal(elements.prompt.value, 'Une vidéo.');
+  assert.equal(refused.submitted, undefined);
+  const sent = {};
+  assert.equal(appHooks(sent).hooks.send('Une vidéo.'), true);
+  assert.equal(sent.submitted, true);
+});
