@@ -4,8 +4,9 @@
 //   rien ne change dans les pages (elles se mesurent à 100vh).
 // - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fermeture) ; sinon le lanceur de
 //   Moodix (scripts/launch.mjs) est démarré, et arrêté proprement à la fermeture (/api/shutdown).
-// - Fermer pendant une génération (maquette, écran 41) : la fenêtre demande, dans la page. « Arrêter et fermer »
-//   arrête tout ; « Continuer en arrière-plan » cache la fenêtre, et l'icône près de l'horloge la rouvre.
+// - Fermer (sa décision du 1/12 : « cette question, elle doit jamais s'afficher ») ne ferme pas et ne demande rien :
+//   la fenêtre se range près de l'horloge, et ce qui tourne continue. Un clic sur l'icône la rouvre ; son clic
+//   droit, « Fermer Moodix », arrête tout, même pendant une génération.
 //   MOODIX_ROOT : le dossier de Moodix (par défaut, celui qui contient desktop/). MOODIX_PORT : son port (8787).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -24,10 +25,6 @@ use tauri::{
 
 const BAR: f64 = 36.0;
 const START: Duration = Duration::from_secs(90);
-// La question de la fermeture, posée dans la page (dist/ask.js).
-const ASK: &str = include_str!("../dist/ask.js");
-// L'adresse par laquelle la page répond à cette question ; elle n'est jamais suivie.
-const ANSWER: &str = "moodix-shell";
 
 struct Server {
     port: u16,
@@ -76,20 +73,6 @@ fn token(port: u16) -> Option<String> {
         return None;
     }
     Some(boot.get("token")?.as_str()?.to_string())
-}
-
-/// La création en cours, s'il y en a une : ce que la question en montre.
-fn running(port: u16) -> Option<serde_json::Value> {
-    let job = get(port, "/api/tools/job", Some(&token(port)?))?;
-    let state = job.get("state")?.as_str()?;
-    if ["done", "error", "cancelled"].contains(&state) || job.get("blocked").and_then(|held| held.as_bool()) == Some(true) {
-        return None;
-    }
-    Some(serde_json::json!({
-        "media": job.get("media").and_then(|value| value.as_str()).unwrap_or("image"),
-        "name": job.get("workflowName").and_then(|value| value.as_str()).unwrap_or(""),
-        "fraction": job.get("fraction").and_then(|value| value.as_f64()),
-    }))
 }
 
 /// L'arrêt propre : le moteur, le modèle de chat et la dictée rendent la carte et la mémoire.
@@ -157,24 +140,9 @@ fn main() {
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(size.width, BAR),
             )?;
-            // La page de Moodix ne commande rien : elle répond seulement à la question de la fermeture.
-            let answers = app.handle().clone();
+            // La page de Moodix ne commande rien de la fenêtre.
             let page = window.add_child(
-                WebviewBuilder::new("page", WebviewUrl::App("index.html".into())).on_navigation(move |url| {
-                    if url.scheme() != ANSWER {
-                        return true;
-                    }
-                    match url.host_str() {
-                        Some("quit") => answers.exit(0),
-                        Some("background") => {
-                            if let Some(window) = answers.get_window("main") {
-                                let _ = window.hide();
-                            }
-                        }
-                        _ => {}
-                    }
-                    false
-                }),
+                WebviewBuilder::new("page", WebviewUrl::App("index.html".into())),
                 LogicalPosition::new(0.0, BAR),
                 LogicalSize::new(size.width, (size.height - BAR).max(0.0)),
             )?;
@@ -192,22 +160,17 @@ fn main() {
                         let _ = page.set_size(LogicalSize::new(size.width, (size.height - BAR).max(0.0)));
                     }
                 }
-                // Fermer (la croix, Alt+F4) pendant une génération que cette fenêtre arrêterait : elle demande.
+                // Fermer (la croix, Alt+F4) : jamais de question, rien ne s'arrête ; la fenêtre se range près de l'horloge.
                 WindowEvent::CloseRequested { api, .. } => {
-                    let server = follow.state::<Server>();
-                    if server.child.lock().unwrap().is_none() {
-                        return;
-                    }
-                    let (Some(job), Some(page)) = (running(server.port), follow.get_webview("page")) else { return };
                     api.prevent_close();
-                    let _ = page.eval(format!("{ASK}\nwindow.moodixShellAsk({job});"));
-                    let _ = page.set_focus();
+                    let _ = follow.hide();
                 }
                 _ => {}
             });
-            // L'icône près de l'horloge : un clic rouvre la fenêtre ; son menu, « Ouvrir Moodix » et « Arrêter et quitter ».
+            // L'icône près de l'horloge : un clic rouvre la fenêtre ; son clic droit, « Ouvrir Moodix » et « Fermer
+            // Moodix », qui arrête tout, même pendant une génération.
             let open = MenuItem::with_id(app, "open", "Ouvrir Moodix", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Arrêter et quitter", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Fermer Moodix", true, None::<&str>)?;
             let mut tray = TrayIconBuilder::with_id("moodix")
                 .tooltip("Moodix")
                 .menu(&Menu::with_items(app, &[&open, &quit])?)
