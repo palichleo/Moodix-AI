@@ -126,7 +126,8 @@ export function speakable(text) {
 
 /** The sentences of a text, as the voice says them one after the other (its end kept when it has no point). */
 export function sentences(text) {
-  const all = String(text ?? '').match(/[^.!?…]+(?:[.!?…]+|$)/g) ?? [];
+  // (0.6.537) The point of a number is no end (« LTX 2.5 m’impressionne » was said « LTX deux. », then « cinq… »).
+  const all = String(text ?? '').match(/(?:[^.!?…]|(?<=\d)\.(?=\d))+(?:[.!?…]+|$)/g) ?? [];
   return all.map(sentence => sentence.trim()).filter(Boolean);
 }
 

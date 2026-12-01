@@ -164,6 +164,8 @@ test('the line said is cut to two sentences and 250 characters, closed: nothing 
   streamed(turn, `VOIX : Un. Deux. Trois. ${'long '.repeat(80)}\nTexte`);
   assert.deepEqual(said, ['Un. Deux.']);
   assert.ok(trimmed('mot '.repeat(100)).length <= 251);
+  // (0.6.537) The point of a number ends no sentence (his model, essai 2: « LTX 2.5 m’impressionne »).
+  assert.equal(trimmed('LTX 2.5 m’impressionne. Ensuite. Fin.'), 'LTX 2.5 m’impressionne. Ensuite.');
   const after = [],
     over = voiceTurn({ say: text => after.push(text) });
   over.close();
@@ -196,10 +198,15 @@ test('the phrases are cut on 700 ms of silence, the noises left out', () => {
   // what is posted.
   const { length } = ended[0].samples;
   assert.ok(length >= 16000 * 1.5 && length <= 16000 * 1.8, `${length}`);
-  // A click: under 0.4 s of speech.
+  // (0.6.537) A click of 40 ms never begins a phrase; « Stop. » (two pieces over the threshold, said by Pocket) is
+  // one, which the mode reads only as a word of stop (under 0.4 s).
   heard(cut, 0.001, 400);
-  const click = [...heard(cut, 0.3, 200), ...heard(cut, 0.001, 800)];
-  assert.deepEqual(click.map(event => event.type), ['start', 'noise']);
+  assert.deepEqual([...heard(cut, 0.3, 40), ...heard(cut, 0.001, 800)], []);
+  for (const ms of [80, 120]) {
+    const word = [...heard(cut, 0.3, ms), ...heard(cut, 0.001, 800)];
+    assert.deepEqual(word.map(event => event.type), ['start', 'phrase']);
+    assert.ok(word[1].seconds < 0.4, `${word[1].seconds}`);
+  }
   // 30 s at most: cut at the next small silence.
   const long = [...heard(cut, 0.2, 31000), ...heard(cut, 0.001, 200)];
   assert.ok(long.some(event => event.type === 'phrase' && event.seconds >= 30 && event.seconds < 31.5));

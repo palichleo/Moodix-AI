@@ -20,8 +20,20 @@ import { sentences, trimmed } from './voice-words.mjs';
  * answers in writing, with one short line to say first (« VOIX : », measured 13 times out of 13 by the coordinator
  * on the local 9B), which the page takes out of what is shown and kept, and a voice says it (public/voice-out.mjs).
  * - « stop », « arrête », « chut »… (the application hears them, never the chat model) cut the voice at once, and the
- *   reply under way as « Annuler » does; never a generation, never a card that waits.
- * - While Moodix speaks, and 300 ms after, only those words act (the echo).
+ *   reply under way as « Annuler » does. (0.6.537) A creation too, as its button of stop does (his trial of 01/12: « si
+ *   on lui dit stop, faut vraiment qu'elle arrête »), and the voice says « Arrêté. »; a card that waits still waits.
+ * - While Moodix speaks, only those words act (the echo). (0.6.537) Read at the start of a phrase (and 150 ms after
+ *   the voice): begun under it, a phrase is one of them even when it ends later; begun in the silence, it is the
+ *   user's even when Moodix speaks over it. The echo of a long answer, ended after the voice, was sent as his own
+ *   (measured on a copy, his voice played back into the microphone: five messages sent wrongly in one minute). The
+ *   word of stop Moodix is saying itself (« un panneau stop ») does not stop it.
+ * - (0.6.537) A phrase that goes on after a pause leaves as one message: held while the next one is heard or written,
+ *   and until 1.2 s of silence in all (his pauses of 0.9 s cut « une vidéo / d'un chat qui saute » in two, the second
+ *   lost under the answer). A phrase said while Moodix writes on after its line waits for the end of its answer
+ *   (it was not even written). A phrase heard while a creation is made is kept in the box, said « Noté. », and leaves
+ *   by itself once the creation is over.
+ * - (0.6.537) Its microphone can be cut (the button at the head of its strip) without the rest: the answer, the voice,
+ *   the creation go on; a click opens it again.
  * - For a creation, the phrase is the application's (« Je lance l'image. »): the model spoke of it as made.
  * - No reflection in this mode (its first phrase came 2.2 to 5.3 s later with it).
  * - It ends at a click, at Échap, after three minutes without a word, or when the Chat leaves the screen.
@@ -31,6 +43,8 @@ export const START_PHRASE = 'Que voulez-vous créer ?';
 export const PLACEHOLDER = 'Parlez : Moodix écoute.';
 export const TIP = 'Conversation vocale · expérimental';
 export const LIVE_TIP = 'Quitter la conversation vocale (Échap)';
+export const MUTE_TIP = 'Couper le micro';
+export const UNMUTE_TIP = 'Rallumer le micro';
 export const NO_VOICE =
   'Conversation vocale indisponible : la voix de Moodix n’est pas installée. ' +
   'Installez-la dans Paramètres › Moodix AI › Voix.';
@@ -242,17 +256,20 @@ export function voiceTurn({ say = () => {} } = {}) {
 /**
  * The phrases cut in what the microphone hears (PLAN.md, part 1), on the level the worklet of the dictation gives of
  * each piece of 40 ms (RMS): a phrase begins after `startMs` above the threshold, ends after `silenceMs` under it,
- * lasts `longest` seconds at most; under `shortest` seconds of speech it is a noise. The threshold follows the
- * noise of the room (4 times its level, never under −40 dB), or is `threshold`. The 300 ms before its start are
+ * lasts `longest` seconds at most; under `shortest` seconds of speech it is a noise. (0.6.537) 80 ms and 0.06 s, no
+ * longer 150 ms and 0.4 s: « Stop. » said by a voice of Pocket is two pieces over the threshold (80 ms), « Arrête. »
+ * 0.36 s, and neither was heard (the mode then acts on a phrase under 0.4 s only when it is a word of stop). The
+ * threshold follows the noise of the room (4 times its level, never under −40 dB), or is `threshold`. The 300 ms before
+ * its start are
  * kept, so that its first word is whole. `feed` returns { type: 'start' }, { type: 'phrase', samples, seconds },
  * { type: 'noise' } or null.
  */
 export function cutter({
   rate = 16000,
-  startMs = 150,
+  startMs = 80,
   silenceMs = 700,
   longest = 30,
-  shortest = 0.4,
+  shortest = 0.06,
   threshold = 0,
   beforeMs = 300,
 } = {}) {
@@ -316,6 +333,20 @@ const STOP_MS = 1200;
 const IDLE_MS = 3 * 60000;
 // A phrase that may be « stop » is shorter than this; longer, it is not even written while Moodix speaks.
 const STOP_SECONDS = 1.5;
+// (0.6.537) Under this, a phrase acts only as « stop » (a cough, a door are as short).
+const SHORT_SECONDS = 0.4;
+// (0.6.537) The silence after which a phrase leaves, in all: the pauses of a voice of Pocket in the middle of a long
+// phrase reach 0.9 to 1.1 s (claude_design/vocal-continu-code/essai-reel, outil/enveloppe.mjs: cut in two up to
+// 1 s, whole at 1.2 s). On the processor, the dictation takes longer than that wait; it costs nothing there.
+const HOLD_MS = 1200;
+// (0.6.537) The voice kept warm while the mode is on (lib/voice.mjs stops it after 5 minutes without a phrase, and
+// starts again in 8 to 10 s, measured: a creation of a few minutes, and the next answer waited for it).
+const WARM_MS = 2 * 60000;
+const STOPPED = 'Arrêté.';
+const NOTED = 'Noté.';
+// (0.6.537) A phrase begun this long after the voice is quiet is still its echo: its start is known 80 ms after it
+// (startMs), and the speakers lag. Longer, the user who answers at once (within the 300 ms of the hush) was lost.
+const ECHO_MS = 150;
 
 function refusal(error) {
   const name = error?.name;
@@ -417,16 +448,53 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     bars.setAttribute('aria-hidden', 'true');
     for (let index = 0; index < 34; index++) bars.append(element('i', index >= 30 ? 'is-now' : ''));
     mine.said = element('span', 'sr-only', 'Conversation vocale : écoute');
-    made.append(mine.said, mark, bars);
+    // (0.6.537) The microphone of the mode, cut and opened again at a click: the rest goes on.
+    const mute = element('button', 'live-mute');
+    mute.type = 'button';
+    mute.onclick = event => {
+      event.preventDefault();
+      setMuted(mine, !mine.muted);
+    };
+    made.append(mute, mine.said, mark, bars);
     mine.mark = mark;
+    mine.mute = mute;
     mine.bars = [...bars.children];
+    paintMute(mine);
     return made;
+  }
+  function paintMute(mine) {
+    const mute = mine.mute;
+    if (!mute) return;
+    const tip = mine.muted ? UNMUTE_TIP : MUTE_TIP;
+    mute.replaceChildren(icon(mine.muted ? 'mic-off' : 'mic'));
+    mute.setAttribute('aria-pressed', String(mine.muted));
+    mute.setAttribute('aria-label', tip);
+    if (mute.dataset.tip !== tip) mute.title = tip;
+    mine.strip?.classList.toggle('is-muted', mine.muted);
+  }
+  /** The microphone cut or opened again: nothing is heard meanwhile, what was being heard is let go. */
+  function setMuted(mine, muted) {
+    if (session !== mine || mine.muted === muted) return;
+    mine.muted = muted;
+    for (const track of mine.stream?.getAudioTracks?.() ?? []) track.enabled = !muted;
+    mine.cut = cutter({ ...mine.cutOptions, rate: mine.rate });
+    mine.levels = [];
+    drawLevels(mine);
+    mine.active = now();
+    paintMute(mine);
+    release(mine);
   }
   /** What the strip shows: the square a moment after « stop », Moodix speaking (hushed), a phrase gone, listening. */
   function look(mine) {
     if (now() < mine.stopUntil) return 'stop';
     if (out.speaking() || now() < mine.hushUntil) return 'hushed';
-    const waiting = mine.sending || (mine.sentAt && now() - mine.sentAt < 2500) || (turn && !turn.over && !turn.spoke);
+    const waiting =
+      mine.sending ||
+      Boolean(mine.pending) ||
+      (mine.sentAt && now() - mine.sentAt < 2500) ||
+      (turn && !turn.over && !turn.spoke);
+    // (0.6.537) Its microphone cut: no dot of a microphone open (the button at its head says it).
+    if (mine.muted && !waiting) return 'muted';
     return waiting && phase() !== 'making' ? 'writing' : 'listen';
   }
   function paintStrip() {
@@ -436,7 +504,11 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (mine.kind !== kind) {
       mine.kind = kind;
       const mark =
-        kind === 'stop' ? icon('stop') : element('span', kind === 'writing' ? 'dictation-ring' : 'dictation-dot');
+        kind === 'stop'
+          ? icon('stop')
+          : kind === 'muted'
+            ? element('span')
+            : element('span', kind === 'writing' ? 'dictation-ring' : 'dictation-dot');
       if (kind === 'stop') mark.classList.add('live-stop');
       mine.mark.replaceChildren(mark);
       mine.strip.classList.toggle('is-hushed', kind === 'hushed');
@@ -447,7 +519,9 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
             ? 'Conversation vocale : Moodix parle'
             : kind === 'writing'
               ? 'Conversation vocale : phrase envoyée'
-              : 'Conversation vocale : écoute';
+              : kind === 'muted'
+                ? 'Conversation vocale : micro coupé'
+                : 'Conversation vocale : écoute';
     }
     place(mine);
     paintVoice();
@@ -501,7 +575,12 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   function spoke(speaking) {
     const mine = session;
     if (!mine) return paintVoice();
-    if (!speaking) mine.hushUntil = now() + HUSH_MS;
+    if (!speaking) {
+      mine.hushUntil = now() + HUSH_MS;
+      // (0.6.537) Its own words heard back a little longer than the hush: the end of a phrase begun under it.
+      mine.saidUntil = now() + STOP_MS;
+      mine.echoUntil = now() + ECHO_MS;
+    }
     mine.active = now();
     paintStrip();
   }
@@ -574,6 +653,21 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       active: now(),
       idleMs: Number(options.idleMs) || IDLE_MS,
       timer: null,
+      // (0.6.537) The microphone cut; the phrase held for what follows it, and when it was cut; what was heard
+      // while a creation is made; whether the phrase being heard began while Moodix spoke; what Moodix said lately.
+      muted: false,
+      pending: '',
+      pendingAt: 0,
+      releaseTimer: null,
+      silenceMs: Number(options.silenceMs) || 700,
+      holdMs: Number(options.holdMs) || HOLD_MS,
+      shortSeconds: options.shortSeconds ?? SHORT_SECONDS,
+      held: '',
+      startedHushed: false,
+      saidWords: new Set(),
+      saidUntil: 0,
+      echoUntil: 0,
+      warmTimer: null,
     });
     failed = '';
     mine.strip = strip(mine);
@@ -621,6 +715,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       return notice(said);
     }
     mine.timer = page.setInterval(() => follow(mine), 250);
+    if (out.engine() === 'pocket')
+      mine.warmTimer = page.setInterval(() => session === mine && void api('voice/warm', {}).catch(() => {}), WARM_MS);
     paint();
     speak(START_PHRASE);
   }
@@ -630,6 +726,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (!mine) return;
     session = null;
     page.clearInterval(mine.timer);
+    page.clearInterval(mine.warmTimer);
+    page.clearTimeout(mine.releaseTimer);
     for (const track of mine.stream?.getTracks?.() ?? []) track.stop();
     try {
       if (mine.sound) mine.sound.port.onmessage = null;
@@ -657,30 +755,55 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (session !== mine) return;
     // The Chat gone from the screen (another page, the chat of the Studio folded): the mode ends there.
     if (!button?.getClientRects?.().length) return leave();
-    if (phase() || out.speaking() || mine.writing) mine.active = now();
+    // (0.6.537) Its microphone cut, the mode waits for it, however long.
+    if (phase() || out.speaking() || mine.writing || mine.muted) mine.active = now();
     if (now() - mine.active > mine.idleMs) return leave();
+    sendHeld(mine);
     paintStrip();
+  }
+  /**
+   * (0.6.537) What was heard while a creation was made, once it is over (its answer said): sent as it is in the box;
+   * changed there by hand meanwhile, it is the user's, and stays.
+   */
+  function sendHeld(mine) {
+    // (A moment after the turn: its last line, said at its end, came 0.7 s after the phrase held left, measured.)
+    if (phase() || out.speaking()) mine.busyAt = now();
+    if (!mine.held || mine.pending || now() - (mine.busyAt ?? 0) < 1500) return;
+    const held = mine.held,
+      box = hooks.field?.()?.value ?? '';
+    mine.held = '';
+    if (box.trim() !== held.trim()) return;
+    mine.sentAt = now();
+    hooks.send?.(held, held);
+    mine.lastSent = held;
   }
 
   // ------------------------------------------------------------------ what is heard
   function heard(mine, data) {
-    if (session !== mine || !data?.samples?.length) return;
+    if (session !== mine || !data?.samples?.length || mine.muted) return;
     mine.levels.push(Number(data.level) || 0);
     if (mine.levels.length > 64) mine.levels.splice(0, mine.levels.length - 64);
     drawLevels(mine);
     const event = mine.cut.feed(data.samples, data.level);
     if (!event) return;
     mine.active = now();
+    // (0.6.537) Begun while Moodix speaks (or just after): the echo, or « stop », however long it goes on.
+    if (event.type === 'start') mine.startedHushed = out.speaking() || now() < mine.echoUntil;
     if (event.type === 'phrase') phrase(mine, event);
+    else if (event.type === 'noise') release(mine);
   }
   /** A phrase cut: written by the dictation when it may act now, in turn, one after the other. */
   function phrase(mine, { samples, seconds }) {
-    const hushed = out.speaking() || now() < mine.hushUntil,
-      phaseNow = phase(),
-      // While Moodix speaks or writes, only « stop » acts: a longer phrase is not even written.
-      onlyStop = hushed || phaseNow === 'reply';
-    if (onlyStop && seconds >= STOP_SECONDS) return;
-    const asked = { samples, seconds, onlyStop, controller: null };
+    // (0.6.537) Read at its start: a phrase begun in the silence is the user's, even when Moodix began to speak over
+    // it (« Il manque un fichier… », said 0.3 s into « Fais-moi une image… », lost it, essai 2).
+    const hushed = mine.startedHushed,
+      // While Moodix speaks, only « stop » acts: a longer phrase is not even written. (0.6.537) Nor does a phrase too
+      // short to be a request (« Stop. », « Arrête. » are). While it writes on after its line, a phrase is held and
+      // leaves at the end of its answer: it was lost (his model writes 2 to 8 s after its line, essai 2).
+      onlyStop = hushed || seconds < mine.shortSeconds;
+    mine.startedHushed = false;
+    if (onlyStop && seconds >= STOP_SECONDS) return release(mine);
+    const asked = { samples, seconds, onlyStop, endedAt: now(), controller: null };
     mine.heard.push(asked);
     if (!mine.writing) void writeNext(mine);
   }
@@ -696,7 +819,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       try {
         const sound = await resampled(asked.samples, mine.rate, page.OfflineAudioContext);
         asked.controller = new AbortController();
-        const response = await api('dictation/transcribe', wavOf(sound), {
+        // (0.6.537) With the words of stop among those to expect (« Arrête. » alone was « Art. »).
+        const response = await api('dictation/transcribe?live=1', wavOf(sound), {
           raw: true,
           headers: { 'Content-Type': 'audio/wav' },
           signal: asked.controller.signal,
@@ -716,31 +840,79 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     if (session === mine) paintStrip();
   }
   function act(mine, asked, text) {
-    if (!text) return paintStrip();
-    if (isStop(text, asked.seconds)) return stopNow(mine);
-    if (asked.onlyStop) return;
+    if (!text) {
+      release(mine);
+      return paintStrip();
+    }
+    if (isStop(text, asked.seconds) && !ownStop(mine, text)) return stopNow(mine);
+    if (asked.onlyStop) return release(mine);
+    mine.pending = mine.pending ? `${mine.pending} ${text}` : text;
+    mine.pendingAt = asked.endedAt;
+    release(mine);
+  }
+  /**
+   * (0.6.537) The phrase held leaves once nothing follows it: no phrase being heard nor written, and HOLD_MS of
+   * silence in all since it ended, and the answer of Moodix over. While a creation is made, it goes in the box, said
+   * « Noté. », and leaves after.
+   */
+  function release(mine) {
+    if (session !== mine || !mine.pending) return;
+    page.clearTimeout(mine.releaseTimer);
+    if ((mine.cut.speaking() && !mine.muted) || mine.heard.length) return;
+    const left = mine.pendingAt + mine.holdMs - mine.silenceMs - now();
+    if (left > 0) {
+      mine.releaseTimer = page.setTimeout(() => release(mine), left);
+      return;
+    }
     const phaseNow = phase();
-    // Said while Moodix began to speak or write meanwhile: not sent over it.
-    if (phaseNow === 'reply' || out.speaking()) return;
-    if (phaseNow === 'making') return void hooks.write?.(text);
+    // Moodix writes or speaks: it waits for the end of its answer (never sent over it, never lost).
+    if (phaseNow === 'reply' || out.speaking()) {
+      mine.releaseTimer = page.setTimeout(() => release(mine), 250);
+      return;
+    }
+    const text = mine.pending;
+    mine.pending = '';
+    if (phaseNow === 'making') {
+      hooks.write?.(text);
+      mine.held = mine.held ? `${mine.held} ${text}` : text;
+      speak(NOTED);
+      return;
+    }
     mine.sentAt = now();
     hooks.send?.(text, mine.lastSent);
     mine.lastSent = text;
     paintStrip();
   }
-  /** « stop »: the voice cut at once, the reply under way stopped, never a creation nor a card. */
+  /** (0.6.537) A word of stop Moodix is saying itself, heard back from the speakers: not the user's. */
+  function ownStop(mine, text) {
+    if (!out.speaking() && now() > mine.saidUntil) return false;
+    const words = wordsOf(text).filter(word => STOPS.has(word));
+    return words.length > 0 && words.every(word => mine.saidWords.has(word));
+  }
+  /**
+   * « stop »: the voice cut at once, the reply under way stopped. (0.6.537) A creation too, by the path of its
+   * button of stop (hooks.stopWork, its own guards), and « Arrêté. » said; a card that waits for an accord waits.
+   */
   function stopNow(mine) {
     out.stop();
     mine.hushUntil = 0;
     mine.sentAt = 0;
-    if (phase() === 'reply') hooks.interrupt?.();
+    mine.pending = '';
+    const phaseNow = phase();
+    if (phaseNow === 'making') {
+      if (hooks.stopWork?.()) speak(STOPPED);
+    } else if (phaseNow === 'reply') hooks.interrupt?.();
     mine.stopUntil = now() + STOP_MS;
     paintStrip();
     page.setTimeout(() => session === mine && paintStrip(), STOP_MS + 20);
   }
   function speak(text) {
     if (!session) return;
-    session.active = now();
+    const mine = session;
+    mine.active = now();
+    // What it says, to know its own words of stop when they come back (ownStop).
+    if (!out.speaking() && now() > mine.saidUntil) mine.saidWords = new Set();
+    for (const word of wordsOf(text)) mine.saidWords.add(word);
     out.say(text).catch(error => fail(error));
     paintStrip();
   }

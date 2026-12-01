@@ -5514,6 +5514,13 @@ state.voice = setupVoiceMode({
     interrupt: () => {
       if (state.controller && !state.status?.toolJob && !state.proposalCard) state.controller.abort();
     },
+    // (0.6.537) « stop » during a creation: its button of stop pressed, where that button is shown (a card that
+    // waits for an accord runs nothing, and has none).
+    stopWork: () => {
+      if ($('cancel').hidden) return false;
+      $('cancel').onclick();
+      return true;
+    },
     // Said again after a « stop » that sent the last phrase back to the box: that phrase is let go.
     send: (text, before = '') => {
       const box = $('prompt');

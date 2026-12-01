@@ -22,7 +22,14 @@ import { Gallery } from '../lib/gallery.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
-import { LIVE_TIP, PLACEHOLDER as VOICE_PLACEHOLDER, START_PHRASE, TIP } from '../public/voice-mode.mjs';
+import {
+  LIVE_TIP,
+  MUTE_TIP,
+  PLACEHOLDER as VOICE_PLACEHOLDER,
+  START_PHRASE,
+  TIP,
+  UNMUTE_TIP,
+} from '../public/voice-mode.mjs';
 import { licenseTip } from '../public/voice-settings.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -636,7 +643,8 @@ try {
       if (dictationSaid !== null && /\/api\/dictation(\/|\?|$)/.test(request.url)) {
         // (0.6.523) The conversation vocale: each beep of the microphone is a phrase; what it says comes from
         // `voiceSaid` in turn, nothing once it is empty, and at once (two beeps a second).
-        if (voiceSaid && /\/api\/dictation\/transcribe$/.test(request.url))
+        // (0.6.537: with « ?live=1 », the words of stop expected.)
+        if (voiceSaid && /\/api\/dictation\/transcribe(\?live=1)?$/.test(request.url))
           return await answer(JSON.stringify({ text: voiceSaid.shift() ?? '', seconds: 0.2, spent: 0.01 }));
         if (/\/api\/dictation\/transcribe$/.test(request.url)) {
           dictationPosted.push(Object.entries(request.headers ?? {}).find(([name]) => /^content-type$/i.test(name))?.[1] ?? '');
@@ -2861,7 +2869,12 @@ try {
       voiceSaidNow = () => js(`JSON.stringify(window.__voiceSaid ?? [])`).then(JSON.parse),
       tune = values => js(`(() => { window.moodixVoiceTune = Object.assign(window.moodixVoiceTune ?? {}, ${said(values)}); return true; })()`),
       // The greeting said, the voice quiet again (a phrase heard while it speaks would only be « stop »).
-      quiet = () => until(() => js(`Boolean(document.querySelector(${said(strip)})) && !document.querySelector(${said(strip + '.is-hushed')})`), 4000);
+      // (0.6.537) And a beep begun after it: one begun under the voice, or 300 ms after, is only « stop ».
+      quiet = async () => {
+        const done = await until(() => js(`Boolean(document.querySelector(${said(strip)})) && !document.querySelector(${said(strip + '.is-hushed')})`), 4000);
+        await wait(700);
+        return done;
+      };
     // What a step found wrong, said beside it when it fails (its parts named).
     let wrong = [];
     const explained = parts => {
@@ -2884,7 +2897,8 @@ try {
       ],
     });
     await js(`(() => { window.__voiceSaid = []; return true; })()`);
-    await tune({ engine: 'silent', silentMs: 20, startMs: 40, silenceMs: 250, minSpeech: 0.05 });
+    // (0.6.537) A beep is a phrase whole: no phrase too short to be a request, nothing held for what follows it.
+    await tune({ engine: 'silent', silentMs: 20, startMs: 40, silenceMs: 250, minSpeech: 0.05, holdMs: 250, shortSeconds: 0 });
     await run('Vocal : la vague à gauche du micro, sa pastille ambre', () => emptied('#prompt'), () =>
       js(`(() => {
         const live = document.getElementById('live'), mark = live?.querySelector('.live-mark'), a = live?.getBoundingClientRect(), b = document.getElementById('dictate').getBoundingClientRect();
@@ -2915,6 +2929,39 @@ try {
     await run('Vocal : la bande aux quatre tailles', () => quiet(), () =>
       filmSizes('vocal-1-ecoute', `(() => { const band = document.querySelector(${said(strip)})?.getBoundingClientRect(), live = document.getElementById('live').getBoundingClientRect();
         return !!band && band.right <= live.left && live.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight; })()`));
+    // (0.6.537) Its microphone cut at the head of the strip, the rest as it was; opened again at a click.
+    const muteState = `(() => { const band = document.querySelector(${said(strip)}), mute = band?.querySelector('.live-mute');
+      return mute ? { muted: band.classList.contains('is-muted'), pressed: mute.getAttribute('aria-pressed'), tip: mute.dataset.tip || mute.title,
+        first: band.firstElementChild === mute, live: document.getElementById('live').classList.contains('is-live'),
+        dot: Boolean(band.querySelector('.dictation-dot')), crossed: mute.querySelector('use')?.getAttribute('href') } : null; })()`;
+    await run(
+      'Vocal : le micro coupé d’un clic, le mode allumé',
+      () => tap(strip + ' .live-mute'),
+      async () => {
+        const seen = await js(muteState);
+        return explained([
+          ['coupé', seen?.muted === true && seen.pressed === 'true'],
+          ['sa bulle', seen?.tip === UNMUTE_TIP],
+          ['en tête de la bande', seen?.first === true],
+          ['le mode toujours allumé', seen?.live === true],
+          ['le micro barré, sans pastille', seen?.crossed === '#i-mic-off' && seen.dot === false],
+        ]);
+      },
+      { within: 3000 },
+    );
+    told();
+    await run('Vocal : le micro coupé aux quatre tailles', () => true, () =>
+      filmSizes('vocal-1b-micro-coupe', `(() => { const mute = document.querySelector(${said(strip + ' .live-mute')})?.getBoundingClientRect();
+        return !!mute && mute.width === 28 && mute.left >= 0 && mute.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth; })()`));
+    await run(
+      'Vocal : le micro rallumé d’un clic',
+      () => tap(strip + ' .live-mute'),
+      async () => {
+        const seen = await js(muteState);
+        return seen?.muted === false && seen.pressed === 'false' && seen.tip === MUTE_TIP && seen.crossed === '#i-mic';
+      },
+      { within: 3000 },
+    );
     const line = 'Un chat roux sur un toit, au soleil couchant.',
       written = 'Je peux faire une image d’un chat roux sur un toit, au soleil couchant.';
     await run(

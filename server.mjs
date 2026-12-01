@@ -1638,7 +1638,9 @@ export async function createApplication({
         }
         const left = new AbortController();
         res.once('close', () => left.abort());
-        return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal }));
+        // (0.6.537) From the conversation vocale (?live=1): its words of stop among those to expect.
+        const live = requestURL.searchParams.get('live') === '1';
+        return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal, live }));
       }
       const attachmentRead = req.method === 'GET' && path.match(/^\/api\/attachments\/([0-9a-f-]{36})\/([a-z0-9.-]{1,90})$/);
       if (attachmentRead) {
