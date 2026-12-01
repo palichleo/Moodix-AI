@@ -17,6 +17,8 @@ const MADE = {
   interpolate: 'Interpolation',
   // (0.6.510) A film handed over to the Bobine (lib/film-tool.mjs).
   make_film: 'Film',
+  // (0.6.555) An object in 3D made in the Studio: its take is named « Objet 3D · Prise 3 » (no prompt).
+  create_object: 'Objet 3D',
 };
 // (0.6.506) What a call makes, in the words of the page: also how a take asked without a prompt is named
 // (« Agrandissement · #ref1 », lib/tool-runtime.mjs), where the name of its function was written before.
@@ -165,7 +167,8 @@ const DIRECT_ACTION = new RegExp(
 );
 // What it writes for the model when the user makes something in the Studio, or (0.6.180) in the Bobine:
 // « Studio · Image : un renard », « Bobine · Vidéo : il lève les yeux ».
-export const STUDIO_LINE = /^(?:Studio|Bobine) · (?:Image|Vidéo|Son) : /;
+// (0.6.555) « Studio · Objet 3D : Objet 3D · #ref1 »: without it, the whole line and its note named the conversation.
+export const STUDIO_LINE = /^(?:Studio|Bobine) · (?:Image|Vidéo|Son|Objet 3D) : /;
 // The words it adds after that line, for the model only: not what the user reads.
 export const STUDIO_NOTE = '(Créée dans le Studio : l’utilisateur a réglé et lancé cette génération lui-même.)';
 export const BOBINE_NOTE = '(Créée dans la Bobine, le montage : l’utilisateur a écrit et lancé cette prise lui-même.)';

@@ -19,6 +19,8 @@
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 
 const KINDS = { video: 'Vidéo', audio: 'Son', image: 'Image' };
+// (0.6.555) TRELLIS, downloaded from its page of the Studio.
+KINDS.object = 'Objet 3D';
 // What the server says of a download whose file Windows holds a moment (lib/model-downloads.mjs).
 const WAITING = /en attente que Windows libère/;
 

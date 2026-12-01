@@ -489,6 +489,17 @@ test('a creation stopped on the server is told apart from one that failed (0.6.1
     result = await run();
     assert.deepEqual([result.failed, result.error, result.cancelled], [true, 'Mémoire vidéo insuffisante.', false]);
   }));
+test('(0.6.555) an object in 3D of the Studio goes with the token of its proposal, as a video does', async () =>
+  // (Real trial of 01/12: « Générer » refused « Chaque son nécessite une confirmation explicite… ».)
+  fixture(async ({ ui, calls, setIntercept }) => {
+    const ended = { id: 'job', state: 'error', error: 'fin' };
+    setIntercept(route => (route === 'tools/execute' ? Response.json(ended) : undefined));
+    const object = { requestId: 'objet', mediaType: 'object', workflowName: 'TRELLIS', args: {} };
+    object.approvalToken = 'jeton';
+    await ui.requestTool(object, new AbortController().signal, () => {}, () => {}, { confirmed: true });
+    const sent = calls.find(call => call.route === 'tools/execute').body;
+    assert.deepEqual([sent.requestId, sent.permission, sent.approvalToken], ['objet', 'once', 'jeton']);
+  }));
 test('confirming applies the edits first and runs the revised proposal', async () =>
   fixture(async ({ ui, nodes, all, calls, setIntercept }) => {
     setIntercept((route, body) => {

@@ -549,16 +549,39 @@ class FamilyTests(unittest.TestCase):
                             imageEncoder=str(self.root / 'dinov2_vitl14_reg4_pretrain.pth')),
             loras=[], references=[dict(role='source_image', path=str(image))])
 
-    def test_the_family_is_the_engines_and_says_why_the_application_does_not_offer_it(self):
+    def test_the_family_is_offered_by_a_shipped_workflow(self):
+        # (0.6.555) Lot 4: the tab « Objet 3D » of the Studio; the family is hidden no more.
         from runner.registry import families, pipeline
 
         manifest = families()['trellis']
-        self.assertTrue(manifest['hidden'].strip())
+        self.assertNotIn('hidden', manifest)
         self.assertEqual(manifest['mediaType'], 'object')
         self.assertTrue(callable(pipeline('trellis').generate))
-        self.assertFalse((ROOT / 'runner' / 'workflows').is_dir() and any(
+        self.assertTrue(any(
             json.loads(p.read_text(encoding='utf-8')).get('pipeline') == 'trellis'
             for p in (ROOT / 'runner' / 'workflows').glob('*.json')))
+
+    def test_a_take_is_never_left_without_its_sheet(self):
+        # (0.6.555, relecture du 1/12, point 10) The GLB put in place, its sheet not: nothing of the take stays.
+        from runner.media import publish
+        from runner.pipelines import trellis
+
+        out = self.root / 'out'
+        (out / 'objet').mkdir(parents=True)
+        output, manifest = out / 'objet' / 'objet.glb', self.root / 'manifests' / 'objet.json'
+        manifest.parent.mkdir()
+        picture = Image.new('RGBA', (8, 8))
+
+        def placed_then_failed(temporary, output, manifest, result):
+            temporary.replace(output)
+            raise OSError('disque plein')
+
+        with self.assertRaises(OSError):
+            trellis.save(b'glTF', picture, out, output, manifest, {}, placed_then_failed)
+        self.assertEqual(sorted(p.name for p in self.root.rglob('*') if p.is_file()), [])
+        trellis.save(b'glTF', picture, out, output, manifest, dict(jobId='job'), publish)
+        self.assertEqual(sorted(p.name for p in self.root.rglob('*') if p.is_file()),
+                         ['objet.glb', 'objet.json', 'objet.png'])
 
     def test_before_the_card_a_wrong_folder_a_missing_encoder_and_a_busy_background_are_refused(self):
         from runner.pipelines import trellis

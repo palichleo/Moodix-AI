@@ -654,7 +654,10 @@ export function setupNativeWorkflows(options) {
     const records = shown.records.map(([, record]) => record),
       label = node('label', 'history-toggle model-ai'),
       box = input(null, records.length > 0 && records.every(record => record.enabled !== false), 'checkbox'),
-      held = !records.length
+      // (0.6.555) An object in 3D is made in the Studio only (lib/tasks.json, `hand`): never Moodix AI's.
+      held = model.group === 'object'
+        ? 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'
+        : !records.length
         ? 'Ce modèle n’est pas installé.'
         : ['download', 'downloading'].includes(shown.state)
           ? 'À télécharger d’abord.'
@@ -1242,7 +1245,7 @@ export function setupNativeWorkflows(options) {
    */
   function assetPicker(role, id, value, { detects = true, about = '', named = componentLabel(role) } = {}) {
     const spec = familyOf(draft.pipeline)?.components[role] || {},
-      folder = ['tokenizer', 'pipeline'].includes(spec.format),
+      folder = ['tokenizer', 'pipeline', 'folder'].includes(spec.format),
       compatibleAssets = () =>
         assets.filter(
           asset =>

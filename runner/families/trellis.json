@@ -1,7 +1,6 @@
 {
   "family": "trellis",
   "label": "TRELLIS",
-  "hidden": "Objets 3D, lot 1 (0.6.526) : le moteur seul, pas encore proposé dans l’application.",
   "mediaType": "object",
   "model": {
     "name": "TRELLIS",
@@ -18,6 +17,8 @@
       "label": "TRELLIS-image-large (dossier Hugging Face)",
       "folder": "3d",
       "required": true,
+      "format": "folder",
+      "contains": "pipeline.json",
       "picker": "directory",
       "note": "Dossier microsoft/TRELLIS-image-large avec pipeline.json et ckpts/ (les quatre réseaux du maillage)."
     },
@@ -25,6 +26,7 @@
       "label": "DINOv2 ViT-L/14 avec registres",
       "folder": "3d",
       "required": true,
+      "formats": ["pth"],
       "note": "dinov2_vitl14_reg4_pretrain.pth (Meta, Apache-2.0)."
     }
   },

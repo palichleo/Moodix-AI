@@ -206,8 +206,6 @@ def generate(job, config, progress):
 
     destination, output = output_place(config, job, 'object', '.glb')
     image_path = output.with_suffix('.png')
-    temporary = destination / (output.name + '.tmp')
-    temporary_image = destination / (image_path.name + '.tmp')
     metadata = dict(
         job=job,
         backend='pytorch-trellis-image-large',
@@ -234,15 +232,27 @@ def generate(job, config, progress):
         thumbnail=image_path.name,
     )
     result = dict(jobId=job['id'], outputs=[descriptor], metadata=metadata)
+    save(data, picture, destination, output, manifest_path(config, output.stem), result, publish)
+    return result
+
+
+def save(data, picture, destination, output, manifest, result, publish):
+    """The GLB, its picture beside it and its sheet put in place (runner/media.py publish). (0.6.555) Failed at any
+    point, nothing of the take stays without its sheet: a GLB or a picture kept alone was a take the application
+    did not list, taking room nobody could see (relecture du 1/12, point 10)."""
+    image_path = output.with_suffix('.png')
+    temporary = destination / (output.name + '.tmp')
+    temporary_image = destination / (image_path.name + '.tmp')
     try:
         temporary.write_bytes(data)
         picture.save(temporary_image, format='PNG')
         temporary_image.replace(image_path)
-        publish(temporary, output, manifest_path(config, output.stem), result)
+        publish(temporary, output, manifest, result)
     except BaseException:
         temporary.unlink(missing_ok=True)
         temporary_image.unlink(missing_ok=True)
-        if not output.exists():
+        if not (manifest.exists() and output.exists()):
+            output.unlink(missing_ok=True)
             image_path.unlink(missing_ok=True)
+            manifest.unlink(missing_ok=True)
         raise
-    return result

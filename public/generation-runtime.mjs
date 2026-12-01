@@ -223,7 +223,8 @@ export function setupGenerationRuntime({
         requestId: request.requestId,
         permission: decision,
         // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
-        ...(['video', 'audio'].includes(request.mediaType) || decision === 'auto'
+        // (0.6.555) Any media but an image (an object in 3D too: refused without it in the real trial of 01/12).
+        ...((request.mediaType && request.mediaType !== 'image') || decision === 'auto'
           ? { approvalToken: request.approvalToken }
           : {}),
         ...(studio ? { studio: true } : {}),

@@ -16,6 +16,8 @@ export const GROUPS = Object.freeze([
   ['image', 'Image'],
   ['video', 'Vidéo'],
   ['audio', 'Son'],
+  // (0.6.555) TRELLIS: an object in 3D from an image.
+  ['object', 'Objet 3D'],
   ['retouch', 'Retouches'],
 ]);
 

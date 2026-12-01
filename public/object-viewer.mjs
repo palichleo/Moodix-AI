@@ -39,6 +39,19 @@ const JSON_CHUNK = 0x4e4f534a,
 export function readGlb(bytes) {
   const view = new DataView(bytes);
   if (bytes.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) throw new Error('Ce fichier n’est pas un GLB.');
+  // (0.6.555) A file cut short or whose parts go beyond its bytes: said in a few words, never the browser's own
+  // (« Invalid typed array length: 9 », relecture du 1/12).
+  try {
+    return meshOf(bytes, view);
+  } catch (error) {
+    if (error?.message === NO_OBJECT) throw error;
+    throw new Error(DAMAGED);
+  }
+}
+/** (0.6.555) What the window says of a GLB it cannot read. */
+export const DAMAGED = 'Ce fichier est abîmé.';
+const NO_OBJECT = 'Ce GLB n’a pas d’objet à montrer.';
+function meshOf(bytes, view) {
   let at = 12,
     gltf = null,
     binary = -1;
@@ -51,7 +64,7 @@ export function readGlb(bytes) {
   }
   const primitive = gltf?.meshes?.[0]?.primitives?.[0];
   if (!primitive || binary < 0 || primitive.indices === undefined || primitive.attributes?.POSITION === undefined)
-    throw new Error('Ce GLB n’a pas d’objet à montrer.');
+    throw new Error(NO_OBJECT);
   const read = index => {
     const accessor = gltf.accessors[index],
       part = gltf.bufferViews[accessor.bufferView],
@@ -125,6 +138,16 @@ export async function mountViewer(host, url, { signal, fetcher = globalThis.fetc
   canvas.setAttribute('aria-label', 'Objet 3D : glisser pour le tourner, molette pour la distance');
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true, preserveDrawingBuffer: true });
   if (!gl) throw new Error('Ce navigateur ne sait pas montrer un objet 3D.');
+  // (0.6.555) Its context let go when it shows nothing (the file refused, unreadable, a shader refused, given up):
+  // takes gone through with ‹ › kept one each, and the browser loses some beyond sixteen (relecture du 1/12).
+  try {
+    return await drawn(canvas, gl, host, url, { signal, fetcher });
+  } catch (error) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    throw error;
+  }
+}
+async function drawn(canvas, gl, host, url, { signal, fetcher }) {
   const response = await fetcher(url, { signal });
   if (!response.ok) throw new Error('Objet indisponible.');
   const mesh = readGlb(await response.arrayBuffer());

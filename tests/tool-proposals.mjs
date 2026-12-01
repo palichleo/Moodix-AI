@@ -1646,6 +1646,8 @@ test('(0.6.211) the camera chosen in the Studio: its sentence after the prompt o
       // (0.6.256) Agrandir and Interpoler, their pages in the Studio: no camera either.
       upscale: [],
       interpolate: [],
+      // (0.6.555) The page « Objet 3D »: an image, no camera.
+      create_object: [],
     },
   );
   assert.deepEqual(

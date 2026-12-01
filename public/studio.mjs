@@ -62,7 +62,8 @@ import { QUEUE_MOST, createQueue, queueParts } from './studio-queue.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
-import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { DETAILS, OBJECT_KIND, OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { mountViewer } from './object-viewer.mjs';
 import { createMaquette } from './maquette.mjs';
 
 /**
@@ -92,6 +93,15 @@ const MODES = [
     none: 'Aucune vidéo pour l’instant',
   },
   { id: 'audio', verb: 'create_audio', label: 'Son', icon: 'wave', output: 'Sons', none: 'Aucun son pour l’instant' },
+  // (0.6.555, objets 3D lot 4) An object made from one image (TRELLIS): no prompt, its image and its fineness.
+  {
+    id: 'object',
+    verb: 'create_object',
+    label: OBJECT_KIND,
+    icon: 'cube',
+    output: 'Objets 3D',
+    none: 'Aucun objet 3D pour l’instant',
+  },
 ];
 const MODE_OF_VERB = {
   create_image: 'image',
@@ -99,6 +109,25 @@ const MODE_OF_VERB = {
   extend_video: 'video',
   replace_character: 'video',
   create_audio: 'audio',
+  create_object: 'object',
+};
+/**
+ * (0.6.555) The page Objet 3D: why its prompt is greyed, what « Générer » waits for, the word of its case. The engine
+ * refuses an image whose background is not plain before the card is used (runner/objects/cutout.py, REFUSED): that
+ * image keeps « Générer » greyed, the reason in its bubble, until another is given (objectHeld).
+ */
+const OBJECT_PAGE = {
+  needless: name => `${name} n’a pas besoin de prompt : il part de l’image.`,
+  missing: 'Donnez d’abord une image.',
+  word: 'Image',
+  refused: /fond de cette image n’est pas uni/,
+};
+const promptless = mode => mode === 'object';
+// (0.6.555) What each fineness keeps, in the bubble of its chip: words, no count of faces (« trop de texte »).
+const DETAIL_TIPS = {
+  light: 'Légère : un fichier léger, qui s’ouvre partout ; moins de détails.',
+  normal: 'Normale : les détails gardés.',
+  fine: 'Fine : chaque détail ; un fichier lourd.',
 };
 const ROLES = {
   source: 'Image à modifier',
@@ -155,6 +184,7 @@ function settingValue(setting, value) {
  * images, a subject (0.6.190: « Ajoutez un sujet. », no longer « une image de référence »).
  */
 function missingInput(workflow, role, spec) {
+  if (workflow.verb === 'create_object') return OBJECT_PAGE.missing;
   const video = spec.media?.includes('video');
   if (workflow.follows) return role === 'source' || video ? 'Ajoutez la vidéo à suivre.' : 'Ajoutez l’image du personnage.';
   if (role === 'source') return video ? 'Ajoutez la vidéo à prolonger.' : 'Ajoutez l’image à modifier.';
@@ -2837,9 +2867,20 @@ export function setupStudio({
       // The video a character is replaced in: a slot like an image's, which takes a video.
       const video = takesVideo(workflow, role);
       if (!video && !takesImages(workflow, role)) continue;
+      // (0.6.555) Objet 3D: its one image, « Image », the picto of an image (capture 1a).
+      const object = workflow.verb === 'create_object';
       for (let index = 0; index < spec.count; index++) {
-        const label = (video ? 'Vidéo à suivre' : (ROLES[role] ?? 'Image')) + (spec.count > 1 ? ' ' + (index + 1) : '');
+        const label =
+          (video ? 'Vidéo à suivre' : object ? OBJECT_PAGE.word : (ROLES[role] ?? 'Image')) +
+          (spec.count > 1 ? ' ' + (index + 1) : '');
         labels.push(label);
+        if (object) {
+          const tip = 'L’image de l’objet · glisser, coller ou cliquer',
+            picto = drafts[mode].inputs[role]?.[index] ? 'cube' : 'image';
+          const add = 'Ajouter l’image de l’objet';
+          row.append(slot(workflow, role, index, { label, word: label, add, tip, picto }));
+          continue;
+        }
         row.append(
           slot(workflow, role, index, {
             label,
@@ -2984,6 +3025,8 @@ export function setupStudio({
    */
   function addPiece(workflow) {
     if (mode === 'video' && extending) return null;
+    // (0.6.555, capture 1a) Nor on the page Objet 3D: its one image has its case, nothing else is added.
+    if (promptless(mode)) return null;
     const choices = addChoices(workflow);
     if (!choices.length) return null;
     const held = answering() ? AI_INPUTS : locked() ? whyNot() || BUSY_HERE : '';
@@ -3601,6 +3644,10 @@ export function setupStudio({
       // (0.6.518) A continuation keeps the size of its clip: shown greyed with why, no longer left out unsaid.
       lines.unshift(resolutionLine(workflow, { clip: clipSize() }));
     }
+    // (0.6.555) Objet 3D: its fineness in three words (capture 1b), what each keeps in its bubble, no figure.
+    const detail =
+      workflow.verb === 'create_object' ? workflow.settings.find(setting => setting.key === 'detail') : null;
+    if (detail?.choices) lines.push(detailLine(workflow, detail));
     if (!lines.length) return null;
     const block = node('div', 'studio-set-block studio-set-shape');
     lines.forEach((line, at) => {
@@ -3608,6 +3655,33 @@ export function setupStudio({
       block.append(line);
     });
     return block;
+  }
+  /** (0.6.555) « Finesse » of Objet 3D: Légère · Normale · Fine, as the chips of the resolution are drawn. */
+  function detailLine(workflow, setting) {
+    const store = (drafts[mode].settings[workflow.id] ??= {}),
+      value = store[setting.key] ?? setting.default,
+      row = node('div', 'studio-bar-line studio-res-line studio-detail-line'),
+      group = aiTarget(node('div', 'studio-crans'), 'setting-' + setting.key);
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', settingName(setting.key));
+    for (const choice of setting.choices) {
+      const chip = greyable(
+        button('studio-cran', DETAILS[choice] ?? String(choice), () => {
+          if (locked() || store[setting.key] === choice) return;
+          store[setting.key] = choice;
+          render();
+        }),
+      );
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', String(choice === value));
+      chip.title = DETAIL_TIPS[choice] ?? DETAILS[choice] ?? '';
+      chip.disabled = locked();
+      group.append(chip);
+    }
+    const wrap = node('div', 'studio-crans-wrap');
+    wrap.append(group);
+    row.append(node('span', 'studio-bar-label', settingName(setting.key)), wrap);
+    return row;
   }
   /** (0.6.518) The size of the clip continued (its file, else what made it); its sides undefined when unknown. */
   function clipSize() {
@@ -4009,6 +4083,8 @@ export function setupStudio({
       // Not the lyrics, who is who (in the windows of its two pieces, windowLines), a sound's length (on the
       // bar of Durée): rareSetting.
       if (!rareSetting(setting)) continue;
+      // (0.6.555) The fineness of Objet 3D is on its own line (detailLine).
+      if (workflow.verb === 'create_object' && setting.key === 'detail') continue;
       // (0.6.205) Each line where it is set: in the window of its piece, or here.
       if (pieceOf(workflow, setting) !== piece) continue;
       if (fineSetting(setting)) {
@@ -4224,6 +4300,8 @@ export function setupStudio({
   }
   function formShape() {
     if (mode === 'audio') return { ratio: 3.4, label: '' };
+    // (0.6.555) An object has no format: its screen takes the whole stage (reshape), nothing written for it.
+    if (promptless(mode)) return { ratio: 0, label: '' };
     if (extending) {
       const { width, height } = extending.parameters ?? {},
         format = formatOf(width, height);
@@ -4307,7 +4385,8 @@ export function setupStudio({
     return width > 40 && height > 40 ? { width: Math.min(width, 1600), height: Math.min(height, 1000) } : FRAME;
   }
   function reshape(frame, { ratio }, over = null) {
-    const size = frameSize(ratio, room(frame));
+    // (0.6.555) No ratio (an object): the whole room of the stage.
+    const size = ratio > 0 ? frameSize(ratio, room(frame)) : room(frame);
     for (const element of [frame, over].filter(Boolean)) {
       element.style.width = size.width + 'px';
       element.style.height = size.height + 'px';
@@ -4339,6 +4418,7 @@ export function setupStudio({
         'div',
         'studio-frame' +
           (mode === 'audio' ? ' is-audio' : '') +
+          (promptless(mode) ? ' is-object' : '') +
           (working ? ' is-busy' : '') +
           (finished ? ' is-finishing' : '') +
           (last ? ' has-result' : '') +
@@ -4419,6 +4499,8 @@ export function setupStudio({
       blankLines.size.setAttribute('aria-hidden', 'true');
       // (0.6.477, B20) The boxes waiting for their first one: what to do, above the format and the size.
       blank.append(...boxes.blank(current()));
+      // (0.6.555, capture 1a) Objet 3D: the cube, in retreat, without a word.
+      if (promptless(mode)) blank.append(icon('cube'));
       blank.append(blankLines.size);
       sayBlank();
       frame.append(blank);
@@ -4431,7 +4513,7 @@ export function setupStudio({
     // The step under way is in the head of the screen, « Arrêter » in the Double verre (form).
     const over = node('div', 'studio-frame-over');
     // Drawn at the previous shape first, so the browser has something to ease from.
-    const from = drawn ?? frameSize(next.ratio);
+    const from = drawn ?? (next.ratio > 0 ? frameSize(next.ratio) : FRAME);
     for (const element of [frame, over]) {
       element.style.width = from.width + 'px';
       element.style.height = from.height + 'px';
@@ -4494,7 +4576,8 @@ export function setupStudio({
     const mode = screenMode(),
       continued = underWay() ? underWay().extending : extending;
     const onScreen = working ? (kept[mode] ?? ownRuns().find(item => mediaOf(item) === mode) ?? null) : onStage();
-    if (!onScreen || mode === 'audio' || continued || (gpuBlocked() && !working)) return null;
+    // (0.6.555) Nor an object: none of these actions makes anything of it (its window opens from the Sortie).
+    if (!onScreen || mode === 'audio' || promptless(mode) || continued || (gpuBlocked() && !working)) return null;
     // (0.6.256) Nor while the screen shows the start image « Animer » put: no take on it.
     if (animatedStart()) return null;
     return onScreen.external && !onScreen.resource ? null : onScreen;
@@ -4505,12 +4588,48 @@ export function setupStudio({
       media = mediaOf(record),
       key = record.id + '|' + (output.originalUrl || '');
     if (shownMedia?.key === key) return shownMedia.element;
+    // (0.6.555) The object shown before lets its viewer go (its WebGL context with it).
+    shownMedia?.element?.letGo?.();
     const element = screenMedia(record, output, media);
     shownMedia = { key, element };
     return element;
   }
+  /**
+   * (0.6.555, capture 1b) An object in 3D on the screen: its picture at once, then the object itself to turn with the
+   * pointer (object-viewer.mjs), as its window shows it. A browser without WebGL 2, a file it cannot read: the picture
+   * stays, why in its bubble.
+   */
+  function screenObject(record, output) {
+    const element = node('div', 'studio-frame-result studio-frame-object'),
+      still = objectPicture(output),
+      controller = new AbortController();
+    let viewer = null;
+    if (still) {
+      const picture = node('img', 'studio-object-picture');
+      Object.assign(picture, { src: still, alt: '', draggable: false });
+      element.append(picture);
+    }
+    element.title = 'Glisser pour tourner · molette pour rapprocher · double clic pour revenir';
+    element.letGo = () => {
+      controller.abort();
+      viewer?.close();
+      viewer = null;
+    };
+    if (output.originalUrl && globalThis.document?.createElement)
+      mountViewer(element, output.originalUrl, { signal: controller.signal })
+        .then(shown => {
+          if (controller.signal.aborted) return void shown.close();
+          viewer = shown;
+          element.classList.add('is-turning');
+        })
+        .catch(error => {
+          if (!controller.signal.aborted) element.title = error?.message || 'Objet indisponible.';
+        });
+    return element;
+  }
   /** The element that shows a creation on the screen: its picture, its clip to play, or its sound. */
   function screenMedia(record, output, media) {
+    if (media === 'object') return screenObject(record, output);
     if (media === 'audio') {
       const player = node('audio', 'studio-frame-result studio-frame-sound');
       Object.assign(player, { controls: true, preload: 'metadata', src: output.originalUrl || '' });
@@ -4917,6 +5036,15 @@ export function setupStudio({
   const improves = () =>
     current()?.follows ? Boolean(sceneInputs()) : drafts[mode].prompt.trim().length >= IMPROVE_MIN;
   /** The button follows what is typed, without drawing the Studio again (the field keeps its focus). */
+  /**
+   * (0.6.555) The image of Objet 3D the engine refused for its background (generate), and why: while it is the one in
+   * its case, « Générer » is greyed with that reason in its bubble (capture 1e). Another image lights it again.
+   */
+  let objectHeld = null;
+  const heldObject = () => {
+    const given = promptless(mode) ? drafts[mode].inputs.source?.[0]?.source : null;
+    return given && objectHeld?.key === JSON.stringify(given) ? objectHeld.reason : '';
+  };
   /** « Générer » as the prompt is typed: greyed while it is empty (55), without drawing the Studio again. */
   function goable() {
     const go = document.querySelector?.('#studio-view .studio-go');
@@ -4956,9 +5084,9 @@ export function setupStudio({
     if (!ai && blocked()) return;
     // (0.6.256) Agrandir, Interpoler: lit with their take, whatever the prompt of the page.
     const finish = finishOn(),
-      blank = !finish && !drafts[mode].prompt.trim() && !refilming(),
+      blank = !finish && !drafts[mode].prompt.trim() && !refilming() && !promptless(mode),
       // (0.6.188) Nor lit by the prompt alone while an input its model cannot do without is missing.
-      missing = blank || finish ? '' : inputMissing(current(), drafts[mode].inputs, extending);
+      missing = blank || finish ? '' : inputMissing(current(), drafts[mode].inputs, extending) || heldObject();
     go.disabled = blank || Boolean(missing);
     go.classList.toggle('is-blank', blank);
     go.title = blank ? blankWhy() : missing || `${finish ? FINISH[finish.verb].go : 'Générer'} (${MODIFIER}+Entrée)`;
@@ -5021,8 +5149,10 @@ export function setupStudio({
       const held = finishHeld(workflow);
       return held ? { text: held } : null;
     }
-    if (!draft.prompt.trim() && !refilming()) return { text: blankWhy(), light: 'prompt' };
+    if (!draft.prompt.trim() && !refilming() && !promptless(mode)) return { text: blankWhy(), light: 'prompt' };
     const role = missingRole(workflow, draft.inputs, extending);
+    // (0.6.555) The image of Objet 3D refused for its background: its case lit, the reason said.
+    if (!role && heldObject()) return { text: heldObject(), light: 'source' };
     // (0.6.477) A box placed for MOSS Image without its words, a layout too long: their piece lit (layout-editor.mjs).
     const boxed = !role && boxes.reason(workflow);
     if (boxed) return { text: boxed, light: 'boxes' };
@@ -5626,14 +5756,19 @@ export function setupStudio({
       if (factor !== null) args[workflow.finish.key] = factor;
       return { verb, args, edits: {}, styles: [], finish: { verb: finish.verb, record: finish.record } };
     }
+    // (0.6.555) Objet 3D: its image and its settings, no prompt (none is sent: its tool has none).
+    if (promptless(mode)) {
+      const lacking = inputMissing(workflow, draft.inputs, null) || heldObject();
+      if (lacking) throw Error(lacking);
+    }
     // (0.6.240) A clip filmed again needs no prompt: the clip says what is filmed.
-    if (!prompt && !refilming())
+    else if (!prompt && !refilming())
       throw Error(
         workflow?.follows
           ? 'Écrivez un prompt, ou cliquez sur la baguette : il sera écrit d’après la vidéo et le personnage.'
           : 'Écrivez un prompt.',
       );
-    const args = { prompt },
+    const args = promptless(mode) ? {} : { prompt },
       edits = {};
     // Named when its verb has several: the models of another verb of the list are not its rivals.
     // A continuation is not named (the server gives it the model of its clip), unless its clip is a
@@ -5771,6 +5906,7 @@ export function setupStudio({
     if (working) return notice(whyNot() || BUSY_HERE);
     if (proposal) return notice('Moodix AI est en train de proposer');
     if (id === 'animate') return animateImage(record);
+    if (id === 'object') return objectFrom(record);
     if (id === 'extend') return actionsOf(record).find(action => action.id === 'extend')?.run();
     if (id === 'refilm') return actionsOf(record).find(action => action.id === 'refilm')?.run();
     // (0.6.256, lot 4) Agrandir and Interpoler prepare their page and wait for its button: made at once before.
@@ -6130,6 +6266,9 @@ export function setupStudio({
         error?.status === 409 &&
         /opération GPU est déjà en cours/.test(error.message);
       const said = halted ? 'Génération arrêtée.' : error.message;
+      // (0.6.555) An object refused for the background of its image: that image keeps « Générer » greyed (objectHeld).
+      if (promptless(asked) && !halted && OBJECT_PAGE.refused.test(said) && wanted.args?.source)
+        objectHeld = { key: JSON.stringify(wanted.args.source), reason: said };
       if (onTake?.montage) refused = said;
       else if (!busyCard) failure = said;
     } finally {
@@ -7417,6 +7556,8 @@ export function setupStudio({
     { id: 'image', icon: 'image', label: 'Images', none: 'Rien pour l’instant. Vos images apparaîtront ici, la dernière à gauche.' },
     { id: 'video', icon: 'video', label: 'Vidéos', none: 'Rien pour l’instant. Vos vidéos apparaîtront ici, la dernière à gauche.' },
     { id: 'audio', icon: 'wave', label: 'Sons', none: 'Rien pour l’instant. Vos sons apparaîtront ici, la dernière à gauche.' },
+    // (0.6.555) The objects in 3D of the page Objet 3D.
+    { id: 'object', icon: 'cube', label: 'Objets 3D', none: 'Rien pour l’instant. Vos objets apparaîtront ici.' },
   ];
   let sortieAll = true; // the Sortie shows the whole project, not only the kind of the mode
   let menuFor = null, // the creation whose menu is open
@@ -7439,6 +7580,19 @@ export function setupStudio({
     finishing = null;
     setMode('image');
     if (current()?.id !== model.id) choose(model.id);
+    putCreation(record, 'source', 0);
+    $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+  /**
+   * (0.6.555, capture 1f) « En objet 3D »: the image in the case of the page Objet 3D, which opens; « Générer » there
+   * makes the object. Its model is the first of that page (TRELLIS), greyed with why when it cannot run here.
+   */
+  function objectFrom(record) {
+    if (working) return notice(whyNot() || BUSY_HERE);
+    if (proposal) return notice('Moodix AI est en train de proposer');
+    finishing = null;
+    leaveLook();
+    setMode('object');
     putCreation(record, 'source', 0);
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
@@ -7680,6 +7834,16 @@ export function setupStudio({
         title: proposal?.mode === 'image' ? 'Moodix AI est en train de proposer' : 'Modifier · repartir de cette image',
         off: proposal?.mode === 'image',
         run: () => editImage(record),
+      });
+    // (0.6.555) « En objet 3D », in its menu, with a model of the page Objet 3D ready here.
+    if (media === 'image' && (info?.tools?.create_object ?? []).some(item => !item.unavailable && !item.missing))
+      list.push({
+        id: 'object',
+        label: 'En objet 3D',
+        glyph: 'cube',
+        title: proposal ? 'Moodix AI est en train de proposer' : ACTION_TIPS.object,
+        off: Boolean(proposal),
+        run: () => objectFrom(record),
       });
     // (0.6.198) « Ouvrir », as the bar of a take opens the same page (« Détails » before).
     list.push({ id: 'details', label: 'Ouvrir', glyph: 'info', title: ACTION_TIPS.details, run: () => showDetails(record) });
@@ -8744,12 +8908,18 @@ export function setupStudio({
       }
     // (0.6.256) Agrandir, Interpoler: their prompt greyed, empty, why under the pointer; the one of the page kept.
     const finish = finishOn();
+    // (0.6.555) Objet 3D: its prompt greyed and empty in the same way, why in its bubble (capture 1d).
+    const needless = finish
+      ? FINISH[finish.verb].needless
+      : promptless(mode)
+        ? OBJECT_PAGE.needless(workflow.name)
+        : '';
     const prompt = textarea(
       // (0.6.240) A clip filmed again: the clip says what is filmed. Its field is empty and closed meanwhile; the
       // prompt of the video being written stays in its draft, neither shown nor sent.
-      refilming() || finish ? '' : draft.prompt,
+      refilming() || needless ? '' : draft.prompt,
       8,
-      finish
+      needless
         ? ''
         : refilming()
         ? 'Rien à écrire : seule la caméra change.'
@@ -8774,7 +8944,7 @@ export function setupStudio({
       },
     );
     prompt.id = 'studio-prompt';
-    if (refilming() || finish) prompt.disabled = true;
+    if (refilming() || needless) prompt.disabled = true;
     prompt.maxLength = 4000;
     prompt.title = MODIFIER + ' + Entrée pour générer';
     aiTarget(prompt, 'prompt');
@@ -8786,13 +8956,13 @@ export function setupStudio({
     const promptField = node(
       'div',
       'studio-field studio-prompt-field is-wide' +
-        ((mode !== 'audio' && !finish && !refilming()) || micAlone ? ' has-enrich' : '') +
+        ((mode !== 'audio' && !needless && !refilming()) || micAlone ? ' has-enrich' : '') +
         (folded && !folded.open ? ' is-folded' : ''),
     );
     promptField.append(prompt);
-    if (finish) {
+    if (needless) {
       promptField.className += ' is-needless';
-      promptField.title = prompt.title = FINISH[finish.verb].needless;
+      promptField.title = prompt.title = needless;
       // (0.6.317) Nor on « Changer la caméra », which has nothing to write: its wand, greyed, said « Ajoutez
       // d’abord la vidéo et le personnage » (the model reads the clip it is given, as one that puts a character).
     } else if (mode !== 'audio' && !refilming()) promptField.append(enrichRow());
@@ -9048,7 +9218,7 @@ export function setupStudio({
     go.title = (answering() ? 'Générer la proposition de Moodix AI' : finish ? FINISH[finish.verb].go : 'Générer') + ` (${MODIFIER}+Entrée)`;
     // Nothing to make without a prompt (55): greyed, said in its tooltip; Moodix AI stays. (0.6.256) Agrandir and
     // Interpoler need none, nor any input but their take.
-    const blank = !draft.prompt.trim() && !answering() && !checking && !refilming() && !finish;
+    const blank = !draft.prompt.trim() && !answering() && !checking && !refilming() && !finish && !promptless(mode);
     // (0.6.253, A10 « Moodix AI écrit ») Nor while the chat answers (`blocked`, which generate refuses): « Générer »
     // waits, greyed, and says why. Not under a proposal it waits on, which is answered here.
     go.disabled = enriching || Boolean(working) || Boolean(workflow.unavailable) || blank || Boolean(busyElsewhere) || Boolean(chatBusy);
@@ -9064,6 +9234,13 @@ export function setupStudio({
     if (missing) {
       go.disabled = true;
       go.title = missing;
+    }
+    // (0.6.555, capture 1e) Nor the image of Objet 3D the engine refused for its background: why in its bubble.
+    const refusedImage = !working && !missing && !answering() && !checking ? heldObject() : '';
+    if (refusedImage) {
+      go.disabled = true;
+      go.title = refusedImage;
+      go.classList.add('is-unavailable');
     }
     // (0.6.477, B24, B27) Nor a box placed for MOSS Image without its words, a layout too long (layout-editor.mjs).
     if (!working && !blank && !missing && !checking && !finish) boxes.grey(go, workflow);
@@ -10004,17 +10181,17 @@ export function setupStudio({
    * open. What made a file from elsewhere is not known: the settings stay as they are. The Studio as
    * it was before is kept: « Revenir », at the right of « Image · Vidéo · Son », gives it back.
    */
+  const KIND_OF = { audio: 'de son', video: 'de vidéo', image: 'd’image', object: 'd’objet 3D' };
   /** Why a creation of this kind cannot be put on the screen now, or '' when it can. */
   function cannotLook(kind) {
-    // (0.6.528) An object in 3D has no screen in the Studio yet: its window shows it (Ouvrir).
-    if (kind === 'object') return OBJECT_REFUSED.studio;
+    // (0.6.528) An object in 3D had no screen in the Studio: its window showed it (Ouvrir). (0.6.555) Its page now.
     if (working) return 'Une création est en cours : attendez sa fin pour en regarder une autre.';
     if (proposal || ai) return 'Moodix AI est en train de proposer';
     // Nor while a character waits for its check (0.6.88): looked at, the image to check left the screen.
     if (checking) return 'Un personnage attend votre réponse dans le Studio : « OK », « Autre image » ou « Annuler ».';
     // A kind no model makes here has no screen: the Studio would only say so.
     if (info && !modelsOf(kind).length)
-      return `Aucun modèle ${kind === 'audio' ? 'de son' : kind === 'video' ? 'de vidéo' : 'd’image'} n’est prêt : ce média ne peut pas être montré dans le Studio.`;
+      return `Aucun modèle ${KIND_OF[kind] ?? 'd’image'} n’est prêt : ce média ne peut pas être montré dans le Studio.`;
     return '';
   }
   function inspect(record) {

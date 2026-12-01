@@ -68,8 +68,9 @@ export function reattached(messages, group) {
     const asked = Math.max(askedOf(group.call), records.length);
     return withResult(messages, group.callId, recoveredContent({ asked, call: group.call, studio: false }, records)) ?? messages;
   }
+  // (0.6.555) An object in 3D by its own verb (create_object), never as an image.
   const media = records[0]?.mediaType || 'image',
-    name = media === 'video' ? 'create_video' : media === 'audio' ? 'create_audio' : 'create_image',
+    name = { video: 'create_video', audio: 'create_audio', object: 'create_object' }[media] ?? 'create_image',
     // (0.6.477, N11) A take made with boxes by its caption and how many boxes, never their JSON.
     prompts = records.map(record => String(layoutSaid(record.prompt) ?? '').slice(0, PROMPT_MAX)),
     call = {

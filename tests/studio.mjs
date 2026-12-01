@@ -1032,9 +1032,10 @@ test('another mode stops following the size of the frame it leaves', async () =>
     await studio.open();
     // No page of three choices any more: the Studio opens on a mode, Image first.
     assert.equal(page['studio-body'].dataset.mode, 'image');
+    // (0.6.555) Objet 3D, the fourth.
     assert.deepEqual(
       page['studio-kinds'].children.map(tab => tab.dataset.mode),
-      ['image', 'video', 'audio'],
+      ['image', 'video', 'audio', 'object'],
     );
     const following = observers.at(-1);
     assert.ok(following.watched, 'the frame follows its stage');
@@ -1501,6 +1502,8 @@ test('Image, Vidéo and Son at the top of the screen: icons named, there from th
         ['tab', 'Image', 'Image', 'Image'],
         ['tab', 'Vidéo', 'Vidéo', 'Vidéo'],
         ['tab', 'Son', 'Son', 'Son'],
+        // (0.6.555) Objet 3D, after Son (capture 1a of objets-3d-30-11).
+        ['tab', 'Objet 3D', 'Objet 3D', 'Objet 3D'],
       ],
       'an icon each and its name (shown beside it for the one chosen), for screen readers and in its tooltip',
     );
@@ -1520,11 +1523,11 @@ test('Image, Vidéo and Son at the top of the screen: icons named, there from th
     page['studio-kinds'].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
     assert.equal(body.dataset.mode, 'image');
     // (0.6.148) No fourth mode any more: the Bobine (ex-Montage) is a page of its own. The arrows go
-    // round the three: before Image is Son, after Son is Image.
-    assert.equal(tabs.length, 3);
+    // round the three: before Image is Son, after Son is Image. (0.6.555) The four: before Image is Objet 3D.
+    assert.equal(tabs.length, 4);
     page['studio-kinds'].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
-    assert.equal(body.dataset.mode, 'audio');
-    assert.deepEqual(tabs.map(tab => tab.attributes['aria-selected']), ['false', 'false', 'true']);
+    assert.equal(body.dataset.mode, 'object');
+    assert.deepEqual(tabs.map(tab => tab.attributes['aria-selected']), ['false', 'false', 'false', 'true']);
     page['studio-kinds'].onkeydown({ key: 'ArrowRight', preventDefault() {} });
     assert.equal(body.dataset.mode, 'image');
     assert.doesNotMatch(String(body.children[0].className), /is-montage/);
@@ -4812,6 +4815,8 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
     assert.deepEqual(named(), [
       ['output-action-upscale', 'Agrandir', false, undefined],
       ['output-action-animate', 'Animer', true, 'Aucun modèle vidéo ne part d’une image.'],
+      // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
+      ['output-action-object', 'Objet 3D', true, 'Aucun modèle ne fait d’objet 3D ici.'],
     ]);
     // Its words are still said to a screen reader.
     assert.equal(buttons()[0].attributes['aria-label'], 'Agrandir et affiner ce résultat');
@@ -4827,11 +4832,12 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
     await body.find('studio-go')[0].onclick();
     await settle();
     const waits = 'Attendez la fin de la génération en cours.';
-    assert.deepEqual(held, [[false, 'output-actions studio-rail', [true, waits], [true, waits]]]);
+    // (0.6.555) « Objet 3D » too.
+    assert.deepEqual(held, [[false, 'output-actions studio-rail', [true, waits], [true, waits], [true, waits]]]);
     assert.equal(rail()[0].inert, false);
     assert.deepEqual(
       named().map(([, , greyed]) => greyed),
-      [false, true],
+      [false, true, true],
     );
     // A clip: its four, in that order.
     page.mode(1);
@@ -10931,7 +10937,7 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   try {
     const { body, page: view, desk, kept, seen, asking, actions } = studio;
     // The Studio: Image · Vidéo · Son again, in its mode.
-    assert.deepEqual(view['studio-kinds'].children.map(tab => tab.dataset.mode), ['image', 'video', 'audio']);
+    assert.deepEqual(view['studio-kinds'].children.map(tab => tab.dataset.mode), ['image', 'video', 'audio', 'object']);
     assert.equal(body.dataset.mode, 'image');
     // The model of the take, asked once to the server without making anything: in the conversation, as
     // its creation will be, its text left out (it does not choose the model).
@@ -13627,7 +13633,8 @@ test('(0.6.466) a take of the Studio being made: the form free, « Générer ens
         page.go().title,
         body.find('studio-stop').length,
       ],
-      [[false, false, false], 'Générer ensuite', false, NEXT_WORDS, 1],
+      // (0.6.555) The four tabs, Objet 3D the last.
+      [[false, false, false, false], 'Générer ensuite', false, NEXT_WORDS, 1],
     );
     assert.deepEqual(
       [body.find('studio-enrich-go')[0].disabled, body.find('studio-enrich-go')[0].title],
@@ -14357,7 +14364,7 @@ test('(0.6.466) no « Générer ensuite » during a take of the Chat or of the B
     chat.type('un bateau');
     take = chatTakeOf(request);
     chat.studio.watch();
-    assert.deepEqual(held(chat), [false, false, [true, true, true]]);
+    assert.deepEqual(held(chat), [false, false, [true, true, true, true]]);
     chat.press();
     chat.keys();
     await settle();
@@ -14428,7 +14435,7 @@ test('(0.6.466) no « Générer ensuite » during a take of the Chat or of the B
     body.find('studio-clear')[0].onclick();
     create().onclick();
     await until(() => takes.length === 2);
-    assert.deepEqual(held(page), [false, false, [true, true, true]]);
+    assert.deepEqual(held(page), [false, false, [true, true, true, true]]);
     page.press();
     page.keys();
     await settle();
@@ -15105,14 +15112,150 @@ test('(0.6.528) an object is never on the screen of the Studio nor in a case of 
     assert.equal(notices.at(-1), 'Un objet 3D ne sert pas d’image.');
     assert.equal(/is-filled/.test(slot().className), false);
     // On the screen, or « Afficher dans le Studio » from elsewhere: refused, nothing of the Studio changed.
+    // (0.6.555) Its page Objet 3D shows it now; without a model of that page here, refused with why.
+    const none = 'Aucun modèle d’objet 3D n’est prêt : ce média ne peut pas être montré dans le Studio.';
     tile().find('studio-item-pick')[0].ondragstart(carried);
     body.find('studio-stage')[0].ondrop(carried);
-    assert.equal(notices.at(-1), 'Le Studio ne montre pas encore les objets 3D.');
+    assert.equal(notices.at(-1), none);
     notices.length = 0;
     page.studio.show(objectTake);
-    assert.deepEqual(notices, ['Le Studio ne montre pas encore les objets 3D.']);
+    assert.deepEqual(notices, [none]);
     page.studio.render();
     assert.equal(body.find('studio-look-back').length, 0, 'no « Revenir »: nothing was looked at');
+  } finally {
+    restore();
+  }
+});
+
+// (0.6.555) Objets 3D, lot 4: the page Objet 3D of the Studio (captures 1a to 1f of objets-3d-30-11).
+const trellisTool = {
+  id: 't',
+  name: 'TRELLIS',
+  media: 'object',
+  verb: 'create_object',
+  family: 'trellis',
+  seeded: true,
+  roles: { source: { count: 1, media: ['image'], many: false, required: true } },
+  inputs: { source_image: 'source' },
+  loras: [],
+  settings: [{ key: 'detail', type: 'string', choices: ['light', 'normal', 'fine'], default: 'normal', fixed: true }],
+};
+const BACKGROUND = 'Le fond de cette image n’est pas uni : prenez une image sur fond uni, ou détourée.';
+test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown; a busy image greyed', async () => {
+  const picture = {
+      id: 'p',
+      conversationId: 'c1',
+      prompt: 'un champignon',
+      outputs: [{ take: 1, originalUrl: '/p.png' }],
+    },
+    other = { id: 'q', conversationId: 'c1', prompt: 'un établi', outputs: [{ take: 2, originalUrl: '/q.png' }] },
+    made = { ...objectTake, id: 'o', conversationId: 'c1', workflowId: 't', prompt: 'Objet 3D · Prise 2' };
+  let refuse = true;
+  const page = await studioPage(
+    { create_image: [objectTool], create_object: [trellisTool] },
+    {
+      'tools/action': () => ({ requestId: 'r', approvalToken: 'k', plan: { parameters: { detail: 'normal' } } }),
+      'tools/revise': () => ({ requestId: 'r2', approvalToken: 'k2', plan: { parameters: { detail: 'fine' } } }),
+      'tools/execute': () => {
+        if (refuse) return { id: 'j', state: 'error', error: BACKGROUND };
+        page.runs.unshift(made);
+        return { id: 'j', state: 'done', record: made };
+      },
+    },
+    { runs: [other, picture] },
+  );
+  const { body, asked, restore } = page;
+  const go = () => body.find('studio-go')[0],
+    carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {}, types: [] } },
+    put = id => {
+      body.find('studio-item').find(item => item.dataset.id === id).find('studio-item-pick')[0].ondragstart(carried);
+      body.find('studio-slot')[0].ondrop(carried);
+    };
+  try {
+    page.mode(3);
+    assert.equal(body.dataset.mode, 'object');
+    // Its prompt greyed and empty, why in its bubble (1d); no wand.
+    const field = body.find('studio-prompt-field')[0];
+    assert.match(field.className, /is-needless/);
+    assert.doesNotMatch(field.className, /has-enrich/);
+    assert.equal(field.title, 'TRELLIS n’a pas besoin de prompt : il part de l’image.');
+    assert.deepEqual([page.prompt().disabled, page.prompt().value], [true, '']);
+    // One case, « Image »; the cube on the empty screen; « Générer » greyed until an image is given (1a).
+    assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['Image']);
+    assert.ok(body.find('studio-blank')[0].children.some(child => child.glyph === 'cube'));
+    assert.match(body.find('studio-frame')[0].className, /is-object/);
+    assert.deepEqual([go().disabled, go().title], [true, 'Donnez d’abord une image.']);
+    // « Finesse »: three words, « Normale » to begin with, no figure; nothing of it under « ··· ».
+    const line = () => body.find('studio-detail-line')[0],
+      chips = () => line().find('studio-cran');
+    assert.equal(line().find('studio-bar-label')[0].textContent, 'Finesse');
+    assert.deepEqual(
+      chips().map(chip => [chip.children[0].textContent, chip.attributes['aria-checked']]),
+      [
+        ['Légère', 'false'],
+        ['Normale', 'true'],
+        ['Fine', 'false'],
+      ],
+    );
+    assert.ok(chips().every(chip => !/\d/.test(chip.title)));
+    assert.deepEqual(body.find('studio-rare').flatMap(block => block.find('studio-detail-line')), []);
+    chips()[2].onclick();
+    assert.equal(chips()[2].attributes['aria-checked'], 'true');
+    // An image of the Sortie in its case: « Générer » lit. Pressed: its image and its fineness, no prompt.
+    put('p');
+    assert.equal(go().disabled, false);
+    await go().onclick();
+    await settle();
+    const [, action] = asked.find(([route]) => route === 'tools/action');
+    assert.deepEqual([action.name, action.arguments], ['create_object', { source: { output: 'p' } }]);
+    assert.deepEqual(asked.find(([route]) => route === 'tools/revise')[1].edits, { detail: 'fine' });
+    // Refused for its background (1e): « Générer » greyed with why while that image is in its case.
+    assert.deepEqual([go().disabled, go().title], [true, BACKGROUND]);
+    put('q');
+    assert.equal(go().disabled, false);
+    put('p');
+    assert.equal(go().disabled, true);
+    put('q');
+    // Made: the object on the whole screen, its picture until its GLB is read, « PRISE 4 » at its top left (1b).
+    refuse = false;
+    await go().onclick();
+    await settle();
+    const [shown] = body.find('studio-frame-object');
+    assert.ok(shown, 'the object on the screen');
+    assert.equal(shown.children[0].src, '/objet.png');
+    assert.match(body.find('studio-frame')[0].className, /has-result/);
+    assert.equal(body.find('studio-frame-label')[0].textContent, 'PRISE 4');
+    assert.deepEqual(body.find('studio-rail'), [], 'no actions in a column beside an object');
+  } finally {
+    restore();
+  }
+});
+
+test('(0.6.555) « Objet 3D » in the column of an image: the page Objet 3D with that image in its case', async () => {
+  const picture = {
+    id: 'p',
+    conversationId: 'c1',
+    prompt: 'un champignon',
+    outputs: [{ take: 1, originalUrl: '/p.png' }],
+  };
+  const page = await studioPage(
+    { create_image: [objectTool], create_object: [trellisTool] },
+    { 'tools/actions': () => ({ create_object: ['image'] }) },
+    { runs: [picture] },
+  );
+  const { body, restore } = page;
+  try {
+    assert.equal(body.dataset.mode, 'image');
+    await settle();
+    page.studio.render();
+    await settle();
+    const [gesture] = body.find('output-action-object');
+    assert.equal(gesture.children.at(-1).textContent, 'Objet 3D');
+    assert.equal(gesture.disabled, false);
+    gesture.onclick();
+    assert.equal(body.dataset.mode, 'object');
+    assert.match(body.find('studio-slot')[0].className, /is-filled/);
+    assert.equal(body.find('studio-go')[0].disabled, false);
   } finally {
     restore();
   }

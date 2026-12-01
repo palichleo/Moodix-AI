@@ -277,12 +277,16 @@ test('(0.6.506) a folder Moodix downloads lands with what its component reads at
       if (policy?.policy !== 'fixed' || !source?.folder) continue;
       // `files` are the folder as it lands; `subfolder`, where they are in the repository (lib/model-downloads.mjs).
       const names = new Set(source.files.map(file => file.path)),
-        format = families()[workflow.pipeline]?.components?.[role]?.format,
+        spec = families()[workflow.pipeline]?.components?.[role],
+        format = spec?.format,
+        // (0.6.555) A folder of its own (TRELLIS-image-large): the file it is known by (`contains`) at its root.
         reads =
           format === 'tokenizer'
             ? names.has('tokenizer_config.json') &&
               (names.has('tokenizer.json') || (names.has('vocab.json') && names.has('merges.txt')))
-            : format === 'pipeline' && names.has('model_index.json');
+            : format === 'folder'
+              ? names.has(spec.contains)
+              : format === 'pipeline' && names.has('model_index.json');
       if (!reads) wrong.push(`${workflow.name} · ${role} · ${policy.file}`);
       if ('subfolder' in source)
         assert.ok(String(source.subfolder).split('/').every(part => /^[\w-][\w.-]*$/.test(part)), policy.file);

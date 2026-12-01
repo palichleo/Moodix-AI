@@ -4,7 +4,7 @@
 // it is not allowed, absent from a list of images only. The GLB of each test is written by the test itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START, readGlb, turned, wheeled } from '../public/object-viewer.mjs';
+import { DAMAGED, START, mountViewer, readGlb, turned, wheeled } from '../public/object-viewer.mjs';
 import { OBJECT_REFUSED, detailWord, isObject, objectPicture } from '../public/objects.mjs';
 import { outputActions } from '../public/output-actions.mjs';
 import {
@@ -99,6 +99,35 @@ test('the viewer reads the mesh of a GLB, and refuses what is not one', () => {
   assert.throws(() => readGlb(Buffer.from('PNG').buffer), /pas un GLB/);
 });
 
+test('(0.6.555) a damaged GLB said in a few French words; the WebGL context let go when nothing is shown', async () => {
+  // Cut short (a download interrupted), or a part that goes beyond its bytes: never « Invalid typed array length ».
+  const whole = new Uint8Array(glb());
+  assert.throws(() => readGlb(whole.slice(0, whole.length - 30).buffer), { message: DAMAGED });
+  const over = Buffer.from(whole),
+    text = over.toString('latin1'),
+    at = text.indexOf('"count":12,"type":"SCALAR"');
+  over.write('"count":99', at, 'latin1');
+  assert.throws(() => readGlb(over.buffer.slice(over.byteOffset, over.byteOffset + over.length)), { message: DAMAGED });
+  // Shown in a window: its context lost once it cannot be shown (each take passed by kept one before).
+  let lost = 0;
+  const gl = { getExtension: name => (name === 'WEBGL_lose_context' ? { loseContext: () => lost++ } : null) },
+    before = globalThis.document;
+  globalThis.document = {
+    ...before,
+    createElement: () => ({ className: '', setAttribute() {}, getContext: () => gl }),
+  };
+  try {
+    const cut = whole.slice(0, whole.length - 30).buffer,
+      fetcher = async () => ({ ok: true, arrayBuffer: async () => cut });
+    await assert.rejects(mountViewer({ append() {} }, '/objet.glb', { fetcher }), { message: DAMAGED });
+    assert.equal(lost, 1);
+    await assert.rejects(mountViewer({}, '/objet.glb', { fetcher: async () => ({ ok: false }) }), /indisponible/);
+    assert.equal(lost, 2);
+  } finally {
+    globalThis.document = before;
+  }
+});
+
 test('a drag turns it, the wheel brings it nearer or further, within limits', () => {
   assert.deepEqual(START, { yaw: 35, pitch: 18 });
   const view = { yaw: 0, pitch: 0, distance: 1 },
@@ -163,7 +192,8 @@ const node = (tag, className, text) => new Element(tag, className, text);
 const under = root => [root, ...root.children.flatMap(child => (child instanceof Element ? under(child) : []))];
 globalThis.document ??= { createElementNS: (_ns, tag) => new Element(tag) };
 
-test('its actions: Ouvrir, and « Afficher dans le Studio » greyed with its reason; never Agrandir', async () => {
+// (0.6.555) « Afficher dans le Studio » lit: its page Objet 3D shows it (it was greyed with its reason before).
+test('its actions: Ouvrir, and « Afficher dans le Studio »; never Agrandir', async () => {
   const opened = [],
     actions = outputActions({
       api: async () => Response.json({ upscale: ['image', 'video'], animate: ['image'], interpolate: ['video'] }),
@@ -177,17 +207,14 @@ test('its actions: Ouvrir, and « Afficher dans le Studio » greyed with its rea
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(row.children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
   const [open, studio] = row.children;
-  assert.deepEqual([open.disabled, studio.disabled], [undefined, true]);
-  assert.equal(
-    studio.title,
-    'Afficher dans le Studio : votre prompt et vos réglages ne changent pas\n' + OBJECT_REFUSED.studio,
-  );
+  assert.deepEqual([open.disabled, studio.disabled], [undefined, undefined]);
+  assert.equal(studio.title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
   studio.onclick();
   open.onclick();
-  assert.deepEqual(opened, [['details', OBJECT.id, 0]]);
-  // In the column of the Studio, its reason alone in its bubble.
+  assert.deepEqual(opened, [['studio', OBJECT, 0], ['details', OBJECT.id, 0]]);
+  // In the column of the Studio, nothing for it: neither « Objet 3D » nor a reason.
   const rail = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onShow() {}, rail: true });
-  assert.equal(rail(OBJECT, 0).children[1].title, OBJECT_REFUSED.studio);
+  assert.deepEqual(rail(OBJECT, 0).children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
 });
 
 test('the Bobine: an object goes on no track, is never an image of a take nor a subject', () => {

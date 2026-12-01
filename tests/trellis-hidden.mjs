@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { families, family, familyCatalog } from '../lib/families.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
+import { STUDIO_VERBS } from '../lib/studio.mjs';
 import { TASKS } from '../lib/tasks.mjs';
+import { ToolCatalog } from '../lib/tool-catalog.mjs';
 
 const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const manifests = () =>
@@ -15,11 +17,58 @@ const shipped = () =>
     .filter(name => name.endsWith('.json'))
     .map(name => read(`../runner/workflows/${name}`));
 
-// (0.6.526) Objets 3D, lot 1: TRELLIS is a family of the engine (runner/families/trellis.json, runner/pipelines/
-// trellis.py), which the application does not offer yet. Its manifest says why in `hidden`.
+// (0.6.526) Objets 3D, lot 1: TRELLIS was a family of the engine the application did not offer (`hidden`).
+// (0.6.555) Lot 4: it is offered, in the tab « Objet 3D » of the Studio; no family is hidden any more.
+test('(0.6.555) TRELLIS is offered: its family, its shipped workflow, its verb of the user’s own hand', () => {
+  assert.equal(Object.hasOwn(families(), 'trellis'), true);
+  assert.equal(family('trellis').mediaType, 'object');
+  const workflow = shipped().find(item => item.pipeline === 'trellis');
+  assert.ok(workflow, 'a shipped workflow runs TRELLIS');
+  assert.doesNotThrow(() => validateNativeWorkflow(workflow));
+  // Its « Finesse » as the editor saves it (a choice of the user's, « Normale » at first).
+  assert.deepEqual(workflow.parameters.detail, {
+    policy: 'fixed',
+    value: 'normal',
+    choices: ['light', 'normal', 'fine'],
+  });
+  // Never a tool of the chat model (lib/tool-catalog.mjs skips a verb of the hand), made from one image, no prompt.
+  assert.equal(TASKS.create_object.hand, true);
+  assert.equal(TASKS.create_object.output, 'object');
+  assert.equal(TASKS.create_object.prompt, undefined);
+  assert.deepEqual(TASKS.create_object.roles.source.media, ['image']);
+});
+
+test('(0.6.555) the Studio has TRELLIS, its fineness and its image; Moodix AI never has it', async () => {
+  const workflow = { ...shipped().find(item => item.pipeline === 'trellis'), ready: true, enabled: true },
+    catalog = new ToolCatalog({ list: async () => [workflow] });
+  const [tool] = (await catalog.studio()).create_object;
+  assert.deepEqual([tool.name, tool.media, tool.verb, tool.follows], ['TRELLIS', 'object', 'create_object', undefined]);
+  assert.deepEqual(tool.roles.source, { count: 1, media: ['image'], many: false, required: true });
+  // (Its policy as the shipped file has it; the server makes it the user's, « fixed », as every model setting.)
+  assert.deepEqual(
+    tool.settings.map(({ key, type, choices, default: start }) => ({ key, type, choices, default: start })),
+    [{ key: 'detail', type: 'string', choices: ['light', 'normal', 'fine'], default: 'normal' }],
+  );
+  // No size, no length: an object has neither.
+  for (const key of ['limits', 'size', 'lengths']) assert.equal(tool[key], undefined, key);
+  // « En objet 3D », a button of an image.
+  assert.deepEqual((await catalog.actions()).create_object, ['image']);
+  // Never a tool of the chat model, ready or to download; asked by its hand, refused.
+  assert.ok(!(await catalog.definitions()).some(definition => definition.function.name === 'create_object'));
+  const absent = new ToolCatalog({ list: async () => [{ ...workflow, ready: false }] });
+  assert.ok(!(await absent.definitions()).some(definition => definition.function.name === 'create_object'));
+  const media = { mediaOf: async () => 'image', originOf: async () => null },
+    args = { source: { output: '11111111-1111-4111-8111-111111111111' } };
+  await assert.rejects(catalog.route('create_object', args, media), { status: 400 });
+  const routed = await catalog.route('create_object', args, { ...media, byHand: true });
+  assert.equal(routed.workflow.id, workflow.id);
+  // (The real trial of 01/12: « Générer » answered « Action inconnue. ») A verb the Studio may start itself.
+  assert.ok(STUDIO_VERBS.includes('create_object'));
+});
+
 test('(0.6.526) a family the engine runs before it is offered is none of the application’s', () => {
   const hidden = manifests().filter(([, manifest]) => manifest.hidden);
-  assert.deepEqual(hidden.map(([name]) => name), ['trellis']);
+  assert.deepEqual(hidden.map(([name]) => name), []);
   for (const [name, manifest] of hidden) {
     assert.ok(typeof manifest.hidden === 'string' && manifest.hidden.trim(), name + ': hidden without its reason');
     // Nothing of the application sees it: the families, the catalog sent to the page, a workflow made of it.
@@ -50,8 +99,8 @@ test('(0.6.526) the files of TRELLIS are listed at a fixed revision, with their 
   assert.match(dinov2.url, /^https:\/\/dl\.fbaipublicfiles\.com\/dinov2\//);
   assert.match(dinov2.sha256, /^[0-9a-f]{64}$/);
   assert.equal(dinov2.license.name, 'Apache-2.0');
-  // Offered by no workflow shipped (lot 4 will).
-  const named = JSON.stringify(shipped());
+  // (0.6.555) Offered by the shipped workflow of TRELLIS, by the names their downloads write.
+  const named = JSON.stringify(shipped().filter(workflow => workflow.pipeline === 'trellis'));
   for (const file of ['TRELLIS-image-large', 'dinov2_vitl14_reg4_pretrain.pth'])
-    assert.equal(named.includes(file), false, file);
+    assert.equal(named.includes(`"file":"${file}"`), true, file);
 });

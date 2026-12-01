@@ -17,6 +17,8 @@ const WAITS = new Set(['waiting', 'paused']);
 
 /** (0.6.478) The kind of a request as the Studio names it, and the icon of its mode. */
 const KINDS = { image: ['Image', 'image'], video: ['Vidéo', 'video'], audio: ['Son', 'wave'] };
+// (0.6.555) The page Objet 3D of the Studio.
+KINDS.object = ['Objet 3D', 'cube'];
 /**
  * (0.6.478) The queue as the window at the bottom right draws it (work-miniature.mjs, `queue`): one part per
  * conversation that has requests, in the order they were asked, with the words its tiles of the Sortie said: the start

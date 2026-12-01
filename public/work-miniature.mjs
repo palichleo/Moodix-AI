@@ -47,6 +47,8 @@ const NAME = 28,
  */
 const whyLines = text => (String(text).length > 40 ? 2 : 1);
 const KINDS = { image: 'Image', video: 'Vidéo', audio: 'Son' };
+// (0.6.555) An object in 3D, made in the Studio.
+KINDS.object = 'Objet 3D';
 // What « waiting » says when nothing else is said (waitFor).
 const WAITING = 'En attente de votre accord';
 /** « 42 % », as the message box says it. */

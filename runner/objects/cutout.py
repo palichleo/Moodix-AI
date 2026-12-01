@@ -18,10 +18,9 @@ HUE = 0.035
 PLAIN_EDGE = 0.88
 # The side the mask is worked out at (it is then brought back to the size of the image).
 WORK_SIDE = 512
-# The words the user reads when the background is not plain (runner/pipelines/trellis.py).
-REFUSED = ('Le fond de l’image n’est pas uni : le détourage de Moodix ne sait détacher un objet que d’un fond d’une '
-           'seule couleur. Prenez une photo de l’objet sur un fond uni (un mur, une feuille), ou une image dont le '
-           'fond est déjà transparent.')
+# The words the user reads when the background is not plain (runner/pipelines/trellis.py). (0.6.555) Short: the
+# Studio says them under its screen and in the bubble of « Générer » (« trop de texte, c'est chiant »).
+REFUSED = 'Le fond de cette image n’est pas uni : prenez une image sur fond uni, ou détourée.'
 
 
 def transparent(image):

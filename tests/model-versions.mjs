@@ -492,6 +492,8 @@ test('the page « Modèles » is given one line a model, in its order, and a cho
       ['video', 'Wan 2.2 Caméra', 'Animer une image avec un mouvement de caméra choisi, sans le son.'],
       ['audio', 'ACE-Step 1.5', 'Musique, avec ou sans paroles.'],
       ['audio', 'MOSS-SoundEffect v2', 'Bruitages.'],
+      // (0.6.555) Objets 3D, lot 4: TRELLIS, offered (its files to be fetched here).
+      ['object', 'TRELLIS', 'Un objet en 3D d’après une image.'],
       ['retouch', 'SeedVR2', 'Agrandir et affiner une image.'],
       ['retouch', 'Real-ESRGAN', 'Agrandir une image ou une vidéo.'],
       ['retouch', 'RIFE', 'Interpoler une vidéo.'],

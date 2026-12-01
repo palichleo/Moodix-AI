@@ -11,11 +11,9 @@
  * (0.6.198) The reason says « modèle » and « agrandir », as the rest of the application (« Aucun
  * workflow d’upscale image actif » before).
  */
-import { OBJECT_REFUSED } from './objects.mjs';
-
 /**
  * (0.6.528) An object in 3D (objects.mjs): Ouvrir, and « Afficher dans le Studio » greyed with its reason; never
- * Agrandir nor Animer, as a sound has neither.
+ * Agrandir nor Animer, as a sound has neither. (0.6.555) « Afficher dans le Studio » lit: its page shows it.
  */
 const ACTIONS = [
   {
@@ -73,13 +71,26 @@ const ACTIONS = [
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
   {
+    // (0.6.555, capture 1f) An object in 3D made of this image: in the column of the Studio only (`rail`), the page
+    // Objet 3D opened with it in its case.
+    id: 'object',
+    verb: 'create_object',
+    label: 'En objet 3D',
+    name: 'Objet 3D',
+    tip: 'En objet 3D : un objet à tourner, fait de cette image',
+    icon: 'cube',
+    media: ['image'],
+    rail: true,
+    missing: () => 'Aucun modèle ne fait d’objet 3D ici.',
+  },
+  {
     id: 'studio',
     label: 'Afficher dans le Studio',
     tip: 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
     icon: 'act-studio',
     media: ['image', 'video', 'audio', 'object'],
     // (0.6.528) An object in 3D: there, greyed with its reason (« griser, pas cacher »), until its screen shows one.
-    refused: { object: OBJECT_REFUSED.studio },
+    // (0.6.555) Its page in the Studio shows it now: lit.
   },
 ];
 /** (0.6.198) The words of each action under the pointer, by its id: the Studio says them too (its « Ouvrir », « Animer »). */
@@ -146,6 +157,7 @@ export function outputActions({
     const buttons = [];
     for (const action of ACTIONS.filter(item => item.media.includes(media))) {
       if ((action.id === 'studio' && !onShow) || (action.id === 'details' && !onDetails)) continue;
+      if (action.rail && !rail) continue;
       const button = node('button', 'output-action output-action-' + action.id);
       // (0.6.261) In the column of the Studio, a greyed one still answers (`greyable`: its `disabled` said by
       // aria-disabled), as « Générer »: the keys reach it, its reason is shown at its focus and said (`onGreyed`) at

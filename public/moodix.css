@@ -23976,3 +23976,44 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   opacity: 0.42;
   filter: grayscale(0.6);
 }
+/* (0.6.555, objets 3D lot 4, captures 1a and 1b) The page Objet 3D of the Studio: its screen takes the whole stage
+   (an object has no format), the object on a soft light, turned with the pointer (object-viewer.mjs); its picture
+   while its GLB comes. Empty: the cube, in retreat, without a word. Nothing fades, nothing blinks. */
+#studio-view .studio-frame.is-object.has-result {
+  background: radial-gradient(ellipse at 50% 58%, rgba(238, 232, 222, 0.06), transparent 62%);
+}
+#studio-view .studio-frame > .studio-frame-object {
+  cursor: default;
+}
+#studio-view .studio-frame-object > .studio-object-picture {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  object-fit: contain;
+}
+#studio-view .studio-frame-object.is-turning > .studio-object-picture {
+  display: none;
+}
+#studio-view .studio-frame-object > .object-viewer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#studio-view .studio-frame-object > .object-viewer:active {
+  cursor: grabbing;
+}
+#studio-view .studio-frame-object > .object-viewer:focus-visible {
+  outline: 1px solid rgba(238, 232, 222, 0.4);
+  outline-offset: -2px;
+}
+#studio-view .studio-frame.is-object .studio-blank > svg {
+  width: 54px;
+  height: 54px;
+  color: var(--text-3);
+  opacity: 0.45;
+}

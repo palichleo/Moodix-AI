@@ -136,5 +136,14 @@
     "roles": {
       "source": { "media": ["video"], "required": true, "description": "Video whose camera is changed." }
     }
+  },
+  "create_object": {
+    "output": "object",
+    "hand": true,
+    "summary": "Make an object in 3D, to turn around, from one image of it on a plain background.",
+    "guidance": "Asked by the user's own hand only, in the Studio, never by the chat model. No prompt.",
+    "roles": {
+      "source": { "media": ["image"], "required": true, "description": "Image of the object, on a plain background." }
+    }
   }
 }

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "ae5dafa6-568a-4524-9e00-0d44cc0e38ca",
+  "enabled": true,
+  "pipeline": "trellis",
+  "mediaType": "object",
+  "name": "TRELLIS",
+  "description": "Un objet en 3D d’après une image sur fond uni ou détourée, à faire tourner. Finesse normale par défaut.",
+  "components": {
+    "model": {
+      "policy": "fixed",
+      "asset": "bb9571ba-5d15-4a4d-af20-493bdb5e8f10",
+      "file": "TRELLIS-image-large"
+    },
+    "imageEncoder": {
+      "policy": "fixed",
+      "asset": "911bf2fd-e7da-40ac-81b2-4ea26d9474e6",
+      "file": "dinov2_vitl14_reg4_pretrain.pth"
+    }
+  },
+  "parameters": {
+    "seed": {
+      "policy": "random",
+      "type": "integer"
+    },
+    "detail": {
+      "policy": "fixed",
+      "value": "normal",
+      "choices": [
+        "light",
+        "normal",
+        "fine"
+      ]
+    }
+  },
+  "loras": [],
+  "references": [
+    {
+      "id": "source",
+      "name": "Image de l’objet",
+      "role": "source_image",
+      "required": true
+    }
+  ]
+}

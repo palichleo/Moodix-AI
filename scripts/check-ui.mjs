@@ -182,6 +182,8 @@ const STUDIO_LAYOUT = `(async () => {
       }
       // Scrolled out of sight in its block: reached by scrolling it, not here.
       if (right - left < 2 || lower - upper < 2) continue;
+      // (0.6.555) A prompt a model has no need of (« Objet 3D »): greyed on purpose, its reason on its field.
+      if (control.closest('.studio-prompt-field.is-needless')) continue;
       const hit = document.elementFromPoint((left + right) / 2, (upper + lower) / 2);
       // (A bubble of help passes over the page: no part of its layout.)
       if (hit?.closest('.help-bubble')) continue;
@@ -193,7 +195,7 @@ const STUDIO_LAYOUT = `(async () => {
         found.push(where + ' : « ' + (control.getAttribute('aria-label') || control.textContent.trim() || named(control)) + ' » hors de portée, sous ' + named(hit));
     }
   }
-  for (const mode of ['Image', 'Vidéo', 'Son']) {
+  for (const mode of ['Image', 'Vidéo', 'Son', 'Objet 3D']) {
     click('#studio-kinds .kind-tab[aria-label="' + mode + '"]');
     const pick = () => document.querySelector('#studio-view .studio-model-pick'),
       ids = [...(pick()?.options ?? [])].map(option => option.value);
@@ -1086,6 +1088,65 @@ try {
     const sortie = `#studio-view .studio-item[data-media="object"]`;
     await run('Studio : un objet 3D dans la Sortie, son image et « 3D »', () => click('#studio-open'), () =>
       js(small(sortie, '.studio-item-meta')), { within: 5000 });
+    // (0.6.555, maquette objets-3d-30-11, proposition A) The page « Objet 3D », its last take on its screen: the
+    // viewer drawn there (or its picture), the prompt greyed with its reason, one case « Image », « Finesse » in
+    // three chips, « Normale » chosen; no word under 12 px but small capitals of 10.5; the page not scrolling and
+    // the Sortie where it is in « Image », at the four sizes he works at.
+    const outBox = `(() => {
+      const out = document.querySelector('#studio-view .studio-block.is-output')?.getBoundingClientRect();
+      return out ? [out.left, out.top, out.width, out.height].map(Math.round).join() : 'rien';
+    })()`;
+    const objectPage = `(() => {
+      const view = document.getElementById('studio-view'), said = [],
+        tab = view.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode,
+        field = view.querySelector('.studio-prompt-field'), prompt = field?.querySelector('textarea'),
+        chips = [...view.querySelectorAll('.studio-detail-line .studio-cran')],
+        slots = [...view.querySelectorAll('.studio-slot')],
+        frame = view.querySelector('.studio-frame.is-object'),
+        // (Its picture until the viewer turns it, then the viewer alone.)
+        shown = [...(frame?.querySelectorAll('.object-viewer, .studio-object-picture') ?? [])]
+          .find(item => item.getBoundingClientRect().width),
+        outBox = ${outBox},
+        page = document.documentElement;
+      if (tab !== 'object') said.push('l’onglet choisi : ' + tab);
+      // (Its reason in our bubble: help-tips.mjs turns a title into « data-tip ».)
+      if (!prompt?.disabled || !/n’a pas besoin de prompt : il part de l’image\\./.test(field.dataset.tip))
+        said.push('le prompt n’est pas grisé avec sa raison : ' + (field?.dataset.tip ?? 'rien'));
+      if (slots.length !== 1 || view.querySelector('.studio-sources')?.textContent.trim() !== 'Image')
+        said.push('les cases : ' + view.querySelector('.studio-sources')?.textContent);
+      if (chips.map(chip => chip.textContent).join() !== 'Légère,Normale,Fine' ||
+        chips.find(chip => chip.getAttribute('aria-checked') === 'true')?.textContent !== 'Normale')
+        said.push('« Finesse » : ' + chips.map(chip => chip.textContent + chip.getAttribute('aria-checked')).join());
+      if (!shown) said.push('aucun objet à l’écran');
+      for (const element of view.querySelectorAll('*')) {
+        const text = [...element.childNodes].some(item => item.nodeType === 3 && item.textContent.trim()),
+          style = getComputedStyle(element), font = parseFloat(style.fontSize);
+        if (!text || !element.getClientRects().length || style.visibility === 'hidden' || font >= 11.95) continue;
+        // (Small capitals: turned so by the page, or written so, as « PRISE 2 » in the Sortie.)
+        const capitals =
+          style.textTransform === 'uppercase' || element.textContent === element.textContent.toUpperCase();
+        if (Math.abs(font - 10.5) < 0.05 && capitals) continue;
+        said.push('« ' + element.textContent.trim().slice(0, 30) + ' » en ' + font + ' px');
+      }
+      if (page.scrollHeight > innerHeight + 1 || page.scrollWidth > innerWidth + 1) said.push('la page défile');
+      return JSON.stringify({ said, out: outBox });
+    })()`;
+    let inImage = '';
+    for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
+      await run(`Studio : la page Objet 3D (${width} × ${height})`, async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await click('#studio-kinds .kind-tab[data-mode="image"]');
+        await wait(300);
+        inImage = await js(outBox);
+        return click('#studio-kinds .kind-tab[data-mode="object"]');
+      }, async () => {
+        const read = JSON.parse(await js(objectPage)), wanted = [...read.said];
+        // The Sortie where it is in « Image » (its left, top, width and height).
+        if (read.out !== inImage) wanted.push(`la Sortie bouge : ${inImage} en Image, ${read.out} ici`);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     // Its canvas read by the page: how many of its pixels are drawn, and a print of them.
     const canvas = `(() => {
       const shown = document.querySelector('#original-dialog[open] .object-viewer');
@@ -1147,7 +1208,8 @@ try {
       return false;
     });
     await run('Échap (fenêtre de l’objet 3D)', () => key('Escape', 'Escape', 27), () =>
-      js(`!document.querySelector('dialog[open]') && !document.querySelector('.object-viewer')`));
+      // (0.6.555) Its viewer in the window gone; the one of the screen of the Studio (« Objet 3D ») stays.
+      js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
     await run('Archives : un objet 3D, son image et « 3D »', () => click('#library-open'), () =>
       js(small('#library-view .library-tile[data-media="object"]', '.library-length')), { within: 3000 });
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
@@ -3330,8 +3392,9 @@ try {
     () => js(`!document.querySelector('#bobine-view .bobine-piece-menu') && !document.querySelector('#bobine-view .bobine-line') && document.querySelector('#bobine-fil .montage-export')?.disabled === true`),
     { within: 2500 },
   );
+  // (0.6.555) And « Objet 3D » (TRELLIS).
   await run('Studio : Image, Vidéo, Son', () => click('#studio-open'), () =>
-    js(`document.body.dataset.view === 'studio' && [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join() === 'image,video,audio' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' && !document.querySelector('#studio-view .bobine-desk')`), { within: 1500 });
+    js(`document.body.dataset.view === 'studio' && [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join() === 'image,video,audio,object' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' && !document.querySelector('#studio-view .bobine-desk')`), { within: 1500 });
   // (0.6.480, maquette-studio-sans-modele) A first launch: nothing on this computer (this empty copy, its tools as the
   // server gives them). The Studio whole, never one grey sentence; « Télécharger · 17,7 Go » in the glass of
   // « Générer », Moodix AI 8 px away; what it lacks in amber above them, in 12 px at least, (0.6.474) in the line kept
@@ -3991,9 +4054,11 @@ try {
   await run('onglet Génération : un dossier par ligne', () => click('#settings-tab-generation'), () =>
     js(`(() => { const rows = [...document.querySelectorAll('#settings-panel-generation .set-folder')], panel = document.getElementById('settings-panel-generation'); return rows.length === 7 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46 && row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help) && !panel.querySelector('details') && panel.scrollWidth <= panel.clientWidth + 1; })()`), { within: 2500 });
   await run('onglet Modèles', () => click('#settings-tab-workflows'), () =>
-    js(`${lines}.length === 13 && document.querySelectorAll('#workflow-list .model-group').length === 4 &&
+    // (0.6.555) TRELLIS in « Objet 3D »: its switch of Moodix AI greyed (a take of the Studio only).
+    js(`${lines}.length === 14 && document.querySelectorAll('#workflow-list .model-group').length === 5 &&
       document.querySelector('#settings-tab-workflows .settings-tab-label').textContent === 'Modèles' &&
-      document.querySelectorAll('#workflow-list .model-row > .model-ai input').length === 10 &&
+      document.querySelectorAll('#workflow-list .model-row > .model-ai input').length === 11 &&
+      document.querySelector('#workflow-list .model-line[data-model="TRELLIS"] .model-ai input')?.disabled &&
       document.querySelectorAll('#workflow-list .model-ai-head').length === 1 &&
       [...document.querySelectorAll('#workflow-list .model-section')].map(line => line.dataset.model).join('|') ===
         'MiniMax H3|Wan 2.2|Real-ESRGAN'`), { within: 2500 });
@@ -4007,7 +4072,7 @@ try {
         gone = id => !document.getElementById(id),
         apart = [...document.querySelectorAll('#workflow-list .model-line + .model-line')].every(line =>
           line.getBoundingClientRect().top - line.previousElementSibling.getBoundingClientRect().bottom >= 4);
-      return rows.length === 13 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46) && apart &&
+      return rows.length === 14 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46) && apart &&
         panel.scrollWidth <= panel.clientWidth + 1 && gone('workflow-add') && gone('native-workflow-import') &&
         !document.querySelector('#workflow-list .workflow-state') &&
         document.querySelectorAll('#workflow-list .model-download').length >= 5;

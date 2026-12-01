@@ -11,8 +11,15 @@ const model = (...workflows) => ({ name: 'LTX 2.5', does: 'Vidéos et prolongati
 const offer = (bytes, more = {}) => ({ files: [], bytes, left: bytes, complete: true, ...more });
 const idle = { offers: {}, job: { state: 'idle' } };
 
+// (0.6.555) Five: « Objet 3D » (TRELLIS) after Son.
 test('the page « Modèles » has four groups, in its order (0.6.119)', () => {
-  assert.deepEqual(GROUPS, [['image', 'Image'], ['video', 'Vidéo'], ['audio', 'Son'], ['retouch', 'Retouches']]);
+  assert.deepEqual(GROUPS, [
+    ['image', 'Image'],
+    ['video', 'Vidéo'],
+    ['audio', 'Son'],
+    ['object', 'Objet 3D'],
+    ['retouch', 'Retouches'],
+  ]);
 });
 
 test('a line says the version its model uses; what is in its way decides the rest, the first thing first', () => {

@@ -138,8 +138,16 @@ test('(0.6.255) in the column of the Studio (rail): the short name under each ic
     const actions = outputActions({ api: async () => Response.json({ upscale: image, animate: ['image'] }), node, onDetails: null, onAction() {}, rail: true });
     const row = actions({ id: 'still' }, 0);
     // No « Ouvrir » in the Studio; « Agrandir », not « Agrandir et affiner »; their words said all the same.
-    assert.deepEqual(row.children.map(label), ['Agrandir', 'Animer']);
-    assert.deepEqual(row.children.map(button => button.attributes['aria-label']), ['Agrandir et affiner ce résultat', 'Animer : une vidéo qui part de cette prise']);
+    // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11).
+    assert.deepEqual(row.children.map(label), ['Agrandir', 'Animer', 'Objet 3D']);
+    assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
+      'Agrandir et affiner ce résultat',
+      'Animer : une vidéo qui part de cette prise',
+      'En objet 3D : un objet à tourner, fait de cette image',
+    ]);
+    // Nowhere else: the row of a take in the Chat, the window, the Archives.
+    const elsewhere = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
+    assert.ok(!elsewhere({ id: 'still' }, 0).children.some(button => /object/.test(button.className)));
     await new Promise(setImmediate);
     const [upscale, animate] = row.children;
     assert.deepEqual([upscale.disabled, upscale.title], [true, 'Aucun modèle ne sait agrandir une image.']);
@@ -179,11 +187,13 @@ test('the server lists which media each output button can act on', async () => {
   // « Animer »: none here, no video workflow starts from an image. (0.6.244) « Changer la caméra »: none either
   // without a model that films a video again.
   // (0.6.506) None waiting for its engine alone (`engine`).
+  // (0.6.555) « En objet 3D » of an image: none without TRELLIS.
   assert.deepEqual(await tools.actions(), {
     upscale: ['video'],
     interpolate: ['video'],
     extend_video: [],
     refilm_video: [],
+    create_object: [],
     animate: [],
     engine: {},
   });
@@ -194,6 +204,7 @@ test('the server lists which media each output button can act on', async () => {
     interpolate: [],
     extend_video: [],
     refilm_video: ['video'],
+    create_object: [],
     animate: [],
     engine: {},
   });

@@ -297,6 +297,8 @@ test('a conversation is named by its words; a creation of the Studio by its prom
   assert.equal(conversationTitle(take + '\n\n' + BOBINE_NOTE.slice(0, 20)), 'He raises his eyes.');
   assert.equal(withoutStudioNote(take + '\n\n' + BOBINE_NOTE), take);
   assert.notEqual(BOBINE_NOTE, STUDIO_NOTE);
+  // (0.6.555) An object in 3D of the Studio (its real trial of 01/12): named by its words, never its note.
+  assert.equal(conversationTitle('Studio · Objet 3D : Objet 3D · #ref1\n\n' + STUDIO_NOTE), 'Objet 3D · #ref1');
   assert.equal(conversationTitle(undefined), '');
 });
 

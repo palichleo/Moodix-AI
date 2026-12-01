@@ -51,8 +51,11 @@ export const SETTING_NAMES = {
   // (0.6.242) « Changer la caméra (LTX 2.5) »: the lens the clip is taken to have been filmed with, and the IC-LoRA.
   hfov: 'Angle de champ supposé (degrés)',
   lora_strength: 'Intensité du LoRA CrossView-Warp',
+  // (0.6.555) The fineness of an object in 3D (TRELLIS), and its three values below.
+  detail: 'Finesse',
 };
 export const CHOICE_NAMES = { draft: 'Brouillon', final: 'Vidéo finale', smooth: 'Fluide', slow_motion: 'Ralenti' };
+Object.assign(CHOICE_NAMES, { light: 'Légère', normal: 'Normale', fine: 'Fine' });
 /**
  * (0.6.198) Where a request is written, its field has a short name beside it, the Studio's since
  * 0.6.102 (« Durée (s) », « Qui remplacer »): the Studio and the card of a proposal show the same.
