@@ -2909,12 +2909,11 @@ const setInStudio = request => Boolean(state.studio?.accepts?.(request.tool || r
 /**
  * (0.6.551) Whether a proposal of this turn may bring the Studio on screen (PLAN.md, part 3: the view is never
  * stolen): only from the Chat or the Studio of its own conversation, the settings closed, nothing being typed in a
- * field, and not in the conversation vocale, which lives in the Chat (it ends when the Chat leaves the screen). Else
- * it is set off screen, and waits for its receipt to open it.
+ * field. Else it is set off screen, and waits for its receipt to open it. (0.6.556, lot 7) In the conversation vocale
+ * too: the mode goes on in the Studio and the Bobine (its pill), where the proposal is seen as it is said.
  */
 function mayLead(talkId) {
   if (!shownHere(talkId) || !['chat', 'studio'].includes(state.view) || $('settings')?.open) return false;
-  if (state.voice?.on?.()) return false;
   const field = document.activeElement;
   const typed = field?.matches?.(
     'textarea, input:not([type]), input[type="text"], input[type="search"], [contenteditable="true"]',
@@ -5579,8 +5578,10 @@ state.dictation.adopt($('dictate'), 'chat', {
 state.dictation.watch(() => updateControls());
 /**
  * (0.6.523) La conversation vocale (public/voice-mode.mjs), on its button at the left of the dictation: a phrase heard
- * leaves as a message typed, or goes in the box while a creation is made or a card waits; « stop » ends the reply
- * under way as « Annuler » does, never a creation.
+ * leaves as a message typed (which answers a proposal that waits in the Studio, « vas-y » its « Générer »), or goes
+ * in the box while a creation is made, and leaves after it; « stop » ends the reply under way as « Annuler » does,
+ * and a creation as its button of stop (0.6.537). (0.6.556, lot 7) It goes on in the Studio, the Bobine, the
+ * Archives, where a proposal brings it, and opens the page a phrase asks for alone (« ouvre la bobine »).
  */
 state.voice = setupVoiceMode({
   api,
@@ -5598,13 +5599,29 @@ state.voice = setupVoiceMode({
       if (state.studio?.proposing?.()) return '';
       return state.generating || state.preparing ? 'reply' : '';
     },
-    // (0.6.547, L2) Where the user is: a page reached by a gesture of theirs ends the mode, by the application not.
-    view: () => state.view + ' ' + (document.body.dataset.chat ?? ''),
+    // (0.6.556, lot 7, h3) A page asked by a phrase alone, shown as its tab shows it; not while the page cannot move.
+    go: page => {
+      if ($('settings')?.open || state.updating || state.closingApp || state.loadingHistory) return false;
+      if (page === 'chat') showChat();
+      else if (page === 'studio') showStudio();
+      else if (page === 'bobine') showBobine();
+      // (Held by what holds its tab, as showLibrary is: « Voici les Archives. » never said from elsewhere.)
+      else if (page !== 'library') return false;
+      else if (state.projectWorking || state.preparing || state.operation || state.savingPreferences) return false;
+      else showLibrary();
+      return true;
+    },
+    // (0.6.556, D8) A proposal that waits in the Studio (its question too), or the last answer of Moodix a question.
+    waits: () => {
+      if (state.studio?.proposing?.()) return true;
+      const last = state.messages.at(-1);
+      return last?.role === 'assistant' && typeof last.content === 'string' && /\?\s*$/.test(spokenText(last.content));
+    },
     interrupt: () => {
       if (state.controller && !state.status?.toolJob && !state.studio?.proposing?.()) state.controller.abort();
     },
-    // (0.6.537) « stop » during a creation: its button of stop pressed, where that button is shown (a card that
-    // waits for an accord runs nothing, and has none).
+    // (0.6.537) « stop » during a creation: its button of stop pressed, where that button is shown (a proposal that
+    // waits for an accord runs nothing, and has none). On every page: the button is the Chat's, hidden or not.
     stopWork: () => {
       if ($('cancel').hidden) return false;
       $('cancel').onclick();

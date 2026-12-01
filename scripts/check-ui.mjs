@@ -32,6 +32,7 @@ import {
   UNMUTE_TIP,
 } from '../public/voice-mode.mjs';
 import { licenseTip } from '../public/voice-settings.mjs';
+import { speakable } from '../public/voice-words.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const local = process.env.LOCALAPPDATA || '';
@@ -2933,8 +2934,13 @@ try {
       tune = values => js(`(() => { window.moodixVoiceTune = Object.assign(window.moodixVoiceTune ?? {}, ${said(values)}); return true; })()`),
       // The greeting said, the voice quiet again (a phrase heard while it speaks would only be « stop »).
       // (0.6.537) And a beep begun after it: one begun under the voice, or 300 ms after, is only « stop ».
+      // (0.6.556) Its strip wherever it is: the bar of the Chat, or its pill in the Studio, the Bobine, the Archives.
       quiet = async () => {
-        const done = await until(() => js(`Boolean(document.querySelector(${said(strip)})) && !document.querySelector(${said(strip + '.is-hushed')})`), 4000);
+        const done = await until(
+          () =>
+            js(`Boolean(document.querySelector('.live-strip')) && !document.querySelector('.live-strip.is-hushed')`),
+          4000,
+        );
         await wait(700);
         return done;
       };
@@ -3098,13 +3104,20 @@ try {
       { within: 4000 },
     );
     // A video proposed: it waits for « Générer »; what the voice says is the application's. (0.6.551) Set in the
-    // Studio off screen (the conversation vocale lives in the Chat, nothing moves), its receipt in the Chat says what
-    // it waits for.
-    const receipt = '#messages .generation-card.is-receipt';
+    // Studio, its receipt in the Chat says what it waits for. (0.6.556, lot 7, h1) The Studio comes on screen as for a
+    // request typed, the mode goes on there: its pill in the place of « Moodix AI », the summary shown said first.
+    const receipt = '#messages .generation-card.is-receipt',
+      pill = '#studio-view .live-pill',
+      shownSummary = `(document.querySelector('#studio-view .studio-screen-head > .studio-explain .studio-explain-said')
+        ?.textContent ?? '').replace(/\\s+/g, ' ').trim()`;
+    // (h1) Said slowly here (60 ms a character), its summary underlined while it is said, filmed then at one size.
+    let underlined = false,
+      saidAt = null,
+      shownAt = null;
     await run(
-      'Vocal : une vidéo proposée, « La vidéo attend votre accord. »',
+      'Vocal : une vidéo proposée, le Studio devant, son résumé dit, « La vidéo attend votre accord. »',
       async () => {
-        await tune({ silentMs: 20 });
+        await tune({ silentMs: 60 });
         await until(() => js(`!document.querySelector(${said(strip + ' .live-stop')})`), 3000);
         await quiet();
         simulated.replies.push(
@@ -3113,16 +3126,84 @@ try {
         voiceSaid.push('Fais bouger la mer autour du phare.');
         return true;
       },
-      async () =>
-        (await voiceSaidNow()).at(-1) === 'La vidéo attend votre accord.' &&
-        !(await voiceSaidNow()).includes('Voici la vidéo du phare, comme demandé.') &&
-        js(`(() => { const card = document.querySelector(${said(receipt)});
-          return !!card && card.querySelector('.card-status')?.textContent === 'Attend « Générer »' &&
-            document.body.dataset.view === 'chat' &&
-            document.getElementById('live').classList.contains('is-live'); })()`),
-      { within: 10000 },
+      async () => {
+        const now = await js(`({ said: Boolean(document.querySelector('#studio-view .studio-explain-said.is-said')),
+          shown: document.body.dataset.view === 'studio' && !document.body.dataset.viewMove })`);
+        if (now.said) saidAt ??= Date.now();
+        if (now.shown) shownAt ??= Date.now();
+        if (!underlined && now.said && now.shown) {
+          underlined = true;
+          if (process.env.MOODIX_CHECK_SHOTS) {
+            const { data } = await send('Page.captureScreenshot', { format: 'png' });
+            const shots = process.env.MOODIX_CHECK_SHOTS;
+            await writeFile(join(shots, 'vocal-3a-studio-dit-1280x800.png'), Buffer.from(data, 'base64'));
+            // (How long the summary was said before the Studio came on screen, polled every 50 ms.)
+            await writeFile(
+              join(shots, 'vocal-3a-studio-dit.json'),
+              JSON.stringify({ saidAt, shownAt, ms: shownAt - saidAt }),
+            );
+          }
+        }
+        const heard = await voiceSaidNow(),
+          summary = await js(shownSummary);
+        return explained([
+          [
+            'le résumé souligné pendant qu’il est dit, le Studio devant (' +
+              (shownAt && saidAt ? shownAt - saidAt : '?') + ' ms)',
+            underlined,
+          ],
+          ['puis plus souligné', !(await js(`Boolean(document.querySelector('.studio-explain-said.is-said'))`))],
+          ['« La vidéo attend votre accord. » au bout', heard.at(-1) === 'La vidéo attend votre accord.'],
+          // (Read aloud: « 6 » said « six ».)
+          [
+            'le résumé montré dit avant (' + summary + ' / ' + heard.at(-2) + ')',
+            !!summary && heard.at(-2) === speakable(summary),
+          ],
+          ['jamais sa ligne', !heard.includes('Voici la vidéo du phare, comme demandé.')],
+          [
+            'le Studio devant, la pastille à la place de Moodix AI',
+            await js(`(() => { const card = document.querySelector(${said(receipt)}),
+              pill = document.querySelector(${said(pill)}), agent = document.getElementById('agent-open');
+              return !!card && card.querySelector('.card-status')?.textContent === 'Attend « Générer »' &&
+                document.body.dataset.view === 'studio' && !!pill?.querySelector('.live-strip') &&
+                pill.nextElementSibling === agent && !agent.getClientRects().length &&
+                document.getElementById('live').classList.contains('is-live'); })()`),
+          ],
+        ]);
+      },
+      { within: 25000 },
     );
-    await run('Vocal : le reçu aux quatre tailles', () => true, () => filmSizes('vocal-3-recu', inChat(receipt)));
+    told();
+    await tune({ silentMs: 20 });
+    // (0.6.556, h1, h2) The pill whole in the head of the Studio, « Générer » beside it, at the four sizes; its
+    // microphone cut and opened again there, « Micro coupé » said in it.
+    const pillFits = `(() => { const pill = document.querySelector(${said(pill)}), box = pill?.getBoundingClientRect(),
+        go = document.querySelector('#studio-view .studio-go')?.getBoundingClientRect(),
+        page = document.documentElement;
+      return !!box && !!go && box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+        (box.left >= go.right || box.right <= go.left || box.top >= go.bottom || box.bottom <= go.top) &&
+        page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight; })()`;
+    await run('Vocal : la pastille du Studio aux quatre tailles', () => quiet(), () =>
+      filmSizes('vocal-3-studio', pillFits));
+    await run(
+      'Vocal : le micro coupé dans la pastille',
+      () => tap(pill + ' .live-mute'),
+      () =>
+        js(`(() => { const pill = document.querySelector(${said(pill)}), word = pill?.querySelector('.live-word');
+          return !!pill?.querySelector('.live-strip.is-muted') && word?.textContent === 'Micro coupé' &&
+            word.getClientRects().length > 0 && parseFloat(getComputedStyle(word).fontSize) >= 12; })()`),
+      { within: 3000 },
+    );
+    await run('Vocal : le micro coupé dans la pastille, aux quatre tailles', () => true, () =>
+      filmSizes('vocal-3b-studio-micro-coupe', pillFits));
+    await run(
+      'Vocal : le micro rallumé dans la pastille',
+      () => tap(pill + ' .live-mute'),
+      () =>
+        js(`!document.querySelector(${said(pill + ' .live-strip.is-muted')}) &&
+          document.querySelector(${said(pill + ' .live-word')})?.textContent === ''`),
+      { within: 3000 },
+    );
     // (0.6.547, L1) A phrase said while the card waits answers it, as a message written does: the card goes.
     // (0.6.551) The proposal that waits in the Studio, its card before: declined by the message, its receipt goes.
     await run(
@@ -3142,6 +3223,80 @@ try {
         })()`),
       { within: 8000 },
     );
+    // (0.6.556, lot 7, h3) A page asked by a phrase alone: shown, said in three words, nothing sent to the model;
+    // the strip in its place on each page.
+    const where = {
+      chat: strip,
+      bobine: '#bobine-view .bobine-ask-stack .live-pill > .live-strip',
+      library: '#library-view > .library-head > .live-pill > .live-strip',
+      studio: pill + ' > .live-strip',
+    };
+    const went = (phrase, view, words, before = () => true) =>
+      run(
+        `Vocal : « ${phrase} »`,
+        async () => {
+          await quiet();
+          await before();
+          went.asked = chatAsked.length;
+          voiceSaid.push(phrase + '.');
+          return true;
+        },
+        async () =>
+          explained([
+            ['la page ' + view, await js(`document.body.dataset.view === ${said(view)}`)],
+            [
+              'la bande à sa place',
+              await js(`Boolean(document.querySelector(${said(where[view])})?.getClientRects().length)`),
+            ],
+            ['« ' + words + ' »', (await voiceSaidNow()).at(-1) === words],
+            ['rien envoyé au modèle', chatAsked.length === went.asked],
+          ]),
+        { within: 6000 },
+      );
+    const pillIn = selector => `(() => { const pill = document.querySelector(${said(selector)}),
+        box = pill?.getBoundingClientRect(), page = document.documentElement;
+      return !!box && box.width > 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
+        page.scrollWidth <= innerWidth && page.scrollHeight <= innerHeight; })()`;
+    await went('Retourne au chat', 'chat', 'Voici le Chat.');
+    told();
+    await went('Ouvre la bobine', 'bobine', 'Voici la Bobine.');
+    told();
+    await run('Vocal : la pastille de la Bobine aux quatre tailles', () => quiet(), () =>
+      filmSizes('vocal-4-bobine', pillIn('#bobine-view .bobine-ask-stack .live-pill')));
+    await went('Montre les archives', 'library', 'Voici les Archives.');
+    told();
+    await run('Vocal : la pastille des Archives aux quatre tailles', () => quiet(), () =>
+      filmSizes('vocal-5-archives', pillIn('#library-view > .library-head > .live-pill')));
+    // (h4) Back in the Studio, its words said slowly (300 ms a character): « stop » cuts them there, « « Stop » » in
+    // the pill a moment (filmed at one size: it lasts 1.2 s).
+    await went('Va dans le studio', 'studio', 'Voici le Studio.', () => tune({ silentMs: 300 }));
+    told();
+    await run(
+      'Vocal : « stop » dans la pastille du Studio',
+      async () => {
+        await until(() => js(`Boolean(document.querySelector('.live-strip.is-hushed'))`), 3000);
+        voiceSaid.push('Stop.');
+        return true;
+      },
+      async () => {
+        const seen = await js(`(() => { const pill = document.querySelector(${said(pill)});
+          return Boolean(pill?.querySelector('.live-stop')) &&
+            pill.querySelector('.live-word')?.textContent === '« Stop »' &&
+            !document.querySelector('.live-strip.is-hushed'); })()`);
+        if (seen && process.env.MOODIX_CHECK_SHOTS) {
+          const { data } = await send('Page.captureScreenshot', { format: 'png' });
+          const shot = join(process.env.MOODIX_CHECK_SHOTS, 'vocal-6-studio-stop-1280x800.png');
+          await writeFile(shot, Buffer.from(data, 'base64'));
+        }
+        return seen;
+      },
+      { within: 4000 },
+    );
+    await tune({ silentMs: 20 });
+    await run('Vocal : après « stop », la pastille aux quatre tailles', () => quiet(), () =>
+      filmSizes('vocal-6b-studio-apres-stop', pillFits));
+    await went('Retourne au chat', 'chat', 'Voici le Chat.');
+    told();
     await run(
       'Vocal : Échap quitte, la barre comme avant',
       async () => {

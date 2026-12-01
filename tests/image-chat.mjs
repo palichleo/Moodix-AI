@@ -695,9 +695,9 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   assert.equal(context.mayLead('c'), false);
   document.activeElement = { matches: () => true, value: ' ' };
   assert.equal(context.mayLead('c'), true);
-  // The conversation vocale lives in the Chat: nothing moves.
+  // (0.6.556, lot 7) The conversation vocale goes on in the Studio: the proposal comes on screen as typed.
   state.voice = { on: () => true };
-  assert.equal(context.mayLead('c'), false);
+  assert.equal(context.mayLead('c'), true);
   // Its result read again shows its receipt.
   assert.equal(JSON.parse(context.studioResult('{"status":"success","run_id":"r"}')).studio, true);
   assert.equal(context.studioResult('{"status":"denied"}'), '{"status":"denied"}');

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NOT_MADE,
+  PAGE_SAID,
   START_PHRASE,
   VOICE_NOTE,
   creationPhrase,
@@ -12,6 +13,8 @@ import {
   cutter,
   firstSentence,
   isStop,
+  pageAsked,
+  shortAnswer,
   voiceTurn,
   withVoiceNote,
 } from '../public/voice-mode.mjs';
@@ -111,13 +114,14 @@ test('a call after the line: the application’s phrase in its place', () => {
   turn.next();
   assert.equal(streamed(turn, 'VOIX : Voici une image d’un renard, comme demandé.\n'), '');
   assert.equal(turn.ended({ tool: 'create_image', autoAllow: true, call: { function: { name: 'create_image' } } }), '');
-  assert.deepEqual(said, ['Je lance l’image.']);
+  // (0.6.556) What the Studio shows of it first: the sentence of the application here (the model wrote no words).
+  assert.deepEqual(said, ['Une image.', 'Je lance l’image.']);
   assert.equal(turn.made, true);
   // The answer after the image: its own line.
   turn.next();
   streamed(turn, 'VOIX : L’image est là.\n\nUn renard dans la neige.');
   turn.ended(null);
-  assert.deepEqual(said, ['Je lance l’image.', 'L’image est là.']);
+  assert.deepEqual(said, ['Une image.', 'Je lance l’image.', 'L’image est là.']);
 });
 
 test('the words over a card, or withheld, are not said', () => {
@@ -129,7 +133,7 @@ test('the words over a card, or withheld, are not said', () => {
   turn.next({ quiet: true });
   const shown = streamed(turn, 'VOIX : Un plan fixe.\n\nUn plan fixe de six secondes.') + turn.ended();
   assert.equal(shown, 'Un plan fixe de six secondes.');
-  assert.deepEqual(said, ['La vidéo attend votre accord.']);
+  assert.deepEqual(said, ['Une vidéo.', 'La vidéo attend votre accord.']);
 });
 
 test('no line: the first true sentence, or nothing', () => {
@@ -238,7 +242,7 @@ test('the name of a call is said at once, what became of it after; a creation no
   assert.deepEqual(said, ['Je prépare l’image.'], 'at once, once');
   turn.ended({ tool: 'create_image', autoAllow: false });
   turn.close();
-  assert.deepEqual(said, ['Je prépare l’image.', 'L’image attend votre accord.']);
+  assert.deepEqual(said, ['Je prépare l’image.', 'Une image.', 'L’image attend votre accord.']);
   // Refused (a call sent back), then nothing more: corrected in a word.
   const refused = [],
     again = voiceTurn({ say: text => refused.push(text) });
@@ -384,4 +388,93 @@ test('the voice says its phrases one after the other, and « stop » cuts them a
   assert.equal(await after, false);
   assert.equal(out.speaking(), false);
   assert.equal(changes.at(-1), false);
+});
+
+// (0.6.556) Lot 7 of PLAN.md of 1/12: what the voice says of a proposal shown, the pages asked, the short answers.
+test('lot 7 · a proposal: the summary the screen shows, then its question, or what it waits for', () => {
+  const call = (args, name = 'create_video') => ({ function: { name, arguments: JSON.stringify(args) } });
+  const video = { tool: 'create_video', mediaType: 'video', autoAllow: false };
+  const shown = answered('VOIX : Voici la vidéo du phare.\n', {
+    ...video,
+    call: call({ resume: 'Un phare la nuit.' }),
+  });
+  assert.deepEqual(shown.said, ['Un phare la nuit.', 'La vidéo attend votre accord.'], 'never its line');
+  const asked = answered('', {
+    ...video,
+    question: 'Plutôt de jour ou de nuit ?',
+    call: call({ resume: 'Un phare.' }),
+  });
+  assert.deepEqual(asked.said, ['Un phare.', 'Plutôt de jour ou de nuit ?'], 'its question in the place of the wait');
+  // Words of the model: their first sentence, as at the top of the Studio.
+  const told = answered('VOIX : Une vidéo.\n\nUn phare dans la tempête, la caméra recule. Puis la mer.', {
+    ...video,
+    call: call({}),
+  });
+  // Its line said already, words came after it: nothing more on top of it but what it waits for.
+  assert.deepEqual(told.said, ['Une vidéo.', 'La vidéo attend votre accord.']);
+  const plain = answered('Un phare dans la tempête, la caméra recule. Puis la mer.', { ...video, call: call({}) });
+  assert.deepEqual(plain.said, ['Un phare dans la tempête, la caméra recule.', 'La vidéo attend votre accord.']);
+});
+test('lot 7 · « Je prépare l’image. » then nothing that says it again; what it teaches is said', () => {
+  const said = [],
+    turn = voiceTurn({ say: text => said.push(text) }),
+    image = { tool: 'create_image', workflowName: 'Krea 2', call: { function: { name: 'create_image' } } };
+  turn.next();
+  turn.called('create_image');
+  turn.ended({ ...image, autoAllow: true });
+  turn.close();
+  assert.deepEqual(said, ['Je prépare l’image.', 'Une image avec Krea 2.'], '« Je lance l’image. » taught nothing');
+  const waits = [],
+    other = voiceTurn({ say: text => waits.push(text) });
+  other.next();
+  other.called('create_image');
+  other.ended({ ...image, autoAllow: false });
+  assert.deepEqual(waits, ['Je prépare l’image.', 'Une image avec Krea 2.', 'L’image attend votre accord.']);
+  // Without its name said first, it is said that it starts.
+  assert.deepEqual(answered('', { ...image, autoAllow: true }).said, ['Une image avec Krea 2.', 'Je lance l’image.']);
+});
+test('lot 7 · a film: the words of the model only, then that it waits', () => {
+  const film = { kind: 'film', call: { function: { name: 'make_film', arguments: '{}' } } };
+  assert.deepEqual(answered('', film).said, ['Le film attend votre accord.']);
+  assert.deepEqual(answered('Un film de voyage en trois plans au bord de la mer.', film).said, [
+    'Un film de voyage en trois plans au bord de la mer.',
+    'Le film attend votre accord.',
+  ]);
+  assert.deepEqual(answered('VOIX : Trois plans.\n\nUn film de voyage.', film).said, [
+    'Trois plans.',
+    'Le film attend votre accord.',
+  ]);
+});
+test('lot 7 · the pages asked alone, never a request that names one', () => {
+  const asked = {
+    'Ouvre la bobine.': 'bobine',
+    'Va dans le studio.': 'studio',
+    'Retourne au chat.': 'chat',
+    'Montre les archives.': 'library',
+    'Montre-moi la Bobine, s’il te plaît.': 'bobine',
+    'Moodix, ouvre le studio.': 'studio',
+    'Reviens au chat.': 'chat',
+    // As the dictation wrote them (outil/banc-nav.mjs).
+    'Retournons chat.': 'chat',
+    'bas dans le chat.': 'chat',
+    'Pass à la bobine.': 'bobine',
+  };
+  for (const [text, page] of Object.entries(asked)) assert.equal(pageAsked(text), page, text);
+  for (const text of [
+    'J’aimerais faire une vidéo avec beaucoup de séquences.',
+    'Ouvre la bobine et fais un film de trois plans.',
+    'Dans le studio, fais une image d’un chat.',
+    'Montre-moi une image du chat de la voisine.',
+    'Va dans la forêt avec la caméra.',
+    'La bobine.',
+    '',
+  ])
+    assert.equal(pageAsked(text), '', text);
+  assert.equal(PAGE_SAID.bobine, 'Voici la Bobine.');
+});
+test('D8 · the short answers, never a noise written by the dictation', () => {
+  for (const text of ['Oui.', 'oui', 'Non.', 'Ok.', 'vas-y', 'D’accord.', "d'accord."])
+    assert.equal(shortAnswer(text), true, text);
+  for (const text of ['Oh.', 'Hmm.', 'Buzzy.', 'Oui, mais plus tard.', ''])
+    assert.equal(shortAnswer(text), false, text);
 });

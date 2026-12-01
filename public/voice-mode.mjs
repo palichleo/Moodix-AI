@@ -9,8 +9,9 @@ import {
   resampled,
   wavOf,
 } from './dictation.mjs';
+import { summaryOf } from './studio-explain.mjs';
 import { NO_MEMORY, outOfMemory, setupVoiceOut } from './voice-out.mjs';
-import { sentences, trimmed } from './voice-words.mjs';
+import { sentences, speakable, trimmed } from './voice-words.mjs';
 
 /**
  * (0.6.523) La conversation vocale, expérimentale (claude_design/vocal-continu-30-11, V1 to V9, PLAN.md; his « on
@@ -36,7 +37,9 @@ import { sentences, trimmed } from './voice-words.mjs';
  *   the creation go on; a click opens it again.
  * - For a creation, the phrase is the application's (« Je lance l'image. »): the model spoke of it as made.
  * - No reflection in this mode (its first phrase came 2.2 to 5.3 s later with it).
- * - It ends at a click, at Échap, after three minutes without a word, or when the Chat leaves the screen.
+ * - It ends at a click, at Échap, after three minutes without a word. (0.6.556, lot 7 of 1/12) Not when the Chat leaves
+ *   the screen: in the Studio, the Bobine, the Archives its strip is a pill of its own, with its ×; « ouvre la bobine »
+ *   and the like open the page asked (pageAsked), and a proposal of Moodix AI brings its Studio on screen.
  * Nothing changes for whoever does not press it: the dictation, its one-press send (0.6.514) and the Chat are the same.
  */
 export const START_PHRASE = 'Que voulez-vous créer ?';
@@ -104,6 +107,61 @@ export function isStop(text, seconds = 0) {
   if (!words.length || words.length > 3 || seconds >= 1.5) return false;
   if (words.some(word => STOPS.has(word))) return true;
   return words.join(' ').includes('tais toi') || words.join(' ').includes('taisez vous');
+}
+
+// ------------------------------------------------------------------ the pages asked (0.6.556)
+// (0.6.556, lot 7 of PLAN.md of 1/12) « ouvre la bobine », « va dans le studio », « retourne au chat », « montre les
+// archives »: a page asked and nothing else, decided here, never by the chat model (no tool for it: the local model
+// follows long instructions badly). The whole phrase must be one: « ouvre la bobine et fais un film » is a request.
+const PAGE_WORDS = {
+  bobine: 'bobine',
+  studio: 'studio',
+  chat: 'chat',
+  tchat: 'chat',
+  archives: 'library',
+  archive: 'library',
+};
+const GO_WORDS = new Set([
+  'ouvre', 'ouvrez', 'ouvrir', 'va', 'vas', 'allez', 'allons', 'aller', 'montre', 'montrez', 'affiche', 'affichez',
+  'retourne', 'retournez', 'retournons', 'reviens', 'revenez', 'revenons', 'repasse', 'passe', 'passez', 'emmène',
+  'emmene', 'retour', 'regarde', 'regardez',
+  // (Written so by the dictation for « va », « passe », measured: « bas dans le chat », « pass à la bobine ».)
+  'bas', 'pass',
+]);
+const TO_WORDS = new Set(['moi', 'nous', 'dans', 'sur', 'à', 'a', 'au', 'aux', 'vers', 'en', 'la', 'le', 'les', 'l']);
+const POLITE = /(?:\s(?:s il te plait|s il te plaît|s il vous plait|s il vous plaît|stp|svp|maintenant|merci))+$/;
+/** (0.6.556) The page a phrase heard asks for alone: 'chat', 'studio', 'bobine', 'library', or ''. */
+export function pageAsked(text) {
+  const words = wordsOf(String(text ?? '').replace(/^\s*moodix\s*(?:ai)?\s*[,:]?/i, ''));
+  if (words.length < 2 || words.length > 9) return '';
+  const said = words.join(' ').replace(POLITE, '').split(' '),
+    page = PAGE_WORDS[said.at(-1)] ?? '';
+  if (!page || !GO_WORDS.has(said[0])) return '';
+  return said.slice(1, -1).every(word => TO_WORDS.has(word)) ? page : '';
+}
+/** What the voice says once the page is shown (the mock-up of 1/12, h3). */
+export const PAGE_SAID = {
+  chat: 'Voici le Chat.',
+  studio: 'Voici le Studio.',
+  bobine: 'Voici la Bobine.',
+  library: 'Voici les Archives.',
+};
+// (0.6.556, h1) The summaries shown, underlined while the voice says them: compared as said (« 6 » as « six »), by
+// their letters alone.
+const SAID_SHOWN = '#studio-view .studio-explain-said, #bobine-view .bobine-said-words';
+const plainWords = text =>
+  String(text ?? '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+// (0.6.556, D8) The answers as short as a cough (« Oui. » 0.23 to 0.32 s said by a voice of Pocket), kept when a
+// proposal or a question waits for one: written by the dictation as one of these, never by a noise (outil/banc-nav).
+const SHORT_ANSWERS = new Set([
+  'oui', 'non', 'ok', 'okay', 'd accord', 'vas y', 'go', 'si', 'ouais', 'génère', 'lance',
+]);
+/** (0.6.556, D8) Whether a phrase too short to be a request is one of the short answers. */
+export function shortAnswer(text) {
+  return SHORT_ANSWERS.has(wordsOf(text).join(' '));
 }
 
 // ------------------------------------------------------------------ the phrases of the application
@@ -191,7 +249,9 @@ export function voiceTurn({ say = () => {} } = {}) {
     announced = null,
     owed = false,
     // (0.6.547) Something said in this answer (told: the page's words only when nothing was).
-    spokenHere = false;
+    spokenHere = false,
+    // (0.6.556) Its line said in this answer (text came after it): the summary of its call is not said on top.
+    lineSaid = false;
   const turn = { made: false, spoke: false, over: false };
   const speak = text => {
     const words = trimmed(text);
@@ -215,7 +275,7 @@ export function voiceTurn({ say = () => {} } = {}) {
   function textCame() {
     if (line !== null && !said) {
       said = true;
-      speak(line);
+      lineSaid = speak(line);
     }
   }
   function feed(piece) {
@@ -290,10 +350,20 @@ export function voiceTurn({ say = () => {} } = {}) {
     held = '';
     phase = 'body';
     const creation = creationPhrase(request);
-    if (creation) {
-      if (!request.missing) turn.made = true;
-      // (0.6.547) Said already by its name: not twice; another phrase (a series, a file missing) corrects it.
-      if (creation === announced && !request.missing) owed = false;
+    if (creation && request.missing) speak(creation);
+    else if (creation) {
+      turn.made = true;
+      // (0.6.556, lot 7) What the screen shows of it said first, in one sentence: the summary over the Studio or the
+      // Bobine (summaryOf, from the same words), never its line, which spoke of it as made (said already when words
+      // came after it: nothing on top); for a film, only words of the model (the Bobine counts its plans later).
+      // Then its question, which waits for the answer said; else what the creation does, unless it starts as said
+      // already by its name (« Je prépare l'image. »: « Je lance l'image. » taught nothing).
+      const summary = summaryOf({ said: body, request: request.kind === 'film' ? { call: request.call } : request });
+      if (!lineSaid && (request.kind !== 'film' || summary.spoken)) speak(summary.words);
+      const question = typeof request.question === 'string' ? request.question.trim() : '';
+      if (question) speak(question);
+      else if (announced && /^Je lance\b/.test(creation)) owed = false;
+      else if (creation === announced) owed = false;
       else speak(creation);
     } else if (!request && !said) {
       said = true;
@@ -316,6 +386,7 @@ export function voiceTurn({ say = () => {} } = {}) {
     body = '';
     said = false;
     spokenHere = false;
+    lineSaid = false;
     quiet = Boolean(still);
   }
   /**
@@ -426,8 +497,6 @@ const NOTED = 'Noté.';
 // (0.6.537) A phrase begun this long after the voice is quiet is still its echo: its start is known 80 ms after it
 // (startMs), and the speakers lag. Longer, the user who answers at once (within the 300 ms of the hush) was lost.
 const ECHO_MS = 150;
-// (0.6.547, L2) A page changed this long after a click or a key is the user's doing.
-const GESTURE_MS = 1500;
 
 function refusal(error) {
   const name = error?.name;
@@ -439,10 +508,13 @@ function refusal(error) {
 
 /**
  * The mode, on its button (`button`, #live) in the bar of the Chat. `hooks`, from app.js:
- * - `phase()`: '' when nothing is under way, 'reply' while Moodix writes, 'making' while a creation is made or a card
- *   waits (then a phrase heard is written in the box, not sent: lot 4 will send it at the end);
+ * - `phase()`: '' when nothing is under way, 'reply' while Moodix writes, 'making' while a creation is made (then a
+ *   phrase heard is written in the box, and leaves at its end); (0.6.547, L1) '' while a proposal waits: a phrase
+ *   answers it, as a message typed;
  * - `send(text)`: the phrase leaves as a message typed; `write(text)`: it goes in the box;
- * - `interrupt()`: the reply under way stops, as « Annuler »;
+ * - `interrupt()`: the reply under way stops, as « Annuler »; `stopWork()`: the creation under way, as its button;
+ * - (0.6.556) `go(page)`: 'chat', 'studio', 'bobine' or 'library' shown (false when it cannot be now); `waits()`:
+ *   whether a proposal or a question of Moodix waits for an answer (a « Oui. » as short as a cough is one then);
  * - `field()`: the box of the Chat. `icon(name)`: an icon of the page. `dictation`: its setup (busy, status).
  */
 export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis.window, dictation, hooks, button }) {
@@ -466,8 +538,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     failed = '',
     voiceStatus = null,
     turn = null,
-    // (0.6.547, L2) The last click or key of the user; (L6) the mode on in another tab.
-    gestureAt = -Infinity,
+    // (0.6.547, L6) The mode on in another tab.
     elsewhere = false;
   // (0.6.547, L5) A window over the page (Paramètres, a question).
   const modal = () => Boolean(page?.document?.querySelector?.('dialog[open]'));
@@ -572,7 +643,11 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       event.preventDefault();
       setMuted(mine, !mine.muted);
     };
-    made.append(mute, mine.said, mark, bars);
+    // (0.6.556) Its state in two words in the pill of the Studio, the Bobine, the Archives (h2, h4), where no box
+    // says it: « Micro coupé », « « Stop » ». Never in the bar of the Chat (its box says it).
+    mine.word = element('span', 'live-word');
+    mine.word.setAttribute('aria-hidden', 'true');
+    made.append(mute, mine.said, mark, bars, mine.word);
     mine.mark = mark;
     mine.mute = mute;
     mine.bars = [...bars.children];
@@ -640,6 +715,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
               : kind === 'muted'
                 ? 'Conversation vocale : micro coupé'
                 : 'Conversation vocale : écoute';
+      mine.word.textContent = kind === 'stop' ? '« Stop »' : kind === 'muted' ? 'Micro coupé' : '';
     }
     place(mine);
     paintVoice();
@@ -650,33 +726,124 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     for (let index = 0; index < bars.length; index++)
       bars[index].style.height = `${barHeight(levels[levels.length - bars.length + index] ?? 0, 20)}px`;
   }
-  function place(mine) {
+  const shown = target => Boolean(target?.isConnected && target.getClientRects?.().length);
+  /**
+   * (0.6.556, the mock-up of 1/12, h1 to h4) Where the strip is: in the bar of the Chat when its box is on screen
+   * (the Chat, or the chat opened over the Studio); else in a pill of its own, its × to quit: in the place of
+   * « Moodix AI » in the Studio, over the field of the Bobine (beside « ‹ Chat »), at the end of the head of the
+   * Archives. Nowhere else (the settings): the mode goes on, its strip comes back with its page.
+   */
+  function spot() {
     const field = hooks.field?.(),
-      host = field?.closest?.('#chat-form')?.querySelector?.('.composer-options');
-    if (!host || !mine.strip) return;
-    if (mine.strip.parentNode !== host) host.append(mine.strip);
-    host.classList.add('is-dictating');
-    const words = mine.muted ? MUTED_PLACEHOLDER : out.sounding() ? SPEAKING_PLACEHOLDER : PLACEHOLDER;
-    if (field.placeholder !== words) {
-      if (!OURS.has(field.placeholder)) field.dataset.livePlaceholder = field.placeholder;
-      field.placeholder = words;
-    }
-    mine.host = host;
-    mine.field = field;
+      bar = field?.closest?.('#chat-form')?.querySelector?.('.composer-options');
+    if (bar && shown(field)) return { kind: 'chat', at: bar, field };
+    const agent = document.getElementById('agent-open');
+    if (shown(document.getElementById('studio-view')) && agent?.isConnected) return { kind: 'studio', at: agent };
+    const stack = document.querySelector('#bobine-view .bobine-ask-stack');
+    if (shown(stack)) return { kind: 'bobine', at: stack };
+    const head = document.querySelector('#library-view > .library-head');
+    if (shown(head)) return { kind: 'library', at: head };
+    return null;
   }
-  function unplace(mine) {
-    mine.strip?.remove();
+  function pillOf(mine) {
+    if (mine.pill) return mine.pill;
+    const pill = element('div', 'live-pill'),
+      quit = element('button', 'live-quit');
+    quit.type = 'button';
+    quit.title = LIVE_TIP;
+    quit.setAttribute('aria-label', LIVE_TIP);
+    quit.append(icon('close'));
+    quit.onclick = event => {
+      event.preventDefault();
+      leave();
+    };
+    pill.append(quit);
+    // « ‹ Chat » beside it in the Bobine when no summary of a film is there with its own (h3).
+    const row = element('div', 'live-row'),
+      back = element('button', 'studio-explain-back live-back');
+    back.type = 'button';
+    back.dataset.tip = 'Revenir à la conversation';
+    back.setAttribute('aria-label', 'Revenir à la conversation');
+    back.append(icon('chevron'), element('span', 'studio-explain-back-word', 'Chat'));
+    back.onclick = () => hooks.go?.('chat');
+    row.append(back);
+    Object.assign(mine, { pill, row });
+    return pill;
+  }
+  function place(mine) {
+    if (!mine.strip) return;
+    const where = spot();
+    if (where?.kind !== 'chat') unplaceChat(mine);
+    if (!where) {
+      mine.pill?.remove();
+      mine.row?.remove();
+      return;
+    }
+    if (where.kind === 'chat') {
+      mine.pill?.remove();
+      mine.row?.remove();
+      const { at: host, field } = where;
+      if (mine.strip.parentNode !== host) host.append(mine.strip);
+      host.classList.add('is-dictating');
+      const words = mine.muted ? MUTED_PLACEHOLDER : out.sounding() ? SPEAKING_PLACEHOLDER : PLACEHOLDER;
+      if (field.placeholder !== words) {
+        if (!OURS.has(field.placeholder)) field.dataset.livePlaceholder = field.placeholder;
+        field.placeholder = words;
+      }
+      mine.host = host;
+      mine.field = field;
+      return;
+    }
+    const pill = pillOf(mine);
+    if (mine.strip.parentNode !== pill) pill.prepend(mine.strip);
+    pill.dataset.place = where.kind;
+    if (where.kind === 'studio') {
+      mine.row.remove();
+      // (moodix.css hides « Moodix AI » right after it.)
+      if (pill.nextElementSibling !== where.at) where.at.before(pill);
+    } else if (where.kind === 'bobine') {
+      const said = where.at.querySelector('.bobine-said'),
+        field = where.at.querySelector('.bobine-ask-field');
+      if (said) {
+        mine.row.remove();
+        if (pill.parentNode !== said || pill.nextSibling) said.append(pill);
+      } else {
+        if (pill.parentNode !== mine.row) mine.row.append(pill);
+        if (mine.row.parentNode !== where.at || (field && mine.row.nextElementSibling !== field))
+          where.at.insertBefore(mine.row, field ?? null);
+      }
+    } else {
+      mine.row.remove();
+      if (pill.parentNode !== where.at || pill.nextSibling) where.at.append(pill);
+    }
+  }
+  /** The strip out of the bar of the Chat, its words given back to the box. */
+  function unplaceChat(mine) {
+    if (mine.host && mine.strip?.parentNode === mine.host) mine.strip.remove();
     // The strip of the dictation is never there in the mode (its microphone is hidden), its own class stays its own.
     if (!mine.host?.querySelector('.dictation-strip')) mine.host?.classList.remove('is-dictating');
     const field = mine.field;
     if (field && OURS.has(field.placeholder) && field.dataset.livePlaceholder !== undefined)
       field.placeholder = field.dataset.livePlaceholder;
     if (field) delete field.dataset.livePlaceholder;
+    mine.host = mine.field = null;
   }
-  /** The five bars beside « MOODIX » of the last answer, while the voice speaks (V4); nothing else on the text. */
+  function unplace(mine) {
+    unplaceChat(mine);
+    mine.strip?.remove();
+    mine.pill?.remove();
+    mine.row?.remove();
+  }
+  /**
+   * The five bars beside « MOODIX » of the last answer, while the voice speaks (V4); nothing else on the text.
+   * (0.6.556, the mock-up of 1/12, h1) The summary over the Studio or the Bobine underlined while it is said.
+   */
   function paintVoice() {
     const speaking = Boolean(session) && out.sounding(),
       shown = document.querySelectorAll('#messages .live-voice');
+    const heard = speaking ? plainWords(out.saying?.()) : '';
+    for (const summary of document.querySelectorAll(SAID_SHOWN) ?? [])
+      summary.classList.toggle('is-said', Boolean(heard) && plainWords(speakable(summary.textContent)) === heard);
     const last = [...document.querySelectorAll('#messages article.message.assistant')].at(-1),
       name = last?.querySelector('.message-name');
     for (const voice of shown) if (!speaking || voice.previousElementSibling !== name) voice.remove();
@@ -795,8 +962,10 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       echoUntil: 0,
       warmTimer: null,
       paused: false,
-      shown: true,
-      where: hooks.view?.() ?? '',
+      // (0.6.556) Its pill out of the bar of the Chat (place), and what keeps it there (watch).
+      pill: null,
+      row: null,
+      watch: null,
     });
     failed = '';
     tell('on');
@@ -847,6 +1016,12 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       return notice(said);
     }
     mine.timer = page.setInterval(() => follow(mine), 250);
+    // (0.6.556) The Studio, the Bobine draw their bar again at each step: the pill put back in the same task, before
+    // the page is painted (never a moment without it, nor « Moodix AI » shown in its place).
+    if (typeof page.MutationObserver === 'function') {
+      mine.watch = new page.MutationObserver(() => session === mine && place(mine));
+      mine.watch.observe(document.body, { childList: true, subtree: true });
+    }
     if (out.engine() === 'pocket')
       mine.warmTimer = page.setInterval(() => session === mine && void api('voice/warm', {}).catch(() => {}), WARM_MS);
     paint();
@@ -857,6 +1032,7 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     const mine = session;
     if (!mine) return;
     session = null;
+    mine.watch?.disconnect();
     page.clearInterval(mine.timer);
     page.clearInterval(mine.warmTimer);
     page.clearTimeout(mine.releaseTimer);
@@ -886,14 +1062,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   }
   function follow(mine) {
     if (session !== mine) return;
-    // The Chat gone from the screen by a gesture of the user (another page, the chat of the Studio folded): the mode
-    // ends there. (0.6.547, L2) Folded by the application itself (Moodix AI sets the Studio), it goes on.
-    // Hidden by a gesture, or hidden still and another page reached by one (`hooks.view`): it ends.
-    const shown = Boolean(button?.getClientRects?.().length),
-      where = hooks.view?.() ?? '';
-    if (!shown && (mine.shown || where !== mine.where) && now() - gestureAt < GESTURE_MS) return leave();
-    mine.shown = shown;
-    mine.where = where;
+    // (0.6.556, lot 7) On every page: the Studio, the Bobine, the Archives (its pill), whoever brought them on screen,
+    // the user or a proposal of Moodix AI (0.6.547, L2: it ended when the user left the Chat).
     // (0.6.537) Its microphone cut, the mode waits for it, however long.
     if (phase() || out.speaking() || mine.writing || mine.muted) mine.active = now();
     if (now() - mine.active > mine.idleMs) return leave();
@@ -957,7 +1127,8 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       onlyStop = hushed || seconds < mine.shortSeconds;
     mine.startedHushed = false;
     if (onlyStop && seconds >= STOP_SECONDS) return release(mine);
-    const asked = { samples, seconds, onlyStop, endedAt: now(), controller: null };
+    const short = !hushed && seconds < mine.shortSeconds,
+      asked = { samples, seconds, onlyStop, short, endedAt: now(), controller: null };
     mine.heard.push(asked);
     if (!mine.writing) void writeNext(mine);
   }
@@ -999,7 +1170,10 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
       return paintStrip();
     }
     if (isStop(text, asked.seconds) && !ownStop(mine, text)) return stopNow(mine);
-    if (asked.onlyStop) return release(mine);
+    // (0.6.556, D8) « Oui. », « Non. », « Vas-y. » as short as a cough: kept while a proposal or a question waits for
+    // its answer (`hooks.waits`). A noise never came back as one of them (outil/banc-nav.mjs, 0 out of 64).
+    const answers = asked.short && shortAnswer(text) && Boolean(hooks.waits?.());
+    if (asked.onlyStop && !answers) return release(mine);
     mine.pending = mine.pending ? `${mine.pending} ${text}` : text;
     mine.pendingAt = asked.endedAt;
     release(mine);
@@ -1027,6 +1201,13 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
     }
     const text = mine.pending;
     mine.pending = '';
+    // (0.6.556, lot 7, h3) A page asked and nothing else: shown by the application, said, nothing sent; also while
+    // a creation is made (every page may be opened then, 0.6.81).
+    const asked = pageAsked(text);
+    if (asked && hooks.go?.(asked)) {
+      speak(PAGE_SAID[asked]);
+      return paintStrip();
+    }
     if (phaseNow === 'making') {
       hooks.write?.(text);
       mine.held = mine.held ? `${mine.held} ${text}` : text;
@@ -1094,13 +1275,10 @@ export function setupVoiceMode({ api, notice = () => {}, icon, page = globalThis
   // it went to the mode, in the capture, and the menu stayed open.
   page?.addEventListener?.('keydown', event => {
     if (!session || event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
-    if (modal() || !session.strip?.getClientRects?.().length) return;
+    if (modal() || !shown(session.strip)) return;
     event.preventDefault();
     leave();
   });
-  // (0.6.547, L2) The gestures of the user: a page left by one of them ends the mode, by the application not.
-  for (const type of ['pointerdown', 'keydown'])
-    page?.addEventListener?.(type, () => (gestureAt = now()), true);
   page?.addEventListener?.('pagehide', () => leave());
   tell('who');
 

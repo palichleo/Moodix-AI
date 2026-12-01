@@ -310,5 +310,7 @@ export function setupVoiceOut({ api, page = globalThis.window, onchange = () => 
     chain = null;
   }
 
-  return { prepare, say, stop, close, speaking, sounding, available, engine: () => engine };
+  // (0.6.556, h1) The words heard now, for what the page underlines of them ('' when none sounds).
+  const saying = () => (current?.sounding ? current.text : '');
+  return { prepare, say, stop, close, speaking, sounding, saying, available, engine: () => engine };
 }

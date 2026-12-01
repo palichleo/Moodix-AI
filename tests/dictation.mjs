@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   DEFAULT_WORDS,
   Dictation,
+  LIVE_WORDS,
   MAX_SECONDS,
   MODEL,
   PROJECTOR,
@@ -17,6 +18,7 @@ import {
   batchThreads,
   defaultThreads,
   dictationSettings,
+  echoesWords,
   vocabulary,
   wavSeconds,
 } from '../lib/dictation.mjs';
@@ -101,6 +103,15 @@ test('the words to expect: the user’s first, then the names of the models and 
   const text = vocabulary('', many);
   assert.ok(text.length <= 400 && text.startsWith('Modèle 0, Modèle 1'), text.length);
   assert.equal(vocabulary(DEFAULT_WORDS), 'Moodix, Moodix AI, LoRA, prompt, 4K');
+});
+
+test('(0.6.556) a breath written as the list of the words to expect is nothing said', () => {
+  const prompt = vocabulary(`${LIVE_WORDS}, ${DEFAULT_WORDS}`);
+  // As the bench of lot 7 had them back (a breath of 0.25 to 0.4 s, a cough).
+  assert.equal(echoesWords(prompt, prompt), true);
+  assert.equal(echoesWords('Stop, Arrête, Chut, Attends, Bobine, Studio (language: fr).', prompt), true);
+  for (const said of ['Stop.', 'Ouvre la bobine.', 'Stop, arrête, chut, ça suffit.', 'Bobine, studio.', ''])
+    assert.equal(echoesWords(said, prompt), false, said);
 });
 
 test('a WAV is taken only as the page makes it, and its length is read from it', () => {
