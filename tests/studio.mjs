@@ -502,6 +502,10 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     pick.onchange();
     assert.deepEqual(offered(), [...common, '2728 × 1536']);
     assert.deepEqual([shown(), resolutionShown(body).named], ['1344 × 768', '1K']);
+    // (0.6.586) Not written beside « Résolution »: in the bubble of its chip only.
+    const line = body.find('studio-res-line')[0],
+      lit = line.find('studio-cran').find(chip => chip.attributes?.['aria-checked'] === 'true');
+    assert.deepEqual([line.children[2].hidden, lit.title], [true, '1K · 1344 × 768']);
     // A video model: the common sizes it accepts.
     page.mode(1);
     assert.deepEqual(offered(), common);

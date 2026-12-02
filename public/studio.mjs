@@ -3743,6 +3743,9 @@ export function setupStudio({
     const row = node('div', 'studio-bar-line studio-res-line' + (clip ? ' is-locked' : '')),
       group = aiTarget(node('div', 'studio-crans'), 'size'),
       value = node('output', 'studio-bar-value', width ? `${width} × ${height}` : '');
+    // (0.6.586, his word of 2/12: « c'est moche de le voir deux fois ») The exact size no longer at the right of
+    // « Résolution »: it is in the bubble of its chip (« 720p · 768 × 1344 »), or of « ··· » for another size.
+    value.hidden = true;
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', 'Résolution');
     for (const step of steps) {
@@ -3781,7 +3784,9 @@ export function setupStudio({
       more.setAttribute('role', 'radio');
       more.setAttribute('aria-checked', 'true');
     }
-    more.title = held || (format ? 'Toutes les tailles en ' + format.id : 'Toutes les tailles');
+    more.title =
+      held ||
+      (format ? 'Toutes les tailles en ' + format.id : 'Toutes les tailles') + (extra ? ` · ${width} × ${height}` : '');
     more.disabled = locked() || Boolean(held);
     group.append(more);
     menu.setAttribute('role', 'listbox');
