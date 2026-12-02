@@ -883,11 +883,10 @@ test('(0.6.505) in the Studio, a queue of another conversation counts its name, 
 test('(0.6.505) a new conversation: its pill rises over the welcome, opened on neither title nor input', async () => {
   const form = { getBoundingClientRect: () => ({ width: 760, right: 964, top: 404.1, bottom: 536.1, height: 132 }) },
     welcome = { hidden: false, getBoundingClientRect: () => ({ top: 284.8, bottom: 404.1, height: 119.3 }) },
-    card = { hidden: true, getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }) },
     screen = { clientWidth: 1168, clientHeight: 788 };
   const { mini, state, sync } = shownPage({
     studio: { queueView: () => [queuePart({ why: 'Génération arrêtée.', foot: RESUME })], queueDock: () => null },
-    elements: { 'chat-form': form, welcome, 'setup-card': card },
+    elements: { 'chat-form': form, welcome },
     page: { body: { dataset: {} }, documentElement: screen },
   });
   const raised = () => [
@@ -900,13 +899,8 @@ test('(0.6.505) a new conversation: its pill rises over the welcome, opened on n
   sync();
   // 12 px over the welcome (788 - 284,8 + 12): its foot 272 px from the top of the page, above the title.
   assert.deepEqual(raised(), [true, true, '516px']);
-  // The card before the first message, shown above the input with no welcome: over it.
-  Object.assign(welcome, { hidden: true });
-  Object.assign(card, { hidden: false, getBoundingClientRect: () => ({ top: 300, bottom: 390, height: 90 }) });
-  sync();
-  assert.deepEqual(raised(), [true, true, '500px']);
   // A conversation with its messages (no welcome, the input at the foot of the page): over the input, as before.
-  card.hidden = true;
+  Object.assign(welcome, { hidden: true });
   form.getBoundingClientRect = () => ({ width: 760, right: 964, top: 644, bottom: 766, height: 122 });
   sync();
   assert.deepEqual(raised(), [true, true, '156px']);

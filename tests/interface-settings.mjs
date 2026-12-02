@@ -128,18 +128,26 @@ test('the server keeps « Irisée » when it is chosen, and the light of the las
 
 test('a choice made on the keyboard keeps the focus, on the button drawn in its place', t => {
   const { ui, $, root, chosen } = fixture(t);
-  assert.equal(chosen('room-grain'), 'Poudre');
+  assert.equal(chosen('room-grain'), 'Oui');
   // The choices are drawn again at each change: the button in hand was replaced, the focus fell on
   // the page, and the next key started again from the top of the settings.
-  const film = $('room-grain').children[3];
-  assert.equal(film.textContent, 'Film');
-  film.focus();
-  film.onclick();
-  assert.equal(chosen('room-grain'), 'Film');
-  assert.equal(root.dataset.grain, 'film');
-  assert.notEqual($('room-grain').children[3], film, 'drawn again');
-  assert.equal(page.activeElement, $('room-grain').children[3]);
-  assert.equal(page.activeElement.textContent, 'Film');
+  const none = $('room-grain').children[1];
+  assert.equal(none.textContent, 'Non');
+  none.focus();
+  none.onclick();
+  assert.equal(chosen('room-grain'), 'Non');
+  assert.equal(root.dataset.grain, 'aucun');
+  assert.notEqual($('room-grain').children[1], none, 'drawn again');
+  assert.equal(page.activeElement, $('room-grain').children[1]);
+  assert.equal(page.activeElement.textContent, 'Non');
+  // (0.6.591) Grain « Non »: Dose, Mouvement and Filtres are greyed and out of reach; « Oui » gives them back.
+  assert.equal($('room-dose').disabled, true);
+  assert.ok($('room-motion').children.every(item => item.disabled));
+  assert.ok($('room-filters').children.every(item => item.disabled));
+  $('room-grain').children[0].onclick();
+  assert.equal($('room-dose').disabled, false);
+  assert.ok($('room-motion').children.every(item => !item.disabled));
+  assert.ok($('room-filters').children.every(item => !item.disabled));
   // A room, a filter (several may be on): the same.
   const night = $('room-choices').children[2];
   night.focus();
@@ -163,9 +171,9 @@ test('the focus elsewhere stays where it is: the dose moved, the defaults put ba
   assert.equal($('room-dose-value').textContent, '65 %');
   assert.equal(page.activeElement, dose);
   const reset = $('room-reset');
-  $('room-grain').children[4].onclick();
+  $('room-grain').children[1].onclick();
   reset.focus();
   reset.onclick();
-  assert.equal(chosen('room-grain'), 'Poudre');
+  assert.equal(chosen('room-grain'), 'Oui');
   assert.equal(page.activeElement, reset);
 });

@@ -1,5 +1,5 @@
 // Moodix en logiciel (1/12) : une fenêtre du système, sans le cadre de Windows.
-// - En haut, 36 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre. (0.6.584) Elle
+// - En haut, 40 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre. (0.6.584) Elle
 //   fait le tour de la fenêtre : sa vue est au fond, toute la fenêtre, et continue sur 10 px à gauche, à droite et en
 //   bas (le cadre, où l'on attrape le bord). Agrandie, la fenêtre n'a plus que la barre du haut.
 // - Dans le cadre : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa
@@ -36,7 +36,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowBuilder, WindowEvent,
 };
 
-const BAR: f64 = 36.0;
+const BAR: f64 = 40.0;
 // Le cadre, à gauche, à droite et en bas ; dans la couleur de la barre (#070609, la page étant en #0c0b0e).
 const EDGE: f64 = 10.0;
 const FRAME: Color = Color(7, 6, 9, 255);

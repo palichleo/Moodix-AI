@@ -18,7 +18,12 @@ export const ROOMS = ['salle', 'ecran', 'nuit', 'velours', 'tirage', 'lavande'];
 export const LIGHTINGS = ['prise', 'irisee'];
 /** Les sources de la lumière de la dernière prise. */
 export const LIGHTS = ['plusieurs', 'une', 'discret'];
-export const GRAINS = ['aucun', 'poudre', 'fin', 'film', 'gros'];
+/**
+ * (0.6.591) Le grain : Oui (Poudre) ou Non, dans cet ordre (décision du 2/12 : « on ne garde que Poudre »). Un
+ * réglage enregistré avant avec Fin, Film ou Gros devient Poudre (roomSettings).
+ */
+export const GRAINS = ['poudre', 'aucun'];
+const OLD_GRAINS = ['fin', 'film', 'gros'];
 export const FILTERS = ['diffusion', 'lumiere', 'centre'];
 /** Le réglage de l'application et de toutes les maquettes. */
 export const DEFAULTS = Object.freeze({
@@ -31,8 +36,8 @@ export const DEFAULTS = Object.freeze({
   motion: '24',
   filters: Object.freeze(['diffusion', 'lumiere']),
 });
-// Le bruit fractal de chaque grain : fréquence × octaves.
-const NOISE = { poudre: [1.25, 1], fin: [0.9, 2], film: [0.62, 3], gros: [0.4, 3] };
+// Le bruit fractal du grain : fréquence × octaves.
+const NOISE = { poudre: [1.25, 1] };
 // La force de la lumière de la prise et le vignettage, selon l'éclairage.
 const STRENGTH = { plusieurs: [1, 0.55], une: [0.7, 0.32], discret: [0.4, 0.18] };
 
@@ -44,7 +49,7 @@ export function roomSettings(saved = {}) {
     room: pick(saved.room, ROOMS, DEFAULTS.room),
     lighting: pick(saved.lighting, LIGHTINGS, DEFAULTS.lighting),
     light: pick(saved.light, LIGHTS, DEFAULTS.light),
-    grain: pick(saved.grain, GRAINS, DEFAULTS.grain),
+    grain: OLD_GRAINS.includes(saved.grain) ? 'poudre' : pick(saved.grain, GRAINS, DEFAULTS.grain),
     dose: Number.isFinite(dose) ? Math.min(100, Math.max(0, Math.round(dose / 5) * 5)) : DEFAULTS.dose,
     motion: saved.motion === 'fige' ? 'fige' : '24',
     filters: Array.isArray(saved.filters) ? FILTERS.filter(name => saved.filters.includes(name)) : [...DEFAULTS.filters],

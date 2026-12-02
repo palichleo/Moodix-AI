@@ -3,31 +3,31 @@
 <meta charset="utf-8">
 <title>Moodix</title>
 <!-- La barre de titre (claude_design/maquette-logiciel, écran 07) : l'Éclipse, la zone qui déplace la fenêtre,
-     Réduire · Agrandir · Fermer. 36 px ; Fermer sans rouge (l'ambre est la seule couleur d'alerte).
+     Réduire · Agrandir · Fermer. 40 px (0.6.591 : boutons de 46 × 40, l'Éclipse à 18 px) ; Fermer sans rouge (l'ambre est la seule couleur d'alerte).
      (0.6.584) Elle fait le tour de la fenêtre : cette vue est au fond, toute la fenêtre, et la page est posée dessus
      avec 10 px de cadre à gauche, à droite et en bas (main.rs), où l'on attrape le bord pour redimensionner.
      L'Éclipse est le bouton de l'accueil de la page ; elle le demande à la fenêtre (main.rs, accueil). -->
 <style>
   :root { --bg: #070609; --text-1: #eee8de; --text-2: #aaa7af; --text-4: #615e67; --hover: rgba(238, 232, 222, 0.07); }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
-  .barre { display: flex; align-items: center; height: 36px; padding: 0 4px 0 13px; box-sizing: border-box;
+  .barre { display: flex; align-items: center; height: 40px; padding: 0 0 0 3px; box-sizing: border-box;
     user-select: none; }
   .barre-zone { flex: 1 1 auto; align-self: stretch; }
-  .barre-boutons { display: flex; gap: 2px; }
-  .barre-bouton { display: grid; place-items: center; width: 38px; height: 28px; padding: 0; border: 0;
-    border-radius: 8px; background: transparent; color: var(--text-2); }
-  .barre-bouton svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3;
+  .barre-boutons { display: flex; align-self: stretch; }
+  .barre-bouton { display: grid; place-items: center; width: 46px; height: 40px; padding: 0; border: 0;
+    border-radius: 0; background: transparent; color: var(--text-2); }
+  .barre-bouton svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.1;
     stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .barre-bouton:hover { background: var(--hover); color: var(--text-1); }
-  /* L'Éclipse à sa place d'avant (16 px à 13 px du bord), dans un bouton de 30 × 28. Ses formes gardent leur trait. */
-  .barre-accueil { width: 30px; height: 28px; margin-left: -7px; color: var(--text-1); }
-  .barre-accueil svg { width: 16px; height: 16px; }
+  /* L'Éclipse : 18 px à 14 px du bord, dans un bouton de 40 × 40 aux coins ronds. Ses formes gardent leur trait. */
+  .barre-accueil { width: 40px; border-radius: 8px; color: var(--text-1); }
+  .barre-accueil svg { width: 18px; height: 18px; }
   .barre-bouton.is-fermer:hover { background: rgba(238, 232, 222, 0.14); color: #ffffff; }
   [data-active='false'] .barre-bouton { color: var(--text-4); }
   [data-etat='agrandie'] .icone-agrandir, [data-etat='normale'] .icone-restaurer { display: none; }
   /* Le cadre : ses bords et ses deux coins du bas redimensionnent la fenêtre. Agrandie, elle n'en a plus. */
   .bord { position: fixed; }
-  .bord.is-gauche, .bord.is-droite { top: 36px; bottom: 0; width: 10px; cursor: ew-resize; }
+  .bord.is-gauche, .bord.is-droite { top: 40px; bottom: 0; width: 10px; cursor: ew-resize; }
   .bord.is-gauche { left: 0; }
   .bord.is-droite { right: 0; }
   .bord.is-bas { left: 0; right: 0; bottom: 0; height: 10px; cursor: ns-resize; }

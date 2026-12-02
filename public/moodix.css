@@ -13702,311 +13702,769 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   background: var(--alert);
 }
 
-/* 50 · Before the first message: a card of the same size and glass in place of the message box; no shortcuts,
-   no « Reprendre ». (0.6.562) One choice, the model: on this computer or online; then the log of its engine. */
-body[data-setup='incomplete'] #chat-form,
-body[data-setup='incomplete'] .suggestions,
-body[data-setup='incomplete'] #resume-last {
+/* 50 · (0.6.591) The first launch, a page of its own (first-launch.mjs; claude_design/premier-lancement, maquettes
+   « Premier lancement »): neither the places, nor the capsule of the model, nor the settings until « Commencer ».
+   Titles in Jost 30 px 500 (no Gloock), 600 px of content in one panel a screen, its lines parted by rules (never a
+   box in a box), buttons 40 px high without an arrow: the main one of glass, « Commencer » alone full (the accent). */
+body[data-setup='open'] :is(#top, .workspace) {
   display: none !important;
 }
-.setup-card {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 20px 24px 18px;
-  border: 1px solid rgba(238, 232, 222, 0.09);
-  border-radius: 16px;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
-}
-.setup-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-bottom: 16px;
-  border-bottom: 1px solid rgba(238, 232, 222, 0.07);
-}
-.setup-kicker {
-  color: var(--text-3);
-  font: 600 var(--size-label, 10.5px) / 1 var(--font-ui);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-.setup-count {
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-.setup-step {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  padding: 18px 0;
-  border-bottom: 1px solid rgba(238, 232, 222, 0.07);
-}
-.setup-ring {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 21px;
-  height: 21px;
-  border: 1.5px solid rgba(238, 232, 222, 0.32);
-  border-radius: 50%;
-}
-.setup-ring.is-current {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
-}
-.setup-ring.is-done {
-  border-color: #78c08f;
-  background: color-mix(in srgb, #78c08f 20%, transparent);
-  color: #a9e0b9;
-}
-.setup-ring svg {
-  width: 11px;
-  height: 11px;
-}
-.setup-title {
-  margin: 0 0 4px;
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
-}
-.setup-step.is-done .setup-title {
-  color: var(--text-2);
-}
-.setup-text {
-  margin: 0;
-  color: var(--text-3);
-  font: 400 13px/1.55 var(--font-ui);
-}
-.setup-error {
-  margin: 6px 0 0;
-  color: var(--alert);
-  font: 400 13px/1.5 var(--font-ui);
-}
-.setup-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.setup-actions button {
-  white-space: nowrap;
-}
-.setup-progress {
-  width: 220px;
-}
-.setup-progress-head {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--text-2);
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.setup-progress-line {
-  display: block;
-  height: 2px;
+.fl {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
   overflow: hidden;
-  border-radius: 2px;
-  background: rgba(238, 232, 222, 0.12);
-}
-.setup-progress-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.4s ease;
-}
-/* What it says while Windows holds a file it just wrote (0.6.90). */
-.setup-progress-note {
-  margin: 8px 0 0;
-  color: var(--text-3);
-  font: 400 12px/1.4 var(--font-ui);
-  overflow-wrap: anywhere;
-}
-.setup-progress-line.is-indeterminate .setup-progress-fill {
-  width: 35% !important;
-  animation: setup-sweep 1.4s ease-in-out infinite;
-}
-@keyframes setup-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(290%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .setup-progress-line.is-indeterminate .setup-progress-fill {
-    animation: none;
-  }
-}
-.setup-foot {
-  margin: 14px 0 0;
-  color: var(--text-3);
-  font: 400 12.5px/1.4 var(--font-ui);
-}
-/* (0.6.562) The two choices, side by side: a square of glass each, its icon, its name, what it is. */
-.setup-choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  padding-top: 18px;
-}
-.setup-choice {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 72px;
-  padding: 0 18px;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 10px;
-  background: rgba(238, 232, 222, 0.05);
   color: var(--text-1);
-  text-align: left;
+  font-family: var(--font-ui);
+  /* The warm light of the maquette, low in the room. */
+  background: radial-gradient(ellipse 34% 40% at 50% 46%, rgba(120, 84, 48, 0.18) 0%, rgba(120, 84, 48, 0) 100%);
 }
-.setup-choice:hover:enabled,
-.setup-choice:focus-visible {
-  border-color: rgba(238, 232, 222, 0.3);
-  background: rgba(238, 232, 222, 0.09);
+.fl[hidden] {
+  display: none;
 }
-.setup-choice:disabled {
-  opacity: 0.55;
-}
-.setup-choice svg {
+.fl svg {
+  display: block;
   flex: none;
-  width: 20px;
-  height: 20px;
-  color: var(--accent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.setup-choice-words {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-.setup-choice-title {
-  font: 500 15px/1.2 var(--font-ui);
-}
-.setup-choice-text {
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px/1.2 var(--font-ui);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* (0.6.570) « Raccourci sur le Bureau », under the two choices: its name, its switch at its right (that of the block
-   « Caméra »), on to begin with. */
-.setup-shortcut {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 14px;
-  padding: 0 4px;
-  color: var(--text-2);
-  font: 400 14px/1.3 var(--font-ui);
-}
-.setup-card .setup-switch {
-  position: relative;
-  flex: none;
-  width: 34px;
-  height: 20px;
+.fl button {
   min-height: 0;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.24);
+  margin: 0;
+  font-family: var(--font-ui);
   cursor: pointer;
 }
-.setup-switch-knob {
+.fl button:disabled,
+.fl button[aria-disabled='true'] {
+  cursor: default;
+}
+.fl :focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 2px;
+}
+.fl-mark {
+  display: inline-flex;
+  color: var(--grey-1);
+}
+.fl-mark svg {
+  width: 18px;
+  height: 18px;
+}
+/* The steps: Modèle → Dossier → Installation → Salle → Prêt. */
+.fl-steps {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--text-3);
+  top: 28px;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.setup-card .setup-switch[aria-checked='true'] {
-  border-color: rgba(238, 232, 222, 0.5);
-  background: rgba(238, 232, 222, 0.16);
+.fl-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--grey-3);
+  font: 500 10.5px/1 var(--font-ui);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 }
-.setup-switch[aria-checked='true'] .setup-switch-knob {
-  background: var(--text-1);
-  transform: translateX(14px);
+.fl-step.is-current {
+  color: var(--text-1);
 }
-/* The log of the engine that comes by itself: a line a step, in mono; the step under way in the accent. */
-.setup-log {
-  display: grid;
-  gap: 9px;
-  padding: 18px 0 4px;
+.fl-step.is-done {
+  color: var(--grey-1);
 }
-.setup-log-line {
+.fl-step-number {
+  font: 400 12px/1 var(--font-mono);
+}
+.fl-step .fl-mark {
+  color: var(--grey-2);
+}
+.fl-step .fl-mark svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+.fl-step-rule {
+  width: 20px;
+  height: 1px;
+  background: rgba(238, 232, 222, 0.12);
+}
+/* « Installation n % », at the top right while it goes on. */
+.fl-pill-slot {
+  position: absolute;
+  top: 20px;
+  right: 26px;
+  z-index: 1;
+}
+.fl-pill {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0;
-  color: var(--text-2);
-  font: 400 12.5px/1.3 var(--font-mono);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 8px;
+  background: rgba(var(--room-glass), 0.66);
+  color: var(--grey-1);
+  font-size: 13px;
 }
-.setup-log-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 14px;
-  height: 14px;
+.fl-pill:hover {
+  border-color: rgba(238, 232, 222, 0.2);
 }
-.setup-log-mark svg {
-  width: 13px;
-  height: 13px;
-  color: var(--done, #78c08f);
+.fl-pill.is-error {
+  color: var(--alert);
 }
-.setup-log-line.is-current {
-  color: var(--text-1);
+.fl-pill-bar {
+  position: relative;
+  width: 64px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.1);
 }
-.setup-log-line.is-current .setup-log-mark::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+.fl-pill-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
   background: var(--accent);
 }
-.setup-log-line.is-error {
+.fl-pill-value {
+  font: 400 12px/1 var(--font-mono);
+}
+.fl-main {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 64px 24px 24px;
+  overflow: auto;
+}
+.fl-title {
+  margin: 0;
+  color: var(--text-1);
+  font: 500 30px/1.2 var(--font-ui);
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+/* The big choices: two (the model), or three (the services on line). */
+.fl-cards {
+  display: flex;
+  gap: 12px;
+  width: 600px;
+  max-width: 100%;
+}
+.fl-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  height: 132px;
+  box-sizing: border-box;
+  padding: 20px 22px;
+  border: 1px solid rgba(238, 232, 222, 0.09);
+  border-radius: 12px;
+  background: rgba(var(--room-glass), 0.66);
+  color: var(--text-1);
+  text-align: left;
+}
+.fl-card:is(:hover, :focus-visible, .is-lit):enabled {
+  border-color: rgba(238, 232, 222, 0.28);
+  background: rgba(238, 232, 222, 0.06);
+}
+.fl-cards.is-three .fl-card {
+  height: 96px;
+  padding: 18px 20px;
+}
+.fl-card .fl-mark {
+  color: #d6d2cc;
+}
+.fl-card .fl-mark svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.4;
+}
+.fl-card-words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fl-card-name {
+  font-size: 16px;
+  font-weight: 500;
+}
+.fl-card-text {
+  color: var(--grey-1);
+  font-size: 13px;
+}
+.fl-services {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 600px;
+  max-width: 100%;
+}
+.fl-other {
+  align-self: center;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--grey-1);
+  font-size: 14px;
+}
+.fl-other:hover {
+  color: var(--text-1);
+}
+/* One panel a screen, its lines parted by rules. */
+.fl-panel {
+  width: 600px;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(238, 232, 222, 0.09);
+  border-radius: 12px;
+  background: rgba(var(--room-glass), 0.66);
+}
+.fl-panel > * + * {
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+}
+.fl-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+}
+.fl-row-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.fl-row-name {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-row-detail {
+  overflow: hidden;
+  color: var(--grey-2);
+  font: 400 12px/1.4 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-row.is-error .fl-row-detail {
   color: var(--alert);
   font-family: var(--font-ui);
   font-size: 13px;
-}
-.setup-log-text {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.setup-log-line.is-error .setup-log-text {
   white-space: normal;
 }
-.setup-log-value {
+.fl-act {
   flex: none;
-  margin-left: auto;
-  color: var(--text-3);
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #d6d2cc;
+  font-size: 14px;
 }
-.setup-log-note {
-  margin: 0 0 0 24px;
-  color: var(--text-3);
-  font: 400 12px/1.4 var(--font-ui);
-  overflow-wrap: anywhere;
+.fl-act:hover:enabled {
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--text-1);
 }
-.setup-log .setup-progress-line {
+.fl-act:disabled {
+  opacity: 0.45;
+}
+.fl-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.fl-state svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.fl-state.is-ready {
+  color: var(--success);
+}
+.fl-state.is-amount {
+  color: var(--text-1);
+  font: 400 12px/1 var(--font-mono);
+}
+.fl-state.is-running {
+  color: var(--grey-1);
+}
+.fl-state.is-waiting {
+  color: var(--grey-3);
+}
+.fl-state-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+/* The bar of the whole installation, in the colours of the end of a generation. */
+.fl-whole {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 18px;
+}
+.fl-bar {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.08);
+}
+.fl-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background-image: linear-gradient(90deg, #4f7f99, #a8c9cd 28%, #c3bcda 56%, #e6f1f8 78%, #a8c9cd 100%);
+}
+.fl-whole-legend,
+.fl-disk-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--grey-2);
+  font-size: 13px;
+}
+.fl-whole-value,
+.fl-disk-legend {
+  color: var(--grey-1);
+  font: 400 12px/1.4 var(--font-mono);
+}
+/* The disk of the folder of the models: its share used, its room left. */
+.fl-disk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 18px 16px;
+}
+.fl-disk-bar {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.08);
+}
+.fl-disk-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.34);
+}
+/* The foot: « Retour » at the left, a text link; the buttons at the right. */
+.fl-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 600px;
+  max-width: 100%;
+}
+.fl[data-step='room'] :is(.fl-foot, .fl-error) {
+  width: 980px;
+}
+.fl-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.fl-back {
+  height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--grey-1);
+  font-size: 14px;
+}
+.fl-back:hover:enabled {
+  color: var(--text-1);
+}
+.fl-primary,
+.fl-start {
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 20px;
+  border: 1px solid rgba(238, 232, 222, 0.22);
+  border-radius: 10px;
+  background: rgba(238, 232, 222, 0.12);
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: 500;
+}
+.fl-primary:hover:not(:disabled, [aria-disabled='true']) {
+  background: rgba(238, 232, 222, 0.18);
+}
+.fl-start {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.fl-start:hover:not([aria-disabled='true']) {
+  filter: brightness(1.06);
+}
+.fl-primary:is(:disabled, [aria-disabled='true']),
+.fl-start[aria-disabled='true'] {
+  opacity: 0.42;
+}
+.fl-error {
+  width: 600px;
+  max-width: 100%;
+  margin: -12px 0 0;
+  color: var(--alert);
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* The key of Claude: its label, its field, what leaves the computer. */
+.fl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 600px;
+  max-width: 100%;
+}
+.fl-label-text {
+  color: var(--grey-1);
+  font-size: 14px;
+}
+.fl-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border: 1px solid rgba(238, 232, 222, 0.2);
+  border-radius: 10px;
+  background: rgba(12, 11, 14, 0.6);
+}
+.fl-field .fl-mark {
+  color: var(--grey-2);
+}
+.fl-field .fl-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+  font: 400 14px/1 var(--font-mono);
+  outline: none;
+}
+.fl-note {
+  margin: 4px 0 0;
+  color: var(--grey-2);
+  font-size: 13px;
+}
+/* Words in a panel: a sign-in to make in the browser, what leaves the computer. */
+.fl-panel.is-words {
+  padding: 18px;
+}
+.fl-panel.is-words > * + * {
+  border-top: 0;
+}
+.fl-word {
+  margin: 0;
+  color: #d6d2cc;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.fl-word + .fl-word {
   margin-top: 8px;
+  color: var(--grey-1);
+  font-size: 13px;
 }
-.setup-card > .setup-actions {
+.fl-inline {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* « Autre service »: its lines. */
+.fl-panel.is-form {
+  padding: 4px 18px 12px;
+}
+.fl-form-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+}
+.fl-form-name {
+  flex: none;
+  width: 84px;
+  color: var(--grey-1);
+  font-size: 14px;
+}
+.fl-form-row :is(.fl-input, .glass-select) {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid rgba(238, 232, 222, 0.14);
+  border-radius: 8px;
+  background: rgba(12, 11, 14, 0.6);
+  color: var(--text-1);
+  font: 400 14px/1 var(--font-ui);
+  outline: none;
+}
+.fl-form-row .fl-input:focus-visible {
+  border-color: rgba(238, 232, 222, 0.3);
+}
+.fl-panel.is-form > .fl-check {
   padding-top: 12px;
 }
-.setup-card > .setup-actions:empty {
+/* A box to tick: the shortcut on the Desktop, the images an other service sees. */
+.fl-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d6d2cc;
+  font-size: 14px;
+}
+.fl-check-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid rgba(238, 232, 222, 0.4);
+  border-radius: 4px;
+  color: var(--on-accent);
+}
+.fl-check-box svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4;
+  visibility: hidden;
+}
+.fl-check[aria-checked='true'] .fl-check-box {
+  border-color: var(--text-1);
+  background: var(--text-1);
+}
+.fl-check[aria-checked='true'] .fl-check-box svg {
+  visibility: visible;
+}
+.fl-check[aria-disabled='true'] {
+  opacity: 0.45;
+}
+/* « Tout est prêt »: what was chosen. */
+.fl-sum {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 13px 18px;
+}
+.fl-sum-name {
+  flex: none;
+  color: var(--grey-1);
+  font-size: 14px;
+}
+.fl-sum-value {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fl-sum-value.is-mono {
+  font: 400 13px/1.4 var(--font-mono);
+}
+/* « Choisissez votre salle »: two columns in one panel, the controls of Paramètres › Interface. */
+.fl-panel.is-room {
+  display: flex;
+  gap: 32px;
+  width: 980px;
+  padding: 22px 24px;
+}
+.fl-panel.is-room > * + * {
+  border-top: 0;
+}
+.fl-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+.fl-rule {
+  flex: none;
+  height: 1px;
+  background: rgba(238, 232, 222, 0.07);
+}
+.fl-rule.is-tall {
+  width: 1px;
+  height: auto;
+}
+.fl-label {
+  color: var(--grey-2);
+  font: 500 10.5px/1.2 var(--font-ui);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.fl-rooms,
+.fl-marks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.fl .room-choice,
+.fl .watermark-choice {
+  gap: 6px;
+  min-width: 0;
+  color: var(--grey-1);
+  font-size: 13px;
+}
+.fl .room-choice[aria-checked='true'],
+.fl .watermark-choice[aria-checked='true'] {
+  color: var(--text-1);
+}
+.fl .room-swatch {
+  width: 100%;
+  height: 44px;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+.fl .watermark-frame {
+  --s: 50px;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 6px;
+}
+.fl .watermark-choice[aria-checked='true'] .watermark-frame {
+  border-color: var(--text-1);
+  box-shadow: none;
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+.fl-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 34px;
+}
+.fl-setting.is-faded {
+  opacity: 0.4;
+}
+.fl-setting-name {
+  color: #d6d2cc;
+  font-size: 14px;
+}
+.fl .settings-segments {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 9px;
+  background: transparent;
+}
+.fl .settings-segment {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--grey-1);
+  font-size: 13px;
+}
+.fl .settings-segment[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+.fl .settings-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-color: rgba(238, 232, 222, 0.12);
+  border-radius: 14px;
+  color: var(--grey-1);
+  font-size: 13px;
+}
+.fl .settings-chip[aria-pressed='true'] {
+  border-color: rgba(238, 232, 222, 0.32);
+  background: rgba(238, 232, 222, 0.08);
+  color: var(--text-1);
+}
+.fl-dose-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fl-dose {
+  width: 200px;
+  margin: 0;
+  accent-color: var(--text-1);
+}
+.fl-dose-value {
+  width: 40px;
+  color: var(--grey-1);
+  font: 400 12px/1 var(--font-mono);
+  text-align: right;
+}
+/* The small « Aperçu »: the room, its grain and its iridescent light, as the page behind wears them. */
+.fl-preview {
+  position: relative;
+  flex: 1;
+  min-height: 64px;
+  overflow: hidden;
+  border: 1px solid rgba(238, 232, 222, 0.08);
+  border-radius: 8px;
+  background: var(--room-bg);
+}
+.fl-preview-name {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+}
+.fl-preview-grain {
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain-image);
+  background-size: 256px 256px;
+  opacity: var(--grain-opacity, 0.2);
+  mix-blend-mode: var(--grain-blend, overlay);
+}
+:root[data-grain='aucun'] .fl-preview-grain {
   display: none;
+}
+.fl-preview-iris {
+  position: absolute;
+  inset: -20px;
+  display: none;
+  background: linear-gradient(
+    100deg,
+    rgba(95, 154, 74, 0.35),
+    rgba(200, 166, 64, 0.3) 30%,
+    rgba(74, 95, 208, 0.35) 60%,
+    rgba(154, 74, 192, 0.35)
+  );
+  filter: blur(26px);
+}
+:root[data-lighting='irisee'] .fl-preview-iris {
+  display: block;
 }
 
 /* 51 · The model loads under a message sent: « LE MODÈLE SE CHARGE · 0:42 » beside the name, the line

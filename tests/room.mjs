@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { DEFAULTS, LIGHTINGS, ROOMS, grainImage, refreshLight, roomSettings, roomStyle, showTakeReady } from '../public/room.mjs';
+import { DEFAULTS, GRAINS, LIGHTINGS, ROOMS, grainImage, refreshLight, roomSettings, roomStyle, showTakeReady } from '../public/room.mjs';
 
 // Read as the page is written, whatever the ends of line of this copy (a checkout on Windows has CRLF).
 const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replaceAll(String.fromCharCode(13, 10), String.fromCharCode(10));
@@ -19,8 +19,13 @@ test('a saved setting is completed, and kept within its choices', () => {
   });
   assert.deepEqual(
     roomSettings({ room: 'velours', light: 'une', grain: 'film', dose: 73, motion: 'fige', filters: ['centre', 'x', 'lumiere'] }),
-    { room: 'velours', lighting: 'prise', light: 'une', grain: 'film', dose: 75, motion: 'fige', filters: ['lumiere', 'centre'] },
+    { room: 'velours', lighting: 'prise', light: 'une', grain: 'poudre', dose: 75, motion: 'fige', filters: ['lumiere', 'centre'] },
   );
+  // (0.6.591) Poudre is the only grain kept: Oui, then Non. Fin, Film and Gros saved before become Oui (Poudre).
+  assert.deepEqual(GRAINS, ['poudre', 'aucun']);
+  for (const old of ['fin', 'film', 'gros', 'poudre']) assert.equal(roomSettings({ grain: old }).grain, 'poudre', old);
+  assert.equal(roomSettings({ grain: 'aucun' }).grain, 'aucun');
+  assert.equal(roomSettings({ grain: 'sable' }).grain, 'poudre');
   assert.equal(roomSettings({ room: 'cinema' }).room, 'salle');
   assert.equal(roomSettings({ dose: 'beaucoup' }).dose, 40);
   assert.equal(roomSettings({ dose: 140 }).dose, 100);
@@ -80,15 +85,11 @@ test('the light stays that of the last take unless the user chooses « Irisée �
   assert.equal(iridescent.variables['--vignette'], '0.55');
 });
 
-test('each grain its noise; the diffusion is baked into the tile, never a live blur', () => {
-  for (const [grain, frequency, octaves] of [
-    ['poudre', 1.25, 1],
-    ['fin', 0.9, 2],
-    ['film', 0.62, 3],
-    ['gros', 0.4, 3],
-  ]) {
+test('the grain its noise (Poudre, the only one); the diffusion is baked into the tile, never a live blur', () => {
+  // (0.6.591) Whatever is asked, the noise of Poudre.
+  for (const grain of ['poudre', 'film', undefined]) {
     const svg = drawn(grainImage(grain, ['diffusion']));
-    assert.match(svg, new RegExp(`baseFrequency='${frequency}' numOctaves='${octaves}' stitchTiles='stitch'`));
+    assert.match(svg, /baseFrequency='1\.25' numOctaves='1' stitchTiles='stitch'/);
     assert.match(svg, /<feGaussianBlur stdDeviation='0\.6'\/>/);
   }
   assert.doesNotMatch(drawn(grainImage('poudre', [])), /feGaussianBlur/);

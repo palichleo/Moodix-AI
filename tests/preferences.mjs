@@ -97,7 +97,8 @@ test('les réglages d’interface (salle, grain…) sont relus au redémarrage e
     const kept = (await (await save({ room }, initial.token)).json()).preferences.room;
     // Ce que le serveur en retient (ce qui est valide), et ce n'est pas la salle par défaut.
     assert.equal(kept.room, 'lavande');
-    assert.deepEqual([kept.light, kept.grain, kept.dose, kept.motion], ['discret', 'film', 75, 'fige']);
+    // (0.6.591) A grain of before, Film, kept as Poudre (« Oui »), the only one left.
+    assert.deepEqual([kept.light, kept.grain, kept.dose, kept.motion], ['discret', 'poudre', 75, 'fige']);
     assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8')).room, kept);
     // Au redémarrage : la même salle (elle revenait aux réglages par défaut).
     await app.close();
@@ -114,7 +115,8 @@ test('les réglages d’interface (salle, grain…) sont relus au redémarrage e
     await writeFile(join(dataDir, 'preferences.json'), JSON.stringify({ theme: 'dark', saveHistory: true, room: { room: 'inconnue', dose: 'beaucoup', grain: 'gros' } }));
     app = await createApplication({ port: 0, dataDir });
     initial = await (await fetch(`${app.url}/api/bootstrap`)).json();
-    assert.deepEqual([initial.preferences.room.room, initial.preferences.room.grain, initial.preferences.room.dose], ['salle', 'gros', 40]);
+    // (0.6.591) Gros, a grain of before: read back as Poudre (« Oui »).
+    assert.deepEqual([initial.preferences.room.room, initial.preferences.room.grain, initial.preferences.room.dose], ['salle', 'poudre', 40]);
   } finally {
     await app?.close();
     await rm(dataDir, { recursive: true, force: true });

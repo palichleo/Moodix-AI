@@ -41,8 +41,8 @@ import { prepareUpdate, launchInstaller, pruneInstalls } from './lib/update-inst
 import { atomicFile, atomicJson } from './lib/update-files.mjs';
 import { updateSession, keptUpdateSession } from './lib/update-session.mjs';
 import { randomBytes, randomUUID, createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS } from './lib/history.mjs';
@@ -63,6 +63,7 @@ import { OpenRouterSignIn, openRouterModels } from './lib/openrouter.mjs';
 import { CLAUDE_DEFAULT, ClaudeAccess } from './lib/claude.mjs';
 import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
+import { setupView } from './lib/first-launch.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
 import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
@@ -437,6 +438,7 @@ export async function createApplication({
     if (error.code !== 'ENOENT') configWarning = 'Les consignes globales enregistrées sont illisibles.';
   }
   const preferencesPath = join(dataDir, 'preferences.json');
+  const SETUP_STATES = ['open', 'done'];
   // (0.6.434) No « Jour » mode any more: the `theme` a version before saved is not read, nothing is said
   // of it, and the next preference saved writes the file without it.
   let preferences = { saveHistory: true };
@@ -448,6 +450,8 @@ export async function createApplication({
     if (saved?.room && typeof saved.room === 'object' && !Array.isArray(saved.room)) preferences.room = roomSettings(saved.room);
     // (0.6.187) The watermark of the exports (Paramètres › Interface); not chosen, L'Éclipse (watermarkSetting).
     if (WATERMARKS.includes(saved?.watermark)) preferences.watermark = saved.watermark;
+    // (0.6.591) The first launch: under way (« open », its page shown until « Commencer »), or ended (« done »).
+    if (SETUP_STATES.includes(saved?.setup)) preferences.setup = saved.setup;
   } catch {
     /* Missing or damaged preferences use the default appearance. */
   }
@@ -1073,7 +1077,9 @@ export async function createApplication({
     givenDictation ??
     (await new Dictation({
       dataDir,
-      modelsDir,
+      // (0.6.591) The folder of the models chosen (Paramètres › Modèles, the first launch), and the one of before.
+      modelsDir: () => generation.modelsDir(),
+      legacyModelsDir: modelsDir,
       catalogPath: builtinWorkflowDir ? join(builtinWorkflowDir, '..', 'downloads.json') : join(dataDir, 'no-downloads'),
       chatBuilds: llamaBuilds,
       spawnProcess,
@@ -1568,6 +1574,8 @@ export async function createApplication({
       if (path === '/api/dictation' && req.method === 'GET') return send(200, await dictation.status());
       // (0.6.570) The shortcut on the Desktop: whether it can be offered here, whether it is there already.
       if (path === '/api/shortcut' && req.method === 'GET') return send(200, await desktopShortcut.status());
+      // (0.6.591) The first launch: Python and its libraries, the folder of the models and the room of its disk.
+      if (path === '/api/setup' && req.method === 'GET') return send(200, await setupView(generation));
       if (path === '/api/components' && req.method === 'GET') {
         // The Update tab asks once when it opens and again on its button: two at once share one answer.
         componentsCheck ||= (async () =>
@@ -2409,6 +2417,26 @@ export async function createApplication({
       }
       // (0.6.570) « Raccourci sur le Bureau », accepted at the first launch: made by Windows itself.
       if (path === '/api/shortcut') return send(200, await desktopShortcut.make());
+      // (0.6.591) « Installation » of the first launch: Python and its libraries, prepared now (for every model).
+      if (path === '/api/setup/python') {
+        generation.prepareEnvironment();
+        return send(202, await setupView(generation));
+      }
+      // (0.6.591) « Où ranger les modèles ? »: the folder of the models (Paramètres › Modèles › Fichiers), chosen
+      // there.
+      if (path === '/api/setup/folder') {
+        if (typeof body?.path !== 'string' || !body.path.trim() || !isAbsolute(body.path.trim()))
+          throw problem('Dossier des modèles invalide.');
+        if (runtime.active || chat.busy || savingSettings || savingGeneration || pickingFile)
+          throw problem('Attendez la fin de l’opération en cours.', 409);
+        savingGeneration = true;
+        try {
+          await generation.save({ ...generation.config, modelsDir: body.path.trim() });
+        } finally {
+          savingGeneration = false;
+        }
+        return send(200, await setupView(generation));
+      }
       if (path === '/api/files/choose') {
         if (!isFileKind(body?.kind)) throw problem('Type de fichier invalide.');
         if (saving || savingSettings || savingGeneration || pickingFile)
@@ -2434,7 +2462,10 @@ export async function createApplication({
           }[body.kind] ||
           '';
         try {
-          return send(200, { path: await filePicker(body.kind, { initialPath, signal: controller.signal }) });
+          const chosen = await filePicker(body.kind, { initialPath, signal: controller.signal }),
+            // (0.6.591) Its size, said under its name at the first launch (« GGUF · 16,8 Go »).
+            info = chosen && body.kind !== 'directory' ? await stat(chosen).catch(() => null) : null;
+          return send(200, { path: chosen, ...(info?.isFile() ? { size: info.size } : {}) });
         } finally {
           res.off('close', abort);
           pickingFile = false;
@@ -2852,7 +2883,7 @@ export async function createApplication({
           typeof body !== 'object' ||
           Array.isArray(body) ||
           !Object.keys(body).length ||
-          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark'].includes(key))
+          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark', 'setup'].includes(key))
         )
           throw problem('Préférences invalides.');
         if ('saveHistory' in body && typeof body.saveHistory !== 'boolean')
@@ -2863,6 +2894,7 @@ export async function createApplication({
           body.room = roomSettings(body.room);
         }
         if ('watermark' in body && !WATERMARKS.includes(body.watermark)) throw problem('Watermark invalide.');
+        if ('setup' in body && !SETUP_STATES.includes(body.setup)) throw problem('État du premier lancement invalide.');
         if ((runtime.active || persistingGallery || clearingHistory) && 'saveHistory' in body)
           throw problem('Attendez la fin de la génération.', 409);
         if (savingPreferences) throw problem('Préférences en cours d’enregistrement.', 409);

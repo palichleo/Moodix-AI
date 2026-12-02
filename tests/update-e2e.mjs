@@ -45,6 +45,7 @@ for (const privateRuntime of [false, true])
             join(root, 'lib/python-environment.mjs'),
             `import {readFile,writeFile,lstat} from 'node:fs/promises';import {join} from 'node:path';
 export const environmentVariables=()=>({...process.env});
+export const preparable=()=>false;export const preparationBytes=()=>0;
 export class PythonEnvironment{
 constructor({root,dataDir}){Object.assign(this,{root,dataDir,state:'idle'});}
 status(){return {state:this.state,progress:'',error:''};}

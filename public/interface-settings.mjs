@@ -2,7 +2,7 @@
  * The Interface tab of the settings (parametres-maquette.md; captures 45 and 46): the room and its
  * light and grain, applied at once on the page (room.mjs, applyRoom); « Enregistrer » keeps them
  * with the other preferences, « Annuler » or closing goes back to what was kept, « Rétablir les
- * réglages par défaut » puts the defaults in hand. Grain « Aucun » fades Dose, Mouvement, Filtres.
+ * réglages par défaut » puts the defaults in hand. Grain « Non » fades Dose, Mouvement, Filtres.
  * Éclairage (18/11, lumiere-irisee-maquette.md): « Lumière », Dernière prise (the default) or
  * Irisée; « Sources », those of the light of the last take, faded and out of reach with Irisée.
  * (0.6.187) Watermark (watermark-maquette.md, capture 93): the one of the videos that go out of Moodix,
@@ -12,19 +12,32 @@
 import { DEFAULTS, FILTERS, GRAINS, LIGHTINGS, LIGHTS, ROOMS, applyRoom, roomSettings } from './room.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_NAMES, watermarkSetting } from './watermark.mjs';
 
-const ROOM_NAMES = { salle: 'Salle', ecran: 'Écran éteint', nuit: 'Nuit américaine', velours: 'Velours', tirage: 'Tirage', lavande: 'Lavande' };
-const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
+export const ROOM_NAMES = { salle: 'Salle', ecran: 'Écran éteint', nuit: 'Nuit américaine', velours: 'Velours', tirage: 'Tirage', lavande: 'Lavande' };
+export const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
 // Under the pointer (lumiere-irisee-maquette.md).
 const LIGHTING_TIPS = {
   prise: 'La dernière prise éclaire la pièce et change avec elle',
   irisee: 'Une lumière irisée, comme le reflet d’un disque. Elle ne change pas avec les prises',
 };
 const LIGHT_NAMES = { plusieurs: 'Plusieurs sources', une: 'Une source', discret: 'Discret' };
-const GRAIN_NAMES = { aucun: 'Aucun', poudre: 'Poudre', fin: 'Fin', film: 'Film', gros: 'Gros' };
+// (0.6.591) « Grain : Oui / Non » in place of « Texture »: Poudre is the only grain kept (decision of 2/12).
+const GRAIN_NAMES = { poudre: 'Oui', aucun: 'Non' };
+// Under the pointer of Dose, Mouvement and Filtres while there is no grain.
+export const NO_GRAIN = 'Sans grain : choisissez Oui pour le régler';
 const MOTION_NAMES = { fige: 'Figé', 24: '24 i/s' };
 const FILTER_NAMES = { diffusion: 'Diffusion', lumiere: 'Lumière', centre: 'Centre clair' };
 
-export function setupInterfaceSettings({ $, node, api, root = globalThis.document?.documentElement }) {
+/**
+ * (0.6.591) Made twice: in Paramètres › Interface, and on the screen « Choisissez votre salle » of the first launch
+ * (first-launch.mjs), whose own controls `$` gives and whose rows of the grain `panel` holds.
+ */
+export function setupInterfaceSettings({
+  $,
+  node,
+  api,
+  root = globalThis.document?.documentElement,
+  panel = () => $('settings-panel-interface'),
+}) {
   let saved = roomSettings(),
     current = roomSettings(),
     savedMark = WATERMARK_DEFAULT,
@@ -72,11 +85,14 @@ export function setupInterfaceSettings({ $, node, api, root = globalThis.documen
     segments($('room-light'), LIGHT_NAMES, LIGHTS, current.light, light => change({ light }), { off: iridescent });
     $('room-sources')?.classList?.toggle('is-faded', iridescent);
     segments($('room-grain'), GRAIN_NAMES, GRAINS, current.grain, grain => change({ grain }));
-    segments($('room-motion'), MOTION_NAMES, ['fige', '24'], current.motion, motion => change({ motion }));
+    // No grain: its dose, its motion and its filters fade and cannot be changed, the reason under the pointer.
+    const none = current.grain === 'aucun';
+    segments($('room-motion'), MOTION_NAMES, ['fige', '24'], current.motion, motion => change({ motion }), { off: none });
     $('room-filters').replaceChildren(
       ...FILTERS.map(id => {
         const chip = node('button', 'settings-chip', FILTER_NAMES[id]);
         chip.type = 'button';
+        chip.disabled = none;
         chip.setAttribute('aria-pressed', String(current.filters.includes(id)));
         chip.onclick = () =>
           change({ filters: current.filters.includes(id) ? current.filters.filter(name => name !== id) : [...current.filters, id] });
@@ -84,10 +100,14 @@ export function setupInterfaceSettings({ $, node, api, root = globalThis.documen
       }),
     );
     $('room-dose').value = String(current.dose);
+    $('room-dose').disabled = none;
     $('room-dose-value').textContent = current.dose + ' %';
-    // No grain: its dose, its motion and its filters fade.
-    const none = current.grain === 'aucun';
-    for (const row of $('settings-panel-interface')?.querySelectorAll?.('.room-grain-more') ?? []) row.classList.toggle('is-faded', none);
+    for (const row of panel()?.querySelectorAll?.('.room-grain-more') ?? []) {
+      row.classList.toggle('is-faded', none);
+      // In data-tip itself: a title is taken into it by help-tips.mjs, and its removal would leave the bubble.
+      if (none) row.dataset.tip = NO_GRAIN;
+      else delete row.dataset.tip;
+    }
     // (0.6.187) The three watermarks, each on its picture, its name under it (moodix.css, .watermark-choice).
     $('watermark-choices').replaceChildren(
       ...WATERMARKS.map(id => {
@@ -134,7 +154,8 @@ export function setupInterfaceSettings({ $, node, api, root = globalThis.documen
     back?.();
   }
   $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) });
-  $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] }, WATERMARK_DEFAULT);
+  // (The first launch has no « Rétablir les réglages par défaut ».)
+  if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] }, WATERMARK_DEFAULT);
 
   return {
     /** The room and the watermark kept (the preferences), put on the page. */
@@ -146,16 +167,18 @@ export function setupInterfaceSettings({ $, node, api, root = globalThis.documen
       paint();
     },
     dirty: () => !same(current, saved) || mark !== savedMark,
-    /** Kept with the other preferences: what changed of them. */
+    /** Kept with the other preferences: what changed of them. Gives the preferences kept, or null. */
     async save() {
       const changed = {
         ...(same(current, saved) ? {} : { room: current }),
         ...(mark === savedMark ? {} : { watermark: mark }),
       };
-      if (!Object.keys(changed).length) return;
+      if (!Object.keys(changed).length) return null;
       const { preferences } = await (await api('preferences', changed)).json();
       if ('room' in changed) saved = roomSettings(preferences.room);
       if ('watermark' in changed) savedMark = watermarkSetting(preferences.watermark);
+      // (0.6.591) What the server keeps now: the first launch hands it to Paramètres › Interface.
+      return preferences;
     },
     /** Closed without « Enregistrer »: the page as it was. */
     revert() {

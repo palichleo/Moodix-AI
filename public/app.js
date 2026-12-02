@@ -1287,27 +1287,38 @@ function updatePanel(step, text = '') {
 }
 
 let firstLaunch = null;
-/** The card of the first launch, made once: the model chosen there is saved as Paramètres does. */
-function firstLaunchCard() {
+/**
+ * (0.6.591) The first launch, a page of its own (first-launch.mjs), made once: the model chosen there is saved as
+ * Paramètres does, and the room as Paramètres › Interface keeps it.
+ */
+function firstLaunchPage() {
   firstLaunch ??= setupFirstLaunch({
     api,
     node,
     icon,
-    host: $('setup-card'),
-    notice,
-    // (0.6.562) « En ligne »: Paramètres › Moodix AI, where a service and its account are chosen.
-    openOnline: () => {
-      openSettings();
-      settingsTabs.select('ai');
-    },
+    host: $('first-launch'),
     config: () => state.config,
+    status: () => state.status ?? {},
     onConfig: (config, models) => {
       state.config = config;
       if (models) state.models = models;
       updateControls();
     },
-    // Its model chosen (and its engine come): the message box comes back and the model loads.
+    onStatus: status => {
+      state.status = status;
+      updateControls();
+    },
+    room: () => state.roomPreferences ?? {},
+    // The room chosen there: Paramètres › Interface opens on it.
+    onRoom: preferences => {
+      state.roomPreferences = { room: preferences.room, watermark: preferences.watermark };
+      interfaceUI.load(preferences.room, preferences.watermark);
+    },
+    // « Commencer »: the page of every day, and the model loads.
     onDone: () => {
+      state.setup = 'done';
+      state.setupEnded = true;
+      updateControls();
       api('start', {})
         .then(response => response.json())
         .then(status => {
@@ -1495,13 +1506,15 @@ function updateControls() {
       : 'Interrompre la réponse';
   // The model loading under a message sent: « EN ATTENTE » and « Annuler », in words (51).
   $('cancel').classList.toggle('is-word', Boolean(state.waitingForModel));
-  // Before the first message (etats-maquette.md, 50): no model of chat, the card in place of the message box,
-  // without shortcuts nor « Reprendre » (0.6.562: one choice, the model; its engine comes by itself).
+  // (0.6.591) The first launch, a page of its own (first-launch.mjs): no model of chat yet, or a first launch under
+  // way at an earlier launch; kept until « Commencer ». Neither the places nor the capsule meanwhile (moodix.css).
   if (state.booted) {
     // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
-    const setup = !s.remote && !(state.config.enginePath && state.config.modelPath);
-    document.body.dataset.setup = setup ? 'incomplete' : 'done';
-    firstLaunchCard().sync(setup);
+    const incomplete = !s.remote && !(state.config.enginePath && state.config.modelPath),
+      open = !state.setupEnded && (incomplete || state.setup === 'open' || Boolean(firstLaunch?.shown));
+    state.setupOpen = open;
+    document.body.dataset.setup = open ? 'open' : 'done';
+    if (open) firstLaunchPage().sync(true, { resume: state.setup === 'open' });
   }
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
@@ -1679,10 +1692,9 @@ function raisedOver(form) {
   const box = form?.getBoundingClientRect?.(),
     page = document.documentElement;
   if (!box?.width || !page?.clientWidth) return 0;
-  // (0.6.505) Over what lies above the input of a new conversation too, its welcome
-  // or the card before the first message: risen over the input alone, opened, it covered the end of that title
-  // (1168 × 788).
-  const shown = [$('welcome'), $('setup-card')].map(item => !item?.hidden && item?.getBoundingClientRect?.()),
+  // (0.6.505) Over what lies above the input of a new conversation too, its welcome: risen over the input alone,
+  // opened, it covered the end of that title (1168 × 788).
+  const shown = [$('welcome')].map(item => !item?.hidden && item?.getBoundingClientRect?.()),
     top = Math.min(box.top, ...shown.filter(above => above?.height > 0).map(above => above.top));
   // Its left edge: 232 px wide, 16 px from the right of the page (moodix.css, .work-mini), with 8 px of air.
   return box.right > page.clientWidth - 16 - 232 - 8 ? Math.ceil(page.clientHeight - top + 12) : 0;
@@ -2317,7 +2329,7 @@ async function eraseFromTrash(item) {
 }
 
 function openSettings() {
-  if ($('settings').open) return;
+  if ($('settings').open || state.setupOpen) return;
   filePickerController?.abort();
   workflowsUI.cancelSettings();
   const session = (state.settingsSession = (state.settingsSession || 0) + 1);
@@ -6441,6 +6453,8 @@ $('library-open').onclick = () => showLibrary();
  * Pellicule).
  */
 function goHome(chosen = null) {
+  // (0.6.591) Nothing on the screens of the first launch: the page of every day comes with « Commencer ».
+  if (state.setupOpen) return;
   // (Not while Moodix AI sets the Studio on screen, 2 to 3 s: its places wait for it, 0.6.81.)
   if (state.updating || state.closingApp || state.loadingHistory || state.studio?.settingUp?.()) return;
   requestSettingsClose(async () => {
@@ -6676,9 +6690,12 @@ try {
     connected: true,
   });
   tokenKnown();
+  // (0.6.591) The first launch under way at an earlier launch (« open »), and the room kept, which it shows.
+  state.setup = initial.preferences?.setup ?? '';
+  state.roomPreferences = { room: initial.preferences?.room, watermark: initial.preferences?.watermark };
   state.version = initial.version || '';
   tabLine();
-  // The configuration is known: the card of the first launch may show (updateControls).
+  // The configuration is known: the page of the first launch may show (updateControls).
   state.booted = true;
   if (initial.version) $('settings-version').textContent = initial.version;
   void checkUpdates();

@@ -233,7 +233,7 @@ test('the welcome: no logo, no title (0.6.562); a box of glass, which says « É
     css = await read('moodix.css');
   const welcome = html.slice(html.indexOf('<div id="welcome"'), html.indexOf('<form class="composer"'));
   // (0.6.562, his word of 1/12: « Racontez-moi votre idée, ça dégage ») No title above the box: the fil, then the box.
-  assert.equal(welcome.trim(), '<div id="welcome" class="welcome"></div><section id="setup-card" class="setup-card" aria-label="Avant le premier message" hidden></section>');
+  assert.equal(welcome.trim(), '<div id="welcome" class="welcome"></div>');
   assert.doesNotMatch(html, /Racontez-moi|welcome-logo|mdx-white/);
   // Its box says what to write; in a conversation, « Écrivez à Moodix… » (on vouvoie partout).
   assert.match(html, /<textarea id="prompt" rows="1" maxlength="100000" placeholder="Une image, un plan, un son… quelques mots suffisent\."><\/textarea>/);
