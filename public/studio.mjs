@@ -130,7 +130,8 @@ const DETAIL_TIPS = {
   normal: 'Normale : les détails gardés.',
   fine: 'Fine : plus de détails ; un fichier lourd.',
   // (0.6.575) The mesh as TRELLIS makes it, nothing taken away.
-  max: 'Maximale : tout le maillage, rien n’est retiré ; un fichier très lourd.',
+  // (0.6.578) With a texture, TRELLIS.2 keeps 2 million faces at the most (runner/pipelines/trellis2.py).
+  max: 'Maximale : le plus de détails ; un fichier très lourd.',
 };
 const ROLES = {
   source: 'Image à modifier',

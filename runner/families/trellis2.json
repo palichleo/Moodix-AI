@@ -56,7 +56,7 @@
     "detail": {
       "type": "string",
       "choices": ["light", "normal", "fine", "max"],
-      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000, max = tout le maillage."
+      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000, max = tout le maillage (2 millions de faces au plus avec une texture)."
     },
     "texture": {
       "type": "integer",

@@ -202,6 +202,13 @@ class FamilyTests(unittest.TestCase):
             for ending in ('.json', '.safetensors'):
                 self.assertIn(pipeline_json['args']['models'][name] + ending, paths)
 
+    def test_the_fineness_max_keeps_two_million_faces_at_most_with_a_texture(self):
+        # (0.6.578) The whole mesh of a face at 1024 with its texture: a GLB of 672 MB (his take of 2/12).
+        self.assertEqual(trellis2.target_faces('max', 2048), 2_000_000)
+        self.assertEqual(trellis2.target_faces('max', 4096), 2_000_000)
+        self.assertIsNone(trellis2.target_faces('max', 0))
+        self.assertEqual(trellis2.target_faces('normal', 4096), 250_000)
+
     def test_before_the_card_a_wrong_folder_a_missing_encoder_and_a_wrong_quality_are_refused(self):
         folder = trellis2_folder(self.root / 'TRELLIS.2-4B')
         args, paths = trellis2._settings(folder)

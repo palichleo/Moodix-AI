@@ -31,6 +31,10 @@ DEFAULT_DETAIL = 'normal'
 DEFAULT_QUALITY = 512
 DEFAULT_TEXTURE = 2048
 QUALITIES = (512, 1024)
+# (0.6.578) The most faces « max » keeps with a texture: each corner of a triangle is then a vertex of its own, and
+# the whole mesh of a face close up at 1024 (6.9 million faces) made a GLB of 672 MB (his take of 2/12). Without a
+# texture, the whole mesh, as for TRELLIS.
+TEXTURED_MAX_FACES = 2_000_000
 # The networks of TRELLIS.2-4B it reads, by their name in pipeline.json (its encoders are not used: they make the
 # latents of an object given in 3D). The decoder of the structure is a component of its own.
 NETWORKS = (
@@ -53,6 +57,14 @@ STRUCTURE_RESOLUTION = 32
 # The voxels past which the cascade lowers its resolution by 128 (TRELLIS.2: max_num_tokens). TRELLIS.2 lowers it
 # only for a cascade beyond 1024 (runner/trellis2/pipeline.py, finer_coords): at 1024 the count is not bounded.
 MAX_TOKENS = 49152
+
+
+def target_faces(detail, side):
+    """The number of faces kept for the fineness `detail` and a texture of `side` texels (0: none); None: all."""
+    from runner.objects import reduce
+
+    target = reduce.DETAILS[detail]
+    return TEXTURED_MAX_FACES if target is None and side else target
 
 
 def check(job, family):
@@ -131,9 +143,9 @@ def generate(job, config, progress):
     device = torch.device('cuda')
     p = job['parameters']
     detail = p.get('detail', DEFAULT_DETAIL)
-    target = reduce.DETAILS[detail]
     quality = int(p.get('quality', DEFAULT_QUALITY))
     side = int(p.get('texture', DEFAULT_TEXTURE) or 0)
+    target = target_faces(detail, side)
     args, paths = _settings(job['components']['model'])
     for name in SAMPLERS:
         if p.get('steps') is not None:
