@@ -5882,6 +5882,7 @@ const settingsGuard = setupSettingsGuard({
       // alone, the settings closed without a question and the change was lost.
       'generation-confirm-replace',
       'generation-review-images',
+      'generation-smart-enrich',
       'generation-review',
       'generation-warm',
       'generation-models-dir',

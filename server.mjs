@@ -19,7 +19,7 @@ import { listedSources } from './lib/listed-takes.mjs';
 import { stampRecord } from './lib/media-info.mjs';
 import { SEEN_NOTE, joinedDigests, unseenResources } from './lib/seen-resources.mjs';
 import { askedSince, characterOf, characterPrompt, lastReplacement, withScenePrompt } from './lib/scene-prompt.mjs';
-import { planPrompt } from './lib/plan-prompt.mjs';
+import { pictureOf, planPrompt } from './lib/plan-prompt.mjs';
 import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
@@ -79,6 +79,8 @@ import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBody = 20 * 1024 * 1024;
+// (0.6.589) The inputs of the Studio the wand may show to the chat model (« Enrichissement intelligent »).
+const INPUT_ROLES = new Set(['source', 'start_image', 'end_image', 'reference']);
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
@@ -2615,6 +2617,32 @@ export async function createApplication({
               502,
             );
           }
+          // (0.6.589, « Enrichissement intelligent », on unless turned off) The inputs given to the generator (start
+          // and end images, subjects, the image to edit, the clip followed), shown to a model that sees images: the
+          // prompt agrees with them. A model that does not see them, or pictures not found: the words alone, said.
+          const given =
+              generation.config.smartEnrich !== false && Array.isArray(body.inputs)
+                ? body.inputs
+                    .filter(item => INPUT_ROLES.has(item?.role) && item.source && typeof item.source === 'object')
+                    .slice(0, 5)
+                : [],
+            sees = Boolean(chat.vision) && chat.state === 'ready',
+            places = {
+              resources,
+              thumbnails,
+              outputFrames,
+              original: outputPicture,
+              conversationId: typeof body.conversationId === 'string' ? body.conversationId : null,
+            },
+            pictures =
+              given.length && sees
+                ? (
+                    await Promise.all(
+                      given.map(async item => ({ role: item.role, url: await pictureOf(item.source, places) })),
+                    )
+                  ).filter(item => item.url)
+                : [];
+          held.signal.throwIfAborted();
           const upstream = await chat.request(
             {
               // The global instructions of the user say how he wants his prompts (length, language).
@@ -2623,6 +2651,7 @@ export async function createApplication({
                 verb: body.verb,
                 preferences: instructions,
                 family: body.family,
+                pictures,
               }),
               stream: false,
               max_tokens: 700,
@@ -2636,7 +2665,14 @@ export async function createApplication({
             throw problem(`Le moteur refuse la requête (${upstream.status}). ${(await upstream.text()).slice(0, 500)}`, 502);
           const prompt = enrichedPrompt((await upstream.json()).choices?.[0]?.message?.content);
           if (!prompt) throw problem('Le modèle n’a rien écrit. Réessayez.', 502);
-          return send(200, { prompt });
+          // (0.6.589) What the page says when the inputs were not looked at: the model does not see images, or none
+          // of them was found.
+          const unseen = given.length && !pictures.length ? (chat.vision ? 'lost' : 'blind') : '';
+          return send(200, {
+            prompt,
+            ...(pictures.length ? { seen: pictures.length } : {}),
+            ...(unseen ? { unseen } : {}),
+          });
         } catch (error) {
           // A model slowed down to a crawl (the graphics card shared with another program) is
           // said as such, not as an unexpected local error.

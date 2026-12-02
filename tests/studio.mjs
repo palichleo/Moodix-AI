@@ -40,6 +40,95 @@ test('a prompt is enriched from what the user typed, for the creation it is for'
   );
 });
 
+test('« Enrichissement intelligent »: the inputs given to the generator are shown to the model, labelled (0.6.589)', () => {
+  // His case of 2/12: « je veux juste qu'il lève la main », an astronaut on the Moon as the start image.
+  const [system, user] = enrichMessages('il lève la main', {
+    verb: 'create_video',
+    pictures: [
+      { role: 'start_image', url: 'data:image/png;base64,AAAA' },
+      { role: 'reference', url: 'data:image/png;base64,BBBB' },
+      { role: 'reference', url: '' },
+      { role: 'end_image', url: 'data:image/png;base64,CCCC' },
+    ],
+  });
+  assert.match(system.content, /a generator that is given the pictures shown here and this prompt\./);
+  assert.match(system.content, /must agree with the pictures shown.*nothing they contradict/);
+  assert.match(system.content, /What the user typed says what must happen or change/);
+  assert.deepEqual(
+    user.content.map(part => (part.type === 'text' ? part.text : part.image_url.url)),
+    [
+      'The picture the clip starts on:',
+      'data:image/png;base64,AAAA',
+      'Subject 1, a character, an object or a place to show as it looks here:',
+      'data:image/png;base64,BBBB',
+      'The picture the clip ends on:',
+      'data:image/png;base64,CCCC',
+      'What the user typed:\nil lève la main',
+    ],
+  );
+  // The image to edit, the clip followed; none at all: the words alone, as before.
+  assert.equal(
+    enrichMessages('en rouge', { pictures: [{ role: 'source', url: 'u' }] })[1].content[0].text,
+    'The image to edit:',
+  );
+  assert.equal(
+    enrichMessages('la suite', { verb: 'extend_video', pictures: [{ role: 'source', url: 'u' }] })[1].content[0].text,
+    'The last picture of the clip this one goes on from:',
+  );
+  const [plain, words] = enrichMessages('il lève la main', { verb: 'create_video', pictures: [] });
+  assert.equal(words.content, 'il lève la main');
+  assert.doesNotMatch(plain.content, /pictures/);
+  // « Son » is asked the prompt of a sound, no longer of an image.
+  assert.match(enrichMessages('une pluie fine', { verb: 'create_audio' })[0].content, /the prompt of a sound/);
+});
+
+test('the wand of the Studio hands over its start image; a model blind to images is said (0.6.589)', async () => {
+  const clip = {
+    id: 'v',
+    name: 'Clip',
+    verb: 'create_video',
+    limits: sizes,
+    size: { width: 768, height: 448 },
+    settings: [],
+    seeded: true,
+    roles: { start_image: { count: 1, media: ['image'], many: false } },
+  };
+  let answer = { prompt: 'An astronaut on the Moon raises his hand.', seen: 1 };
+  const page = await studioPage({ create_video: [clip] }, { 'studio/enrich': () => answer });
+  const { body, asked, restore } = page;
+  try {
+    page.mode(1);
+    const wand = () => body.find('studio-enrich-go')[0],
+      enriched = () => asked.filter(([route]) => route === 'studio/enrich');
+    page.prompt().value = 'il lève la main';
+    page.prompt().oninput();
+    body.find('studio-slot')[0].ondrop({
+      preventDefault() {},
+      stopPropagation() {},
+      dataTransfer: { files: [{ name: 'lune.png', type: 'image/png' }], setData() {} },
+    });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await wand().onclick();
+    await settle();
+    assert.deepEqual(enriched().at(-1)[1], {
+      prompt: 'il lève la main',
+      verb: 'create_video',
+      inputs: [{ role: 'start_image', source: { resource: 'r1' } }],
+      conversationId: 'c1',
+    });
+    assert.equal(page.prompt().value, 'An astronaut on the Moon raises his hand.');
+    // A model of chat that does not see images: written from the words, and said.
+    answer = { prompt: 'A young man raises his hand.', unseen: 'blind' };
+    page.prompt().value = 'il lève la main';
+    page.prompt().oninput();
+    await wand().onclick();
+    await settle();
+    assert.match(page.notices.at(-1), /texte seul : ce modèle de chat ne voit pas les images/);
+  } finally {
+    restore();
+  }
+});
+
 test('the wand asks Qwen-Image-Edit an instruction that edits its images, any other model what it was asked (0.6.282)', async () => {
   const { TASKS } = await import('../lib/tasks.mjs');
   // Any other model: the words written before, to the letter.
@@ -11313,7 +11402,13 @@ test('the wand of the bobine: the chat model brought back, with what can stop th
     await until(() => desk.find('bobine-line-words')[0]?.value === 'Gros plan : il lève lentement les yeux.');
     assert.deepEqual(seen, ['function']);
     const [, sent] = studio.asked.find(([route]) => route === 'studio/enrich');
-    assert.deepEqual(sent, { prompt: 'Il lève les yeux.', verb: 'create_video' });
+    // (0.6.589) With its start image, named in the conversation shown.
+    assert.deepEqual(sent, {
+      prompt: 'Il lève les yeux.',
+      verb: 'create_video',
+      inputs: [{ role: 'start_image', source: { conversation: 'c0', output: 'p1' } }],
+      conversationId: 'c1',
+    });
   } finally {
     studio.restore();
   }

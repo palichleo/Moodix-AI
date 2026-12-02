@@ -2020,7 +2020,17 @@ test('the wand: what has a text is enriched by Moodix AI, one take after another
   // A click: Moodix AI details it, as the wand of the Studio does (its verb: a new take); meanwhile it
   // says so, and nothing else is enriched or created.
   lines()[0].onclick({ target: lines()[0] });
-  assert.deepEqual(asked, [{ prompt: 'Il lève les yeux.', verb: 'create_video' }]);
+  // (0.6.589, « Enrichissement intelligent ») With its start and end images: the text agrees with them.
+  assert.deepEqual(asked, [
+    {
+      prompt: 'Il lève les yeux.',
+      verb: 'create_video',
+      inputs: [
+        { role: 'start_image', source: { output: '00000003-0000-4000-8000-000000000000' } },
+        { role: 'end_image', source: { output: '00000005-0000-4000-8000-000000000000' } },
+      ],
+    },
+  ]);
   assert.deepEqual([lines()[0].dataset.state, f.said('bobine-line-writing'), f.get('bobine-line-words')[0].disabled, f.goMain().disabled, f.plans()[0].dataset.enriching], ['enriching', ['Moodix AI enrichit'], true, true, 'true']);
   f.plans()[0].onclick();
   assert.equal(asked.length, 1);

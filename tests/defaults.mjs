@@ -15,6 +15,8 @@ test('new installs save conversations by default, 100 generations a message are 
     assert.equal(initial.generation.maxIterations, 100);
     assert.equal(initial.generation.reviewVideos, false, 'A video is not analysed by the model unless asked.');
     assert.equal(initial.generation.reviewImages, false, 'An image is not analysed by the model unless asked.');
+    // (0.6.589) « Enrichissement intelligent »: on from the start.
+    assert.equal(initial.generation.smartEnrich, true, 'The wand shows the model the inputs of the Studio.');
     assert.equal(initial.generation.enabled, true, 'Local generation is on from the start.');
     assert.equal(initial.generation.autoAllowVideos, true, 'A video agreed on in the chat starts by itself.');
     assert.equal(initial.generation.warmEngine, true, 'The engine imports its libraries as it starts (0.6.105).');
@@ -29,6 +31,7 @@ test('new installs save conversations by default, 100 generations a message are 
     assert.equal((await post('generation/config', { ...initial.generation, reviewVideos: 'yes' })).status, 400);
     assert.equal((await post('generation/config', { ...initial.generation, autoAllowVideos: 'yes' })).status, 400);
     assert.equal((await post('generation/config', { ...initial.generation, warmEngine: 'yes' })).status, 400);
+    assert.equal((await post('generation/config', { ...initial.generation, smartEnrich: 'yes' })).status, 400);
     assert.equal(
       (
         await post('generation/config', {
@@ -38,6 +41,7 @@ test('new installs save conversations by default, 100 generations a message are 
           reviewImages: true,
           autoAllowVideos: false,
           warmEngine: false,
+          smartEnrich: false,
         })
       ).status,
       200,
@@ -51,6 +55,7 @@ test('new installs save conversations by default, 100 generations a message are 
     assert.equal(initial.generation.reviewImages, true);
     assert.equal(initial.generation.autoAllowVideos, false);
     assert.equal(initial.generation.warmEngine, false, 'turned off, it stays off');
+    assert.equal(initial.generation.smartEnrich, false, 'turned off, it stays off');
   } finally {
     await app?.close();
     await rm(dataDir, { recursive: true, force: true });

@@ -231,6 +231,7 @@ test('settings read native generation values and descriptions come from workflow
     autoAllowVideos: true,
     confirmReplacements: false,
     reviewImages: false,
+    smartEnrich: true,
     reviewVideos: false,
     warmEngine: true,
     pythonPath: '',

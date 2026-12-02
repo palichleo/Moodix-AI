@@ -1027,7 +1027,10 @@ export function setupStudio({
     enrich: async (asked, { signal = new AbortController().signal } = {}) => {
       await releasing;
       await waitForModel(api, signal, () => {});
-      return (await api('studio/enrich', { prompt: asked.prompt, verb: asked.verb }, { signal })).json();
+      // (0.6.589) With the images of the take, named in the conversation shown.
+      const inputs =
+        Array.isArray(asked.inputs) && asked.inputs.length ? { inputs: asked.inputs, conversationId: conversation() } : {};
+      return (await api('studio/enrich', { prompt: asked.prompt, verb: asked.verb, ...inputs }, { signal })).json();
     },
     write: async (asked, { signal } = {}) => {
       await releasing;
@@ -5050,6 +5053,20 @@ export function setupStudio({
       character = reference?.find(Boolean)?.source;
     return video && character ? { source: video, reference: character } : null;
   }
+  /**
+   * (0.6.589, « Enrichissement intelligent ») The inputs the model in hand is given, as « Générer » sends them: its
+   * image to edit, its start and end images, its subjects; for a continuation, the clip it goes on from. Five at most.
+   */
+  function enrichInputs() {
+    const workflow = current(),
+      list = extending ? [{ role: 'source', source: outputSource(extending) }] : [];
+    for (const [role, spec] of Object.entries(workflow?.roles ?? {})) {
+      if (!spec?.count || (extending && role === 'source')) continue;
+      for (const item of (drafts[mode].inputs[role] ?? []).slice(0, spec.count))
+        if (item?.source) list.push({ role, source: item.source });
+    }
+    return list.filter(item => item.source).slice(0, 5);
+  }
   const improveTitle = () =>
     sceneInputs()
       ? 'Écrire le prompt d’après la vidéo et le personnage (' + MODIFIER + '+E)'
@@ -5459,7 +5476,8 @@ export function setupStudio({
     if (dictating()) return notice(DICTATING);
     const draft = drafts[mode],
       text = draft.prompt.trim(),
-      scene = sceneInputs();
+      scene = sceneInputs(),
+      given = enrichInputs();
     if (!improves()) {
       failure = current()?.follows ? 'Ajoutez d’abord la vidéo et le personnage.' : 'Écrivez d’abord quelques mots.';
       return render();
@@ -5492,6 +5510,9 @@ export function setupStudio({
               ...(current()?.family ? { family: current().family } : {}),
               // Its video or its character made in the conversation are found there.
               ...(scene ? { ...scene, conversationId: home } : {}),
+              // (0.6.589, « Enrichissement intelligent ») The images given to the generator, for the prompt to
+              // agree with them: the server shows them to the chat model unless the setting is off.
+              ...(!scene && given.length ? { inputs: given, conversationId: home } : {}),
             })
           ).json();
       // Answered once another conversation or another mode is shown: the drafts are theirs now (the
@@ -5513,7 +5534,14 @@ export function setupStudio({
         }
       }
       draft.prompt = result.prompt;
-      notice('');
+      // (0.6.589) The images not looked at, said: the prompt was written from the words alone.
+      notice(
+        result.unseen === 'blind'
+          ? 'Enrichi d’après le texte seul : ce modèle de chat ne voit pas les images.'
+          : result.unseen === 'lost'
+            ? 'Enrichi d’après le texte seul : les images d’entrée sont introuvables.'
+            : '',
+      );
     } catch (error) {
       notice('Prompt non enrichi : ' + error.message);
     } finally {

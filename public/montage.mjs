@@ -267,7 +267,8 @@ export function setupMontage({
   relist = async () => {},
   // (0.6.153, captures 84 et 85) The text of a take to create detailed by the chat model (framing,
   // light, movement) without changing what happens in it, as the wand of the Studio does:
-  // `enrich({ prompt, verb }, { signal })` gives { prompt }, or throws why not.
+  // `enrich({ prompt, verb, inputs }, { signal })` gives { prompt }, or throws why not. (0.6.589) `inputs`: its images
+  // ({ role, source }), shown to the chat model unless « Enrichissement intelligent » is off.
   enrich = null,
   // (0.6.146) What happens in a take to create, written by the chat model from its pictures:
   // `write({ verb, seconds, start, end, previous }, { signal })` gives { prompt }, or throws why not.
@@ -3557,7 +3558,22 @@ export function setupMontage({
     // (Let go with the page: its answer, late, writes nothing.)
     const controller = (enriched = new AbortController());
     try {
-      written = String((await enrich({ prompt: asked, verb: plan.todo.suite ? 'extend_video' : 'create_video' }, { signal: controller.signal }))?.prompt ?? '').trim();
+      // (0.6.589, « Enrichissement intelligent ») Its start and end images go with it: the text agrees with them.
+      const seen = picturesFor(plan),
+        verb = plan.todo.suite ? 'extend_video' : 'create_video',
+        inputs = [
+          ...(seen?.start
+            ? [{ role: seen.verb === 'extend_video' ? 'source' : 'start_image', source: seen.start }]
+            : []),
+          ...(seen?.end ? [{ role: 'end_image', source: seen.end }] : []),
+        ];
+      const answer = await enrich(
+        { prompt: asked, verb, ...(inputs.length ? { inputs } : {}) },
+        { signal: controller.signal },
+      );
+      written = String(answer?.prompt ?? '').trim();
+      // (The images not looked at, said: the text was written from its words alone.)
+      if (answer?.unseen === 'blind') notice('Enrichi d’après le texte seul : ce modèle de chat ne voit pas les images.');
       if (controller.signal.aborted) return;
       if (!written) throw new Error('Moodix AI n’a rien écrit.');
     } catch (error) {

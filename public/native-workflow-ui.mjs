@@ -251,6 +251,8 @@ export function setupNativeWorkflows(options) {
             'generation-auto',
             'generation-auto-video',
             'generation-review-images',
+            // (0.6.589) « Enrichissement intelligent »: the wand only, nothing of the engine.
+            'generation-smart-enrich',
             'generation-review',
             'generation-test',
             'native-convert-root',
@@ -348,6 +350,8 @@ export function setupNativeWorkflows(options) {
       autoAllowVideos: $('generation-auto-video').checked,
       confirmReplacements: $('generation-confirm-replace')?.checked === true,
       reviewImages: $('generation-review-images').checked,
+      // (0.6.589) On unless its box is there and unticked.
+      smartEnrich: $('generation-smart-enrich')?.checked !== false,
       reviewVideos: $('generation-review').checked,
       // (0.6.105) On unless its box is there and unticked.
       warmEngine: $('generation-warm')?.checked !== false,
@@ -1163,6 +1167,7 @@ export function setupNativeWorkflows(options) {
         $('generation-auto-video').checked = config.autoAllowVideos !== false;
         if ($('generation-confirm-replace')) $('generation-confirm-replace').checked = config.confirmReplacements === true;
         $('generation-review-images').checked = config.reviewImages === true;
+        if ($('generation-smart-enrich')) $('generation-smart-enrich').checked = config.smartEnrich !== false;
         $('generation-review').checked = config.reviewVideos === true;
         if ($('generation-warm')) $('generation-warm').checked = config.warmEngine !== false;
         for (const [key, [id, role]] of Object.entries(folderControls))

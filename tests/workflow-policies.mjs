@@ -1344,6 +1344,7 @@ test('Paramètres closed without « Enregistrer »: every field of Génération 
     'generation-auto-video',
     'generation-confirm-replace',
     'generation-review-images',
+    'generation-smart-enrich',
     'generation-review',
     'generation-warm',
     'generation-models-dir',
