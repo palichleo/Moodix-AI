@@ -22,7 +22,6 @@ import { History, MAX_CONVERSATION_MESSAGES } from '../lib/history.mjs';
 import { nativeFields, uniqueCallIds } from '../lib/native-messages.mjs';
 import { problem } from '../lib/engine.mjs';
 import { briefMissing } from '../lib/video-brief.mjs';
-import { withVoiceNote } from '../public/voice-mode.mjs';
 
 /**
  * A turn of the chat from its first word to what is kept of it (0.6.31): the page (slices of
@@ -231,8 +230,6 @@ function page({
     thoughtTime,
     saysGo,
     saysYes,
-    // (0.6.557) A request of the conversation vocale (chatRequest, spoken).
-    withVoiceNote,
     readSSE,
     runSeries,
     takesOf,
@@ -3767,7 +3764,7 @@ test('the copies of an analysis are said gone at the next message, and once reop
 
 
 test('(0.6.558) « Oui. » to a proposal that asks nothing is its « Générer »; to its question, the answer', async () => {
-  // (Relecture A3) The voice says « La vidéo attend votre accord. »; answered « Oui. », the proposal was declined.
+  // (Relecture A3) A video that waits for an accord; answered « Oui. », the proposal was declined.
   for (const yes of ['Oui.', 'OK.', 'D’accord.', 'Ouais.']) {
     const studio = studioOf({ goes: true });
     const agent = page({
@@ -3963,8 +3960,7 @@ test('asked again once only: its own limit reached too, the turn ends as before'
   }
 });
 
-test('not asked again: an answer begun, a remote model, the conversation vocale, the reflection off', async () => {
-  const voiced = { next() {}, feed: words => words, called() {}, ended: () => '', told() {}, close() {} };
+test('not asked again: an answer begun, a remote model, the reflection off', async () => {
   const cases = [
     // An answer begun before the limit: kept as it is, as today.
     { chat: () => reflectedOnly('Un plan large montre') },
@@ -3973,8 +3969,6 @@ test('not asked again: an answer begun, a remote model, the conversation vocale,
       chat: () => reflectedOnly(''),
       state: { status: { state: 'ready', vision: true, busy: false, remote: { name: 'Claude' } } },
     },
-    // The conversation vocale reflects never (chatRequest, spoken).
-    { chat: () => reflectedOnly(''), state: { voice: { turn: () => voiced } } },
     // The reflection turned off by the user.
     { chat: () => reflectedOnly(''), state: { thinking: false } },
   ];

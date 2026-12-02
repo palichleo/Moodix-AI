@@ -40,8 +40,6 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
-import { setupVoiceSettings } from './voice-settings.mjs';
-import { appended, setupVoiceMode, withVoiceNote } from './voice-mode.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
@@ -2336,8 +2334,6 @@ function openSettings() {
   void refreshToken();
   // (0.6.452) The dictation: its model, a download under way, its settings.
   void dictationUI.load();
-  // (0.6.525) And the voice of the conversation vocale.
-  void voiceUI.load();
   Promise.all([
     api('bootstrap').then(response => response.json()),
     workflowsUI.refresh(),
@@ -2917,8 +2913,7 @@ const setInStudio = request => Boolean(state.studio?.accepts?.(request.tool || r
 /**
  * (0.6.551) Whether a proposal of this turn may bring the Studio on screen (PLAN.md, part 3: the view is never
  * stolen): only from the Chat or the Studio of its own conversation, the settings closed, nothing being typed in a
- * field. Else it is set off screen, and waits for its receipt to open it. (0.6.556, lot 7) In the conversation vocale
- * too: the mode goes on in the Studio and the Bobine (its pill), where the proposal is seen as it is said.
+ * field. Else it is set off screen, and waits for its receipt to open it.
  */
 function mayLead(talkId) {
   if (!shownHere(talkId) || !['chat', 'studio'].includes(state.view) || $('settings')?.open) return false;
@@ -3488,12 +3483,8 @@ function dropUnsentNote() {
   return thread;
 }
 
-/**
- * `talk`: who holds the conversation of the turn (state, or the conversation set aside, 0.6.81). (0.6.523) `spoken`:
- * a turn of the conversation vocale (public/voice-mode.mjs): its consigne at the end of the user's last message, the
- * consigne of the Chat unchanged (read again from the cache of llama.cpp), and no reflection.
- */
-function chatRequest(messages, tools = true, resources = true, talk = state, spoken = false) {
+/** `talk`: who holds the conversation of the turn (state, or the conversation set aside, 0.6.81). */
+function chatRequest(messages, tools = true, resources = true, talk = state) {
   const context = talk.conversationInstructions ?? (talk.messages?.length ? '' : state.globalInstructions || '');
   const instructions = context
     ? '\n\nContexte fourni par l’utilisateur au démarrage de cette conversation :\n' + context
@@ -3507,36 +3498,15 @@ function chatRequest(messages, tools = true, resources = true, talk = state, spo
           instructions,
       },
       // The consigne of a creation that failed is for the message it failed in, not the next ones.
-      ...(spoken ? withVoiceNote(settledNotes(messages)) : settledNotes(messages)),
+      ...settledNotes(messages),
     ],
     // The switch of the local model; a remote one reflects with the effort chosen for it (model-choice.mjs).
-    thinking: spoken ? false : state.status?.remote ? true : state.thinking,
+    thinking: state.status?.remote ? true : state.thinking,
     tools,
     resources,
     // The references the model knows are those of the conversation's project.
     project: talk.projectId || 'inbox',
   };
-}
-
-/**
- * (0.6.547) The conversation vocale turned on: the local model reads at once the start of the request its first
- * phrase will make (the consigne, the tools, the conversation so far; the phrase itself a placeholder), so that it
- * is not read after the phrase (server.mjs, /api/chat/warm). Nothing shown, nothing kept; never while a turn runs.
- */
-async function warmChat() {
-  const local = state.config.enginePath && state.config.modelPath;
-  if (state.status?.remote || state.generating || state.preparing || !local) return;
-  const history = [...state.messages, { role: 'user', content: '…' }];
-  try {
-    await fillCopies(history, { api, conversationId: state.conversationId });
-    await api('chat/warm', {
-      ...chatRequest(history, true, true, state, true),
-      ...(state.conversationId ? { conversationId: state.conversationId } : {}),
-      ...(state.view === 'studio' ? { inStudio: true } : {}),
-    });
-  } catch {
-    // Not read ahead: the first phrase reads it, as before.
-  }
 }
 
 /**
@@ -3870,8 +3840,7 @@ function sendAfterDictation() {
   );
 }
 /**
- * (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, as the voice sends
- * one (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
+ * (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation (it declines the proposal that waits, sendMessage; the model proposes again with it). (0.6.558, relecture B2)
  * Alone: the draft of the Chat (its words, its files) stays in its box. True once it has left, false when it could not:
  * its field keeps it then.
  */
@@ -4040,8 +4009,6 @@ async function sendMessage(event) {
   notice('');
   scrollToBottom();
   state.onChatSent?.();
-  // (0.6.523) Sent in the conversation vocale: the line to say read out of each answer (null otherwise).
-  const voiceTurn = state.voice?.turn() ?? null;
   // What a message keeps of the reflection of Moodix: its text, and how long it took once known.
   const thoughtOf = (view, reasoning) =>
     reasoning
@@ -4196,14 +4163,14 @@ async function sendMessage(event) {
       // (0.6.557) Whether the local model reflects for this request, as chatRequest and the line below ask it.
       const quietNow = cutReflection,
         reflected =
-          !(silent || briefing || quietNow) && !voiceTurn && !state.status?.remote && state.thinking !== false;
+          !(silent || briefing || quietNow) && !state.status?.remote && state.thinking !== false;
       cutReflection = false;
       let response;
       try {
         response = await api(
           'chat',
           {
-            ...chatRequest(history, allowTools, resourceReads < 8, talk(), Boolean(voiceTurn)),
+            ...chatRequest(history, allowTools, resourceReads < 8, talk()),
             // Only deciding whether to chain another tool: thinking would cost seconds for nothing shown.
             // A plan put to the user before a video is a few lines: no thinking either.
             // (0.6.557) Nor the request asked again after a reflection stopped by the limit of the output.
@@ -4232,8 +4199,6 @@ async function sendMessage(event) {
         }
         void assetsUI.refresh().catch(() => {});
       }
-      // (0.6.523) Its words withheld (an unseen image), or over a card: its line is not said.
-      voiceTurn?.next({ quiet: silent || briefing });
       await readSSE(response.body, chunk => {
         // The gauge of the message box is that of the conversation shown.
         if (shownHere(talkId)) contextMeter.observe(chunk);
@@ -4243,12 +4208,7 @@ async function sendMessage(event) {
         if (chunk.local_tool_request?.stills?.length) void assetsUI.refresh().catch(() => {});
         const choice = chunk.choices?.[0],
           delta = choice?.delta || {};
-        // (0.6.547) The name of a call, as soon as it comes (its arguments take seconds to write): what is sure of
-        // it is said at once (voice-mode.mjs, earlyPhrase).
-        const calledName = delta.tool_calls?.[0]?.function?.name;
-        if (voiceTurn && calledName) voiceTurn.called(calledName);
-        // (0.6.523) The line « VOIX : » never on screen, nor in what the conversation keeps.
-        if (!leaked) output += voiceTurn ? voiceTurn.feed(delta.content || '') : delta.content || '';
+        if (!leaked) output += delta.content || '';
         if (!leaked) {
           // With tools on offer, only what is unmistakably a call (a reply may quote the tags).
           const cut = output.search(
@@ -4263,12 +4223,6 @@ async function sendMessage(event) {
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
       });
-      // (0.6.523) What it held back at the end goes on screen; the line, the phrase of a creation or the first
-      // sentence is said.
-      if (voiceTurn) {
-        const rest = voiceTurn.ended(request);
-        if (!leaked) output += rest;
-      }
       // The stream ended: the Éclipse rests (a tool, or the answer written).
       view.waiting = false;
       markThinking(view, false);
@@ -4277,8 +4231,6 @@ async function sendMessage(event) {
         output = allowTools
           ? 'Je n’ai pas pu lancer cet outil : la génération est peut-être indisponible en ce moment (voir les réglages). Renvoyez votre demande pour que je réessaie.'
           : 'Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.';
-        // (0.6.547, D11) Said too in the conversation vocale, in place of the line that announced the creation.
-        voiceTurn?.told(output);
       }
       if (silent && !request) {
         // Nothing true to say about an unseen image: the image itself ends the turn.
@@ -5138,8 +5090,6 @@ async function sendMessage(event) {
     state.generating = false;
     state.waitingForModel = false;
     state.controller = null;
-    // (0.6.547) Stopped: a creation announced by its name and not made is not corrected (« stop » said its own).
-    voiceTurn?.close({ stopped: signal.aborted });
     endTurn();
     endWork(work);
     turnActions();
@@ -5652,83 +5602,8 @@ function showInStudio(record) {
 state.dictation = setupDictation({ api, icon, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
-state.dictation.adopt($('dictate'), 'chat', {
-  scope: () => state.conversationId ?? '',
-  // (0.6.523) The conversation vocale holds the microphone (Ctrl+M too).
-  held: () => (state.voice?.on() ? 'La conversation vocale écoute déjà.' : ''),
-});
+state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '' });
 state.dictation.watch(() => updateControls());
-/**
- * (0.6.523) La conversation vocale (public/voice-mode.mjs), on its button at the left of the dictation: a phrase heard
- * leaves as a message typed (which answers a proposal that waits in the Studio, « vas-y » its « Générer »), or goes
- * in the box while a creation is made, and leaves after it; « stop » ends the reply under way as « Annuler » does,
- * and a creation as its button of stop (0.6.537). (0.6.556, lot 7) It goes on in the Studio, the Bobine, the
- * Archives, where a proposal brings it, and opens the page a phrase asks for alone (« ouvre la bobine »).
- */
-state.voice = setupVoiceMode({
-  api,
-  notice,
-  icon,
-  dictation: state.dictation,
-  button: $('live'),
-  hooks: {
-    field: () => $('prompt'),
-    phase: () => {
-      const making = (state.status?.toolJob && !state.status.toolJob.blocked) || state.studio?.queueHolds?.();
-      if (making) return 'making';
-      // (0.6.547, L1) A card that waits runs nothing: a phrase leaves as a message typed, which answers it
-      // (sendMessage). (0.6.551) A proposal that waits in the Studio, its card of the Chat before.
-      if (state.studio?.proposing?.()) return '';
-      return state.generating || state.preparing ? 'reply' : '';
-    },
-    // (0.6.556, lot 7, h3) A page asked by a phrase alone, shown as its tab shows it; not while the page cannot move.
-    go: page => {
-      if ($('settings')?.open || state.updating || state.closingApp || state.loadingHistory) return false;
-      if (page === 'chat') showChat();
-      else if (page === 'studio') showStudio();
-      else if (page === 'bobine') showBobine();
-      // (Held by what holds its tab, as showLibrary is: « Voici les Archives. » never said from elsewhere.)
-      else if (page !== 'library') return false;
-      else if (state.projectWorking || state.preparing || state.operation || state.savingPreferences) return false;
-      else showLibrary();
-      return true;
-    },
-    // (0.6.556, D8) A proposal that waits in the Studio (its question too), or the last answer of Moodix a question.
-    waits: () => {
-      if (state.studio?.proposing?.()) return true;
-      const last = state.messages.at(-1);
-      return last?.role === 'assistant' && typeof last.content === 'string' && /\?\s*$/.test(spokenText(last.content));
-    },
-    interrupt: () => {
-      if (state.controller && !state.status?.toolJob && !state.studio?.proposing?.()) state.controller.abort();
-    },
-    // (0.6.537) « stop » during a creation: its button of stop pressed, where that button is shown (a proposal that
-    // waits for an accord runs nothing, and has none). On every page: the button is the Chat's, hidden or not.
-    stopWork: () => {
-      if ($('cancel').hidden) return false;
-      $('cancel').onclick();
-      return true;
-    },
-    // (0.6.547) The mode turned on: the start of its first request read ahead by the local model.
-    warmChat: () => void warmChat(),
-    // Said again after a « stop » that sent the last phrase back to the box: that phrase is let go.
-    send: (text, before = '') => {
-      const box = $('prompt');
-      if (before && box.value.trim() === before.trim()) box.value = '';
-      appended(box, text);
-      updateControls();
-      // (0.6.547, D3) « Envoyer » greyed (a work elsewhere, a failure that holds its card…): it stays in the box, and
-      // the mode knows it did not leave.
-      if ($('send').disabled) return false;
-      $('chat-form').requestSubmit();
-      return true;
-    },
-    write: text => {
-      appended($('prompt'), text);
-      updateControls();
-    },
-  },
-});
 // Paramètres › Moodix AI › Dictée: its model at once, its settings with « Enregistrer » (public/dictation-settings.mjs).
 const dictationUI = setupDictationSettings({
   $,
@@ -5738,12 +5613,9 @@ const dictationUI = setupDictationSettings({
   // Read after the rest of the settings: what it holds is what is kept, not a change to ask about.
   onLoaded: () => settingsGuard.markPartSaved('dictation'),
 });
-// (0.6.525) Paramètres › Moodix AI › Voix: the voice of the conversation vocale, installed or taken away at once.
-const voiceUI = setupVoiceSettings({ $, api, voice: state.voice });
 $('settings').addEventListener('close', () => {
   dictationUI.revert();
   dictationUI.close();
-  voiceUI.close();
 });
 const studioUI = setupStudio({
   api,

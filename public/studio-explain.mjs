@@ -5,8 +5,8 @@ import { formatOf } from './formats.mjs';
  * (0.6.95), and while its take is made (0.6.540). In the Chat the user reads the words of Moodix over the card of
  * the proposal; in the Studio nothing said what was meant unless they opened the chat of the Agent again.
  *
- * (0.6.540) One sentence, the summary of the mock-up of 1/12 (summaryOf): what the call says of itself, the line
- * « VOIX : », the first sentence of the words of Moodix AI; when there is none (the local model often calls its
+ * (0.6.540) One sentence, the summary of the mock-up of 1/12 (summaryOf): what the call says of itself, the
+ * first sentence of the words of Moodix AI; when there is none (the local model often calls its
  * tool without a word), the application says the proposal itself, from what it holds. Nothing more is asked of
  * the model for it: the local chat model follows long instructions badly, what must hold comes from the
  * application.
@@ -131,13 +131,6 @@ function argumentsOf(request) {
     return {};
   }
 }
-/** The line « VOIX : » at the head of the words of the model (voice-mode.mjs asks it for), without its marks. */
-const VOICE_HEAD = /^\s*(?:[*_]{1,2})?\s*voix\s*(?:[*_]{1,2})?\s*[:：]\s*(?:[*_]{1,2})?[ \t]*/i;
-function voiceLine(said) {
-  const found = VOICE_HEAD.exec(String(said ?? ''));
-  if (!found) return '';
-  return plainWords(String(said).slice(found[0].length).split('\n')[0].replace(/[*_]+\s*$/, ''));
-}
 /**
  * The first sentence of the words of the model, in plain words, when it is a true one: of its first line, not a
  * list, a title, a quote or a code, not one that ends on « : », nor of fewer than three words (« Voici : »,
@@ -153,21 +146,21 @@ export function firstSentence(said) {
 }
 /**
  * (0.6.540) The summary of a proposal at the top of the Studio (PLAN.md of 1/12, part 4), in this order: what the
- * call says of itself (`resume`, then `intention`, which a video asks for: « shown on the card »), the line
- * « VOIX : » of the words of Moodix AI, their first sentence; else the sentence of the application. `spoken`:
+ * call says of itself (`resume`, then `intention`, which a video asks for: « shown on the card »), the first
+ * sentence of the words of Moodix AI; else the sentence of the application. `spoken`:
  * false for that last one, headed « Proposition » (the application speaks, not Moodix AI).
  */
 export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
   const args = argumentsOf(request),
     own = ['resume', 'intention'].map(key => (typeof args[key] === 'string' ? plainWords(args[key]) : '')),
-    words = own.find(Boolean) || voiceLine(said) || firstSentence(said);
+    words = own.find(Boolean) || firstSentence(said);
   if (words) return { words: typeset(words), spoken: true };
   return { words: typeset(proposalSentence(request, { purpose })), spoken: false };
 }
 
 /**
  * (0.6.553, the mock-up of 1/12, f1) The summary of a film of the Chat over the field of the Bobine: the words of
- * Moodix AI in the Chat for its call (`said`: its line « VOIX : », its first sentence), else the first sentence of what
+ * Moodix AI in the Chat for its call (`said`: its first sentence), else the first sentence of what
  * the Bobine's Moodix AI said as it laid it (`say`), else the number of its plans.
  */
 export function filmSummary({ said = '', call = null, say = '', count = 0 } = {}) {
@@ -264,10 +257,10 @@ export function foldPrompt({ node, icon, field, box, state, onToggle = () => {} 
 }
 
 /**
- * (0.6.551) « vas-y », and only that, to a proposal that waits for « Générer » (typed, or said in the conversation
- * vocale, which sends it as typed): its « Générer » (app.js, sendMessage). Any other words answer it as a message.
+ * (0.6.551) « vas-y », and only that, typed to a proposal that waits for « Générer »: its « Générer » (app.js,
+ * sendMessage). Any other words answer it as a message.
  */
-// (0.6.560, his trial of 1/12 in the conversation vocale) « vas-y génère pour voir », « ouais vas-y vas-y génère »,
+// (0.6.560, his trial of 1/12: said then, typed since) « vas-y génère pour voir », « ouais vas-y vas-y génère »,
 // « vas-y génère, génère » were taken for messages: the proposal was declined, Moodix AI wrote it all again and it
 // waited again. Words of going (one at least) among words of accord and small words, and nothing else.
 const GOES = ['vas y', 'allez y', 'go', 'lance', 'lance la', 'lance le', 'lance ça', "c'est parti", 'génère', 'genere'],
@@ -299,8 +292,8 @@ export function saysGo(text) {
 }
 /**
  * (0.6.558, relecture A3) An accord alone: « Oui. », « OK. », « D’accord. », « Ouais. », « Parfait. ». To a proposal
- * that waits without a question, it is a « vas-y » (the voice says « La vidéo attend votre accord. »: answered so, it
- * was declined); to a question, it is the answer (app.js, sendMessage).
+ * that waits without a question, it is a « vas-y » (answered so, it was declined); to a question, it is the answer
+ * (app.js, sendMessage).
  */
 const YES =
   /^(?:oui|ouais|ok|okay|d[’']accord|parfait|bien sûr)(?:[\s,]+(?:oui|ok|d[’']accord|merci|parfait))*[\s.!…]*$/iu;

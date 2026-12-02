@@ -8458,22 +8458,22 @@ test('(0.6.552) the dictation answers a question in its own place, first for Ctr
   assert.match(source, /const ORDER = \['ask', 'studio', 'bobine', 'chat'\];/);
 });
 
-test('(0.6.540) the summary: the call, the line « VOIX : », the first sentence, else the Studio', async () => {
+test('(0.6.540) the summary: the call, the first sentence, else the Studio', async () => {
   const { summaryOf, firstSentence } = await import('../public/studio-explain.mjs');
   const call = args => ({ call: { function: { name: 'create_video', arguments: JSON.stringify(args) } } });
   const astronaut = 'Une astronaute marche sur Mars au couchant.',
     request = { ...call({ prompt: 'x', intention: astronaut }), mediaType: 'video' };
   const spaced = text => text.replace(/ /g, ' ');
   // The intention a video asks for (« shown on the card of the proposal »), before any word of the message.
-  const voice = 'VOIX : Autre chose.\n\nEt encore.';
+  const voice = 'Autre chose.\n\nEt encore.';
   assert.deepEqual(summaryOf({ said: voice, request }), { words: astronaut, spoken: true });
   // `resume`, were the tools to ask for it (not asked today), before the intention.
   const resumed = summaryOf({ request: call({ resume: 'Un phare la nuit.', intention: 'Autre.' }) });
   assert.equal(resumed.words, 'Un phare la nuit.');
-  // An intention left empty: the next one, the line « VOIX : » (with its marks), and only it.
+  // An intention left empty: the next one, the first sentence of its words, and only it.
   const image = { tool: 'create_image', workflowName: 'Krea 2', call: { function: { arguments: '{"intention":""}' } } };
   const voiced = summaryOf({
-    said: '**VOIX :** Un phare seul sur sa falaise.\n\nUn phare, la nuit, en tempête.',
+    said: 'Un phare seul sur sa falaise.\n\nUn phare, la nuit, en tempête.',
     request: image,
   });
   assert.deepEqual(voiced, { words: 'Un phare seul sur sa falaise.', spoken: true });

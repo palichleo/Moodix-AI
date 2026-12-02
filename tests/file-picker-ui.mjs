@@ -52,7 +52,6 @@ async function pickerUI() {
     // The dictation, read as the settings open (0.6.452): nor is it.
     dictationUI: { load: async () => {} },
     // The voice, read as the settings open (0.6.525): nor is it.
-    voiceUI: { load: async () => {} },
     // The state of the Hugging Face token, read as the settings open (0.6.479): nor is it.
     refreshToken: async () => {},
     document: { querySelectorAll: () => buttons },

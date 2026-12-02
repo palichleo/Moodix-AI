@@ -174,7 +174,6 @@ function joined(chunks, total) {
  * The sound brought to 16 kHz by the browser itself (its filter keeps what is above from folding back), for a browser
  * that does not bring the microphone to a context at 16 kHz (Firefox): Chromium hears it at 16 kHz from the start, and
  * nothing is read back from an AudioBuffer there (Brave, in its strict protection, gives noise back from one).
- * (0.6.523) Exported for the phrases of the conversation vocale (public/voice-mode.mjs).
  */
 export async function resampled(samples, rate, Offline) {
   if (rate === RATE) return samples;

@@ -73,7 +73,6 @@ import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs'
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
 import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
-import { Voice, nodeStream } from './lib/voice.mjs';
 import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -184,12 +183,6 @@ const staticFiles = new Map([
   ['/dictation.mjs', ['dictation.mjs', 'text/javascript; charset=utf-8']],
   ['/dictation-worklet.mjs', ['dictation-worklet.mjs', 'text/javascript; charset=utf-8']],
   ['/dictation-settings.mjs', ['dictation-settings.mjs', 'text/javascript; charset=utf-8']],
-  // (0.6.523) The conversation vocale: its mode, its voice, the words as a voice says them.
-  ['/voice-chain.mjs', ['voice-chain.mjs', 'text/javascript; charset=utf-8']],
-  ['/voice-settings.mjs', ['voice-settings.mjs', 'text/javascript; charset=utf-8']],
-  ['/voice-mode.mjs', ['voice-mode.mjs', 'text/javascript; charset=utf-8']],
-  ['/voice-out.mjs', ['voice-out.mjs', 'text/javascript; charset=utf-8']],
-  ['/voice-words.mjs', ['voice-words.mjs', 'text/javascript; charset=utf-8']],
 ]);
 
 // (0.6.400) A part of an address, read as it was written. One badly written (« %E0 ») is refused: it was an
@@ -369,8 +362,6 @@ export async function createApplication({
   llamaBuilds: givenLlamaBuilds = null,
   // (0.6.451) The dictation (lib/dictation.mjs); tests pass their own.
   dictation: givenDictation = null,
-  // (0.6.524) The voice of the conversation vocale (lib/voice.mjs); tests pass their own.
-  voice: givenVoice = null,
   // (0.6.459) What reads the film of a take for the timeline of the Bobine (lib/take-film.mjs); tests pass their own.
   takeFilm: givenTakeFilm = null,
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
@@ -587,8 +578,6 @@ export async function createApplication({
   let modelOperation = Promise.resolve();
   let pickingFile = false;
   let savingGeneration = false;
-  // (0.6.547) The start of a request of the conversation vocale being read ahead (/api/chat/warm): one at a time.
-  let chatWarming = false;
   // (0.6.429) Films of the Bobine being assembled (several files for « Un fichier par prise », one after the
   // other). Nothing counted them: « Redémarrer », an update or new settings of the generation closed the
   // engine under a film that had taken minutes.
@@ -1076,17 +1065,6 @@ export async function createApplication({
       ],
       cardBusy: () => runtime.active,
     }).load());
-  // (0.6.524) La voix de la conversation vocale: Pocket TTS in a process of its own, on the processor.
-  // (0.6.525) Installed from Paramètres › Moodix AI › Voix: its files from the catalog of the downloads.
-  const voice =
-    givenVoice ??
-    new Voice({
-      dataDir,
-      modelsDir,
-      spawnProcess,
-      root,
-      catalogPath: builtinWorkflowDir ? join(builtinWorkflowDir, '..', 'downloads.json') : join(dataDir, 'no-downloads'),
-    });
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -1569,9 +1547,6 @@ export async function createApplication({
         return send(200, { ...llamaBuilds.status(), ours: llamaBuilds.owns(config.enginePath) });
       // (0.6.451) La dictée: whether its model is here, its download, its engine and its settings.
       if (path === '/api/dictation' && req.method === 'GET') return send(200, await dictation.status());
-      // (0.6.524) The voice of the conversation vocale: whether it is here; without it, the page speaks with the
-      // voice of the system.
-      if (path === '/api/voice' && req.method === 'GET') return send(200, await voice.status());
       if (path === '/api/components' && req.method === 'GET') {
         // The Update tab asks once when it opens and again on its button: two at once share one answer.
         componentsCheck ||= (async () =>
@@ -1653,9 +1628,7 @@ export async function createApplication({
         }
         const left = new AbortController();
         res.once('close', () => left.abort());
-        // (0.6.537) From the conversation vocale (?live=1): its words of stop among those to expect.
-        const live = requestURL.searchParams.get('live') === '1';
-        return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal, live }));
+        return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal }));
       }
       // (0.6.548) The maquette of a video (lib/maquette.mjs): what the cube lacks, the depths of a scene for the page.
       if (req.method === 'GET' && path === '/api/studio/maquette') return send(200, await maquette.status());
@@ -2045,8 +2018,6 @@ export async function createApplication({
         chat.busy ||
         // (0.6.454) A dictation being written: what was said is kept nowhere, and was lost.
         dictation.busy ||
-        // (0.6.524) Nor a phrase being said.
-        voice.busy ||
         saving ||
         savingSettings ||
         savingGeneration ||
@@ -2157,31 +2128,6 @@ export async function createApplication({
       if (path === '/api/dictation/warm') {
         dictation.warm();
         return send(202, {});
-      }
-      // (0.6.524) The voice: started while the user speaks; a phrase said, its WAV streamed to the page as Pocket
-      // makes it (given up when the page lets it go: « stop »); « stop » in the voice too.
-      if (path === '/api/voice/warm') {
-        voice.warm();
-        return send(202, {});
-      }
-      if (path === '/api/voice/stop') return send(200, { stopped: await voice.hush() });
-      // (0.6.525) Paramètres › Moodix AI › Voix: « Télécharger », « Annuler », « Retirer », at once.
-      if (path === '/api/voice/download') return send(202, await voice.download());
-      if (path === '/api/voice/cancel') {
-        voice.cancel();
-        return send(200, await voice.status());
-      }
-      if (path === '/api/voice/remove') return send(200, await voice.remove());
-      if (path === '/api/voice/speak') {
-        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
-        if (typeof body.text !== 'string') throw problem('Rien à dire.');
-        const left = new AbortController();
-        res.once('close', () => left.abort());
-        const sound = nodeStream(await voice.speak(body.text, { signal: left.signal }));
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
-        sound.once('error', () => res.destroy());
-        sound.pipe(res);
-        return;
       }
       // The chat models reached by an address (Paramètres › Moodix AI) and the accounts of the user.
       // Keys and tokens stay here: the page only learns whether one is kept.
@@ -3145,8 +3091,6 @@ export async function createApplication({
         // (0.6.454) And the engine of the dictation (3 GB on the processor, 3.6 GB on the card), started again at
         // the next click on the microphone.
         await dictation.unload().catch(error => console.error('Arrêt de la dictée :', error.message));
-        // (0.6.524) And the voice of the conversation vocale.
-        await voice.unload().catch(error => console.error('Arrêt de la voix :', error.message));
         return send(200, status());
       }
       if (path === '/api/context') {
@@ -3181,31 +3125,6 @@ export async function createApplication({
           res.off('close', abort);
         }
         return;
-      }
-      // (0.6.547) The conversation vocale turned on: the start of its next request (the consigne, the tools, the
-      // conversation so far, a placeholder for the phrase to come) read by the local model at once, one token
-      // written and thrown away, so that the first phrase is not answered after reading them (4.5 s, 6 592 tokens).
-      // Nothing is shown nor kept. Never while an answer or a creation runs; a message sent meanwhile waits in
-      // llama.cpp (one slot) for what it would have read itself.
-      if (path === '/api/chat/warm') {
-        const idle = () =>
-          chat.local && chat.state === 'ready' && !chat.busy && !runtime.active && !chatWarming &&
-          !savingSettings && !savingGeneration && !pickingFile && !clearingHistory;
-        if (!idle()) return send(200, { warmed: false });
-        chatWarming = true;
-        try {
-          const payload = chatPayload(body, chat.vision, 1);
-          await includeTools(payload, body);
-          payload.stream = false;
-          delete payload.stream_options;
-          const upstream = await chat.request(payload, { signal: AbortSignal.timeout(60000) });
-          await upstream.text();
-          return send(200, { warmed: upstream.ok });
-        } catch {
-          return send(200, { warmed: false });
-        } finally {
-          chatWarming = false;
-        }
       }
       if (path !== '/api/chat') throw problem('Route introuvable.', 404);
       if (savingSettings || savingGeneration || pickingFile)
@@ -3745,7 +3664,6 @@ export async function createApplication({
         () => runtime.close(),
         () => generation.close(),
         () => dictation.close(),
-        () => voice.close(),
         () => chatgpt.close?.(),
         () => openrouter.close(),
         () => chat.stop(),

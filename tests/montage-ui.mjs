@@ -6792,7 +6792,7 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
   // Nothing holds it: said so to its card.
   assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
   // (0.6.553) With the words of Moodix AI in the Chat, for its summary over the field.
-  const said = 'VOIX : Un astronaute marche sur la Lune, puis regarde la Terre.\n\nJe le pose dans la Bobine.';
+  const said = 'Un astronaute marche sur la Lune, puis regarde la Terre.\n\nJe le pose dans la Bobine.';
   const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute', said });
   // Its name is taken in the project: « … 2 ». Kept at once, empty.
   assert.deepEqual([made.project, made.name, made.id === before], ['inbox', 'Un film d’astronaute 2', false]);
@@ -6814,7 +6814,7 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
     THREE.add.map(item => [item.text, 10, 'ltx25']),
   );
   // (0.6.553, the mock-up of 1/12, f1) Its summary over the field, in the place of « 3 prises du Chat »: « MOODIX AI »,
-  // the line « VOIX : » of the Chat, « ‹ Chat » back to the conversation. Its three takes lit; « Créer » waits.
+  // the first sentence of the Chat, « ‹ Chat » back to the conversation. Its three takes lit; « Créer » waits.
   assert.equal(find(box(), 'bobine-ask-facts').length, 0);
   const [summary] = find(box(), 'bobine-said');
   assert.deepEqual(

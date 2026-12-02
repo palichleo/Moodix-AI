@@ -6634,7 +6634,7 @@ export function setupStudio({
    * they decline; rejects when the turn is stopped. `said`: the words Moodix AI wrote for it, said at
    * the top of the screen meanwhile ('' when it wrote none: the Studio says the proposal in a sentence
    * of its own, 0.6.95); `purpose`: 'character', the image of a character made for a replacement.
-   * (0.6.551) `show`: false when the page may not be taken there (the user elsewhere, typing, in the voice mode):
+   * (0.6.551) `show`: false when the page may not be taken there (the user elsewhere, typing):
    * the proposal is set all the same, and waits off screen for its receipt in the Chat to open it.
    */
   function propose(request, signal, { said = '', purpose = '', show = true } = {}) {

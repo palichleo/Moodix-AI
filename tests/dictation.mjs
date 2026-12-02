@@ -10,7 +10,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   DEFAULT_WORDS,
   Dictation,
-  LIVE_WORDS,
   MAX_SECONDS,
   MODEL,
   PROJECTOR,
@@ -18,9 +17,7 @@ import {
   batchThreads,
   defaultThreads,
   dictationSettings,
-  echoesWords,
   latinOnly,
-  withoutEcho,
   vocabulary,
   wavSeconds,
 } from '../lib/dictation.mjs';
@@ -107,46 +104,16 @@ test('the words to expect: the user’s first, then the names of the models and 
   assert.equal(vocabulary(DEFAULT_WORDS), 'Moodix, Moodix AI, LoRA, prompt, 4K');
 });
 
-test('(0.6.556) a breath written as the list of the words to expect is nothing said', () => {
-  const prompt = vocabulary(`${LIVE_WORDS}, ${DEFAULT_WORDS}`);
-  // As the bench of lot 7 had them back (a breath of 0.25 to 0.4 s, a cough).
-  assert.equal(echoesWords(prompt, prompt), true);
-  assert.equal(echoesWords('Stop, Arrête, Chut, Attends, Bobine, Studio (language: fr).', prompt), true);
-  for (const said of ['Stop.', 'Ouvre la bobine.', 'Stop, arrête, chut, ça suffit.', 'Bobine, studio.', ''])
-    assert.equal(echoesWords(said, prompt), false, said);
-  // (0.6.558, relecture A1) Shouted again and again, a word of stop is one: it was erased, and stopped nothing.
-  const shouted = ['Stop. Stop. Stop.', 'Stop, stop, stop.', 'Arrête, arrête, arrête.', 'Attends, attends, attends.'];
-  for (const said of [...shouted, 'Stop, arrête, chut.', 'Bobine. Bobine. Bobine.'])
-    assert.equal(echoesWords(said, prompt), false, said);
-});
-
-test('(0.6.560) the list of words said back at the head of his words goes, his words stay', () => {
-  const prompt = vocabulary(LIVE_WORDS + ', ' + DEFAULT_WORDS, ['LTX 2.5', 'Upscale vidéo (Real-ESRGAN ×2)', 'Wan 2.2']);
-  // As his trial of 1/12 had them: the whole list, the mark of the language, then what he said.
-  assert.equal(withoutEcho(prompt + ' (language: fr) vas-y génère, génère', prompt), 'vas-y génère, génère');
-  // The list alone, whole (echoesWords missed it: « LTX 2.5 » was cut at its point) or cut short.
-  assert.equal(withoutEcho(prompt + ' (language: fr)', prompt), '');
-  assert.equal(withoutEcho(prompt, prompt), '');
-  assert.equal(withoutEcho('Stop, Arrête, Chut, Attends, Bobine, Studio (language: fr).', prompt), '');
-  // His own words, even those of the list.
-  for (const said of ['Stop, arrête, chut, ça suffit.', 'Stop. Stop. Stop.', 'Ouvre le studio.', 'Studio, Archives, Chat', ''])
-    assert.equal(withoutEcho(said, prompt), said);
-  // A sign of another writing at the head of French words (« 嗯。 ouais vas-y »).
+test('(0.6.560) a sign of another writing at the head of French words is left out', () => {
+  // « 嗯。 ouais vas-y » (his trial of 1/12): the signs of Chinese, Japanese and Korean, not his words.
   assert.equal(latinOnly('嗯。 ouais vas-y vas-y génère'), 'ouais vas-y vas-y génère');
   assert.equal(latinOnly('mets du 720 p'), 'mets du 720 p');
 });
 
-test('(0.6.558) a dictation of names of the list stays, out of the conversation vocale', async t => {
+test('(0.6.569) a dictation of names of the list of words to expect is the user’s, and stays', async t => {
   const names = async () => ['Krea 2', 'MOSS Image', 'Qwen-Image-Edit'],
     { dictation } = await setup(t, { names, env: { FAKE_TEXT: 'Krea 2, MOSS Image, Qwen-Image-Edit.' } });
   assert.equal((await dictation.transcribe(wav(1))).text, 'Krea 2, MOSS Image, Qwen-Image-Edit.');
-  // In the conversation vocale, where a breath came back so: nothing was said.
-  assert.equal((await dictation.transcribe(wav(1), { live: true })).text, '');
-});
-
-test('(0.6.558) « Stop. Stop. Stop. » heard in the conversation vocale is written, to stop', async t => {
-  const { dictation } = await setup(t, { env: { FAKE_TEXT: 'Stop. Stop. Stop.' } });
-  assert.equal((await dictation.transcribe(wav(1), { live: true })).text, 'Stop. Stop. Stop.');
 });
 
 test('a WAV is taken only as the page makes it, and its length is read from it', () => {

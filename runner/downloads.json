@@ -789,42 +789,6 @@
       "url": "https://spdx.org/licenses/Apache-2.0.html"
     }
   },
-  "pocket-tts-french-model.safetensors": {
-    "repo": "kyutai/pocket-tts-without-voice-cloning",
-    "revision": "1e08e6a23401048648a9fdcfde2f89348215c2a7",
-    "path": "languages/french/model.safetensors",
-    "size": 219029196,
-    "sha256": "56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699",
-    "license": {
-      "name": "CC-BY-4.0",
-      "url": "https://spdx.org/licenses/CC-BY-4.0.html",
-      "limits": "Pocket TTS de Kyutai : usage personnel et commercial permis, en citant Kyutai (fait dans les notices)."
-    }
-  },
-  "pocket-tts-french-tokenizer.json": {
-    "repo": "kyutai/pocket-tts-without-voice-cloning",
-    "revision": "8843db76457a91db32077edf8dfcd1c0e3e755fd",
-    "path": "languages/french/tokenizer.json",
-    "size": 246403,
-    "sha256": "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f",
-    "license": {
-      "name": "CC-BY-4.0",
-      "url": "https://spdx.org/licenses/CC-BY-4.0.html",
-      "limits": "Pocket TTS de Kyutai : usage personnel et commercial permis, en citant Kyutai (fait dans les notices)."
-    }
-  },
-  "pocket-tts-french-estelle.safetensors": {
-    "repo": "kyutai/pocket-tts-without-voice-cloning",
-    "revision": "a7056f505a4a8ca72d8b5fb1440071d6f1a35739",
-    "path": "languages/french/embeddings/estelle.safetensors",
-    "size": 7571256,
-    "sha256": "d9efd55657f74ba9483caec23f9fd1d155e121b058feef86af3760d54ea8aa15",
-    "license": {
-      "name": "CC-BY-4.0",
-      "url": "https://spdx.org/licenses/CC-BY-4.0.html",
-      "limits": "Pocket TTS de Kyutai : usage personnel et commercial permis, en citant Kyutai (fait dans les notices)."
-    }
-  },
   "TRELLIS-image-large": {
     "repo": "microsoft/TRELLIS-image-large",
     "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",

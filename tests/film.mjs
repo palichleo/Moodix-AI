@@ -332,8 +332,8 @@ test('(0.6.553) the page lays a film at once in the Bobine, without holding the 
 test('(0.6.553) the summary of a film over the field of the Bobine: the Chat, else the Bobine, else its plans',
   async () => {
   const { filmSummary } = await import('../public/studio-explain.mjs');
-  // The line « VOIX : » of the words of Moodix AI in the Chat, then their first sentence.
-  const voiced = 'VOIX : Un phare au crépuscule, une femme entre.\n\nJe le pose.';
+  // The first sentence of the words of Moodix AI in the Chat.
+  const voiced = 'Un phare au crépuscule, une femme entre.\n\nJe le pose.';
   assert.equal(
     filmSummary({ said: voiced, say: 'Trois plans.', count: 3 }),
     'Un phare au crépuscule, une femme entre.',

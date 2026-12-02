@@ -326,7 +326,7 @@ test('every source names its licence, as the table of the notices gives it; one 
     } else
       assert.match(
         license.name,
-        // (0.6.525) CC-BY-4.0: Pocket TTS, the voice of the conversation vocale; Kyutai is credited in the notices.
+        // (CC-BY-4.0 was that of Pocket TTS, the voice of the conversation vocale, taken away in 0.6.569; still free.)
         /^(Apache-2\.0|MIT|BSD-3-Clause|CC-BY-4\.0)$/,
         file + ': neither free nor marked with conditions',
       );
