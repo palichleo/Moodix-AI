@@ -18,7 +18,12 @@ class Element {
     Object.assign(this, { tag, className, textContent, children: [], dataset: {}, attributes: {}, hidden: false, value: '', style: {} });
     // The classes it gains and loses while shown (« is-playing » on the button of a sound).
     const marks = (this.marks = new Set());
-    this.classList = { add: name => marks.add(name), remove: name => marks.delete(name) };
+    this.classList = {
+      add: name => marks.add(name),
+      remove: name => marks.delete(name),
+      // (0.6.582) « Reprendre » marks its short titles (project-navigation.mjs, renderResume).
+      toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)),
+    };
   }
   append(...items) {
     for (const item of items) if (item instanceof Element) item.parent = this;

@@ -25,6 +25,11 @@ class Element {
     this.classList = {
       add: name => (element.className = `${element.className} ${name}`.trim()),
       remove() {},
+      // (0.6.582) « Reprendre » marks its short titles (project-navigation.mjs, renderResume).
+      toggle(name, on) {
+        const names = element.className.split(' ').filter(item => item && item !== name);
+        element.className = [...names, ...(on ? [name] : [])].join(' ');
+      },
     };
   }
   get lastChild() {
