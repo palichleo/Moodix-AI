@@ -28,6 +28,13 @@
       "required": true,
       "formats": ["pth"],
       "note": "dinov2_vitl14_reg4_pretrain.pth (Meta, Apache-2.0)."
+    },
+    "cutout": {
+      "label": "Détourage (BiRefNet)",
+      "folder": "3d",
+      "required": true,
+      "formats": ["safetensors"],
+      "note": "birefnet_general_fp16.safetensors (BiRefNet, MIT) : détoure l’objet quand le fond de l’image n’est pas uni."
     }
   },
   "parameters": {
@@ -49,10 +56,11 @@
   },
   "template": {
     "name": "Objet 3D TRELLIS",
-    "description": "Makes a 3D object (GLB, coloured) from one image of it on a plain background.",
+    "description": "Makes a 3D object (GLB, coloured) from one image of it; its background is cut automatically.",
     "components": {
       "model": { "policy": "fixed", "asset": "select-local-model" },
-      "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" }
+      "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" },
+      "cutout": { "policy": "fixed", "asset": "select-local-cutter" }
     },
     "parameters": {
       "seed": { "policy": "random", "type": "integer" },

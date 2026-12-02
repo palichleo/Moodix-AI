@@ -114,7 +114,8 @@ const MODE_OF_VERB = {
 /**
  * (0.6.555) The page Objet 3D: why its prompt is greyed, what « Générer » waits for, the word of its case. The engine
  * refuses an image whose background is not plain before the card is used (runner/objects/cutout.py, REFUSED): that
- * image keeps « Générer » greyed, the reason in its bubble, until another is given (objectHeld).
+ * image keeps « Générer » greyed, the reason in its bubble, until another is given (objectHeld). (0.6.573) Only
+ * a workflow of one's own without the file of BiRefNet still refuses so: the shipped one cuts any background.
  */
 const OBJECT_PAGE = {
   needless: name => `${name} n’a pas besoin de prompt : il part de l’image.`,

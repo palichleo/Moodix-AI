@@ -1,11 +1,13 @@
-"""The background of an image cut, when it is plain (written for Moodix, 30/11/2026; no model).
+"""The background of an image cut (written for Moodix, 30/11/2026).
 
-The colour of the background is read on the edge of the image; background is what looks like it (or is its
-shadow: the same hue, darker) and touches the edge. An image whose edge is not of one colour is refused: a model
-that cuts any background (rembg and its kind) would be one more download, and none was chosen yet. An image that
-has its transparency already is taken as it is.
+A plain background is cut without a model: its colour is read on the edge of the image; background is what looks
+like it (or is its shadow: the same hue, darker) and touches the edge. An image that has its transparency already
+is taken as it is. Measured on 30/11 (F:\\Programmation\\essai-3d): 1.6 to 2.0 s for a photo of 1024 px, on the
+processor.
 
-Measured on 30/11 (F:\\Programmation\\essai-3d): 1.6 to 2.0 s for a photo of 1024 px, on the processor.
+(0.6.573, his word of 2/12: « on détoure l'image automatiquement quand c'est comme ça ») Any other background is
+cut by a model, BiRefNet (runner/models/birefnet.py; the network TRELLIS.2 itself cuts with), when its file is
+given: cut_any. Without that file such an image is still refused, with the reason.
 """
 
 import numpy as np
@@ -21,6 +23,10 @@ WORK_SIDE = 512
 # The words the user reads when the background is not plain (runner/pipelines/trellis.py). (0.6.555) Short: the
 # Studio says them under its screen and in the bubble of « Générer » (« trop de texte, c'est chiant »).
 REFUSED = 'Le fond de cette image n’est pas uni : prenez une image sur fond uni, ou détourée.'
+# (0.6.573) What the model kept of the image is nothing: said as short.
+NOTHING_FOUND = 'Aucun objet n’a été trouvé dans cette image : essayez-en une autre.'
+# What preprocess_image of TRELLIS keeps as the object: the pixels more opaque than this (runner/trellis/pipeline.py).
+KEPT = 0.8 * 255
 
 
 def transparent(image):
@@ -99,6 +105,24 @@ def cut(image):
     w, h = image.size
     alpha = Image.fromarray(((~is_background) * 255).astype(np.uint8)).resize((w, h), Image.Resampling.BILINEAR)
     alpha = alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.2))
+    out = image.convert('RGB')
+    out.putalpha(alpha)
+    return out
+
+
+def cut_any(image, weights, device):
+    """A PIL image on any background → an RGBA image whose background is transparent, cut by BiRefNet (`weights`:
+    its safetensors file). The network is on `device` for this cut only. ValueError(NOTHING_FOUND) when it keeps
+    nothing of the image."""
+    from runner.models import birefnet
+
+    model = birefnet.load(weights, device)
+    try:
+        alpha = birefnet.matte(model, image)
+    finally:
+        del model
+    if int(np.asarray(alpha).max()) <= KEPT:
+        raise ValueError(NOTHING_FOUND)
     out = image.convert('RGB')
     out.putalpha(alpha)
     return out

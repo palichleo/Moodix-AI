@@ -561,6 +561,48 @@ class FamilyTests(unittest.TestCase):
             json.loads(p.read_text(encoding='utf-8')).get('pipeline') == 'trellis'
             for p in (ROOT / 'runner' / 'workflows').glob('*.json')))
 
+    def test_any_background_is_cut_by_the_model_and_an_image_with_no_object_is_said(self):
+        # (0.6.573) « on détoure l'image automatiquement »: what BiRefNet keeps is the object, the rest transparent.
+        from unittest import mock
+
+        from runner.models import birefnet
+
+        image = Image.fromarray(np.random.default_rng(5).integers(0, 256, (60, 90, 3), dtype=np.uint8))
+        self.assertIsNone(cutout.cut(image))
+        kept = np.zeros((60, 90), np.uint8)
+        kept[10:40, 20:70] = 255
+        asked = []
+
+        def load(weights, device):
+            asked.append((weights, device))
+            return 'network'
+
+        with mock.patch.object(birefnet, 'load', load), \
+                mock.patch.object(birefnet, 'matte', lambda model, picture: Image.fromarray(kept, 'L')):
+            cut = cutout.cut_any(image, 'birefnet.safetensors', 'cpu')
+        self.assertEqual(asked, [('birefnet.safetensors', 'cpu')])
+        self.assertEqual((cut.mode, cut.size), ('RGBA', (90, 60)))
+        self.assertTrue(np.array_equal(np.asarray(cut)[:, :, 3], kept))
+        self.assertTrue(np.array_equal(np.asarray(cut)[:, :, :3], np.asarray(image)))
+        # The object it keeps is the one TRELLIS reads (the pixels more opaque than 80 %).
+        from runner.trellis import pipeline
+
+        self.assertEqual(pipeline.preprocess_image(cut).size, (518, 518))
+        # Nothing kept: said in French and short, before anything of TRELLIS is loaded.
+        with mock.patch.object(birefnet, 'load', load), \
+                mock.patch.object(birefnet, 'matte', lambda model, picture: Image.new('L', picture.size, 90)):
+            with self.assertRaises(ValueError) as nothing:
+                cutout.cut_any(image, 'birefnet.safetensors', 'cpu')
+        self.assertEqual(str(nothing.exception), cutout.NOTHING_FOUND)
+        self.assertIn('Aucun objet', cutout.NOTHING_FOUND)
+        # The family asks for the file, and the shipped workflow names it.
+        from runner.registry import families
+
+        self.assertTrue(families()['trellis']['components']['cutout']['required'])
+        shipped = json.loads((ROOT / 'runner' / 'workflows' / 'ae5dafa6-568a-4524-9e00-0d44cc0e38ca.json')
+                             .read_text(encoding='utf-8'))
+        self.assertEqual(shipped['components']['cutout']['file'], 'birefnet_general_fp16.safetensors')
+
     def test_an_image_that_gives_nothing_is_said_in_french(self):
         # (0.6.558, relecture B8) Said under the screen of the Studio: « TRELLIS made no voxel of this image ».
         from runner.pipelines import trellis
@@ -607,6 +649,16 @@ class FamilyTests(unittest.TestCase):
         with self.assertRaises(ValueError) as refused:
             trellis.preflight(dict(job, references=[dict(role='source_image', path=str(busy))]), {})
         self.assertEqual(str(refused.exception), cutout.REFUSED)
+        # (0.6.573) With the file that cuts any background, a busy one is no longer refused; that file is read first.
+        cutter = self.root / 'birefnet_general_fp16.safetensors'
+        cut = dict(job, references=[dict(role='source_image', path=str(busy))],
+                   components=dict(job['components'], cutout=str(cutter)))
+        with self.assertRaises(OSError):
+            trellis.preflight(cut, {})
+        from safetensors.torch import save_file
+
+        save_file(dict(weight=torch.zeros(1)), str(cutter))
+        trellis.preflight(cut, {})
         (Path(job['components']['model']) / 'ckpts' / 'slat_flow.safetensors').unlink()
         with self.assertRaisesRegex(ValueError, 'Il manque un fichier'):
             trellis.preflight(job, {})

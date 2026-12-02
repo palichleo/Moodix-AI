@@ -850,6 +850,17 @@
       "url": "https://spdx.org/licenses/Apache-2.0.html"
     }
   },
+  "birefnet_general_fp16.safetensors": {
+    "repo": "ZhengPeng7/BiRefNet",
+    "revision": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+    "path": "model.safetensors",
+    "size": 444473596,
+    "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154",
+    "license": {
+      "name": "MIT",
+      "url": "https://spdx.org/licenses/MIT.html"
+    }
+  },
   "depth-anything-v2-small": {
     "repo": "depth-anything/Depth-Anything-V2-Small-hf",
     "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",

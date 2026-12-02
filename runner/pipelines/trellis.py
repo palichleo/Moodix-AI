@@ -2,8 +2,9 @@
 GLB coloured by vertex, with its picture (0.6.526, lot 1: the engine only, the application does not offer it yet;
 runner/families/trellis.json says why).
 
-The background is cut first (runner/objects/cutout.py: a plain background only, else the image is refused with the
-reason). Then the steps of TRELLIS (runner/trellis), each network loaded on the card for its step and let go after
+The background is cut first (runner/objects/cutout.py): a plain one without a model; any other, since 0.6.573, by
+BiRefNet (the component « cutout »), on the card before the networks of TRELLIS and let go before them. Without that
+component such an image is refused with the reason. Then the steps of TRELLIS (runner/trellis), each network loaded on the card for its step and let go after
 it (5.4 GB of weights for 12 GB): DINOv2 reads the image; the flow of the sparse structure samples its latent
 (25 steps) and its decoder gives the occupied voxels of 64³; the flow of the structured latent samples 8 values on
 each voxel (25 steps); the mesh decoder subdivides them to 256³ and FlexiCubes extracts the mesh (0.7 to 1.3
@@ -78,8 +79,11 @@ def preflight(job, config):
         header(weights)
     if not Path(job['components']['imageEncoder']).is_file():
         raise ValueError('Il manque DINOv2 (dinov2_vitl14_reg4_pretrain.pth).')
+    cutter = job['components'].get('cutout')
+    if cutter:
+        header(cutter)
     with open_image(_source(job)['path']) as image:
-        if not cutout.plain(image):
+        if not cutter and not cutout.plain(image):
             raise ValueError(cutout.REFUSED)
 
 
@@ -125,8 +129,14 @@ def generate(job, config, progress):
     moment = time.perf_counter()
     with open_image(_source(job)['path']) as image:
         cut = cutout.cut(image)
-    if cut is None:
-        raise ValueError(cutout.REFUSED)
+        facts['cutout'] = 'plain'
+        if cut is None:
+            # (0.6.573) Not a plain background: cut by BiRefNet, which leaves the card before TRELLIS takes it.
+            if not job['components'].get('cutout'):
+                raise ValueError(cutout.REFUSED)
+            cut = cutout.cut_any(image, job['components']['cutout'], device)
+            torch.cuda.empty_cache()
+            facts['cutout'] = 'birefnet'
     picture = pipeline.preprocess_image(cut)
     facts['seconds']['cutout'] = round(time.perf_counter() - moment, 2)
 
