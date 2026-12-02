@@ -3572,10 +3572,11 @@ export function setupMontage({
         { signal: controller.signal },
       );
       written = String(answer?.prompt ?? '').trim();
-      // (The images not looked at, said: the text was written from its words alone.)
-      if (answer?.unseen === 'blind') notice('Enrichi d’après le texte seul : ce modèle de chat ne voit pas les images.');
       if (controller.signal.aborted) return;
       if (!written) throw new Error('Moodix AI n’a rien écrit.');
+      // (The images not looked at, said once it is written: the text came from its words alone. (0.6.590) Not for
+      // an enrichment let go meanwhile.)
+      if (answer?.unseen === 'blind') notice('Enrichi d’après le texte seul : ce modèle de chat ne voit pas les images.');
     } catch (error) {
       if (controller.signal.aborted) return;
       enrichingId = null;
