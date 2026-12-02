@@ -9,15 +9,19 @@
 //   Studio et ses images sont alors chargés, et rien ne se dessine en deux fois (sa demande du 1/12).
 // - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fin) ; sinon le lanceur de Moodix
 //   (scripts/launch.mjs) est démarré, et arrêté proprement à la fin (/api/shutdown).
-// - Fermer (sa décision du 1/12 : « cette question, elle doit jamais s'afficher ») ne ferme pas et ne demande rien :
-//   la fenêtre se range près de l'horloge, une petite fenêtre en bas à droite le dit, et ce qui tourne continue.
-//   Le modèle de chat local, lui, est rendu : fenêtre fermée, il ne doit pas garder la mémoire sans qu'on le sache.
+// - Une seule fenêtre de Moodix (0.6.588) : Moodix.exe relancé alors qu'il tourne (rangé près de l'horloge, ou encore
+//   en train de démarrer) ne démarre rien ; il demande à celui qui tourne de remettre sa fenêtre devant, puis s'arrête
+//   (claim). Jamais deux serveurs sur le même dossier.
+// - Fermer (la croix, Alt+F4 ; sa demande du 2/12) arrête Moodix proprement, comme « Fermer Moodix » : la carte et la
+//   mémoire sont rendues. Jamais de question (sa décision du 1/12). Seule exception, une création faite ou qui attend
+//   son tour : la fenêtre se range près de l'horloge, une petite fenêtre en bas à droite le dit, et Moodix se ferme à
+//   sa fin, en le disant de même (close).
 //   Un clic sur l'icône rouvre la fenêtre ; son clic droit, « Fermer Moodix », arrête tout, même une génération.
 //   MOODIX_ROOT : le dossier de Moodix (par défaut, celui où se trouve ce programme). MOODIX_PORT : son port (8787).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +49,19 @@ const READY_WITHIN: Duration = Duration::from_secs(25);
 const NOTICE: (f64, f64) = (340.0, 76.0);
 const NOTICE_GAP: f64 = 16.0;
 const NOTICE_FOR: Duration = Duration::from_secs(6);
+// Fermée : ce que rien ne doit se créer pour que Moodix s'arrête (entre deux créations d'une file, rien ne se fait
+// une seconde) ; après une création, avant de dire qu'il se ferme. Et ce que la page peut mettre à répondre.
+const IDLE: Duration = Duration::from_millis(1500);
+const SETTLE: Duration = Duration::from_secs(3);
+const ASKED_WITHIN: Duration = Duration::from_millis(1500);
+// Une seule fenêtre : ce qu'une fenêtre lancée demande à celle qui tourne, ce qu'elle répond, et le temps laissé à
+// celle-ci pour répondre ou pour finir de se fermer.
+const ASK: &str = "moodix ouvrir";
+const OPENED: &str = "moodix ouvert";
+const CLOSING: &str = "moodix ferme";
+const CLAIM_WITHIN: Duration = Duration::from_secs(30);
+// Posé dans la petite fenêtre de la fermeture quand la création est finie et que Moodix se ferme (dist/notice.html).
+const NOTICE_END: &str = "window.moodixFin = true;";
 // Le titre que la page prend quand elle est prête (WATCH) : la fenêtre le lit, personne ne le voit.
 const READY: &str = "Moodix · prêt";
 // Posé dans la page de Moodix à sa création : elle n'a aucun droit sur la fenêtre, elle dit seulement « prête »
@@ -93,6 +110,10 @@ struct Server {
     hidden: AtomicBool,
     // Le numéro de la dernière petite fenêtre de fermeture montrée.
     notices: AtomicU64,
+    // Le numéro de la dernière fermeture (la croix) : celle d'avant, rouverte entre-temps, n'attend plus rien.
+    closes: AtomicU64,
+    // Moodix s'arrête : une fenêtre lancée maintenant attend qu'il soit parti.
+    quitting: AtomicBool,
     // La fenêtre est agrandie : plus de cadre autour de la page.
     full: AtomicBool,
 }
@@ -201,27 +222,134 @@ fn token(port: u16) -> Option<String> {
     Some(boot.get("token")?.as_str()?.to_string())
 }
 
-/// L'arrêt propre : le moteur, le modèle de chat et la dictée rendent la carte et la mémoire.
-fn shutdown(port: u16) {
-    if let Some(key) = token(port) {
-        post(port, "/api/shutdown", &key);
+/// L'arrêt propre : le moteur, le modèle de chat et la dictée rendent la carte et la mémoire. Faux si le serveur ne
+/// répond pas (pas encore là).
+fn shutdown(port: u16) -> bool {
+    let Some(key) = token(port) else { return false };
+    post(port, "/api/shutdown", &key);
+    true
+}
+
+/// Fenêtre fermée sur un Moodix qu'elle n'a pas démarré (il tournait déjà, il reste ouvert) : le modèle de chat local
+/// est rendu tout de même (comme par son bouton d'arrêt : la dictée, la voix et les modèles gardés entre deux créations
+/// avec lui). Rien si une création ou une réponse est en cours, ou s'il n'y a rien à rendre (un modèle en ligne).
+fn release(port: u16) {
+    let Some(key) = token(port) else { return };
+    let Some(status) = get(port, "/api/status", Some(&key)) else { return };
+    if !status["remote"].is_null() || !matches!(status["state"].as_str(), Some("ready" | "loading")) {
+        return;
+    }
+    if !status["toolJob"].is_null() || status["busy"].as_bool() == Some(true) {
+        return;
+    }
+    post(port, "/api/stop", &key);
+}
+
+/// Ce que la fenêtre qui démarre fait du port posé à côté de celui du serveur (claim).
+enum Lock {
+    // Le sien : elle est la seule, et répond à celles lancées après elle (answer).
+    Held(TcpListener),
+    // Celle qui tourne a remis sa fenêtre devant : celle-ci ne démarre rien.
+    Shown,
+    // Rien de Moodix n'y répond (un autre programme tient ce port, ou Windows le refuse) : elle démarre comme avant.
+    Without,
+}
+
+/// Une seule fenêtre de Moodix : un port de cet ordinateur seulement, celui du serveur moins un (8786), pris dès le
+/// lancement, avant tout le reste. Déjà pris, Moodix tourne : il lui est demandé de remettre sa fenêtre devant, même
+/// encore en train de démarrer (il répond dès que sa fenêtre existe). Il se ferme (il rend la carte) : il est attendu,
+/// puis sa place est reprise. Sans réponse au bout de trente secondes, la fenêtre démarre comme avant : le serveur qui
+/// tourne est alors repris tel quel (token), jamais un second démarré à côté.
+fn claim(port: u16) -> Lock {
+    let address = SocketAddr::from(([127, 0, 0, 1], port.wrapping_sub(1)));
+    let began = Instant::now();
+    loop {
+        match TcpListener::bind(address) {
+            Ok(listener) => return Lock::Held(listener),
+            Err(error) if error.kind() != std::io::ErrorKind::AddrInUse => return Lock::Without,
+            Err(_) => {}
+        }
+        match knock(address).as_deref() {
+            Some(OPENED) => return Lock::Shown,
+            // Il se ferme, ou ne répond pas encore : demandé de nouveau.
+            Some(CLOSING) | None => {}
+            Some(_) => return Lock::Without,
+        }
+        if began.elapsed() > CLAIM_WITHIN {
+            return Lock::Without;
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
 }
 
-/// Fenêtre fermée : le modèle de chat local est rendu (comme par son bouton d'arrêt : la dictée, la voix et les
-/// modèles gardés entre deux créations avec lui). Faux tant qu'il faut attendre : une création ou une réponse est en
-/// cours, et rien ne les arrête. Vrai quand il n'y a plus rien à rendre (un modèle en ligne, rien de chargé).
-fn release(port: u16) -> bool {
-    let Some(key) = token(port) else { return true };
-    let Some(status) = get(port, "/api/status", Some(&key)) else { return true };
-    if !status["remote"].is_null() || !matches!(status["state"].as_str(), Some("ready" | "loading")) {
+/// Demandé à la fenêtre qui tient le port : sa réponse, ou rien si personne ne répond.
+fn knock(address: SocketAddr) -> Option<String> {
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(800)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(10))).ok()?;
+    stream.write_all(format!("{ASK}\n").as_bytes()).ok()?;
+    // (Fermé d'ici en premier : l'attente de Windows qui suit une connexion reste de ce côté, et le port de la
+    // fenêtre qui se ferme est libre dès qu'elle part.)
+    let line = read_line(&mut stream);
+    (!line.is_empty()).then_some(line)
+}
+
+/// Une ligne, de 64 octets au plus, sans son retour ; vide à la fin de la connexion ou au bout de son attente.
+fn read_line(stream: &mut TcpStream) -> String {
+    let (mut line, mut byte) = (Vec::new(), [0u8; 1]);
+    while line.len() < 64 && matches!(stream.read(&mut byte), Ok(1)) && byte[0] != b'\n' {
+        line.push(byte[0]);
+    }
+    String::from_utf8_lossy(&line).into_owned()
+}
+
+/// Les fenêtres lancées après celle-ci : la sienne revient devant, et elles s'arrêtent ; Moodix se fermant, elles
+/// attendent qu'il soit parti.
+fn answer(listener: TcpListener, handle: AppHandle) {
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        if read_line(&mut stream) != ASK {
+            continue;
+        }
+        let quitting = handle.state::<Server>().quitting.load(Ordering::SeqCst);
+        let _ = stream.write_all(format!("{}\n", if quitting { CLOSING } else { OPENED }).as_bytes());
+        if !quitting {
+            reopen(&handle);
+        }
+        // Jusqu'à ce que l'autre ferme.
+        let _ = stream.read(&mut [0u8; 1]);
+    }
+}
+
+/// Une création est en cours ou attend son tour : le serveur en fait une (toolJob, jusqu'à ce que la carte soit
+/// rendue), ou la page en a d'autres à faire, qui partiront seules (la file du Studio, une série de la Bobine, son
+/// film exporté : public/app.js, moodixCreations). Ni une réponse du chat, ni ce qui attend l'utilisateur (une
+/// proposition, une file en pause). `key` : la clé du serveur, demandée une fois, et de nouveau s'il a redémarré.
+fn making(handle: &AppHandle, key: &mut Option<String>) -> bool {
+    let port = handle.state::<Server>().port;
+    let ask = |key: &Option<String>| key.as_deref().and_then(|given| get(port, "/api/status", Some(given)));
+    let mut status = ask(key).filter(|status| status.get("state").is_some());
+    if status.is_none() {
+        *key = token(port);
+        status = ask(key);
+    }
+    let over = |job: &serde_json::Value| matches!(job["state"].as_str(), Some("done" | "error" | "cancelled"));
+    if status.as_ref().is_some_and(|status| status["toolJob"].is_object() && !over(&status["toolJob"])) {
         return true;
     }
-    if !status["toolJob"].is_null() || status["busy"].as_bool() == Some(true) {
-        return false;
-    }
-    post(port, "/api/stop", &key);
-    true
+    // La page, elle, le dit à son évaluation ; rien si elle ne répond pas (pas encore là, ou une version d'avant).
+    let Some(page) = handle.get_webview("page") else { return false };
+    let (tell, told) = std::sync::mpsc::channel();
+    let asked = page.eval_with_callback("Boolean(window.moodixCreations?.())", move |result| {
+        let _ = tell.send(result);
+    });
+    asked.is_ok() && told.recv_timeout(ASKED_WITHIN).is_ok_and(|result| result.trim() == "true")
+}
+
+/// Moodix s'arrête, comme par « Fermer Moodix » (RunEvent::Exit) ; une fenêtre lancée entre-temps l'attend.
+fn finish(handle: &AppHandle) {
+    handle.state::<Server>().quitting.store(true, Ordering::SeqCst);
+    handle.exit(0);
 }
 
 /// Le dossier de Moodix. MOODIX_ROOT le dit ; sinon c'est le dossier où se trouve ce programme (« Moodix.exe » à la
@@ -278,7 +406,8 @@ fn drop_notice(handle: &AppHandle) {
     }
 }
 
-/// La fenêtre revient devant, depuis l'icône près de l'horloge ou la petite fenêtre de la fermeture.
+/// La fenêtre revient devant, depuis l'icône près de l'horloge, la petite fenêtre de la fermeture ou Moodix.exe lancé
+/// de nouveau (answer) : rangée par la croix, elle ne se ferme plus à la fin de la création (close).
 fn reopen(handle: &AppHandle) {
     handle.state::<Server>().hidden.store(false, Ordering::SeqCst);
     drop_notice(handle);
@@ -289,69 +418,126 @@ fn reopen(handle: &AppHandle) {
     }
 }
 
-/// Fermer : la fenêtre rangée, dit en bas à droite de l'écran, et le modèle de chat local rendu dès que rien ne
-/// tourne. Hors du fil de la fenêtre : une fenêtre ne se crée pas depuis l'événement d'une autre.
-fn put_away(handle: AppHandle) {
-    let server = handle.state::<Server>();
-    server.hidden.store(true, Ordering::SeqCst);
-    let port = server.port;
+/// La petite fenêtre de la fermeture, en bas à droite de l'écran où était la fenêtre, au-dessus de la barre des
+/// tâches : Moodix reste ouvert le temps d'une création, ou (`end`) elle est finie et il se ferme. Un clic dessus (elle
+/// prend alors le focus) rouvre Moodix.
+fn notice(handle: &AppHandle, end: bool) {
+    drop_notice(handle);
+    let turn = handle.state::<Server>().notices.load(Ordering::SeqCst);
     let Some(main) = handle.get_window("main") else { return };
-    let _ = main.hide();
-    drop_notice(&handle);
-    let turn = server.notices.load(Ordering::SeqCst);
-    // En bas à droite de l'écran où était la fenêtre, au-dessus de la barre des tâches.
-    if let Some(monitor) = main.current_monitor().ok().flatten().or(main.primary_monitor().ok().flatten()) {
-        let (scale, area) = (monitor.scale_factor(), monitor.work_area());
-        let right = (area.position.x as f64 + area.size.width as f64) / scale;
-        let bottom = (area.position.y as f64 + area.size.height as f64) / scale;
-        let built = WebviewWindowBuilder::new(&handle, format!("notice-{turn}"), WebviewUrl::App("notice.html".into()))
-            .title("Moodix")
-            .inner_size(NOTICE.0, NOTICE.1)
-            .position(right - NOTICE.0 - NOTICE_GAP, bottom - NOTICE.1 - NOTICE_GAP)
-            .decorations(false)
-            .resizable(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .focused(false)
-            .shadow(true)
-            .build();
-        if let Ok(notice) = built {
-            // Un clic dessus (elle prend alors le focus) rouvre Moodix.
-            let again = handle.clone();
-            notice.on_window_event(move |event| {
-                if let WindowEvent::Focused(true) = event {
-                    reopen(&again);
+    let Some(monitor) = main.current_monitor().ok().flatten().or(main.primary_monitor().ok().flatten()) else {
+        return;
+    };
+    let (scale, area) = (monitor.scale_factor(), monitor.work_area());
+    let right = (area.position.x as f64 + area.size.width as f64) / scale;
+    let bottom = (area.position.y as f64 + area.size.height as f64) / scale;
+    let mut builder = WebviewWindowBuilder::new(handle, format!("notice-{turn}"), WebviewUrl::App("notice.html".into()))
+        .title("Moodix")
+        .inner_size(NOTICE.0, NOTICE.1)
+        .position(right - NOTICE.0 - NOTICE_GAP, bottom - NOTICE.1 - NOTICE_GAP)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .shadow(true);
+    if end {
+        builder = builder.initialization_script(NOTICE_END);
+    }
+    if let Ok(notice) = builder.build() {
+        let again = handle.clone();
+        notice.on_window_event(move |event| {
+            if let WindowEvent::Focused(true) = event {
+                reopen(&again);
+            }
+        });
+    }
+}
+
+/// Fermer (la croix, Alt+F4) : la fenêtre part aussitôt. Rien ne se crée : Moodix s'arrête proprement, comme par
+/// « Fermer Moodix ». Une création est en cours ou attend son tour (making) : il reste près de l'horloge, le dit en
+/// bas à droite, et à sa fin (rien de plus pendant trois secondes) dit qu'il se ferme, puis se ferme ; un clic sur la
+/// petite fenêtre, sur l'icône ou un Moodix.exe relancé l'en empêche (reopen). Hors du fil de la fenêtre : une
+/// fenêtre ne se crée pas depuis l'événement d'une autre, et le serveur est attendu.
+fn close(handle: AppHandle) {
+    let server = handle.state::<Server>();
+    let turn = server.closes.fetch_add(1, Ordering::SeqCst) + 1;
+    server.hidden.store(true, Ordering::SeqCst);
+    if let Some(main) = handle.get_window("main") {
+        let _ = main.hide();
+    }
+    let still = || {
+        let server = handle.state::<Server>();
+        server.hidden.load(Ordering::SeqCst) && server.closes.load(Ordering::SeqCst) == turn
+    };
+    // La clé du serveur ; depuis quand rien ne se crée ; si une création a été vue ; ce qui a été dit, et quand
+    // (`true` : la fin).
+    let (mut key, mut free, mut made, mut said) = (None, None::<Instant>, false, None::<(bool, Instant)>);
+    while still() {
+        if making(&handle, &mut key) {
+            free = None;
+            // Dit au début ; et de nouveau si une autre création part après celle dite finie.
+            if !made || matches!(said, Some((true, _))) {
+                notice(&handle, false);
+                said = Some((false, Instant::now()));
+            }
+            made = true;
+        } else {
+            free.get_or_insert_with(Instant::now);
+        }
+        let quiet = free.map_or(Duration::ZERO, |at| at.elapsed());
+        if !still() {
+            return;
+        }
+        if !made && quiet >= IDLE {
+            return leave(&handle);
+        }
+        if made && quiet >= SETTLE {
+            match said {
+                Some((true, at)) if at.elapsed() >= NOTICE_FOR => return leave(&handle),
+                Some((true, _)) => {}
+                _ => {
+                    notice(&handle, true);
+                    said = Some((true, Instant::now()));
                 }
-            });
+            }
         }
+        // « Moodix reste ouvert » part seul.
+        if let Some((false, at)) = said {
+            if at.elapsed() > NOTICE_FOR {
+                drop_notice(&handle);
+                said = None;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
-    // Elle part seule ; et le modèle local est rendu, tout de suite ou à la fin de ce qui tourne.
-    let (began, mut released, mut asked) = (Instant::now(), false, None::<Instant>);
-    while handle.state::<Server>().hidden.load(Ordering::SeqCst) {
-        // Demandé tout de suite, puis toutes les trois secondes tant qu'une création ou une réponse est en cours.
-        if !released && asked.map_or(true, |at| at.elapsed() > Duration::from_secs(3)) {
-            released = release(port);
-            asked = Some(Instant::now());
-        }
-        let shown = handle.state::<Server>().notices.load(Ordering::SeqCst) == turn;
-        if shown && began.elapsed() > NOTICE_FOR {
-            drop_notice(&handle);
-        }
-        if released && (!shown || began.elapsed() > NOTICE_FOR) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(400));
+}
+
+/// Moodix s'arrête par la croix : sur un serveur qu'elle n'a pas démarré, le modèle de chat local est rendu d'abord.
+fn leave(handle: &AppHandle) {
+    let server = handle.state::<Server>();
+    if server.child.lock().unwrap().is_none() {
+        release(server.port);
     }
+    finish(handle);
 }
 
 fn main() {
     let port = std::env::var("MOODIX_PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(8787u16);
+    // Une seule fenêtre de Moodix : décidé avant tout le reste ; une autre qui tourne a remis la sienne devant.
+    let lock = match claim(port) {
+        Lock::Shown => return,
+        Lock::Held(listener) => Some(listener),
+        Lock::Without => None,
+    };
     let app = tauri::Builder::default()
         .manage(Server {
             port,
             child: Mutex::new(None),
             hidden: AtomicBool::new(false),
             notices: AtomicU64::new(0),
+            closes: AtomicU64::new(0),
+            quitting: AtomicBool::new(false),
             full: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![accueil])
@@ -364,6 +550,11 @@ fn main() {
                 .shadow(true)
                 .background_color(FRAME)
                 .build()?;
+            // Les fenêtres lancées après elle, dès qu'elle existe : elle revient devant (encore en démarrage aussi).
+            if let Some(listener) = lock {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || answer(listener, handle));
+            }
             let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
             let (position, room) = under(size, false);
             // La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
@@ -405,11 +596,11 @@ fn main() {
             window.on_window_event(move |event| match event {
                 // Les vues suivent la fenêtre.
                 WindowEvent::Resized(_) => lay_out(&follow),
-                // Fermer (la croix, Alt+F4) : jamais de question, rien ne s'arrête ; la fenêtre se range.
+                // Fermer (la croix, Alt+F4) : jamais de question ; Moodix s'arrête, sauf pendant une création.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     let handle = follow.app_handle().clone();
-                    std::thread::spawn(move || put_away(handle));
+                    std::thread::spawn(move || close(handle));
                 }
                 _ => {}
             });
@@ -423,7 +614,7 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|handle, event| match event.id().as_ref() {
                     "open" => reopen(handle),
-                    "quit" => handle.exit(0),
+                    "quit" => finish(handle),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -443,6 +634,10 @@ fn main() {
                     let _ = splash.eval(format!("window.moodixEchec?.({reason:?})"));
                 };
                 if token(port).is_none() {
+                    // (Fermé pendant ce temps : rien n'est démarré, que personne n'arrêterait.)
+                    if handle.state::<Server>().quitting.load(Ordering::SeqCst) {
+                        return;
+                    }
                     let Some(root) = root() else {
                         return fail("Moodix.exe doit rester dans le dossier de Moodix : remettez-le à sa place.");
                     };
@@ -476,13 +671,18 @@ fn main() {
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             let server = handle.state::<Server>();
+            server.quitting.store(true, Ordering::SeqCst);
             let Some(mut child) = server.child.lock().unwrap().take() else { return };
-            shutdown(server.port);
-            // Le lanceur finit avec son serveur ; au-delà de dix secondes, il est arrêté.
-            let began = Instant::now();
+            // Le lanceur finit avec son serveur ; au-delà de dix secondes, il est arrêté. (0.6.588) Un serveur qui
+            // démarrait encore (fermé par la croix dès l'écran de démarrage) est arrêté dès qu'il répond.
+            let (began, mut asked, mut tried) = (Instant::now(), false, None::<Instant>);
             while began.elapsed() < Duration::from_secs(10) {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
+                }
+                if !asked && tried.map_or(true, |at| at.elapsed() > Duration::from_millis(500)) {
+                    asked = shutdown(server.port);
+                    tried = Some(Instant::now());
                 }
                 std::thread::sleep(Duration::from_millis(150));
             }

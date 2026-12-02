@@ -6465,6 +6465,20 @@ $('brand-home').onclick = event => {
 // (0.6.584) The Éclipse of the title bar of the window of Moodix (desktop/dist/bar.html): the bar does not command
 // the page, the window asks it here (desktop/src/main.rs, accueil: `window.moodixAccueil`).
 globalThis.moodixAccueil = () => goHome();
+// (0.6.588) Asked by the window of Moodix when it is closed (desktop/src/main.rs, making): whether a creation is being
+// made or waits for its turn in this page, to go by itself. Closed then, the window stays near the clock until its end,
+// and closes after it; otherwise it closes at once. A take being made (the server says it too), the queue of the
+// Studio, a series of the Bobine, its film being exported. Not an answer of the chat, nor what waits for the user (a
+// proposal, a queue paused).
+globalThis.moodixCreations = () => {
+  const job = state.status?.toolJob;
+  return Boolean(
+    (job && !job.blocked && !['done', 'error', 'cancelled'].includes(job.state)) ||
+      ['studio', 'follow'].includes(state.work?.kind) ||
+      state.studio?.queueHolds?.() ||
+      state.studio?.bobine?.()?.creating?.(),
+  );
+};
 $('chat-open').onclick = () => showChat();
 async function newConversation(projectId = state.projectId || 'inbox') {
   // Begun while a work goes on too (0.6.81): the conversation it goes on in is set aside, alive.

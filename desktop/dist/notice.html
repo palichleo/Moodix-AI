@@ -2,9 +2,11 @@
 <html lang="fr">
 <meta charset="utf-8">
 <title>Moodix</title>
-<!-- La petite fenêtre en bas à droite quand on ferme Moodix (sa demande du 1/12 : « il faut qu'on soit clair et
-     transparent ») : la fenêtre est rangée près de l'horloge, Moodix tourne encore. Un clic dessus la rouvre ;
-     elle part seule au bout de quelques secondes. Rien ne bouge, rien ne clignote. -->
+<!-- La petite fenêtre en bas à droite quand on ferme Moodix pendant une création (sa demande du 1/12 : « il faut
+     qu'on soit clair et transparent ») : la fenêtre est rangée près de l'horloge, Moodix tourne encore, et se
+     fermera à la fin. (0.6.588) Elle revient à cette fin, `window.moodixFin` posé par la fenêtre
+     (desktop/src/main.rs, NOTICE_END) : Moodix se ferme. Un clic dessus la rouvre ; elle part seule au bout de
+     quelques secondes. Rien ne bouge, rien ne clignote. -->
 <style>
   @font-face { font-family: 'Jost'; src: url('fonts/Jost-latin.woff2') format('woff2'); font-weight: 100 900; font-display: block; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: #121116; cursor: default; user-select: none; }
@@ -17,9 +19,19 @@
 </style>
 <body>
   <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15.2" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z" fill="currentColor" stroke="none"/></svg>
-  <div>
+  <div id="reste">
     <p class="titre">Moodix reste ouvert</p>
-    <p class="suite">Près de l’horloge · clic droit pour le fermer</p>
+    <p class="suite">Création en cours · il se fermera après</p>
   </div>
+  <div id="fin" hidden>
+    <p class="titre">Création terminée</p>
+    <p class="suite">Moodix se ferme · un clic pour le garder</p>
+  </div>
+  <script>
+    if (window.moodixFin) {
+      document.getElementById('reste').hidden = true;
+      document.getElementById('fin').hidden = false;
+    }
+  </script>
 </body>
 </html>

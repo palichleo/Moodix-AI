@@ -5419,6 +5419,12 @@ export function setupMontage({
       if (root && montage && readFor === project()) startFilm();
     },
     filmWait,
+    /**
+     * (0.6.588) Whether the Bobine makes something that goes on by itself: a take, a series « Créer n prises » not
+     * paused (Moodix AI writing the text of its next take too), a film being exported. Asked by the window of Moodix
+     * when it is closed (public/app.js, moodixCreations): it stays open until the end.
+     */
+    creating: () => Boolean(making || exporting || filling?.stage === 'running'),
     /** (0.6.510) Whether the film of the bobine `id` still waits to be asked to Moodix AI (the receipt says it). */
     filmQueued: id => filmAsked?.id === id && filmAsked.auto,
     /** The creations of the project were read again (one made, one removed): shown as they are now. Another project: its bobines. */
