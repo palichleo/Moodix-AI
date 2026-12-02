@@ -13889,6 +13889,47 @@ body[data-setup='incomplete'] #resume-last {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* (0.6.570) « Raccourci sur le Bureau », under the two choices: its name, its switch at its right (that of the block
+   « Caméra »), on to begin with. */
+.setup-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 0 4px;
+  color: var(--text-2);
+  font: 400 14px/1.3 var(--font-ui);
+}
+.setup-card .setup-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba(238, 232, 222, 0.22);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+.setup-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.setup-card .setup-switch[aria-checked='true'] {
+  border-color: rgba(238, 232, 222, 0.5);
+  background: rgba(238, 232, 222, 0.16);
+}
+.setup-switch[aria-checked='true'] .setup-switch-knob {
+  background: var(--text-1);
+  transform: translateX(14px);
+}
 /* The log of the engine that comes by itself: a line a step, in mono; the step under way in the accent. */
 .setup-log {
   display: grid;

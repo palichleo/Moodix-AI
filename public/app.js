@@ -1292,6 +1292,7 @@ function firstLaunchCard() {
     node,
     icon,
     host: $('setup-card'),
+    notice,
     // (0.6.562) « En ligne »: Paramètres › Moodix AI, where a service and its account are chosen.
     openOnline: () => {
       openSettings();

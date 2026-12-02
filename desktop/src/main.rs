@@ -141,10 +141,18 @@ fn release(port: u16) -> bool {
     true
 }
 
+/// Le dossier de Moodix. MOODIX_ROOT le dit ; sinon c'est le dossier où se trouve ce programme (« Moodix.exe » à la
+/// racine de Moodix, sa demande du 2/12 : son icône visible dans le dossier), reconnu à son lanceur ; sinon, pour
+/// une version de travail lancée depuis son dossier de compilation, celui qui contient desktop/.
 fn root() -> PathBuf {
-    std::env::var_os("MOODIX_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("racine").to_path_buf())
+    if let Some(given) = std::env::var_os("MOODIX_ROOT") {
+        return PathBuf::from(given);
+    }
+    let beside = std::env::current_exe().ok().and_then(|program| program.parent().map(PathBuf::from));
+    if let Some(folder) = beside.filter(|folder| folder.join("scripts").join("launch.mjs").is_file()) {
+        return folder;
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("racine").to_path_buf()
 }
 
 /// Le lanceur de Moodix, sans fenêtre de console et sans ouvrir de navigateur.
@@ -343,6 +351,10 @@ fn main() {
                 if token(port).is_none() {
                     match launch(port) {
                         Ok(child) => *handle.state::<Server>().child.lock().unwrap() = Some(child),
+                        // Node.js absent de cet ordinateur : dit en clair (le lanceur .cmd le disait).
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            return fail("Moodix a besoin de Node.js 22 ou plus récent : installez-le (nodejs.org), puis relancez Moodix.")
+                        }
                         Err(error) => return fail(&format!("Moodix n’a pas pu démarrer : {error}.")),
                     }
                 }

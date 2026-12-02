@@ -9,6 +9,9 @@
  *   needs no engine, and the card goes once one is chosen.
  * The engine could not be installed (no network, no build for this computer): said in the log, with « Réessayer » and,
  * then only, « Choisir un llama-server… ».
+ * (0.6.570, his word of 2/12: « lors de l'installation, je veux qu'on propose à l'utilisateur de mettre un raccourci
+ * sur le bureau ») Under the two choices, « Raccourci sur le Bureau », its switch on: made once the model is chosen,
+ * where the program of Moodix is (Windows, Moodix.exe in its folder) and no shortcut is there yet; not shown else.
  * `config()` is the configuration as the page has it; `onConfig(config, models)` takes the new one.
  */
 const WORKING = ['checking', 'downloading', 'unpacking', 'trying', 'switching'];
@@ -25,8 +28,21 @@ const STEPS = [
 ];
 export const NO_BUILD = 'Aucun moteur trouvé pour cet ordinateur.';
 
-export function setupFirstLaunch({ api, node, icon, host, config, onConfig, onDone = () => {}, openOnline = () => {} }) {
+export const SHORTCUT = 'Raccourci sur le Bureau';
+export function setupFirstLaunch({
+  api,
+  node,
+  icon,
+  host,
+  config,
+  onConfig,
+  onDone = () => {},
+  openOnline = () => {},
+  notice = () => {},
+}) {
   let shown = false,
+    // The shortcut on the Desktop: whether it is offered here (read once per showing), and wanted (its switch).
+    shortcut = { offered: false, wanted: true },
     // The official build, read once per showing: « b12359 · CUDA 13.5 · 578 Mo ».
     offer = null,
     asked = null,
@@ -124,12 +140,47 @@ export function setupFirstLaunch({ api, node, icon, host, config, onConfig, onDo
       choice('setup-online', 'globe', 'En ligne', 'ChatGPT, Claude, OpenRouter', () => openOnline(), busy),
     );
     const parts = [head, choices];
+    if (shortcut.offered) {
+      const row = node('div', 'setup-shortcut'),
+        toggle = button('setup-switch', '', () => {
+          shortcut.wanted = !shortcut.wanted;
+          render();
+        }),
+        knob = node('span', 'setup-switch-knob');
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-checked', String(shortcut.wanted));
+      toggle.setAttribute('aria-label', SHORTCUT);
+      knob.setAttribute('aria-hidden', 'true');
+      toggle.append(knob);
+      row.append(node('span', 'setup-shortcut-name', SHORTCUT), toggle);
+      parts.push(row);
+    }
     if (errors.llm) {
       const alert = node('p', 'setup-error', errors.llm);
       alert.setAttribute('role', 'alert');
       parts.push(alert);
     }
     host.replaceChildren(...parts);
+  }
+  /** Whether a shortcut on the Desktop can be offered here: read once per showing. */
+  async function readShortcut() {
+    try {
+      const state = await (await api('shortcut')).json();
+      shortcut.offered = state.available === true && state.exists !== true;
+    } catch {
+      shortcut.offered = false;
+    }
+    render();
+  }
+  /** Its model chosen: the shortcut, when it was offered and kept on. Said when it could not be made. */
+  async function makeShortcut() {
+    if (!shortcut.offered || !shortcut.wanted) return;
+    shortcut.offered = false;
+    try {
+      await (await api('shortcut', {})).json();
+    } catch (error) {
+      notice(error.message);
+    }
   }
   /** The official build for this computer, read once; an installation already under way is followed. */
   function readOffer() {
@@ -252,6 +303,7 @@ export function setupFirstLaunch({ api, node, icon, host, config, onConfig, onDo
         host.hidden = false;
         render();
         if (first) {
+          void readShortcut();
           void readOffer();
           // A file chosen at an earlier launch, its engine never come (the page closed meanwhile): it comes now.
           const state = done();
@@ -263,6 +315,7 @@ export function setupFirstLaunch({ api, node, icon, host, config, onConfig, onDo
       shown = false;
       host.hidden = true;
       host.replaceChildren();
+      void makeShortcut();
       onDone();
     },
   };

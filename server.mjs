@@ -73,6 +73,7 @@ import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs'
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
 import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
+import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
 import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -367,6 +368,8 @@ export async function createApplication({
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
   // their own.
   importSound: givenImportSound = null,
+  // (0.6.570) The shortcut of Moodix on the Desktop (lib/desktop-shortcut.mjs); tests pass their own.
+  desktopShortcut: givenDesktopShortcut = null,
   // A generation call with a two-line prompt is sent back once (lib/thin-prompt.mjs).
   fullPrompts = true,
   currentSources = appSources,
@@ -1065,6 +1068,7 @@ export async function createApplication({
       ],
       cardBusy: () => runtime.active,
     }).load());
+  const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -1547,6 +1551,8 @@ export async function createApplication({
         return send(200, { ...llamaBuilds.status(), ours: llamaBuilds.owns(config.enginePath) });
       // (0.6.451) La dictée: whether its model is here, its download, its engine and its settings.
       if (path === '/api/dictation' && req.method === 'GET') return send(200, await dictation.status());
+      // (0.6.570) The shortcut on the Desktop: whether it can be offered here, whether it is there already.
+      if (path === '/api/shortcut' && req.method === 'GET') return send(200, await desktopShortcut.status());
       if (path === '/api/components' && req.method === 'GET') {
         // The Update tab asks once when it opens and again on its button: two at once share one answer.
         componentsCheck ||= (async () =>
@@ -2379,6 +2385,8 @@ export async function createApplication({
         })();
         return send(202, { state: 'preparing' });
       }
+      // (0.6.570) « Raccourci sur le Bureau », accepted at the first launch: made by Windows itself.
+      if (path === '/api/shortcut') return send(200, await desktopShortcut.make());
       if (path === '/api/files/choose') {
         if (!isFileKind(body?.kind)) throw problem('Type de fichier invalide.');
         if (saving || savingSettings || savingGeneration || pickingFile)
