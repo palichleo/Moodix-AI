@@ -78,3 +78,101 @@ test('(0.6.588) what the page says a creation is: a take, the queue of the Studi
   assert.equal(creating({ studio: { queueHolds: () => false, bobine: () => ({ creating: () => true }) } }), true);
   assert.match(montage, /\n {4}creating: \(\) => Boolean\(making \|\| exporting \|\| filling\?\.stage === 'running'\),\n/);
 });
+
+test('(0.6.592) the frame of the window has the colour of the room, its first from the room saved', async () => {
+  const main = await read('desktop/src/main.rs'),
+    css = await read('public/moodix.css'),
+    bar = await read('desktop/dist/bar.html'),
+    splash = await read('desktop/dist/index.html');
+  // The table of main.rs is the --room-bg of each room of the sheet.
+  const sheet = {};
+  sheet.salle = css.match(/:root:not\(\[data-theme='light'\]\) \{[^}]*--room-bg: (#[0-9a-f]{6});/)[1];
+  for (const [, room, value] of css.matchAll(
+    /:root\[data-room='(\w+)'\]:not\(\[data-theme='light'\]\) \{[^}]*?--room-bg: (#[0-9a-f]{6});/g,
+  ))
+    sheet[room] = value;
+  const table = {};
+  for (const [, room, r, g, b] of main.matchAll(/\("(\w+)", Color\(0x(\w\w), 0x(\w\w), 0x(\w\w), 255\)\)/g))
+    table[room] = '#' + r + g + b;
+  assert.deepEqual(Object.keys(table), ['salle', 'ecran', 'nuit', 'velours', 'tirage', 'lavande']);
+  assert.deepEqual(table, sheet);
+  // No colour of its own any more: the window, its three views, the bar and the splash start in the room saved.
+  assert.doesNotMatch(main + bar + splash + css, /#070609|Color\(7, 6, 9, 255\)/);
+  assert.match(main, /let fond = saved_room\(\);/);
+  assert.equal(main.match(/\.background_color\(fond\)/g).length, 4);
+  assert.equal(main.match(/\.initialization_script\(&start\)/g).length, 2);
+  for (const page of [bar, splash])
+    assert.match(page, /if \(window\.moodixFondDepart\) window\.moodixFond\(window\.moodixFondDepart\);/);
+  // Around the page: the frame in the colour of the room, a very light edge.
+  assert.match(css, /0 0 0 10px var\(--room-bg\),\n {4}inset 0 0 0 1px rgba\(238, 232, 222, 0\.06\);/);
+  assert.match(splash, /box-shadow: 0 0 0 10px var\(--fond\), inset 0 0 0 1px rgba\(238, 232, 222, \.06\);/);
+});
+
+test('(0.6.592) the page says it is ready with the colour of its room, at each room; « Fermer l’application » closes the window', async () => {
+  const main = await read('desktop/src/main.rs'),
+    app = await read('public/app.js');
+  const watch = main.match(/const WATCH: &str = r#"([^]*?)"#;/)[1];
+  // A page of Moodix, its attributes watched as the real one.
+  const observers = [];
+  const root = { dataset: {}, style: { room: '#0c0b0e' } };
+  const document = { documentElement: root, title: 'Moodix' };
+  const window = {};
+  runInNewContext(watch, {
+    location: { hostname: '127.0.0.1' },
+    document,
+    window,
+    addEventListener() {},
+    getComputedStyle: element => ({ getPropertyValue: name => (name === '--room-bg' ? ' ' + element.style.room : '') }),
+    MutationObserver: class {
+      constructor(look) {
+        this.look = look;
+        observers.push(this);
+      }
+      observe(target, options) {
+        assert.deepEqual([...options.attributeFilter], ['data-ready', 'data-room']);
+      }
+    },
+  });
+  const change = () => observers.forEach(observer => observer.look());
+  assert.equal(document.title, 'Moodix', 'nothing said before it is ready');
+  root.dataset.ready = 'true';
+  change();
+  assert.equal(document.title, 'Moodix · prêt · #0c0b0e');
+  root.style.room = '#110f18';
+  change();
+  assert.equal(document.title, 'Moodix · prêt · #110f18');
+  window.moodixFermer();
+  root.style.room = '#16151a';
+  change();
+  assert.equal(document.title, 'Moodix · fermé', 'once stopped, nothing more');
+  // The window: ready, then its colour; stopped, it goes.
+  assert.match(main, /const READY: &str = "Moodix · prêt";/);
+  assert.match(main, /const CLOSED: &str = "Moodix · fermé";/);
+  assert.match(main, /if title == CLOSED \{\n[^]*?return finish\(handle\);\n {24}\}/);
+  assert.match(main, /let Some\(rest\) = title\.strip_prefix\(READY\) else \{ return \};\n {24}reveal\(handle\);/);
+  assert.match(main, /rest\.strip_prefix\(" · "\)\.and_then\(parse_css\)/);
+  assert.match(
+    app,
+    /if \(typeof globalThis\.moodixFermer === 'function'\) globalThis\.moodixFermer\(\);\n {4}else notice\('Application arrêtée\. Vous pouvez fermer cet onglet\.'\);/,
+  );
+});
+
+test('(0.6.592) the buttons of the bar drawn as those of Windows: 10 px, a stroke of 1 px on the pixels', async () => {
+  const bar = await read('desktop/dist/bar.html');
+  assert.match(
+    bar,
+    /\.barre-bouton svg \{ width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1;\n {4}stroke-linecap: butt;/,
+  );
+  assert.match(bar, /\.barre-bouton svg\.is-droit \{ shape-rendering: crispEdges; \}/);
+  assert.equal(bar.match(/viewBox="0 0 10 10"/g).length, 4);
+  assert.match(bar, /d="M0 5\.5h10"/);
+  assert.match(bar, /x="\.5" y="\.5" width="9" height="9" rx="1"/);
+  assert.match(bar, /x="\.5" y="2\.5" width="7" height="7" rx="1"\/>/);
+  assert.match(bar, /d="M2\.5 2\.5V2a1\.5 1\.5 0 0 1 1\.5-1\.5h4\.5A1\.5 1\.5 0 0 1 10 2v4\.5A1\.5 1\.5 0 0 1 8\.5 8H8"/);
+  assert.match(bar, /d="M\.5 \.5l9 9M9\.5 \.5l-9 9"/);
+  assert.equal(bar.match(/vector-effect="non-scaling-stroke"/g).length, 6);
+  // At rest grey, hovered ivory; the whole button filled, square, never red.
+  assert.match(bar, /--hover: rgba\(238, 232, 222, 0\.08\)/);
+  assert.match(bar, /\.barre-bouton\.is-fermer:hover \{ background: rgba\(238, 232, 222, 0\.14\); \}/);
+  assert.doesNotMatch(bar, /#ffffff|#e81123|\bred\b/i);
+});

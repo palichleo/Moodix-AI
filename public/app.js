@@ -2467,7 +2467,9 @@ async function shutdownApplication({ confirmed = false } = {}) {
     await api('shutdown', {});
     state.connected = false;
     $('settings').close();
-    notice('Application arrêtée. Vous pouvez fermer cet onglet.');
+    // (0.6.592) Dans la fenêtre de Moodix, elle se ferme aussi (desktop/src/main.rs, WATCH et CLOSED).
+    if (typeof globalThis.moodixFermer === 'function') globalThis.moodixFermer();
+    else notice('Application arrêtée. Vous pouvez fermer cet onglet.');
   } catch (error) {
     state.closingApp = false;
     for (const [control, disabled] of controls) control.disabled = disabled;

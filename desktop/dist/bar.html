@@ -6,9 +6,12 @@
      Réduire · Agrandir · Fermer. 40 px (0.6.591 : boutons de 46 × 40, l'Éclipse à 18 px) ; Fermer sans rouge (l'ambre est la seule couleur d'alerte).
      (0.6.584) Elle fait le tour de la fenêtre : cette vue est au fond, toute la fenêtre, et la page est posée dessus
      avec 10 px de cadre à gauche, à droite et en bas (main.rs), où l'on attrape le bord pour redimensionner.
-     L'Éclipse est le bouton de l'accueil de la page ; elle le demande à la fenêtre (main.rs, accueil). -->
+     L'Éclipse est le bouton de l'accueil de la page ; elle le demande à la fenêtre (main.rs, accueil).
+     (0.6.592) Son fond est celui de la page, la couleur de la salle (main.rs, tint) : la barre, le cadre et la page ne
+     font qu'un. Réduire, Agrandir, Restaurer et Fermer comme les icônes de Windows (dessin A) : 10 px, un trait de
+     1 px posé sur les pixels. -->
 <style>
-  :root { --bg: #070609; --text-1: #eee8de; --text-2: #aaa7af; --text-4: #615e67; --hover: rgba(238, 232, 222, 0.07); }
+  :root { --bg: #0c0b0e; --text-1: #eee8de; --text-2: #aaa7af; --text-4: #615e67; --hover: rgba(238, 232, 222, 0.08); }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
   .barre { display: flex; align-items: center; height: 40px; padding: 0 0 0 3px; box-sizing: border-box;
     user-select: none; }
@@ -16,13 +19,15 @@
   .barre-boutons { display: flex; align-self: stretch; }
   .barre-bouton { display: grid; place-items: center; width: 46px; height: 40px; padding: 0; border: 0;
     border-radius: 0; background: transparent; color: var(--text-2); }
-  .barre-bouton svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.1;
-    stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  .barre-bouton svg { width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1;
+    stroke-linecap: butt; stroke-linejoin: round; pointer-events: none; }
+  /* Les traits droits tombent sur les pixels ; la croix, en diagonale, garde son lissage. */
+  .barre-bouton svg.is-droit { shape-rendering: crispEdges; }
   .barre-bouton:hover { background: var(--hover); color: var(--text-1); }
   /* L'Éclipse : 18 px à 14 px du bord, dans un bouton de 40 × 40 aux coins ronds. Ses formes gardent leur trait. */
   .barre-accueil { width: 40px; border-radius: 8px; color: var(--text-1); }
   .barre-accueil svg { width: 18px; height: 18px; }
-  .barre-bouton.is-fermer:hover { background: rgba(238, 232, 222, 0.14); color: #ffffff; }
+  .barre-bouton.is-fermer:hover { background: rgba(238, 232, 222, 0.14); }
   [data-active='false'] .barre-bouton { color: var(--text-4); }
   [data-etat='agrandie'] .icone-agrandir, [data-etat='normale'] .icone-restaurer { display: none; }
   /* Le cadre : ses bords et ses deux coins du bas redimensionnent la fenêtre. Agrandie, elle n'en a plus. */
@@ -36,17 +41,22 @@
   .bord.is-coin-droit { right: 0; cursor: nwse-resize; }
   .barre[data-etat='agrandie'] ~ .bord { display: none; }
 </style>
+<script>
+  // La couleur de la salle : la première posée par la fenêtre avant ce script, puis chaque salle choisie (main.rs).
+  window.moodixFond = fond => document.documentElement.style.setProperty('--bg', fond);
+  if (window.moodixFondDepart) window.moodixFond(window.moodixFondDepart);
+</script>
 <body>
 <header class="barre" data-etat="normale" data-active="true" data-tauri-drag-region>
   <button type="button" class="barre-bouton barre-accueil" id="accueil" aria-label="Accueil" title="Accueil"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15.2" fill="none" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.6" vector-effect="non-scaling-stroke"/><path d="M2.01 10.06A15.2 15.2 0 1 0 29.99 10.06A14 14 0 0 1 2.01 10.06Z" fill="currentColor" stroke="none"/></svg></button>
   <div class="barre-zone" data-tauri-drag-region></div>
   <div class="barre-boutons">
-    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5h8"/></svg></button>
+    <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg class="is-droit" viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 5.5h10"/></svg></button>
     <button type="button" class="barre-bouton" id="agrandir" aria-label="Agrandir" title="Agrandir">
-      <svg class="icone-agrandir" viewBox="0 0 14 14" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.8"/></svg>
-      <svg class="icone-restaurer" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="4.5" width="7" height="7" rx="1.6"/><path d="M4.6 4.5V3.9c0-.77.63-1.4 1.4-1.4h4.1c.77 0 1.4.63 1.4 1.4V8c0 .77-.63 1.4-1.4 1.4h-.6"/></svg>
+      <svg class="icone-agrandir is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y=".5" width="9" height="9" rx="1"/></svg>
+      <svg class="icone-restaurer is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y="2.5" width="7" height="7" rx="1"/><path vector-effect="non-scaling-stroke" d="M2.5 2.5V2a1.5 1.5 0 0 1 1.5-1.5h4.5A1.5 1.5 0 0 1 10 2v4.5A1.5 1.5 0 0 1 8.5 8H8"/></svg>
     </button>
-    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3.5 3.5 7 7M10.5 3.5l-7 7"/></svg></button>
+    <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M.5 .5l9 9M9.5 .5l-9 9"/></svg></button>
   </div>
 </header>
 <div class="bord is-gauche" data-sens="West"></div>

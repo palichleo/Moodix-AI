@@ -9,10 +9,12 @@
      se dise prête (main.rs). -->
 <style>
   @font-face { font-family: 'Gloock'; src: url('fonts/Gloock-latin.woff2') format('woff2'); font-display: block; }
+  /* (0.6.592) Son bord a la couleur de la salle, comme le cadre (main.rs, moodixFond) ; son centre reste le même. */
+  :root { --fond: #0c0b0e; }
   html, body { height: 100%; margin: 0; }
   body {
     overflow: hidden; color: #eee8de; font: 400 14px/1.4 'Segoe UI', system-ui, sans-serif;
-    background: radial-gradient(ellipse 70% 60% at 50% 46%, #141318 0%, #0c0b0e 72%) #0c0b0e;
+    background: radial-gradient(ellipse 70% 60% at 50% 46%, #141318 0%, var(--fond) 72%) var(--fond);
   }
   .couche { position: absolute; inset: 0; }
   /* Les taches de couleur autour du logo. */
@@ -90,12 +92,17 @@
     .arrive, .halo, .derive, .nom, .barre { animation: none; transform: none; clip-path: none; }
     .barre > i { animation: none; }
   }
-  /* (0.6.584) Posé dans le cadre de la fenêtre, comme la page : ses coins arrondis et son liseré (main.rs, frame). */
+  /* (0.6.584) Posé dans le cadre de la fenêtre, comme la page : ses coins arrondis et son liseré (main.rs, frame).
+     (0.6.592) Le cadre a sa couleur : seul le liseré, très léger, se voit. */
   html[data-fenetre='cadre']::after {
     content: ''; position: fixed; inset: 0; z-index: 2147483647; border-radius: 10px; pointer-events: none;
-    box-shadow: 0 0 0 10px #070609, inset 0 0 0 1px rgba(238, 232, 222, .07);
+    box-shadow: 0 0 0 10px var(--fond), inset 0 0 0 1px rgba(238, 232, 222, .06);
   }
 </style>
+<script>
+  window.moodixFond = fond => document.documentElement.style.setProperty('--fond', fond);
+  if (window.moodixFondDepart) window.moodixFond(window.moodixFondDepart);
+</script>
 <body>
 <div class="couche halo" aria-hidden="true">
   <div class="couche derive">

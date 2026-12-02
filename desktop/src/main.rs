@@ -4,7 +4,8 @@
 //   bas (le cadre, où l'on attrape le bord). Agrandie, la fenêtre n'a plus que la barre du haut.
 // - Dans le cadre : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa
 //   vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré sont dessinés
-//   dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne s'arrondit pas.
+//   dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne s'arrondit pas. (0.6.592) La barre
+//   et le cadre ont la couleur du fond de la page, celle de la salle choisie (tint) : seul le liseré se voit.
 // - Devant elle, l'écran de démarrage (dist/index.html), jusqu'à ce que la page se dise prête : ses polices, le
 //   Studio et ses images sont alors chargés, et rien ne se dessine en deux fois (sa demande du 1/12).
 // - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fin) ; sinon le lanceur de Moodix
@@ -37,9 +38,21 @@ use tauri::{
 };
 
 const BAR: f64 = 40.0;
-// Le cadre, à gauche, à droite et en bas ; dans la couleur de la barre (#070609, la page étant en #0c0b0e).
+// Le cadre, à gauche, à droite et en bas.
 const EDGE: f64 = 10.0;
-const FRAME: Color = Color(7, 6, 9, 255);
+// (0.6.592, piste C) La barre et le cadre ont exactement la couleur du fond de la page : le `--room-bg` de la salle
+// choisie (public/moodix.css). Au démarrage, celle de la salle enregistrée (data/preferences.json, saved_room) ; puis
+// celle que la page dit (WATCH, tint). Salle inconnue : la Salle.
+const ROOMS: [(&str, Color); 6] = [
+    ("salle", Color(0x0c, 0x0b, 0x0e, 255)),
+    ("ecran", Color(0x16, 0x15, 0x1a, 255)),
+    ("nuit", Color(0x0a, 0x0d, 0x14, 255)),
+    ("velours", Color(0x13, 0x0b, 0x10, 255)),
+    ("tirage", Color(0x0f, 0x0d, 0x0b, 255)),
+    ("lavande", Color(0x11, 0x0f, 0x18, 255)),
+];
+// Les vues qui prennent la couleur de la salle : la barre (et le cadre), la page, l'écran de démarrage.
+const TINTED: [&str; 3] = ["bar", "page", "splash"];
 // Les vues posées dans le cadre, sous la barre.
 const UNDER: [&str; 2] = ["page", "splash"];
 // Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
@@ -62,21 +75,32 @@ const CLOSING: &str = "moodix ferme";
 const CLAIM_WITHIN: Duration = Duration::from_secs(30);
 // Posé dans la petite fenêtre de la fermeture quand la création est finie et que Moodix se ferme (dist/notice.html).
 const NOTICE_END: &str = "window.moodixFin = true;";
-// Le titre que la page prend quand elle est prête (WATCH) : la fenêtre le lit, personne ne le voit.
+// Le titre que la page prend quand elle est prête (WATCH) : la fenêtre le lit, personne ne le voit. (0.6.592) Suivi
+// du fond de sa salle, « Moodix · prêt · #0c0b0e », de nouveau à chaque salle choisie : un seul titre dit tout, car
+// deux titres posés l'un après l'autre peuvent n'être lus qu'une fois.
 const READY: &str = "Moodix · prêt";
+// (0.6.592) Le titre de « Fermer l'application » (Paramètres) : le serveur est arrêté, la fenêtre se ferme aussi.
+const CLOSED: &str = "Moodix · fermé";
 // Posé dans la page de Moodix à sa création : elle n'a aucun droit sur la fenêtre, elle dit seulement « prête »
-// quand son démarrage est fini (public/app.js, firstScreens : `data-ready` sur <html>).
+// quand son démarrage est fini (public/app.js, firstScreens : `data-ready` sur <html>), le fond de sa salle
+// (`data-room`, public/room.mjs), et qu'elle a arrêté Moodix (`window.moodixFermer`, public/app.js).
 const WATCH: &str = r#"(() => {
   if (location.hostname !== '127.0.0.1') return;
-  const said = () => { document.title = 'Moodix · prêt'; };
+  let closed = false;
+  const said = () => {
+    if (closed) return;
+    const fond = getComputedStyle(document.documentElement).getPropertyValue('--room-bg').trim().toLowerCase();
+    document.title = 'Moodix · prêt' + (/^#[0-9a-f]{6}$/.test(fond) ? ' · ' + fond : '');
+  };
+  window.moodixFermer = () => {
+    closed = true;
+    document.title = 'Moodix · fermé';
+  };
   const watch = () => {
     const root = document.documentElement;
-    if (root.dataset.ready) return said();
-    new MutationObserver((list, observer) => {
-      if (!root.dataset.ready) return;
-      observer.disconnect();
-      said();
-    }).observe(root, { attributes: true, attributeFilter: ['data-ready'] });
+    const look = () => root.dataset.ready && said();
+    new MutationObserver(look).observe(root, { attributes: true, attributeFilter: ['data-ready', 'data-room'] });
+    look();
   };
   if (document.documentElement) watch();
   else addEventListener('DOMContentLoaded', watch, { once: true });
@@ -130,6 +154,46 @@ fn under(size: LogicalSize<f64>, full: bool) -> (LogicalPosition<f64>, LogicalSi
 /// Dit à une vue sous la barre si elle a un cadre (ses coins arrondis, son liseré) ou si elle va jusqu'aux bords.
 fn frame(view: &Webview, full: bool) {
     let _ = view.eval(format!("window.moodixCadre?.({full})"));
+}
+
+/// La couleur de la salle enregistrée (Paramètres › Interface), avant que la page soit là : rien ne change de
+/// couleur à son arrivée. Sans dossier, sans fichier ou salle inconnue : la Salle.
+fn saved_room() -> Color {
+    let room = root()
+        .and_then(|folder| std::fs::read_to_string(folder.join("data").join("preferences.json")).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|saved| saved["room"]["room"].as_str().map(String::from));
+    ROOMS.iter().find(|(name, _)| Some(*name) == room.as_deref()).unwrap_or(&ROOMS[0]).1
+}
+
+/// « #rrggbb », comme la page et les feuilles de style l'écrivent.
+fn css(color: Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", color.0, color.1, color.2)
+}
+
+/// Une couleur dite par la page : « #rrggbb » seulement.
+fn parse_css(text: &str) -> Option<Color> {
+    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6 && hex.is_ascii())?;
+    let part = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    Some(Color(part(0)?, part(2)?, part(4)?, 255))
+}
+
+/// La salle change : la fenêtre, ses vues et la barre de titre (son `--bg`, dist/bar.html) prennent son fond.
+fn tint(handle: &AppHandle, color: Color) {
+    if let Some(window) = handle.get_window("main") {
+        let _ = window.set_background_color(Some(color));
+    }
+    for label in TINTED {
+        if let Some(view) = handle.get_webview(label) {
+            let _ = view.set_background_color(Some(color));
+        }
+    }
+    let script = format!("window.moodixFond?.('{}')", css(color));
+    for label in ["bar", "splash"] {
+        if let Some(view) = handle.get_webview(label) {
+            let _ = view.eval(&script);
+        }
+    }
 }
 
 /// Les vues suivent la fenêtre : la barre est toute la fenêtre (le cadre), les autres dans le cadre.
@@ -542,13 +606,17 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![accueil])
         .setup(move |app| {
+            // (0.6.592) La couleur de la salle enregistrée, dès la fenêtre ; ses deux vues locales la prennent avant
+            // de se dessiner (dist/bar.html et dist/index.html, moodixFond).
+            let fond = saved_room();
+            let start = format!("window.moodixFondDepart = '{}';", css(fond));
             let window = WindowBuilder::new(app, "main")
                 .title("Moodix")
                 .inner_size(1280.0, 720.0)
                 .min_inner_size(1168.0, 720.0)
                 .decorations(false)
                 .shadow(true)
-                .background_color(FRAME)
+                .background_color(fond)
                 .build()?;
             // Les fenêtres lancées après elle, dès qu'elle existe : elle revient devant (encore en démarrage aussi).
             if let Some(listener) = lock {
@@ -559,7 +627,9 @@ fn main() {
             let (position, room) = under(size, false);
             // La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
             window.add_child(
-                WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into())).background_color(FRAME),
+                WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into()))
+                    .background_color(fond)
+                    .initialization_script(&start),
                 LogicalPosition::new(0.0, 0.0),
                 size,
             )?;
@@ -570,11 +640,22 @@ fn main() {
                     // page ne reçoit rien : aucune prise ne se glissait de la Sortie vers une case, aucun fichier
                     // ne se déposait (constaté le 2/12 sur la page Objet 3D). La page garde son glisser-déposer.
                     .disable_drag_drop_handler()
+                    .background_color(fond)
                     .initialization_script(WATCH)
                     .initialization_script(FRAMED)
                     .on_document_title_changed(|webview, title| {
-                        if title == READY {
-                            reveal(webview.app_handle());
+                        let handle = webview.app_handle();
+                        // « Fermer l'application » : le serveur s'est arrêté ; la fenêtre part, Moodix se ferme.
+                        if title == CLOSED {
+                            if let Some(main) = handle.get_window("main") {
+                                let _ = main.hide();
+                            }
+                            return finish(handle);
+                        }
+                        let Some(rest) = title.strip_prefix(READY) else { return };
+                        reveal(handle);
+                        if let Some(color) = rest.strip_prefix(" · ").and_then(parse_css) {
+                            tint(handle, color);
                         }
                     })
                     // Une page (re)chargée apprend si la fenêtre est agrandie.
@@ -588,7 +669,9 @@ fn main() {
             )?;
             // Devant elle, l'écran de démarrage.
             let splash = window.add_child(
-                WebviewBuilder::new("splash", WebviewUrl::App("index.html".into())),
+                WebviewBuilder::new("splash", WebviewUrl::App("index.html".into()))
+                    .background_color(fond)
+                    .initialization_script(&start),
                 position,
                 room,
             )?;

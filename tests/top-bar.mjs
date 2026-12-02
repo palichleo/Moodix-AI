@@ -49,7 +49,7 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Bobi
   assert.match(css, /\nhtml\[data-fenetre\] \.top-brand \{\n {2}visibility: hidden;\n\}/);
   assert.match(
     css,
-    /\nhtml\[data-fenetre='cadre'\]::after \{\n {2}content: '';\n {2}position: fixed;\n {2}inset: 0;\n {2}z-index: 2147483647;\n {2}border-radius: 10px;\n {2}box-shadow:\n {4}0 0 0 10px #070609,\n {4}inset 0 0 0 1px rgba\(238, 232, 222, 0\.07\);\n {2}pointer-events: none;\n\}/,
+    /\nhtml\[data-fenetre='cadre'\]::after \{\n {2}content: '';\n {2}position: fixed;\n {2}inset: 0;\n {2}z-index: 2147483647;\n {2}border-radius: 10px;\n {2}box-shadow:\n {4}0 0 0 10px var\(--room-bg\),\n {4}inset 0 0 0 1px rgba\(238, 232, 222, 0\.06\);\n {2}pointer-events: none;\n\}/,
   );
   // One line under the tab of the view, which glides to the tab chosen (16/11).
   assert.match(css, /\.top-line \{[^}]*width: 16px;[^}]*height: 1\.5px;[^}]*transition: transform 0\.2s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\);/);

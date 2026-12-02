@@ -8311,7 +8311,8 @@ html[data-fenetre] .top-brand {
 }
 /* (0.6.584) Dans la fenêtre de Moodix (desktop/src/main.rs), la page est posée dans le cadre de la barre de titre :
    des coins arrondis de 10 px et un liseré tout autour, dessinés ici car une vue ne s'arrondit pas. Au-dessus de
-   tout, sans rien prendre de la souris ; pas quand la fenêtre est agrandie (la page va jusqu'aux bords). */
+   tout, sans rien prendre de la souris ; pas quand la fenêtre est agrandie (la page va jusqu'aux bords).
+   (0.6.592, piste C) Le cadre a la couleur du fond de la page, celle de la salle : seul le liseré, très léger, se voit. */
 html[data-fenetre='cadre']::after {
   content: '';
   position: fixed;
@@ -8319,8 +8320,8 @@ html[data-fenetre='cadre']::after {
   z-index: 2147483647;
   border-radius: 10px;
   box-shadow:
-    0 0 0 10px #070609,
-    inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+    0 0 0 10px var(--room-bg),
+    inset 0 0 0 1px rgba(238, 232, 222, 0.06);
   pointer-events: none;
 }
 .top-places {
