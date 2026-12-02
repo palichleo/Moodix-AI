@@ -5,6 +5,8 @@
 # the one of TRELLIS-image-large), without tqdm nor easydict; the predictions of x_0 and of the noise at each step
 # are no longer made nor kept (TRELLIS listed them all, unread by the pipeline); a function is told of each step.
 # (sigma_min only served them: the steps follow the predicted velocity alone, as in TRELLIS.)
+# (0.6.575) Several images of one object: the predictions of each averaged at every step (_conditioned), as
+# trellis/pipelines/trellis_image_to_3d.py does with mode='multidiffusion'.
 """Euler sampling of a flow-matching model, with classifier-free guidance in an interval of times."""
 
 import numpy as np
@@ -21,13 +23,24 @@ class FlowEulerGuidanceIntervalSampler:
             cond = cond.repeat(x_t.shape[0], *([1] * (len(cond.shape) - 1)))
         return model(x_t, t, cond)
 
+    def _conditioned(self, model, x_t, t, cond):
+        """(0.6.575) Several images of the same object (`cond` of one row each, one sample): the mean of the
+        predictions made with each, at every step, as TRELLIS does in its mode « multidiffusion » of
+        run_multi_image. One image: its prediction, as before."""
+        if cond.shape[0] == 1 or x_t.shape[0] != 1:
+            return self._model(model, x_t, t, cond)
+        pred = self._model(model, x_t, t, cond[:1])
+        for index in range(1, cond.shape[0]):
+            pred = pred + self._model(model, x_t, t, cond[index:index + 1])
+        return pred * (1 / cond.shape[0])
+
     def _inference_model(self, model, x_t, t, cond, neg_cond, cfg_strength, cfg_interval):
         if cfg_interval[0] <= t <= cfg_interval[1]:
-            pred = self._model(model, x_t, t, cond)
-            neg_pred = self._model(model, x_t, t, neg_cond)
+            pred = self._conditioned(model, x_t, t, cond)
+            neg_pred = self._model(model, x_t, t, neg_cond[:1])
             return (1 + cfg_strength) * pred - cfg_strength * neg_pred
         else:
-            return self._model(model, x_t, t, cond)
+            return self._conditioned(model, x_t, t, cond)
 
     @torch.no_grad()
     def sample(self, model, noise, cond, neg_cond, steps: int = 50, rescale_t: float = 1.0,

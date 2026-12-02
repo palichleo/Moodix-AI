@@ -128,7 +128,9 @@ const promptless = mode => mode === 'object';
 const DETAIL_TIPS = {
   light: 'Légère : un fichier léger, qui s’ouvre partout ; moins de détails.',
   normal: 'Normale : les détails gardés.',
-  fine: 'Fine : chaque détail ; un fichier lourd.',
+  fine: 'Fine : plus de détails ; un fichier lourd.',
+  // (0.6.575) The mesh as TRELLIS makes it, nothing taken away.
+  max: 'Maximale : tout le maillage, rien n’est retiré ; un fichier très lourd.',
 };
 const ROLES = {
   source: 'Image à modifier',
@@ -2871,18 +2873,25 @@ export function setupStudio({
       // The video a character is replaced in: a slot like an image's, which takes a video.
       const video = takesVideo(workflow, role);
       if (!video && !takesImages(workflow, role)) continue;
-      // (0.6.555) Objet 3D: its one image, « Image », the picto of an image (capture 1a).
+      // (0.6.555) Objet 3D: its image, « Image », the picto of an image (capture 1a). (0.6.575) Then up to three
+      // other views of the same object, a case each, the next one shown once the one before it is given.
       const object = workflow.verb === 'create_object';
       for (let index = 0; index < spec.count; index++) {
+        const given = drafts[mode].inputs[role] ?? [];
+        if (object && index > 0 && !given[index] && !given[index - 1]) break;
         const label =
           (video ? 'Vidéo à suivre' : object ? OBJECT_PAGE.word : (ROLES[role] ?? 'Image')) +
           (spec.count > 1 ? ' ' + (index + 1) : '');
         labels.push(label);
         if (object) {
-          const tip = 'L’image de l’objet · glisser, coller ou cliquer',
-            picto = drafts[mode].inputs[role]?.[index] ? 'cube' : 'image';
-          const add = 'Ajouter l’image de l’objet';
-          row.append(slot(workflow, role, index, { label, word: label, add, tip, picto }));
+          const view = index ? 'Autre vue ' + index : OBJECT_PAGE.word,
+            tip = index
+              ? 'Une autre vue du même objet : de côté, de dos · glisser, coller ou cliquer'
+              : 'L’image de l’objet · glisser, coller ou cliquer',
+            picto = given[index] ? 'cube' : 'image';
+          const add = index ? 'Ajouter une autre vue de l’objet' : 'Ajouter l’image de l’objet';
+          labels[labels.length - 1] = view;
+          row.append(slot(workflow, role, index, { label: view, word: view, add, tip, picto }));
           continue;
         }
         row.append(

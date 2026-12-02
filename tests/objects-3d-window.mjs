@@ -145,7 +145,7 @@ test('a drag turns it, the wheel brings it nearer or further, within limits', ()
 
 test('its words: its kind, its fineness, its picture (never its GLB), why it is greyed', () => {
   assert.deepEqual([isObject(OBJECT), isObject(PHOTO)], [true, false]);
-  assert.deepEqual(['light', 'normal', 'fine', 'other'].map(detailWord), ['Légère', 'Normale', 'Fine', '']);
+  assert.deepEqual(['light', 'normal', 'fine', 'max', 'other'].map(detailWord), ['Légère', 'Normale', 'Fine', 'Maximale', '']);
   assert.equal(objectPicture(OBJECT.outputs[0]), '/picture/9');
   assert.equal(objectPicture({ originalUrl: '/media/9.glb' }), '');
   for (const reason of Object.values(OBJECT_REFUSED)) assert.ok(reason.length < 60, reason);

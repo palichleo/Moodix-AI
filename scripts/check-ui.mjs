@@ -1096,7 +1096,8 @@ try {
         said.push('le prompt n’est pas grisé avec sa raison : ' + (field?.dataset.tip ?? 'rien'));
       if (slots.length !== 1 || view.querySelector('.studio-sources')?.textContent.trim() !== 'Image')
         said.push('les cases : ' + view.querySelector('.studio-sources')?.textContent);
-      if (chips.map(chip => chip.textContent).join() !== 'Légère,Normale,Fine' ||
+      // (0.6.575) « Maximale » after them: the mesh as TRELLIS makes it.
+      if (chips.map(chip => chip.textContent).join() !== 'Légère,Normale,Fine,Maximale' ||
         chips.find(chip => chip.getAttribute('aria-checked') === 'true')?.textContent !== 'Normale')
         said.push('« Finesse » : ' + chips.map(chip => chip.textContent + chip.getAttribute('aria-checked')).join());
       if (!shown) said.push('aucun objet à l’écran');

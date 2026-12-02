@@ -29,7 +29,7 @@ test('(0.6.555) TRELLIS is offered: its family, its shipped workflow, its verb o
   assert.deepEqual(workflow.parameters.detail, {
     policy: 'fixed',
     value: 'normal',
-    choices: ['light', 'normal', 'fine'],
+    choices: ['light', 'normal', 'fine', 'max'],
   });
   // Never a tool of the chat model (lib/tool-catalog.mjs skips a verb of the hand), made from one image, no prompt.
   assert.equal(TASKS.create_object.hand, true);
@@ -43,11 +43,12 @@ test('(0.6.555) the Studio has TRELLIS, its fineness and its image; Moodix AI ne
     catalog = new ToolCatalog({ list: async () => [workflow] });
   const [tool] = (await catalog.studio()).create_object;
   assert.deepEqual([tool.name, tool.media, tool.verb, tool.follows], ['TRELLIS', 'object', 'create_object', undefined]);
-  assert.deepEqual(tool.roles.source, { count: 1, media: ['image'], many: false, required: true });
+  // (0.6.575) The image of the object, then up to three other views of it, sent as a list.
+  assert.deepEqual(tool.roles.source, { count: 4, media: ['image'], many: true, required: true });
   // (Its policy as the shipped file has it; the server makes it the user's, « fixed », as every model setting.)
   assert.deepEqual(
     tool.settings.map(({ key, type, choices, default: start }) => ({ key, type, choices, default: start })),
-    [{ key: 'detail', type: 'string', choices: ['light', 'normal', 'fine'], default: 'normal' }],
+    [{ key: 'detail', type: 'string', choices: ['light', 'normal', 'fine', 'max'], default: 'normal' }],
   );
   // No size, no length: an object has neither.
   for (const key of ['limits', 'size', 'lengths']) assert.equal(tool[key], undefined, key);

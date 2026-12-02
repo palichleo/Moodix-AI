@@ -346,6 +346,53 @@ class ReductionTests(unittest.TestCase):
         self.assertTrue(np.array_equal(rv, v))
         self.assertEqual(facts['grid'], 0)
 
+    def test_the_fineness_max_keeps_the_whole_mesh(self):
+        # (0.6.575) « Maximale »: the mesh as FlexiCubes gives it, however many faces it has.
+        self.assertIsNone(reduce.DETAILS['max'])
+        v, f, c = uv_sphere()
+        rv, rf, rc, facts = reduce.reduce(v, f, c, reduce.DETAILS['max'])
+        self.assertTrue(np.array_equal(rf, f.astype(np.uint32)))
+        self.assertEqual((rv.dtype, rf.dtype, facts['grid']), (np.float32, np.uint32, 0))
+
+
+class SeveralViewsTests(unittest.TestCase):
+    def test_the_predictions_of_each_view_are_averaged_at_every_step(self):
+        # (0.6.575) Several images of the same object: at each step, the mean of what each one predicts, guided as
+        # one image is (TRELLIS, run_multi_image with mode « multidiffusion »).
+        from runner.trellis import samplers
+
+        seen = []
+
+        def model(x, t, cond):
+            seen.append(cond.shape[0])
+            return x * 0 + cond.mean()
+
+        sampler = samplers.FlowEulerGuidanceIntervalSampler(1e-5)
+        cond = torch.tensor([[1.0], [3.0], [8.0]])
+        x = torch.zeros(1, 2)
+        guided = sampler._inference_model(model, x, 0.7, cond, torch.zeros(1, 1), 2.0, (0.5, 1.0))
+        self.assertTrue(torch.allclose(guided, torch.full((1, 2), 3 * 4.0)))
+        self.assertEqual(seen, [1, 1, 1, 1])
+        alone = sampler._inference_model(model, x, 0.2, cond, torch.zeros(1, 1), 2.0, (0.5, 1.0))
+        self.assertTrue(torch.allclose(alone, torch.full((1, 2), 4.0)))
+        # One image: as before, one prediction (and the empty one inside the interval).
+        seen.clear()
+        one = sampler._inference_model(model, x, 0.7, cond[:1], torch.zeros(1, 1), 2.0, (0.5, 1.0))
+        self.assertTrue(torch.allclose(one, torch.full((1, 2), 3.0)))
+        self.assertEqual(seen, [1, 1])
+
+    def test_the_family_takes_four_views_and_the_studio_sends_them_as_a_list(self):
+        from runner.registry import families
+
+        manifest = families()['trellis']
+        self.assertEqual(manifest['roles']['source_image']['max'], 4)
+        shipped = json.loads((ROOT / 'runner' / 'workflows' / 'ae5dafa6-568a-4524-9e00-0d44cc0e38ca.json')
+                             .read_text(encoding='utf-8'))
+        views = [ref for ref in shipped['references'] if ref['role'] == 'source_image']
+        self.assertEqual([ref['required'] for ref in views], [True, False, False, False])
+        tasks = json.loads((ROOT / 'lib' / 'tasks.json').read_text(encoding='utf-8'))
+        self.assertTrue(tasks['create_object']['roles']['source']['many'])
+
 
 class GlbTests(unittest.TestCase):
     def test_a_glb_read_back_gives_the_mesh_written(self):

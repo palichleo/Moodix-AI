@@ -14,8 +14,9 @@ import time
 
 import numpy as np
 
-# The number of faces of each fineness offered.
-DETAILS = dict(light=100_000, normal=250_000, fine=400_000)
+# The number of faces of each fineness offered. (0.6.575) « max »: the mesh as it is made, never reduced (0.5 to
+# 1.3 million faces).
+DETAILS = dict(light=100_000, normal=250_000, fine=400_000, max=None)
 
 
 def normals(v, f):
@@ -92,12 +93,12 @@ def _places(v, f, inverse, unique, cell_size, lo, g):
 
 def reduce(v, f, c, target):
     """(vertices [N, 3], faces [M, 3], colours [N, 3] in 0..1) → (vertices, faces, colours, facts), with about
-    `target` faces, never more than the mesh had."""
+    `target` faces, never more than the mesh had; all of them when `target` is None (« max »)."""
     start = time.perf_counter()
     v = np.asarray(v, np.float64)
     f = np.asarray(f, np.int64)
     c = np.asarray(c, np.float32)
-    if f.shape[0] <= target:
+    if target is None or f.shape[0] <= target:
         return v.astype(np.float32), f.astype(np.uint32), c, dict(grid=0, tries=[], seconds=0.0)
     lo = v.min(0)
     ext = float((v.max(0) - lo).max()) * (1 + 1e-6)

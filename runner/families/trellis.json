@@ -4,7 +4,7 @@
   "mediaType": "object",
   "model": {
     "name": "TRELLIS",
-    "does": "Un objet en 3D d’après une image.",
+    "does": "Un objet en 3D d’après une image, ou plusieurs vues du même objet.",
     "group": "object",
     "order": 1,
     "version": "Image Large"
@@ -41,8 +41,8 @@
     "seed": { "type": "integer", "min": 0, "max": 9007199254740991 },
     "detail": {
       "type": "string",
-      "choices": ["light", "normal", "fine"],
-      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000."
+      "choices": ["light", "normal", "fine", "max"],
+      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000, max = tout le maillage (0,5 à 1,3 million)."
     }
   },
   "requiredParameters": ["seed"],
@@ -50,13 +50,14 @@
     "source_image": {
       "as": "source",
       "media": "image",
-      "max": 1,
-      "label": "Image de l’objet"
+      "max": 4,
+      "label": "Image de l’objet",
+      "note": "La première image, puis jusqu’à trois autres vues du même objet (de côté, de dos), lues ensemble."
     }
   },
   "template": {
     "name": "Objet 3D TRELLIS",
-    "description": "Makes a 3D object (GLB, coloured) from one image of it; its background is cut automatically.",
+    "description": "Makes a 3D object (GLB, coloured) from one image of it or up to four views of the same object; backgrounds are cut automatically.",
     "components": {
       "model": { "policy": "fixed", "asset": "select-local-model" },
       "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" },
@@ -67,7 +68,7 @@
       "detail": {
         "policy": "model",
         "type": "string",
-        "choices": ["light", "normal", "fine"],
+        "choices": ["light", "normal", "fine", "max"],
         "default": "normal",
         "description": "Fineness of the object; normal unless the user asks for a lighter or a finer one."
       }
@@ -79,7 +80,10 @@
         "name": "Image de l’objet",
         "role": "source_image",
         "required": true
-      }
+      },
+      { "id": "view-2", "name": "Autre vue 1", "role": "source_image", "required": false },
+      { "id": "view-3", "name": "Autre vue 2", "role": "source_image", "required": false },
+      { "id": "view-4", "name": "Autre vue 3", "role": "source_image", "required": false }
     ]
   }
 }

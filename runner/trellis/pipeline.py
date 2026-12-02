@@ -4,8 +4,8 @@
 # Changed for Moodix (30/11/2026): the steps of TrellisImageTo3DPipeline.run as functions given their networks
 # (each network is loaded for its step and let go after it: runner/pipelines/trellis.py); the background is cut
 # beforehand by runner/objects/cutout.py (no rembg); the noise comes from a generator of its own on the
-# processor, seeded as torch.manual_seed seeded TRELLIS's (the same numbers); no torchvision; one image, one
-# object, a mesh only.
+# processor, seeded as torch.manual_seed seeded TRELLIS's (the same numbers); no torchvision; one object, a mesh
+# only. (0.6.575) One image or several views of the same object (run_multi_image, mode « multidiffusion »).
 """The steps of TRELLIS from an image without background to a mesh."""
 
 import numpy as np
@@ -42,19 +42,25 @@ def preprocess_image(image):
 
 
 @torch.no_grad()
-def get_cond(dinov2, image, device):
-    """The conditions of the two samplings: the patch tokens of DINOv2 normalised, and zeros of the same shape."""
+def get_cond(dinov2, images, device):
+    """The conditions of the two samplings: the patch tokens of DINOv2 normalised, a row for each image (one, or
+    several views of the same object: 0.6.575), and zeros of the shape of one row."""
     from PIL import Image
 
-    image = image.resize((SIDE, SIDE), Image.LANCZOS)
-    pixels = torch.from_numpy(np.array(image.convert('RGB')).astype(np.float32) / 255).permute(2, 0, 1).float()
-    pixels = pixels[None].to(device)
+    if not isinstance(images, (list, tuple)):
+        images = [images]
+    rows = []
+    for image in images:
+        image = image.resize((SIDE, SIDE), Image.LANCZOS)
+        pixels = torch.from_numpy(np.array(image.convert('RGB')).astype(np.float32) / 255).permute(2, 0, 1).float()
+        rows.append(pixels)
+    pixels = torch.stack(rows).to(device)
     mean = torch.tensor(MEAN, device=device).view(1, 3, 1, 1)
     std = torch.tensor(STD, device=device).view(1, 3, 1, 1)
     pixels = (pixels - mean) / std
     features = dinov2.prenorm(pixels)
     cond = F.layer_norm(features, features.shape[-1:])
-    return dict(cond=cond, neg_cond=torch.zeros_like(cond))
+    return dict(cond=cond, neg_cond=torch.zeros_like(cond[:1]))
 
 
 @torch.no_grad()

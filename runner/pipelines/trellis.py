@@ -11,6 +11,10 @@ each voxel (25 steps); the mesh decoder subdivides them to 256³ and FlexiCubes 
 million faces). The faces are then reduced to the fineness asked (runner/objects/reduce.py), the GLB is written
 (runner/objects/glb.py) with a picture of the object seen from three quarters (runner/objects/thumbnail.py).
 
+(0.6.575) Up to four images of the same object (other views: from the side, from behind), each cut and read by
+DINOv2; at every step of both samplings the predictions made with each are averaged (runner/trellis/samplers.py).
+The fineness « max » keeps the mesh as FlexiCubes gives it, without reducing it.
+
 The prototype of 30/11 (F:\\Programmation\\essai-3d, the code of TRELLIS as it is with spconv and xformers
 replaced) gave on a 4070 SUPER: 11 to 20 s on the card, a peak of 3.4 to 6.9 GB, 250 000 faces in 6.3 MB.
 """
@@ -37,8 +41,9 @@ Z_UP_TO_Y_UP = ((1, 0, 0), (0, 0, -1), (0, 1, 0))
 NOTHING_MADE = 'Cette image n’a donné aucun objet : essayez-en une autre.'
 
 
-def _source(job):
-    return next(item for item in job['references'] if item['role'] == 'source_image')
+def _sources(job):
+    """The images of the object, in their order (the first, then the other views)."""
+    return [item for item in job['references'] if item['role'] == 'source_image']
 
 
 def check(job, family):
@@ -82,9 +87,10 @@ def preflight(job, config):
     cutter = job['components'].get('cutout')
     if cutter:
         header(cutter)
-    with open_image(_source(job)['path']) as image:
-        if not cutter and not cutout.plain(image):
-            raise ValueError(cutout.REFUSED)
+    for source in _sources(job):
+        with open_image(source['path']) as image:
+            if not cutter and not cutout.plain(image):
+                raise ValueError(cutout.REFUSED)
 
 
 class Stage:
@@ -127,17 +133,27 @@ def generate(job, config, progress):
 
     progress(stage='cutting background')
     moment = time.perf_counter()
-    with open_image(_source(job)['path']) as image:
-        cut = cutout.cut(image)
-        facts['cutout'] = 'plain'
-        if cut is None:
-            # (0.6.573) Not a plain background: cut by BiRefNet, which leaves the card before TRELLIS takes it.
-            if not job['components'].get('cutout'):
-                raise ValueError(cutout.REFUSED)
-            cut = cutout.cut_any(image, job['components']['cutout'], device)
-            torch.cuda.empty_cache()
-            facts['cutout'] = 'birefnet'
-    picture = pipeline.preprocess_image(cut)
+    pictures, cutter, facts['cutout'] = [], None, []
+    try:
+        for source in _sources(job):
+            with open_image(source['path']) as image:
+                cut = cutout.cut(image)
+                facts['cutout'].append('plain')
+                if cut is None:
+                    # (0.6.573) Not a plain background: cut by BiRefNet, which leaves the card before TRELLIS takes
+                    # it. (0.6.575) Loaded once for all the views that need it.
+                    if not job['components'].get('cutout'):
+                        raise ValueError(cutout.REFUSED)
+                    if cutter is None:
+                        from runner.models import birefnet
+
+                        cutter = birefnet.load(job['components']['cutout'], device)
+                    cut = cutout.cut_with(cutter, image)
+                    facts['cutout'][-1] = 'birefnet'
+            pictures.append(pipeline.preprocess_image(cut))
+    finally:
+        del cutter
+        torch.cuda.empty_cache()
     facts['seconds']['cutout'] = round(time.perf_counter() - moment, 2)
 
     def network(name):
@@ -157,7 +173,7 @@ def generate(job, config, progress):
             with Stage(torch, 'image', facts):
                 progress(stage='reading image')
                 encoder = dinov2.load(job['components']['imageEncoder'], device)
-                cond = pipeline.get_cond(encoder, picture, device)
+                cond = pipeline.get_cond(encoder, pictures, device)
                 del encoder
             # (torch.manual_seed(seed) then the default generator in TRELLIS: the same numbers from this one)
             generator = torch.Generator().manual_seed(p['seed'])
@@ -223,6 +239,8 @@ def generate(job, config, progress):
         job=job,
         backend='pytorch-trellis-image-large',
         detail=detail,
+        views=len(pictures),
+        cutout=facts['cutout'],
         voxels=voxels,
         raw_faces=raw_faces,
         faces=int(faces.shape[0]),

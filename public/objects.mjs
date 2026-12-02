@@ -13,7 +13,7 @@ export const OBJECT_MARK = '3D';
 /** Its kind, as « Image », « Vidéo », « Son » are written. */
 export const OBJECT_KIND = 'Objet 3D';
 /** The fineness it was made at (`detail` of its settings, runner/families/trellis.json), in words. */
-export const DETAILS = { light: 'Légère', normal: 'Normale', fine: 'Fine' };
+export const DETAILS = { light: 'Légère', normal: 'Normale', fine: 'Fine', max: 'Maximale' };
 export const detailWord = value => DETAILS[value] ?? '';
 /** Why it is greyed, said in its bubble. */
 export const OBJECT_REFUSED = {

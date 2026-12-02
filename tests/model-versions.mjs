@@ -493,7 +493,7 @@ test('the page « Modèles » is given one line a model, in its order, and a cho
       ['audio', 'ACE-Step 1.5', 'Musique, avec ou sans paroles.'],
       ['audio', 'MOSS-SoundEffect v2', 'Bruitages.'],
       // (0.6.555) Objets 3D, lot 4: TRELLIS, offered (its files to be fetched here).
-      ['object', 'TRELLIS', 'Un objet en 3D d’après une image.'],
+      ['object', 'TRELLIS', 'Un objet en 3D d’après une image, ou plusieurs vues du même objet.'],
       ['retouch', 'SeedVR2', 'Agrandir et affiner une image.'],
       ['retouch', 'Real-ESRGAN', 'Agrandir une image ou une vidéo.'],
       ['retouch', 'RIFE', 'Interpoler une vidéo.'],

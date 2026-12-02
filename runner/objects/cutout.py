@@ -118,9 +118,16 @@ def cut_any(image, weights, device):
 
     model = birefnet.load(weights, device)
     try:
-        alpha = birefnet.matte(model, image)
+        return cut_with(model, image)
     finally:
         del model
+
+
+def cut_with(model, image):
+    """(0.6.575) The same cut by a BiRefNet already loaded: several views of an object, the network loaded once."""
+    from runner.models import birefnet
+
+    alpha = birefnet.matte(model, image)
     if int(np.asarray(alpha).max()) <= KEPT:
         raise ValueError(NOTHING_FOUND)
     out = image.convert('RGB')

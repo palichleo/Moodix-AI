@@ -140,10 +140,15 @@
   "create_object": {
     "output": "object",
     "hand": true,
-    "summary": "Make an object in 3D, to turn around, from one image of it on a plain background.",
+    "summary": "Make an object in 3D, to turn around, from one image of it or several views of the same object.",
     "guidance": "Asked by the user's own hand only, in the Studio, never by the chat model. No prompt.",
     "roles": {
-      "source": { "media": ["image"], "required": true, "description": "Image of the object, on a plain background." }
+      "source": {
+        "media": ["image"],
+        "required": true,
+        "many": true,
+        "description": "Images of the object: the first, then other views of the same object (side, back)."
+      }
     }
   }
 }

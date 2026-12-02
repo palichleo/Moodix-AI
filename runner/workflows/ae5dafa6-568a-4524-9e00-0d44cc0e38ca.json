@@ -5,7 +5,7 @@
   "pipeline": "trellis",
   "mediaType": "object",
   "name": "TRELLIS",
-  "description": "Un objet en 3D d’après une image, détourée automatiquement, à faire tourner. Finesse normale par défaut.",
+  "description": "Un objet en 3D d’après une image, ou jusqu’à quatre vues du même objet, détourées automatiquement, à faire tourner. Finesse normale par défaut.",
   "components": {
     "model": {
       "policy": "fixed",
@@ -34,7 +34,8 @@
       "choices": [
         "light",
         "normal",
-        "fine"
+        "fine",
+        "max"
       ]
     }
   },
@@ -45,6 +46,24 @@
       "name": "Image de l’objet",
       "role": "source_image",
       "required": true
+    },
+    {
+      "id": "view-2",
+      "name": "Autre vue 1",
+      "role": "source_image",
+      "required": false
+    },
+    {
+      "id": "view-3",
+      "name": "Autre vue 2",
+      "role": "source_image",
+      "required": false
+    },
+    {
+      "id": "view-4",
+      "name": "Autre vue 3",
+      "role": "source_image",
+      "required": false
     }
   ]
 }
