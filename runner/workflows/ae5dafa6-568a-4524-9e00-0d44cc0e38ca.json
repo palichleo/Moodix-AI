@@ -21,6 +21,11 @@
       "policy": "fixed",
       "asset": "7c1e5b0a-93d4-4f6e-b2a8-5d0c9e3f1a47",
       "file": "birefnet_general_fp16.safetensors"
+    },
+    "textureDecoder": {
+      "policy": "fixed",
+      "asset": "3b8e61d4-2f0a-4c7e-9a15-6d2c8f4e7b90",
+      "file": "slat_dec_gs_swin8_B_64l8gs32_fp16.safetensors"
     }
   },
   "parameters": {
@@ -37,6 +42,23 @@
         "fine",
         "max"
       ]
+    },
+    "texture": {
+      "policy": "fixed",
+      "value": 2048,
+      "choices": [
+        0,
+        2048,
+        4096
+      ]
+    },
+    "steps": {
+      "policy": "fixed",
+      "value": 25
+    },
+    "cfg": {
+      "policy": "fixed",
+      "value": 5
     }
   },
   "loras": [],

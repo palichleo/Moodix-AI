@@ -53,9 +53,13 @@ export const SETTING_NAMES = {
   lora_strength: 'Intensité du LoRA CrossView-Warp',
   // (0.6.555) The fineness of an object in 3D (TRELLIS), and its values below (« Maximale »: 0.6.575).
   detail: 'Finesse',
+  // (0.6.576) The side of its texture (0: the colours on its vertices).
+  texture: 'Texture',
 };
 export const CHOICE_NAMES = { draft: 'Brouillon', final: 'Vidéo finale', smooth: 'Fluide', slow_motion: 'Ralenti' };
 Object.assign(CHOICE_NAMES, { light: 'Légère', normal: 'Normale', fine: 'Fine', max: 'Maximale' });
+/** (0.6.576) The values of a setting said in words where its number alone says too little, by its key. */
+export const VALUE_NAMES = { texture: { 0: 'Sans', 2048: '2048 px', 4096: '4096 px' } };
 /**
  * (0.6.198) Where a request is written, its field has a short name beside it, the Studio's since
  * 0.6.102 (« Durée (s) », « Qui remplacer »): the Studio and the card of a proposal show the same.

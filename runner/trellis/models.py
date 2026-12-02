@@ -694,6 +694,62 @@ class SLatMeshDecoder(SparseTransformerBase):
         return [self.mesh_extractor(h[i]) for i in range(h.shape[0])]
 
 
+# The decoder of Gaussians (0.6.576: what the colours of the texture are read in) -------------------------------------
+# Taken from TRELLIS (commit 193e050): trellis/models/structured_latent_vae/decoder_gs.py. Changed for Moodix: its
+# offsets of perturbation are those of the file (a buffer of its weights), never drawn again; the output is the raw
+# features of the Gaussians of each voxel, made into Gaussians by runner/trellis/gaussians.py (no Gaussian class).
+
+
+class SLatGaussianDecoder(SparseTransformerBase):
+    def __init__(
+        self,
+        resolution: int,
+        model_channels: int,
+        latent_channels: int,
+        num_blocks: int,
+        num_heads: Optional[int] = None,
+        num_head_channels: Optional[int] = 64,
+        mlp_ratio: float = 4,
+        attn_mode: str = "swin",
+        window_size: int = 8,
+        pe_mode: str = "ape",
+        use_fp16: bool = False,
+        use_checkpoint: bool = False,
+        qk_rms_norm: bool = False,
+        representation_config: dict = None,
+    ):
+        super().__init__(
+            in_channels=latent_channels,
+            model_channels=model_channels,
+            num_blocks=num_blocks,
+            num_heads=num_heads,
+            num_head_channels=num_head_channels,
+            mlp_ratio=mlp_ratio,
+            attn_mode=attn_mode,
+            window_size=window_size,
+            pe_mode=pe_mode,
+            use_fp16=use_fp16,
+            use_checkpoint=use_checkpoint,
+            qk_rms_norm=qk_rms_norm,
+        )
+        self.resolution = resolution
+        self.rep_config = representation_config
+        count = self.rep_config['num_gaussians']
+        # The features of each Gaussian, in this order: offset, colour (SH of degree 0), scale, rotation, opacity.
+        self.layout = dict(_xyz=3, _features_dc=3, _scaling=3, _rotation=4, _opacity=1)
+        self.out_channels = count * sum(self.layout.values())
+        self.out_layer = sp.SparseLinear(model_channels, self.out_channels)
+        self.register_buffer('offset_perturbation', torch.zeros(count, 3))
+        if use_fp16:
+            self.blocks.apply(convert_module_to_f16)
+
+    def forward(self, x: sp.SparseTensor) -> sp.SparseTensor:
+        h = super().forward(x)
+        h = h.type(x.dtype)
+        h = h.replace(F.layer_norm(h.feats, h.feats.shape[-1:]))
+        return self.out_layer(h)
+
+
 # Loading -------------------------------------------------------------------------------------------------------------
 
 NETWORKS = dict(
@@ -701,6 +757,7 @@ NETWORKS = dict(
     SparseStructureDecoder=SparseStructureDecoder,
     SLatFlowModel=SLatFlowModel,
     SLatMeshDecoder=SLatMeshDecoder,
+    SLatGaussianDecoder=SLatGaussianDecoder,
 )
 
 

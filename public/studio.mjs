@@ -11,7 +11,7 @@ import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
 import { clipPlayer, stillClip } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
-import { settingName } from './setting-names.mjs';
+import { VALUE_NAMES, settingName } from './setting-names.mjs';
 import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
 import { layoutCaption, readLayoutPrompt } from './layout-boxes.mjs';
@@ -4125,7 +4125,7 @@ export function setupStudio({
         if (setting.maxLength) control.maxLength = setting.maxLength;
       } else if (setting.choices)
         control = select(
-          setting.choices.map(choice => [choice, String(choice)]),
+          setting.choices.map(choice => [choice, VALUE_NAMES[setting.key]?.[choice] ?? String(choice)]),
           value,
           set,
         );

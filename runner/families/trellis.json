@@ -35,6 +35,13 @@
       "required": true,
       "formats": ["safetensors"],
       "note": "birefnet_general_fp16.safetensors (BiRefNet, MIT) : détoure l’objet quand le fond de l’image n’est pas uni."
+    },
+    "textureDecoder": {
+      "label": "Couleurs et texture (Gaussiennes de TRELLIS)",
+      "folder": "3d",
+      "required": true,
+      "formats": ["safetensors"],
+      "note": "slat_dec_gs_swin8_B_64l8gs32_fp16.safetensors (TRELLIS-image-large, MIT) : les couleurs fines de l’objet, et sa texture."
     }
   },
   "parameters": {
@@ -43,7 +50,14 @@
       "type": "string",
       "choices": ["light", "normal", "fine", "max"],
       "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000, max = tout le maillage (0,5 à 1,3 million)."
-    }
+    },
+    "texture": {
+      "type": "integer",
+      "choices": [0, 2048, 4096],
+      "note": "Côté de la texture en pixels ; 0 : les couleurs sur les sommets, un fichier quatre fois plus léger."
+    },
+    "steps": { "type": "integer", "min": 10, "max": 50 },
+    "cfg": { "type": "number", "min": 1, "max": 10 }
   },
   "requiredParameters": ["seed"],
   "roles": {
@@ -61,7 +75,8 @@
     "components": {
       "model": { "policy": "fixed", "asset": "select-local-model" },
       "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" },
-      "cutout": { "policy": "fixed", "asset": "select-local-cutter" }
+      "cutout": { "policy": "fixed", "asset": "select-local-cutter" },
+      "textureDecoder": { "policy": "fixed", "asset": "select-local-texture-decoder" }
     },
     "parameters": {
       "seed": { "policy": "random", "type": "integer" },
@@ -71,7 +86,10 @@
         "choices": ["light", "normal", "fine", "max"],
         "default": "normal",
         "description": "Fineness of the object; normal unless the user asks for a lighter or a finer one."
-      }
+      },
+      "texture": { "policy": "fixed", "value": 2048 },
+      "steps": { "policy": "fixed", "value": 25 },
+      "cfg": { "policy": "fixed", "value": 5 }
     },
     "loras": [],
     "references": [

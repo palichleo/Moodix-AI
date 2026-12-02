@@ -355,6 +355,77 @@ class ReductionTests(unittest.TestCase):
         self.assertEqual((rv.dtype, rf.dtype, facts['grid']), (np.float32, np.uint32, 0))
 
 
+class TextureTests(unittest.TestCase):
+    def test_each_triangle_has_its_own_texels_and_neighbours_stay_neighbours(self):
+        # (0.6.576) Every texel of a cell in use belongs to one triangle, inside its place in the texture.
+        from runner.objects import texture
+
+        v, f, _ = uv_sphere(20, 40)
+        uv, size, cell, place, upper = texture.layout(v, f, 256)
+        self.assertEqual(uv.shape, (f.shape[0], 3, 2))
+        self.assertGreaterEqual(cell, texture.LEAST_CELL)
+        self.assertTrue(((uv > 0) & (uv < 1)).all())
+        face, x, y, w = texture.texels(f.shape[0], size, cell, place, upper)
+        self.assertEqual(len(set(zip(x.tolist(), y.tolist()))), x.size)
+        self.assertTrue(np.allclose(w.sum(1), 1) and (w >= 0).all())
+        # Each texel inside the cell of its triangle.
+        self.assertTrue(np.array_equal(x // cell, place[face, 0]) and np.array_equal(y // cell, place[face, 1]))
+        # Two triangles side by side on the sphere are near in the texture (the order of their place in space).
+        centre = v[f].mean(1)
+        near = np.linalg.norm(centre[1:] - centre[:-1], axis=1) < 0.2
+        apart = np.abs(place[1:] - place[:-1]).sum(1)
+        self.assertLess(np.median(apart[near]), np.sqrt(f.shape[0] / 2) / 2)
+
+    def test_a_texture_baked_is_written_in_the_glb_and_read_back(self):
+        from runner.objects import texture
+
+        v, f, c = uv_sphere(12, 24)
+        # The colour of the height of each point.
+        uv, image, facts = texture.bake(v, f, 128, lambda p, footprint: np.repeat((p[:, 1:2] + 1) / 2, 3, 1))
+        self.assertEqual(image.shape[:2], (facts['side'], facts['side']))
+        data = glb.encode(v, f, None, uv=uv, image=image)
+        rv, rf, rc, rn = glb.read(data)
+        self.assertEqual((rv.shape[0], rf.shape[0]), (3 * f.shape[0], f.shape[0]))
+        self.assertLess(float(np.abs(rc[:, 0] - (rv[:, 1] + 1) / 2).max()), 0.08)
+        gltf = json.loads(data[20:20 + struct.unpack_from('<I', data, 12)[0]])
+        self.assertEqual(gltf['images'][0]['mimeType'], 'image/jpeg')
+        self.assertIn('TEXCOORD_0', gltf['meshes'][0]['primitives'][0]['attributes'])
+        self.assertNotIn('COLOR_0', gltf['meshes'][0]['primitives'][0]['attributes'])
+        # And its picture is coloured by the texture.
+        picture = np.asarray(thumbnail.render(rv, rf, rc, side=64, uv=uv, image=image))
+        self.assertGreater(int(picture[..., 3].max()), 0)
+
+    def test_the_colour_of_a_point_is_that_of_the_gaussians_around_it(self):
+        from runner.trellis import gaussians
+
+        coords = torch.tensor([[10, 10, 10], [11, 10, 10]])
+        res, count = 64, 2
+        centre = (coords.float() + 0.5) / res - 0.5
+        g = dict(xyz=centre.repeat_interleave(count, 0), colour=torch.tensor([[1.0, 0, 0]] * 2 + [[0, 0, 1.0]] * 2),
+                 scale=torch.full((4, 3), 0.002), rotation=torch.tensor([[1.0, 0, 0, 0]] * 4),
+                 opacity=torch.ones(4), coords=coords, resolution=res)
+        out = gaussians.colours_at(g, torch.stack([centre[0], centre[1], centre[0] + 0.3]))
+        self.assertTrue(torch.allclose(out[0], torch.tensor([1.0, 0, 0]), atol=1e-3))
+        self.assertTrue(torch.allclose(out[1], torch.tensor([0, 0, 1.0]), atol=1e-3))
+        # Far from any: grey.
+        self.assertTrue(torch.allclose(out[2], torch.full((3,), 0.5)))
+
+    def test_the_family_asks_for_the_decoder_of_colours_and_offers_the_texture(self):
+        from runner.registry import families
+
+        manifest = families()['trellis']
+        self.assertTrue(manifest['components']['textureDecoder']['required'])
+        self.assertEqual(manifest['parameters']['texture']['choices'], [0, 2048, 4096])
+        shipped = json.loads((ROOT / 'runner' / 'workflows' / 'ae5dafa6-568a-4524-9e00-0d44cc0e38ca.json')
+                             .read_text(encoding='utf-8'))
+        decoder = shipped['components']['textureDecoder']['file']
+        self.assertEqual(decoder, 'slat_dec_gs_swin8_B_64l8gs32_fp16.safetensors')
+        self.assertEqual([shipped['parameters'][k]['value'] for k in ('texture', 'steps', 'cfg')], [2048, 25, 5])
+        config = json.loads((ROOT / 'runner' / 'trellis' / 'slat_dec_gs_swin8_B_64l8gs32_fp16.json')
+                            .read_text(encoding='utf-8'))
+        self.assertEqual(config['name'], 'SLatGaussianDecoder')
+
+
 class SeveralViewsTests(unittest.TestCase):
     def test_the_predictions_of_each_view_are_averaged_at_every_step(self):
         # (0.6.575) Several images of the same object: at each step, the mean of what each one predicts, guided as

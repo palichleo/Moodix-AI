@@ -20,14 +20,17 @@ FOV = math.radians(30)
 YAW, ELEVATION = 45.0, 15.0
 
 
-def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION):
-    """vertices [N, 3] (y up), faces [M, 3], colours [N, 3] in 0..1 → an RGBA image of `side` px."""
+def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION, uv=None, image=None):
+    """vertices [N, 3] (y up), faces [M, 3], colours [N, 3] in 0..1 → an RGBA image of `side` px. (0.6.576) With
+    `uv` [M, 3, 2] and `image` (uint8 [H, W, 3]): coloured by that texture, read between its texels."""
     import torch
     from PIL import Image
 
     v = torch.as_tensor(np.asarray(v, np.float32))
     f = torch.as_tensor(np.asarray(f, np.int64))
     col = torch.as_tensor(np.asarray(c, np.float32))
+    texture = None if uv is None else (torch.as_tensor(np.asarray(image, np.uint8)),
+                                       torch.as_tensor(np.asarray(uv, np.float32)))
     W = H = side * OVER
     lo, hi = v.min(0).values, v.max(0).values
     centre = (lo + hi) / 2
@@ -105,7 +108,10 @@ def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION):
         # interpolation corrected for perspective
         iz = torch.stack([w0 / fz[fi, 0], w1 / fz[fi, 1], w2 / fz[fi, 2]], 1)
         iz = iz / iz.sum(1, keepdim=True)
-        colour = (col[f[fi]] * iz[..., None]).sum(1)
+        if texture is None:
+            colour = (col[f[fi]] * iz[..., None]).sum(1)
+        else:
+            colour = _sample(texture[0], (texture[1][fi] * iz[..., None]).sum(1))
         tri = v[f[fi]]
         n = torch.linalg.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         n = n / (n.norm(dim=1, keepdim=True) + 1e-12)
@@ -119,3 +125,20 @@ def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION):
     # Made smaller with the colours multiplied by the alpha: no dark fringe around the object.
     small = Image.fromarray(pixels, 'RGBA').convert('RGBa').resize((side, side), Image.Resampling.LANCZOS)
     return small.convert('RGBA')
+
+
+def _sample(image, uv):
+    """The colours (0..1) of a texture (uint8 [H, W, 3]) at places uv [K, 2] (0..1 from its top left), read between
+    the four texels around each."""
+    import torch
+
+    h, w = image.shape[:2]
+    x = (uv[:, 0] * w - 0.5).clamp(0, w - 1)
+    y = (uv[:, 1] * h - 0.5).clamp(0, h - 1)
+    x0, y0 = x.floor().long(), y.floor().long()
+    x1, y1 = (x0 + 1).clamp(max=w - 1), (y0 + 1).clamp(max=h - 1)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    texels = image.float() / 255
+    top = texels[y0, x0] * (1 - fx) + texels[y0, x1] * fx
+    bottom = texels[y1, x0] * (1 - fx) + texels[y1, x1] * fx
+    return top * (1 - fy) + bottom * fy

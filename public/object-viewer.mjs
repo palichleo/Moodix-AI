@@ -4,21 +4,24 @@
  * TRELLIS gives (runner/objects/glb.py: one mesh, POSITION, NORMAL, COLOR_0, indices) and shows it lit.
  * Dragged: it turns; the wheel: nearer or further; a double click: back to where it started. It draws only when
  * something changes: nothing turns by itself, nothing blinks.
+ * (0.6.576) Or the GLB with a texture: TEXCOORD_0 and the image of its material, drawn with its smaller versions.
  */
 const VERTEX = `#version 300 es
-in vec3 p; in vec3 n; in vec4 c;
+in vec3 p; in vec3 n; in vec4 c; in vec2 t;
 uniform mat4 mvp; uniform mat3 nm;
-out vec3 vn; out vec3 vc;
-void main() { gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; }`;
+out vec3 vn; out vec3 vc; out vec2 vt;
+void main() { gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; vt = t; }`;
 const FRAGMENT = `#version 300 es
 precision mediump float;
-in vec3 vn; in vec3 vc; out vec4 o;
+in vec3 vn; in vec3 vc; in vec2 vt; out vec4 o;
+uniform sampler2D tex; uniform bool textured;
 void main() {
   vec3 N = normalize(vn);
   if (!gl_FrontFacing) N = -N;
   vec3 key = normalize(vec3(-0.45, 0.7, 0.55)), back = normalize(vec3(0.6, 0.2, -0.4));
   float l = 0.5 + 0.62 * max(dot(N, key), 0.0) + 0.22 * max(dot(N, back), 0.0) + 0.08 * N.y;
-  o = vec4(vc * l, 1.0);
+  vec3 colour = textured ? texture(tex, vt).rgb : vc;
+  o = vec4(colour * l, 1.0);
 }`;
 const TYPES = {
   5120: Int8Array,
@@ -33,8 +36,9 @@ const JSON_CHUNK = 0x4e4f534a,
   BIN_CHUNK = 0x004e4942;
 
 /**
- * The mesh of a GLB (an ArrayBuffer): `{ positions, normals, colours, indices, min, max }`, each an array over the
- * bytes (nothing copied). Thrown when it is not a GLB of one mesh of triangles with its positions and indices.
+ * The mesh of a GLB (an ArrayBuffer): `{ positions, normals, colours, uvs, image, indices, min, max }`, each an array
+ * over the bytes (nothing copied); `image`: the bytes and the type of the picture of its texture, or null. Thrown
+ * when it is not a GLB of one mesh of triangles with its positions and indices.
  */
 export function readGlb(bytes) {
   const view = new DataView(bytes);
@@ -75,10 +79,22 @@ function meshOf(bytes, view) {
   const { attributes } = primitive,
     positions = read(attributes.POSITION),
     indices = read(primitive.indices);
+  // (0.6.576) The picture of the texture of its material, when it has one.
+  const source = gltf.textures?.[gltf.materials?.[primitive.material]?.pbrMetallicRoughness?.baseColorTexture?.index]
+      ?.source,
+    picture = gltf.images?.[source],
+    place = picture ? gltf.bufferViews[picture.bufferView] : null,
+    uvs = attributes.TEXCOORD_0 !== undefined && place ? read(attributes.TEXCOORD_0) : null;
   return {
     positions: positions.data,
     normals: attributes.NORMAL !== undefined ? read(attributes.NORMAL).data : null,
     colours: attributes.COLOR_0 !== undefined ? read(attributes.COLOR_0).data : null,
+    uvs: uvs
+      ? { data: uvs.data, type: uvs.accessor.componentType, normalized: Boolean(uvs.accessor.normalized) }
+      : null,
+    image: uvs
+      ? { bytes: new Uint8Array(bytes, binary + (place.byteOffset || 0), place.byteLength), type: picture.mimeType }
+      : null,
     indices: indices.data,
     min: positions.accessor.min ?? [-1, -1, -1],
     max: positions.accessor.max ?? [1, 1, 1],
@@ -182,6 +198,26 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
   else gl.vertexAttrib3f(gl.getAttribLocation(program, 'n'), 0, 1, 0);
   if (mesh.colours) attribute('c', mesh.colours, 4, gl.UNSIGNED_BYTE, true);
   else gl.vertexAttrib4f(gl.getAttribLocation(program, 'c'), 0.8, 0.8, 0.8, 1);
+  // (0.6.576) Its texture: the picture read by the browser, with its smaller versions for an object seen from afar.
+  let picture = null;
+  if (mesh.uvs && mesh.image) {
+    const bitmap = await createImageBitmap(new Blob([mesh.image.bytes], { type: mesh.image.type || 'image/jpeg' }));
+    signal?.throwIfAborted?.();
+    attribute('t', mesh.uvs.data, 2, mesh.uvs.type, mesh.uvs.normalized);
+    picture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bitmap);
+    bitmap.close?.();
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  } else gl.vertexAttrib2f(gl.getAttribLocation(program, 't'), 0, 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'tex'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'textured'), picture ? 1 : 0);
   const elements = gl.createBuffer();
   buffers.push(elements);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
@@ -267,6 +303,7 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
       closed = true;
       watch?.disconnect();
       for (const buffer of buffers) gl.deleteBuffer(buffer);
+      if (picture) gl.deleteTexture(picture);
       gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
       gl.getExtension('WEBGL_lose_context')?.loseContext();

@@ -4,7 +4,8 @@ runner/families/trellis.json says why).
 
 The background is cut first (runner/objects/cutout.py): a plain one without a model; any other, since 0.6.573, by
 BiRefNet (the component « cutout »), on the card before the networks of TRELLIS and let go before them. Without that
-component such an image is refused with the reason. Then the steps of TRELLIS (runner/trellis), each network loaded on the card for its step and let go after
+component such an image is refused with the reason. Then the steps of TRELLIS (runner/trellis), each network loaded
+on the card for its step and let go after
 it (5.4 GB of weights for 12 GB): DINOv2 reads the image; the flow of the sparse structure samples its latent
 (25 steps) and its decoder gives the occupied voxels of 64³; the flow of the structured latent samples 8 values on
 each voxel (25 steps); the mesh decoder subdivides them to 256³ and FlexiCubes extracts the mesh (0.7 to 1.3
@@ -14,6 +15,11 @@ million faces). The faces are then reduced to the fineness asked (runner/objects
 (0.6.575) Up to four images of the same object (other views: from the side, from behind), each cut and read by
 DINOv2; at every step of both samplings the predictions made with each are averaged (runner/trellis/samplers.py).
 The fineness « max » keeps the mesh as FlexiCubes gives it, without reducing it.
+
+(0.6.576) The colours: the decoder of Gaussians of TRELLIS (the component « textureDecoder ») reads the latent too,
+and the colour of the object is read in its Gaussians (runner/trellis/gaussians.py), far finer than that of the mesh
+decoder: at each vertex, or, with « texture » (2048 or 4096), at each texel of a texture (runner/objects/texture.py).
+« steps » and « cfg » are those of both samplings (25 and 5 in pipeline.json).
 
 The prototype of 30/11 (F:\\Programmation\\essai-3d, the code of TRELLIS as it is with spconv and xformers
 replaced) gave on a 4070 SUPER: 11 to 20 s on the card, a peak of 3.4 to 6.9 GB, 250 000 faces in 6.3 MB.
@@ -34,6 +40,11 @@ NETWORKS = dict(
     slat_decoder_mesh='mesh decoder',
 )
 STEPS = ('sparse_structure_sampler', 'slat_sampler')
+# (0.6.576) The configuration of the decoder of Gaussians, as TRELLIS-image-large publishes it beside its weights:
+# shipped here, the weights being a file of their own (the component « textureDecoder »).
+GAUSSIAN_CONFIG = Path(__file__).resolve().parents[1] / 'trellis' / 'slat_dec_gs_swin8_B_64l8gs32_fp16.json'
+# The side of the texture when none is said: 0, the colours on the vertices.
+DEFAULT_TEXTURE = 0
 # glTF has y up; TRELLIS makes its objects with z up.
 Z_UP_TO_Y_UP = ((1, 0, 0), (0, 0, -1), (0, 1, 0))
 # (0.6.558, relecture B8) Said under the screen of the Studio when TRELLIS draws nothing from the image (no voxel,
@@ -84,6 +95,8 @@ def preflight(job, config):
         header(weights)
     if not Path(job['components']['imageEncoder']).is_file():
         raise ValueError('Il manque DINOv2 (dinov2_vitl14_reg4_pretrain.pth).')
+    if job['components'].get('textureDecoder'):
+        header(job['components']['textureDecoder'])
     cutter = job['components'].get('cutout')
     if cutter:
         header(cutter)
@@ -118,8 +131,8 @@ def generate(job, config, progress):
 
     from runner.media import manifest_path, open_image, output_place, publish, subfolder
     from runner.models.residency import RESIDENCY, open_store
-    from runner.objects import cutout, glb, reduce, thumbnail
-    from runner.trellis import dinov2, models, pipeline, samplers, submconv
+    from runner.objects import cutout, glb, reduce, texture, thumbnail
+    from runner.trellis import dinov2, gaussians, models, pipeline, samplers, submconv
 
     if not torch.cuda.is_available():
         raise RuntimeError('TRELLIS requires CUDA')
@@ -129,6 +142,14 @@ def generate(job, config, progress):
     detail = p.get('detail', DEFAULT_DETAIL)
     target = reduce.DETAILS[detail]
     args, paths = _settings(job['components']['model'])
+    # (0.6.576) The steps and the guidance chosen, for both samplings.
+    for name in STEPS:
+        if p.get('steps') is not None:
+            args[name]['params']['steps'] = int(p['steps'])
+        if p.get('cfg') is not None:
+            args[name]['params']['cfg_strength'] = float(p['cfg'])
+    decoder_of_colours = job['components'].get('textureDecoder')
+    side = int(p.get('texture', DEFAULT_TEXTURE) or 0) if decoder_of_colours else 0
     facts = dict(seconds={}, peak_gib={})
 
     progress(stage='cutting background')
@@ -199,6 +220,15 @@ def generate(job, config, progress):
                                             args['slat_normalization'], cond, coords, generator, device, step)
                 del flow, cond, coords
             submconv.forget()
+            splats = None
+            if decoder_of_colours:
+                with Stage(torch, 'gaussians', facts):
+                    progress(stage='reading colours')
+                    with open_store(str(decoder_of_colours)) as store:
+                        decoder = models.load(GAUSSIAN_CONFIG, store, device)
+                    splats = gaussians.from_output(decoder, decoder(slat))
+                    del decoder
+                    submconv.forget()
             with Stage(torch, 'mesh', facts):
                 progress(stage='making mesh')
                 decoder = network('slat_decoder_mesh')
@@ -226,11 +256,33 @@ def generate(job, config, progress):
     progress(stage='reducing faces')
     raw_faces = int(faces.shape[0])
     vertices, faces, colours, reduction = reduce.reduce(vertices, faces, colours, target)
+    uv = image = baked = None
+    if splats is not None:
+        # (0.6.576) The colours read in the Gaussians, where they are made (z up): at the vertices left, and at the
+        # texels of the texture asked.
+        moment = time.perf_counter()
+        back = torch.as_tensor(np.array(Z_UP_TO_Y_UP, dtype=np.float32).T.copy(), device=device)
+
+        def colour_at(points, footprint):
+            with torch.inference_mode():
+                return gaussians.colours_at(splats, torch.as_tensor(points, device=device) @ back,
+                                            footprint).cpu().numpy()
+
+        try:
+            edge = float(np.linalg.norm(vertices[faces[:, 1]] - vertices[faces[:, 0]], axis=1).mean())
+            colours = colour_at(vertices, edge / 2)
+            if side:
+                progress(stage='baking texture')
+                uv, image, baked = texture.bake(vertices, faces, side, colour_at)
+        finally:
+            del splats
+            torch.cuda.empty_cache()
+        facts['seconds']['colours'] = round(time.perf_counter() - moment, 2)
     moment = time.perf_counter()
-    data = glb.encode(vertices, faces, colours)
+    data = glb.encode(vertices, faces, colours, uv=uv, image=image)
     facts['seconds']['glb'] = round(time.perf_counter() - moment, 2)
     moment = time.perf_counter()
-    picture = thumbnail.render(vertices, faces, colours)
+    picture = thumbnail.render(vertices, faces, colours, uv=uv, image=image)
     facts['seconds']['thumbnail'] = round(time.perf_counter() - moment, 2)
 
     destination, output = output_place(config, job, 'object', '.glb')
@@ -240,6 +292,10 @@ def generate(job, config, progress):
         backend='pytorch-trellis-image-large',
         detail=detail,
         views=len(pictures),
+        colours='gaussians' if decoder_of_colours else 'mesh',
+        texture=baked,
+        steps=[args[name]['params']['steps'] for name in STEPS],
+        cfg=[args[name]['params']['cfg_strength'] for name in STEPS],
         cutout=facts['cutout'],
         voxels=voxels,
         raw_faces=raw_faces,

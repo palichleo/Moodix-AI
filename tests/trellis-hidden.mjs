@@ -48,7 +48,13 @@ test('(0.6.555) the Studio has TRELLIS, its fineness and its image; Moodix AI ne
   // (Its policy as the shipped file has it; the server makes it the user's, « fixed », as every model setting.)
   assert.deepEqual(
     tool.settings.map(({ key, type, choices, default: start }) => ({ key, type, choices, default: start })),
-    [{ key: 'detail', type: 'string', choices: ['light', 'normal', 'fine', 'max'], default: 'normal' }],
+    [
+      { key: 'detail', type: 'string', choices: ['light', 'normal', 'fine', 'max'], default: 'normal' },
+      // (0.6.576) The texture, the steps and the guidance: in the panel of the Studio, the user’s to choose.
+      { key: 'texture', type: 'integer', choices: [0, 2048, 4096], default: 2048 },
+      { key: 'steps', type: 'integer', choices: undefined, default: 25 },
+      { key: 'cfg', type: 'number', choices: undefined, default: 5 },
+    ],
   );
   // No size, no length: an object has neither.
   for (const key of ['limits', 'size', 'lengths']) assert.equal(tool[key], undefined, key);
