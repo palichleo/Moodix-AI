@@ -18,7 +18,7 @@ from runner.objects.reduce import normals
 MAGIC, JSON_CHUNK, BIN_CHUNK = 0x46546C67, 0x4E4F534A, 0x004E4942
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 FLOAT, UNSIGNED_BYTE, UNSIGNED_SHORT, UNSIGNED_INT = 5126, 5121, 5123, 5125
-LINEAR, LINEAR_MIPMAP_LINEAR, CLAMP_TO_EDGE = 9729, 9987, 33071
+LINEAR, CLAMP_TO_EDGE = 9729, 33071
 # The quality of the JPEG of a texture.
 JPEG_QUALITY = 90
 
@@ -79,8 +79,9 @@ def encode(v, f, c, uv=None, image=None):
             materials=[dict(pbrMetallicRoughness=dict(baseColorTexture=dict(index=0), metallicFactor=0.0,
                                                       roughnessFactor=1.0))],
             textures=[dict(source=0, sampler=0)],
-            samplers=[dict(magFilter=LINEAR, minFilter=LINEAR_MIPMAP_LINEAR, wrapS=CLAMP_TO_EDGE,
-                           wrapT=CLAMP_TO_EDGE)],
+            # (0.6.578) Read in the image itself, never in its smaller versions: they mix the cell of a triangle
+            # with the cells beside it (runner/objects/texture.py), colours of other places of the object.
+            samplers=[dict(magFilter=LINEAR, minFilter=LINEAR, wrapS=CLAMP_TO_EDGE, wrapT=CLAMP_TO_EDGE)],
             images=[dict(bufferView=4, mimeType='image/jpeg')],
         )
     text = json.dumps(gltf, separators=(',', ':')).encode()

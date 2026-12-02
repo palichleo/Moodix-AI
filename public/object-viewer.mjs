@@ -4,7 +4,12 @@
  * TRELLIS gives (runner/objects/glb.py: one mesh, POSITION, NORMAL, COLOR_0, indices) and shows it lit.
  * Dragged: it turns; the wheel: nearer or further; a double click: back to where it started. It draws only when
  * something changes: nothing turns by itself, nothing blinks.
- * (0.6.576) Or the GLB with a texture: TEXCOORD_0 and the image of its material, drawn with its smaller versions.
+ * (0.6.576) Or the GLB with a texture: TEXCOORD_0 and the image of its material.
+ * (0.6.578) Read in the image itself, never in its smaller versions (mipmaps): each triangle has a cell of a few
+ * texels of its own (runner/objects/texture.py), and a smaller version mixes it with the cells beside it, the colours
+ * of other places of the object (white dots on a dark shirt, dark lines on a neck: his takes of 2/12). And with the
+ * precision of a computer's card (highp): the place in the image, in mediump, can fall a texel away. For the viewer
+ * of 3D only.
  */
 const VERTEX = `#version 300 es
 in vec3 p; in vec3 n; in vec4 c; in vec2 t;
@@ -12,7 +17,7 @@ uniform mat4 mvp; uniform mat3 nm;
 out vec3 vn; out vec3 vc; out vec2 vt;
 void main() { gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; vt = t; }`;
 const FRAGMENT = `#version 300 es
-precision mediump float;
+precision highp float;
 in vec3 vn; in vec3 vc; in vec2 vt; out vec4 o;
 uniform sampler2D tex; uniform bool textured;
 void main() {
@@ -198,7 +203,7 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
   else gl.vertexAttrib3f(gl.getAttribLocation(program, 'n'), 0, 1, 0);
   if (mesh.colours) attribute('c', mesh.colours, 4, gl.UNSIGNED_BYTE, true);
   else gl.vertexAttrib4f(gl.getAttribLocation(program, 'c'), 0.8, 0.8, 0.8, 1);
-  // (0.6.576) Its texture: the picture read by the browser, with its smaller versions for an object seen from afar.
+  // (0.6.576) Its texture: the picture read by the browser. (0.6.578) Without its smaller versions (see above).
   let picture = null;
   if (mesh.uvs && mesh.image) {
     const bitmap = await createImageBitmap(new Blob([mesh.image.bytes], { type: mesh.image.type || 'image/jpeg' }));
@@ -210,8 +215,7 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, bitmap);
     bitmap.close?.();
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);

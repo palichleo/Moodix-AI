@@ -3,8 +3,9 @@
 
 Each square cell of the image holds two triangles, one each side of its diagonal; every texel of the cell belongs to
 one of them. The triangles are laid in the order of their place in space (a Morton code of their centre) and the
-cells in the same order (a Morton code of the cell): triangles side by side on the object are side by side in the
-image, so its smaller versions (the mipmaps a viewer draws from afar) still mix colours of the same place.
+cells in the same order (a Morton code of the cell): triangles side by side on the object are mostly side by side in
+the image. Not always: (0.6.578) its smaller versions (mipmaps) mixed cells of other places of the object (white
+dots on a dark shirt), and the GLB asks to be read in the image itself (runner/objects/glb.py).
 The colour of a texel is asked of `colour_at` at the point of its triangle it stands for (runner/trellis/gaussians.py).
 """
 
