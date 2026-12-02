@@ -9071,6 +9071,8 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   align-items: center;
   justify-content: center;
   gap: 30px;
+  /* (0.6.582) À 24 px des bords au plus près : des titres longs resserrent les cartes, jamais au-delà. */
+  padding: 0 24px;
 }
 .workspace:not(:has(#messages:empty)) > .resume,
 body:not([data-view='chat']) .resume {
@@ -9079,6 +9081,7 @@ body:not([data-view='chat']) .resume {
 .resume-list {
   display: flex;
   gap: 26px;
+  min-width: 0;
 }
 .resume-last,
 .resume-item {
@@ -9090,6 +9093,7 @@ body:not([data-view='chat']) .resume {
   cursor: pointer;
 }
 .resume-last {
+  flex: none;
   color: var(--text-3);
   font: 500 var(--size-label)/1 var(--font-ui);
   letter-spacing: 0.3em;
@@ -9099,10 +9103,24 @@ body:not([data-view='chat']) .resume {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
+  min-width: 0;
   color: var(--text-2);
   font: 400 14px/1 var(--font-ui);
+  white-space: nowrap;
+}
+/* (0.6.582) Un titre sur une ligne, coupé par « … » au-delà de 280 px (« c'est moche » quand il
+   s'étale) ; son texte entier en bulle (project-navigation.mjs). La date ne passe jamais à la ligne. */
+.resume-title {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resume-item.resume-short {
+  flex-shrink: 0;
 }
 .resume-date {
+  flex: none;
   color: var(--text-4);
   font-size: 12px;
 }

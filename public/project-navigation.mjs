@@ -732,10 +732,21 @@ export function setupProjectNavigation({
     $('resume-list').replaceChildren(
       ...recent.map(item => {
         const open = node('button', 'resume-item'),
-          date = shortDate(item.updatedAt || item.createdAt);
+          date = shortDate(item.updatedAt || item.createdAt),
+          title = node('span', 'resume-title', item.title);
         open.type = 'button';
-        open.append(node('span', 'resume-title', item.title), node('span', 'resume-date', date));
+        // A short title (« Objet 3D · #ref18 ») keeps its width when the room runs out: the long ones give theirs.
+        open.classList.toggle('resume-short', item.title.length <= 24);
+        open.append(title, node('span', 'resume-date', date));
         open.setAttribute('aria-label', `${item.title}, ${date}`);
+        // (0.6.582) A title cut by « … » (moodix.css) says itself whole in the bubble; one shown whole, none.
+        // Read as the pointer or the focus comes, before the bubble of the page (help-tips.mjs) looks.
+        const tip = () => {
+          if (title.scrollWidth > title.clientWidth) open.dataset.tip = item.title;
+          else delete open.dataset.tip;
+        };
+        open.addEventListener('pointerover', tip);
+        open.addEventListener('focusin', tip);
         open.onclick = () => openConversation(item.id);
         open.disabled = !!moving();
         return open;
