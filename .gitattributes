@@ -1,6 +1,7 @@
 *.sh text eol=lf
 *.cmd text eol=crlf
 *.bf16 binary
+Moodix.exe binary
 .githooks/* text eol=lf
 
 # What only who develops Moodix uses stays out of the archive an update downloads, which GitHub builds

@@ -1,12 +1,16 @@
 # Distribution des sources
 
-Cette archive contient les sources de l'application et son lanceur Windows/Linux. Elle exclut la configuration locale, les chemins propres à un ordinateur, les caches, les modèles, les binaires, le rapport matériel et les documents internes de conception.
+Cette archive contient les sources de l'application et son lanceur Windows/Linux. Elle exclut la configuration locale, les chemins propres à un ordinateur, les caches, les modèles, les binaires (un seul excepté : le programme Windows `Moodix.exe`, décrit plus bas), le rapport matériel et les documents internes de conception.
 
 ## Licence de l'application
 
 Les sources sont publiées sous **PolyForm Noncommercial 1.0.0** (texte complet dans `LICENSE`). Elles peuvent être téléchargées, utilisées, modifiées et redistribuées pour tout usage non commercial, à condition de transmettre la licence et la ligne `Required Notice:`. Tout usage commercial demande une autorisation séparée. Ce n'est pas une licence « open source » au sens de l'OSI.
 
 Conséquence pour le développement : aucun code sous licence GPL ou AGPL (notamment ComfyUI et une partie de ses nœuds) ne peut être intégré, car ces licences interdisent d'ajouter une restriction non commerciale. Du code MIT, BSD ou Apache-2.0 peut l'être en conservant ses mentions ; il est alors listé dans `THIRD_PARTY_NOTICES.md`.
+
+## Programme Windows (Moodix.exe)
+
+`Moodix.exe`, à la racine, est la fenêtre de Moodix pour Windows : les sources de `desktop/` compilées par `node desktop/release.mjs`, rien d'autre. C'est le seul fichier compilé de l'archive, et le seul qu'une mise à jour accepte (`lib/update-archive.mjs`) ; il n'est pas signé. Il contient, compilées, les bibliothèques Rust dont il est fait (Tauri et ses dépendances) : chacune est listée avec sa version et sa licence dans `desktop/CRATES.txt`, réécrit à chaque compilation, et le détail est dans `THIRD_PARTY_NOTICES.md`. Le script refuse d'écrire le programme s'il garde un chemin de l'ordinateur qui l'a compilé, s'il contient une bibliothèque sous licence GPL, ou s'il dépasse 7,5 Mio : au-delà de 8 Mio par fichier, les copies de Moodix déjà installées refuseraient toute mise à jour. La page est affichée par WebView2 (Microsoft Edge), qui fait partie de Windows et n'est pas dans l'archive.
 
 ## Composants fournis séparément
 

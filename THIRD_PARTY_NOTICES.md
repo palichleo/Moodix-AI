@@ -47,6 +47,16 @@ The grey maquette of a video in the Studio (0.6.548, `public/maquette.mjs`) is d
 | -------- | ----------------------------------- | ------- | --------------------------------------------------------- | -------------------------- |
 | three.js | `public/vendor/three.module.min.js` | 0.170.0 | Copyright © 2010-2024 three.js authors (https://threejs.org) | MIT (`public/vendor/three.LICENSE`) |
 
+## Program included in this repository
+
+`Moodix.exe`, at the root, is the window of Moodix for Windows: the sources of `desktop/` compiled by `desktop/release.mjs`, and nothing else. Compiled into it are the Rust libraries it is built with — [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0, Copyright (c) 2017 - Present Tauri Apps Contributors), its window and web view libraries (tao, wry, webview2-com) and what they depend on — and the two fonts of its start screen, Gloock and Jost (above; their license texts are also in `desktop/dist/fonts/`).
+
+`desktop/CRATES.txt` lists every one of these libraries with its version and the license it declares; it is written again each time the program is made. Nearly all are under MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 or the Unlicense. Five are under MPL-2.0 (cssparser, cssparser-macros, dtoa-short, selectors, option-ext): they are used unmodified, and their sources are on [crates.io](https://crates.io) at the versions listed. None is under a GPL license: the script refuses to make the program otherwise.
+
+One compiled part comes from Microsoft: the WebView2 loader (`WebView2LoaderStatic.lib`, brought by webview2-com-sys), from the Microsoft.Web.WebView2 SDK — Copyright (C) Microsoft Corporation. All rights reserved. Its license is a three-clause BSD-style one (redistribution in source and binary forms with the notice, the conditions and the disclaimer kept; the name of Microsoft Corporation not used to endorse derived products), to read in full at https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40/License.
+
+The page itself is shown by the WebView2 runtime of Microsoft Edge, which is part of Windows and is not included.
+
 ## Components installed separately
 
 These are not distributed with the sources. Node.js is provided by the user. llama.cpp is provided by the user or downloaded by the application from the official releases of its project on GitHub (the build that fits the computer, with the CUDA runtime libraries published beside it for an NVIDIA card). The Python packages are downloaded by uv into `data/runtime/` when generation is enabled, at the versions locked in `runner/uv.lock`.

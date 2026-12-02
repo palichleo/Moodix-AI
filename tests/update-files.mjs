@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, symlink, rename, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as module from '../lib/update-files.mjs';
+import { PROGRAM as module_program } from '../lib/update-archive.mjs';
 import { held as heldRenames, twice } from './fixtures/held-renames.mjs';
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'atelier-installer-'));
@@ -270,5 +271,61 @@ test(
     assert.equal(await readFile(join(root, 'public', 'index.html'), 'utf8'), 'old page');
     assert.equal(await readFile(join(root, 'server.mjs'), 'utf8'), 'old server');
     assert.deepEqual(await readdir(join(workspace, 'backup')), []);
+  },
+);
+
+test('(0.6.571) the program of Moodix: the same bytes stay where they are, a new one takes its place', async t => {
+  const program = module_program;
+  // The same program as the one installed (it may be running, its window open): not touched, nothing in the backup.
+  const same = await fixture(t);
+  await writeFile(join(same.root, program), 'MZ program');
+  await writeFile(join(same.workspace, 'stage', program), 'MZ program');
+  await module.replaceSources(same);
+  assert.equal(await readFile(join(same.root, program), 'utf8'), 'MZ program');
+  assert.ok(!(await readdir(join(same.workspace, 'backup'))).includes(program));
+  assert.ok(!JSON.parse(await readFile(join(same.workspace, 'journal.json'), 'utf8')).some(entry => entry.name === program));
+  assert.equal(await readFile(join(same.root, 'server.mjs'), 'utf8'), 'new server');
+  // Going back leaves it too.
+  await module.restoreSources(same);
+  assert.equal(await readFile(join(same.root, program), 'utf8'), 'MZ program');
+  assert.equal(await readFile(join(same.root, 'server.mjs'), 'utf8'), 'old server');
+  // A new one: in its place, the one of before in the backup, and back at its place when the update is undone.
+  const changed = await fixture(t);
+  await writeFile(join(changed.root, program), 'MZ program');
+  await writeFile(join(changed.workspace, 'stage', program), 'MZ another');
+  await module.replaceSources(changed);
+  assert.equal(await readFile(join(changed.root, program), 'utf8'), 'MZ another');
+  assert.equal(await readFile(join(changed.workspace, 'backup', program), 'utf8'), 'MZ program');
+  await module.restoreSources(changed);
+  assert.equal(await readFile(join(changed.root, program), 'utf8'), 'MZ program');
+  // A folder that had none receives it, and loses it when the update is undone.
+  const first = await fixture(t);
+  await writeFile(join(first.workspace, 'stage', program), 'MZ program');
+  await module.replaceSources(first);
+  assert.equal(await readFile(join(first.root, program), 'utf8'), 'MZ program');
+  await module.restoreSources(first);
+  assert.ok(!(await readdir(first.root)).includes(program));
+});
+
+test(
+  '(0.6.571) a program that runs is moved aside by an update, and its copy of before waits to be removed',
+  { skip: process.platform !== 'win32' && 'Windows only: what it does with a program that runs' },
+  async t => {
+    const { root, workspace } = await fixture(t);
+    const program = join(root, module_program);
+    await copyFile(process.execPath, program);
+    await writeFile(join(workspace, 'stage', module_program), 'MZ another');
+    const child = spawn(program, ['-e', 'console.log(1); setTimeout(() => {}, 30000)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    t.after(() => child.kill());
+    await once(child.stdout, 'data');
+    await module.replaceSources({ root, workspace });
+    assert.equal(await readFile(program, 'utf8'), 'MZ another');
+    assert.equal(child.exitCode, null, 'the program of before still runs');
+    // And back, the window still open: the one of before returns to its place.
+    await module.restoreSources({ root, workspace });
+    assert.equal((await readFile(program)).subarray(0, 2).toString(), 'MZ');
+    assert.notEqual(await readFile(program, 'utf8'), 'MZ another');
+    child.kill();
+    await once(child, 'exit');
   },
 );

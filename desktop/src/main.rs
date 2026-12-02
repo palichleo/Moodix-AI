@@ -10,7 +10,7 @@
 //   la fenêtre se range près de l'horloge, une petite fenêtre en bas à droite le dit, et ce qui tourne continue.
 //   Le modèle de chat local, lui, est rendu : fenêtre fermée, il ne doit pas garder la mémoire sans qu'on le sache.
 //   Un clic sur l'icône rouvre la fenêtre ; son clic droit, « Fermer Moodix », arrête tout, même une génération.
-//   MOODIX_ROOT : le dossier de Moodix (par défaut, celui qui contient desktop/). MOODIX_PORT : son port (8787).
+//   MOODIX_ROOT : le dossier de Moodix (par défaut, celui où se trouve ce programme). MOODIX_PORT : son port (8787).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{Read, Write};
@@ -142,22 +142,25 @@ fn release(port: u16) -> bool {
 }
 
 /// Le dossier de Moodix. MOODIX_ROOT le dit ; sinon c'est le dossier où se trouve ce programme (« Moodix.exe » à la
-/// racine de Moodix, sa demande du 2/12 : son icône visible dans le dossier), reconnu à son lanceur ; sinon, pour
-/// une version de travail lancée depuis son dossier de compilation, celui qui contient desktop/.
-fn root() -> PathBuf {
+/// racine de Moodix, sa demande du 2/12 : son icône visible dans le dossier), reconnu à son lanceur. Une version de
+/// travail, lancée depuis son dossier de compilation, prend celui qui contient desktop/ ; le programme distribué,
+/// lui, ne garde aucun chemin de l'ordinateur qui l'a compilé (0.6.571) : sorti de son dossier, il le dit.
+fn root() -> Option<PathBuf> {
     if let Some(given) = std::env::var_os("MOODIX_ROOT") {
-        return PathBuf::from(given);
+        return Some(PathBuf::from(given));
     }
     let beside = std::env::current_exe().ok().and_then(|program| program.parent().map(PathBuf::from));
     if let Some(folder) = beside.filter(|folder| folder.join("scripts").join("launch.mjs").is_file()) {
-        return folder;
+        return Some(folder);
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().expect("racine").to_path_buf()
+    #[cfg(debug_assertions)]
+    return PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().map(PathBuf::from);
+    #[cfg(not(debug_assertions))]
+    None
 }
 
 /// Le lanceur de Moodix, sans fenêtre de console et sans ouvrir de navigateur.
-fn launch(port: u16) -> std::io::Result<Child> {
-    let root = root();
+fn launch(port: u16, root: PathBuf) -> std::io::Result<Child> {
     let mut command = Command::new("node");
     command
         .arg(root.join("scripts").join("launch.mjs"))
@@ -349,7 +352,10 @@ fn main() {
                     let _ = splash.eval(format!("window.moodixEchec?.({reason:?})"));
                 };
                 if token(port).is_none() {
-                    match launch(port) {
+                    let Some(root) = root() else {
+                        return fail("Moodix.exe doit rester dans le dossier de Moodix : remettez-le à sa place.");
+                    };
+                    match launch(port, root) {
                         Ok(child) => *handle.state::<Server>().child.lock().unwrap() = Some(child),
                         // Node.js absent de cet ordinateur : dit en clair (le lanceur .cmd le disait).
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

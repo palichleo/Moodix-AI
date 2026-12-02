@@ -36,7 +36,8 @@ Requirements:
 
 Start the application:
 
-- Windows: double-click **Lancer-Windows.cmd**.
+- Windows: double-click **Moodix.exe**, in the folder of Moodix: Moodix opens in its own window. Closing the window puts it away beside the clock, where whatever is running goes on; click its icon to bring it back, or right-click it and choose **Fermer Moodix** to stop everything. The program is not signed yet: the first time, Windows may show « Windows a protégé votre ordinateur »; choose **Informations complémentaires**, then **Exécuter quand même**. It must stay in the folder of Moodix (make a shortcut to put it elsewhere; the first launch offers one on the Desktop).
+- Windows, in your browser instead: double-click **Lancer-Windows.cmd**.
 - Linux: `sh lancer-linux.sh`.
 - Either system: `node scripts/launch.mjs --open` (or `npm start`).
 
@@ -142,6 +143,8 @@ The generation folders carry the names ComfyUI gives its own. **Paramètres › 
 ## Updates
 
 Moodix looks for a newer stable version at launch and when **Paramètres › Mise à jour** is opened. Installing it downloads the pinned source archive, backs up the replaced sources, restarts and restores the open conversation and your draft. `data/`, `history/`, `output/`, `workflow/`, models and Git metadata are preserved. **Composants**, in the same tab, lists the programs Moodix uses with their versions.
+
+**Moodix.exe** comes with the updates too, and is replaced only when it changed (a window left open keeps the one of before until it is opened again). A copy installed before 0.6.571 does not know this file yet: it receives it with its second update, and can be started with **Lancer-Windows.cmd** until then.
 
 ### Rescue update
 

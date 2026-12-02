@@ -79,3 +79,20 @@ test('the button takes any release newer than the one installed; an older or equ
   // The rescue update still asks for the exact version.
   assert.throws(() => module.readUpdateArchive(release('0.4.0'), '0.3.0'), /Archive de mise à jour invalide/);
 });
+
+test('(0.6.571) the program of Moodix comes with an update, at the root and under its name only', () => {
+  assert.equal(module.PROGRAM, 'Moodix.exe');
+  assert.ok(module.managedRoots.has(module.PROGRAM));
+  const files = module.readUpdateArchive(tarball([...sourceEntries, { name: 'repo/Moodix.exe', text: 'MZ program' }]), '0.3.0');
+  assert.equal(files.get('Moodix.exe').toString(), 'MZ program');
+  // Anywhere else, or under another name, a program still refuses the whole archive.
+  for (const name of ['repo/public/Moodix.exe', 'repo/lib/Moodix.exe', 'repo/scripts/tool.exe', 'repo/runner/engine.dll'])
+    assert.throws(() => module.readUpdateArchive(tarball([...sourceEntries, { name, text: 'MZ' }]), '0.3.0'), name);
+  // Another program at the root, or the same in another case, is not one of the sources: left out, as any file
+  // the list does not name.
+  const others = module.readUpdateArchive(
+    tarball([...sourceEntries, { name: 'repo/Autre.exe', text: 'MZ' }, { name: 'repo/moodix.exe', text: 'MZ' }]),
+    '0.3.0',
+  );
+  assert.ok(![...others.keys()].some(path => /\.exe$/i.test(path)));
+});
