@@ -115,9 +115,9 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
   assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 10px;/);
   assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 6px;[^}]*outline: 1px solid rgba\(238, 232, 222, 0\.1\);/);
-  // (0.6.281) The rule that sizes them: 232 px times their ratio as a start (0.6.567: a little taller; 196 px
-  // before), at their format (the width and the height written before it never acted).
-  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(232px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.281) The rule that sizes them: 204 px times their ratio as a start (0.6.567: 232 px, a little taller than
+  // 196 px; 0.6.585: a little smaller again), at their format (the width and the height written before it never acted).
+  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(204px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
   // (0.6.566) No action on a take of the Archives: its bin alone, the rest once it is opened.
   assert.doesNotMatch(css, /#library-view \.library-tile \.output-actions|@container library-tile/);
   assert.doesNotMatch(css, /\.library-pill|\.library-project-more|\.library-title|\.library-doors/);

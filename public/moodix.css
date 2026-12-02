@@ -13488,14 +13488,15 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 
 /* The sheet of the Pellicule (16/11): its rows go to the right edge, their height growing so that
    the takes fill the line, each at its format; the last row of a day keeps 232 px (0.6.567; 196 px before:
-   what is left of it is taken by nothing). */
+   what is left of it is taken by nothing). (0.6.585, his word of 2/12: « réduis la taille un petit peu, mais tu la
+   réduis quand même ») 204 px. */
 #library-view .library-row::after {
   content: '';
   flex: 1000000 1 0;
 }
 #library-view .library-tile,
 #library-view .library-tile.is-sound {
-  flex: var(--ratio, 1) 1 calc(232px * var(--ratio, 1));
+  flex: var(--ratio, 1) 1 calc(204px * var(--ratio, 1));
   width: auto;
   max-width: none;
   height: auto;
