@@ -927,29 +927,36 @@ try {
         ...made('call_2', { run_id: takes.tall, studio: true }),
       ],
     });
+    // (0.6.568) The clip joined to the message keeps the player of a take; the two clips made are small cards, their
+    // picture alone (a click leads to the Studio, where they play): neither a player nor their file in the thread.
     const videos = `[...document.querySelectorAll('#messages video')]`,
-      card = index => `document.querySelectorAll('#messages .generation-card .video-original')[${index}]`;
+      card = () => `${videos}.find(video => video.parentElement.querySelector(':scope > .take-player')).parentElement`,
+      receipts = `[...document.querySelectorAll('#messages .generation-card.is-receipt')]`;
     await run('rechargement avec des clips', () => send('Page.reload').then(() => wait(2000)), view('chat'));
     await run('conversation aux clips', () =>
       click('#thread-conversation').then(() => wait(200)).then(() =>
         js(`(() => { const line = [...document.querySelectorAll('.thread-menu .thread-choice')].find(item => item.textContent.includes('Deux clips')); line?.click(); return !!line; })()`)),
     () => js(`${videos}.length >= 1`), { within: 3000 });
-    // Each in sight once, for its card to read its take; then the three clips with the player of a take.
-    await run('clips : lecteur de prise partout', async () => {
-      for (const index of [0, 1]) {
-        await until(() => js(`!!${card(index)} || (document.querySelectorAll('#messages .generation-card')[${index}]?.scrollIntoView({ block: 'center', behavior: 'instant' }), false)`), 3000);
-        await js(`${card(index)}?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
-      }
+    // Each card in sight once, for it to read its take; then the clip joined with the player of a take, and the two
+    // made as cards: their picture in a square, no player, « Ouvrir » in the middle of the card.
+    await run('clips : le lecteur d’une prise sur le clip joint, les clips créés en cartes', async () => {
+      for (const index of [0, 1])
+        await js(`document.querySelectorAll('#messages .generation-card')[${index}]?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
     }, () =>
       js(`(() => {
-        const all = ${videos},
+        // (A card whose clip has no small picture yet shows its first image, a clip that never plays.)
+        const all = ${videos}.filter(video => video.parentElement.querySelector(':scope > .take-player')),
           hosts = all.map(video => video.parentElement.querySelector(':scope > .take-player')),
-          wrap = index => getComputedStyle(${card('index')}.querySelector('.take-player-bar')).flexWrap;
-        return all.length === 3 && all.every(video => !video.controls) && hosts.every(host => host && !host.hidden)
-          && document.querySelectorAll('#messages .take-player-expand').length === 2
-          // At 9:16 (202 px) the time and the buttons go over the line; at 16:9 one row, as in the window of a take.
-          && wrap(0) === 'nowrap' && wrap(1) === 'wrap';
-      })()`), { within: 3000 });
+          cards = ${receipts};
+        const middle = card => {
+          const box = card.getBoundingClientRect(), open = card.querySelector('.card-open').getBoundingClientRect();
+          return Math.abs(open.top + open.height / 2 - (box.top + box.height / 2)) <= 0.5;
+        };
+        return all.length === 1 && all.every(video => !video.controls) && hosts.every(host => host && !host.hidden)
+          && cards.length === 2 && cards.every(card => card.querySelector('.video-original > :is(img, video)') && !card.querySelector('.take-player'))
+          && cards.every(card => { const frame = card.querySelector('.generation-frame').getBoundingClientRect(); return frame.width === 56 && frame.height === 56; })
+          && cards.every(middle) && cards.every(card => !card.querySelector('.card-status').textContent);
+      })()`), { within: 4000 });
     // (The clip lasts a second: played in a loop here, or a machine under load asked for its state
     // before it began then after it ended, and the step failed now and then, 0.6.104.)
     // (0.6.308) A card gives its file back when it leaves the view and takes it again when it comes back
@@ -958,16 +965,16 @@ try {
     // and emptied (four commits out of five refused, the machine under load). The key waits for the page to
     // have told the card where it is: two frames and a turn of its tasks, its file in place.
     await run('clip : Espace sur ▶', async () => {
-      await js(`${card(0)}.scrollIntoView({ block: 'center', behavior: 'instant' }); ${card(0)}.querySelector('video').loop = true`);
-      await until(() => js(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(!!${card(0)}.querySelector('video').getAttribute('src')), 0))))`), 3000);
-      await js(`${card(0)}.querySelector('.take-player-play').focus()`);
+      await js(`${card()}.scrollIntoView({ block: 'center', behavior: 'instant' }); ${card()}.querySelector('video').loop = true`);
+      await until(() => js(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(!!${card()}.querySelector('video').getAttribute('src')), 0))))`), 3000);
+      await js(`${card()}.querySelector('.take-player-play').focus()`);
       await press(' ', 'Space', 32, ' ');
-    }, () => js(`${card(0)}.querySelector('video').paused === false && document.activeElement?.getAttribute('aria-label') === 'Mettre en pause'`), { within: 5000 });
+    }, () => js(`${card()}.querySelector('video').paused === false && document.activeElement?.getAttribute('aria-label') === 'Mettre en pause'`), { within: 5000 });
     await run('clip : Espace de nouveau, en pause', () => press(' ', 'Space', 32, ' '), () =>
-      js(`${card(0)}.querySelector('video').paused === true && !${card(0)}.querySelector('video').controls`), { within: 5000 });
-    await run('clip : Voir en grand', () => js(`${card(0)}.querySelector('.take-player-expand').click()`), () =>
-      js(`document.getElementById('original-dialog').open && !document.getElementById('take-player').hidden && !document.getElementById('original-video').controls`), { within: 2000 });
-    await run('Échap (fenêtre de la prise)', () => key('Escape', 'Escape', 27), noDialog);
+      js(`${card()}.querySelector('video').paused === true && !${card()}.querySelector('video').controls`), { within: 5000 });
+    // (0.6.568) A click anywhere on the card of a clip leads to the Studio, its take on the screen.
+    await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
+    await run('Chat depuis le Studio (clips)', () => click('#chat-open'), view('chat'));
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     await run('Chat depuis les Archives (clips)', () => click('#chat-open'), view('chat'));

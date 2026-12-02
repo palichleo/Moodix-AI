@@ -104,13 +104,12 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
     /body:has\(> \.work-mini:not\(\[hidden\]\):not\(\.is-foot\)\) #library-view > \.library-creations \{\n {2}(.*);/,
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
-  // (0.6.566) The takes against one another: no space in a row nor between two rows, no rounded corner.
-  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 0;/);
-  assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 0;/);
-  assert.doesNotMatch(css.match(/#library-view \.library-pick \{[^}]*\}/)[0], /outline/);
-  // (0.6.281) The rule that sizes them: 340 px times their ratio as a start (0.6.566; 196 px before), at their
-  // format (the width and the height written before it never acted).
-  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(340px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
+  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 10px;/);
+  assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 6px;[^}]*outline: 1px solid rgba\(238, 232, 222, 0\.1\);/);
+  // (0.6.281) The rule that sizes them: 232 px times their ratio as a start (0.6.567: a little taller; 196 px
+  // before), at their format (the width and the height written before it never acted).
+  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(232px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
   // (0.6.566) No action on a take of the Archives: its bin alone, the rest once it is opened.
   assert.doesNotMatch(css, /#library-view \.library-tile \.output-actions|@container library-tile/);
   assert.doesNotMatch(css, /\.library-pill|\.library-project-more|\.library-title|\.library-doors/);

@@ -461,7 +461,8 @@ test('a clip of the chat, a take of a reply as one of the Studio, plays with the
     for (const listener of [...(listening.get(element)?.[type] ?? [])]) listener({ type, ...event });
   };
   const under = item => [item, ...(item.children ?? []).flatMap(under)];
-  for (const compact of [false, true]) {
+  // (0.6.568) Not the card of a clip any more (compact): it is its picture alone, and leads to the Studio.
+  for (const compact of [false]) {
     const container = new Listening(),
       opened = [],
       ui = setupGenerationUI({
@@ -876,44 +877,36 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
   };
   card.image({ record, index: 0 });
   card.finish({ record });
-  // (g2) Made: its picture, « PRISE 12 » (its prompt in its bubble), « Vidéo · MiniMax », « Créée dans le Studio »,
-  // « Ouvrir »; no caption of a take under it.
+  // (g2) Made: its picture, « PRISE 12 » (its prompt in its bubble), « Vidéo · MiniMax », « Ouvrir »; no caption of a
+  // take under it. (0.6.568) Nothing at its right any more (« Créée dans le Studio »: every creation is such a card).
   assert.equal(figure.children[0].hidden, false);
   assert.deepEqual(
     [...find('card-text').children.map(child => child.textContent), find('card-status').textContent],
-    ['Prise 12', 'Vidéo · MiniMax', 'Créée dans le Studio'],
+    ['Prise 12', 'Vidéo · MiniMax', ''],
   );
+  // The whole card leads to the Studio, as « Ouvrir » does; not a click on what it holds to press.
+  const led = [];
+  const before = open.onclick;
+  open.onclick = () => led.push('ouvert');
+  figure.onclick({ target: { closest: () => null } });
+  figure.onclick({ target: { closest: selector => (selector.includes('button') ? {} : null) } });
+  assert.deepEqual(led, ['ouvert']);
+  open.onclick = before;
   assert.equal(find('card-text').children[0].title, 'Un renard se lève');
   assert.equal(open.children.at(-1).textContent, 'Ouvrir');
   assert.equal(find('take-caption'), undefined);
   assert.equal(figure.classList.contains('has-take'), false);
-  // Made: its first picture as it is (no grain over it) and its round play button, the player of a
-  // take over it as on a take of a reply (0.6.97); « Ouvrir » puts it on the screen.
+  // (0.6.568) Made: its small picture alone (no grain over it), nothing to play in a square of 56 px: neither a
+  // player nor the file of the clip; « Ouvrir » (or a click on the card) puts it on the screen of the Studio, where
+  // it plays.
   const [wrapper] = figure.children[0].children;
   assert.equal(figure.children[0].children.length, 1);
   assert.equal(wrapper.cls, 'video-original');
-  const [video, player] = wrapper.children,
-    [play] = player.children;
-  assert.equal(video.tag, 'video');
-  assert.equal(video.poster, '/thumb.jpg');
-  assert.equal(video.preload, 'none', 'its file read once played');
-  assert.equal(player.cls, 'take-player');
-  assert.equal(play.cls, 'take-play take-player-play');
+  assert.equal(wrapper.children.length, 1);
+  const [still] = wrapper.children;
+  assert.deepEqual([still.tag, still.src, still.loading], ['img', '/thumb.jpg', 'lazy']);
   open.onclick();
   assert.deepEqual(opened, [null, 'r']);
-  // Played where it is, by the player of a take: never the browser's controls.
-  let played = 0;
-  Object.assign(video, {
-    paused: true,
-    play: () => {
-      played++;
-      return Promise.resolve();
-    },
-  });
-  play.onclick();
-  assert.equal(played, 1);
-  assert.equal(video.src, '/clip.mp4');
-  assert.equal(video.controls, false);
 });
 
 test('a card of the Studio shows its thumbnail, or its file once, and never downloads its original again', () => {

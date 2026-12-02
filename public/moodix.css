@@ -5831,41 +5831,53 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 /* (0.6.551, the mock-up of 1/12, g1 and g2) The receipt of a creation set in the Studio, the width of the message, in
    the glass of the receipt of a film: « IMAGE · KREA 2 » over « Dans le Studio », what it waits for at its right in
    small capitals, « ▶ Ouvrir dans le Studio »; once made, its picture at its left. Nothing to set in it. */
+/* (0.6.568, his words of 2/12) Every creation of the Chat is this card. On one row, so that « Ouvrir » is in its
+   middle (it sat 2.5 px high: its row was that of the words, shorter than the picture beside it); its picture a
+   square of 56 px with corners of 10, whatever its format; the whole card leads to the Studio, and says so under
+   the pointer (its line lighter). What can be pressed in it (a sound, « Relancer ») goes on rows of its own. */
 #messages .generation-grid > .generation-card.is-compact.is-receipt {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  grid-template-areas: 'thumb text status open' 'thumb actions actions actions';
+  grid-template-areas: 'thumb text status open';
   align-items: center;
   gap: 0 14px;
   box-sizing: border-box;
   width: 100%;
   max-width: none;
-  padding: 12px 14px 12px 16px;
+  padding: 10px 14px 10px 10px;
   border: 0;
   border-radius: 14px;
   background: var(--glass, var(--surface));
   -webkit-backdrop-filter: blur(24px) saturate(1.15);
   backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+}
+#messages .generation-grid > .generation-card.is-compact.is-receipt:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
 }
 /* Nothing under way yet (g1): no picture, its words from its left. */
 #messages .generation-grid > .generation-card.is-compact.is-receipt:has(> .generation-frame[hidden]) {
   grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: 'text status open' 'actions actions actions';
+  grid-template-areas: 'text status open';
+  padding-left: 16px;
 }
 #messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame[hidden] {
   display: none;
 }
 #messages .generation-grid > .generation-card.is-compact.is-receipt > .generation-frame {
   grid-area: thumb;
-  width: 72px;
+  width: 56px;
   min-width: 0;
-  height: 41px;
-  border-radius: 6px;
+  max-width: none;
+  height: 56px;
+  aspect-ratio: auto;
+  border-radius: 10px;
 }
 #messages .generation-grid > .generation-card.is-compact.is-receipt .card-text {
   display: flex;
-  gap: 7px;
+  gap: 8px;
 }
 #messages .generation-card.is-receipt .card-title,
 #messages .generation-card.is-receipt .card-status {
@@ -5877,9 +5889,11 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 #messages .generation-card.is-receipt .card-status {
   grid-area: status;
-  align-self: start;
   color: var(--text-3);
   white-space: nowrap;
+}
+#messages .generation-card.is-receipt .card-status:empty {
+  display: none;
 }
 #messages .generation-card.is-receipt.is-failed .card-status {
   color: var(--alert);
@@ -11457,30 +11471,31 @@ body[data-view='library'] .library-view {
   font-family: var(--font-mono);
   letter-spacing: 0.06em;
 }
-/* (0.6.566, option A du canvas « Moodix — archives », 1/12) The takes against one another, square, larger: no
-   space in a row nor between two rows, no rounded corner on any medium (images, clips, sounds, objects, bobines),
-   no line around a take at rest. Under the pointer or the keyboard, its line inside the take. */
+/* (0.6.567, his word of 2/12: « je veux vraiment que tu reviennes à comment c'était avant […] décollée, arrondie,
+   mais un peu plus grande ») As before the 0.6.566 (the takes against one another, square, 340 px: taken back): a
+   space between the takes, their corners rounded, their line at rest; a little taller only, 232 px for 196. */
 .library-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
+  gap: 10px;
 }
-/* Each take in its format, 340 px high: upright ones narrow, square ones square, wide ones wide. */
+/* Each take in its format, 232 px high: upright ones narrow, square ones square, wide ones wide. */
 #library-view .library-tile {
   position: relative;
-  border-radius: 0;
+  border-radius: 6px;
 }
 #library-view .library-pick {
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
-  border-radius: 0;
+  border-radius: 6px;
   background: rgba(0, 0, 0, 0.3);
+  outline: 1px solid rgba(238, 232, 222, 0.1);
+  outline-offset: -1px;
 }
 #library-view .library-tile:hover .library-pick,
 #library-view .library-tile:focus-within .library-pick {
   outline: 1.5px solid var(--text-1);
-  outline-offset: -1.5px;
 }
 #library-view .library-tile:hover .library-pick > :is(img, video) {
   transform: none;
@@ -11578,7 +11593,7 @@ body[data-view='library'] .library-view {
 /* Under the pointer: the veil rises from the foot (its prompt, where and when), the filet lights up. */
 #library-view .library-veil {
   padding: 40px 14px 12px;
-  border-radius: 0;
+  border-radius: 0 0 6px 6px;
   background: linear-gradient(to top, rgba(10, 9, 12, 0.9), rgba(10, 9, 12, 0.6) 55%, transparent);
   transform: translateY(6px);
   transition:
@@ -13465,7 +13480,7 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 }
 
 /* The sheet of the Pellicule (16/11): its rows go to the right edge, their height growing so that
-   the takes fill the line, each at its format; the last row of a day keeps 340 px (0.6.566; 196 px before:
+   the takes fill the line, each at its format; the last row of a day keeps 232 px (0.6.567; 196 px before:
    what is left of it is taken by nothing). */
 #library-view .library-row::after {
   content: '';
@@ -13473,7 +13488,7 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 }
 #library-view .library-tile,
 #library-view .library-tile.is-sound {
-  flex: var(--ratio, 1) 1 calc(340px * var(--ratio, 1));
+  flex: var(--ratio, 1) 1 calc(232px * var(--ratio, 1));
   width: auto;
   max-width: none;
   height: auto;
@@ -13485,7 +13500,7 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 @media (max-width: 720px) {
   #library-view .library-tile,
   #library-view .library-tile.is-sound {
-    flex-basis: calc(200px * var(--ratio, 1));
+    flex-basis: calc(164px * var(--ratio, 1));
     width: auto;
     height: auto;
   }

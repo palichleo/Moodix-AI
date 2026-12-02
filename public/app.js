@@ -993,14 +993,17 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
           // The character Moodix AI made for a replacement: its image first, as it was shown.
           if (typeof data?.character_image?.output === 'string')
             generationUI.restore(view.generations, state.conversationId, data.character_image.output, { compact: true });
+          // (0.6.568, his word of 2/12: « il faut que ces cartes-là apparaissent tout le temps ») Every creation of a
+          // conversation read again is its small card, which opens it in the Studio: those made before the 0.6.551
+          // (no `studio` in their result) were still large pictures in the thread.
           if (data?.run_id) {
             if (!text) view.body.replaceChildren();
-            generationUI.restore(view.generations, state.conversationId, data.run_id, { compact: data.studio === true });
+            generationUI.restore(view.generations, state.conversationId, data.run_id, { compact: true });
           }
           // Several images made in one call (its `series`): each of them, in their order.
           else if (Array.isArray(data?.images) && data.images.some(image => typeof image?.run_id === 'string')) {
             if (!text) view.body.replaceChildren();
-            for (const image of data.images) if (typeof image?.run_id === 'string') generationUI.restore(view.generations, state.conversationId, image.run_id, { compact: data.studio === true });
+            for (const image of data.images) if (typeof image?.run_id === 'string') generationUI.restore(view.generations, state.conversationId, image.run_id, { compact: true });
             // Fewer images than asked: where it stopped, under them (« Série interrompue avant sa fin :
             // 1 image sur 3 a été faite. », a reload, 0.6.82; stopped by the user; an image refused).
             // (Not while its next image is still being made: its card says it.)

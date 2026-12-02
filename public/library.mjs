@@ -32,7 +32,7 @@ export const KINDS = [
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
-const ROW = 340;
+const ROW = 232;
 
 /** The kind of a creation: its media type, or what its first file says. */
 export function mediaOf(record) {

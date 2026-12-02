@@ -3,7 +3,7 @@ import { thumbnailOf } from './thumbnails.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { formatOf } from './formats.mjs';
-import { clipPlayer } from './take-player.mjs';
+import { clipPlayer, stillClip } from './take-player.mjs';
 import { elapsedClock, madeIn } from './generation-time.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
@@ -17,7 +17,9 @@ const RECEIPT_KINDS = { image: 'Image', video: 'Vidéo', audio: 'Son', object: '
 export const receiptKind = (media, model = '') =>
   [RECEIPT_KINDS[media] ?? RECEIPT_KINDS.image, model].filter(Boolean).join(' · ');
 // (0.6.551) What it waits for or where it is at, at its right (moodix.css: small capitals).
-export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: 'Créée dans le Studio' };
+// (0.6.568, his word of 2/12: « enlève "créée dans le studio", ça ne sert plus à rien ») Once made, nothing at its
+// right but « Ouvrir »: every creation of the Chat is such a card now, the words said nothing.
+export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: '' };
 // (0.6.558, relecture B4) A proposal that asks a question: it waits for an answer, its question where « Dans le
 // Studio » is said.
 RECEIPT.answer = 'Attend votre réponse';
@@ -242,7 +244,7 @@ export function setupGenerationUI({
     if (compact) {
       // (0.6.551, the mock-up of 1/12, g1 and g2) The receipt of a creation set in the Studio, on one line: what it
       // is (« IMAGE · KREA 2 »), where (« Dans le Studio »), what it waits for, « Ouvrir dans le Studio »; once made,
-      // its picture, « PRISE 7 », « Image · Krea 2 », « Créée dans le Studio » and « Ouvrir ». Nothing to set in it.
+      // its picture, « PRISE 7 », « Image · Krea 2 » and « Ouvrir ». Nothing to set in it.
       const text = node('div', 'card-text');
       title = node('span', 'card-title', receiptKind(request.mediaType, request.workflowName));
       meta = node('span', 'card-meta', RECEIPT.where);
@@ -260,6 +262,12 @@ export function setupGenerationUI({
       frame.hidden = true;
       figure.classList.add('is-receipt');
       figure.append(text, status, open);
+      // (0.6.568) The whole card leads to the Studio, as its button does (« elles font office de lien direct vers le
+      // studio »): a click anywhere on it, but on what it holds to press (a sound, « Relancer »).
+      figure.onclick = event => {
+        if (open.disabled || event.target?.closest?.('button, audio, a, .generation-failure-actions')) return;
+        open.onclick?.();
+      };
     }
     figure.append(caption);
     container.append(figure);
@@ -516,7 +524,7 @@ export function setupGenerationUI({
     /** A card names its creation and opens it in the Studio. */
     function describe(target, index = [...slots.values()].find(slot => slot.tile === target)?.index ?? 0) {
       if (!compact || !record) return;
-      // (0.6.551) Its receipt once made (g2): « PRISE 7 », « Image · Krea 2 », « Créée dans le Studio », « Ouvrir »;
+      // (0.6.551) Its receipt once made (g2): « PRISE 7 », « Image · Krea 2 », « Ouvrir » (0.6.568: nothing else);
       // its prompt in the bubble of its number. (0.6.477) A take made with boxes by its caption, never their JSON.
       const words = layoutCaption(record.prompt),
         take = record.outputs?.[index]?.take;
@@ -604,6 +612,29 @@ export function setupGenerationUI({
           frame.replaceChildren(wave);
           target.figure.append(audio);
         } else frame.replaceChildren(audio);
+        frame.classList.add('has-image');
+        frame.setAttribute('aria-busy', 'false');
+        onResize();
+        return;
+      }
+      if (record.mediaType === 'video' && compact) {
+        // (0.6.568, his word of 2/12: « ces cards font office de lien direct vers le studio […] que ce soit pour une
+        // image ou une vidéo ») The card of a clip is its picture, nothing to play in a square of 56 px: a click
+        // leads to the Studio, where it plays. Its small picture; without one yet, its first image, of which one is
+        // made (never the file of the clip read whole here).
+        const output = record.outputs?.[index] ?? {},
+          wrapper = node('div', 'video-original'),
+          poster = output.analysisDataUrl || output.thumbUrl,
+          still = poster ? node('img') : stillClip(node('video'));
+        if (poster) Object.assign(still, { alt: '', decoding: 'async', loading: 'lazy', src: poster });
+        else {
+          Object.assign(still, { muted: true, preload: 'metadata', playsInline: true, src: (output.originalUrl || '') + '#t=0.1' });
+          still.onloadeddata = () => void thumbnailOf(api, record, index, still);
+        }
+        wrapper.append(still);
+        target.figure.append(buttons(record, index));
+        slots.set(index, { index, button: wrapper, img: still, visible: false, blob: null, url: null, pending: false, tile: target });
+        frame.replaceChildren(wrapper);
         frame.classList.add('has-image');
         frame.setAttribute('aria-busy', 'false');
         onResize();
