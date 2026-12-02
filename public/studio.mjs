@@ -7598,7 +7598,9 @@ export function setupStudio({
       const left = leftDrafts.get(where);
       if (left?.newest === record.id) {
         const { runs: remaining = [] } = await (await api(`gallery/${encodeURIComponent(where)}?images=0`)).json();
-        left.newest = remaining.find(run => run.conversationId === where && run.id !== record.id)?.id ?? null;
+        // (0.6.583) Not one whose file was deleted by hand: the Sortie no longer shows it.
+        left.newest =
+          remaining.find(run => run.conversationId === where && run.id !== record.id && !run.gone)?.id ?? null;
       }
       await refresh();
       // A take deleted here leaves the settings in hand as they are (not those of the take before it).

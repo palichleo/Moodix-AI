@@ -1046,7 +1046,9 @@ async function offerDetached(id = state.conversationId) {
   if (!id || !state.saveHistory) return;
   let runs;
   try {
-    runs = (await (await api(`gallery/${encodeURIComponent(id)}?images=0`)).json()).runs ?? [];
+    // (0.6.583) Not those whose file was deleted by hand: put back, they would only say so.
+    const read = await (await api(`gallery/${encodeURIComponent(id)}?images=0`)).json();
+    runs = (read.runs ?? []).filter(run => !run.gone);
   } catch {
     return;
   }

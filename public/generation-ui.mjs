@@ -20,6 +20,8 @@ export const receiptKind = (media, model = '') =>
 // (0.6.568, his word of 2/12: « enlève "créée dans le studio", ça ne sert plus à rien ») Once made, nothing at its
 // right but « Ouvrir »: every creation of the Chat is such a card now, the words said nothing.
 export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: '' };
+/** (0.6.583) What the card of a take says once its file was deleted from the folder of the outputs. */
+export const DELETED = 'Fichier supprimé du dossier de sortie.';
 // (0.6.558, relecture B4) A proposal that asks a question: it waits for an answer, its question where « Dans le
 // Studio » is said.
 RECEIPT.answer = 'Attend votre réponse';
@@ -954,6 +956,12 @@ export function setupGenerationUI({
           ).json();
           if (disposed) return;
           record = response;
+          // (0.6.583) Its file deleted by hand from the folder of the outputs: a line says it, no broken picture.
+          // The conversation keeps its message; the take, out of the Sortie and the Bibliothèque, opens nowhere.
+          if (response.gone) {
+            for (const target of tiles) if (target.open) target.open.disabled = true;
+            return fail(DELETED);
+          }
           for (const [index] of response.outputs.entries()) image({ record: response, index });
           finish({ record: response });
         } catch (error) {

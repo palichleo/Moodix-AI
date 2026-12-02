@@ -64,6 +64,7 @@ import { CLAUDE_DEFAULT, ClaudeAccess } from './lib/claude.mjs';
 import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
+import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
 import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
@@ -885,6 +886,18 @@ export async function createApplication({
       }),
     );
   }
+  /**
+   * (0.6.583) The takes whose file the user deleted from the folder of the outputs, by hand (lib/output-presence.mjs):
+   * `shown` leaves them out of a listing (the Sortie, the Bibliothèque, the Archives, the Bobine), `marked` says
+   * them (`gone`) where a page needs them all (the Chat: a conversation is never deleted with its takes). Their
+   * records stay as they are.
+   */
+  const presence = () => outputPresence(outputDir);
+  const shown = async runs => {
+    const read = await presence();
+    return runs.filter(run => !read.gone(run));
+  };
+  const marked = (run, read) => (read.gone(run) ? { ...run, gone: true } : run);
   /**
    * (0.6.284) The chat model held for a request of its own, outside a conversation (the wand, the words of a
    * plan, the plan of a bobine): refused while a generation has the card, while it is not ready or answers
@@ -1783,8 +1796,9 @@ export async function createApplication({
           }
         runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         // The number of the take to come (« PRISE 32 » on the screen of the Studio while it is made).
+        // (0.6.583) Without the takes whose file was deleted by hand: their numbers are not given again.
         return send(200, {
-          runs: (await withMontages(runs, () => project)).map(galleryView),
+          runs: (await withMontages(await shown(runs), () => project)).map(galleryView),
           nextTake: (await takes.last(project)) + 1,
         });
       }
@@ -1836,21 +1850,27 @@ export async function createApplication({
           for (const item of await montages.list(project).catch(() => []))
             if (item.archived) bobines.push({ ...item, project });
         bobines.sort((a, b) => b.archived.at.localeCompare(a.archived.at));
-        return send(200, { runs: (await withMontages(runs, run => run.projectId)).map(galleryView), bobines });
+        // (0.6.583) Without the takes whose file was deleted by hand.
+        const kept = await shown(runs);
+        return send(200, { runs: (await withMontages(kept, run => run.projectId)).map(galleryView), bobines });
       }
       if (req.method === 'GET' && path.startsWith('/api/gallery/')) {
         const [, , , conversationId, runId, index] = path.split('/');
         if (!runId) {
           // `?images=0`: without the session copies kept for the model (the Studio shows the files).
           const result = await gallery.list(conversationId, {
-            includeImages: requestURL.searchParams.get('images') !== '0',
-          });
-          result.runs = result.runs.map(galleryView);
+              includeImages: requestURL.searchParams.get('images') !== '0',
+            }),
+            read = await presence();
+          // (0.6.583) Every take, those whose file was deleted by hand said `gone`: a conversation without
+          // takes may be deleted (public/app.js, forgetConversation), never one with takes it no longer shows.
+          result.runs = result.runs.map(run => galleryView(marked(run, read)));
           return send(200, result);
         }
         const record = await gallery.get(conversationId, runId, { includeImages: index === undefined });
         if (res.destroyed) return;
-        if (index === undefined) return send(200, galleryView(record));
+        // (0.6.583) Its file deleted by hand: the card of its message says so (public/generation-ui.mjs).
+        if (index === undefined) return send(200, galleryView(marked(record, await presence())));
         if (!/^\d+$/.test(index) || !record.outputs[Number(index)]) throw problem('Image introuvable.', 404);
         if (record.provider !== 'native')
           throw problem('Original ComfyUI non disponible : seule la copie compressée est conservée.', 410);
