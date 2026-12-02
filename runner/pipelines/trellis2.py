@@ -275,6 +275,14 @@ def generate(job, config, progress):
         vertices = vertices @ to_y_up
         # (The colours are read where the reduced mesh has its vertices, below: none are given to reduce.)
         vertices, faces, _, reduction = reduce.reduce(vertices, faces, np.zeros_like(vertices), target)
+        turned_again = 0
+        if reduction['grid']:
+            # (0.6.580) Turned again after the reduction: merging the vertices of a cell joins faces of both sides
+            # of thin places and leaves some turned against their neighbours; on their seams the smooth normals
+            # cancelled out, light lines on a neck (his take of 2/12: 6 284 faces of 247 684).
+            moment = time.perf_counter()
+            faces, turned_again = orient.orient(vertices, faces)
+            facts['seconds']['orient_again'] = round(time.perf_counter() - moment, 2)
         moment = time.perf_counter()
         colours = colour_at(vertices, 0)
         uv = image = baked = None
@@ -309,6 +317,7 @@ def generate(job, config, progress):
         tokens=tokens,
         raw_faces=raw_faces,
         faces_turned=turned,
+        faces_turned_again=turned_again,
         holes_closed=closed,
         faces=int(faces.shape[0]),
         vertices=int(vertices.shape[0]),

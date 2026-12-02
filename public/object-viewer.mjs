@@ -10,19 +10,24 @@
  * of other places of the object (white dots on a dark shirt, dark lines on a neck: his takes of 2/12). And with the
  * precision of a computer's card (highp): the place in the image, in mediump, can fall a texel away. For the viewer
  * of 3D only.
+ * (0.6.580) Lit on the side of the surface the camera sees, read from its normal, not from the way its triangle
+ * turns: the reduction of a mesh folds a few small triangles over (runner/objects/reduce.py), and lit as the inside
+ * of the object they were dark dots on a shirt (his take of 2/12, measured on his card).
  */
 const VERTEX = `#version 300 es
 in vec3 p; in vec3 n; in vec4 c; in vec2 t;
-uniform mat4 mvp; uniform mat3 nm;
-out vec3 vn; out vec3 vc; out vec2 vt;
-void main() { gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; vt = t; }`;
+uniform mat4 mvp; uniform mat4 mv; uniform mat3 nm;
+out vec3 vn; out vec3 vc; out vec2 vt; out vec3 vp;
+void main() {
+  gl_Position = mvp * vec4(p, 1.0); vn = nm * n; vc = c.rgb; vt = t; vp = (mv * vec4(p, 1.0)).xyz;
+}`;
 const FRAGMENT = `#version 300 es
 precision highp float;
-in vec3 vn; in vec3 vc; in vec2 vt; out vec4 o;
+in vec3 vn; in vec3 vc; in vec2 vt; in vec3 vp; out vec4 o;
 uniform sampler2D tex; uniform bool textured;
 void main() {
   vec3 N = normalize(vn);
-  if (!gl_FrontFacing) N = -N;
+  if (dot(N, vp) > 0.0) N = -N;
   vec3 key = normalize(vec3(-0.45, 0.7, 0.55)), back = normalize(vec3(0.6, 0.2, -0.4));
   float l = 0.5 + 0.62 * max(dot(N, key), 0.0) + 0.22 * max(dot(N, back), 0.0) + 0.08 * N.y;
   vec3 colour = textured ? texture(tex, vt).rgb : vc;
@@ -232,6 +237,7 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
     centre = [0, 1, 2].map(k => (mesh.min[k] + mesh.max[k]) / 2),
     radius = Math.hypot(...[0, 1, 2].map(k => mesh.max[k] - mesh.min[k])) / 2 || 1,
     mvp = gl.getUniformLocation(program, 'mvp'),
+    mv = gl.getUniformLocation(program, 'mv'),
     nm = gl.getUniformLocation(program, 'nm'),
     first = { yaw: (START.yaw * Math.PI) / 180, pitch: (START.pitch * Math.PI) / 180, distance: 1 };
   let view = { ...first },
@@ -253,6 +259,7 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
       model = multiply(turnX(view.pitch), multiply(turnY(-view.yaw), move(-centre[0], -centre[1], -centre[2]))),
       seen = multiply(move(0, 0, -distance), model);
     gl.uniformMatrix4fv(mvp, false, multiply(perspective(fov, aspect, distance / 20, distance * 4), seen));
+    gl.uniformMatrix4fv(mv, false, seen);
     const turning = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(k => seen[k]);
     gl.uniformMatrix3fv(nm, false, new Float32Array(turning));
     gl.drawElements(gl.TRIANGLES, count, kind, 0);
