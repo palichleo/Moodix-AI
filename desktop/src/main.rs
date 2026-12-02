@@ -1,6 +1,6 @@
 // Moodix en logiciel (1/12) : une fenêtre du système, sans le cadre de Windows.
 // - En haut, 40 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre. (0.6.584) Elle
-//   fait le tour de la fenêtre : sa vue est au fond, toute la fenêtre, et continue sur 10 px à gauche, à droite et en
+//   fait le tour de la fenêtre : sa vue est au fond, toute la fenêtre, et continue sur 5 px à gauche, à droite et en
 //   bas (le cadre, où l'on attrape le bord). Agrandie, la fenêtre n'a plus que la barre du haut.
 // - Dans le cadre : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa
 //   vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré sont dessinés
@@ -38,8 +38,8 @@ use tauri::{
 };
 
 const BAR: f64 = 40.0;
-// Le cadre, à gauche, à droite et en bas.
-const EDGE: f64 = 10.0;
+// Le cadre, à gauche, à droite et en bas (0.6.592 : 5 px, sa demande ; 10 px avant).
+const EDGE: f64 = 5.0;
 // (0.6.592, piste C) La barre et le cadre ont exactement la couleur du fond de la page : le `--room-bg` de la salle
 // choisie (public/moodix.css). Au démarrage, celle de la salle enregistrée (data/preferences.json, saved_room) ; puis
 // celle que la page dit (WATCH, tint). Salle inconnue : la Salle.

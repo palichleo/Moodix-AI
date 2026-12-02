@@ -5,11 +5,11 @@
 <!-- La barre de titre (claude_design/maquette-logiciel, écran 07) : l'Éclipse, la zone qui déplace la fenêtre,
      Réduire · Agrandir · Fermer. 40 px (0.6.591 : boutons de 46 × 40, l'Éclipse à 18 px) ; Fermer sans rouge (l'ambre est la seule couleur d'alerte).
      (0.6.584) Elle fait le tour de la fenêtre : cette vue est au fond, toute la fenêtre, et la page est posée dessus
-     avec 10 px de cadre à gauche, à droite et en bas (main.rs), où l'on attrape le bord pour redimensionner.
+     avec un cadre de 5 px à gauche, à droite et en bas (main.rs, EDGE ; 10 px avant la 0.6.592), où l'on attrape le bord pour redimensionner.
      L'Éclipse est le bouton de l'accueil de la page ; elle le demande à la fenêtre (main.rs, accueil).
      (0.6.592) Son fond est celui de la page, la couleur de la salle (main.rs, tint) : la barre, le cadre et la page ne
      font qu'un. Réduire, Agrandir, Restaurer et Fermer comme les icônes de Windows (dessin A) : 10 px, un trait de
-     1 px posé sur les pixels. -->
+     1 px posé sur les pixels, à toute échelle de Windows (icones, plus bas). -->
 <style>
   :root { --bg: #0c0b0e; --text-1: #eee8de; --text-2: #aaa7af; --text-4: #615e67; --hover: rgba(238, 232, 222, 0.08); }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
@@ -21,6 +21,7 @@
     border-radius: 0; background: transparent; color: var(--text-2); }
   .barre-bouton svg { width: 10px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1;
     stroke-linecap: butt; stroke-linejoin: round; pointer-events: none; }
+  .barre-boutons svg { width: var(--icone, 10px); height: var(--icone, 10px); }
   /* Les traits droits tombent sur les pixels ; la croix, en diagonale, garde son lissage. */
   .barre-bouton svg.is-droit { shape-rendering: crispEdges; }
   .barre-bouton:hover { background: var(--hover); color: var(--text-1); }
@@ -32,10 +33,10 @@
   [data-etat='agrandie'] .icone-agrandir, [data-etat='normale'] .icone-restaurer { display: none; }
   /* Le cadre : ses bords et ses deux coins du bas redimensionnent la fenêtre. Agrandie, elle n'en a plus. */
   .bord { position: fixed; }
-  .bord.is-gauche, .bord.is-droite { top: 40px; bottom: 0; width: 10px; cursor: ew-resize; }
+  .bord.is-gauche, .bord.is-droite { top: 40px; bottom: 0; width: 5px; cursor: ew-resize; }
   .bord.is-gauche { left: 0; }
   .bord.is-droite { right: 0; }
-  .bord.is-bas { left: 0; right: 0; bottom: 0; height: 10px; cursor: ns-resize; }
+  .bord.is-bas { left: 0; right: 0; bottom: 0; height: 5px; cursor: ns-resize; }
   .bord.is-coin-gauche, .bord.is-coin-droit { bottom: 0; width: 18px; height: 18px; }
   .bord.is-coin-gauche { left: 0; cursor: nesw-resize; }
   .bord.is-coin-droit { right: 0; cursor: nwse-resize; }
@@ -54,7 +55,7 @@
     <button type="button" class="barre-bouton" id="reduire" aria-label="Réduire" title="Réduire"><svg class="is-droit" viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M0 5.5h10"/></svg></button>
     <button type="button" class="barre-bouton" id="agrandir" aria-label="Agrandir" title="Agrandir">
       <svg class="icone-agrandir is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y=".5" width="9" height="9" rx="1"/></svg>
-      <svg class="icone-restaurer is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y="2.5" width="7" height="7" rx="1"/><path vector-effect="non-scaling-stroke" d="M2.5 2.5V2a1.5 1.5 0 0 1 1.5-1.5h4.5A1.5 1.5 0 0 1 10 2v4.5A1.5 1.5 0 0 1 8.5 8H8"/></svg>
+      <svg class="icone-restaurer is-droit" viewBox="0 0 10 10" aria-hidden="true"><rect vector-effect="non-scaling-stroke" x=".5" y="2.5" width="7" height="7" rx="1"/><path vector-effect="non-scaling-stroke" d="M2.5 2.5V2A1.5 1.5 0 0 1 4 .5H8A1.5 1.5 0 0 1 9.5 2V6A1.5 1.5 0 0 1 8 7.5"/></svg>
     </button>
     <button type="button" class="barre-bouton is-fermer" id="fermer" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 10 10" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M.5 .5l9 9M9.5 .5l-9 9"/></svg></button>
   </div>
@@ -84,6 +85,41 @@
   fenetre.onFocusChanged(({ payload }) => (barre.dataset.active = String(payload)));
   addEventListener('contextmenu', event => event.preventDefault());
   etat();
+  // (0.6.592) Les icônes nettes à toute échelle de Windows (100, 125, 150 %) : dessinées en pixels de l'écran, sur
+  // 10 px fois l'échelle (arrondi), un trait d'un pixel (deux à 200 %), et posées sur la grille des pixels. Le dessin
+  // de la maquette à 100 % ; le carré de derrière de Restaurer rentré d'un demi-pixel, pour ne pas tomber à cheval.
+  function icones() {
+    const e = devicePixelRatio || 1, n = Math.round(10 * e), t = Math.max(1, Math.floor(e)), h = t / 2,
+      o = Math.round(2 * e), f = n - o, r = e, q = 1.5 * e,
+      arc = (x, y) => `A${q} ${q} 0 0 1 ${x} ${y}`;
+    const formes = {
+      reduire: `<path d="M0 ${Math.floor(n / 2) + h}h${n}"/>`,
+      agrandir: `<rect x="${h}" y="${h}" width="${n - t}" height="${n - t}" rx="${r}"/>`,
+      restaurer:
+        `<rect x="${h}" y="${o + h}" width="${f - t}" height="${f - t}" rx="${r}"/>` +
+        `<path d="M${o + h} ${o + h}V${h + q}${arc(o + h + q, h)}H${n - h - q}${arc(n - h, h + q)}` +
+        `V${f - h - q}${arc(n - h - q, f - h)}"/>`,
+      fermer: `<path d="M${h} ${h}L${n - h} ${n - h}M${n - h} ${h}L${h} ${n - h}"/>`,
+    };
+    document.documentElement.style.setProperty('--icone', n / e + 'px');
+    for (const svg of document.querySelectorAll('.barre-boutons svg')) {
+      const bouton = svg.closest('button'),
+        forme = svg.classList.contains('icone-agrandir') ? 'agrandir'
+          : svg.classList.contains('icone-restaurer') ? 'restaurer' : bouton.id;
+      svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
+      svg.style.strokeWidth = t;
+      // (Centrée dans son bouton, le navigateur la pose déjà sur un pixel entier : rien à déplacer. Mesuré le 2/12,
+      // un décalage d'un demi-pixel ajouté la mettait à cheval sur deux.)
+      svg.innerHTML = formes[forme];
+    }
+    // Suivi de l'échelle (la fenêtre menée sur un autre écran, l'échelle de Windows changée).
+    echelle?.removeEventListener('change', icones);
+    echelle = matchMedia(`(resolution: ${e}dppx)`);
+    echelle.addEventListener('change', icones);
+  }
+  let echelle;
+  icones();
+  addEventListener('resize', icones);
 </script>
 </body>
 </html>

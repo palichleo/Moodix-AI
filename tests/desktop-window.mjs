@@ -168,11 +168,73 @@ test('(0.6.592) the buttons of the bar drawn as those of Windows: 10 px, a strok
   assert.match(bar, /d="M0 5\.5h10"/);
   assert.match(bar, /x="\.5" y="\.5" width="9" height="9" rx="1"/);
   assert.match(bar, /x="\.5" y="2\.5" width="7" height="7" rx="1"\/>/);
-  assert.match(bar, /d="M2\.5 2\.5V2a1\.5 1\.5 0 0 1 1\.5-1\.5h4\.5A1\.5 1\.5 0 0 1 10 2v4\.5A1\.5 1\.5 0 0 1 8\.5 8H8"/);
+  // The square behind of Restaurer half a pixel in: its right and bottom edges on the pixels, not astride two.
+  assert.match(bar, /d="M2\.5 2\.5V2A1\.5 1\.5 0 0 1 4 \.5H8A1\.5 1\.5 0 0 1 9\.5 2V6A1\.5 1\.5 0 0 1 8 7\.5"/);
   assert.match(bar, /d="M\.5 \.5l9 9M9\.5 \.5l-9 9"/);
   assert.equal(bar.match(/vector-effect="non-scaling-stroke"/g).length, 6);
   // At rest grey, hovered ivory; the whole button filled, square, never red.
   assert.match(bar, /--hover: rgba\(238, 232, 222, 0\.08\)/);
   assert.match(bar, /\.barre-bouton\.is-fermer:hover \{ background: rgba\(238, 232, 222, 0\.14\); \}/);
   assert.doesNotMatch(bar, /#ffffff|#e81123|\bred\b/i);
+});
+
+test('(0.6.592) the icons drawn again on the pixels of the screen at each scale of Windows; the frame of 5 px', async () => {
+  const bar = await read('desktop/dist/bar.html'),
+    main = await read('desktop/src/main.rs');
+  const source = bar.match(/\n {2}function icones\(\) \{\n[^]*?\n {2}\}\n/)[0];
+  const draw = scale => {
+    const svgs = ['reduire', 'icone-agrandir', 'icone-restaurer', 'fermer'].map(name => ({
+      name,
+      attributes: {},
+      style: {},
+      classList: { contains: value => value === name },
+      setAttribute(key, value) {
+        this.attributes[key] = value;
+      },
+      closest: () => ({ id: name, getBoundingClientRect: () => ({ left: 1134.3, top: 0, width: 46, height: 40 }) }),
+    }));
+    const set = {};
+    runInNewContext('let echelle;' + source + 'icones();', {
+      devicePixelRatio: scale,
+      document: {
+        documentElement: { style: { setProperty: (key, value) => (set[key] = value) } },
+        querySelectorAll: () => svgs,
+      },
+      matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
+    });
+    return { set, svgs };
+  };
+  // At 100 %, the drawing of the maquette.
+  const at100 = draw(1);
+  assert.equal(at100.set['--icone'], '10px');
+  assert.deepEqual(
+    at100.svgs.map(svg => svg.innerHTML),
+    [
+      '<path d="M0 5.5h10"/>',
+      '<rect x="0.5" y="0.5" width="9" height="9" rx="1"/>',
+      '<rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5V2A1.5 1.5 0 0 1 4 0.5H8A1.5 1.5 0 0 1 9.5 2' +
+        'V6A1.5 1.5 0 0 1 8 7.5"/>',
+      '<path d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5"/>',
+    ],
+  );
+  // At 125 % and 150 %: 13 and 15 pixels of the screen, a stroke of one. Never moved: the browser puts each icon on a
+  // whole pixel already, and half a pixel more set its lines astride two (measured in the window, 2/12).
+  for (const [scale, side] of [
+    [1.25, 13],
+    [1.5, 15],
+  ]) {
+    const { set, svgs } = draw(scale);
+    assert.equal(set['--icone'], side / scale + 'px');
+    for (const svg of svgs) {
+      assert.equal(svg.attributes.viewBox, `0 0 ${side} ${side}`);
+      assert.equal(svg.style.strokeWidth, 1);
+      assert.equal(svg.style.transform, undefined);
+    }
+    assert.equal(svgs[0].innerHTML, `<path d="M0 ${Math.floor(side / 2) + 0.5}h${side}"/>`);
+  }
+  assert.equal(draw(2).svgs[3].style.strokeWidth, 2);
+  // The frame: 5 px on the left, on the right and at the bottom, where the edge is caught.
+  assert.match(main, /\nconst EDGE: f64 = 5\.0;\n/);
+  assert.match(bar, /\.bord\.is-gauche, \.bord\.is-droite \{ top: 40px; bottom: 0; width: 5px; cursor: ew-resize; \}/);
+  assert.match(bar, /\.bord\.is-bas \{ left: 0; right: 0; bottom: 0; height: 5px; cursor: ns-resize; \}/);
 });
