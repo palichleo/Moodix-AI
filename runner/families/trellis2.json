@@ -1,0 +1,115 @@
+{
+  "family": "trellis2",
+  "label": "TRELLIS.2",
+  "mediaType": "object",
+  "model": {
+    "name": "TRELLIS.2",
+    "does": "Un objet en 3D plus fidèle d’après une image : sa forme fine et ses couleurs.",
+    "group": "object",
+    "order": 2,
+    "version": "4B"
+  },
+  "tasks": ["create_object"],
+  "hardware": { "cuda": true },
+  "requires": ["torch", "PIL", "numpy", "safetensors", "accelerate"],
+  "components": {
+    "model": {
+      "label": "TRELLIS.2-4B (dossier Hugging Face)",
+      "folder": "3d",
+      "required": true,
+      "format": "folder",
+      "contains": "pipeline.json",
+      "picker": "directory",
+      "note": "Dossier microsoft/TRELLIS.2-4B avec pipeline.json et ckpts/ (les réseaux de la structure, de la forme et des couleurs)."
+    },
+    "structureDecoder": {
+      "label": "Décodeur de structure (TRELLIS-image-large)",
+      "folder": "3d",
+      "required": true,
+      "formats": ["safetensors"],
+      "note": "ss_dec_conv3d_16l8_fp16.safetensors (TRELLIS-image-large, MIT), que TRELLIS.2 reprend."
+    },
+    "imageEncoder": {
+      "label": "DINOv3 ViT-L/16 (dossier Hugging Face)",
+      "folder": "3d",
+      "required": true,
+      "format": "folder",
+      "contains": "config.json",
+      "picker": "directory",
+      "note": "Dossier facebook/dinov3-vitl16-pretrain-lvd1689m (Meta, DINOv3 License) avec config.json et model.safetensors."
+    },
+    "cutout": {
+      "label": "Détourage (BiRefNet)",
+      "folder": "3d",
+      "required": true,
+      "formats": ["safetensors"],
+      "note": "birefnet_general_fp16.safetensors (BiRefNet, MIT) : détoure l’objet quand le fond de l’image n’est pas uni."
+    }
+  },
+  "parameters": {
+    "seed": { "type": "integer", "min": 0, "max": 9007199254740991 },
+    "quality": {
+      "type": "integer",
+      "choices": [512, 1024],
+      "note": "Grille de la forme et des couleurs : 512, ou 1024 pour plus de détails (deux fois plus long ou davantage)."
+    },
+    "detail": {
+      "type": "string",
+      "choices": ["light", "normal", "fine", "max"],
+      "note": "Finesse de l’objet : light ≈ 100 000 faces, normal ≈ 250 000, fine ≈ 400 000, max = tout le maillage."
+    },
+    "texture": {
+      "type": "integer",
+      "choices": [0, 2048, 4096],
+      "note": "Côté de la texture en pixels ; 0 : les couleurs sur les sommets, un fichier quatre fois plus léger."
+    },
+    "steps": { "type": "integer", "min": 8, "max": 50 },
+    "cfg": { "type": "number", "min": 1, "max": 10 }
+  },
+  "requiredParameters": ["seed"],
+  "roles": {
+    "source_image": {
+      "as": "source",
+      "media": "image",
+      "max": 4,
+      "label": "Image de l’objet",
+      "note": "La première image, puis jusqu’à trois autres vues du même objet (de côté, de dos), lues ensemble."
+    }
+  },
+  "template": {
+    "name": "Objet 3D TRELLIS.2",
+    "description": "Makes a detailed 3D object (GLB, textured) from one image of it or up to four views of the same object; backgrounds are cut automatically.",
+    "components": {
+      "model": { "policy": "fixed", "asset": "select-local-model" },
+      "structureDecoder": { "policy": "fixed", "asset": "select-local-structure-decoder" },
+      "imageEncoder": { "policy": "fixed", "asset": "select-local-image-encoder" },
+      "cutout": { "policy": "fixed", "asset": "select-local-cutter" }
+    },
+    "parameters": {
+      "seed": { "policy": "random", "type": "integer" },
+      "quality": { "policy": "fixed", "value": 512 },
+      "detail": {
+        "policy": "model",
+        "type": "string",
+        "choices": ["light", "normal", "fine", "max"],
+        "default": "normal",
+        "description": "Fineness of the object; normal unless the user asks for a lighter or a finer one."
+      },
+      "texture": { "policy": "fixed", "value": 2048 },
+      "steps": { "policy": "fixed", "value": 12 },
+      "cfg": { "policy": "fixed", "value": 7.5 }
+    },
+    "loras": [],
+    "references": [
+      {
+        "id": "source",
+        "name": "Image de l’objet",
+        "role": "source_image",
+        "required": true
+      },
+      { "id": "view-2", "name": "Autre vue 1", "role": "source_image", "required": false },
+      { "id": "view-3", "name": "Autre vue 2", "role": "source_image", "required": false },
+      { "id": "view-4", "name": "Autre vue 3", "role": "source_image", "required": false }
+    ]
+  }
+}

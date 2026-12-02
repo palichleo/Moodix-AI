@@ -18,6 +18,8 @@ SIDE = 512
 OVER = 2
 FOV = math.radians(30)
 YAW, ELEVATION = 45.0, 15.0
+# (0.6.577) The part of the picture the object may take, on its longer side.
+FILL = 0.92
 
 
 def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION, uv=None, image=None):
@@ -34,17 +36,21 @@ def render(v, f, c, side=SIDE, yaw_deg=YAW, elev_deg=ELEVATION, uv=None, image=N
     W = H = side * OVER
     lo, hi = v.min(0).values, v.max(0).values
     centre = (lo + hi) / 2
-    r = float(((hi - lo) / 2).norm()) * 0.78
-    d = r / math.sin(FOV / 2) * 1.05
     yaw, el = math.radians(yaw_deg), math.radians(elev_deg)
     # y up; yaw 0 = the camera on +z, looking towards -z
     direction = torch.tensor([math.sin(yaw) * math.cos(el), math.sin(el), math.cos(yaw) * math.cos(el)])
-    eye = centre + d * direction
-    fwd = centre - eye
-    fwd = fwd / fwd.norm()
+    fwd = -direction / direction.norm()
     right = torch.linalg.cross(fwd, torch.tensor([0.0, 1.0, 0.0]))
     right = right / right.norm()
     up = torch.linalg.cross(right, fwd)
+    # (0.6.577) The camera as near as the whole object allows, every vertex inside the picture with a margin: the
+    # distance from the diagonal of its box was too short for a tall object (a person standing lost the top of
+    # the head and the feet).
+    around = v - centre
+    across = torch.maximum((around @ right).abs(), (around @ up).abs())
+    d = float((across / (math.tan(FOV / 2) * FILL) - around @ fwd).max())
+    d = max(d, float((-(around @ fwd)).max()) + 1e-3, 1e-3)
+    eye = centre + d * direction
     rel = v - eye
     x, y, z = rel @ right, rel @ up, rel @ fwd
     focal = (W / 2) / math.tan(FOV / 2)

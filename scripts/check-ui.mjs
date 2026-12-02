@@ -3742,11 +3742,13 @@ try {
   await run('onglet Génération : un dossier par ligne', () => click('#settings-tab-generation'), () =>
     js(`(() => { const rows = [...document.querySelectorAll('#settings-panel-generation .set-folder')], panel = document.getElementById('settings-panel-generation'); return rows.length === 7 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46 && row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help) && !panel.querySelector('details') && panel.scrollWidth <= panel.clientWidth + 1; })()`), { within: 2500 });
   await run('onglet Modèles', () => click('#settings-tab-workflows'), () =>
-    // (0.6.555) TRELLIS in « Objet 3D »: its switch of Moodix AI greyed (a take of the Studio only).
-    js(`${lines}.length === 14 && document.querySelectorAll('#workflow-list .model-group').length === 5 &&
+    // (0.6.555) TRELLIS in « Objet 3D »: its switch of Moodix AI greyed (a take of the Studio only). (0.6.577) And
+    // TRELLIS.2 after it.
+    js(`${lines}.length === 15 && document.querySelectorAll('#workflow-list .model-group').length === 5 &&
       document.querySelector('#settings-tab-workflows .settings-tab-label').textContent === 'Modèles' &&
-      document.querySelectorAll('#workflow-list .model-row > .model-ai input').length === 11 &&
+      document.querySelectorAll('#workflow-list .model-row > .model-ai input').length === 12 &&
       document.querySelector('#workflow-list .model-line[data-model="TRELLIS"] .model-ai input')?.disabled &&
+      document.querySelector('#workflow-list .model-line[data-model="TRELLIS.2"] .model-ai input')?.disabled &&
       document.querySelectorAll('#workflow-list .model-ai-head').length === 1 &&
       [...document.querySelectorAll('#workflow-list .model-section')].map(line => line.dataset.model).join('|') ===
         'MiniMax H3|Wan 2.2|Real-ESRGAN'`), { within: 2500 });
@@ -3760,7 +3762,7 @@ try {
         gone = id => !document.getElementById(id),
         apart = [...document.querySelectorAll('#workflow-list .model-line + .model-line')].every(line =>
           line.getBoundingClientRect().top - line.previousElementSibling.getBoundingClientRect().bottom >= 4);
-      return rows.length === 14 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46) && apart &&
+      return rows.length === 15 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46) && apart &&
         panel.scrollWidth <= panel.clientWidth + 1 && gone('workflow-add') && gone('native-workflow-import') &&
         !document.querySelector('#workflow-list .workflow-state') &&
         document.querySelectorAll('#workflow-list .model-download').length >= 5;

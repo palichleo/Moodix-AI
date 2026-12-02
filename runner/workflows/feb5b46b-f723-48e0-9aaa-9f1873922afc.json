@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "id": "feb5b46b-f723-48e0-9aaa-9f1873922afc",
+  "enabled": true,
+  "pipeline": "trellis2",
+  "mediaType": "object",
+  "name": "TRELLIS.2",
+  "description": "Un objet en 3D plus fidèle d’après une image, ou jusqu’à quatre vues du même objet, détourées automatiquement, avec sa texture. Qualité 512 par défaut, 1024 pour plus de détails.",
+  "components": {
+    "model": {
+      "policy": "fixed",
+      "asset": "90d58143-98a8-4e32-ae24-f8723ae88953",
+      "file": "TRELLIS.2-4B"
+    },
+    "structureDecoder": {
+      "policy": "fixed",
+      "asset": "d458020c-ae6f-4a37-ad8b-b9728a503e34",
+      "file": "ss_dec_conv3d_16l8_fp16.safetensors"
+    },
+    "imageEncoder": {
+      "policy": "fixed",
+      "asset": "0624f59e-d59c-4907-80be-c710d1adde0c",
+      "file": "dinov3-vitl16-pretrain-lvd1689m"
+    },
+    "cutout": {
+      "policy": "fixed",
+      "asset": "7886ad9d-8abc-4ca3-8abb-f601f210912b",
+      "file": "birefnet_general_fp16.safetensors"
+    }
+  },
+  "parameters": {
+    "seed": {
+      "policy": "random",
+      "type": "integer"
+    },
+    "quality": {
+      "policy": "fixed",
+      "value": 512,
+      "choices": [
+        512,
+        1024
+      ]
+    },
+    "detail": {
+      "policy": "fixed",
+      "value": "normal",
+      "choices": [
+        "light",
+        "normal",
+        "fine",
+        "max"
+      ]
+    },
+    "texture": {
+      "policy": "fixed",
+      "value": 2048,
+      "choices": [
+        0,
+        2048,
+        4096
+      ]
+    },
+    "steps": {
+      "policy": "fixed",
+      "value": 12
+    },
+    "cfg": {
+      "policy": "fixed",
+      "value": 7.5
+    }
+  },
+  "loras": [],
+  "references": [
+    {
+      "id": "source",
+      "name": "Image de l’objet",
+      "role": "source_image",
+      "required": true
+    },
+    {
+      "id": "view-2",
+      "name": "Autre vue 1",
+      "role": "source_image",
+      "required": false
+    },
+    {
+      "id": "view-3",
+      "name": "Autre vue 2",
+      "role": "source_image",
+      "required": false
+    },
+    {
+      "id": "view-4",
+      "name": "Autre vue 3",
+      "role": "source_image",
+      "required": false
+    }
+  ]
+}

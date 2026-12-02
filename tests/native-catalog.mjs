@@ -334,6 +334,8 @@ test('every source names its licence, as the table of the notices gives it; one 
     if (source.gated) assert.equal(license.restricted, true, file + ': gated, yet not marked with conditions');
   }
   assert.deepEqual([...restricted].sort(), [
+    // (0.6.577) The image encoder of TRELLIS.2, behind a license gate.
+    'DINOv3 License',
     'Krea 2 Community License Agreement v.1',
     'LTX-2.x Community License Agreement',
     'MiniMax H3 Community License Agreement',

@@ -125,13 +125,48 @@ class Stage:
         self.torch.cuda.empty_cache()
 
 
+def cut_sources(job, device, facts):
+    """The images of the object (job['references'], role source_image) with their background cut, as RGBA images,
+    in their order; what cut each one in facts['cutout'], the time in facts['seconds']['cutout']. (0.6.577) Shared
+    by TRELLIS and TRELLIS.2 (runner/pipelines/trellis2.py)."""
+    import torch
+
+    from runner.media import open_image
+    from runner.objects import cutout
+
+    moment = time.perf_counter()
+    cuts, cutter, facts['cutout'] = [], None, []
+    try:
+        for source in _sources(job):
+            with open_image(source['path']) as image:
+                cut = cutout.cut(image)
+                facts['cutout'].append('plain')
+                if cut is None:
+                    # (0.6.573) Not a plain background: cut by BiRefNet, which leaves the card before TRELLIS takes
+                    # it. (0.6.575) Loaded once for all the views that need it.
+                    if not job['components'].get('cutout'):
+                        raise ValueError(cutout.REFUSED)
+                    if cutter is None:
+                        from runner.models import birefnet
+
+                        cutter = birefnet.load(job['components']['cutout'], device)
+                    cut = cutout.cut_with(cutter, image)
+                    facts['cutout'][-1] = 'birefnet'
+            cuts.append(cut)
+    finally:
+        del cutter
+        torch.cuda.empty_cache()
+    facts['seconds']['cutout'] = round(time.perf_counter() - moment, 2)
+    return cuts
+
+
 def generate(job, config, progress):
     import numpy as np
     import torch
 
-    from runner.media import manifest_path, open_image, output_place, publish, subfolder
+    from runner.media import manifest_path, output_place, publish, subfolder
     from runner.models.residency import RESIDENCY, open_store
-    from runner.objects import cutout, glb, reduce, texture, thumbnail
+    from runner.objects import glb, reduce, texture, thumbnail
     from runner.trellis import dinov2, gaussians, models, pipeline, samplers, submconv
 
     if not torch.cuda.is_available():
@@ -153,29 +188,7 @@ def generate(job, config, progress):
     facts = dict(seconds={}, peak_gib={})
 
     progress(stage='cutting background')
-    moment = time.perf_counter()
-    pictures, cutter, facts['cutout'] = [], None, []
-    try:
-        for source in _sources(job):
-            with open_image(source['path']) as image:
-                cut = cutout.cut(image)
-                facts['cutout'].append('plain')
-                if cut is None:
-                    # (0.6.573) Not a plain background: cut by BiRefNet, which leaves the card before TRELLIS takes
-                    # it. (0.6.575) Loaded once for all the views that need it.
-                    if not job['components'].get('cutout'):
-                        raise ValueError(cutout.REFUSED)
-                    if cutter is None:
-                        from runner.models import birefnet
-
-                        cutter = birefnet.load(job['components']['cutout'], device)
-                    cut = cutout.cut_with(cutter, image)
-                    facts['cutout'][-1] = 'birefnet'
-            pictures.append(pipeline.preprocess_image(cut))
-    finally:
-        del cutter
-        torch.cuda.empty_cache()
-    facts['seconds']['cutout'] = round(time.perf_counter() - moment, 2)
+    pictures = [pipeline.preprocess_image(cut) for cut in cut_sources(job, device, facts)]
 
     def network(name):
         config_path, weights = paths[name]
