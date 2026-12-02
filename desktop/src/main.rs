@@ -1,7 +1,10 @@
 // Moodix en logiciel (1/12) : une fenêtre du système, sans le cadre de Windows.
-// - En haut, 36 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre.
-// - Dessous : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa vue :
-//   rien ne change dans les pages (elles se mesurent à 100vh).
+// - En haut, 36 px : la barre de titre de la maquette (dist/bar.html), seule à commander la fenêtre. (0.6.584) Elle
+//   fait le tour de la fenêtre : sa vue est au fond, toute la fenêtre, et continue sur 10 px à gauche, à droite et en
+//   bas (le cadre, où l'on attrape le bord). Agrandie, la fenêtre n'a plus que la barre du haut.
+// - Dans le cadre : la page de Moodix, servie par son serveur comme dans le navigateur. Sa hauteur est celle de sa
+//   vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré sont dessinés
+//   dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne s'arrondit pas.
 // - Devant elle, l'écran de démarrage (dist/index.html), jusqu'à ce que la page se dise prête : ses polices, le
 //   Studio et ses images sont alors chargés, et rien ne se dessine en deux fois (sa demande du 1/12).
 // - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fin) ; sinon le lanceur de Moodix
@@ -22,12 +25,19 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::window::Color;
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl,
-    WebviewWindowBuilder, WindowBuilder, WindowEvent,
+    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, Webview, WebviewBuilder, WebviewUrl,
+    WebviewWindowBuilder, Window, WindowBuilder, WindowEvent,
 };
 
 const BAR: f64 = 36.0;
+// Le cadre, à gauche, à droite et en bas ; dans la couleur de la barre (#070609, la page étant en #0c0b0e).
+const EDGE: f64 = 10.0;
+const FRAME: Color = Color(7, 6, 9, 255);
+// Les vues posées dans le cadre, sous la barre.
+const UNDER: [&str; 2] = ["page", "splash"];
 // Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
 const START: Duration = Duration::from_secs(90);
 const READY_WITHIN: Duration = Duration::from_secs(25);
@@ -54,6 +64,26 @@ const WATCH: &str = r#"(() => {
   if (document.documentElement) watch();
   else addEventListener('DOMContentLoaded', watch, { once: true });
 })();"#;
+// Posé aussi dans la page : elle tourne dans la fenêtre (`data-fenetre` sur <html>, « cadre » ou « plein » quand la
+// fenêtre est agrandie), ce que ses styles lisent. Gardé pour la session de la vue : une page rechargée le sait
+// avant de se dessiner. `window.moodixCadre` est appelé par la fenêtre (frame) quand cela change.
+const FRAMED: &str = r#"(() => {
+  if (location.hostname !== '127.0.0.1') return;
+  let plein = false;
+  try { plein = sessionStorage.getItem('moodix-cadre') === 'plein'; } catch {}
+  const put = () => { document.documentElement.dataset.fenetre = plein ? 'plein' : 'cadre'; };
+  window.moodixCadre = value => {
+    plein = !!value;
+    try { sessionStorage.setItem('moodix-cadre', plein ? 'plein' : 'cadre'); } catch {}
+    if (document.documentElement) put();
+  };
+  if (document.documentElement) put();
+  else new MutationObserver((list, observer) => {
+    if (!document.documentElement) return;
+    observer.disconnect();
+    put();
+  }).observe(document, { childList: true });
+})();"#;
 
 struct Server {
     port: u16,
@@ -63,6 +93,59 @@ struct Server {
     hidden: AtomicBool,
     // Le numéro de la dernière petite fenêtre de fermeture montrée.
     notices: AtomicU64,
+    // La fenêtre est agrandie : plus de cadre autour de la page.
+    full: AtomicBool,
+}
+
+/// La place des vues sous la barre : dans le cadre, ou jusqu'aux bords de la fenêtre agrandie.
+fn under(size: LogicalSize<f64>, full: bool) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let edge = if full { 0.0 } else { EDGE };
+    (
+        LogicalPosition::new(edge, BAR),
+        LogicalSize::new((size.width - 2.0 * edge).max(0.0), (size.height - BAR - edge).max(0.0)),
+    )
+}
+
+/// Dit à une vue sous la barre si elle a un cadre (ses coins arrondis, son liseré) ou si elle va jusqu'aux bords.
+fn frame(view: &Webview, full: bool) {
+    let _ = view.eval(format!("window.moodixCadre?.({full})"));
+}
+
+/// Les vues suivent la fenêtre : la barre est toute la fenêtre (le cadre), les autres dans le cadre.
+fn lay_out(window: &Window) {
+    // Réduite, elle n'a plus de taille : rien ne bouge jusqu'à son retour.
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(physical), Ok(scale)) = (window.inner_size(), window.scale_factor()) else { return };
+    let size = physical.to_logical::<f64>(scale);
+    let full = window.is_maximized().unwrap_or(false);
+    let changed = window.state::<Server>().full.swap(full, Ordering::SeqCst) != full;
+    if let Some(bar) = window.get_webview("bar") {
+        let _ = bar.set_size(size);
+    }
+    let (position, room) = under(size, full);
+    for label in UNDER {
+        if let Some(view) = window.get_webview(label) {
+            let _ = view.set_position(position);
+            let _ = view.set_size(room);
+            if changed {
+                frame(&view, full);
+            }
+        }
+    }
+}
+
+/// L'Éclipse de la barre : l'accueil de la page, comme son logo dans le navigateur (public/app.js, moodixAccueil).
+/// La barre ne commande pas la page : elle le demande ici, et rien d'autre ne le peut.
+#[tauri::command]
+fn accueil(webview: Webview) {
+    if webview.label() != "bar" {
+        return;
+    }
+    let Some(page) = webview.app_handle().get_webview("page") else { return };
+    let _ = page.set_focus();
+    let _ = page.eval("window.moodixAccueil?.()");
 }
 
 /// Une demande au serveur de Moodix, sur cet ordinateur seulement ; le corps de sa réponse.
@@ -264,7 +347,14 @@ fn put_away(handle: AppHandle) {
 fn main() {
     let port = std::env::var("MOODIX_PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(8787u16);
     let app = tauri::Builder::default()
-        .manage(Server { port, child: Mutex::new(None), hidden: AtomicBool::new(false), notices: AtomicU64::new(0) })
+        .manage(Server {
+            port,
+            child: Mutex::new(None),
+            hidden: AtomicBool::new(false),
+            notices: AtomicU64::new(0),
+            full: AtomicBool::new(false),
+        })
+        .invoke_handler(tauri::generate_handler![accueil])
         .setup(move |app| {
             let window = WindowBuilder::new(app, "main")
                 .title("Moodix")
@@ -272,13 +362,15 @@ fn main() {
                 .min_inner_size(1168.0, 720.0)
                 .decorations(false)
                 .shadow(true)
+                .background_color(FRAME)
                 .build()?;
             let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
-            let under = LogicalSize::new(size.width, (size.height - BAR).max(0.0));
+            let (position, room) = under(size, false);
+            // La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
             window.add_child(
-                WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into())),
+                WebviewBuilder::new("bar", WebviewUrl::App("bar.html".into())).background_color(FRAME),
                 LogicalPosition::new(0.0, 0.0),
-                LogicalSize::new(size.width, BAR),
+                size,
             )?;
             // La page de Moodix ne commande rien de la fenêtre : elle dit seulement qu'elle est prête, par son titre.
             let page = window.add_child(
@@ -288,36 +380,31 @@ fn main() {
                     // ne se déposait (constaté le 2/12 sur la page Objet 3D). La page garde son glisser-déposer.
                     .disable_drag_drop_handler()
                     .initialization_script(WATCH)
+                    .initialization_script(FRAMED)
                     .on_document_title_changed(|webview, title| {
                         if title == READY {
                             reveal(webview.app_handle());
                         }
+                    })
+                    // Une page (re)chargée apprend si la fenêtre est agrandie.
+                    .on_page_load(|webview, payload| {
+                        if let PageLoadEvent::Finished = payload.event() {
+                            frame(&webview, webview.app_handle().state::<Server>().full.load(Ordering::SeqCst));
+                        }
                     }),
-                LogicalPosition::new(0.0, BAR),
-                under,
+                position,
+                room,
             )?;
             // Devant elle, l'écran de démarrage.
             let splash = window.add_child(
                 WebviewBuilder::new("splash", WebviewUrl::App("index.html".into())),
-                LogicalPosition::new(0.0, BAR),
-                under,
+                position,
+                room,
             )?;
             let follow = window.clone();
             window.on_window_event(move |event| match event {
                 // Les vues suivent la fenêtre.
-                WindowEvent::Resized(physical) => {
-                    let Ok(scale) = follow.scale_factor() else { return };
-                    let size = physical.to_logical::<f64>(scale);
-                    if let Some(bar) = follow.get_webview("bar") {
-                        let _ = bar.set_size(LogicalSize::new(size.width, BAR));
-                    }
-                    for label in ["page", "splash"] {
-                        if let Some(view) = follow.get_webview(label) {
-                            let _ = view.set_position(LogicalPosition::new(0.0, BAR));
-                            let _ = view.set_size(LogicalSize::new(size.width, (size.height - BAR).max(0.0)));
-                        }
-                    }
-                }
+                WindowEvent::Resized(_) => lay_out(&follow),
                 // Fermer (la croix, Alt+F4) : jamais de question, rien ne s'arrête ; la fenêtre se range.
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();

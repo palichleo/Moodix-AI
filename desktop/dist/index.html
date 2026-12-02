@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-fenetre="cadre">
 <meta charset="utf-8">
 <title>Moodix</title>
 <!-- L'écran de démarrage : option D du canvas « Moodix — écran de démarrage », « Plongée dans les couleurs »
@@ -89,6 +89,11 @@
     .plongee { display: none; }
     .arrive, .halo, .derive, .nom, .barre { animation: none; transform: none; clip-path: none; }
     .barre > i { animation: none; }
+  }
+  /* (0.6.584) Posé dans le cadre de la fenêtre, comme la page : ses coins arrondis et son liseré (main.rs, frame). */
+  html[data-fenetre='cadre']::after {
+    content: ''; position: fixed; inset: 0; z-index: 2147483647; border-radius: 10px; pointer-events: none;
+    box-shadow: 0 0 0 10px #070609, inset 0 0 0 1px rgba(238, 232, 222, .07);
   }
 </style>
 <body>
@@ -199,6 +204,8 @@
     document.body.classList.add('echec');
     document.getElementById('echec').textContent = raison;
   };
+  // La fenêtre agrandie : plus de cadre, la vue va jusqu'aux bords (main.rs).
+  window.moodixCadre = plein => { document.documentElement.dataset.fenetre = plein ? 'plein' : 'cadre'; };
 </script>
 </body>
 </html>

@@ -6462,6 +6462,9 @@ $('brand-home').onclick = event => {
   event.preventDefault();
   goHome();
 };
+// (0.6.584) The Éclipse of the title bar of the window of Moodix (desktop/dist/bar.html): the bar does not command
+// the page, the window asks it here (desktop/src/main.rs, accueil: `window.moodixAccueil`).
+globalThis.moodixAccueil = () => goHome();
 $('chat-open').onclick = () => showChat();
 async function newConversation(projectId = state.projectId || 'inbox') {
   // Begun while a work goes on too (0.6.81): the conversation it goes on in is set aside, alive.

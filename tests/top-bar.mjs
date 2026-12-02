@@ -8,20 +8,20 @@ import * as sessionCopies from '../public/session-copies.mjs';
 // before): what those tests checked of the places, the library and the model, now on the top bar.
 const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 
-test('the top bar: « Moodix » with the Éclipse for its first « o », then Chat · Studio · Bobine · Archives, then the model and the gear; no sidebar', async () => {
+test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Bobine · Archives, then the model and the gear; no sidebar', async () => {
   const html = await read('index.html'),
     top = html.slice(html.indexOf('<header id="top"'), html.indexOf('</header>', html.indexOf('<header id="top"')));
   assert.ok(top.length > 100);
-  const order = ['id="brand-home"', 'class="top-name brand-word" aria-label="Moodix">M<svg', 'id="chat-open"', 'id="studio-open"', 'id="bobine-open"', 'id="library-open"', 'id="toggle-engine"', 'id="engine-name"', 'id="settings-open"'].map(
+  const order = ['id="brand-home"', 'aria-label="Accueil" title="Accueil"><svg class="brand-eclipse"', 'id="chat-open"', 'id="studio-open"', 'id="bobine-open"', 'id="library-open"', 'id="toggle-engine"', 'id="engine-name"', 'id="settings-open"'].map(
     mark => top.indexOf(mark),
   );
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
-  // The Éclipse in the word (Logo E, « Dans le nom », 17/11): fuller than the mark (radii 15.2 and
-  // 14), in currentColor; no mark apart any more. Its ring at 70 % and 1.6 px (18/11): at 22 % it
-  // vanished at 26 px and the word read « Muodix ».
+  // (0.6.584) The Éclipse alone, without the word « Moodix » (maquette « le cadre de la fenêtre », 2/12): fuller
+  // than the mark (radii 15.2 and 14), in currentColor; its ring at 70 % and 1.6 px (18/11).
+  assert.doesNotMatch(html, /top-name|brand-word|>odix</);
   assert.match(
     top,
-    /aria-label="Moodix">M<svg class="brand-eclipse" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15\.2" fill="none" stroke="currentColor" stroke-opacity="0\.7" stroke-width="1\.6" vector-effect="non-scaling-stroke"\/><path d="M2\.01 10\.06A15\.2 15\.2 0 1 0 29\.99 10\.06A14 14 0 0 1 2\.01 10\.06Z" fill="currentColor"\/><\/svg>odix<\/span><\/a>/,
+    /<a id="brand-home" class="top-brand" href="\/" aria-label="Accueil" title="Accueil"><svg class="brand-eclipse" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15\.2" fill="none" stroke="currentColor" stroke-opacity="0\.7" stroke-width="1\.6" vector-effect="non-scaling-stroke"\/><path d="M2\.01 10\.06A15\.2 15\.2 0 1 0 29\.99 10\.06A14 14 0 0 1 2\.01 10\.06Z" fill="currentColor"\/><\/svg><\/a>/,
   );
   assert.doesNotMatch(top, /top-mark|eclipse-ring|eclipse\.svg/);
   // (0.6.148) The Bobine (ex-Montage) beside the Studio, the Archives (ex-Pellicule) after it.
@@ -37,14 +37,20 @@ test('the top bar: « Moodix » with the Éclipse for its first « o », then Ch
   assert.ok(html.indexOf('<nav id="thread"') > html.indexOf('<div class="workspace">'));
   assert.ok(html.indexOf('<nav id="thread"') < html.indexOf('<section id="library-view"'));
   const css = await read('moodix.css');
-  // 72 px high, the three places in the middle; « Moodix » in Gloock 26 px, its Éclipse in em.
+  // 72 px high, the three places in the middle; the Éclipse 18 px, in a box of 32 × 30 lit like the buttons of the
+  // title bar of the window.
   assert.match(css, /\.top-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[^}]*height: 72px;[^}]*padding: 0 36px;/);
+  assert.match(css, /\n\.brand-eclipse \{\n {2}display: block;\n {2}width: 18px;\n {2}height: 18px;\n {2}overflow: visible;\n\}/);
+  assert.match(css, /\n\.top-brand \{[^}]*width: 32px;\n {2}height: 30px;\n {2}margin-left: -7px;\n {2}border-radius: 8px;/);
+  assert.match(css, /\.top-brand:hover,\n\.top-brand:focus-visible \{\n {2}background: rgba\(238, 232, 222, 0\.07\);\n\}/);
+  assert.doesNotMatch(css, /\.top-mark|\.top-name/);
+  // In the window of Moodix (desktop/src/main.rs, `data-fenetre` on <html>), the Éclipse is in its title bar: its
+  // place stays empty here, the places in the middle. The page in its frame: its corners and its line over all.
+  assert.match(css, /\nhtml\[data-fenetre\] \.top-brand \{\n {2}visibility: hidden;\n\}/);
   assert.match(
     css,
-    /\.brand-eclipse \{[^}]*width: 0\.556em;[^}]*height: 0\.556em;[^}]*margin: 0 0\.03em;[^}]*vertical-align: -0\.022em;/,
+    /\nhtml\[data-fenetre='cadre'\]::after \{\n {2}content: '';\n {2}position: fixed;\n {2}inset: 0;\n {2}z-index: 2147483647;\n {2}border-radius: 10px;\n {2}box-shadow:\n {4}0 0 0 10px #070609,\n {4}inset 0 0 0 1px rgba\(238, 232, 222, 0\.07\);\n {2}pointer-events: none;\n\}/,
   );
-  assert.doesNotMatch(css, /\.top-mark/);
-  assert.match(css, /\.top-name \{[^}]*font-family: var\(--font-display\);[^}]*font-size: 26px;/);
   // One line under the tab of the view, which glides to the tab chosen (16/11).
   assert.match(css, /\.top-line \{[^}]*width: 16px;[^}]*height: 1\.5px;[^}]*transition: transform 0\.2s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\);/);
   assert.match(html, /<span id="top-line" class="top-line" aria-hidden="true" hidden><\/span>/);
@@ -76,6 +82,8 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   assert.match(app, /\$\('library-open'\)\.onclick = \(\) => showLibrary\(\);/);
   // The logo opens the accueil (16/11: a new conversation of the project, from any view).
   assert.match(app, /\$\('brand-home'\)\.onclick = event => \{\n {2}event\.preventDefault\(\);\n {2}goHome\(\);/);
+  // (0.6.584) The Éclipse of the title bar of the window does the same, asked by the window (main.rs, accueil).
+  assert.match(app, /\nglobalThis\.moodixAccueil = \(\) => goHome\(\);\n/);
   assert.match(html, /<body data-view="chat">/);
   assert.match(app, /\n {2}view: 'chat',\n/);
   assert.match(navigation, /\$\('library-open'\)\?\.setAttribute\('aria-current', state\.view === 'library' \? 'page' : 'false'\);/);
@@ -380,31 +388,21 @@ test('the logo opens the accueil, a new conversation in the project in hand, fro
   busy.goHome();
 });
 
-test('the Éclipse of the word « Moodix » is a filled shape: not the stroke of the pictures of the bar', async () => {
+test('the Éclipse of the top bar is a filled shape: not the stroke of the pictures of the bar', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
   // (More specific than `.top-bar svg`, which gives every picture of the bar a stroke of 1.7.)
   assert.match(css, /\.top-brand \.brand-eclipse \{\r?\n  stroke: none;\r?\n\}/);
 });
 
-test('a very narrow window: the word « Moodix » never goes over « Chat »; under 400 px its Éclipse alone', async () => {
+test('a very narrow window: the Éclipse alone never goes over « Chat »', async () => {
   const css = await read('moodix.css');
-  // 520 px or less: the word smaller (20 px, some 76 px wide), its Éclipse with it.
-  assert.match(css, /@media \(max-width: 520px\) \{\n {2}\.top-bar \{\n {4}padding: 0 12px;\n {2}\}[^]*?\n {2}\.top-name \{\n {4}font-size: 20px;\n {2}\}/);
-  // The bar then: 12 px on each side, two gaps of 8 px, the three places in the middle (some
-  // 190 px); each side column has half of what is left. The word fits down to some 382 px of
-  // window; under it, it went over « Chat » (nothing cut it).
+  // 520 px or less: 12 px on each side, two gaps of 8 px, the three places in the middle (some 190 px); each side
+  // column has half of what is left, the Éclipse 32 px with its box (7 px of it over the margin).
+  assert.match(css, /@media \(max-width: 520px\) \{\n {2}\.top-bar \{\n {4}padding: 0 12px;\n {2}\}/);
   assert.match(css, /@media \(max-width: 760px\) \{\n {2}\.top-bar \{\n {4}gap: 8px;/);
   const side = width => (width - 2 * 12 - 2 * 8 - 190) / 2;
-  assert.ok(side(401) >= 76, 'the word still fits where it is kept');
-  assert.ok(side(360) < 76, 'and no longer in a narrower window');
-  // 400 px or less: the letters take no room, the Éclipse alone (18 px) is the link to the chat.
-  assert.match(
-    css,
-    /@media \(max-width: 400px\) \{\n {2}\.top-name \{\n {4}font-size: 0;\n {2}\}\n {2}\.top-name \.brand-eclipse \{\n {4}width: 18px;\n {4}height: 18px;\n {4}margin: 0;\n {2}\}\n\}/,
-  );
-  assert.ok(side(280) >= 18);
-  // Nothing changes in a wide window: the rules of the word outside those two blocks are as they were.
-  assert.equal(css.match(/\.top-name \{/g).length, 3);
-  assert.match(css, /\n\.top-name \{\n {2}font-family: var\(--font-display\);\n {2}font-size: 26px;\n {2}font-weight: 400;\n {2}line-height: 1;\n {2}white-space: nowrap;\n\}/);
+  assert.ok(side(320) >= 32 - 7);
+  // No rule left for the word, nor for 400 px.
+  assert.doesNotMatch(css, /@media \(max-width: 400px\)/);
 });

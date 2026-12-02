@@ -8275,27 +8275,28 @@ body {
 .thread-menu .thread-search input:focus-visible {
   box-shadow: none;
 }
-/* « Moodix » en Gloock 26 px, l'Éclipse à la place du premier « o » (Logo E, « Dans le nom »,
-   17/11) : plus de marque à part. */
+/* (0.6.584) L'Éclipse seule, sans le mot « Moodix » : le lien vers l'accueil, dans un bouton de 32 × 30 au survol
+   pareil à ceux de la barre de titre (desktop/dist/bar.html). L'Éclipse reste à 36 px du bord. Dans la fenêtre de
+   Moodix, elle est dans la barre de titre : sa place reste vide ici (les lieux restent au milieu). */
 .top-brand {
   justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  border-radius: var(--radius-s);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  margin-left: -7px;
+  border-radius: 8px;
   color: var(--text-1);
   text-decoration: none;
-  /* Discreet, as in the captures (ivory at about 68 %): the places and the fil come first. */
-  opacity: 0.68;
-  transition: opacity 0.2s ease;
 }
 .top-brand:hover,
 .top-brand:focus-visible {
-  opacity: 1;
+  background: rgba(238, 232, 222, 0.07);
 }
-/* The Éclipse of the word follows its size: 0.556 of it wide, 0.03 on each side, 0.022 lower than
-   the line (14.5 px, 0.8 px and -0.6 px at 26 px). Fuller than the mark (radii 15.2 and 14): not
-   eclipse.svg. In currentColor, the room's. */
+html[data-fenetre] .top-brand {
+  visibility: hidden;
+}
+/* Fuller than the mark (radii 15.2 and 14): not eclipse.svg. In currentColor, the room's. */
 /* Its sphere is a filled shape: without the stroke every picture of the bar is drawn with
    (`.top-bar svg`), which made it some 0.4 px fatter on each edge, its horns rounded. Its ring
    keeps the stroke it names itself. */
@@ -8303,19 +8304,24 @@ body {
   stroke: none;
 }
 .brand-eclipse {
-  display: inline-block;
-  width: 0.556em;
-  height: 0.556em;
-  margin: 0 0.03em;
+  display: block;
+  width: 18px;
+  height: 18px;
   overflow: visible;
-  vertical-align: -0.022em;
 }
-.top-name {
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 400;
-  line-height: 1;
-  white-space: nowrap;
+/* (0.6.584) Dans la fenêtre de Moodix (desktop/src/main.rs), la page est posée dans le cadre de la barre de titre :
+   des coins arrondis de 10 px et un liseré tout autour, dessinés ici car une vue ne s'arrondit pas. Au-dessus de
+   tout, sans rien prendre de la souris ; pas quand la fenêtre est agrandie (la page va jusqu'aux bords). */
+html[data-fenetre='cadre']::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 10px #070609,
+    inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+  pointer-events: none;
 }
 .top-places {
   display: flex;
@@ -8830,25 +8836,8 @@ body {
   .top-bar {
     padding: 0 12px;
   }
-  /* The word stays (it is the mark now), smaller: its Éclipse follows. */
-  .top-name {
-    font-size: 20px;
-  }
   .thread {
     margin: 6px 12px 0;
-  }
-}
-/* 400 px or less: the columns beside the three places (some 190 px, with 40 px of margins and
-   gaps) are narrower than the word (some 76 px at 20 px), which went over « Chat ». Its Éclipse
-   alone then, 18 px: the letters take no room, the link to the chat stays. */
-@media (max-width: 400px) {
-  .top-name {
-    font-size: 0;
-  }
-  .top-name .brand-eclipse {
-    width: 18px;
-    height: 18px;
-    margin: 0;
   }
 }
 
