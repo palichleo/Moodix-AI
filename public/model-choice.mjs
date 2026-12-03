@@ -1,63 +1,58 @@
 import { closePopup, openPopup } from './glass-menu.mjs';
 
 /**
- * The model and its reflection, chosen in the bar of the chat: two compact buttons beside
- * « Joindre » (17/11; one button until then), each with its menu of glass.
- * - « Modèle »: with a remote model, its models (a filter when they are many), kept as the last
- *   choice by the server (POST /api/remote/choice); with the local model, its name. At the foot,
- *   « Changer de service… » or « Changer de modèle… » opens Paramètres › Moodix AI: nothing is
- *   started or stopped from the bar.
- * - « Réflexion »: the efforts the remote model takes (Faible, Moyenne, Élevée…), or with the local
- *   model, with or without. Greyed, with why, when the model has none to choose or the service
- *   refuses the one chosen.
- * Each says what goes with the next message as soon as the page opens; one menu opens at a time,
- * a choice closes it.
+ * The model and its reflection, chosen in the bar of the chat. (0.6.595, maquette « Accueil · menu du modèle »)
+ * One pill beside « Joindre », « GPT-6.1 Terra Medium ⌄ »: the name, then the level. A click opens one menu of
+ * glass over the pill, with two lines, « Modèle · GPT-6.1 Terra › » and « Réflexion · Medium › »; the pointer on
+ * a line, or a click, opens its list beside it, never both lists at once.
+ * - « Modèle »: with a remote model, its models (a filter when they are many), kept as the last choice by the
+ *   server (POST /api/remote/choice); with the local model, its name. At the foot, « Changer de service… » or
+ *   « Changer de modèle… » opens Paramètres › Moodix AI: nothing is started or stopped from the bar.
+ * - « Réflexion »: the levels the remote model takes, in English (None, Low, Medium…: the one exception to the
+ *   French of Moodix), or with the local model, On or Off. Its list says why there is none to choose, or why the
+ *   service refuses the one chosen; the line of the menu is greyed then.
+ * The pill says what goes with the next message as soon as the page opens; a choice closes the menu.
  */
 export const EFFORT_NAMES = Object.freeze({
-  none: 'Aucune',
-  minimal: 'Minimale',
-  low: 'Faible',
-  medium: 'Moyenne',
-  high: 'Élevée',
-  xhigh: 'Très élevée',
-  max: 'Maximale',
+  none: 'None',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
 });
-// What the button of the reflection says of an effort.
-const EFFORT_WORDS = Object.freeze({
-  none: 'Aucune réflexion',
-  minimal: 'Réflexion minimale',
-  low: 'Réflexion faible',
-  medium: 'Réflexion moyenne',
-  high: 'Réflexion élevée',
-  xhigh: 'Réflexion très élevée',
-  max: 'Réflexion maximale',
-});
+// The local model reflects or not.
+const THINKING_NAMES = Object.freeze({ on: 'On', off: 'Off' });
+const REFUSED = 'Ce service refuse la force choisie : elle n’est pas envoyée avec ce modèle.';
 const FILTER_FROM = 12;
 // The models shown at once in the menu; the filter finds the others.
 export const SHOWN = 200;
+const GAP = 6,
+  MARGIN = 8;
 
-/** What the button of the model says: the remote model by its name in the listing, or the local one. */
+/** What the pill says of the model: the remote model by its name in the listing, or the local one. */
 export function modelLabel(status, options, localName = '') {
   if (!status?.remote) return localName || 'Aucun LLM';
   return options?.models?.find(item => item.id === status.remote.model)?.name ?? status.remote.model ?? '';
 }
 /**
- * The reflection that goes with the next message, `{ label, off, why }`: the effort kept for the
- * connection (the one sent), or with or without for the local model. `off`: none goes (the local
- * model without, « Aucune », a model with nothing to choose, a service that refuses it); `why`, then.
+ * The reflection that goes with the next message, `{ label, off, why }`: the level kept for the connection (the
+ * one sent), or On / Off for the local model. `label`: what the pill says after the name, empty when no level
+ * goes or none is chosen. `off`: none goes (the local model without, « None », a model with nothing to choose, a
+ * service that refuses it); `why`, then.
  */
 export function effortState(status, options, thinking) {
-  if (!status?.remote) return { label: thinking ? 'Réflexion' : 'Sans réflexion', off: !thinking, why: '' };
-  if (options?.ignored)
-    return { label: 'Réflexion', off: true, why: 'Ce service refuse la force choisie : elle n’est pas envoyée avec ce modèle.' };
-  // The effort kept goes with the message (the server sends it whatever the listing says): said.
+  if (!status?.remote) return { label: thinking ? THINKING_NAMES.on : THINKING_NAMES.off, off: !thinking, why: '' };
+  if (options?.ignored) return { label: '', off: true, why: REFUSED };
+  // The level kept goes with the message (the server sends it whatever the listing says): said.
   const effort = status.remote.effort;
-  if (effort && EFFORT_WORDS[effort]) return { label: EFFORT_WORDS[effort], off: effort === 'none', why: '' };
+  if (effort && EFFORT_NAMES[effort]) return { label: EFFORT_NAMES[effort], off: effort === 'none', why: '' };
   // None kept, and the model lists none: it reflects as it does, nothing to choose.
   if (options && !options.error && !(options.efforts ?? []).length)
-    return { label: 'Réflexion', off: true, why: 'Ce modèle ne propose pas de réglage de la réflexion.' };
+    return { label: '', off: true, why: 'Ce modèle ne propose pas de réglage de la réflexion.' };
   // None chosen yet: none is sent, the service reflects as it does by default.
-  return { label: 'Réflexion', off: false, why: 'Aucune force choisie : le service décide.' };
+  return { label: '', off: false, why: 'Aucune force choisie : le service décide.' };
 }
 
 export function setupModelChoice({
@@ -73,97 +68,191 @@ export function setupModelChoice({
   notice = () => {},
   view = globalThis,
 }) {
-  const page = $('model-choice').ownerDocument;
+  const button = $('model-choice'),
+    nameText = $('model-choice-text'),
+    levelText = $('effort-choice-text'),
+    root = $('model-choice-menu'),
+    page = button.ownerDocument;
   let options = null,
     // The connection the options are of: asked again when another is chosen.
     of = null,
     loading = null,
     filter = '',
-    working = false;
+    working = false,
+    // The list open beside the menu: « model » or « effort ».
+    shownList = null;
+  const rows = {},
+    // What each line says, after its label.
+    values = {};
+  // Focusable themselves: a key pressed while nothing in them can be (the models being read) reaches them.
+  root.tabIndex = -1;
 
-  /** One button and its menu: opened, closed, placed, gone through by the keyboard. */
-  function popup(prefix, drawMenu) {
-    const button = $(prefix),
-      text = $(prefix + '-text'),
-      menu = $(prefix + '-menu');
-    // Focusable itself: a key pressed while nothing in it can be (the models being read) reaches it.
+  /** One list beside the menu: drawn, placed against it, gone through by the keyboard. */
+  function list(key, menuId, drawItems) {
+    const menu = $(menuId);
     menu.tabIndex = -1;
-    // The menu never narrower than it was since it opened (a filter would make it jump).
+    // The list never narrower than it was since it opened (a filter would make it jump).
     let widest = 0;
-    const self = { button, text, menu, open, close, draw };
-    const beside = event => {
-      if (!menu.contains(event.target) && !button.contains(event.target)) close();
-    };
-    // Échap closes it wherever the focus is (a list being read, a choice just made).
-    const keys = event => {
-      if (event.key !== 'Escape' || menu.hidden) return;
-      event.preventDefault();
-      event.stopPropagation();
-      close({ refocus: true });
-    };
-    function close({ refocus = false } = {}) {
-      if (menu.hidden) return;
-      closePopup(menu);
-      menu.replaceChildren();
-      button.setAttribute('aria-expanded', 'false');
-      page.removeEventListener('pointerdown', beside, true);
-      page.removeEventListener('keydown', keys, true);
-      widest = 0;
-      render();
-      if (refocus) button.focus();
-    }
-    /** Placed against its button, as tall as the room on the side it opens, never narrower than it was. */
+    const self = { key, menu, draw, open, close, place };
     function place() {
-      const box = button.getBoundingClientRect?.();
-      if (box) {
-        const room = Math.max(box.top, (view.innerHeight ?? 800) - box.bottom) - 24;
-        menu.style.maxHeight = Math.round(Math.max(160, Math.min(560, room))) + 'px';
-      }
+      if (menu.hidden) return;
+      const height = view.innerHeight ?? 800,
+        width = view.innerWidth ?? 1280;
+      menu.style.maxHeight = Math.round(Math.max(160, Math.min(560, height - 2 * MARGIN))) + 'px';
       menu.style.minWidth = '';
       widest = Math.max(widest, Math.round(menu.getBoundingClientRect?.().width ?? 0), 220);
       menu.style.minWidth = widest + 'px';
-      openPopup(menu, button, { view, align: 'start' });
+      if (typeof menu.showPopover !== 'function' || !root.getBoundingClientRect) return;
+      try {
+        if (!menu.hasAttribute('popover')) menu.setAttribute('popover', 'manual');
+        if (!menu.matches(':popover-open')) menu.showPopover();
+      } catch {
+        return;
+      }
+      // Beside the menu, at its right (at its left when the window has no room there), their feet level.
+      Object.assign(menu.style, { position: 'fixed', inset: 'auto', margin: '0' });
+      const edge = root.getBoundingClientRect(),
+        size = menu.getBoundingClientRect(),
+        right = edge.right + GAP + size.width <= width - MARGIN,
+        left = right ? edge.right + GAP : edge.left - GAP - size.width;
+      menu.style.left = Math.round(Math.max(MARGIN, Math.min(left, width - size.width - MARGIN))) + 'px';
+      const top = Math.min(edge.bottom - size.height, height - size.height - MARGIN);
+      menu.style.top = Math.round(Math.max(MARGIN, top)) + 'px';
+      menu.dataset.side = right ? 'right' : 'left';
     }
     function draw() {
-      menu.replaceChildren(...drawMenu(self));
+      menu.replaceChildren(...drawItems(self));
       // Placed again after each drawing: a list read, a filter typed change its size.
-      if (!menu.hidden) place();
+      place();
     }
-    const first = () =>
-      menu.querySelector('.glass-menu-filter') ?? menu.querySelector('.is-chosen') ?? menu.querySelector('button') ?? menu;
-    async function open() {
-      if (!menu.hidden || button.disabled) return;
-      // One menu at a time.
-      for (const other of popups) if (other !== self) other.close();
+    function open({ focus = false } = {}) {
+      if (shownList === self && !menu.hidden) {
+        if (focus) first(menu).focus?.();
+        return;
+      }
+      for (const other of lists) if (other !== self) other.close();
+      shownList = self;
       filter = '';
       widest = 0;
       menu.hidden = false;
-      button.setAttribute('aria-expanded', 'true');
-      delete button.dataset.tip;
-      page.addEventListener('pointerdown', beside, true);
-      page.addEventListener('keydown', keys, true);
+      rows[key]?.setAttribute('aria-expanded', 'true');
+      rows[key]?.classList.add('is-open');
       draw();
-      first().focus?.();
-      if (getStatus()?.remote) {
-        await refresh();
-        if (menu.hidden) return;
-        first().focus?.();
-      }
+      if (focus) first(menu).focus?.();
     }
-    button.onclick = () => (menu.hidden ? void open() : close());
+    function close() {
+      if (menu.hidden) return;
+      closePopup(menu);
+      menu.replaceChildren();
+      rows[key]?.setAttribute('aria-expanded', 'false');
+      rows[key]?.classList.remove('is-open');
+      if (shownList === self) shownList = null;
+      widest = 0;
+    }
     menu.addEventListener('keydown', event => {
-      const list = [...menu.querySelectorAll('button:not(:disabled)')],
-        at = list.indexOf(page.activeElement);
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (event.key === 'ArrowLeft' && event.target?.classList?.contains('glass-menu-filter')) return;
+      if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        if (!list.length) return;
-        // From the filter (or the menu itself), ↓ goes to the first, ↑ to the last.
-        if (at < 0) return void (event.key === 'ArrowDown' ? list[0] : list.at(-1)).focus();
-        list[(at + (event.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
-      } else if (event.key === 'Tab') close();
+        close();
+        rows[key]?.focus();
+        return;
+      }
+      walk(event, menu);
     });
     return self;
   }
+  const first = menu =>
+    menu.querySelector('.glass-menu-filter') ??
+    menu.querySelector('.is-chosen') ??
+    menu.querySelector('button') ??
+    menu;
+  /** ↓ and ↑ from one line to the next, around; Tab leaves and closes all. */
+  function walk(event, menu) {
+    const lines = [...menu.querySelectorAll('button:not(:disabled)')],
+      at = lines.indexOf(page.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!lines.length) return;
+      // From the filter (or the menu itself), ↓ goes to the first, ↑ to the last.
+      if (at < 0) return void (event.key === 'ArrowDown' ? lines[0] : lines.at(-1)).focus();
+      lines[(at + (event.key === 'ArrowDown' ? 1 : lines.length - 1)) % lines.length].focus();
+    } else if (event.key === 'Tab') close();
+  }
+
+  const beside = event => {
+    const inside = [root, button, ...lists.map(item => item.menu)].some(part => part.contains(event.target));
+    if (!inside) close();
+  };
+  // Échap closes the list open beside, then the menu, wherever the focus is.
+  const keys = event => {
+    if (event.key !== 'Escape' || root.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (shownList) {
+      const key = shownList.key;
+      shownList.close();
+      rows[key]?.focus();
+    } else close({ refocus: true });
+  };
+  function close({ refocus = false } = {}) {
+    for (const item of lists) item.close();
+    if (root.hidden) return;
+    closePopup(root);
+    root.replaceChildren();
+    for (const key of Object.keys(rows)) delete rows[key];
+    button.setAttribute('aria-expanded', 'false');
+    page.removeEventListener('pointerdown', beside, true);
+    page.removeEventListener('keydown', keys, true);
+    render();
+    if (refocus) button.focus();
+  }
+  /** The two lines of the menu: « Modèle · its name › », « Réflexion · its level › ». */
+  function row(key, label) {
+    const line = node('button', 'glass-menu-item model-choice-row');
+    line.type = 'button';
+    line.setAttribute('role', 'menuitem');
+    line.setAttribute('aria-haspopup', 'menu');
+    line.setAttribute('aria-expanded', 'false');
+    line.dataset.key = 'row:' + key;
+    values[key] = node('span', 'model-choice-row-value');
+    line.append(node('span', 'model-choice-row-label', label), values[key], node('span', 'model-choice-row-chevron'));
+    line.addEventListener('pointerenter', () => !line.disabled && listOf[key].open());
+    line.onclick = () => listOf[key].open({ focus: true });
+    line.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      listOf[key].open({ focus: true });
+    });
+    rows[key] = line;
+    return line;
+  }
+  /** What the two lines say, as the model and its level are now. */
+  function fillRows() {
+    if (!rows.model) return;
+    const status = getStatus(),
+      reflection = effortState(status, options, getThinking());
+    values.model.textContent = modelLabel(status, options, getLocalName());
+    // No level to choose: the line greyed, its list says why.
+    values.effort.textContent = reflection.label || (reflection.why && reflection.off ? '—' : 'Auto');
+    rows.effort.classList.toggle('is-off', reflection.off && !reflection.label);
+    for (const line of [rows.model, rows.effort]) line.disabled = working;
+  }
+  async function open() {
+    if (!root.hidden || button.disabled) return;
+    filter = '';
+    root.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    delete button.dataset.tip;
+    page.addEventListener('pointerdown', beside, true);
+    page.addEventListener('keydown', keys, true);
+    root.replaceChildren(row('model', 'Modèle'), row('effort', 'Réflexion'));
+    fillRows();
+    openPopup(root, button, { view, align: 'start', prefer: 'above' });
+    rows.model.focus?.();
+    if (getStatus()?.remote) await refresh();
+  }
+  button.onclick = () => (root.hidden ? void open() : close());
+  root.addEventListener('keydown', event => walk(event, root));
 
   function item(label, chosen, onclick, { note = '', key = '' } = {}) {
     const element = node('button', 'glass-menu-item' + (chosen ? ' is-chosen' : ''), label);
@@ -177,22 +266,23 @@ export function setupModelChoice({
     return element;
   }
   /** « Changer de service… », « Changer de modèle… »: Paramètres › Moodix AI. */
-  function elsewhere(label, self) {
+  function elsewhere(label) {
     const element = node('button', 'glass-menu-item glass-menu-action', label);
     element.type = 'button';
     element.setAttribute('role', 'menuitem');
     element.dataset.key = 'settings';
     element.onclick = () => {
-      self.close();
+      close();
       openModels();
     };
     return element;
   }
-  /** A remote choice: kept by the server, then its menu closed and its button says it. */
+  /** A remote choice: kept by the server, then the menu closed and the pill says it. */
   async function choose(change, self) {
     if (working) return;
     working = true;
     self.draw();
+    fillRows();
     let done = false;
     try {
       const result = await (await api('remote/choice', change)).json();
@@ -204,12 +294,9 @@ export function setupModelChoice({
     } finally {
       working = false;
       render();
-      // The other menu, opened while this choice was being kept (« Réflexion » right after a
-      // model): it was drawn greyed, with the levels of the model before; drawn again as it is now.
-      for (const open of popups) if (open !== self && !open.menu.hidden) open.draw();
       if (!self.menu.hidden) {
-        // Kept: the menu closes. Refused: it stays, said, the focus on the one chosen.
-        if (done) self.close({ refocus: true });
+        // Kept: the menu closes. Refused: the list stays, said, the focus on the one chosen.
+        if (done) close({ refocus: true });
         else {
           self.draw();
           (self.menu.querySelector('.is-chosen') ?? self.menu)?.focus?.();
@@ -218,17 +305,18 @@ export function setupModelChoice({
     }
   }
 
-  const models = popup('model-choice', self => {
+  const models = list('model', 'model-list-menu', () => {
     const status = getStatus(),
-      parts = [node('p', 'glass-menu-title', 'Modèle')];
+      parts = [];
     if (!status?.remote) {
       // The local model: its name; another one is chosen in the settings (the engine starts again).
-      parts.push(item(modelLabel(status, null, getLocalName()), true, () => self.close({ refocus: true }), { key: 'local' }));
-      if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de modèle…', self));
+      const back = () => close({ refocus: true });
+      parts.push(item(modelLabel(status, null, getLocalName()), true, back, { key: 'local' }));
+      if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de modèle…'));
       return parts;
     }
-    const list = options?.models ?? [];
-    if (list.length > FILTER_FROM) {
+    const all = options?.models ?? [];
+    if (all.length > FILTER_FROM) {
       const field = node('input', 'glass-menu-filter');
       field.type = 'search';
       field.placeholder = 'Chercher un modèle…';
@@ -236,44 +324,46 @@ export function setupModelChoice({
       field.setAttribute('aria-label', 'Chercher un modèle');
       field.addEventListener('input', () => {
         filter = field.value;
-        self.draw();
-        const again = self.menu.querySelector('.glass-menu-filter');
+        models.draw();
+        const again = models.menu.querySelector('.glass-menu-filter');
         again?.focus();
         again?.setSelectionRange?.(filter.length, filter.length);
       });
       parts.push(field);
     }
     const words = filter.trim().toLowerCase();
-    const shown = words ? list.filter(model => `${model.name} ${model.id}`.toLowerCase().includes(words)) : list;
-    const rows = node('div', 'glass-menu-list');
-    rows.append(
+    const shown = words ? all.filter(model => `${model.name} ${model.id}`.toLowerCase().includes(words)) : all;
+    const lines = node('div', 'glass-menu-list');
+    lines.append(
       ...shown.slice(0, SHOWN).map(model =>
         item(
           model.name,
           model.id === options?.model,
-          () => (model.id === options?.model ? self.close({ refocus: true }) : void choose({ model: model.id }, self)),
+          () => (model.id === options?.model ? close({ refocus: true }) : void choose({ model: model.id }, models)),
           { note: model.id.endsWith(':free') ? 'gratuit' : '', key: `model:${model.id}` },
         ),
       ),
     );
     if (shown.length > SHOWN)
-      rows.append(node('p', 'glass-menu-empty', `${SHOWN} modèles montrés sur ${shown.length} : cherchez-en un par son nom.`));
+      lines.append(
+        node('p', 'glass-menu-empty', `${SHOWN} modèles montrés sur ${shown.length} : cherchez-en un par son nom.`),
+      );
     // Nothing listed: being read, or nothing matches (what stopped a listing is said below).
     if (!shown.length && !options?.error)
-      rows.append(node('p', 'glass-menu-empty', options ? 'Aucun modèle trouvé.' : 'Lecture des modèles…'));
-    parts.push(rows);
+      lines.append(node('p', 'glass-menu-empty', options ? 'Aucun modèle trouvé.' : 'Lecture des modèles…'));
+    parts.push(lines);
     if (options?.error) parts.push(node('p', 'glass-menu-error', options.error));
-    if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de service…', self));
+    if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de service…'));
     return parts;
   });
 
-  const efforts = popup('effort-choice', self => {
+  const efforts = list('effort', 'effort-choice-menu', () => {
     const status = getStatus(),
-      parts = [node('p', 'glass-menu-title', 'Réflexion')];
+      parts = [];
     if (!status?.remote) {
       for (const [label, on] of [
-        ['Avec réflexion', true],
-        ['Sans réflexion', false],
+        [THINKING_NAMES.on, true],
+        [THINKING_NAMES.off, false],
       ])
         parts.push(
           item(
@@ -281,8 +371,7 @@ export function setupModelChoice({
             getThinking() === on,
             () => {
               setThinking(on);
-              render();
-              self.close({ refocus: true });
+              close({ refocus: true });
             },
             { key: `thinking:${on}` },
           ),
@@ -295,7 +384,7 @@ export function setupModelChoice({
         item(
           EFFORT_NAMES[level] ?? level,
           level === options.effort,
-          () => (level === options.effort ? self.close({ refocus: true }) : void choose({ effort: level }, self)),
+          () => (level === options.effort ? close({ refocus: true }) : void choose({ effort: level }, efforts)),
           { key: `effort:${level}` },
         ),
       ),
@@ -303,13 +392,13 @@ export function setupModelChoice({
     if (!options) parts.push(node('p', 'glass-menu-empty', 'Lecture des modèles…'));
     else if (!levels.length && !options.error)
       parts.push(node('p', 'glass-menu-empty', 'Ce modèle ne propose pas de réglage de la réflexion.'));
-    if (options?.ignored)
-      parts.push(node('p', 'glass-menu-empty', 'Ce service refuse la force choisie : elle n’est pas envoyée avec ce modèle.'));
-    // The models not read: no effort to offer, and why.
+    if (options?.ignored) parts.push(node('p', 'glass-menu-empty', REFUSED));
+    // The models not read: no level to offer, and why.
     if (options?.error && !levels.length) parts.push(node('p', 'glass-menu-error', options.error));
     return parts;
   });
-  const popups = [models, efforts];
+  const lists = [models, efforts],
+    listOf = { model: models, effort: efforts };
 
   function render() {
     const status = getStatus();
@@ -318,27 +407,23 @@ export function setupModelChoice({
       of = status?.remote?.id ?? null;
     }
     // A remote model whose models are not read yet (the page just opened): read now, for the name
-    // of its model and its efforts.
+    // of its model and its levels.
     if (status?.remote && options === null && !loading) void refresh();
     const name = modelLabel(status, options, getLocalName()),
-      modelTip = status?.remote ? `Modèle : ${name}${status.remote.name ? ' · ' + status.remote.name : ''}` : `Modèle local : ${name}`;
-    models.text.textContent = name;
-    models.button.setAttribute('aria-label', modelTip);
-    const reflection = effortState(status, options, getThinking()),
-      effortTip = status?.remote
-        ? reflection.why || `Réflexion : ${EFFORT_NAMES[status.remote.effort] ?? ''}`
-        : `Réflexion du modèle local : ${getThinking() ? 'oui' : 'non'}`;
-    efforts.text.textContent = reflection.label;
-    // Its name first for whoever hears it: the reason alone did not say which button it is.
-    efforts.button.setAttribute('aria-label', reflection.why ? 'Réflexion. ' + reflection.why : effortTip);
-    efforts.button.classList.toggle('is-off', reflection.off);
-    // No tip over a menu open under its button.
-    for (const [popupOf, tip] of [
-      [models, modelTip],
-      [efforts, effortTip],
-    ])
-      if (popupOf.menu.hidden) popupOf.button.dataset.tip = tip;
-      else delete popupOf.button.dataset.tip;
+      reflection = effortState(status, options, getThinking()),
+      modelTip = status?.remote
+        ? `Modèle : ${name}${status.remote.name ? ' · ' + status.remote.name : ''}`
+        : `Modèle local : ${name}`,
+      effortTip = reflection.why || `Réflexion : ${reflection.label}`;
+    nameText.textContent = name;
+    levelText.textContent = reflection.label;
+    levelText.hidden = !reflection.label;
+    // The name and the level for whoever hears it, the reason when no level goes.
+    button.setAttribute('aria-label', `${modelTip}. ${effortTip}`);
+    // No tip over the menu open over the pill.
+    if (root.hidden) button.dataset.tip = `${modelTip} · ${effortTip}`;
+    else delete button.dataset.tip;
+    fillRows();
   }
   function refresh({ again = false } = {}) {
     const status = getStatus();
@@ -351,16 +436,17 @@ export function setupModelChoice({
       try {
         options = (await (await api('remote/options' + (again ? '?again=1' : ''))).json()).options;
       } catch (error) {
-        options = { models: [], efforts: [], error: error.message, model: status.remote.model, effort: status.remote.effort };
+        const { model, effort } = status.remote;
+        options = { models: [], efforts: [], error: error.message, model, effort };
       } finally {
         of = status.remote.id;
         loading = null;
       }
       render();
-      for (const open of popups) if (!open.menu.hidden) open.draw();
+      shownList?.draw();
     })();
     return loading;
   }
   render();
-  return { render, refresh };
+  return { render, refresh, close };
 }

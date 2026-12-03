@@ -718,8 +718,10 @@ export function setupProjectNavigation({
   };
 
   /**
-   * « Reprendre », at the foot of the welcome (direction-artistique.md): its button opens the last
-   * conversation of the project, and up to three recent ones stand beside it, each with its date.
+   * The recent conversations, at the foot of the welcome (direction-artistique.md): up to three of the project.
+   * (0.6.595, maquette « Accueil · grande icône ») Three cards of a width, as wide together as the message box:
+   * the picture of the conversation's last take (a box with a bubble when it has only words), its title on one
+   * line cut by « … », and under it when it changed (« Il y a 2 h », « Hier »). No word « Reprendre » any more.
    * Everything opens in the Chat.
    */
   function renderResume() {
@@ -732,12 +734,13 @@ export function setupProjectNavigation({
     $('resume-list').replaceChildren(
       ...recent.map(item => {
         const open = node('button', 'resume-item'),
-          date = shortDate(item.updatedAt || item.createdAt),
-          title = node('span', 'resume-title', item.title);
+          said = shortDate(item.updatedAt || item.createdAt),
+          date = said.charAt(0).toUpperCase() + said.slice(1),
+          title = node('span', 'resume-title', item.title),
+          words = node('span', 'resume-words');
         open.type = 'button';
-        // A short title (« Objet 3D · #ref18 ») keeps its width when the room runs out: the long ones give theirs.
-        open.classList.toggle('resume-short', item.title.length <= 24);
-        open.append(title, node('span', 'resume-date', date));
+        words.append(title, node('span', 'resume-date', date));
+        open.append(resumePicture(item), words);
         open.setAttribute('aria-label', `${item.title}, ${date}`);
         // (0.6.582) A title cut by « … » (moodix.css) says itself whole in the bubble; one shown whole, none.
         // Read as the pointer or the focus comes, before the bubble of the page (help-tips.mjs) looks.
@@ -752,9 +755,24 @@ export function setupProjectNavigation({
         return open;
       }),
     );
-    $('resume-last').onclick = () => recent[0] && openConversation(recent[0].id);
-    $('resume-last').disabled = !!moving() || !recent.length;
     $('resume').hidden = !recent.length;
+  }
+  /** The picture of a card: the cover of the conversation, or a bubble when it has none (only words, or lost). */
+  function resumePicture(item) {
+    const bubble = () => {
+      const box = node('span', 'resume-thumb is-words');
+      box.append(icon('bubble'));
+      return box;
+    };
+    if (!item.previewUrl) return bubble();
+    const picture = node('img', 'resume-thumb');
+    picture.alt = '';
+    picture.loading = 'lazy';
+    picture.decoding = 'async';
+    // Nothing to show after all (a video without its thumbnail yet: an empty answer): the bubble in its place.
+    picture.onerror = () => picture.replaceWith?.(bubble());
+    picture.src = item.previewUrl;
+    return picture;
   }
   /** `keep`: a menu open stays open (a save during a work, while the user goes about, 0.6.81). */
   function render({ keep = false } = {}) {

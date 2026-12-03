@@ -181,7 +181,8 @@ test('a page of its own: the conversation kept first, then the library on screen
 
 test('the model in its capsule: one icon ⏻ whatever its state, a dot says it, its name beside; the gear wears the update', async () => {
   const css = await read('moodix.css'),
-    app = await read('app.js');
+    app = await read('app.js'),
+    html = await read('index.html');
   assert.match(app, /\$\('toggle-engine'\)\.replaceChildren\(icon\('power'\)\);/);
   assert.doesNotMatch(app, /icon\(paused \|\| running \? 'stop' : 'play'\)/);
   // Its name and tooltip as before.
@@ -196,7 +197,13 @@ test('the model in its capsule: one icon ⏻ whatever its state, a dot says it, 
   // While the model loads, its dot breathes; still with less motion asked.
   assert.match(css, /#top \.engine-button\.is-running\.is-busy::after \{\n {2}animation: mdx-engine-wait 1\.6s ease-in-out infinite;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n {2}#top \.engine-button\.is-running\.is-busy::after \{\n {4}animation: none;/);
-  assert.match(css, /\.top-engine-name \{[^}]*font: 400 12\.5px\/1 var\(--font-mono\);/);
+  // (0.6.595) A box of 36 px, corners of 8: the switch, the name alone (« ChatGPT », « Claude », the local model),
+  // a filet, the gear. No badge « Distant » (amber is for the alerts): where the messages go is in the bubble of the
+  // name.
+  assert.match(css, /\.top-capsule \{[^}]*height: 36px;[^}]*border-radius: 8px;/);
+  assert.match(css, /\.top-engine-name \{[^}]*font: 500 14px\/1\.2 var\(--font-ui\);/);
+  assert.doesNotMatch(html + css + app, /engine-remote|top-engine-remote|>Distant</);
+  assert.match(app, /if \(s\.remote\?\.leaves\) \$\('engine-name'\)\.dataset\.tip = `Modèle de chat distant : vos messages partent chez \$\{goesTo\}\.`;/);
   // A dot of the accent, 7 px, on the gear when an update is there.
   assert.match(css, /#top \.top-settings\.has-update::after \{[^}]*width: 7px;[^}]*height: 7px;[^}]*background: var\(--accent\);/);
   assert.match(app, /opener\.classList\.toggle\('has-update', state\.updateAvailable\);/);
@@ -228,34 +235,17 @@ test('nothing left of the panel of files in the styles', async () => {
   }
 });
 
-test('the welcome: no logo, no title (0.6.562); a box of glass, which says « Écrivez à Moodix… » in a conversation and in the Studio', async () => {
+test('the welcome: no logo, no title (0.6.562); a box of glass, which says « Écrivez à Moodix… » when no example is written over it', async () => {
   const html = await read('index.html'),
     css = await read('moodix.css');
   const welcome = html.slice(html.indexOf('<div id="welcome"'), html.indexOf('<form class="composer"'));
   // (0.6.562, his word of 1/12: « Racontez-moi votre idée, ça dégage ») No title above the box: the fil, then the box.
   assert.equal(welcome.trim(), '<div id="welcome" class="welcome"></div>');
   assert.doesNotMatch(html, /Racontez-moi|welcome-logo|mdx-white/);
-  // Its box says what to write; in a conversation, « Écrivez à Moodix… » (on vouvoie partout).
-  assert.match(html, /<textarea id="prompt" rows="1" maxlength="100000" placeholder="Une image, un plan, un son… quelques mots suffisent\."><\/textarea>/);
-  assert.match(await read('app.js'), /\? 'Écrivez à Moodix…'\n {4}: 'Une image, un plan, un son… quelques mots suffisent\.';/);
-  // (0.6.454) In the Studio too, before the first message (agent-studio-maquette.md, 25/11): the Studio hides the
-  // welcome by the style alone, and its box of Moodix AI said the words of the welcome. Its words follow the view.
-  const app = await read('app.js'),
-    words = app.slice(app.indexOf('const promptWords = () => {'), app.indexOf('const followWelcome = () => {'));
-  assert.ok(words.length > 50);
-  assert.match(app, /new MutationObserver\(promptWords\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \['data-view'\] \}\);/);
-  for (const [view, welcomeHidden, said] of [
-    ['chat', false, 'Une image, un plan, un son… quelques mots suffisent.'],
-    ['chat', true, 'Écrivez à Moodix…'],
-    ['studio', false, 'Écrivez à Moodix…'],
-    ['studio', true, 'Écrivez à Moodix…'],
-    ['bobine', false, 'Une image, un plan, un son… quelques mots suffisent.'],
-  ]) {
-    const prompt = { placeholder: '' },
-      nodes = { prompt, welcome: { hidden: welcomeHidden } };
-    runInNewContext(words + 'promptWords();', { $: id => nodes[id], document: { body: { dataset: { view } } } });
-    assert.equal(prompt.placeholder, said, `${view}, the welcome ${welcomeHidden ? 'hidden' : 'shown'}`);
-  }
+  // (0.6.595) Its fixed hint went: examples are written over it on the welcome of the Chat (prompt-examples.mjs,
+  // tests/prompt-examples.mjs); « Écrivez à Moodix… » in a conversation, in the Studio, once they stop.
+  assert.match(html, /<textarea id="prompt" rows="1" maxlength="100000" placeholder="Écrivez à Moodix…"><\/textarea>/);
+  assert.doesNotMatch(html + (await read('app.js')), /quelques mots suffisent/);
   // Being written in: its border of 1 px a little lighter, no ring around it; the box of glass.
   assert.match(css, /\.composer:has\(textarea:focus-visible\),\n\.composer:focus-within \{\n {2}outline: none;/);
   assert.match(css, /:root:not\(\[data-theme='light'\]\) #chat-form\.composer \{[^}]*background: var\(--glass\);[^}]*backdrop-filter: blur\(24px\) saturate\(1\.15\);/);
@@ -266,8 +256,17 @@ test('the welcome: no logo, no title (0.6.562); a box of glass, which says « É
   // (0.6.454) The share of the context is a ring in the bar of the box (the test after this one): nothing left of the
   // line under the box, hidden until the pointer came over the box.
   assert.doesNotMatch(css, /context-track|#chat-form:hover ~ \.context-meter/);
-  // No colour at the top of the cards of suggestion.
-  assert.doesNotMatch(css, /\.suggestions button:nth-child\(\d\) \{\n {2}border-top: 2px solid/);
+  // (0.6.595) Nothing left of the shortcuts under the box, nor of the label they put in it.
+  assert.doesNotMatch(css, /\.suggestions|suggestion-rule|\.prompt-label/);
+  // The fil just above the box, at its left edge; the box at the middle of the window, the room of the icon kept.
+  assert.match(css, /body\[data-view='chat'\] \.workspace:has\(#messages:empty\) > \.thread \{[^}]*width: min\(760px, calc\(100% - 40px\)\);[^}]*margin: 0 0 10px;/);
+  assert.match(css, /\.workspace:has\(#messages:empty\) \.composer-region \{[^}]*padding: 0 0 96px;[^}]*overflow: visible;/);
+  // The icon folds in 0,45 s, still when less motion is asked.
+  assert.match(css, /\.prompt-icon \{[^}]*height: 96px;[^}]*transition: height 0\.45s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/);
+  assert.match(css, /\.prompt-icon\.is-folded \{\n {2}height: 0;\n\}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n {2}\.prompt-icon \{\n {4}transition: none;\n {2}\}\n {2}\.prompt-icon :is\(\.pi-perfo, \.pi-frames, \.pi-sun, \.pi-bars span, \.pi-cube, \.pi-reel\) \{\n {4}animation: none;/);
+  // Its caret never blinks: no animation on it.
+  assert.doesNotMatch(css, /\.prompt-example-caret \{[^}]*animation/);
 });
 
 test('(0.6.454) the share of the context is a ring at the left of the dictation, in the bar of the box of the Chat and of the Studio', async () => {
