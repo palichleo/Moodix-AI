@@ -350,7 +350,6 @@ function page({
       // A creation of the Studio, written in its conversation (0.6.81: wherever the user is meanwhile).
       cut('async function runInStudio(', 'const tokenControls = setupTokenControls'),
       cut('async function newConversation(', "document.addEventListener('keydown'"),
-      cut('let promptLabel = null;', '// Images need the vision projector'),
       cut("$('cancel').onclick = () => {", '// The model and its reflection in the bar of the chat'),
     ].join('\n'),
     context,
@@ -1450,13 +1449,8 @@ test('(0.6.474) « Animer » and « Prolonger » pressed in the Studio or the Ar
   }
 });
 
-test('a message sent again keeps its own words: the label of a shortcut is for the next one', async () => {
+test('a message sent again keeps its own words; the next one leaves as it is written (0.6.595: no shortcut, no label)', async () => {
   const again = page({ state: { conversationId: ID, messages: exchange() } });
-  // « Image » chosen under the message box (the label « Image × »), nothing written yet.
-  const shortcut = new El('button');
-  shortcut.dataset = { prompt: 'Crée une image : ', label: 'Image' };
-  again.context.setPromptLabel(shortcut);
-  assert.equal(again.$('prompt-label').hidden, false);
   // « Régénérer » on the last reply: the same message, as it was.
   await again.context.takeBack(true);
   await again.turn();
@@ -1464,15 +1458,13 @@ test('a message sent again keeps its own words: the label of a shortcut is for t
   assert.equal(again.requests[0].messages.at(-1).content, 'Un renard en pull bleu');
   assert.equal(again.state.messages.at(-2).content, 'Un renard en pull bleu');
   assert.equal(again.state.resent, false);
-  // The label waits for the message it was chosen for…
-  assert.equal(again.$('prompt-label').hidden, false);
-  // … which takes it when it is sent, and the label goes.
+  // The next message leaves with its words alone: nothing is put before them any more.
   again.$('prompt').value = 'un chat roux';
   again.$('chat-form').requestSubmit();
   await again.turn();
   assert.equal(again.requests.length, 2);
-  assert.equal(again.requests[1].messages.at(-1).content, 'Crée une image : un chat roux');
-  assert.equal(again.$('prompt-label').hidden, true);
+  assert.equal(again.requests[1].messages.at(-1).content, 'un chat roux');
+  assert.equal(again.context.setPromptLabel, undefined);
 });
 
 test('a file joined while a creation of the Studio runs is refused in words, not lost in silence', async () => {
@@ -3474,40 +3466,29 @@ test('the answer before a message left in the box is not said partial (0.6.329)'
   assert.equal(partial(stoppedAgain), true);
 });
 
-test('the label of a shortcut stays while nothing leaves, and begins what leaves (0.6.330)', async () => {
-  const shortcut = (prompt, label) => Object.assign(new El('button'), { dataset: { prompt, label } }),
-    box = shown => [shown.requests.length, shown.$('prompt').value, shown.$('prompt-label').hidden];
-  // Entrée while « Envoyer » is greyed (Moodix answers): nothing leaves, the box and its label stay as they were.
+test('what is written stays while nothing leaves, and leaves as it is written (0.6.330; 0.6.595: no shortcut label)', async () => {
+  const box = shown => [shown.requests.length, shown.$('prompt').value];
+  // Entrée while « Envoyer » is greyed (Moodix answers): nothing leaves, the box stays as it was.
   const held = page({ state: { conversationId: ID, messages: exchange() } });
-  held.context.setPromptLabel(shortcut('Crée une image : ', 'Image'));
   held.$('prompt').value = 'un chat roux';
   held.$('send').disabled = true;
   held.$('chat-form').requestSubmit();
   await held.turn();
-  assert.deepEqual(box(held), [0, 'un chat roux', false]);
-  // Sent once it may be: the label begins the message, and goes.
+  assert.deepEqual(box(held), [0, 'un chat roux']);
+  // Sent once it may be: its words alone, and the box emptied.
   held.$('send').disabled = false;
   held.$('chat-form').requestSubmit();
   await held.turn();
-  assert.equal(held.requests.at(-1).messages.at(-1).content, 'Crée une image : un chat roux');
-  assert.deepEqual(box(held), [1, '', true]);
-  // A creation in another conversation: the message waits, said, with its label.
+  assert.equal(held.requests.at(-1).messages.at(-1).content, 'un chat roux');
+  assert.deepEqual(box(held), [1, '']);
+  // A creation in another conversation: the message waits, said.
   const elsewhere = page({ state: { conversationId: ID, work: { kind: 'studio', conversationId: ELSEWHERE } } });
   elsewhere.context.workHeld = () => 'Une création est en cours dans une autre conversation.';
-  elsewhere.context.setPromptLabel(shortcut('Crée une vidéo : ', 'Plan'));
   elsewhere.$('prompt').value = 'la mer';
   elsewhere.$('chat-form').requestSubmit();
   await elsewhere.turn();
-  assert.deepEqual(box(elsewhere), [0, 'la mer', false]);
+  assert.deepEqual(box(elsewhere), [0, 'la mer']);
   assert.equal(elsewhere.notices.at(-1), 'Une création est en cours dans une autre conversation.');
-  // An image alone (its « #ref1 » erased): what is asked leaves with it, not « Décris les images. ».
-  const file = `original-${'a'.repeat(64)}.png`,
-    alone = page({ state: { images: [{ name: 'a.png', url: 'data:image/png;base64,iVBORw0KGgo=', file, view: '/a' }] } });
-  alone.context.setPromptLabel(shortcut('Crée une vidéo : ', 'Plan'));
-  alone.$('chat-form').requestSubmit();
-  await alone.turn();
-  assert.equal(alone.requests.at(-1).messages.at(-1).content[0].text, 'Crée une vidéo :');
-  assert.equal(alone.$('prompt-label').hidden, true);
 });
 
 test('text pasted from Word or Excel stays text, never joined as the picture that comes with it (0.6.331)', () => {

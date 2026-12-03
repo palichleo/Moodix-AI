@@ -45,6 +45,7 @@ import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { setupModelChoice } from './model-choice.mjs';
+import { setupPromptExamples } from './prompt-examples.mjs';
 import { runSeries } from './image-series.mjs';
 import { setupFirstLaunch } from './first-launch.mjs';
 import { missingFileCard } from './missing-file.mjs';
@@ -1438,13 +1439,12 @@ function updateControls() {
   $('toggle-engine').title = engineLabel;
   // One icon whatever the state (⏻): the dot beside it says it (moodix.css, engine-button::after).
   $('toggle-engine').replaceChildren(icon('power'));
-  // The capsule of the top bar names the model beside its switch (0.6.0); a remote one says so,
-  // whatever leaves the computer with it (remote-llm-ui.mjs).
+  // The capsule of the top bar names the model beside its switch (0.6.0). (0.6.595) Its name alone: the badge
+  // « Distant » went (amber is for the alerts); where the messages go is said in the bubble of the name.
   const model = s.remote ? { name: s.remote.name } : (state.models || []).find(item => item.modelPath === state.config.modelPath);
-  $('engine-remote').hidden = !s.remote?.leaves;
-  $('engine-remote').title = s.remote?.leaves
-    ? `Modèle de chat distant : vos messages partent chez ${s.remote.kind === 'chatgpt' ? 'OpenAI (ChatGPT)' : s.remote.host}.`
-    : '';
+  const goesTo = s.remote?.kind === 'chatgpt' ? 'OpenAI (ChatGPT)' : s.remote?.host;
+  if (s.remote?.leaves) $('engine-name').dataset.tip = `Modèle de chat distant : vos messages partent chez ${goesTo}.`;
+  else delete $('engine-name').dataset.tip;
   $('engine-name').textContent =
     model?.name ||
     (state.config.modelPath ? state.config.modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, '') : 'Aucun LLM');
@@ -1519,7 +1519,8 @@ function updateControls() {
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
-  $('model-choice').disabled = $('effort-choice').disabled = state.generating || toolBusy || !state.connected;
+  $('model-choice').disabled = state.generating || toolBusy || !state.connected;
+  if ($('model-choice').disabled) state.modelChoice?.close?.();
   state.modelChoice?.render();
   // A proposal of Moodix waits: an image may go with the message that answers it (in its conversation).
   $('attach').disabled = Boolean(away) || (state.generating && !proposing) || state.preparing || state.loadingHistory;
@@ -3948,11 +3949,8 @@ async function sendMessage(event) {
   // anything of the message is kept or shown, so that a « non » leaves nothing (its images copied, the
   // identifier of a conversation not begun, under which its draft was kept then).
   if (!mayBeginBeside()) return unsent();
-  // The label of a shortcut (« Image × », the listener of the capture) begins it (0.6.330); with an image
-  // alone, what it asks is the message (it left as « Décris les images. »).
-  const typed = answer ?? $('prompt').value.trim(),
-    asked = event.label?.dataset.prompt ?? '',
-    text = !asked || typed.startsWith(asked.trim()) ? typed : typed ? asked + typed : asked.trim();
+  // (0.6.595) The shortcuts under the box went, and the label they put at its start with them.
+  const text = answer ?? $('prompt').value.trim();
   state.conversationId ||= crypto.randomUUID();
   // The conversation of this turn: the user may open another page meanwhile (0.6.81); what the turn
   // writes goes to it, on screen or set aside (`talk()`), never to the one shown.
@@ -4009,8 +4007,6 @@ async function sendMessage(event) {
   $('welcome').hidden = true;
   if (answer === null) {
     $('prompt').value = '';
-    // Its label goes with it; one chosen meanwhile is for the next message (0.6.330).
-    if (event.label && event.label === promptLabel) setPromptLabel(null);
     state.images = [];
     state.videos = [];
     renderAttachments();
@@ -6549,6 +6545,8 @@ async function newConversation(projectId = state.projectId || 'inbox') {
     renderAttachments();
     notice('');
     resizePrompt();
+    // (0.6.595) The examples of the welcome again, from the first (unless a draft given back stops them at once).
+    state.promptExamples?.reset();
     state.studio?.conversationChanged?.();
     showLastReply();
   } finally {
@@ -6568,39 +6566,6 @@ document.addEventListener('keydown', event => {
   )
     void closeChat({ refocus: true });
 });
-/**
- * The shortcuts under the message box (direction-artistique.md, « Zone de saisie ») put a label at
- * the start of the box (« Image × »), the one chosen underlined: they write nothing in it any more.
- * Sent, the message says what is asked (« Crée une image : … ») and the label goes.
- */
-let promptLabel = null;
-function setPromptLabel(button) {
-  promptLabel = button ?? null;
-  for (const item of document.querySelectorAll('[data-prompt]')) item.setAttribute('aria-pressed', String(item === promptLabel));
-  $('prompt-label').hidden = !promptLabel;
-  $('prompt-label-text').textContent = promptLabel?.dataset.label ?? '';
-}
-document.querySelectorAll('[data-prompt]').forEach(button => {
-  button.onclick = () => {
-    setPromptLabel(promptLabel === button ? null : button);
-    $('prompt').focus();
-  };
-});
-$('prompt-label-clear').onclick = () => {
-  setPromptLabel(null);
-  $('prompt').focus();
-};
-// Before the message leaves (a listener of the capture: it runs before sendMessage), the label it is sent with.
-// Written in the box here, it was gone even when nothing left (Moodix answering, a work elsewhere): sendMessage
-// begins the message with it once it leaves, and it goes then (0.6.330).
-$('chat-form').addEventListener(
-  'submit',
-  event => {
-    // A message sent again (« Régénérer », « Reprendre la demande ») keeps its own words.
-    if (promptLabel && !state.resent) event.label = promptLabel;
-  },
-  true,
-);
 // Images need the vision projector (checked when they are added); videos go to the library.
 $('attach').onclick = () => $('image-input').click();
 $('image-input').onchange = event => {
@@ -6774,21 +6739,28 @@ async function firstScreens() {
     screensReady();
   }
 }
-// The welcome of the chat comes and goes with the first message: the words of the message box and
-// the line « Reprendre » follow it (« Écrivez à Moodix… » in a conversation).
+// The welcome of the chat comes and goes with the first message: the examples written in the message box, the
+// icon under it and the recent conversations follow it (« Écrivez à Moodix… » in a conversation).
 // (0.6.454) In the Studio too, before the first message (agent-studio-maquette.md, 25/11): the Studio hides the
-// welcome by the style alone, and its box of Moodix AI said the words of the welcome.
-const promptWords = () => {
-  $('prompt').placeholder = $('welcome').hidden || document.body.dataset.view === 'studio'
-    ? 'Écrivez à Moodix…'
-    : 'Une image, un plan, un son… quelques mots suffisent.';
-};
+// welcome by the style alone, and its box of Moodix AI says « Écrivez à Moodix… ». (0.6.595) The examples
+// (prompt-examples.mjs) are the Chat's alone.
+const promptExamples = setupPromptExamples({
+  prompt: $('prompt'),
+  layer: $('prompt-example'),
+  words: $('prompt-example-text'),
+  icon: $('prompt-icon'),
+  shown: () => !$('welcome').hidden && document.body.dataset.view === 'chat',
+});
+state.promptExamples = promptExamples;
 const followWelcome = () => {
-  promptWords();
+  promptExamples.refresh();
   projectUI.renderResume();
 };
 new MutationObserver(followWelcome).observe($('welcome'), { attributes: true, attributeFilter: ['hidden'] });
-new MutationObserver(promptWords).observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
+new MutationObserver(() => promptExamples.refresh()).observe(document.body, {
+  attributes: true,
+  attributeFilter: ['data-view'],
+});
 followWelcome();
 // The room (« Salle obscure », room.mjs): the light of the latest take behind the page, made once per
 // take; a take ready while the page is out of sight lights a dot on the icon of its tab (logo.md).

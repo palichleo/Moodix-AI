@@ -22,6 +22,8 @@ import { Gallery } from '../lib/gallery.mjs';
 import { ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
+// (0.6.595) The words of the box once the examples of the welcome have stopped (a dictation wrote in it).
+import { HINT } from '../public/prompt-examples.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const local = process.env.LOCALAPPDATA || '';
@@ -2713,7 +2715,7 @@ try {
       () =>
         js(`(() => {
           const strip = document.querySelector(${said(chatStrip)}), mic = document.getElementById('dictate'), send = document.getElementById('send');
-          if (!strip?.getClientRects().length || ['attach', 'model-choice', 'effort-choice'].some(id => document.getElementById(id).getClientRects().length)) return false;
+          if (!strip?.getClientRects().length || ['attach', 'model-choice'].some(id => document.getElementById(id).getClientRects().length)) return false;
           const bars = [...strip.querySelectorAll('.dictation-bars > i')];
           return bars.length === 34 && bars.some(bar => parseFloat(bar.style.height) > 4) && Boolean(strip.querySelector('.dictation-hint kbd')) && mic.classList.contains('is-listening') &&
             mic.getAttribute('aria-pressed') === 'true' &&
@@ -2745,7 +2747,7 @@ try {
           heard[0].seconds > 0.5 &&
           (await js(`(() => {
             const prompt = document.getElementById('prompt'), send = document.getElementById('send'), mic = document.getElementById('dictate');
-            return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
+            return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
               !send.disabled && send.dataset.tip === undefined && document.getElementById('attach').getClientRects().length > 0 && !mic.classList.contains('is-busy') && mic.getAttribute('aria-pressed') === 'false';
           })()`))
         );
@@ -2765,7 +2767,7 @@ try {
         dictationPosted.length === 1 &&
         (await js(`(() => {
           const prompt = document.getElementById('prompt'), mic = document.getElementById('dictate');
-          return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
+          return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
             !mic.classList.contains('is-listening') && mic.getAttribute('aria-pressed') === 'false' && !document.getElementById('send').disabled;
         })()`)),
       { within: 2000 },
@@ -2958,19 +2960,36 @@ try {
   // At launch, with no conversation yet: a new conversation (0.5.123: no home page any more).
   await run('lancement', () => true, view('chat'));
   await run('chat', () => click('#chat-open'), view('chat'));
-  // The welcome (0.6.5): a shortcut puts its label at the start of the box, its cross takes it off.
-  await run('raccourci « Créer une image »', () => click('.suggestions [data-label="Image"]'), () =>
-    js(`!document.getElementById('prompt-label').hidden && document.querySelector('[data-label="Image"]').getAttribute('aria-pressed') === 'true'`));
-  await run('retirer l’étiquette', () => click('#prompt-label-clear'), () => js(`document.getElementById('prompt-label').hidden`));
-  // « Modèle » and « Réflexion », two buttons of the bar (0.6.64): one menu at a time.
+  // (0.6.595) The welcome: examples written over the box, letter by letter (never in it), an icon under it.
+  await run('exemples de l’accueil', () => wait(800), () =>
+    js(`(() => {
+      const layer = document.getElementById('prompt-example'), prompt = document.getElementById('prompt');
+      return !layer.hidden && document.getElementById('prompt-example-text').textContent.length > 0 && prompt.value === '' &&
+        prompt.placeholder === '' && !document.getElementById('prompt-icon').hidden && document.querySelector('#prompt-icon > *') !== null &&
+        !document.querySelector('.suggestions, #prompt-label');
+    })()`), { within: 3000 });
+  // One pill for the model and its reflection (0.6.595): its menu over it, two lines, one list beside at a time.
+  const lists = `['model-list-menu', 'effort-choice-menu'].map(id => !document.getElementById(id).hidden)`;
   await run('menu du modèle', () => click('#model-choice'), () =>
-    js(`!document.getElementById('model-choice-menu').hidden && document.getElementById('model-choice-text').textContent.length > 0`));
-  await run('menu de la réflexion', () => click('#effort-choice'), () =>
-    js(`document.getElementById('model-choice-menu').hidden && !document.getElementById('effort-choice-menu').hidden`));
-  await run('sans réflexion', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
-    js(`document.getElementById('effort-choice-menu').hidden && document.getElementById('effort-choice-text').textContent === 'Sans réflexion'`));
-  await run('avec réflexion', () => click('#effort-choice').then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:true"]')), () =>
-    js(`document.getElementById('effort-choice-text').textContent === 'Réflexion'`));
+    js(`(() => {
+      const menu = document.getElementById('model-choice-menu'), pill = document.getElementById('model-choice');
+      return !menu.hidden && menu.querySelectorAll('.model-choice-row').length === 2 &&
+        menu.getBoundingClientRect().bottom <= pill.getBoundingClientRect().top && document.getElementById('model-choice-text').textContent.length > 0;
+    })()`));
+  await run('liste des modèles', () => click('[data-key="row:model"]'), () => js(`${lists}.join() === 'true,false'`));
+  await run('liste de la réflexion', () => click('[data-key="row:effort"]'), () => js(`${lists}.join() === 'false,true'`));
+  await run('réflexion Off', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
+    js(`document.getElementById('model-choice-menu').hidden && ${lists}.join() === 'false,false' &&
+      document.getElementById('effort-choice-text').textContent === 'Off'`));
+  await run('réflexion On', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
+    .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:true"]')), () =>
+    js(`document.getElementById('effort-choice-text').textContent === 'On'`));
+  // The first letter typed: the examples stop and the icon folds up, the box where it was.
+  await run('première lettre tapée', async () => {
+    await js(`document.getElementById('prompt').focus()`);
+    await send('Input.insertText', { text: 'U' });
+  }, () => js(`document.getElementById('prompt-example').hidden && document.getElementById('prompt-icon').classList.contains('is-folded') &&
+    document.getElementById('prompt').value === 'U'`));
   await run('nouvelle conversation depuis le chat', () => fromMenu('#thread-conversation', '.thread-action'), view('chat'));
   await run('studio', () => click('#studio-open'), view('studio'));
   for (const mode of ['Vidéo', 'Son', 'Image'])

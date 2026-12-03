@@ -158,6 +158,7 @@ const staticFiles = new Map([
   ['/model-ready.mjs', ['model-ready.mjs', 'text/javascript; charset=utf-8']],
   ['/remote-llm-ui.mjs', ['remote-llm-ui.mjs', 'text/javascript; charset=utf-8']],
   ['/model-choice.mjs', ['model-choice.mjs', 'text/javascript; charset=utf-8']],
+  ['/prompt-examples.mjs', ['prompt-examples.mjs', 'text/javascript; charset=utf-8']],
   ['/image-series.mjs', ['image-series.mjs', 'text/javascript; charset=utf-8']],
   ['/images.mjs', ['images.mjs', 'text/javascript; charset=utf-8']],
   ['/video-plan.mjs', ['video-plan.mjs', 'text/javascript; charset=utf-8']],

@@ -146,38 +146,6 @@ button svg {
   line-height: 1.14;
   margin: 0;
 }
-.suggestions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 11px;
-  width: 100%;
-  margin-top: 32px;
-}
-.suggestions button {
-  text-align: left;
-  border: 1px solid var(--line);
-  padding: 15px 14px 14px;
-  color: var(--muted);
-  min-height: 110px;
-}
-.suggestions svg {
-  width: 17px;
-  height: 17px;
-  margin-bottom: 12px;
-}
-.suggestions strong {
-  display: block;
-  font-weight: 550;
-  font-size: var(--size-2);
-  color: var(--ink);
-  margin-bottom: 6px;
-}
-.suggestions span {
-  display: block;
-  font-size: var(--size-1);
-  line-height: 1.6;
-  color: var(--muted);
-}
 .messages {
   width: 100%;
   margin: 0 auto;
@@ -642,9 +610,6 @@ fieldset {
     padding-top: 75px;
     padding-bottom: 55px;
   }
-  .suggestions {
-    margin-top: 40px;
-  }
 }
 @media (max-width: 1150px) {
   .compose-state {
@@ -662,16 +627,6 @@ fieldset {
   .welcome h1 {
     font-size: 36px;
   }
-  .suggestions {
-    gap: 7px;
-    margin-top: 23px;
-  }
-  .suggestions strong {
-    font-size: var(--size-1);
-  }
-  .suggestions span {
-    font-size: var(--size-1);
-  }
   .compose-state {
     display: none;
   }
@@ -686,18 +641,6 @@ fieldset {
 
   .welcome h1 {
     font-size: 38px;
-  }
-  .suggestions {
-    margin-top: 20px;
-    gap: 8px;
-  }
-  .suggestions svg {
-    margin-bottom: 9px;
-    width: 16px;
-    height: 16px;
-  }
-  .suggestions span {
-    font-size: var(--size-1);
   }
 
   .message-body {
@@ -1115,17 +1058,6 @@ fieldset {
   font-size: 34px;
   letter-spacing: -1.1px;
 }
-.composer-region .suggestions {
-  margin-top: 15px;
-  gap: 10px;
-}
-.composer-region .suggestions button {
-  min-height: 96px;
-  padding: 13px;
-}
-.composer-region .suggestions svg {
-  margin-bottom: 8px;
-}
 .workspace:has(#messages:empty) .chat-area {
   display: none;
 }
@@ -1134,9 +1066,6 @@ fieldset {
   max-height: 100%;
   overflow: auto;
   scrollbar-width: thin;
-}
-.workspace:not(:has(#messages:empty)) .suggestions {
-  display: none;
 }
 .composer {
   position: relative;
@@ -1232,19 +1161,6 @@ fieldset {
   .composer-region .welcome h1 {
     font-size: 29px;
   }
-  .composer-region .suggestions {
-    gap: 7px;
-  }
-  .composer-region .suggestions button {
-    padding: 11px 9px;
-    min-height: 94px;
-  }
-  .composer-region .suggestions strong {
-    font-size: var(--size-1);
-  }
-  .composer-region .suggestions span {
-    font-size: var(--size-1);
-  }
 }
 @media (max-height: 650px) {
   .composer-region .welcome h1 {
@@ -1279,11 +1195,6 @@ fieldset {
 /* One original raster tile, shared by every material. Veils keep grain behind the text. */
 .welcome h1 {
   color: var(--ink);
-}
-.suggestions button:hover {
-  background-color: var(--surface-raised);
-  background-image: linear-gradient(var(--surface-veil), var(--surface-veil)), var(--grain);
-  border-color: var(--line-strong);
 }
 .secondary {
   background-color: var(--surface);
@@ -3119,8 +3030,7 @@ body {
 }
 dialog,
 .composer,
-.secondary,
-.suggestions button {
+.secondary {
   background-size: auto;
 }
 
@@ -3430,7 +3340,6 @@ output {
 }
 .composer,
 .secondary,
-.suggestions button,
 dialog {
   background-image: none;
   box-shadow: none;
@@ -3546,8 +3455,7 @@ body[data-view='studio'] .chat-area {
 body[data-view='studio'] .composer-region {
   display: flex !important;
 }
-body[data-view='studio'] #welcome,
-body[data-view='studio'] .suggestions {
+body[data-view='studio'] #welcome {
   display: none !important;
 }
 .workspace > .notice {
@@ -8368,18 +8276,21 @@ html[data-fenetre='cadre']::after {
     transition: none;
   }
 }
+/* (0.6.595, maquette « Accueil · grande icône ») 36 px de haut, coins de 8 : marche / arrêt, le nom, un filet, les
+   Paramètres. */
 .top-capsule {
   justify-self: end;
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 38px;
-  padding: 0 5px 0 7px;
-  border-radius: 19px;
-  background: var(--glass, var(--surface));
+  gap: 0;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(12, 11, 14, 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(1.15);
   backdrop-filter: blur(24px) saturate(1.15);
-  box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
 #top .engine-button,
 #top .top-settings {
@@ -8387,12 +8298,12 @@ html[data-fenetre='cadre']::after {
   display: grid;
   place-items: center;
   width: 30px;
-  height: 30px;
+  height: 28px;
   min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
@@ -8436,18 +8347,17 @@ html[data-fenetre='cadre']::after {
 .top-engine-name {
   max-width: 180px;
   overflow: hidden;
-  padding: 0 10px 0 1px;
-  color: var(--text-2);
-  font: 400 12.5px/1 var(--font-mono);
-  letter-spacing: 0.02em;
+  padding: 0 8px 0 4px;
+  color: var(--text-1);
+  font: 500 14px/1.2 var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .top-capsule-rule {
   width: 1px;
-  height: 18px;
-  margin: 0 3px 0 0;
-  background: rgba(238, 232, 222, 0.12);
+  height: 16px;
+  margin: 0 2px;
+  background: rgba(238, 232, 222, 0.1);
 }
 /* Un rond d'accent de 7 px sur la roue quand une mise à jour est disponible. */
 #top .top-settings.has-update::after {
@@ -8849,26 +8759,32 @@ html[data-fenetre='cadre']::after {
 body[data-view='chat'] .workspace:has(#messages:empty) {
   justify-content: center;
 }
+/* (0.6.595, maquette « Accueil · grande icône ») Le fil juste au-dessus de la zone, aligné sur son bord gauche. */
 body[data-view='chat'] .workspace:has(#messages:empty) > .thread {
   align-self: center;
-  margin: 0 0 22px;
+  box-sizing: border-box;
+  width: min(760px, calc(100% - 40px));
+  margin: 0 0 10px;
 }
 body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   flex: 0 1 auto;
 }
 .workspace:has(#messages:empty) .composer-region {
+  position: relative;
   box-sizing: border-box;
   width: min(760px, calc(100% - 40px));
   margin: 0 auto;
-  /* The group a little above the middle, as in the capture. */
-  padding: 0 0 40px;
+  /* (0.6.595) The room of the icon under the box, kept when it folds: the box never moves. With it, the box sits
+     where the maquette puts it, about the middle of the window. */
+  padding: 0 0 96px;
+  overflow: visible;
 }
 /* The share of the context is the conversation's: none on the welcome. */
 .workspace:has(#messages:empty) .context-meter {
   display: none;
 }
 #welcome.welcome {
-  padding: 0 0 50px;
+  padding: 0;
   text-align: center;
 }
 #welcome h1 {
@@ -8886,6 +8802,7 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
 /* La zone de saisie, en verre : le texte en haut, les outils en icônes au pied ; Joindre et Réflexion
    de 34 px (coins de 8), Envoyer et Interrompre de 38 px (coins de 10). */
 #chat-form.composer {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -8914,6 +8831,270 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
 }
 #chat-form #prompt::placeholder {
   color: var(--text-3);
+}
+/* (0.6.595) Two lines on the welcome: the examples written over it take two, and the box keeps its size when they
+   stop. */
+.workspace:has(#messages:empty) #chat-form #prompt {
+  min-height: 52px;
+}
+/* The examples of the welcome (prompt-examples.mjs): a layer over the box, never words in it; the pointer goes
+   through it. Its caret does not blink. */
+.prompt-example {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: 52px;
+  overflow: hidden;
+  color: var(--grey-2, #8b8891);
+  font-family: var(--font-ui);
+  pointer-events: none;
+  user-select: none;
+}
+.prompt-example[hidden] {
+  display: none;
+}
+.prompt-example-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 18px;
+  margin-left: 1px;
+  vertical-align: -3px;
+  background: rgba(238, 232, 222, 0.55);
+}
+/* The icon of the example, centred under the box, with no box around it: 96 px high; folded up (0.45 s) when the
+   person writes, back with a new conversation only. */
+.prompt-icon {
+  position: absolute;
+  top: calc(100% - 96px);
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 96px;
+  overflow: hidden;
+  color: var(--grey-1, #aaa7af);
+  opacity: 0.75;
+  pointer-events: none;
+  transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.prompt-icon[hidden],
+.workspace:not(:has(#messages:empty)) .prompt-icon,
+body:not([data-view='chat']) .prompt-icon {
+  display: none;
+}
+.prompt-icon.is-folded {
+  height: 0;
+}
+.prompt-icon > * {
+  flex: none;
+  margin-bottom: 13px;
+}
+.pi-film,
+.pi-picture {
+  position: relative;
+  box-sizing: border-box;
+  height: 46px;
+  overflow: hidden;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+}
+.pi-film {
+  width: 62px;
+}
+.pi-perfo {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 4px;
+  background-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 9px);
+  opacity: 0.7;
+  animation: pi-perfo 0.32s linear infinite;
+}
+.pi-perfo.is-top {
+  top: 4px;
+}
+.pi-perfo.is-bottom {
+  bottom: 4px;
+}
+.pi-frames {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  display: flex;
+  gap: 4px;
+  width: 124px;
+  animation: pi-roll 1.1s linear infinite;
+}
+.pi-frames span {
+  flex: none;
+  width: 27px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.16);
+}
+.pi-picture {
+  width: 60px;
+}
+.pi-sun {
+  position: absolute;
+  top: 10px;
+  left: 34px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  animation: pi-rise 5s ease-in-out infinite;
+}
+.pi-hill {
+  position: absolute;
+  top: -1.5px;
+  left: -1.5px;
+  width: 60px;
+  height: 46px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.pi-bars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 46px;
+}
+.pi-bars span {
+  width: 4px;
+  height: 40px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: pi-bar 0.9s ease-in-out -0.2s infinite alternate;
+}
+.pi-bars span:nth-child(2) {
+  animation-duration: 1.1s;
+  animation-delay: -0.6s;
+}
+.pi-bars span:nth-child(3) {
+  animation-duration: 0.8s;
+  animation-delay: -0.1s;
+}
+.pi-bars span:nth-child(4) {
+  animation-duration: 1.2s;
+  animation-delay: -0.4s;
+}
+.pi-bars span:nth-child(5) {
+  animation-duration: 1s;
+  animation-delay: -0.8s;
+}
+.pi-bars span:nth-child(6) {
+  animation-duration: 0.95s;
+  animation-delay: -0.3s;
+}
+.pi-cube-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 4px;
+  perspective: 260px;
+}
+.pi-cube {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  transform: rotateX(-22deg);
+  transform-style: preserve-3d;
+  animation: pi-turn 7s linear infinite;
+}
+.pi-cube span {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  background: rgba(238, 232, 222, 0.03);
+  transform: rotateY(0deg) translateZ(19px);
+}
+.pi-cube span:nth-child(2) {
+  transform: rotateY(90deg) translateZ(19px);
+}
+.pi-cube span:nth-child(3) {
+  transform: rotateY(180deg) translateZ(19px);
+}
+.pi-cube span:nth-child(4) {
+  transform: rotateY(270deg) translateZ(19px);
+}
+.pi-cube span:nth-child(5) {
+  transform: rotateX(90deg) translateZ(19px);
+}
+.pi-cube span:nth-child(6) {
+  transform: rotateX(-90deg) translateZ(19px);
+}
+.pi-reel {
+  width: 54px;
+  height: 54px;
+  margin-bottom: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  animation: pi-spin 9s linear infinite;
+}
+@keyframes pi-turn {
+  from {
+    transform: rotateX(-22deg) rotateY(0deg);
+  }
+  to {
+    transform: rotateX(-22deg) rotateY(360deg);
+  }
+}
+@keyframes pi-roll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-31px);
+  }
+}
+@keyframes pi-perfo {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: -9px 0;
+  }
+}
+@keyframes pi-rise {
+  0%,
+  100% {
+    transform: translateY(14px);
+  }
+  50% {
+    transform: translateY(0);
+  }
+}
+@keyframes pi-bar {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes pi-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* The system asks for less motion: all of it still. */
+@media (prefers-reduced-motion: reduce) {
+  .prompt-icon {
+    transition: none;
+  }
+  .prompt-icon :is(.pi-perfo, .pi-frames, .pi-sun, .pi-bars span, .pi-cube, .pi-reel) {
+    animation: none;
+  }
 }
 #chat-form .composer-tools {
   display: flex;
@@ -8973,96 +9154,17 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   width: 16px;
   height: 16px;
 }
-/* Une étiquette posée par un raccourci, au début de la saisie. */
-.prompt-label {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  margin: 0 0 -4px 9px;
-  padding: 0 3px 0 10px;
-  border-radius: var(--radius-s);
-  background: rgba(238, 232, 222, 0.08);
-  color: var(--text-1);
-  font: 500 13px/1 var(--font-ui);
-}
-.prompt-label button {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-}
-.prompt-label button:hover {
-  color: var(--text-1);
-}
-.prompt-label button svg {
-  width: 12px;
-  height: 12px;
-}
-/* Les trois raccourcis, en capitales espacées, séparés par un filet ; celui choisi souligné. */
-.workspace:has(#messages:empty) .suggestions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  margin: 20px 0 0;
-}
-#chat-panel .suggestions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 34px;
-  min-height: 0;
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-2);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-#chat-panel .suggestions button svg {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-}
-#chat-panel .suggestions button:hover {
-  background: transparent;
-  color: var(--text-1);
-}
-#chat-panel .suggestions button[aria-pressed='true'] {
-  color: var(--text-1);
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 7px;
-}
-.suggestion-rule {
-  width: 1px;
-  height: 14px;
-  background: rgba(238, 232, 222, 0.14);
-}
-/* « Reprendre », au pied de l'accueil : le bouton, puis au plus trois conversations récentes. */
+/* Les conversations récentes, au pied de l'accueil (0.6.595, maquette « Accueil · grande icône ») : trois cartes
+   égales, aussi larges ensemble que la zone de saisie ; la vignette de la dernière prise (une bulle pour une
+   conversation de mots), le titre sur une ligne coupé par « … » (entier en bulle), le moment dessous. */
 .resume {
   position: absolute;
   right: 0;
-  bottom: 18px;
+  bottom: 24px;
   left: 0;
   display: flex;
-  align-items: center;
   justify-content: center;
-  gap: 30px;
-  /* (0.6.582) À 24 px des bords au plus près : des titres longs resserrent les cartes, jamais au-delà. */
-  padding: 0 24px;
+  pointer-events: none;
 }
 .workspace:not(:has(#messages:empty)) > .resume,
 body:not([data-view='chat']) .resume {
@@ -9070,66 +9172,75 @@ body:not([data-view='chat']) .resume {
 }
 .resume-list {
   display: flex;
-  gap: 26px;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(760px, calc(100% - 40px));
   min-width: 0;
 }
-.resume-last,
 .resume-item {
+  display: flex;
+  flex: 0 1 calc((100% - 20px) / 3);
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 60px;
   min-height: 0;
-  padding: 8px 6px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
+  padding: 0 12px 0 8px;
+  border: 1px solid rgba(238, 232, 222, 0.09);
+  border-radius: 10px;
+  background: rgba(12, 11, 14, 0.5);
+  color: var(--text-1);
+  font: 400 14px/1.3 var(--font-ui);
+  text-align: left;
   cursor: pointer;
+  pointer-events: auto;
 }
-.resume-last {
+.resume-item:hover:enabled {
+  border-color: rgba(238, 232, 222, 0.18);
+  background: rgba(22, 21, 27, 0.7);
+}
+.resume-thumb {
   flex: none;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
 }
-.resume-item {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+.resume-thumb.is-words {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(238, 232, 222, 0.08);
+  background: rgba(238, 232, 222, 0.06);
+  color: var(--grey-1, #aaa7af);
+}
+.resume-thumb.is-words svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.resume-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-  white-space: nowrap;
 }
-/* (0.6.582) Un titre sur une ligne, coupé par « … » au-delà de 280 px (« c'est moche » quand il
-   s'étale) ; son texte entier en bulle (project-navigation.mjs). La date ne passe jamais à la ligne. */
 .resume-title {
   min-width: 0;
-  max-width: 280px;
   overflow: hidden;
+  color: var(--text-1);
   text-overflow: ellipsis;
-}
-.resume-item.resume-short {
-  flex-shrink: 0;
+  white-space: nowrap;
 }
 .resume-date {
-  flex: none;
-  color: var(--text-4);
+  color: var(--grey-2, #8b8891);
   font-size: 12px;
-}
-:is(.resume-last, .resume-item):hover:enabled {
-  color: var(--text-1);
-}
-/* La dernière conversation du projet, la première de « Reprendre », bien visible (0.6.103) : à
-   l'ouverture d'un onglet ou après une relance, l'accueil est à l'écran et elle n'a pas disparu. */
-.resume-list .resume-item:first-child {
-  padding: 8px 14px;
-  border: 1px solid var(--line-strong);
-  background: var(--chip);
-  color: var(--text-1);
-}
-.resume-list .resume-item:first-child .resume-date {
-  color: var(--text-3);
-}
-.resume-list .resume-item:first-child:hover:enabled {
-  border-color: var(--text-4);
 }
 @media (max-width: 760px) {
   #welcome h1 {
@@ -9139,14 +9250,7 @@ body:not([data-view='chat']) .resume {
     display: none;
   }
 }
-@media (max-height: 760px) {
-  #welcome.welcome {
-    padding-bottom: 30px;
-  }
-  .workspace:has(#messages:empty) .composer-region {
-    padding-bottom: 46px;
-  }
-}
+
 
 /* ------------------------------------------------------------------ the conversation (phase 2) */
 /* La conversation (captures 10 à 14) : une colonne de 760 px ; vos messages en bulle à droite ;
@@ -15794,24 +15898,8 @@ button.glass-select::after {
   left: 20px;
 }
 
-/* A remote chat model (remote-llm-ui.mjs, 0.6.36). In the top bar, « DISTANT » beside its name when
-   what is written leaves the computer; in « Vos LLM », its tag and the line of the ChatGPT account. */
-.top-engine-remote {
-  margin: 0 10px 0 -4px;
-  padding: 3px 6px;
-  border: 1px solid rgba(224, 163, 92, 0.42);
-  border-radius: 4px;
-  color: #e0a35c;
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-@media (max-width: 760px) {
-  .top-engine-remote {
-    margin-left: 0;
-  }
-}
+/* A remote chat model (remote-llm-ui.mjs, 0.6.36): in « Vos LLM », its tag and the line of the ChatGPT account.
+   (0.6.595) The badge « Distant » of the top bar went: amber is for the alerts. */
 .llm-tag.is-api {
   border-color: rgba(224, 163, 92, 0.36);
   color: #e0a35c;
@@ -15887,55 +15975,48 @@ button.glass-select::after {
 #settings .api-editor .path-input input::placeholder {
   color: var(--text-3);
 }
-/* The model and its reflection in the bar of the chat (model-choice.mjs): two compact buttons
-   beside « Joindre » (17/11; one until then), « Modèle ⌄ » in grey, « ✦ Réflexion moyenne » in the
-   accent; a name too long cut short, never the box taller; each its menu of glass. */
-#chat-form :is(#model-choice, #effort-choice) {
+/* The model and its reflection in the bar of the chat (model-choice.mjs). (0.6.595, maquette « Accueil · menu du
+   modèle ») One pill beside « Joindre »: « GPT-6.1 Terra Medium ⌄ », the name in light grey, the level in grey, no
+   icon, no accent. A name too long is cut short (whole in its tip), never the level, never the box taller. */
+#chat-form #model-choice {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  max-width: 210px;
-  height: 34px;
+  max-width: 320px;
+  height: 30px;
   min-height: 0;
-  padding: 0 10px 0 9px;
+  margin-left: 4px;
+  padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--text-2);
+  border-radius: 8px;
+  background: rgba(238, 232, 222, 0.06);
+  color: #d6d2cc;
   font: 400 13px/1 var(--font-ui);
 }
-#chat-form #effort-choice {
-  flex-shrink: 0;
-  max-width: 190px;
-  color: var(--accent);
-}
-#chat-form :is(#model-choice, #effort-choice) svg {
+#chat-form #model-choice .model-choice-effort {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
+  margin-left: 3px;
+  color: var(--grey-2, #8b8891);
+}
+#chat-form #model-choice .model-choice-effort[hidden] {
+  display: none;
 }
 #chat-form #model-choice .model-choice-chevron {
-  width: 10px;
-  height: 10px;
-  color: var(--text-4);
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin: 0;
+  color: var(--grey-2, #8b8891);
   stroke-width: 2;
   transform: rotate(90deg);
 }
-/* No effort goes, or none can be chosen (the reason under the pointer): greyed. */
-#chat-form #effort-choice.is-off {
-  color: var(--text-3);
+#chat-form #model-choice:hover:enabled {
+  background: rgba(238, 232, 222, 0.09);
 }
-#chat-form :is(#model-choice, #effort-choice):hover:enabled,
-#chat-form :is(#model-choice, #effort-choice)[aria-expanded='true'] {
-  background: rgba(238, 232, 222, 0.06);
-  color: var(--text-1);
-}
-#chat-form #effort-choice:not(.is-off):hover:enabled,
-#chat-form #effort-choice:not(.is-off)[aria-expanded='true'] {
-  color: var(--accent);
+#chat-form #model-choice[aria-expanded='true'] {
+  background: rgba(238, 232, 222, 0.12);
 }
 .model-choice-text {
   min-width: 0;
@@ -15943,19 +16024,15 @@ button.glass-select::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The bar of the chat stays on one line, whatever it says (17/11): « Joindre », the two buttons,
-   then what Moodix is doing and « Envoyer », in the Studio too (0.6.92: no « ● Studio » there any
-   more). What gives way, in this order: the name of the model (whole in its tip), then the
-   reflection, then the sentence at the right, each cut short; « Joindre », « Envoyer »,
-   « Interrompre » and « Libérer le GPU » never.
-   --bar-left is what the left side keeps at the least: « Joindre » (34 px), the model down to
-   72 px and the reflection down to 96 px, 2 px between them (206 px). The right side never takes
-   that: its sentence is cut instead. The reflection keeps its width as long as the model has more
-   than its 72 px.
+/* The bar of the chat stays on one line, whatever it says (17/11): « Joindre », the pill, then what Moodix is
+   doing and « Envoyer », in the Studio too. What gives way: the name of the model (whole in its tip), then the
+   sentence at the right, each cut short; « Joindre », « Envoyer », « Interrompre » and « Libérer le GPU » never.
+   --bar-left is what the left side keeps at the least: « Joindre » (34 px), 4 px, and the pill down to 150 px
+   (188 px). The right side never takes that: its sentence is cut instead.
    A window of 520 px or less: the buttons go to a second line, as before. */
 @media (min-width: 521px) {
   #chat-form .composer-tools {
-    --bar-left: 206px;
+    --bar-left: 188px;
   }
   #chat-form .composer-options {
     flex: 0 1 auto;
@@ -15964,9 +16041,6 @@ button.glass-select::after {
   #chat-form #attach,
   #chat-form .send-tools > button {
     flex: none;
-  }
-  #chat-form #effort-choice {
-    max-width: min(190px, calc(100% - var(--bar-left) + 96px));
   }
   #chat-form .send-tools {
     max-width: calc(100% - 10px - var(--bar-left));
@@ -15983,11 +16057,60 @@ button.glass-select::after {
 }
 @media (max-width: 520px) {
   #chat-form #model-choice {
-    max-width: 110px;
+    max-width: 200px;
   }
-  #chat-form #effort-choice {
-    max-width: 130px;
-  }
+}
+/* Its menu, over the pill and over everything (the top layer): two lines, « Modèle · GPT-6.1 Terra › » and
+   « Réflexion · Medium › »; the pointer on one opens its list beside it. */
+.model-choice-root {
+  box-sizing: border-box;
+  width: 280px;
+  padding: 6px;
+}
+.model-choice-root .model-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.model-choice-root .model-choice-row + .model-choice-row {
+  margin-top: 2px;
+}
+.model-choice-root .model-choice-row.is-open {
+  background: rgba(238, 232, 222, 0.08);
+}
+.model-choice-row-label {
+  flex: 1 1 auto;
+  color: var(--grey-1, #aaa7af);
+  font-size: 13px;
+}
+.model-choice-row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* No level to choose: greyed, its list says why. */
+.model-choice-row.is-off .model-choice-row-value {
+  color: var(--grey-3, #615e67);
+}
+.model-choice-row-chevron {
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 2px;
+  border-top: 1.5px solid var(--grey-2, #8b8891);
+  border-right: 1.5px solid var(--grey-2, #8b8891);
+  transform: rotate(45deg);
 }
 /* « Changer de service… »: under a filet, at the foot of the menu of the model. */
 .glass-menu-rule {
@@ -15997,7 +16120,9 @@ button.glass-select::after {
   background: rgba(238, 232, 222, 0.08);
 }
 .model-choice-menu {
-  min-width: 260px;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 8px;
 }
 /* A name longer than the menu is wide (a file of the user's without a name of its own, some fifty
    characters) is cut short in it: never a bar to scroll the menu sideways. Under the pointer or

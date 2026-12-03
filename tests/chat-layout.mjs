@@ -78,41 +78,27 @@ test('conversation alignment follows scrollbar changes and handles the hidden we
   assert.deepEqual(values.at(-1), ['--chat-scrollbar', '6px']);
 });
 
-test('a new conversation suggests what the application makes: an image, a shot, a sound, each as a label', async () => {
+test('(0.6.595) a new conversation writes examples over the box: no shortcuts, no label at its start', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
-    // Read with the line endings of the checkout taken out (CRLF on a fresh copy under Windows):
-    // the last pattern below spans several lines.
-    app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const shortcuts = html.match(/<div class="suggestions"[^>]*>.*?<\/div>/s)[0];
-  // « Créer une image · Tourner un plan · Composer un son » (direction-artistique.md, « Récit »).
-  assert.deepEqual(
-    [...shortcuts.matchAll(/<span>(.*?)<\/span><\/button>/g)].map(match => match[1]),
-    ['Créer une image', 'Tourner un plan', 'Composer un son'],
-  );
-  // Each puts a label at the start of the box (« Image × »), and says what is asked when sent.
-  assert.deepEqual(
-    [...shortcuts.matchAll(/data-prompt="(.*?)" data-label="(.*?)" aria-pressed="false"/g)].map(match => [match[1], match[2]]),
-    [
-      ['Crée une image : ', 'Image'],
-      ['Crée une vidéo : ', 'Plan'],
-      ['Crée un son : ', 'Son'],
-    ],
-  );
-  assert.doesNotMatch(html, /id="suggest-image"/);
-  // Nothing written in the box any more: a label, the shortcut chosen underlined.
-  assert.doesNotMatch(app, /\$\('prompt'\)\.value = button\.dataset\.prompt/);
-  assert.match(app, /item\.setAttribute\('aria-pressed', String\(item === promptLabel\)\)/);
-  // Sent: the label is handed to sendMessage (capture), which begins the message with it once it leaves (0.6.330).
-  assert.match(app, /if \(promptLabel && !state\.resent\) event\.label = promptLabel;\n {2}\},\n {2}true,\n\);/);
-  assert.match(app, /asked = event\.label\?\.dataset\.prompt \?\? '',/);
+    app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  // « Créer une image · Tourner un plan · Composer un son » went, and the label they put in the box with them.
+  assert.doesNotMatch(html, /class="suggestions"|suggestion-rule|data-prompt=|data-label=|prompt-label/);
+  assert.doesNotMatch(app, /promptLabel|prompt-label|event\.label/);
+  // The examples: a layer over the box that readers by voice do not hear (the box keeps its fixed label), and the
+  // icon under the box; the words of the box are its hint, never an example.
+  assert.match(html, /<label class="sr-only" for="prompt">Message à Moodix<\/label><textarea id="prompt" rows="1" maxlength="100000" placeholder="Écrivez à Moodix…"><\/textarea><div id="prompt-example" class="prompt-example" aria-hidden="true" hidden>/);
+  assert.match(html, /<\/form><div id="prompt-icon" class="prompt-icon" aria-hidden="true" hidden><\/div>/);
+  assert.match(server, /\['\/prompt-examples\.mjs', \['prompt-examples\.mjs', 'text\/javascript; charset=utf-8'\]\],/);
+  assert.match(app, /shown: \(\) => !\$\('welcome'\)\.hidden && document\.body\.dataset\.view === 'chat',/);
 });
 
-test('the bar of the chat stays on one line: the name of the model gives way first, then the reflection, then the sentence at the right', async () => {
+test('the bar of the chat stays on one line: the name of the model gives way first, then the sentence at the right', async () => {
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
     from = css.indexOf('@media (min-width: 521px) {\n  #chat-form .composer-tools {'),
     bar = css.slice(from, css.indexOf('\n}\n', from));
   assert.ok(from > 0 && bar.length > 200);
-  // One line: the left side takes what the right side leaves, and nothing in it but the model
+  // One line: the left side takes what the right side leaves, and nothing in it but the pill
   // shrinks by itself; « Joindre » and the buttons at the right keep their width.
   assert.match(bar, /#chat-form \.composer-options \{\n {4}flex: 0 1 auto;\n {4}flex-wrap: nowrap;\n {2}\}/);
   assert.match(bar, /#chat-form #attach,\n {2}#chat-form \.send-tools > button \{\n {4}flex: none;\n {2}\}/);
@@ -121,8 +107,11 @@ test('the bar of the chat stays on one line: the name of the model gives way fir
     ['index.html', 'app.js'].map(name => readFile(new URL('../public/' + name, import.meta.url), 'utf8')),
   );
   for (const source of [css, html, app]) assert.doesNotMatch(source, /composer-context|mode-dot/);
-  assert.match(css, /#chat-form :is\(#model-choice, #effort-choice\) \{[^}]*flex: 0 1 auto;[^}]*min-width: 0;[^}]*max-width: 210px;/);
-  assert.match(css, /#chat-form #effort-choice \{\n {2}flex-shrink: 0;\n {2}max-width: 190px;/);
+  // (0.6.595) One pill, « GPT-6.1 Terra Medium ⌄ »: its name cut short, its level never.
+  assert.match(css, /#chat-form #model-choice \{[^}]*flex: 0 1 auto;[^}]*min-width: 0;[^}]*max-width: 320px;[^}]*margin-left: 4px;/);
+  assert.match(css, /#chat-form #model-choice \.model-choice-effort \{\n {2}flex: none;/);
+  assert.match(css, /\.model-choice-text \{\n {2}min-width: 0;\n {2}overflow: hidden;\n {2}text-overflow: ellipsis;/);
+  assert.doesNotMatch(css + html, /effort-choice\b(?!-)/);
   // The sentence at the right is cut short, in the room its side has.
   assert.match(bar, /#chat-form \.compose-state \{\n {4}flex: 0 1 auto;\n {4}min-width: 0;\n {4}padding: 3px 0;\n {4}overflow: hidden;\n {4}text-overflow: ellipsis;\n {4}white-space: nowrap;\n {2}\}/);
   // (0.6.474) Said of a work of another conversation, it leads there (app.js, awayWork): a link under the pointer.
@@ -132,50 +121,36 @@ test('the bar of the chat stays on one line: the name of the model gives way fir
     /#chat-form \.compose-state\.is-link:hover,\n#chat-form \.compose-state\.is-link:focus-visible \{\n {2}color: var\(--text-1\);/,
   );
   assert.match(css, /#chat-form \.compose-state\.is-link:focus-visible \{[^}]*text-decoration: underline;/);
-  // What the left side keeps at the least: « Joindre », the model down to 72 px, the reflection
-  // down to 96 px, 2 px between them; the same in the Studio.
+  // What the left side keeps at the least: « Joindre », 4 px, the pill down to 150 px; the same in the Studio.
   const JOIN = 34,
-    GAP = 2,
-    MODEL = 72,
-    EFFORT = 96,
+    GAP = 4,
+    PILL = 150,
     BETWEEN = 10,
     left = Number(bar.match(/#chat-form \.composer-tools \{\n {4}--bar-left: (\d+)px;/)[1]);
-  assert.equal(left, JOIN + GAP + MODEL + GAP + EFFORT);
-  assert.doesNotMatch(bar, /--bar-left: (?!206px)/, 'one --bar-left for every bar');
+  assert.equal(left, JOIN + GAP + PILL);
+  assert.doesNotMatch(bar, /--bar-left: (?!188px)/, 'one --bar-left for every bar');
   assert.match(css, /#chat-form \.composer-tools \{[^}]*gap: 10px;/);
-  assert.match(css, /#chat-form \.composer-options \{[^}]*gap: 2px;/);
-  assert.match(bar, /#chat-form #effort-choice \{\n {4}max-width: min\(190px, calc\(100% - var\(--bar-left\) \+ 96px\)\);\n {2}\}/);
   assert.match(bar, /#chat-form \.send-tools \{\n {4}max-width: calc\(100% - 10px - var\(--bar-left\)\);\n {2}\}/);
-  // The widths those rules give to a bar `width` px wide: the right side first (never more than
-  // the bar less what the left side keeps), the left side in the rest; in it the reflection as
-  // long as the model has its 72 px, the model in what is left.
-  const lay = ({ width, model, effort, sentence, buttons }) => {
-    const natural = JOIN + GAP + model + GAP + effort,
+  // The widths those rules give to a bar `width` px wide: the right side first (never more than the bar less
+  // what the left side keeps), the pill in the rest.
+  const lay = ({ width, pill, sentence, buttons }) => {
+    const natural = JOIN + GAP + pill,
       right = Math.min(sentence + buttons, width - BETWEEN - left),
-      options = Math.min(natural, width - BETWEEN - right),
-      reflection = Math.min(effort, 190, options - left + EFFORT),
-      name = Math.min(model, options - JOIN - GAP - GAP - reflection);
-    return { model: name, effort: reflection, sentence: right - buttons, room: width - BETWEEN - right - (natural - model - effort + name + reflection) };
+      options = Math.min(natural, width - BETWEEN - right);
+    return { pill: options - JOIN - GAP, sentence: right - buttons, room: width - BETWEEN - right - options };
   };
-  // The longest of each: a name at the 210 px of its button, « Réflexion très élevée » at its 190 px,
-  // « Proposition dans le Studio · un message la refuse » (49 characters of 7.2 px in mono 12 px:
-  // 353 px), then 13 px and « Envoyer » (38 px).
-  const longest = { model: 210, effort: 190, sentence: 353, buttons: 13 + 38 };
-  // The box of the chat, 760 px: 728 px inside its border (1 px) and its padding (15 px). The
-  // sentence whole, the reflection whole, the name of the model in 86 px (50 px of letters).
-  assert.deepEqual(lay({ width: 728, ...longest }), { model: 86, effort: 190, sentence: 353, room: 0 });
-  // « Réflexion moyenne » (some 155 px): the name has 121 px.
-  assert.deepEqual(lay({ width: 728, ...longest, effort: 155 }), { model: 121, effort: 155, sentence: 353, room: 0 });
-  // The panel of the Agent over the Studio, 700 px: the box 658 px, 626 px inside, without « Studio »
-  // (0.6.92). The sentence whole, the model at its least, the reflection in 102 px: one line.
-  assert.deepEqual(lay({ width: 626, ...longest }), { model: 72, effort: 102, sentence: 353, room: 0 });
-  // The same panel while a take is made (« Génération en cours… », 144 px): only the name gives way.
-  assert.deepEqual(lay({ width: 626, ...longest, sentence: 144 }), { model: 193, effort: 190, sentence: 144, room: 0 });
+  // The longest of each: a pill at its 320 px, « Proposition dans le Studio · un message la refuse » (353 px),
+  // then 13 px and « Envoyer » (38 px).
+  const longest = { pill: 320, sentence: 353, buttons: 13 + 38 };
+  // The box of the chat, 760 px: 728 px inside. The sentence whole, the pill in 276 px.
+  assert.deepEqual(lay({ width: 728, ...longest }), { pill: 276, sentence: 353, room: 0 });
+  // The panel of the Agent over the Studio, 626 px inside: the sentence whole, the pill in 174 px, one line.
+  assert.deepEqual(lay({ width: 626, ...longest }), { pill: 174, sentence: 353, room: 0 });
   // Nothing said at the right (the box at rest): nothing is cut, room is left.
-  assert.deepEqual(lay({ width: 626, ...longest, sentence: 0 }), { model: 210, effort: 190, sentence: 0, room: 127 });
-  // A window of 520 px or less keeps its second line (the buttons narrower), as before.
+  assert.deepEqual(lay({ width: 626, ...longest, sentence: 0 }), { pill: 320, sentence: 0, room: 207 });
+  // A window of 520 px or less keeps its second line (the pill narrower), as before.
   assert.match(css, /\.composer-options \{\n {2}min-width: 0;\n {2}flex-wrap: wrap;\n {2}row-gap: 6px;\n\}/);
-  assert.match(css, /@media \(max-width: 520px\) \{\n {2}#chat-form #model-choice \{\n {4}max-width: 110px;/);
+  assert.match(css, /@media \(max-width: 520px\) \{\n {2}#chat-form #model-choice \{\n {4}max-width: 200px;/);
 });
 
 test('under a message, only the last exchange can be taken back: nothing copies a whole message', async () => {

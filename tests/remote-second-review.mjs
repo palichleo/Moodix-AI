@@ -106,6 +106,8 @@ class FakeNode {
         self.className = [...names].join(' ');
       },
       contains: name => self.className.split(/\s+/).includes(name),
+      add: name => self.classList.toggle(name, true),
+      remove: name => self.classList.toggle(name, false),
     };
   }
   get ownerDocument() {
@@ -191,8 +193,8 @@ function press(page, key) {
     for (const { listener, capture } of at.listeners.keydown ?? []) if (!capture && !event.stopped) listener(event);
 }
 /**
- * The two buttons of the bar of the chat, « Modèle » and « Réflexion », and their menus, in a page of
- * their own; `options()` answers /api/remote/options.
+ * (0.6.595) The pill of the bar of the chat, « Modèle Medium ⌄ », its menu of two lines and the two lists beside
+ * it, in a page of their own; `options()` answers /api/remote/options.
  */
 function modelMenu({
   status,
@@ -209,13 +211,16 @@ function modelMenu({
   page.body = new FakeNode(page, 'body');
   page.body.parent = page;
   const ids = {};
-  for (const prefix of ['model-choice', 'effort-choice']) {
-    ids[prefix] = new FakeNode(page, 'button', prefix);
-    ids[prefix + '-text'] = new FakeNode(page, 'span');
-    ids[prefix + '-menu'] = new FakeNode(page, 'div', 'glass-menu');
-    ids[prefix].append(ids[prefix + '-text']);
-    ids[prefix + '-menu'].hidden = true;
-    page.body.append(ids[prefix], ids[prefix + '-menu']);
+  ids['model-choice'] = new FakeNode(page, 'button', 'model-choice');
+  for (const id of ['model-choice-text', 'effort-choice-text']) {
+    ids[id] = new FakeNode(page, 'span');
+    ids['model-choice'].append(ids[id]);
+  }
+  page.body.append(ids['model-choice']);
+  for (const id of ['model-choice-menu', 'model-list-menu', 'effort-choice-menu']) {
+    ids[id] = new FakeNode(page, 'div', 'glass-menu');
+    ids[id].hidden = true;
+    page.body.append(ids[id]);
   }
   let current = status,
     reflecting = thinking;
@@ -241,14 +246,32 @@ function modelMenu({
     onStatus: next => (current = next),
     view,
   });
-  const part = prefix => ({
-    button: ids[prefix],
-    text: ids[prefix + '-text'],
-    menu: ids[prefix + '-menu'],
-    said: () => ids[prefix + '-text'].textContent,
-    texts: () => [...ids[prefix + '-menu'].walk()].map(item => item.textContent),
+  const list = id => ({
+    menu: ids[id],
+    texts: () => [...ids[id].walk()].map(item => item.textContent),
+    buttons: () => ids[id].querySelectorAll('button'),
+    click: text => ids[id].querySelectorAll('button').find(item => item.textContent === text).onclick(),
   });
-  return { page, control, asked, thinking: () => reflecting, ...part('model-choice'), effort: part('effort-choice') };
+  /** A line of the menu, « Modèle » or « Réflexion »: under the pointer, or clicked. */
+  const row = key => [...ids['model-choice-menu'].walk()].find(item => item.dataset.key === 'row:' + key);
+  const hover = key => {
+    for (const { listener } of row(key).listeners.pointerenter) listener();
+  };
+  return {
+    page,
+    control,
+    asked,
+    thinking: () => reflecting,
+    button: ids['model-choice'],
+    root: ids['model-choice-menu'],
+    said: () => ids['model-choice-text'].textContent,
+    level: () => ids['effort-choice-text'].textContent,
+    row,
+    hover,
+    models: list('model-list-menu'),
+    efforts: list('effort-choice-menu'),
+    shown: () => ['model-choice-menu', 'model-list-menu', 'effort-choice-menu'].map(id => !ids[id].hidden),
+  };
 }
 const optionsOf = (model, models, extra = {}) => ({
   preset: 'openrouter',
@@ -396,7 +419,7 @@ const twoModels = [
 ];
 const remoteOf = (model, effort = 'medium') => ({ id: 'c1', name: 'OpenRouter', model, effort });
 
-test('3 · the menu of the model by the keyboard: a choice kept closes it, the focus back on its button; Échap closes it, even while it reads', async () => {
+test('3 · the menu of the model by the keyboard: a choice kept closes it, the focus back on the pill; Échap closes the list, then the menu, even while it reads', async () => {
   let kept = 'm1';
   const ui = modelMenu({
     status: { state: 'ready', remote: remoteOf('m1') },
@@ -409,24 +432,37 @@ test('3 · the menu of the model by the keyboard: a choice kept closes it, the f
   await settled();
   ui.button.onclick();
   await settled();
-  assert.equal(ui.menu.hidden, false);
-  ui.menu.querySelectorAll('button').find(item => item.textContent === 'Modèle 2').onclick();
+  assert.deepEqual(ui.shown(), [true, false, false], 'the menu alone, no list yet');
+  assert.equal(ui.page.activeElement, ui.row('model'), 'opened, the focus on its first line');
+  // → opens the list of the line, the focus in it, on the one chosen.
+  press(ui.page, 'ArrowRight');
+  assert.deepEqual(ui.shown(), [true, true, false]);
+  assert.equal(ui.page.activeElement?.textContent, 'Modèle 1');
+  ui.models.click('Modèle 2');
   await settled();
   assert.equal(kept, 'm2');
-  assert.equal(ui.menu.hidden, true, 'kept: the menu closes');
-  assert.equal(ui.page.activeElement, ui.button, 'the focus back on its button');
+  assert.deepEqual(ui.shown(), [false, false, false], 'kept: all of it closes');
+  assert.equal(ui.page.activeElement, ui.button, 'the focus back on the pill');
   assert.equal(ui.said(), 'Modèle 2');
+  // ↓ from one line to the next; ← back from a list to its line; Échap closes the list, then the menu.
   ui.button.onclick();
   await settled();
-  const before = ui.page.activeElement;
-  assert.ok(ui.menu.contains(before), 'opened, the focus in it');
   press(ui.page, 'ArrowDown');
-  assert.notEqual(ui.page.activeElement, before, 'the arrows move in it');
+  assert.equal(ui.page.activeElement, ui.row('effort'));
+  ui.row('model').onclick();
+  assert.deepEqual(ui.shown(), [true, true, false]);
+  press(ui.page, 'ArrowLeft');
+  assert.deepEqual(ui.shown(), [true, false, false]);
+  assert.equal(ui.page.activeElement, ui.row('model'));
+  ui.row('model').onclick();
   press(ui.page, 'Escape');
-  assert.equal(ui.menu.hidden, true);
-  assert.equal(ui.page.activeElement, ui.button, 'closed, the focus is back on its button');
+  assert.deepEqual(ui.shown(), [true, false, false], 'Échap: the list first');
+  assert.equal(ui.page.activeElement, ui.row('model'));
+  press(ui.page, 'Escape');
+  assert.deepEqual(ui.shown(), [false, false, false]);
+  assert.equal(ui.page.activeElement, ui.button, 'closed, the focus is back on the pill');
 
-  // A choice refused: the menu stays, the focus on the one chosen.
+  // A choice refused: the list stays, the focus on the one chosen.
   const refused = modelMenu({
     status: { state: 'ready', remote: remoteOf('m1') },
     options: () => Response.json({ options: optionsOf('m1', twoModels) }),
@@ -437,9 +473,10 @@ test('3 · the menu of the model by the keyboard: a choice kept closes it, the f
   await settled();
   refused.button.onclick();
   await settled();
-  refused.menu.querySelectorAll('button').find(item => item.textContent === 'Modèle 2').onclick();
+  refused.row('model').onclick();
+  refused.models.click('Modèle 2');
   await settled();
-  assert.equal(refused.menu.hidden, false);
+  assert.deepEqual(refused.shown(), [true, true, false]);
   assert.equal(refused.page.activeElement?.textContent, 'Modèle 1');
 
   // While its models are read, and when they cannot be: Échap closes it all the same.
@@ -453,47 +490,43 @@ test('3 · the menu of the model by the keyboard: a choice kept closes it, the f
     await settled();
     reading.button.onclick();
     await settled();
-    assert.equal(reading.menu.hidden, false);
+    reading.row('model').onclick();
+    assert.deepEqual(reading.shown(), [true, true, false]);
     press(reading.page, 'Escape');
-    assert.equal(reading.menu.hidden, true);
+    press(reading.page, 'Escape');
+    assert.deepEqual(reading.shown(), [false, false, false]);
   }
 });
 
-test('4 · the menu placed again at each drawing: as tall as the room beside its button, never narrower than it was', async () => {
+test('4 · a list placed again at each drawing: as tall as the window lets it, never narrower than it was', async () => {
   const models = Array.from({ length: 20 }, (_, i) => ({
     id: `m${i + 1}`,
     name: `Modèle ${i + 1}`,
     efforts: ['low', 'medium', 'high'],
   }));
-  let kept = 'm1';
   const ui = modelMenu({
     status: { state: 'ready', remote: remoteOf('m1') },
-    options: () => Response.json({ options: optionsOf(kept, models) }),
-    choice: async ({ model }) => {
-      kept = model;
-      return { options: optionsOf(model, models), status: { state: 'ready', remote: remoteOf(model) } };
-    },
+    options: () => Response.json({ options: optionsOf('m1', models) }),
+    view: { innerHeight: 400, innerWidth: 1280 },
   });
-  ui.button.rect = { top: 400, bottom: 436, left: 600, right: 700, width: 100, height: 36 };
-  ui.menu.width = 420;
   await settled();
   ui.button.onclick();
   await settled();
-  // 720 high: 400 above its button, 284 below; the menu fits in the room above (24 px of margin).
-  assert.equal(ui.menu.style.maxHeight, '376px');
-  // A filter typed (the bar moved meanwhile): placed again, never as it was at the opening; the
-  // list gets narrower, the menu does not jump.
-  ui.button.rect = { top: 300, bottom: 336, left: 600, right: 700, width: 100, height: 36 };
-  ui.menu.width = 260;
-  const field = ui.menu.querySelector('.glass-menu-filter');
+  ui.models.menu.width = 420;
+  ui.row('model').onclick();
+  // 400 high: the list as tall as the window less its margins (8 px above and under).
+  assert.equal(ui.models.menu.style.maxHeight, '384px');
+  assert.equal(ui.models.menu.style.minWidth, '420px');
+  // A filter typed: placed again; the list gets narrower, the menu does not jump.
+  ui.models.menu.width = 260;
+  const field = ui.models.menu.querySelector('.glass-menu-filter');
   field.value = 'Modèle 1';
   for (const { listener } of field.listeners.input) listener();
-  // Now 300 above, 384 below: the side with more room.
-  assert.equal(ui.menu.style.maxHeight, '360px');
-  assert.equal(ui.menu.style.minWidth, '420px');
+  assert.equal(ui.models.menu.style.minWidth, '420px');
+  assert.equal(ui.models.buttons().length, 11, 'Modèle 1 and Modèle 10 to 19');
 });
 
-test('5 · as soon as the page opens, the buttons say the name of the model and its effort', async () => {
+test('5 · as soon as the page opens, the pill says the name of the model and its level, in English', async () => {
   const ui = modelMenu({
     status: { state: 'ready', remote: { id: 'c1', name: 'ChatGPT', model: 'gpt-5.2', effort: 'high' } },
     options: () =>
@@ -509,29 +542,27 @@ test('5 · as soon as the page opens, the buttons say the name of the model and 
       }),
   });
   await settled();
-  assert.equal(ui.menu.hidden, true, 'nothing opened');
-  assert.equal(ui.said(), 'GPT-5.2');
-  assert.equal(ui.effort.said(), 'Réflexion élevée');
-  assert.equal(ui.button.attributes['aria-label'] ?? ui.button.getAttribute?.('aria-label'), 'Modèle : GPT-5.2 · ChatGPT');
+  assert.deepEqual(ui.shown(), [false, false, false], 'nothing opened');
+  assert.deepEqual([ui.said(), ui.level()], ['GPT-5.2', 'High']);
+  assert.equal(ui.button.getAttribute('aria-label'), 'Modèle : GPT-5.2 · ChatGPT. Réflexion : High');
 });
 
-test('6 · many models said so, the effort never hidden by a long name, no tip over the open menu, ↑ to the last, a failure said alone', async () => {
+test('6 · many models said so, the level never hidden by a long name, no tip over the open menu, ↑ to the last, a failure said alone', async () => {
   const many = Array.from({ length: 300 }, (_, i) => ({ id: `vendor/model-${i}`, name: `Modèle ${i}`, efforts: [] }));
   const ui = modelMenu({
     status: { state: 'ready', remote: { ...remoteOf('vendor/model-0'), effort: 'high' } },
     options: () => Response.json({ options: { ...optionsOf('vendor/model-0', many), effort: 'high' } }),
   });
   await settled();
-  // The effort on a button of its own, which the CSS never shrinks (the name of the model is cut instead).
-  assert.equal(ui.effort.said(), 'Réflexion élevée');
+  // The level in a span of its own, which the CSS never shrinks (the name of the model is cut instead).
+  assert.equal(ui.level(), 'High');
   const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  assert.match(css, /#chat-form #effort-choice\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(css, /#chat-form #model-choice \.model-choice-effort\s*\{\s*flex: none;/);
   assert.match(css, /\.model-choice-text\s*\{[^}]*text-overflow:\s*ellipsis/);
-  // (Once the name is at its least, the reflection gives way too, then the sentence at the right:
-  // the bar never takes a second line; its arithmetic is in tests/chat-layout.mjs.)
+  // (The bar never takes a second line; its arithmetic is in tests/chat-layout.mjs.)
   assert.match(css, /#chat-form \.composer-options\s*\{\s*flex: 0 1 auto;\s*flex-wrap: nowrap;/);
-  // In the menu, a name longer than the menu is wide (a local file of some fifty characters) is
-  // cut short on its line, with no bar to scroll the menu sideways; under the pointer or the
+  // In a list, a name longer than the list is wide (a local file of some fifty characters) is
+  // cut short on its line, with no bar to scroll the list sideways; under the pointer or the
   // keyboard its line shows it whole, on as many lines as it takes.
   assert.match(css, /\.glass-menu \{[^}]*max-width: min\(420px, calc\(100vw - 16px\)\);/);
   assert.match(css, /\.glass-menu-item \{[^}]*white-space: nowrap;/);
@@ -546,14 +577,15 @@ test('6 · many models said so, the effort never hidden by a long name, no tip o
   );
   ui.button.onclick();
   await settled();
+  ui.hover('model');
   assert.ok(
-    ui.texts().some(text => /200 modèles montrés sur 300/.test(text)),
+    ui.models.texts().some(text => /200 modèles montrés sur 300/.test(text)),
     'the models not shown are said',
   );
   assert.equal(ui.button.dataset.tip, undefined, 'no tip over the open menu');
-  ui.menu.querySelector('.glass-menu-filter').focus();
+  ui.models.menu.querySelector('.glass-menu-filter').focus();
   press(ui.page, 'ArrowUp');
-  assert.equal(ui.page.activeElement, ui.menu.querySelectorAll('button').at(-1), '↑ from the filter goes to the last');
+  assert.equal(ui.page.activeElement, ui.models.buttons().at(-1), '↑ from the filter goes to the last');
 
   const failed = modelMenu({
     status: { state: 'ready', remote: remoteOf('m1') },
@@ -564,11 +596,12 @@ test('6 · many models said so, the effort never hidden by a long name, no tip o
   await settled();
   failed.button.onclick();
   await settled();
-  assert.ok(failed.texts().includes('OpenRouter ne donne pas la liste de ses modèles (erreur 503).'));
-  assert.equal(failed.texts().includes('Aucun modèle trouvé.'), false, 'the failure is said alone');
+  failed.hover('model');
+  assert.ok(failed.models.texts().includes('OpenRouter ne donne pas la liste de ses modèles (erreur 503).'));
+  assert.equal(failed.models.texts().includes('Aucun modèle trouvé.'), false, 'the failure is said alone');
 });
 
-test('6 · « Modèle » and « Réflexion »: one menu at a time; the efforts of the model; greyed with why; the local model', async () => {
+test('6 · « Modèle » and « Réflexion »: one list at a time beside the menu; the levels of the model; greyed with why; the local model', async () => {
   const models = [
     { id: 'm1', name: 'Modèle 1', efforts: ['low', 'medium', 'high'] },
     { id: 'm2', name: 'Modèle 2', efforts: [] },
@@ -588,68 +621,81 @@ test('6 · « Modèle » and « Réflexion »: one menu at a time; the efforts o
     openModels: () => settings.push('ai'),
   });
   await settled();
-  assert.deepEqual([ui.said(), ui.effort.said()], ['Modèle 1', 'Réflexion moyenne']);
-  // The menu of the model, then that of the reflection: the first closes.
+  assert.deepEqual([ui.said(), ui.level()], ['Modèle 1', 'Medium']);
+  // The two lines say the model and its level.
   ui.button.onclick();
   await settled();
-  assert.equal(ui.texts().includes('Faible'), false, 'no effort in the menu of the model');
-  assert.ok(ui.texts().includes('Changer de service…'));
-  ui.effort.button.onclick();
-  await settled();
-  assert.equal(ui.menu.hidden, true, 'one menu at a time');
-  assert.equal(ui.effort.menu.hidden, false);
   assert.deepEqual(
-    ui.effort.menu.querySelectorAll('button').map(item => [item.textContent, item.attributes['aria-checked']]),
+    ['model', 'effort'].map(key => ui.row(key).children.map(part => part.textContent)),
     [
-      ['Faible', 'false'],
-      ['Moyenne', 'true'],
-      ['Élevée', 'false'],
+      ['Modèle', 'Modèle 1', ''],
+      ['Réflexion', 'Medium', ''],
     ],
   );
-  ui.effort.menu.querySelectorAll('button').find(item => item.textContent === 'Élevée').onclick();
+  // The pointer on « Modèle », then on « Réflexion »: never both lists at once.
+  ui.hover('model');
+  assert.deepEqual(ui.shown(), [true, true, false]);
+  assert.equal(ui.models.texts().includes('Low'), false, 'no level in the list of the models');
+  assert.ok(ui.models.texts().includes('Changer de service…'));
+  ui.hover('effort');
+  assert.deepEqual(ui.shown(), [true, false, true], 'one list at a time');
+  assert.deepEqual(
+    ui.efforts.buttons().map(item => [item.textContent, item.attributes['aria-checked']]),
+    [
+      ['Low', 'false'],
+      ['Medium', 'true'],
+      ['High', 'false'],
+    ],
+  );
+  ui.efforts.click('High');
   await settled();
   assert.deepEqual(ui.asked.at(-1), ['remote/choice', { effort: 'high' }]);
-  assert.equal(ui.effort.menu.hidden, true, 'kept: closed');
-  assert.equal(ui.effort.said(), 'Réflexion élevée');
-  // A model that lists no effort: the reflection greyed, and why.
+  assert.deepEqual(ui.shown(), [false, false, false], 'kept: closed');
+  assert.equal(ui.level(), 'High');
+  // A model that lists no level: nothing after its name, the line greyed, and why.
   ui.button.onclick();
   await settled();
-  ui.menu.querySelectorAll('button').find(item => item.textContent === 'Modèle 2').onclick();
+  ui.hover('model');
+  ui.models.click('Modèle 2');
   await settled();
-  assert.equal(ui.said(), 'Modèle 2');
-  assert.equal(ui.effort.said(), 'Réflexion');
-  assert.equal(ui.effort.button.classList.contains('is-off'), true);
-  assert.equal(ui.effort.button.attributes['aria-label'], 'Réflexion. Ce modèle ne propose pas de réglage de la réflexion.');
-  ui.effort.button.onclick();
+  assert.deepEqual([ui.said(), ui.level()], ['Modèle 2', '']);
+  assert.match(ui.button.getAttribute('aria-label'), /Ce modèle ne propose pas de réglage de la réflexion\.$/);
+  ui.button.onclick();
   await settled();
-  assert.ok(ui.effort.texts().includes('Ce modèle ne propose pas de réglage de la réflexion.'));
+  assert.equal(ui.row('effort').classList.contains('is-off'), true);
+  ui.hover('effort');
+  assert.ok(ui.efforts.texts().includes('Ce modèle ne propose pas de réglage de la réflexion.'));
   press(ui.page, 'Escape');
-  // « Changer de service… »: the settings, the menu closed.
+  press(ui.page, 'Escape');
+  // « Changer de service… »: the settings, all of it closed.
   ui.button.onclick();
   await settled();
-  ui.menu.querySelectorAll('button').find(item => item.textContent === 'Changer de service…').onclick();
+  ui.hover('model');
+  ui.models.click('Changer de service…');
   assert.deepEqual(settings, ['ai']);
-  assert.equal(ui.menu.hidden, true);
+  assert.deepEqual(ui.shown(), [false, false, false]);
 
-  // The local model: its name, « Changer de modèle… »; the reflection, with or without; nothing asked.
+  // The local model: its name, « Changer de modèle… »; the reflection On or Off; nothing asked.
   const local = modelMenu({ status: { state: 'ready', remote: null }, options: () => assert.fail('no listing'), openModels: () => settings.push('local') });
   await settled();
-  assert.deepEqual([local.said(), local.effort.said()], ['Qwen 3.5', 'Réflexion']);
+  assert.deepEqual([local.said(), local.level()], ['Qwen 3.5', 'On']);
   local.button.onclick();
   await settled();
+  local.hover('model');
   assert.deepEqual(
-    local.menu.querySelectorAll('button').map(item => item.textContent),
+    local.models.buttons().map(item => item.textContent),
     ['Qwen 3.5', 'Changer de modèle…'],
   );
-  local.menu.querySelectorAll('button').at(-1).onclick();
+  local.models.buttons().at(-1).onclick();
   assert.deepEqual(settings, ['ai', 'local']);
-  local.effort.button.onclick();
+  local.button.onclick();
   await settled();
-  local.effort.menu.querySelectorAll('button').find(item => item.textContent === 'Sans réflexion').onclick();
+  local.hover('effort');
+  assert.deepEqual(local.efforts.buttons().map(item => item.textContent), ['On', 'Off']);
+  local.efforts.click('Off');
   assert.equal(local.thinking(), false);
-  assert.equal(local.effort.said(), 'Sans réflexion');
-  assert.equal(local.effort.button.classList.contains('is-off'), true);
-  assert.equal(local.effort.menu.hidden, true);
+  assert.equal(local.level(), 'Off');
+  assert.deepEqual(local.shown(), [false, false, false]);
   assert.deepEqual(local.asked, []);
 });
 
