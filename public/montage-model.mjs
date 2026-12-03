@@ -274,15 +274,22 @@ export function takeSeconds(record) {
 }
 
 const folded = text => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const searchWords = query => folded(query).split(/\s+/).filter(Boolean);
+
+/** Search a reel title with the same words as a take; digits here are part of its name. */
+export function reelNameFound(name, sought) {
+  const title = folded(name);
+  return searchWords(sought).every(word => title.includes(word));
+}
 /**
  * (0.6.458, Bobine Pro, B01) Whether « Chercher une prise » finds `record` with the words `sought`: each one of them,
  * without accents nor capitals. A word of digits is the start of its number (« 8 » finds the takes 8, 80 to 89,
  * 800…), the others are in its text or the name of its model; « prise » is in every take numbered.
  */
 export function takeFound(record, sought) {
-  const words = folded(sought).split(/\s+/).filter(Boolean);
+  const words = searchWords(sought);
   if (!words.length) return true;
-  const take = record?.outputs?.[0]?.take,
+  const take = record?.outputs?.[record.outputIndex ?? 0]?.take,
     numbered = Number.isInteger(take),
     // (0.6.477) A take made with boxes (MOSS Image): the words of its prompt and of its boxes, never their JSON.
     laid = layoutOf(record?.prompt),

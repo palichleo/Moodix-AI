@@ -81,6 +81,7 @@ const HISTORY = [
   { id: 'c1', title: 'Plage', projectId: 'p1', createdAt: '2026-11-14T10:00:00.000Z' },
   { id: 'c2', title: 'Idées', projectId: 'inbox', createdAt: '2026-11-13T10:00:00.000Z' },
 ];
+const november14 = '14 nov.' + (new Date().getFullYear() === 2026 ? '' : ' 2026');
 const output = (conversation, id, extra = {}) => ({ originalUrl: `/media/generated/${conversation}/${id}/0?key=k`, ...extra });
 // As the server sends them: the newest first, each with its project.
 const RUNS = [
@@ -138,6 +139,53 @@ function fixture({ runs = RUNS, historyItems = HISTORY, fail = '', conversationI
   return { library, $, state, asked, viewed, opened, created, filters };
 }
 
+test('Archives search the current output of each batch by number, prompt and model, within the selected filters', async () => {
+  const image = { ...RUNS[0], prompt: 'Une île', workflowName: 'Éclipse',
+    outputs: [{ originalUrl: '/a.png', take: 80 }, { originalUrl: '/b.png', take: 81 }] };
+  const clip = { ...RUNS[1], outputs: [output('c2', 'r2', { take: 810 })] };
+  const f = fixture({ runs: [image, clip] });
+  await f.library.show();
+  const grid = f.$('library-grid'), field = f.$('library-search');
+  field.value = '81';
+  field.oninput?.();
+  assert.deepEqual(tiles(grid), ['r1', 'r2']);
+  const numbers = walk(grid).filter(item => item.className === 'library-number');
+  assert.deepEqual(numbers.map(item => item.textContent), ['PRISE 81', 'PRISE 810']);
+  assert.ok(numbers.every(item => item.parent.className === 'library-veil'));
+  find(grid, 'library-pick').onclick();
+  assert.deepEqual(f.viewed, [['r1', 1]]);
+  field.value = ' ile ECLIPSE 81 ';
+  field.oninput();
+  assert.deepEqual(tiles(grid), ['r1']);
+  f.library.choose({ project: 'p1', conversation: 'c1', media: 'video' });
+  assert.deepEqual(tiles(grid), []);
+  assert.match(find(f.$('library-empty'), 'library-note').textContent, /ile ECLIPSE 81/);
+  await f.library.show({ project: 'p1' });
+  f.library.choose({ conversation: 'all', media: 'all' });
+  assert.deepEqual(tiles(grid), ['r1']);
+  field.onkeydown({ key: 'Escape' });
+  assert.equal(field.value, '');
+  assert.deepEqual(tiles(grid), ['r1', 'r1']);
+});
+
+test('Archives search reel names by words including digits in Tout and Bobines', async () => {
+  const reels = [
+    { id: 'b1', project: 'p1', name: 'Été 2026', archived: { at: '2026-07-01', plans: 0, pictures: [] } },
+    { id: 'b2', project: 'p1', name: 'Été 2025', archived: { at: '2025-07-01', plans: 0, pictures: [] } },
+  ];
+  const f = fixture({ api: async () => Response.json({ runs: RUNS, bobines: reels }) });
+  await f.library.show();
+  const grid = f.$('library-grid'), field = f.$('library-search');
+  field.value = '2026 ete';
+  field.oninput?.();
+  assert.deepEqual(tiles(grid), ['b1']);
+  assert.equal(f.$('library-total').textContent, '1 bobine');
+  f.library.choose({ media: 'bobine' });
+  assert.deepEqual(tiles(grid), ['b1']);
+  f.library.choose({ project: 'inbox' });
+  assert.deepEqual(tiles(grid), []);
+});
+
 test('a length rounded up to the next minute is said with it: « 2:00 », never « 1:60 » (0.6.280)', () => {
   assert.deepEqual([6.04, 59.996, 75, 119.4, 119.6].map(lengthText), ['06.04 S', '1:00', '1:15', '1:59', '2:00']);
 });
@@ -177,7 +225,7 @@ test('every project: each creation with its project and its conversation; a clic
     grid.children.map(day => find(day, 'library-day-count').textContent),
     ['1', '3'],
   );
-  assert.match(find(grid.children[0], 'library-day-label').textContent, /14 nov\.$/);
+  assert.ok(find(grid.children[0], 'library-day-label').textContent.endsWith(november14));
   assert.equal(find(grid.children[1], 'library-day-label').textContent, 'Sans date');
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
   // The picture alone (0.5.126); over its foot, under the pointer or the focus: its prompt (for the
@@ -194,10 +242,10 @@ test('every project: each creation with its project and its conversation; a clic
     [
       ['library-from', 'Voyage · Plage'],
       ['library-dot', '·'],
-      ['library-date', '14 nov.'],
+      ['library-date', november14],
     ],
   );
-  assert.equal(find(image, 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage · 14 nov.');
+  assert.equal(find(image, 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage · ' + november14);
   assert.equal(find(sound, 'library-from').textContent, 'Voyage · Nouvelle conversation', 'the open one, not saved yet');
   // The Studio of before had no conversation: « Sans conversation », and nothing to open.
   assert.equal(find(before, 'library-from').tag, 'span');
@@ -220,13 +268,13 @@ test('every project: each creation with its project and its conversation; a clic
   assert.deepEqual(f.opened, ['c2']);
 });
 
-test('archives show, count and open each output of a batch, and identify a deletion of the whole batch', async () => {
+test('archives show, count, open and confirm deletion of the selected output of a batch', async () => {
   const batch = { ...RUNS[0], outputs: [
     { take: 7, thumbUrl: '/first.jpg', originalUrl: '/first.png' },
-    { take: 8, thumbUrl: '/second.jpg', originalUrl: '/second.png' },
+    { take: 8, thumbUrl: '/second.jpg', originalUrl: '/second.png', montages: ['Le second plan'] },
   ] };
-  let opened;
-  const f = fixture({ runs: [batch], viewOutput: (record, index, blob, around) => { opened = { record, index, around }; }, remove: async () => true });
+  let opened, removed;
+  const f = fixture({ runs: [batch], viewOutput: (record, index, blob, around) => { opened = { record, index, around }; }, remove: async record => { removed = record; return true; } });
   await f.library.show();
   const grid = f.$('library-grid');
   assert.equal(f.$('library-total').textContent, '2 prises');
@@ -240,7 +288,32 @@ test('archives show, count and open each output of a batch, and identify a delet
   assert.equal(opened.record.outputs[opened.index].originalUrl, '/second.png');
   assert.equal(opened.around.at(), 1);
   walk(grid).filter(item => item.className === 'library-del')[1].onclick();
-  assert.match(find(grid, 'studio-confirm-text').textContent, /2 prises/);
+  assert.equal(find(grid, 'studio-confirm-text').textContent, 'Supprimer la prise 8 ?');
+  assert.equal(find(grid, 'studio-confirm-note').textContent, 'Elle sert dans la bobine « Le second plan »');
+  find(grid, 'studio-confirm-yes').onclick();
+  assert.deepEqual([removed.id, removed.outputIndex], [batch.id, 1]);
+});
+
+test('archives skip missing batch outputs and keep the original index of tiles and reel pictures', async () => {
+  const batch = { ...RUNS[0], outputs: [
+    { gone: true, thumbUrl: '/missing.jpg' },
+    { take: 8, thumbUrl: '/second.jpg' },
+    { removed: true },
+    { take: 10, thumbUrl: '/fourth.jpg' },
+  ] };
+  const bobines = [{ id: 'reel', name: 'Film', project: 'p1', archived: {
+    at: batch.createdAt, seconds: 2, plans: 2,
+    pictures: [0, 3].map(output => ({ runId: batch.id, conversationId: batch.conversationId, output })),
+  } }];
+  const f = fixture({ api: async () => Response.json({ runs: [batch], bobines }) });
+  await f.library.show();
+  const grid = f.$('library-grid');
+  assert.equal(f.library.count({ media: 'image' }), 2);
+  const picks = walk(grid).filter(item => item.className === 'library-pick' && item.children[0]?.tag === 'img');
+  assert.deepEqual(picks.map(pick => pick.children[0].src), ['/second.jpg', '/fourth.jpg']);
+  for (const pick of picks) pick.onclick();
+  assert.deepEqual(f.viewed, [[batch.id, 1], [batch.id, 3]]);
+  assert.deepEqual(find(grid, 'library-reel').children.map(cell => cell.src ?? null), [null, '/fourth.jpg']);
 });
 
 test('on a project: its takes, its conversations counted, one of them chosen, then all of them again', async () => {
@@ -436,6 +509,26 @@ test('back in the Chat, the fil is that of the conversation open again, its menu
   // A conversation chosen here opens it.
   f.lines(menu)[0].choose();
   assert.deepEqual(f.calls, [['open', 'c4']]);
+});
+
+test('returning to Archives restores the project, conversation and kind; removed selections are cleared', async () => {
+  const f = fixture();
+  await f.library.show();
+  f.library.choose({ project: 'p1', conversation: 'c1', media: 'image' });
+  await f.library.show();
+  assert.deepEqual(f.library.filter(), { project: 'p1', conversation: 'c1', media: 'image' });
+  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
+  f.state.projects = f.state.projects.filter(project => project.id !== 'p1');
+  await f.library.show();
+  assert.deepEqual(f.library.filter(), { project: 'all', conversation: 'all', media: 'image' });
+});
+
+test('an older year appears on the day heading and the take', async () => {
+  const year = new Date().getFullYear() - 1;
+  const f = fixture({ runs: [{ ...RUNS[0], createdAt: new Date(year, 10, 14, 12).toISOString() }] });
+  await f.library.show();
+  for (const selector of ['library-day-label', 'library-date'])
+    assert.equal(find(f.$('library-grid'), selector).textContent, '14 nov. ' + year);
 });
 
 test('the kind and the conversation narrow the creations; ← → move between the kinds; a project keeps the kind', async () => {
@@ -945,7 +1038,8 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   await f.library.show();
   const grid = f.$('library-grid');
   // At the date they were put there, the newest first; not counted as takes.
-  assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1', 'r1', 'r2', 'r3', 'r4'], '4 prises']);
+  assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1', 'r1', 'r2', 'r3', 'r4'], '4 prises · 2 bobines']);
+  assert.equal(f.library.count({ project: 'p1' }), 3);
   const reel = card(f, 'b1');
   assert.deepEqual([reel.className, reel.dataset.media], ['library-tile is-bobine', 'bobine']);
   // A strip with the pictures of its first takes (a take gone: an empty place), « BOBINE », its name, its length and takes.
@@ -960,7 +1054,7 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
     ['library-reel-meta', '22.04 S · 7 prises'],
   ]);
   const pick = find(reel, 'library-pick');
-  assert.match(pick.attributes['aria-label'], /^Bobine Le renard en hiver · 22\.04 S · 7 prises · enregistrée le 14 nov\. · l’ouvrir dans la Bobine$/);
+  assert.equal(pick.attributes['aria-label'], 'Bobine Le renard en hiver · 22.04 S · 7 prises · enregistrée le ' + november14 + ' · l’ouvrir dans la Bobine');
   assert.deepEqual(find(card(f, 'b2'), 'library-reel').children.map(cell => cell.className), ['library-reel-blank']);
   // A click opens it again in the Bobine, in its project.
   pick.onclick();
@@ -1062,7 +1156,7 @@ test('a bobine card follows the bobine its click opens: length, takes, format (0
 });
 
 // (0.6.527) Objets 3D, lot 2: an object in 3D is a take of the Archives as an image is, shown by its picture.
-test('(0.6.527) an object in 3D: its picture (never its GLB), « 3D » at its corner, in « Tout » only', async () => {
+test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge', async () => {
   const picture = '/media/pictures/c1/o1/0?key=k',
     object = {
       id: 'o1',
@@ -1078,6 +1172,12 @@ test('(0.6.527) an object in 3D: its picture (never its GLB), « 3D » at its co
   assert.deepEqual(filtered([object], { media: 'all' }), [object]);
   const f = fixture({ runs: [object, ...RUNS] });
   await f.library.show();
+  const kinds = f.$('library-kinds');
+  f.library.choose({ media: 'audio' });
+  kinds.onkeydown({ key: 'ArrowRight', preventDefault() {} });
+  assert.equal(f.library.filter().media, 'object');
+  assert.equal(kinds.children.find(button => button.dataset.kind === 'object').attributes['aria-label'], 'Objets 3D');
+  assert.deepEqual(tiles(f.$('library-grid')), ['o1']);
   const tile = card(f, 'o1'),
     pictures = walk(tile).filter(item => item.tag === 'img'),
     videos = walk(tile).filter(item => item.tag === 'video');

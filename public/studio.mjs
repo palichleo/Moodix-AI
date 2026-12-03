@@ -611,6 +611,7 @@ export function setupStudio({
   let info = null,
     mode = 'image',
     runs = [],
+    partialRuns = [], // Batches whose first output is gone can still be used by existing montage plans.
     nextTake = null, // the number the next take of the project will have (the server's counter)
     working = null, // { label, fraction, preview, controller | external, chat } while a generation runs
     busyDrawn = '', // why a work of the page greys « Générer », as last drawn (busyChanged)
@@ -984,9 +985,10 @@ export function setupStudio({
     notice,
     project: () => project(),
     runs: () => runs,
+    partialRuns: () => partialRuns,
     refresh: () => refresh(),
     ensureConversation: () => ensureConversation(),
-    showTake: record => viewOutput(record, 0),
+    showTake: record => viewOutput(record, record.outputIndex ?? 0),
     // (0.6.169) A take carried from its « Prises » as the Sortie carries one: small, tilted, under the hand.
     dragImage: (tile, transfer, media, take, size) => dragGhost(tile, transfer, media, take, size),
     // (0.6.142) A take to create is created as a take of the Studio is: the same request, in the
@@ -7600,12 +7602,12 @@ export function setupStudio({
       ? record.parameters?.references?.find(ref => ref.role === 'source_video' || ref.role === 'source_image')?.output_id
       : undefined;
   /** (0.6.300) The cases of these drafts (one a mode) that hold the take `id`, emptied: whether one was. */
-  function withoutTake(set, id) {
+  function withoutTake(set, id, outputIndex) {
     let found = false;
     for (const draft of Object.values(set ?? {}))
       for (const list of Object.values(draft?.inputs ?? {}))
         (list ?? []).forEach((input, index) => {
-          if (input?.source?.output !== id) return;
+          if (input?.source?.output !== id || (outputIndex !== undefined && (input.source.index ?? 0) !== outputIndex)) return;
           list[index] = null;
           found = true;
         });
@@ -7618,22 +7620,26 @@ export function setupStudio({
   async function remove(record) {
     let gone = false;
     try {
-      const where = record.conversationId ?? conversation();
+      const where = record.conversationId ?? conversation(), index = record.outputIndex;
       // A creation of another conversation of the project leaves that conversation.
-      await api('studio/delete', { id: record.id, conversationId: where });
+      await api('studio/delete', { id: record.id, conversationId: where, ...(index !== undefined ? { outputIndex: index } : {}) });
       gone = true;
       // A later reply of the chat that names it no longer draws it from what was read before.
       forgetCitedTakes();
-      if (extending?.id === record.id) extending = null;
-      if (finishing?.record.id === record.id) finishing = null;
-      for (const key of Object.keys(kept)) if (kept[key].id === record.id) delete kept[key];
+      const matches = take => take?.id === record.id && (index === undefined || (take.outputIndex ?? 0) === index);
+      if (matches(extending)) extending = null;
+      if (matches(finishing?.record)) finishing = null;
+      for (const key of Object.keys(kept)) {
+        if (!matches(kept[key])) continue;
+        delete kept[key];
+        if (pinned === record.id) pinned = null;
+      }
       // (0.6.300) Nor anything else of it. Looked at (« Afficher dans le Studio »), it kept the Studio on it:
       // the next take of the Chat no longer chose the mode. Laid in a case (« Animer », « Modifier », dropped
       // there), its case stayed filled, and « Générer » sent a take that was gone, refused by the server.
-      if (pinned === record.id) pinned = null;
       // (In the drafts in hand, in those the page goes back to after a look, in those of the other conversations.)
       const emptied = [drafts, looked?.drafts, ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
-        withoutTake(set, record.id),
+        withoutTake(set, record.id, index),
       );
       if (emptied[0]) notice('La prise supprimée a été retirée de sa case.');
       // (0.6.147) The newest take of a conversation left, whose Studio is kept as it was left: it comes
@@ -7643,7 +7649,7 @@ export function setupStudio({
         const { runs: remaining = [] } = await (await api(`gallery/${encodeURIComponent(where)}?images=0`)).json();
         // (0.6.583) Not one whose file was deleted by hand: the Sortie no longer shows it.
         left.newest =
-          remaining.find(run => run.conversationId === where && run.id !== record.id && !run.gone)?.id ?? null;
+          remaining.find(run => run.conversationId === where && !run.gone)?.id ?? null;
       }
       await refresh();
       // A take deleted here leaves the settings in hand as they are (not those of the take before it).
@@ -9806,6 +9812,7 @@ export function setupStudio({
     const read = await (await api(route)).json();
     if (where() !== asked) return;
     runs = read.runs ?? [];
+    partialRuns = read.partialRuns ?? [];
     nextTake = Number.isInteger(read.nextTake) ? read.nextTake : null;
     runsFor = asked;
     runsStale = false;

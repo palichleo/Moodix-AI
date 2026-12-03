@@ -20,6 +20,7 @@ import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { stillClip } from './take-player.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
+import { reelNameFound, takeFound } from './montage-model.mjs';
 import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
 
 export const KINDS = [
@@ -27,6 +28,7 @@ export const KINDS = [
   { id: 'image', icon: 'image', label: 'Images' },
   { id: 'video', icon: 'video', label: 'Vidéos' },
   { id: 'audio', icon: 'wave', label: 'Sons' },
+  { id: 'object', icon: 'cube', label: 'Objets 3D' },
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
@@ -39,7 +41,8 @@ export function mediaOf(record) {
   if (record.mediaType === 'video' || record.mediaType === 'audio') return record.mediaType;
   // (0.6.527) An object in 3D: shown by its picture, « 3D » at its bottom right (objects.mjs).
   if (record.mediaType === 'object') return 'object';
-  const mime = String(record.outputs?.[0]?.mime ?? record.outputs?.[0]?.source?.mime ?? '');
+  const output = outputOf(record);
+  const mime = String(output.mime ?? output.source?.mime ?? '');
   if (mime.startsWith('video/')) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
   return 'image';
@@ -72,7 +75,8 @@ const outputOf = record => record.outputs?.[record.outputIndex ?? 0] ?? {};
 /** The runs of the server, a batch as one entry per take. */
 const byTake = runs =>
   runs.flatMap(record =>
-    record.outputs?.length > 1 ? record.outputs.map((_, outputIndex) => ({ ...record, outputIndex })) : [record],
+    (record.outputs ?? []).flatMap((output, outputIndex) =>
+      output.gone || output.removed ? [] : [record.outputs.length === 1 ? record : { ...record, outputIndex }]),
   );
 /** The length of a creation, from its settings: a clip continued is as long as its file (take-length.mjs). */
 const secondsOf = takeSeconds;
@@ -84,12 +88,19 @@ const ratioOf = (record, media) => {
   if (width > 0 && height > 0) return width / height;
   return media === 'video' ? 16 / 9 : 1;
 };
+function shortDate(value, now = new Date()) {
+  if (!value) return '';
+  const date = new Date(value);
+  return date.toLocaleDateString('fr-FR', {
+    day: 'numeric', month: 'short', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
+}
 /** The day of a creation, as the sheet groups them (local time), and its words. */
 function dayOf(value, now = new Date()) {
   if (!value) return { key: 'unknown', label: 'Sans date' };
   const date = new Date(value),
     key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate(),
-    short = date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }),
+    short = shortDate(date, now),
     today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
     that = new Date(date.getFullYear(), date.getMonth(), date.getDate()),
     days = Math.round((today - that) / 86400000);
@@ -115,6 +126,18 @@ export function setupLibrary({
   openBobine = null,
 }) {
   const filter = { project: 'all', media: 'all', conversation: 'all' };
+  const search = $('library-search');
+  search.oninput = () => {
+    unask();
+    paintGrid();
+  };
+  search.onkeydown = event => {
+    if (event.key !== 'Escape' || !search.value) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    search.value = '';
+    search.oninput();
+  };
   let runs = [],
     // (0.6.154) The bobines put in the Archives, of every project: { id, name, format, project, archived }.
     bobines = [],
@@ -131,7 +154,6 @@ export function setupLibrary({
     (id || 'inbox') === 'inbox' ? 'Sans projet' : (projects().find(project => project.id === id)?.name ?? 'Sans projet');
   const titleOf = id =>
     (state.historyItems || []).find(item => item.id === id)?.title ?? (id === state.conversationId ? 'Nouvelle conversation' : 'Conversation');
-  const date = value => (value ? new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
 
   /**
    * A project gone (deleted) shows every project again; a conversation gone, or no more of the
@@ -139,7 +161,7 @@ export function setupLibrary({
    */
   function paintFilters() {
     const gone = filter.project !== 'all' && !projects().some(project => project.id === filter.project);
-    if (gone) filter.project = 'all';
+    if (gone) Object.assign(filter, { project: 'all', conversation: 'all' });
     if (
       filter.conversation !== 'all' &&
       !(state.historyItems || []).some(
@@ -147,9 +169,11 @@ export function setupLibrary({
       )
     )
       filter.conversation = 'all';
-    const kinds = $('library-kinds');
+    const kinds = $('library-kinds'),
+      choices = KINDS.filter(kind => kind.id !== 'object' || runs.some(record => mediaOf(record) === 'object'));
+    if (!choices.some(kind => kind.id === filter.media)) filter.media = 'all';
     kinds.replaceChildren(
-      ...KINDS.map(kind => {
+      ...choices.map(kind => {
         const choice = node('button', 'library-kind');
         choice.type = 'button';
         choice.dataset.kind = kind.id;
@@ -169,17 +193,18 @@ export function setupLibrary({
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const at = KINDS.findIndex(kind => kind.id === filter.media),
-        next = KINDS[(at + step + KINDS.length) % KINDS.length];
+      const at = choices.findIndex(kind => kind.id === filter.media),
+        next = choices[(at + step + choices.length) % choices.length];
       choose({ media: next.id });
       kinds.querySelector?.('[aria-checked="true"]')?.focus?.();
     };
     return gone;
   }
-  /** The number of takes shown, after the fil (« 46 PRISES », « 0 PRISE »); of bobines, when they alone are shown. */
-  function paintTotal(total) {
-    const [one, many] = filter.media === 'bobine' ? [' bobine', ' bobines'] : [' prise', ' prises'];
-    $('library-total').textContent = total + (total > 1 ? many : one);
+  function paintTotal(takes, reels) {
+    const parts = [];
+    if (takes || (!reels && filter.media !== 'bobine')) parts.push(takes + (takes > 1 ? ' prises' : ' prise'));
+    if (reels || filter.media === 'bobine') parts.push(reels + (reels > 1 ? ' bobines' : ' bobine'));
+    $('library-total').textContent = parts.join(' · ');
   }
   /** A sound plays in its card; another one stops it. */
   function play(record, button) {
@@ -199,7 +224,7 @@ export function setupLibrary({
       button.classList.remove('is-playing');
       if (playing?.audio === audio) playing = null;
     };
-    playing = { audio, button, id: record.id };
+    playing = { audio, button, key: keyOf(record) };
     button.classList.add('is-playing');
     void audio.play?.()?.catch?.(() => button.classList.remove('is-playing'));
   }
@@ -288,6 +313,11 @@ export function setupLibrary({
     const veil = node('div', 'library-veil'),
       said = node('p', 'library-prompt', layoutCaption(record.prompt) || NAMES[media] || 'Création'),
       meta = node('p', 'library-meta');
+    if (media !== 'audio') {
+      kept.number = node('span', 'library-number');
+      kept.number.setAttribute('aria-hidden', 'true');
+      veil.append(kept.number);
+    }
     said.setAttribute('aria-hidden', 'true');
     if (record.legacy || record.unsaved) {
       // The Studio of before had no conversation, one never saved cannot be opened.
@@ -300,7 +330,7 @@ export function setupLibrary({
       kept.from = from;
     }
     const dot = node('span', 'library-dot', '·'),
-      when = node('time', 'library-date', date(record.createdAt));
+      when = node('time', 'library-date', shortDate(record.createdAt));
     dot.setAttribute('aria-hidden', 'true');
     when.setAttribute('aria-hidden', 'true');
     if (record.createdAt) when.dateTime = record.createdAt;
@@ -366,7 +396,7 @@ export function setupLibrary({
     const next = shown[at] ?? shown[at - 1];
     if (next) cards.get(keyOf(next))?.pick.focus?.();
   }
-  const keyOf = record => record.id + '|' + (outputOf(record).originalUrl || '');
+  const keyOf = record => [record.conversationId, record.id, record.outputIndex ?? 0, outputOf(record).originalUrl || ''].join('|');
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
   // (0.6.160) And when the picture of one of its takes comes (a clip whose small picture was just made).
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
@@ -376,17 +406,17 @@ export function setupLibrary({
       .concat(bobine.archived.seconds, bobine.archived.plans)
       .join('|');
   /** (0.6.154) The bobines the filter keeps: of the project shown, every conversation, the kind « Tout » or « Bobines ». */
-  const reelsShown = () =>
-    filter.conversation !== 'all' || (filter.media !== 'all' && filter.media !== 'bobine')
+  const reelsShown = ({ conversation, project, media } = filter) =>
+    conversation !== 'all' || (media !== 'all' && media !== 'bobine')
       ? []
-      : bobines.filter(bobine => filter.project === 'all' || bobine.project === filter.project);
+      : bobines.filter(bobine => project === 'all' || bobine.project === project);
   /** The picture of a take a bobine names, if it is still among the creations. */
   // (0.6.160) Its small picture; without one, the file itself only when it is an image. The kind is that
   // of the creation (mediaOf): the outputs of the sheet say no `mime`, and the address of a clip without
   // its small picture was put in a picture, drawn broken.
   const pictureOf = source => {
-    const run = runs.find(run => run.id === source.runId && run.conversationId === source.conversationId),
-      output = run?.outputs?.[source.output];
+    const run = runs.find(run => run.id === source.runId && run.conversationId === source.conversationId && (run.outputIndex ?? 0) === (source.output ?? 0)),
+      output = run && outputOf(run);
     return output?.thumbUrl || (output && mediaOf(run) === 'image' ? output.originalUrl : '') || '';
   };
   /** The pictures of the first takes of a bobine, as its card shows them ('' : an empty place). */
@@ -431,7 +461,7 @@ export function setupLibrary({
       node('span', 'library-reel-meta', [length, count].filter(Boolean).join(' · ')),
     );
     pick.type = 'button';
-    pick.setAttribute('aria-label', [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + date(archived.at), 'l’ouvrir dans la Bobine'].filter(Boolean).join(' · '));
+    pick.setAttribute('aria-label', [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans la Bobine'].filter(Boolean).join(' · '));
     pick.onclick = () => openBobine?.({ project: bobine.project, id: bobine.id });
     pick.append(strip, said);
     card.append(pick);
@@ -457,7 +487,7 @@ export function setupLibrary({
     const take = outputOf(record).take;
     // (0.6.348) Its number may change from one reading to the next (its conversation gone to another project, a
     // project deleted): the card is kept, « PRISE 7 » stayed at the head of a sound and on its bin.
-    if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : 'SON';
+    if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : kept.media === 'audio' ? 'SON' : '';
     if (kept.bin) {
       // (0.6.198) « Prise 12 », as its badge says it (« Image #12 » before); without a number, what it is.
       kept.name = Number.isInteger(take) ? 'Prise ' + take : (NAMES[kept.media] ?? 'Création');
@@ -469,7 +499,7 @@ export function setupLibrary({
         Number.isInteger(take) ? 'Prise ' + take : (NAMES[kept.media] ?? 'Création'),
         layoutCaption(record.prompt) || '',
         where,
-        date(record.createdAt),
+        shortDate(record.createdAt),
       ]
         .filter(Boolean)
         .join(' · '),
@@ -481,12 +511,14 @@ export function setupLibrary({
   const shownList = () => shown;
   /** The contact sheet: a section a day, its line and its number, its takes in a row that wraps. */
   function paintGrid() {
+    const words = search.value.trim();
     shown = filtered(runs, filter);
+    if (words) shown = shown.filter(record => takeFound(record, words));
     // The card of the sound that plays leaves the sheet (another kind chosen, another project): it
     // stops. It went on with nothing on screen to stop it.
-    if (playing && !shown.some(record => record.id === playing.id)) hush();
+    if (playing && !shown.some(record => keyOf(record) === playing.key)) hush();
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
-    const reels = reelsShown(),
+    const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
       dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const days = [];
@@ -512,10 +544,14 @@ export function setupLibrary({
         return section;
       }),
     );
-    paintTotal(filter.media === 'bobine' ? reels.length : shown.length);
+    paintTotal(shown.length, reels.length);
     const empty = $('library-empty');
     empty.hidden = dated.length > 0;
     if (dated.length) return empty.replaceChildren();
+    if (!failed && words) {
+      empty.replaceChildren(node('p', 'library-note', `Aucune création ne correspond à « ${words} ».`));
+      return;
+    }
     // A project with nothing in it (capture 39): its sentence, and one way to begin.
     if (!failed && filter.project !== 'all' && filter.media === 'all' && filter.conversation === 'all') {
       empty.replaceChildren(
@@ -583,10 +619,10 @@ export function setupLibrary({
     render();
   }
   return {
-    /** Shown on a project (`all`: every one), every kind, every conversation. */
-    async show({ project = 'all' } = {}) {
+    /** Reopen the current selection, or start a fresh view of an explicitly requested project. */
+    async show({ project } = {}) {
       unask();
-      Object.assign(filter, { project, media: 'all', conversation: 'all' });
+      if (project !== undefined) Object.assign(filter, { project, media: 'all', conversation: 'all' });
       render();
       // The fil at its head says it at once.
       onFilter({ ...filter });
@@ -605,12 +641,7 @@ export function setupLibrary({
      * project (`all`: every one) or of a conversation; `media` another kind.
      */
     count: ({ project = 'all', conversation = 'all', media = filter.media } = {}) =>
-      // (0.6.154) « Bobines » shown: the bobines of a project (none in a conversation).
-      media === 'bobine'
-        ? conversation === 'all'
-          ? bobines.filter(bobine => project === 'all' || bobine.project === project).length
-          : 0
-        : filtered(runs, { project, conversation, media }).length,
+      filtered(runs, { project, conversation, media }).length + reelsShown({ project, conversation, media }).length,
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
   };

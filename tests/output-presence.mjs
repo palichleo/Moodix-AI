@@ -32,11 +32,9 @@ test('(0.6.583) a take whose file was deleted by hand is gone; in doubt it is no
     // The folder of a kind deleted itself, in a folder of the outputs that is there: its takes are gone.
     assert.equal(read.gone(take('clip.mp4', 'video')), true);
     if (process.platform !== 'linux') assert.equal(read.gone(take('A.PNG')), false, 'its name in another case');
-    // Only the first file, the one every page shows; never a record of an earlier ComfyUI.
-    assert.equal(
-      read.gone({ provider: 'native', outputs: [take('a.png').outputs[0], take('b.png').outputs[0]] }),
-      false,
-    );
+    const batch = { provider: 'native', outputs: [take('a.png').outputs[0], take('b.png').outputs[0]] };
+    assert.equal(read.gone(batch), false);
+    assert.equal(read.gone(batch, 1), true);
     assert.equal(read.gone({ ...take('b.png'), provider: undefined, comfyUrl: 'http://127.0.0.1:8188' }), false);
     assert.equal(read.gone({ provider: 'native', outputs: [] }), false);
   } finally {
@@ -118,6 +116,26 @@ test('(0.6.583) deleted by hand: out of the Sortie, the Bibliothèque, the Archi
     await rm(join(folder, 'ailleurs', 'objet', 'table.glb'));
     assert.deepEqual(ids(await sortie()), [made.deleted, made.kept, made.image]);
     assert.deepEqual(ids(await library()), [made.deleted, made.kept, made.image]);
+    await rename(join(folder, 'ailleurs'), output);
+    const batch = {
+      ...(await gallery.get(talk, made.image)),
+      id: randomUUID(),
+      outputs: ['first.png', 'photo.png', 'third.png'].map((name, index) => ({
+        ...take(name, 'image').outputs[0], take: index + 10,
+      })),
+    };
+    await gallery.put(batch, { persist: true });
+    const archivedBatch = async () => (await library()).find(run => run.id === batch.id);
+    const remaining = await archivedBatch();
+    assert.ok(remaining, 'when the first file is absent the batch still contains the second take');
+    assert.deepEqual(remaining.outputs.map(item => [item.take, !!item.gone]), [[10, true], [11, false], [12, true]]);
+    assert.match(remaining.outputs[1].originalUrl, /\/1\?key=/);
+    await writeFile(join(output, 'image', 'first.png'), 'x');
+    assert.deepEqual((await archivedBatch()).outputs.map(item => !!item.gone), [false, false, true]);
+    await rm(join(output, 'image', 'photo.png'));
+    assert.deepEqual((await archivedBatch()).outputs.map(item => !!item.gone), [false, true, true]);
+    await rm(join(output, 'image', 'first.png'));
+    assert.equal(await archivedBatch(), undefined);
   } finally {
     await app?.close();
     await rm(folder, { recursive: true, force: true });

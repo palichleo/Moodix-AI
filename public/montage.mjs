@@ -206,6 +206,7 @@ export function setupMontage({
   // The project the Bobine works in, and its creations (those the Studio reads for it).
   project,
   runs,
+  partialRuns = () => [],
   // Reads the creations of the project again: a film exported is one of them.
   refresh = async () => {},
   // The conversation a film is kept in, made when it has none yet.
@@ -609,7 +610,11 @@ export function setupMontage({
   const recordOf = source => {
     if (source?.file !== undefined) return imported.get(source.file) ?? null;
     const same = run => run.id === source.runId && run.conversationId === source.conversationId;
-    return (source && (runs() ?? []).find(same)) || null;
+    if (!source) return null;
+    const record = (runs() ?? []).find(same) ?? partialRuns().find(same);
+    const index = source.output ?? 0, output = record?.outputs?.[index];
+    if (!record || output?.gone || output?.removed) return null;
+    return index ? { ...record, outputIndex: index } : record;
   };
   const outputOf = source => recordOf(source)?.outputs?.[source.output ?? 0] ?? null;
   const lengthOf = source => {
@@ -675,7 +680,7 @@ export function setupMontage({
     return Number.isInteger(take) ? before + 'Prise ' + take : '';
   };
   const pictureOf = record => {
-    const output = record?.outputs?.[0] ?? {};
+    const output = record?.outputs?.[record.outputIndex ?? 0] ?? {};
     // (0.6.528) An object in 3D: its picture, never its GLB.
     if (record?.mediaType === 'object') return objectPicture(output);
     return output.thumbUrl || (record?.mediaType === 'video' || record?.mediaType === 'audio' ? '' : output.originalUrl) || '';

@@ -6160,7 +6160,7 @@ state.modelChoice = setupModelChoice({
  * The library (the Pellicule since 0.6.0), a page of its own outside a conversation: every creation,
  * those of one project (`project`) or of every one. The conversation is kept first.
  */
-function showLibrary({ project = 'all' } = {}) {
+function showLibrary({ project } = {}) {
   // Not held by a work of Moodix or of the Studio (0.6.81): it goes on, the miniature shows it.
   const blocked = () =>
     state.projectWorking ||
@@ -6182,7 +6182,7 @@ function showLibrary({ project = 'all' } = {}) {
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
         state.view = 'library';
-        state.libraryProject = project;
+        state.libraryProject = project ?? state.libraryProject ?? 'all';
         delete document.body.dataset.chat;
         projectUI.render();
         void libraryUI.show({ project });

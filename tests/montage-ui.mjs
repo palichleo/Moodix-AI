@@ -4356,7 +4356,7 @@ test('the kinds of takes of the Bobine are in the order of the Archives: Tout, I
   // (Audit of 21/11, B9: « Tout, Vidéos, Images, Sons » here, « Tout, Images, Vidéos, Sons » there.)
   const f = await setup().open();
   assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons']);
-  assert.deepEqual(f.said('montage-filter'), KINDS.filter(kind => kind.id !== 'bobine').map(kind => kind.label));
+  assert.deepEqual(f.said('montage-filter'), KINDS.filter(kind => !['bobine', 'object'].includes(kind.id)).map(kind => kind.label));
   // Each shows what it says.
   const shown = at => (f.get('montage-filter')[at].onclick(), f.said('montage-take-number'));
   assert.deepEqual([shown(1), shown(2), shown(3), shown(0)], [['Prise 3'], ['Prise 1', 'Prise 2'], ['Prise 4'], ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']]);

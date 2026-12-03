@@ -159,6 +159,21 @@ test('the light of the room: the newest take with a picture, made once and kept;
   assert.equal(await refreshLight(async () => Promise.reject(new Error('hors ligne')), { root, storage }), undefined);
 });
 
+test('the room reads the surviving picture when the first file of its batch disappears', async t => {
+  const requested = [];
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Image');
+  t.after(() => original ? Object.defineProperty(globalThis, 'Image', original) : delete globalThis.Image);
+  globalThis.Image = class {
+    async decode() { requested.push(this.src); throw new Error('test image'); }
+  };
+  const api = async () => Response.json({ runs: [{ id: 'batch', outputs: [
+    { gone: true, originalUrl: '/gone.png' }, { originalUrl: '/kept.png' },
+  ] }] });
+  const storage = { getItem: () => JSON.stringify({ id: 'batch', veil: 'old', glow: 'old' }) };
+  await refreshLight(api, { root: fakeRoom().root, storage });
+  assert.deepEqual(requested, ['/kept.png']);
+});
+
 test('a take ready out of sight: a dot of the accent on the icon of the tab, until the page is seen again', () => {
   const removed = [],
     listeners = new Map();

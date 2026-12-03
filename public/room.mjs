@@ -209,39 +209,44 @@ export async function refreshLight(api, { root = document, storage = globalThis.
     return undefined;
   }
   const newest = runs[0]?.id ?? null;
-  const take = runs.find(run => {
-    const output = run.outputs?.[0];
-    return run.mediaType !== 'audio' && (output?.thumbUrl || (run.mediaType !== 'video' && output?.originalUrl));
-  });
-  if (!take) {
+  let output, lightId;
+  for (const run of runs) {
+    if (run.mediaType === 'audio') continue;
+    const index = run.outputs?.findIndex(item => !item.gone && !item.removed && (item.thumbUrl || (run.mediaType !== 'video' && item.originalUrl)));
+    if (!(index >= 0)) continue;
+    output = run.outputs[index];
+    lightId = index ? run.id + '/' + index : run.id;
+    break;
+  }
+  if (!output) {
     shown = null;
     show(null, root);
     return newest;
   }
-  if (shown === take.id) return newest;
+  if (shown === lightId) return newest;
   let kept = null;
   try {
     kept = JSON.parse(storage?.getItem(LIGHT) || 'null');
   } catch {
     // Illisible : refaite.
   }
-  if (kept?.id !== take.id) {
+  if (kept?.id !== lightId) {
     const image = new Image();
     image.decoding = 'async';
-    image.src = take.outputs[0].thumbUrl || take.outputs[0].originalUrl;
+    image.src = output.thumbUrl || output.originalUrl;
     try {
       await image.decode();
     } catch {
       return newest;
     }
-    kept = { id: take.id, ...lightImages(image) };
+    kept = { id: lightId, ...lightImages(image) };
     try {
       storage?.setItem(LIGHT, JSON.stringify(kept));
     } catch {
       // Plein : refaite au prochain lancement.
     }
   }
-  shown = take.id;
+  shown = lightId;
   show(kept, root);
   return newest;
 }

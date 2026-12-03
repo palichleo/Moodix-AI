@@ -1197,7 +1197,23 @@ try {
       js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
     await run('Archives : un objet 3D, son image et « 3D »', () => click('#library-open'), () =>
       js(small('#library-view .library-tile[data-media="object"]', '.library-length')), { within: 3000 });
+    const searchArchives = words => js(`(() => {
+      const field = document.getElementById('library-search');
+      field.value = ${JSON.stringify(words)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await run('Archives : recherche par numéro et modèle', () => searchArchives('2 trellis'), () =>
+      js(`document.getElementById('library-total').textContent === '1 prise' &&
+        document.querySelector('#library-grid .library-number')?.textContent === 'PRISE 2'`));
+    await run('Archives : filtre Objets 3D', () => click('#library-kinds [data-kind="object"]'), () =>
+      js(`document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
+    await run('Retour dans les Archives avec la recherche et le filtre', () => click('#library-open'), () =>
+      js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
+        document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
+    await searchArchives('');
+    await click('#library-kinds [data-kind="all"]');
+    await run('Chat après la recherche', () => click('#chat-open'), view('chat'));
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both

@@ -364,6 +364,47 @@ test('the application lists, serves, thumbnails and removes a take of either for
     assert.deepEqual(await readFile(path), png, path);
 });
 
+test('removing a batch take keeps its siblings at their original addresses and numbers', async t => {
+  const data = await folder(t),
+    output = await outputs(data),
+    third = { ...NEW, filename: NEW.filename.replace('a3f9', 'c5a1') },
+    run = record(OLD, { outputs: [OLD, NEW, third].map((source, i) => ({ source, take: i + 4 })) }),
+    historyDir = join(data, 'history');
+  await writeFile(join(output, 'image', third.filename), png);
+  await new Gallery({ historyDir }).put(run, { persist: true });
+  const app = await createApplication({ port: 0, dataDir: data });
+  t.after(() => app.close());
+  const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+    headers = { Authorization: 'Bearer ' + token },
+    route = app.url + '/api/gallery/' + run.conversationId + '/' + run.id,
+    views = (await (await fetch(route, { headers })).json()).outputs,
+    remove = outputIndex => fetch(app.url + '/api/studio/delete', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: run.conversationId, id: run.id, outputIndex }),
+    });
+  for (const index of [0, 1, 2]) {
+    const sent = await fetch(app.url + '/api/gallery/thumbnail', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'image/jpeg', 'X-Conversation-Id': run.conversationId, 'X-Run-Id': run.id, 'X-Output-Index': String(index) }, body: jpeg,
+    });
+    assert.equal(sent.status, 201);
+  }
+  assert.equal((await remove(1)).status, 200);
+  assert.deepEqual(await Promise.all(views.map(async view => (await fetch(app.url + view.originalUrl)).status)), [200, 404, 200]);
+  assert.deepEqual((await readdir(join(data, 'thumbnails'))).sort(), [0, 2].map(i => `${run.conversationId}.${run.id}.${i}.jpg`));
+  assert.equal((await fetch(route + '/1', { headers })).status, 404);
+  assert.deepEqual((await new Gallery({ historyDir }).get(run.conversationId, run.id)).outputs,
+    [run.outputs[0], { removed: true }, run.outputs[2]]);
+  assert.equal((await remove('0')).status, 400);
+  assert.equal((await remove(3)).status, 404);
+  assert.equal((await remove(0)).status, 200);
+  assert.equal((await fetch(app.url + views[2].originalUrl)).status, 200);
+  const project = await (await fetch(app.url + '/api/project-gallery/inbox?images=0&conversation=' + run.conversationId, { headers })).json();
+  assert.equal(project.partialRuns[0].outputs[2].originalUrl, views[2].originalUrl);
+  assert.equal((await remove(2)).status, 200);
+  assert.equal((await fetch(route, { headers })).status, 404);
+  for (const { source } of run.outputs) assert.deepEqual(await readFile(join(output, source.subfolder, source.filename)), png);
+});
+
 test('a creation stopped with its engine leaves nothing half-written: only the files of its own name go', async t => {
   const { leftTemporaries } = await import('../lib/generation-service.mjs');
   const root = await mkdtemp(join(tmpdir(), 'moodix-left-'));

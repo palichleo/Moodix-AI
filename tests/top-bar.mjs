@@ -65,11 +65,11 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   // Its name for a screen reader only: no title, no pills any more (pellicule-fil-maquette.md).
   assert.match(page, /^<section id="library-view" class="library-view" aria-labelledby="library-heading"><h1 id="library-heading" class="sr-only">Archives<\/h1><header class="library-head">/);
   // One line: the place of the fil, the number of takes, the kinds; then the sheet.
-  const order = ['id="library-thread"', 'id="library-total"', 'id="library-kinds"', 'id="library-grid"', 'id="library-empty"'].map(mark =>
+  const order = ['id="library-thread"', 'id="library-total"', 'id="library-search"', 'id="library-kinds"', 'id="library-grid"', 'id="library-empty"'].map(mark =>
     page.indexOf(mark),
   );
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
-  assert.match(page, /<header class="library-head"><div id="library-thread" class="library-thread"><\/div><span id="library-total" class="library-total">0 prise<\/span>/);
+  assert.match(page, /<span id="library-total" class="library-total" role="status">0 prise<\/span>/);
   assert.match(page, /<div id="library-kinds" class="library-kinds" role="radiogroup" aria-label="Type de création">/);
   assert.doesNotMatch(page, /<select|library-pill|library-projects|library-conversations|library-title/, 'no more pills nor title');
   // The fil is one element, put there by its module; in it, what the Pellicule shows of the conversations.
@@ -175,7 +175,7 @@ test('a page of its own: the conversation kept first, then the library on screen
   assert.equal(state.libraryProject, 'p1');
   assert.deepEqual(
     shown.map(options => options.project),
-    ['all', 'p1'],
+    [undefined, 'p1'],
   );
 });
 

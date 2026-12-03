@@ -11719,6 +11719,14 @@ body[data-view='library'] .library-view {
   color: var(--text-1);
   font: 400 14px/1.4 var(--font-ui);
 }
+.library-number {
+  color: var(--text-2);
+  font: 500 11px/1.4 var(--font-mono);
+  letter-spacing: 0.1em;
+}
+.library-number:empty {
+  display: none;
+}
 #library-view .library-meta {
   color: var(--text-2);
   font: 400 12px/1.4 var(--font-ui);
@@ -18413,7 +18421,7 @@ body[data-view='bobine'] .chat-panel {
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
-#bobine-view .montage-search {
+:is(#bobine-view, #library-view) .montage-search {
   flex: none;
   display: flex;
   align-items: center;
@@ -18425,16 +18433,16 @@ body[data-view='bobine'] .chat-panel {
   background: rgba(12, 11, 15, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
-#bobine-view .montage-search:focus-within {
+:is(#bobine-view, #library-view) .montage-search:focus-within {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.32);
 }
-#bobine-view .montage-search > svg {
+:is(#bobine-view, #library-view) .montage-search > svg {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--text-3);
 }
-#bobine-view .montage-search-words {
+:is(#bobine-view, #library-view) .montage-search-words {
   flex: 1 1 auto;
   min-width: 0;
   height: 30px;
@@ -18447,8 +18455,34 @@ body[data-view='bobine'] .chat-panel {
   font: 400 13px/1 var(--font-ui);
   outline: none;
 }
-#bobine-view .montage-search-words::placeholder {
+:is(#bobine-view, #library-view) .montage-search-words::placeholder {
   color: var(--text-4);
+}
+#library-view .library-head {
+  flex-wrap: wrap;
+}
+#library-view .montage-search {
+  flex: 0 1 255px;
+  min-width: 0;
+  align-self: center;
+  margin: 0 0 0 auto;
+}
+#library-view .library-kinds {
+  margin-left: 0;
+}
+@media (max-width: 720px) {
+  #library-view .library-head {
+    gap: 8px 12px;
+  }
+  #library-view .montage-search {
+    flex-basis: 100%;
+    order: 1;
+  }
+  #library-view .library-kinds {
+    max-width: 100%;
+    margin-left: auto;
+    overflow-x: auto;
+  }
 }
 #bobine-view .montage-filters {
   flex: none;

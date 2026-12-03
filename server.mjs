@@ -684,11 +684,12 @@ export async function createApplication({
         // A conversation that cannot be read leaves the others.
       }
     runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-    const count = runs.reduce((sum, run) => sum + run.outputs.length, 0);
+    const count = runs.reduce((sum, run) => sum + run.outputs.filter(output => !output.removed).length, 0);
     if (!count) return 0;
     const numbers = await takes.next(project, count);
     let at = 0;
-    for (const run of runs) await gallery.setTakes(run.conversationId, run.id, run.outputs.map(() => numbers[at++]));
+    for (const run of runs)
+      await gallery.setTakes(run.conversationId, run.id, run.outputs.map(output => output.removed ? null : numbers[at++]));
     return count;
   }
   // Small pictures of the creations, made by the page and kept here (lib/thumbnails.mjs).
@@ -804,7 +805,7 @@ export async function createApplication({
       const record = await gallery.get(ref.output_conversation ?? conversationId, ref.output_id, {
         includeImages: false,
       });
-      if (record.provider !== 'native' || !record.outputs[ref.output_index ?? 0])
+      if (record.provider !== 'native' || !record.outputs[ref.output_index ?? 0]?.source)
         throw problem('Le fichier original de ce résultat est indisponible.');
       const output = record.outputs[ref.output_index ?? 0];
       return {
@@ -883,13 +884,18 @@ export async function createApplication({
    * (`montages`): the question « Supprimer la prise 12 ? » says them before a take goes (public/take-delete.mjs).
    * A project whose montages cannot be read says none; the takes are listed all the same.
    */
-  async function withMontages(runs, projectOf) {
+  async function withMontages(runs, projectOf, byOutput = false) {
     const uses = new Map();
     return Promise.all(
       runs.map(async run => {
         const project = projectOf(run);
-        if (!uses.has(project)) uses.set(project, montages.uses(project).catch(() => new Map()));
-        const names = (await uses.get(project)).get(run.conversationId + '/' + run.id);
+        if (!uses.has(project)) uses.set(project, montages.uses(project, { byOutput }).catch(() => new Map()));
+        const index = await uses.get(project), key = run.conversationId + '/' + run.id;
+        if (byOutput && run.outputs.length > 1) return {
+          ...run,
+          outputs: run.outputs.map((output, i) => index.has(key + '/' + i) ? { ...output, montages: index.get(key + '/' + i) } : output),
+        };
+        const names = index.get(byOutput ? key + '/0' : key);
         return names?.length ? { ...run, montages: names } : run;
       }),
     );
@@ -903,7 +909,10 @@ export async function createApplication({
   const presence = () => outputPresence(outputDir);
   const shown = async runs => {
     const read = await presence();
-    return runs.filter(run => !read.gone(run));
+    return runs.map(run => ({
+      ...run,
+      outputs: run.outputs.map((output, index) => read.gone(run, index) ? { ...output, gone: true } : output),
+    })).filter(run => run.outputs.some(output => !output.gone));
   };
   const marked = (run, read) => (read.gone(run) ? { ...run, gone: true } : run);
   /**
@@ -952,7 +961,7 @@ export async function createApplication({
   function galleryView(record) {
     return {
       ...record,
-      outputs: record.outputs.map((output, index) => ({
+      outputs: record.outputs.map((output, index) => output.removed || output.gone ? output : ({
         ...output,
         ...(record.provider === 'native'
           ? {
@@ -1637,7 +1646,7 @@ export async function createApplication({
           index = 0;
         }
         const record = await gallery.get(conversationId, runId, { includeImages: false });
-        if (record.provider !== 'native' || !record.outputs[index]) throw problem('Sortie introuvable.', 404);
+        if (record.provider !== 'native' || !record.outputs[index]?.source) throw problem('Sortie introuvable.', 404);
         // `X-Replace`: made again, the one kept being black (see public/thumbnails.mjs).
         await thumbnails.write(Thumbnails.key(conversationId, runId, index), Buffer.concat(parts), {
           replace: req.headers['x-replace'] === '1' && req.headers['x-preview'] !== '1',
@@ -1809,8 +1818,11 @@ export async function createApplication({
         runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         // The number of the take to come (« PRISE 32 » on the screen of the Studio while it is made).
         // (0.6.583) Without the takes whose file was deleted by hand: their numbers are not given again.
+        const listed = (await withMontages(await shown(runs), () => project)).map(galleryView);
+        const partial = listed.filter(run => run.outputs[0].gone);
         return send(200, {
-          runs: (await withMontages(await shown(runs), () => project)).map(galleryView),
+          runs: listed.filter(run => !run.outputs[0].gone),
+          ...(partial.length ? { partialRuns: partial } : {}),
           nextTake: (await takes.last(project)) + 1,
         });
       }
@@ -1824,7 +1836,7 @@ export async function createApplication({
       if (req.method === 'GET' && path === '/api/takes/preview') {
         const project = projectId(requestURL.searchParams.get('project') || 'inbox'),
           { runs } = await gallery.list(requestURL.searchParams.get('conversation') || '', { includeImages: false }),
-          count = runs.reduce((sum, run) => sum + run.outputs.length, 0),
+          count = runs.reduce((sum, run) => sum + run.outputs.filter(output => !output.removed).length, 0),
           first = (await takes.last(project)) + 1;
         return send(200, { count, first, last: first + count - 1 });
       }
@@ -1864,7 +1876,7 @@ export async function createApplication({
         bobines.sort((a, b) => b.archived.at.localeCompare(a.archived.at));
         // (0.6.583) Without the takes whose file was deleted by hand.
         const kept = await shown(runs);
-        return send(200, { runs: (await withMontages(kept, run => run.projectId)).map(galleryView), bobines });
+        return send(200, { runs: (await withMontages(kept, run => run.projectId, true)).map(galleryView), bobines });
       }
       if (req.method === 'GET' && path.startsWith('/api/gallery/')) {
         const [, , , conversationId, runId, index] = path.split('/');
@@ -1883,7 +1895,7 @@ export async function createApplication({
         if (res.destroyed) return;
         // (0.6.583) Its file deleted by hand: the card of its message says so (public/generation-ui.mjs).
         if (index === undefined) return send(200, galleryView(marked(record, await presence())));
-        if (!/^\d+$/.test(index) || !record.outputs[Number(index)]) throw problem('Image introuvable.', 404);
+        if (!/^\d+$/.test(index) || !record.outputs[Number(index)]?.source) throw problem('Image introuvable.', 404);
         if (record.provider !== 'native')
           throw problem('Original ComfyUI non disponible : seule la copie compressée est conservée.', 410);
         await sendResourceMedia(req, res, await generatedMedia(outputDir, record.outputs[Number(index)].source));
@@ -2602,11 +2614,12 @@ export async function createApplication({
       // A creation leaves the Studio of its conversation (or the former Studio); its file stays in output.
       if (path === '/api/studio/delete') {
         if (runtime.active || clearingHistory || persistingGallery) throw problem('Une opération est en cours.', 409);
-        await gallery.remove(body.conversationId ?? STUDIO_ID, body.id);
+        const owner = body.conversationId ?? STUDIO_ID;
+        await gallery.remove(owner, body.id, body.outputIndex);
         // Its thumbnail goes with it (it would stay the cover of its conversation). (0.6.463) Its film too, once
         // read if it was being read.
-        await filmsDone(`${body.conversationId ?? STUDIO_ID}.${body.id}.`);
-        await thumbnails.forget(body.conversationId ?? STUDIO_ID, body.id).catch(() => {});
+        await filmsDone(`${owner}.${body.id}.`);
+        await thumbnails.forget(owner, body.id, body.outputIndex).catch(() => {});
         return send(200, { removed: body.id });
       }
       // « Enregistrer » of the Studio: the settings of a model as the Studio has them, kept apart

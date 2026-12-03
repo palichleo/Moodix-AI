@@ -428,7 +428,11 @@ export function setupAssets({
     if (Array.isArray(parameters.styles) && parameters.styles.length)
       row('LoRA', parameters.styles.map(style => `${String(style?.name ?? '').split(/[\\/]/).pop().replace(/\.safetensors$/i, '')} · ${String(style?.strength ?? 1).replace('.', ',')}`).join('\n')).classList?.add('media-lines');
     row('Seed', parameters.seed);
-    row('Date', record.createdAt ? new Date(record.createdAt).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null);
+    const created = record.createdAt && new Date(record.createdAt);
+    row('Date', created ? created.toLocaleString('fr-FR', {
+      day: 'numeric', month: 'short', year: created.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+      hour: '2-digit', minute: '2-digit',
+    }) : null);
     // How long it took to make (0.6.93), never « Durée » (the length of a clip): from its go to its
     // file. A take of before kept the engine's time alone: named so, never passed off as the whole.
     const took = takeTime(record);

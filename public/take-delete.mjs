@@ -20,10 +20,9 @@ const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son', obj
  * to the word before it (a no-break space): on a small take of the Sortie it went to a line of its own.
  */
 export function deleteWords(record, media, shown = null) {
-  // (0.6.596) A batch goes whole (its run is what is deleted): said so, never as the one take shown.
-  const count = record?.outputs?.length ?? 0;
-  if (count > 1) return `Supprimer ces ${count} prises ?`;
-  const take = record?.outputs?.[0]?.take;
+  const count = record?.outputs?.filter(output => !output.removed).length ?? 0;
+  if (record?.outputIndex === undefined && count > 1) return `Supprimer ces ${count} prises ?`;
+  const take = record?.outputs?.[record.outputIndex ?? 0]?.take;
   if (Number.isInteger(take)) return `Supprimer la prise ${take} ?`;
   if (Number.isInteger(shown)) return `Supprimer #${shown} ?`;
   return `Supprimer ${WHAT[media] ?? 'cette création'} ?`;
@@ -50,8 +49,9 @@ export function montageWords(names, short = false) {
  */
 export function deleteQuestion({ node, icon, record, media, shown = null, name, short = false, onKeep, onDelete }) {
   const words = deleteWords(record, media, shown),
-    note = montageWords(record?.montages),
-    shownNote = montageWords(record?.montages, short),
+    montages = record?.outputIndex === undefined ? record?.montages : record.outputs[record.outputIndex]?.montages,
+    note = montageWords(montages),
+    shownNote = montageWords(montages, short),
     ask = node('div', 'studio-item-confirm'),
     row = node('div', 'studio-confirm-row'),
     no = node('button', 'studio-confirm-no'),
