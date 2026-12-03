@@ -89,6 +89,7 @@ export function setupFirstLaunch({
     offer = null,
     shortcut = { available: false, exists: false, wanted: true },
     busy = '',
+    manualChoice = null,
     error = '',
     polling = false,
     installing = null,
@@ -239,7 +240,7 @@ export function setupFirstLaunch({
     if (!shown) return;
     live = {};
     const main = node('main', 'fl-main'),
-      screen = SCREENS[step]();
+      screen = manualChoice ?? SCREENS[step]();
     main.append(...screen);
     host.dataset.step = step;
     const back = held();
@@ -363,7 +364,7 @@ export function setupFirstLaunch({
         panel,
         ...(error ? [alert(error)] : []),
         foot(
-          () => go(way === 'local' ? 'local' : 'account'),
+          () => go(way === 'local' ? 'local' : provider ? 'account' : 'online'),
           primary('Installer', () => startInstall()),
         ),
       ];
@@ -503,7 +504,46 @@ export function setupFirstLaunch({
   // ------------------------------------------------------------------------------------------- the model
 
   async function choose(kind, initialPath = '') {
-    return post('files/choose', { kind, initialPath });
+    try {
+      return await post('files/choose', { kind, initialPath });
+    } catch (failure) {
+      if (failure.status !== 503) throw failure;
+    }
+    const title = {
+      model: 'Chemin du fichier GGUF',
+      projector: 'Chemin du projecteur de vision',
+      directory: 'Chemin du dossier des modèles',
+      engine: 'Chemin de llama-server',
+    }[kind];
+    return new Promise(resolve => {
+      const field = node('input', 'fl-input'),
+        line = node('div', 'fl-form-row');
+      field.type = 'text';
+      field.spellcheck = false;
+      field.value = initialPath;
+      field.placeholder = 'Chemin complet';
+      field.setAttribute('aria-label', title);
+      line.append(field);
+      const finish = path => {
+        manualChoice = null;
+        resolve({ path });
+      };
+      const submit = () => {
+        if (field.value.trim()) finish(field.value.trim());
+        else field.focus?.();
+      };
+      field.onkeydown = event => {
+        if (event.key === 'Enter') submit();
+        if (event.key === 'Escape') finish('');
+      };
+      manualChoice = [
+        node('h1', 'fl-title', title),
+        line,
+        foot(null, button('fl-back', 'Annuler', () => finish('')), button('fl-primary', 'Valider', submit)),
+      ];
+      render();
+      field.focus?.();
+    });
   }
   /** « Sur cet ordinateur »: its screen, and the file asked at once when none is chosen yet. */
   function chooseLocal() {
@@ -517,7 +557,7 @@ export function setupFirstLaunch({
     busy = 'file';
     render();
     try {
-      const chosen = await choose(kind);
+      const chosen = await choose(kind, files[kind]?.path);
       if (chosen.path) files[kind] = { path: chosen.path, size: chosen.size ?? null };
     } catch (failure) {
       error = failure.message;
@@ -899,7 +939,11 @@ export function setupFirstLaunch({
     render();
     try {
       const chosen = await choose('directory', setup.folder.path);
-      if (chosen.path) setup = await post('setup/folder', { path: chosen.path });
+      if (chosen.path) {
+        const next = await post('setup/folder', { path: chosen.path });
+        if (next.folder.path !== setup.folder.path) work.dictation = { state: 'waiting' };
+        setup = next;
+      }
     } catch (failure) {
       error = failure.message;
     } finally {
@@ -959,10 +1003,11 @@ export function setupFirstLaunch({
     return row(glyph, name, detail, end, part.state === 'error' ? 'is-error' : '');
   }
   /** « Installer »: each part in its turn (engine, dictation, Python); the others go on when one fails. */
-  function startInstall() {
+  async function startInstall() {
     started = true;
     go('install');
-    void installAll();
+    await installing;
+    await installAll();
   }
   function installAll() {
     installing ??= (async () => {
@@ -977,8 +1022,8 @@ export function setupFirstLaunch({
     });
     return installing;
   }
-  function set(id, patch) {
-    Object.assign(work[id], patch);
+  function set(id, patch, part = work[id]) {
+    Object.assign(part, patch);
     refresh();
   }
   async function retry(id) {
@@ -1017,32 +1062,36 @@ export function setupFirstLaunch({
       }
     },
     async dictation() {
+      // A late answer from the previous models folder belongs to its own installation.
+      const part = work.dictation,
+        update = patch => set('dictation', patch, part);
       try {
         let view = await get('dictation');
-        work.dictation.bytes = view.model?.bytes || 0;
-        if (view.installed && view.job?.state !== 'running') return set('dictation', { state: 'done' });
-        set('dictation', { state: 'running', received: 0, total: view.model?.left || 0, error: '' });
+        if (part !== work.dictation) return;
+        part.bytes = view.model?.bytes || 0;
+        if (view.installed && view.job?.state !== 'running') return update({ state: 'done' });
+        update({ state: 'running', received: 0, total: view.model?.left || 0, error: '' });
         if (view.job?.state !== 'running') await post('dictation/download', {});
         for (;;) {
           view = await get('dictation');
           const job = view.job ?? {};
-          if (job.state === 'running') set('dictation', { received: job.received || 0, total: job.total || 0 });
-          else if (view.installed) return set('dictation', { state: 'done' });
+          if (job.state === 'running') update({ received: job.received || 0, total: job.total || 0 });
+          else if (view.installed) return update({ state: 'done' });
           else if (job.state === 'error') throw Error(job.error || 'La dictée n’a pas pu être téléchargée.');
           else if (job.state === 'cancelled') throw Error('Téléchargement arrêté.');
           else if (job.state === 'done') throw Error('La dictée n’est pas complète.');
           await wait(POLL_MS);
         }
       } catch (failure) {
-        set('dictation', { state: 'error', error: failure.message });
+        update({ state: 'error', error: failure.message });
       }
     },
     async python() {
       try {
-        setup = await get('setup');
+        setup.python = (await get('setup')).python;
         if (setup.python.state === 'ready') return set('python', { state: 'done' });
         set('python', { state: 'running', error: '' });
-        if (setup.python.state !== 'installing') setup = await post('setup/python', {});
+        if (setup.python.state !== 'installing') setup.python = (await post('setup/python', {})).python;
         // Still « idle » many times over: the preparation stopped without a word (stopped from the settings).
         let idle = 0;
         for (;;) {
@@ -1053,7 +1102,7 @@ export function setupFirstLaunch({
           if (idle > 30) throw Error('La préparation de Python s’est arrêtée.');
           set('python', { detail: python.progress || '' });
           await wait(1500);
-          setup = { ...setup, python: (await get('setup')).python };
+          setup.python = (await get('setup')).python;
         }
       } catch (failure) {
         set('python', { state: 'error', error: failure.message });

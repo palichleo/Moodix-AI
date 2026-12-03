@@ -684,10 +684,11 @@ export async function createApplication({
       }
     runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     const count = runs.reduce((sum, run) => sum + run.outputs.length, 0);
-    if (!count) return;
+    if (!count) return 0;
     const numbers = await takes.next(project, count);
     let at = 0;
     for (const run of runs) await gallery.setTakes(run.conversationId, run.id, run.outputs.map(() => numbers[at++]));
+    return count;
   }
   // Small pictures of the creations, made by the page and kept here (lib/thumbnails.mjs).
   const thumbnails = await new Thumbnails(join(dataDir, 'thumbnails')).load();
@@ -3035,6 +3036,15 @@ export async function createApplication({
             const conversation = await history.read(item.id);
             // Moved, not changed: the pages that hold it go on saving on the revision they read (0.6.103).
             moved.push(historyView(await history.save({ ...conversation, projectId: 'inbox' }, { keepRevision: true, tab })));
+            // (0.6.596) Each in the journal, as a move by « Changer de projet ».
+            await history.note('déplacée', {
+              id: item.id,
+              title: conversation.title ?? '',
+              from: body.id,
+              to: 'inbox',
+              reason: 'projet supprimé',
+              tab,
+            });
           }
           // Its references follow its conversations.
           await resources.moveProject(body.id, 'inbox');
@@ -3058,9 +3068,21 @@ export async function createApplication({
           // Its takes take the numbers that follow in the project it joins: first, so that a move
           // stopped there is still to be made (asked again, it is made whole; saved first, it was
           // « already there » and its takes kept numbers the project had given to others).
-          if ((conversation.projectId || 'inbox') !== body.projectId) await renumber([body.id], body.projectId);
+          const from = conversation.projectId || 'inbox',
+            renumbered = from !== body.projectId ? await renumber([body.id], body.projectId) : 0;
           // Moved, not changed: its revision stays (0.6.103), the page that shows it saves on.
           const moved = historyView(await history.save({ ...conversation, projectId: body.projectId }, { keepRevision: true, tab }));
+          // (0.6.596) Written in the journal, with how many takes took new numbers: a move was said nowhere, and
+          // the numbers of a project that climbed could not be dated (report of 3/12).
+          if (from !== body.projectId)
+            await history.note('déplacée', {
+              id: body.id,
+              title: moved.title ?? '',
+              from,
+              to: body.projectId,
+              takes: renumbered,
+              tab,
+            });
           return send(200, { conversation: moved });
         } finally {
           clearingHistory = false;
@@ -3138,11 +3160,10 @@ export async function createApplication({
         if (clearingHistory) throw problem('Suppression de l’historique en cours.', 409);
         if (!preferences.saveHistory) throw problem('L’historique est désactivé.', 403);
         if (disablingHistory) throw problem('Désactivation de l’historique en cours.', 409);
-        const save = historySaves.then(async () => {
-          if (body.projectId !== undefined) await projects.require(body.projectId);
-          // `body.revision`: the one the page read; another written since is refused (409, `stale`, 0.6.103).
-          return history.save(body, { tab });
-        });
+        // `body.revision`: the one the page read; another written since is refused (409, `stale`, 0.6.103).
+        // (0.6.596) Its project is read only at its first save: a conversation kept stays where the disk has it
+        // (lib/history.mjs), only « Changer de projet » moves it (a stale page put it back, report of 3/12).
+        const save = historySaves.then(() => history.save(body, { tab, requireProject: id => projects.require(id) }));
         historySaves = save.catch(() => {});
         return send(200, { conversation: historyView(await save) });
       }

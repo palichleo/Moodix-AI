@@ -198,3 +198,75 @@ test('a manifest that is being read is still given its new numbers (the replacem
   await release;
   assert.deepEqual(JSON.parse(await readFile(manifest, 'utf8')).outputs.map(output => output.take), [8, 9]);
 });
+
+test('(0.6.596) a save never moves a conversation kept: a page holding an older project burns no number', async t => {
+  // Report of 3/12: a conversation moved by another tab (or the MCP) was put back in its former project by the
+  // next save of a page still holding that project, in silence; moved again, its takes took new numbers each time.
+  const dataDir = await folder(t, 'takes-stale'),
+    historyDir = join(dataDir, 'history');
+  const history = new History(historyDir),
+    talk = randomUUID();
+  await history.save({ id: talk, projectId: 'inbox', messages: [{ role: 'user', content: 'Un renard' }] });
+  const before = new Gallery({ historyDir });
+  await before.put(run(talk, '2026-12-01T00:00:00.000Z', 3), { persist: true });
+  let app;
+  try {
+    app = await createApplication({ port: 0, dataDir, historyDir });
+    const bootstrap = await (await fetch(app.url + '/api/bootstrap')).json();
+    const call = async (route, body) => {
+      const response = await fetch(app.url + '/api/' + route, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bootstrap.token}` },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    await call('preferences', { saveHistory: true });
+    const counters = async () => JSON.parse(await readFile(join(dataDir, 'takes.json'), 'utf8')).projects;
+    const takesOf = async () =>
+      (await call(`gallery/${talk}?images=0`)).body.runs.flatMap(item => item.outputs.map(output => output.take));
+    assert.deepEqual(await takesOf(), [1, 2, 3]);
+    const { project } = (await call('projects/save', { name: 'Fantasy' })).body;
+    // Moved by « Changer de projet » (here, by another tab): numbered again in it, said in the journal.
+    assert.equal((await call('projects/move', { id: talk, projectId: project.id })).status, 200);
+    assert.deepEqual(await takesOf(), [1, 2, 3]);
+    assert.deepEqual(await counters(), { inbox: 3, [project.id]: 3 });
+    // The page that showed it in « Sans projet » saves it: it stays in its project, the answer says which.
+    const saved = await call('history/save', {
+      id: talk,
+      projectId: 'inbox',
+      messages: [
+        { role: 'user', content: 'Un renard' },
+        { role: 'assistant', content: 'Voilà.' },
+      ],
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.conversation.projectId, project.id);
+    assert.equal(await history.projectOf(talk), project.id);
+    // Moved there again (the MCP, the window of the conversation): already there, no number given.
+    assert.equal((await call('projects/move', { id: talk, projectId: project.id })).status, 200);
+    assert.deepEqual(await takesOf(), [1, 2, 3]);
+    assert.deepEqual(await counters(), { inbox: 3, [project.id]: 3 }, 'never « PRISE 4 » for the same three takes');
+    // A conversation never kept goes where the page names it (its first save).
+    const fresh = randomUUID();
+    const first = await call('history/save', {
+      id: fresh,
+      projectId: project.id,
+      messages: [{ role: 'user', content: 'Un dragon' }],
+    });
+    assert.equal(first.body.conversation.projectId, project.id);
+    // The move is in the journal, with the takes numbered again; a save that changed nothing writes none.
+    const moves = (await readFile(join(dataDir, 'history-journal.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line))
+      .filter(entry => entry.event === 'déplacée');
+    assert.equal(moves.length, 1);
+    assert.deepEqual(
+      { id: moves[0].id, from: moves[0].from, to: moves[0].to, takes: moves[0].takes },
+      { id: talk, from: 'inbox', to: project.id, takes: 3 },
+    );
+  } finally {
+    await app?.close();
+  }
+});

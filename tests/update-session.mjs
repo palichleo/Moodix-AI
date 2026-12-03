@@ -76,7 +76,7 @@ test('a conversation taken back keeps the file of its attached images: it can be
           // As the page holds it: the model's copy, its file, the address it is shown by.
           { type: 'image_url', image_url: { url: pixels }, file, view: '/media/attachments/x?key=1' },
           // Just reopened: no copy made yet.
-          { type: 'image_url', file },
+          { type: 'image_url', file, ref: '#ref3', resource: 'c3333333-3333-4333-8333-333333333333' },
         ],
       },
     ],
@@ -90,7 +90,7 @@ test('a conversation taken back keeps the file of its attached images: it can be
   assert.deepEqual(saved.messages[0].content, [
     { type: 'text', text: 'Regarde' },
     { type: 'image_url', image_url: { url: pixels }, file },
-    { type: 'image_url', file },
+    { type: 'image_url', file, ref: '#ref3', resource: 'c3333333-3333-4333-8333-333333333333' },
   ]);
   assert.deepEqual(saved.images, [
     { name: 'a.png', url: pixels },

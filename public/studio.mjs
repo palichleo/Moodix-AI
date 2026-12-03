@@ -6915,7 +6915,12 @@ export function setupStudio({
         source: ref.resource_id
           ? { resource: ref.resource_id }
           : ref.output_id
-            ? { output: ref.output_id, ...(ref.output_conversation ? { conversation: ref.output_conversation } : {}) }
+            ? {
+                output: ref.output_id,
+                ...(ref.output_conversation ? { conversation: ref.output_conversation } : {}),
+                // (0.6.596) Its place in its run: the second picture of a batch was read as the first.
+                ...(ref.output_index > 0 ? { index: ref.output_index } : {}),
+              }
             : null,
         // An image joined to the message is neither a take nor a reference of the project: its
         // picture is the one the server gives for the card of the proposal (`preview`).
@@ -7551,14 +7556,19 @@ export function setupStudio({
 
   // ------------------------------------------------------------------ results
   const mediaOf = record => record.mediaType || 'image';
-  /** A creation as an input: its run, with its conversation when it is another of the project. */
-  const outputSource = record =>
+  /**
+   * A creation as an input: its run, with its conversation when it is another of the project. (0.6.596) And the
+   * take of a batch it stands for (`outputIndex`: one take of the Archives, Animer or Agrandir pressed on it): the
+   * first picture of the run was taken in its place.
+   */
+  const outputSource = record => {
     // A file put on the screen, kept as a reference of the project (inspectFile).
-    record.resource
-      ? { resource: record.resource }
-      : record.conversationId && record.conversationId !== conversation()
-        ? { output: record.id, conversation: record.conversationId }
-        : { output: record.id };
+    if (record.resource) return { resource: record.resource };
+    const index = record.outputIndex > 0 ? { index: record.outputIndex } : {};
+    return record.conversationId && record.conversationId !== conversation()
+      ? { output: record.id, conversation: record.conversationId, ...index }
+      : { output: record.id, ...index };
+  };
   /** What the screen shows: the creation just made or opened from the chat, else the last of its mode. */
   /**
    * The takes of the open conversation: the screen is that conversation's (16/11), with the settings
@@ -10057,7 +10067,7 @@ export function setupStudio({
     };
   }
   /** A take of the project as an input of the Studio (its picture, its name, its size). */
-  function creationInput(record, index = 0) {
+  function creationInput(record, index = record.outputIndex ?? 0) {
     const output = { ...record.outputs[index], ...measured.get(record.id) };
     return {
       source: { ...outputSource(record), ...(index > 0 ? { index } : {}) },

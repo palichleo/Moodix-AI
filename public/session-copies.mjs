@@ -6,6 +6,7 @@
  * the context meter) and kept in memory until the page closes. Nothing here touches the disk.
  */
 import { compressImage } from './images.mjs';
+import { imageReference } from './reference-tokens.mjs';
 import { prepareStoryboard } from './resource-preparation.mjs';
 
 const copies = new Map();
@@ -70,7 +71,9 @@ export function withoutCopies(messages) {
       ? {
           ...message,
           content: message.content.map(part =>
-            part.type === 'image_url' && part.file ? { type: 'image_url', file: part.file } : part,
+            part.type === 'image_url' && part.file
+              ? { type: 'image_url', file: part.file, ...imageReference(part) }
+              : part,
           ),
         }
       : message,

@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { readSSE } from '../public/stream.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as chatVideos from '../public/chat-videos.mjs';
+import { imageReference, withoutReference } from '../public/reference-tokens.mjs';
 import * as transcript from '../public/transcript.mjs';
 import { reflection, thoughtTime } from '../public/reflection.mjs';
 import { runSeries } from '../public/image-series.mjs';
@@ -220,6 +221,7 @@ function page({
   const node = (tag, className, words) => new El(tag, className, words);
   const context = {
     ...sessionCopies,
+    imageReference,
     ...chatVideos,
     ...transcript,
     ...detached,
@@ -3705,6 +3707,40 @@ test('a message of pictures alone is read back without words: « Décris les ima
   // Words of the user stay theirs, with pictures or without.
   assert.equal(read(shown.context.userContent('Décris le chat.', [image])).text, 'Décris le chat.');
   assert.equal(read('Décris les images.').text, 'Décris les images.');
+});
+
+test('editing a sent image then removing it removes its own reference, including after reopening', async t => {
+  const store = await historyStore(t),
+    resource = 'c3333333-3333-4333-8333-333333333333',
+    url = 'data:image/png;base64,iVBORw0KGgo=',
+    { file } = await store.addOriginal(ID, [Buffer.from('iVBORw0KGgo=', 'base64')]),
+    first = page({ store, state: { conversationId: ID, images: [{ name: 'chat.png', url, file, ref: '#ref3', resource }] } });
+  await first.send('Comparer #ref3 et #ref30');
+  assert.equal(first.requests.length, 1, JSON.stringify([first.notices, first.failures, first.views.at(-1)?.note.textContent]));
+  assert.deepEqual(plain(accepted(first.requests[0].messages).messages.at(-1).content[1]), { type: 'image_url', image_url: { url } });
+  const reopened = page({ store });
+  await reopened.context.loadConversation(ID);
+  for (const shown of [first, reopened]) {
+    shown.context.withoutReference = withoutReference;
+    runInNewContext(cut('function renderAttachments()', 'async function addFiles('), shown.context);
+    await shown.context.takeBack(false);
+    assert.equal(shown.state.images[0].resource, resource);
+    shown.$('attachments').children[0].children.at(-1).onclick();
+    assert.equal(shown.$('prompt').value, 'Comparer et #ref30');
+    assert.equal(shown.state.images.length, 0);
+  }
+});
+
+test('a streamed Markdown tool example keeps the rest of the answer across chunk boundaries', async () => {
+  for (const [before, after] of [['Exemple : `', '`, puis la suite.'], ['Exemple :\n~~~xml\n', '\n~~~\nPuis la suite.']]) {
+    const example = '<tool_call>{"name":"example"}</tool_call>',
+      reply = before + example + after,
+      chunks = [before, example, after, '\n<tool_', 'call>{"name":"leak"}'],
+      shown = page({ chat: () => chunks.flatMap(piece => said(piece)) });
+    await shown.send('Explique le format.');
+    assert.equal(shown.views.at(-1).body.textContent, reply);
+    assert.equal(shown.state.messages.at(-1).content, reply);
+  }
 });
 
 test('the copy an image was looked at with is for its turn: not sent again at the next message (0.6.341)', async t => {

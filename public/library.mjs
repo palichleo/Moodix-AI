@@ -64,11 +64,21 @@ export function lengthText(seconds) {
   const total = Math.round(seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
+/**
+ * (0.6.596) The file a tile shows: a run of several takes (a batch) is shown take by take, each with its place in
+ * the run (`outputIndex`, refresh). Only the first was shown, « 1 prise » for two, the second never opened.
+ */
+const outputOf = record => record.outputs?.[record.outputIndex ?? 0] ?? {};
+/** The runs of the server, a batch as one entry per take. */
+const byTake = runs =>
+  runs.flatMap(record =>
+    record.outputs?.length > 1 ? record.outputs.map((_, outputIndex) => ({ ...record, outputIndex })) : [record],
+  );
 /** The length of a creation, from its settings: a clip continued is as long as its file (take-length.mjs). */
 const secondsOf = takeSeconds;
 /** The shape of a creation, width over height: its file, its settings, or that of its kind. */
 const ratioOf = (record, media) => {
-  const output = record.outputs?.[0] ?? {},
+  const output = outputOf(record),
     width = output.width ?? record.parameters?.width,
     height = output.height ?? record.parameters?.height;
   if (width > 0 && height > 0) return width / height;
@@ -184,7 +194,7 @@ export function setupLibrary({
       playing.button.classList.remove('is-playing');
     }
     const audio = node('audio');
-    audio.src = record.outputs?.[0]?.originalUrl || '';
+    audio.src = outputOf(record).originalUrl || '';
     audio.onended = () => {
       button.classList.remove('is-playing');
       if (playing?.audio === audio) playing = null;
@@ -207,7 +217,8 @@ export function setupLibrary({
    */
   function build(record) {
     const media = mediaOf(record),
-      output = record.outputs?.[0] ?? {},
+      output = outputOf(record),
+      at = record.outputIndex ?? 0,
       card = node('article', 'library-tile' + (media === 'audio' ? ' is-sound' : '')),
       kept = { card, record };
     card.dataset.id = record.id;
@@ -215,7 +226,11 @@ export function setupLibrary({
     if (media !== 'audio') card.style?.setProperty?.('--ratio', ratioOf(record, media).toFixed(4));
     const pick = node('button', 'library-pick');
     pick.type = 'button';
-    pick.onclick = () => viewOutput(kept.record, 0, undefined, { list: () => shownList(), at: () => shownList().indexOf(kept.record) });
+    pick.onclick = () =>
+      viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
+        list: () => shownList(),
+        at: () => shownList().indexOf(kept.record),
+      });
     kept.pick = pick;
     kept.media = media;
     if (media === 'audio') {
@@ -248,15 +263,15 @@ export function setupLibrary({
       const picture = node('img');
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: output.thumbUrl || output.originalUrl || '' });
       // Served whole: a thumbnail is kept for the next time. That of a clip found black: made again.
-      if (!output.thumbUrl) picture.onload = () => void thumbnailOf(api, record, 0, picture);
-      else if (media === 'video') picture.onload = () => void healThumbnail(api, kept.record, 0, picture);
+      if (!output.thumbUrl) picture.onload = () => void thumbnailOf(api, record, at, picture);
+      else if (media === 'video') picture.onload = () => void healThumbnail(api, kept.record, at, picture);
       pick.append(picture);
     } else {
       // Its first picture only, of which a thumbnail is made for the next time; never a player of
       // the browser, not even from its menu (0.6.97): a click shows the take in its window.
       const clip = stillClip(node('video'));
       Object.assign(clip, { muted: true, preload: 'metadata', playsInline: true, src: (output.originalUrl || '') + '#t=0.1' });
-      clip.onloadeddata = () => void thumbnailOf(api, record, 0, clip);
+      clip.onloadeddata = () => void thumbnailOf(api, record, at, clip);
       pick.append(clip);
     }
     // On a clip, its length only (« 06.04 S »), at its bottom right.
@@ -351,7 +366,7 @@ export function setupLibrary({
     const next = shown[at] ?? shown[at - 1];
     if (next) cards.get(keyOf(next))?.pick.focus?.();
   }
-  const keyOf = record => record.id + '|' + (record.outputs?.[0]?.originalUrl || '');
+  const keyOf = record => record.id + '|' + (outputOf(record).originalUrl || '');
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
   // (0.6.160) And when the picture of one of its takes comes (a clip whose small picture was just made).
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
@@ -439,7 +454,7 @@ export function setupLibrary({
       kept.from.setAttribute('aria-label', 'Ouvrir la conversation : ' + titleOf(record.conversationId));
     }
     // For a screen reader, everything at once: its take (its kind without one), its prompt, where it was made and when.
-    const take = record.outputs?.[0]?.take;
+    const take = outputOf(record).take;
     // (0.6.348) Its number may change from one reading to the next (its conversation gone to another project, a
     // project deleted): the card is kept, « PRISE 7 » stayed at the head of a sound and on its bin.
     if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : 'SON';
@@ -552,7 +567,7 @@ export function setupLibrary({
     try {
       const result = await (await api('library?images=0' + open)).json();
       if (asked !== version) return;
-      runs = result.runs ?? [];
+      runs = byTake(result.runs ?? []);
       bobines = (result.bobines ?? []).filter(bobine => bobine?.archived);
       failed = '';
     } catch (error) {

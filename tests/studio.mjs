@@ -7010,6 +7010,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
       },
       { id: 'player', prompt: 'une joueuse', outputs: [{ originalUrl: '/player.png', thumbUrl: '/player.jpg' }] },
     ];
+  runs[1].outputs.push({ originalUrl: '/second-player.png', thumbUrl: '/second-player.jpg' });
   const drafted = 'A volleyball player takes the place of the penguin.',
     written =
       'A young woman in a navy volleyball jersey and black shorts flies over snowy peaks, arms spread wide, ' +
@@ -7028,7 +7029,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
       editable: { prompt: true, parameters: [{ key: 'seed', type: 'integer', value: 3 }], references: [[], []] },
       references: [
         { input: 'video', role: 'driving_video', as: 'source', output_id: 'penguin', roleLabel: 'Vidéo à suivre' },
-        { input: 'character', role: 'reference_image', as: 'reference', output_id: 'player', roleLabel: 'Personnage' },
+        { input: 'character', role: 'reference_image', as: 'reference', output_id: 'player', output_index: 1, roleLabel: 'Personnage' },
       ],
     },
     // Set by the page for a character it has just made: what the user asked.
@@ -7052,7 +7053,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
       draft: drafted,
       verb: 'replace_character',
       source: { output: 'penguin' },
-      reference: { output: 'player' },
+      reference: { output: 'player', index: 1 },
       conversationId: 'c1',
     });
     assert.equal(studio.prompt().value, written);
@@ -12868,10 +12869,11 @@ test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the So
     assert.equal(typeof studio.act, 'function');
     // From the Archives: the Studio comes on screen (open) and is asked at once, its tools and its takes unread.
     const opening = studio.open();
-    await studio.act(image('a', 1), 'animate');
+    const batch = { ...image('a', 1), outputs: [image('a', 1).outputs[0], image('b', 2).outputs[0]], outputIndex: 1 };
+    await studio.act(batch, 'animate');
     await opening;
     await settle();
-    assert.deepEqual(shown(body), ['video', '/a.jpg', 'Générer']);
+    assert.deepEqual(shown(body), ['video', '/b.jpg', 'Générer']);
     // From the viewer of the Sortie, the Studio on screen in Son: the page Vidéo, the picture in « Début ».
     page.mode(2);
     await studio.act(image('a', 1), 'animate');

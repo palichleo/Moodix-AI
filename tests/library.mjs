@@ -220,6 +220,29 @@ test('every project: each creation with its project and its conversation; a clic
   assert.deepEqual(f.opened, ['c2']);
 });
 
+test('archives show, count and open each output of a batch, and identify a deletion of the whole batch', async () => {
+  const batch = { ...RUNS[0], outputs: [
+    { take: 7, thumbUrl: '/first.jpg', originalUrl: '/first.png' },
+    { take: 8, thumbUrl: '/second.jpg', originalUrl: '/second.png' },
+  ] };
+  let opened;
+  const f = fixture({ runs: [batch], viewOutput: (record, index, blob, around) => { opened = { record, index, around }; }, remove: async () => true });
+  await f.library.show();
+  const grid = f.$('library-grid');
+  assert.equal(f.$('library-total').textContent, '2 prises');
+  assert.equal(f.library.count({ project: 'p1', media: 'image' }), 2);
+  assert.equal(find(grid, 'library-day-count').textContent, '2');
+  const picks = walk(grid).filter(item => item.className === 'library-pick');
+  assert.deepEqual(picks.map(pick => [pick.children[0].src, pick.getAttribute('aria-label').split(' · ')[0]]),
+    [['/first.jpg', 'Prise 7'], ['/second.jpg', 'Prise 8']]);
+  picks[1].onclick();
+  assert.equal(opened.index, 1);
+  assert.equal(opened.record.outputs[opened.index].originalUrl, '/second.png');
+  assert.equal(opened.around.at(), 1);
+  walk(grid).filter(item => item.className === 'library-del')[1].onclick();
+  assert.match(find(grid, 'studio-confirm-text').textContent, /2 prises/);
+});
+
 test('on a project: its takes, its conversations counted, one of them chosen, then all of them again', async () => {
   const f = fixture();
   await f.library.show({ project: 'p1' });

@@ -331,6 +331,44 @@ test('a save on an older revision than the disk’s is refused; moves and names 
   assert.equal((await save(conversation(id, 8))).status, 200);
 });
 
+test('a stale tab saves new messages in the current project, even after its previous project is deleted', async t => {
+  const { call } = await server(t, await folder(t));
+  const id = randomUUID();
+  const project = (await (await call('projects/save', { name: 'Destination' })).json()).project.id;
+  await call('history/save', { ...conversation(id, 1), projectId: 'inbox' });
+  await call('projects/move', { id, projectId: project });
+  const saved = await call('history/save', { ...conversation(id, 2), revision: 1, projectId: 'inbox' }, 'onglet-2');
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).conversation.projectId, project);
+  await call('projects/delete', { id: project, confirm: true });
+  const after = await call('history/save', { ...conversation(id, 3), revision: 2, projectId: project }, 'onglet-2');
+  assert.equal(after.status, 200);
+  const kept = await (await call('history/' + id)).json();
+  assert.equal(kept.projectId, 'inbox');
+  assert.equal(kept.messages.length, 3);
+  assert.equal((await call('history/save', { ...conversation(randomUUID(), 1), projectId: project })).status, 404);
+});
+
+test('a conversation just under the request limit can be reopened after saving and renaming', async t => {
+  const { call, historyDir } = await server(t, await folder(t));
+  const id = randomUUID(), limit = 20 * 1024 * 1024;
+  const messages = Array.from({ length: 220 }, () => ({ role: 'user', content: '' }));
+  const body = { id, messages };
+  const length = Math.floor((limit - Buffer.byteLength(JSON.stringify(body)) - 512) / messages.length);
+  for (const message of messages) message.content = 'a'.repeat(length);
+  assert.equal((await call('history/save', body)).status, 200);
+  // An indented file produced by 0.6.593 already exceeds the old read limit.
+  const path = join(historyDir, id, 'conversation.json');
+  const legacy = JSON.stringify(JSON.parse(await readFile(path, 'utf8')), null, 2);
+  assert.ok(Buffer.byteLength(legacy) > limit);
+  await writeFile(path, legacy);
+  assert.equal((await call('history/' + id)).status, 200);
+  assert.equal((await call('history/rename', { id, title: 'Grand historique' })).status, 200);
+  const restored = await (await call('history/' + id)).json();
+  assert.equal(restored.title, 'Grand historique');
+  assert.equal(restored.messages.at(-1).content.length, length);
+});
+
 test('the session of an update or « Redémarrer » keeps the revision read, and without the history the conversation set aside', () => {
   const message = { role: 'user', content: 'Un chat' },
     base = { messages: [message], images: [], conversationId: randomUUID(), prompt: '', title: 'Un chat', thinking: true };

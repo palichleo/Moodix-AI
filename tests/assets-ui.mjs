@@ -270,6 +270,21 @@ test('(0.6.477) the page of a take made with boxes', async t => {
   assert.equal(eye.removed, true);
 });
 
+test('the archive viewer steps between the numbered outputs of one generation', async t => {
+  const { ui, $ } = await fixture(t);
+  const record = { id: 'batch', conversationId: 'c1', outputs: [
+    { source: { filename: 'one.png' }, take: 7 },
+    { source: { filename: 'two.png' }, take: 8 },
+  ] };
+  const list = [0, 1].map(outputIndex => ({ ...record, outputIndex }));
+  await ui.viewOutput(list[0], 0, undefined, { list: () => list, at: () => 0 });
+  $('media-next').onclick();
+  assert.equal($('media-title').textContent, 'PRISE 8 · IMAGE');
+  assert.equal($('media-position').textContent, '2 / 2');
+  $('media-prev').onclick();
+  assert.equal($('media-title').textContent, 'PRISE 7 · IMAGE');
+});
+
 test('the arrow that had the focus gone (the first take, the last): the take itself takes it, the keys still move', async t => {
   const { ui, $ } = await fixture(t),
     record = {

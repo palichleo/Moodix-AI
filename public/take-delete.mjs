@@ -20,6 +20,9 @@ const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son', obj
  * to the word before it (a no-break space): on a small take of the Sortie it went to a line of its own.
  */
 export function deleteWords(record, media, shown = null) {
+  // (0.6.596) A batch goes whole (its run is what is deleted): said so, never as the one take shown.
+  const count = record?.outputs?.length ?? 0;
+  if (count > 1) return `Supprimer ces ${count} prises ?`;
   const take = record?.outputs?.[0]?.take;
   if (Number.isInteger(take)) return `Supprimer la prise ${take} ?`;
   if (Number.isInteger(shown)) return `Supprimer #${shown} ?`;

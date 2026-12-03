@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { comparedSource, imageCompare } from '../public/image-compare.mjs';
+import { comparedSource, imageCompare, loadSource } from '../public/image-compare.mjs';
 
 class Element {
   constructor(tag, className = '', text = '') {
@@ -38,6 +38,14 @@ class Element {
   }
 }
 const node = (tag, className, text) => new Element(tag, className, text);
+
+test('comparison reads the selected original in its own conversation, including older local references', async () => {
+  const record = { conversationId: 'current' };
+  const api = async route => new Response(route);
+  const source = { output_id: 'run', output_index: 2, output_conversation: 'earlier' };
+  assert.equal(await (await loadSource(api, record, source)).text(), 'gallery/earlier/run/2');
+  assert.equal(await (await loadSource(api, record, { output_id: 'local' })).text(), 'gallery/current/local/0');
+});
 
 test('only an image made from an original source image is compared', () => {
   const source = { input: 'source', output_id: 'abc', original: true, role: 'source_image' };

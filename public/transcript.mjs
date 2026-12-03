@@ -7,6 +7,9 @@ import { layoutCaption, layoutTitle } from './layout-boxes.mjs';
 
 // The same mark as while a reply arrives: only what is unmistakably a call written as text.
 const CALL_AS_TEXT = /<tool_call>\s*(?:<function=|\{)|(?:^|\n)<function=\w+>/;
+// (0.6.596) The same for the page while a reply arrives (public/app.js); without tools on offer, any of the tags.
+export const CALL_WRITTEN = CALL_AS_TEXT;
+export const ANY_CALL_WRITTEN = /<tool_call>|<function=/;
 const MADE = {
   create_image: 'Image',
   create_video: 'Vidéo',
@@ -121,8 +124,70 @@ export function closedCalls(messages) {
 /** A saved reply without the tool call the model wrote as text instead of making it. */
 export function spokenText(content) {
   if (typeof content !== 'string') return '';
-  const cut = content.search(CALL_AS_TEXT);
+  const cut = callAt(content);
   return (cut < 0 ? content : content.slice(0, cut)).trimEnd();
+}
+
+/**
+ * (0.6.596) Where a call written as text begins (-1: none), out of the code of the reply: a call shown as an example
+ * in a block of code (``` or ~~~) or between backticks is none. Cut there, the example went, and the whole rest of
+ * the reply with it, on the screen and in the history. `open`: while the reply still arrives, backticks not closed
+ * yet are code (their end is to come); once it is written, they are read as Markdown reads them, as text.
+ */
+export function callAt(text, pattern = CALL_AS_TEXT, { open = false } = {}) {
+  const code = codeRanges(text, open),
+    search = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
+  for (const match of text.matchAll(search)) {
+    // (`(?:^|\n)` takes the line break before it: the call itself begins after it.)
+    const at = match.index + (match[0].startsWith('\n') ? 1 : 0);
+    if (!code.some(([from, to]) => at >= from && at < to)) return match.index;
+  }
+  return -1;
+}
+
+/** The places of `text` that are code: its fenced blocks, then what is between backticks out of them. */
+function codeRanges(text, open) {
+  const ranges = [],
+    plain = [];
+  let offset = 0,
+    fence = null,
+    start = 0,
+    plainStart = 0;
+  for (const line of text.split('\n')) {
+    const end = offset + line.length + 1,
+      mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) {
+      // Closed by a line of the same mark, as long or longer, and nothing else.
+      if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !line.slice(mark[0].length).trim()) {
+        ranges.push([start, end]);
+        fence = null;
+        plainStart = end;
+      }
+    } else if (mark && !(mark[1][0] === '`' && line.slice(mark[0].length).includes('`'))) {
+      fence = mark[1];
+      start = offset;
+      plain.push([plainStart, offset]);
+    }
+    offset = end;
+  }
+  // A block never closed goes to the end, as Markdown shows it.
+  if (fence) ranges.push([start, text.length + 1]);
+  else plain.push([plainStart, text.length]);
+  for (const [from, to] of plain) {
+    const runs = [...text.slice(from, to).matchAll(/`+/g)];
+    for (let index = 0; index < runs.length; index++) {
+      const length = runs[index][0].length,
+        close = runs.findIndex((run, other) => other > index && run[0].length === length);
+      if (close >= 0) {
+        ranges.push([from + runs[index].index, from + runs[close].index + length]);
+        index = close;
+      } else if (open) {
+        ranges.push([from + runs[index].index, to + 1]);
+        break;
+      }
+    }
+  }
+  return ranges;
 }
 
 /**

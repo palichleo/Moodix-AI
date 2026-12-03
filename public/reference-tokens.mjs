@@ -4,6 +4,17 @@
  * that a named image reaches the generator (lib/cited-resources.mjs), read it as such.
  */
 
+export const RESOURCE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const REFERENCE_LABEL = /^#ref[1-9]\d{0,5}$/;
+
+/** Project reference of an attached image, when known by the page that saved it. */
+export function imageReference({ ref, resource }) {
+  return {
+    ...(typeof ref === 'string' && REFERENCE_LABEL.test(ref) ? { ref } : {}),
+    ...(typeof resource === 'string' && RESOURCE_ID.test(resource) ? { resource } : {}),
+  };
+}
+
 /** `text` with `label` written between `start` and `end` (the selection), spaced; the caret after. */
 export function withReference(text, label, start = text.length, end = start) {
   const before = text.slice(0, start),

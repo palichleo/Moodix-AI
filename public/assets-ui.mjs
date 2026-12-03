@@ -192,7 +192,8 @@ export function setupAssets({
     const list = around?.list?.() ?? [],
       at = placeOf(list, shownTake),
       next = list[at + by];
-    if (next) void viewOutput(next, 0, undefined, around);
+    // (0.6.596) A take of a batch shown by itself (the Archives): its own picture, not the first of its run.
+    if (next) void viewOutput(next, next.outputIndex ?? 0, undefined, around);
   }
   $('media-prev').onclick = () => step(-1);
   $('media-next').onclick = () => step(1);

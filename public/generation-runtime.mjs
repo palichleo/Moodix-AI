@@ -20,8 +20,13 @@ export function replacedAgain(request, record) {
   for (const ref of record?.parameters?.references ?? []) {
     const role = ref.as ?? as[ref.role];
     if (!role || found[role]) continue;
+    // (0.6.596) With its place in its run: the second face of a batch was taken again as the first.
     if (ref.output_id)
-      found[role] = { output: ref.output_id, ...(ref.output_conversation ? { conversation: ref.output_conversation } : {}) };
+      found[role] = {
+        output: ref.output_id,
+        ...(ref.output_conversation ? { conversation: ref.output_conversation } : {}),
+        ...(Number.isInteger(ref.output_index) && ref.output_index > 0 ? { index: ref.output_index } : {}),
+      };
     else if (ref.resource_id) found[role] = { resource: ref.resource_id };
     else if (Number.isInteger(ref.image)) found[role] = { image: ref.image };
   }

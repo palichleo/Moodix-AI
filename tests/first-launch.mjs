@@ -77,6 +77,7 @@ function firstLaunch({
   status = {},
   // The window to choose a file closed with nothing chosen.
   file = true,
+  routes = {},
 } = {}) {
   const page = { config, status, host: new Element('section'), asked: [], done: [] };
   page.room = { room: { room: 'velours', grain: 'film' }, watermark: 'eclipse' };
@@ -123,6 +124,7 @@ function firstLaunch({
       active: 'c',
       status: { remote: { name: 'Claude Opus 5.5' } },
     }),
+    ...routes,
   };
   page.ui = setupFirstLaunch({
     api: async (route, body) => {
@@ -406,6 +408,99 @@ test('under way at an earlier launch, its model chosen: it goes on from « Insta
     ['Python et ses librairies', 'Prêt'],
   ]);
   assert.equal(page.posted('llama/install').length, 0, 'its engine there already');
+});
+
+for (const inFlight of [false, true]) {
+  test(`changing the folder rechecks dictation after its ${inFlight ? 'pending' : 'completed'} check`, async () => {
+    let folder = FOLDER.path;
+    const folders = ['E:/A', 'E:/B'], installed = new Set([FOLDER.path, 'E:/A']);
+    const oldCheck = Promise.withResolvers(), newDownload = Promise.withResolvers();
+    const page = firstLaunch({
+      config: { modelPath: 'C:/chat.gguf', enginePath: 'C:/llama-server.exe' },
+      python: { available: false, state: 'idle', bytes: 0 },
+      routes: {
+        'files/choose': () => ({ path: folders.shift() }),
+        'setup/folder': ({ path }) => ({ folder: { path: (folder = path) }, python: { available: false } }),
+        dictation: async () => {
+          const present = installed.has(folder);
+          if (inFlight && folder === 'E:/A') await oldCheck.promise;
+          return { installed: present, job: { state: 'idle' } };
+        },
+        'dictation/download': async () => {
+          await newDownload.promise;
+          installed.add(folder);
+        },
+      },
+    });
+    page.ui.sync(true, { resume: true });
+    await settle();
+    await page.click('fl-back', 'Retour');
+    await page.click('fl-act', 'Changer');
+    await page.click('fl-primary', 'Installer');
+    if (!inFlight) assert.deepEqual(page.parts().at(-1), ['Dictée', 'Prêt']);
+    await page.click('fl-back', 'Retour');
+    await page.click('fl-act', 'Changer');
+    await page.click('fl-primary', 'Installer');
+    oldCheck.resolve();
+    await settle();
+    try {
+      assert.deepEqual(page.parts().at(-1), ['Dictée', 'En cours']);
+      await page.click('fl-primary', 'Continuer');
+      await page.click('fl-primary', 'Continuer');
+      assert.equal(one(page.host, 'fl-start').attributes['aria-disabled'], 'true');
+    } finally {
+      newDownload.resolve();
+    }
+    await settle();
+    assert.ok(installed.has('E:/B'));
+    assert.equal(one(page.host, 'fl-start').attributes['aria-disabled'], undefined);
+  });
+}
+
+test('resuming a remote setup allows going back and choosing a service', async () => {
+  const page = firstLaunch({ status: { remote: { id: 'my-service', name: 'Mon service' } } });
+  page.ui.sync(true, { resume: true });
+  await settle();
+  await page.click('fl-back', 'Retour');
+  await page.click('fl-back', 'Retour');
+  await page.click('fl-card', 'Claude');
+  one(page.host, 'fl-input').value = 'sk-ant-essai';
+  await page.click('fl-primary', 'Enregistrer');
+  assert.equal(page.title(), 'Où ranger les modèles ?');
+  assert.deepEqual(page.posted('remote/provider'), [{ provider: 'claude', key: 'sk-ant-essai' }]);
+});
+
+test('without a native picker the GGUF, projector, models folder and llama-server paths can be typed', async () => {
+  const page = firstLaunch({
+    engine: [{ state: 'error', error: NO_BUILD }, { state: 'error', error: NO_BUILD }],
+    routes: {
+      'files/choose': () => {
+        throw Object.assign(new Error('Aucun sélecteur disponible (zenity ou kdialog). Vous pouvez saisir le chemin directement.'), { status: 503 });
+      },
+    },
+  });
+  const enterPath = async path => {
+    one(page.host, 'fl-input').value = path;
+    await page.click('fl-primary', 'Valider');
+  };
+  page.ui.sync(true);
+  await settle();
+  await page.click('fl-card', 'Sur cet ordinateur');
+  await enterPath('/home/test/Mon modèle.gguf');
+  await page.click('fl-act', 'Parcourir…');
+  await enterPath('/home/test/mmproj.gguf');
+  await page.click('fl-primary', 'Continuer');
+  assert.deepEqual(page.posted('models/add'), [{
+    name: 'Mon modèle', modelPath: '/home/test/Mon modèle.gguf', projectorPath: '/home/test/mmproj.gguf',
+  }]);
+  await page.click('fl-act', 'Changer');
+  await enterPath('/mnt/modeles');
+  assert.deepEqual(page.posted('setup/folder'), [{ path: '/mnt/modeles' }]);
+  await page.click('fl-primary', 'Installer');
+  await page.click('fl-act', 'Choisir un llama-server…');
+  await enterPath('/usr/local/bin/llama-server');
+  assert.equal(page.config.enginePath, '/usr/local/bin/llama-server');
+  assert.deepEqual(page.parts()[0], ['Moteur du chat', 'Prêt']);
 });
 
 test('the room of a disk: « 412 Go »; read on the nearest folder that is there', async () => {

@@ -16,7 +16,10 @@ export function comparedSource(record) {
 export async function loadSource(api, record, source, signal) {
   if (source.attachment) return (await api(`attachments/${record.conversationId}/${source.attachment}`, undefined, { signal })).blob();
   if (source.output_id !== undefined) {
-    const route = `gallery/${record.conversationId}/${source.output_id}/${source.output_index ?? 0}`;
+    // (0.6.596) In the conversation it was made in: an image of chat A enlarged in chat B was asked of B (404),
+    // and « Avant » never came.
+    const where = source.output_conversation || record.conversationId,
+      route = `gallery/${where}/${source.output_id}/${source.output_index ?? 0}`;
     return (await api(route, undefined, { signal })).blob();
   }
   const { resources = [] } = await (await api('resources', undefined, { signal })).json();

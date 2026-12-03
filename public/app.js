@@ -1,5 +1,5 @@
 import { refreshLight, showTakeReady } from './room.mjs';
-import { withReference, withoutReference } from './reference-tokens.mjs';
+import { imageReference, withReference, withoutReference } from './reference-tokens.mjs';
 import { markReferences, removedNotice, setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
 import { setupLibrary } from './library.mjs';
@@ -25,7 +25,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { setupCopy } from './copy.mjs';
-import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, callNote, closedCalls, conversationTitle, lastExchange, refusedLine, settledNotes, spokenText } from './transcript.mjs';
+import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, callAt, callNote, closedCalls, conversationTitle, lastExchange, refusedLine, settledNotes, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -569,6 +569,11 @@ function persistConversation(conversationId = state.conversationId) {
       );
       // Where it is now: it may have been set aside, or taken back, meanwhile.
       const now = holderOf(id);
+      if (conversation.projectId && conversation.projectId !== projectId && now.projectId === projectId) {
+        now.projectId = conversation.projectId;
+        if (now === state) state.studio?.conversationChanged?.({ moved: true });
+        void projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
+      }
       if (now.conversationId === id && (!now.archiveSnapshot || now.archiveSnapshot === snapshot)) now.historyDirty = false;
       // The bar says the name the history keeps (the one given by the user, else its first message).
       if (state.conversationId === id && typeof conversation.title === 'string' && conversation.title)
@@ -800,6 +805,7 @@ function savedUser(message) {
       .filter(part => part.type === 'image_url')
       .map((part, index) => ({
         name: `Image enregistrée ${index + 1}`,
+        ...imageReference(part),
         ...(part.image_url?.url ? { url: part.image_url.url } : {}),
         ...(part.file ? { file: part.file, view: part.view } : {}),
       })),
@@ -3450,6 +3456,7 @@ function userContent(text, images) {
         { type: 'text', text: text || 'Décris les images.' },
         ...images.map(image => ({
           type: 'image_url',
+          ...imageReference(image),
           ...(image.url ? { image_url: { url: image.url } } : {}),
           ...(image.file ? { file: image.file, view: image.view } : {}),
         })),
@@ -4227,10 +4234,9 @@ async function sendMessage(event) {
           delta = choice?.delta || {};
         if (!leaked) output += delta.content || '';
         if (!leaked) {
-          // With tools on offer, only what is unmistakably a call (a reply may quote the tags).
-          const cut = output.search(
-            allowTools ? /<tool_call>\s*(?:<function=|\{)|(?:^|\n)<function=\w+>/ : /<tool_call>|<function=/,
-          );
+          // With tools on offer, only what is unmistakably a call (a reply may quote the tags). (0.6.596) Never one
+          // shown in code, as an example: backticks not closed yet are code until the rest comes (callAt).
+          const cut = callAt(output, allowTools ? CALL_WRITTEN : ANY_CALL_WRITTEN, { open: true });
           if (cut >= 0) {
             output = output.slice(0, cut).trimEnd();
             leaked = true;
@@ -4240,6 +4246,14 @@ async function sendMessage(event) {
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
       });
+      // (0.6.596) Written whole: backticks left open are text, as Markdown shows them; a call after them is cut.
+      if (!leaked) {
+        const cut = callAt(output, allowTools ? CALL_WRITTEN : ANY_CALL_WRITTEN);
+        if (cut >= 0) {
+          output = output.slice(0, cut).trimEnd();
+          leaked = true;
+        }
+      }
       // The stream ended: the Éclipse rests (a tool, or the answer written).
       view.waiting = false;
       markThinking(view, false);
@@ -5574,6 +5588,9 @@ function actOnTake(record, index, action) {
   // press, and the Studio went to the newest take of the conversation. Pressed over the Chat, that line, as before.
   const chat = state.view === 'chat' || document.body.dataset.chat === 'open',
     studio = !chat && (action === 'animate' || action === 'extend');
+  // (0.6.596) The take shown in the viewer, not the first of its run: the second picture of a batch was animated
+  // as its first. The Studio reads it as `outputIndex` (public/studio.mjs, outputSource).
+  if (index > 0 && record.outputIndex !== index) record = { ...record, outputIndex: index };
   if (studio && state.view === 'studio') return void actInStudio(record, action);
   // (0.6.260) Agrandir and Interpoler go to the Studio: not through the Chat (shown for a moment between the
   // Archives and the Studio), and not at all while the Studio makes a take (said here).

@@ -19,6 +19,7 @@ import {
 } from '../public/transcript.mjs';
 import { citedMessage } from '../lib/cited-resources.mjs';
 import * as chatVideos from '../public/chat-videos.mjs';
+import { imageReference } from '../public/reference-tokens.mjs';
 import { leavingQuestion } from '../public/detached-takes.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
@@ -35,6 +36,15 @@ test('a call the model wrote as text is not read back from the history', () => {
   assert.equal(spokenText(quoted), quoted);
   assert.equal(spokenText(''), '');
   assert.equal(spokenText(undefined), '');
+  for (const example of [
+    'Exemple : `<tool_call>{"name":"test"}</tool_call>`.',
+    'Exemple :\n````xml\n<tool_call>\n<function=test>\n```\n````',
+    'Exemple :\n~~~xml\n<function=test>\n~~~',
+  ]) {
+    const reply = example + '\nLa suite.';
+    assert.equal(spokenText(reply), reply);
+    assert.equal(spokenText(reply + '\n' + leaked), reply);
+  }
 });
 
 test('a generation that left no media is told in the user’s words, not the model’s', () => {
@@ -166,6 +176,7 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
   const done = [];
   const context = {
     ...chatVideos,
+    imageReference,
     lastExchange,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,

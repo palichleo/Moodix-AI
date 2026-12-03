@@ -990,14 +990,14 @@ test('a replacement made from a creation of another conversation says where to f
   const record = {
     parameters: {
       references: [
-        { input: 'video', role: 'driving_video', output_id: 'clip', output_conversation: 'other' },
-        { input: 'character', role: 'reference_image', output_id: 'face' },
+        { input: 'video', role: 'driving_video', output_id: 'clip', output_conversation: 'other', output_index: 2 },
+        { input: 'character', role: 'reference_image', output_id: 'face', output_index: 1 },
       ],
     },
   };
   assert.deepEqual(replacedAgain({ tool: 'replace_character' }, record), {
-    source: { output: 'clip', conversation: 'other' },
-    reference: { output: 'face' },
+    source: { output: 'clip', conversation: 'other', index: 2 },
+    reference: { output: 'face', index: 1 },
   });
 });
 
