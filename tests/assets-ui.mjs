@@ -68,6 +68,17 @@ class Element {
     return false;
   }
 }
+/**
+ * (0.6.610) What a line of the panel says: its text, or for the pieces of a take (small pictures with their number,
+ * which go to the line) the numbers of their takes, « PRISE 2, PRISE 3 », as the line said them before.
+ */
+const said = item =>
+  item.className === 'media-pieces'
+    ? item.children
+        .map(chip => chip.children.at(-1).textContent)
+        .map(number => (number === '·' ? 'Une création' : 'PRISE ' + number))
+        .join(', ')
+    : item.textContent;
 // (0.6.598) `gallery(route, options)`: the originals of the takes, as the server gives them.
 async function fixture(t, { gallery = null } = {}) {
   const previous = globalThis.document,
@@ -174,13 +185,13 @@ test('output details expose full prompts, workflow, seed and available parameter
   assert.equal($('media-position').textContent, '2 / 3');
   // The prompt whole, with Copier; then Modèle, Format, Résolution, Seed, Date and how long it took.
   assert.equal($('media-prompt').textContent, record.prompt);
-  const texts = $('media-metadata').children.map(item => item.textContent);
+  const texts = $('media-metadata').children.map(said);
   assert.deepEqual(texts.filter((_, at) => at % 2 === 0), ['Modèle', 'Format', 'Résolution', 'Seed', 'Date', 'Temps de génération']);
   assert.ok(texts.includes(record.workflowName));
   assert.ok(texts.includes('42'));
   assert.ok(texts.includes('1024 × 768'));
   // The rest under « Plus de détails »: its file, its id, its parameters.
-  const more = $('media-more-list').children.map(item => item.textContent);
+  const more = $('media-more-list').children.map(said);
   assert.ok(more.includes('result.png'));
   assert.ok(more.includes('run'));
   assert.ok(more.some(text => text.includes('1024')));
@@ -463,7 +474,7 @@ test('the file of a take opened is said with its sub-folder of the output folder
       outputs: [{ source, width: 1024, height: 1024 }],
     }),
     file = () => {
-      const more = $('media-more-list').children.map(item => item.textContent);
+      const more = $('media-more-list').children.map(said);
       return more[more.indexOf('Fichier') + 1];
     },
     saved = [],
@@ -532,9 +543,98 @@ test('a take made with LoRAs of the user names them among its settings, by their
     outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
   };
   await ui.viewOutput(record, 0, undefined, { list: () => [record], at: () => 0 });
-  const texts = $('media-metadata').children.map(item => item.textContent);
+  const texts = $('media-metadata').children.map(said);
   assert.deepEqual(texts.filter((_, at) => at % 2 === 0), ['Modèle', 'Format', 'Résolution', 'LoRA', 'Seed', 'Date', 'Temps de génération']);
   assert.equal(texts[texts.indexOf('LoRA') + 1], '70sSCiFiKrea2Raw · 0,8\nkrea2_detail_slider · 1');
+  // (0.6.610) One a line, each whole in its bubble (cut by « … » when longer than the panel); the line itself none.
+  const lines = $('media-metadata').children[texts.indexOf('LoRA') + 1];
+  assert.deepEqual(
+    lines.children.map(line => [line.textContent, line.title]),
+    [
+      ['70sSCiFiKrea2Raw · 0,8', '70sSCiFiKrea2Raw · 0,8'],
+      ['krea2_detail_slider · 1', 'krea2_detail_slider · 1'],
+    ],
+  );
+  assert.equal(lines.title, undefined);
+});
+
+test('(0.6.610) the pieces of a take: a small picture each with its number, found where its take is', async t => {
+  // A take made from a start image, an end image and three subjects: five small pictures, the subjects on one line
+  // that goes to the line; each opens its take. One that is not among those shown is read from its conversation, once.
+  const read = [];
+  const made = (n, conversationId = 'conversation') => ({
+    id: 'take-' + n,
+    conversationId,
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + n,
+    parameters: {},
+    outputs: [{ source: { filename: n + '.png' }, thumbUrl: '/thumb/' + n, take: n }],
+  });
+  const { ui, $ } = await fixture(t, {
+    gallery: route => {
+      read.push(route);
+      return Response.json({ runs: [made(4, 'elsewhere'), made(5, 'elsewhere')] });
+    },
+  });
+  const from = (role, n, conversation) => ({
+      role,
+      output_id: 'take-' + n,
+      ...(conversation ? { output_conversation: conversation } : {}),
+    }),
+    lora = 'un-nom-de-lora-vraiment-tres-long-qui-ne-tient-pas-dans-le-panneau.safetensors';
+  const shown = {
+    id: 'shown',
+    conversationId: 'conversation',
+    mediaType: 'video',
+    workflowName: 'LTX 2.5',
+    prompt: 'Un phare',
+    createdAt: '2026-12-05T10:00:00Z',
+    parameters: {
+      seed: 7,
+      width: 1344,
+      height: 768,
+      references: [
+        from('start_image', 1),
+        from('end_image', 2),
+        from('msr_image', 3),
+        from('msr_image', 4, 'elsewhere'),
+        from('msr_image', 5, 'elsewhere'),
+      ],
+      styles: [{ name: lora, strength: 0.8 }],
+    },
+    outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 9 }],
+  };
+  const list = [shown, made(1), made(2), made(3)];
+  await ui.viewOutput(shown, 0, undefined, { list: () => list, at: () => 0 });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const items = $('media-metadata').children,
+    at = label => items.findIndex(item => item.textContent === label) + 1;
+  assert.equal(said(items[at('Image de début')]), 'PRISE 1');
+  assert.equal(said(items[at('Image de fin')]), 'PRISE 2');
+  assert.equal(said(items[at('Sujet')]), 'PRISE 3, PRISE 4, PRISE 5');
+  // Read once for the two subjects of the other conversation.
+  assert.deepEqual(read, ['gallery/elsewhere?images=0']);
+  const chips = items[at('Sujet')].children;
+  assert.deepEqual(
+    chips.map(chip => [chip.children[0].src, chip.title, chip.disabled]),
+    [
+      ['/thumb/3', 'Prise 3', false],
+      ['/thumb/4', 'Prise 4', false],
+      ['/thumb/5', 'Prise 5', false],
+    ],
+  );
+  assert.equal(chips[0].attributes['aria-label'], 'Ouvrir la prise 3 (Sujet)');
+  // The long name of a LoRA on its line, whole in its bubble.
+  assert.equal(items[at('LoRA')].children[0].title, lora.replace('.safetensors', '') + ' · 0,8');
+  // A click opens the take of the piece: the subject of the other conversation, its own window.
+  chips[1].onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal($('media-title').textContent, 'PRISE 4 · IMAGE');
+  // Each part of the panel stays within its width (moodix.css).
+  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
+  assert.match(css, /#original-dialog \.media-information \{\r?\n  overflow-x: hidden;\r?\n\}/);
+  assert.match(css, /#original-dialog #media-metadata dd\.media-pieces \{\r?\n  display: flex;\r?\n  flex-wrap: wrap;/);
+  $('original-close').onclick();
 });
 
 test('the window of a take names what it was made from by the role it played: « Sujet », no more « Référence » (0.6.190)', async t => {
@@ -552,7 +652,7 @@ test('the window of a take names what it was made from by the role it played: «
   });
   const list = [made(1), made(2), made(3), made(5, 'video')];
   const lines = () => {
-    const texts = $('media-metadata').children.map(item => item.textContent);
+    const texts = $('media-metadata').children.map(said);
     return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
   };
   const open = async (workflowName, references, mediaType = 'video') => {
@@ -608,7 +708,7 @@ test('the window of a take says how long it took to make, apart from « Durée �
   });
   // Its lines as the window shows them, by their label.
   const lines = id => {
-    const texts = $(id).children.map(item => item.textContent);
+    const texts = $(id).children.map(said);
     return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
   };
   await ui.viewOutput(take({ generation_time: { total_ms: 125400, prepare_ms: 3100, engine_ms: 122300 }, generation_duration_ms: 122300 }), 0);
@@ -649,7 +749,7 @@ test('(0.6.198) the page of a take says « Prompt enrichi » and « Enrichir le 
     outputs: [{ source: { filename: 'image.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
   });
   const lines = () => {
-    const texts = $('media-more-list').children.map(item => item.textContent);
+    const texts = $('media-more-list').children.map(said);
     return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
   };
   await ui.viewOutput(take({ expandPrompt: true, expanded_prompt: 'A white lighthouse at dusk, its lamp lit.' }), 0);
@@ -722,7 +822,7 @@ test('(0.6.211) the window of a take names its camera after what it was made fro
     outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 4 }],
   });
   const lines = id => {
-    const texts = $(id).children.map(item => item.textContent);
+    const texts = $(id).children.map(said);
     return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
   };
   const first = { id: 'take-1', conversationId: 'conversation', mediaType: 'image', workflowName: 'Krea 2', prompt: 'x', parameters: {}, outputs: [{ source: { filename: '1.png' }, take: 1 }] },
@@ -812,7 +912,7 @@ test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its pictur
   await ui.viewOutput(object, 0, undefined, { list: () => [object, image], at: () => 0 });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal($('media-title').textContent, 'PRISE 4 · OBJET 3D');
-  const texts = $('media-metadata').children.map(item => item.textContent),
+  const texts = $('media-metadata').children.map(said),
     rows = Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
   // Capture 2a: Modèle, Image de départ, Finesse; never a format, a size in pixels nor a length.
   assert.deepEqual([rows['Modèle'], rows['Image de départ'], rows['Finesse'], rows['Seed']], [

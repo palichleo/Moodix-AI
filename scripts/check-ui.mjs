@@ -1457,6 +1457,160 @@ try {
     await run('Chat après la planche', () => click('#chat-open'), view('chat'));
   }
   /**
+   * (0.6.610) The panel of a take with many pieces: a take made from a start image, an end image and five subjects,
+   * with a LoRA of a very long name, opened from the Archives at four sizes of the window. Nothing goes past the side
+   * of its panel, which scrolls down only; the subjects are small pictures with their number that go to the line; the
+   * long name is cut by « … », whole in its bubble. The pictures are drawn by the page (nothing of the user's); the
+   * take is the clip of the steps of the clips when the browser recorded one, else an image.
+   */
+  async function mediaPieces() {
+    const picture = await js(`(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }),
+        context = canvas.getContext('2d');
+      context.fillStyle = '#3d5a6b';
+      context.fillRect(0, 0, 64, 64);
+      context.fillStyle = '#e2b866';
+      context.fillRect(16, 16, 32, 32);
+      return canvas.toDataURL('image/png').split(',')[1] || null;
+    })()`).catch(() => null);
+    if (!picture) return void console.log('Pièces d’une prise sautées : ce navigateur ne dessine pas d’image.');
+    const conversation = randomUUID(),
+      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      pieces = Array.from({ length: 7 }, () => randomUUID()),
+      shown = randomUUID(),
+      clip = existsSync(join(data, 'output', 'video', 'verification-tall.webm')),
+      at = Date.now() + 60000,
+      lora = 'un-nom-de-lora-vraiment-tres-long-pour-voir-si-le-panneau-de-la-prise-deborde-encore.safetensors',
+      file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
+      screen = (width, height) =>
+        send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-piece.png'), Buffer.from(picture, 'base64'));
+    for (const [n, id] of pieces.entries())
+      await gallery.put(
+        {
+          id,
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Pièce ' + (n + 1),
+          parameters: { width: 64, height: 64 },
+          createdAt: new Date(at - (10 - n) * 1000).toISOString(),
+          outputs: [{ source: file('verification-piece.png', 'image'), take: 501 + n, width: 64, height: 64 }],
+        },
+        { persist: true },
+      );
+    const roles = ['start_image', 'end_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image'];
+    await gallery.put(
+      {
+        id: shown,
+        conversationId: conversation,
+        provider: 'native',
+        ...(clip ? { mediaType: 'video' } : {}),
+        workflowId: 'verification',
+        workflowName: 'Vérification d’un nom de modèle beaucoup trop long pour tenir sur la ligne du panneau',
+        prompt: 'Une prise faite de sept pièces',
+        parameters: {
+          seed: 7,
+          width: 432,
+          height: 768,
+          ...(clip ? { frames: 12, fps: 12 } : {}),
+          references: pieces.map((id, n) => ({ role: roles[n], output_id: id })),
+          styles: [{ name: lora, strength: 0.8 }],
+        },
+        createdAt: new Date(at).toISOString(),
+        outputs: [
+          clip
+            ? { source: file('verification-tall.webm', 'video'), take: 508, width: 432, height: 768 }
+            : { source: file('verification-piece.png', 'image'), take: 508, width: 64, height: 64 },
+        ],
+      },
+      { persist: true },
+    );
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: conversation, messages: [{ role: 'user', content: 'Une prise de sept pièces' }] }),
+      });
+    if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    // Its panel as the screen shows it: what goes past its side, what it scrolls sideways, its pieces and their lines.
+    const panel = `(() => {
+      const panel = document.querySelector('#original-dialog[open] .media-information');
+      if (!panel) return null;
+      const box = panel.getBoundingClientRect(), out = [];
+      for (const element of panel.querySelectorAll('*')) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5))
+          out.push((element.className || element.tagName) + ' ' + Math.round(rect.right - box.right));
+      }
+      const chips = [...panel.querySelectorAll('#media-metadata .media-piece')],
+        subjects = chips.filter(chip => chip.closest('dd').previousElementSibling?.textContent === 'Sujet'),
+        lines = new Set(subjects.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
+        named = panel.querySelector('#media-metadata dd.media-lines > span'),
+        model = panel.querySelector('#media-metadata dd.is-value');
+      return JSON.stringify({
+        sideways: panel.scrollWidth - panel.clientWidth,
+        out: out.slice(0, 4),
+        chips: chips.length,
+        drawn: chips.filter(chip => chip.querySelector('img')?.naturalWidth > 0 && !chip.disabled).length,
+        subjects: subjects.length,
+        lines,
+        cut: named ? named.scrollWidth > named.clientWidth : null,
+        tip: named?.dataset.tip || named?.getAttribute('title') || '',
+        modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
+      });
+    })()`;
+    await run(
+      'Prise de sept pièces : ouverte depuis les Archives',
+      async () => {
+        await screen(1280, 720);
+        await wait(200);
+        if (!(await click('#library-open'))) return false;
+        await wait(300);
+        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
+        await click('#library-kinds [data-kind="all"]');
+        // The newest take of all: at the top of the sheet, once it is laid out there.
+        await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
+        const tile = `#library-grid .library-tile[data-id="${shown}"] .library-pick`;
+        if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 3000))) return false;
+        return click(tile);
+      },
+      dialog('original-dialog'),
+      { within: 3000 },
+    );
+    for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
+      await run(
+        `Prise de sept pièces : rien ne dépasse du panneau (${width} × ${height})`,
+        () => screen(width, height),
+        async () => {
+          // (Its pictures once they are read.)
+          const whole = seen => (seen && JSON.parse(seen).drawn === 7 ? seen : false),
+            read = JSON.parse((await until(() => js(panel).then(whole), 3000)) || (await js(panel)) || 'null'),
+            wanted = [];
+          if (!read) wanted.push('pas de panneau');
+          else {
+            if (read.sideways > 0) wanted.push('le panneau défile de côté : ' + read.sideways + ' px');
+            if (read.out.length) wanted.push('dépasse du panneau : ' + read.out.join(', '));
+            if (read.chips !== 7 || read.drawn !== 7) wanted.push(`pièces : ${read.drawn} dessinées sur ${read.chips}`);
+            if (read.subjects !== 5 || read.lines < 2)
+              wanted.push(`les cinq sujets ne vont pas à la ligne (${read.lines} ligne)`);
+            if (read.cut !== true) wanted.push('le nom du LoRA n’est pas coupé');
+            if (!read.tip.startsWith('un-nom-de-lora-vraiment-tres-long'))
+              wanted.push('le nom entier du LoRA manque à sa bulle');
+            if (read.modelCut !== true) wanted.push('le nom du modèle n’est pas coupé, ou sa bulle manque');
+          }
+          for (const what of wanted) problems.push([step, 'état', what]);
+          return wanted.length === 0;
+        },
+      );
+    await screen(1280, 720);
+    await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
+    await run('Chat après les pièces', () => click('#chat-open'), view('chat'));
+  }
+  /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
    * drawn by the page itself (a canvas: nothing of the user's). In the Studio: its size at the bottom right of the
    * image, « Comparer » 8 px under the actions; under the pointer, the round loupe of 200 px centred on it, the image
@@ -4224,6 +4378,8 @@ try {
   await objects();
   // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
   await archivesSheet();
+  // (0.6.610) The panel of a take with many pieces and a long name of LoRA: nothing past its side.
+  await mediaPieces();
   await send('Fetch.disable');
   laidOut = false;
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);

@@ -11998,6 +11998,90 @@ body[data-view='library'] .library-view {
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+/* (0.6.610) Nothing goes past the side of the panel, which never grows wider and scrolls down only: a value stays on
+   one line, cut by « … » (whole in its bubble); the pieces of a take (start image, end image, subjects) are small
+   pictures of 24 px with their number, side by side, going to the line: the line grows in height, never in width. */
+#original-dialog .media-information {
+  overflow-x: hidden;
+}
+#original-dialog .media-information > :not(.media-actions) {
+  min-width: 0;
+  max-width: 100%;
+}
+#original-dialog #media-metadata {
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  column-gap: 12px;
+}
+#original-dialog #media-metadata dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog #media-metadata dd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#original-dialog #media-metadata dd.media-lines {
+  white-space: normal;
+}
+#original-dialog #media-metadata dd.media-lines > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog #media-metadata dd.media-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 5px 0;
+  white-space: normal;
+}
+#original-dialog .media-piece {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px 0 3px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(238, 232, 222, 0.05);
+  color: var(--text-1);
+  font: 400 11.5px/1 var(--font-mono);
+}
+#original-dialog .media-piece:hover:not(:disabled) {
+  background: rgba(238, 232, 222, 0.1);
+}
+#original-dialog .media-piece:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#original-dialog .media-piece-picture {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: rgba(238, 232, 222, 0.06);
+  object-fit: cover;
+}
+#original-dialog #media-more-list dd.is-value,
+#original-dialog .media-conversation {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-actions {
+  flex-wrap: wrap;
+}
+#original-dialog #media-error {
+  overflow-wrap: anywhere;
+}
 .media-more > summary {
   display: inline-flex;
   align-items: center;
