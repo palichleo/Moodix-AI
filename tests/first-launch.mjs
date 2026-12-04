@@ -1,8 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { NO_BUILD, NO_FILE, SHORTCUT, STEPS, setupFirstLaunch, spaceText } from '../public/first-launch.mjs';
 import { diskSpace, pythonView } from '../lib/first-launch.mjs';
 import { NO_GRAIN } from '../public/interface-settings.mjs';
+
+// (0.6.601) The first launch decided once, as the page starts: the model removed later in the settings showed it over
+// them. Its lines of updateControls, run as they are.
+test('(0.6.601) removing the selected model never reopens a completed first launch', async () => {
+  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const controls = app.slice(
+    app.indexOf('  if (state.booted) {', app.indexOf('function updateControls()')),
+    app.indexOf("  $('cancel').setAttribute('aria-label', cancelLabel);"),
+  );
+  const dataset = {},
+    calls = [];
+  const state = { booted: true, setup: 'done', config: { enginePath: 'llama-server', modelPath: '' } };
+  const update = () =>
+    runInNewContext(controls, {
+      state,
+      s: {},
+      document: { body: { dataset } },
+      firstLaunch: null,
+      firstLaunchPage: () => ({ sync: (...args) => calls.push(args) }),
+    });
+  update();
+  assert.equal(dataset.setup, 'done');
+  assert.equal(calls.length, 0);
+  // An older installation already had a local model before it was added to the first launch.
+  delete state.setupOpen;
+  state.setup = '';
+  state.config.modelPath = 'selected.gguf';
+  update();
+  state.config.modelPath = '';
+  update();
+  assert.equal(dataset.setup, 'done');
+  assert.equal(calls.length, 0);
+  // No model at the start, or a first launch under way: shown, and taken up where it was.
+  for (const setup of ['', 'open']) {
+    delete state.setupOpen;
+    state.setup = setup;
+    update();
+    assert.equal(dataset.setup, 'open');
+    assert.equal(calls.at(-1)[1].resume, setup === 'open');
+  }
+  // « Commencer »: the page of every day, even without a model yet.
+  assert.match(app, /onDone: \(\) => \{\r?\n {6}state\.setup = 'done';\r?\n {6}state\.setupOpen = false;/);
+});
 
 // (0.6.591) The first launch, a page of its own (claude_design/premier-lancement): Modèle → Dossier → Installation →
 // Salle → Prêt.

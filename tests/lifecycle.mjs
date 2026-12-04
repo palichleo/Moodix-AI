@@ -36,14 +36,19 @@ test('bootstrap identifies Atelier and exposes launcher attachment state', async
   assert.equal(boot.controlled, false);
 });
 test('the launcher gets a short answer: who runs here, without the workflow catalog', async t => {
-  const { app, boot } = await fixture(t);
+  const { app, boot, api } = await fixture(t);
   const brief = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
   for (const key of ['application', 'installationId', 'sourceRevision', 'token', 'version', 'controlled', 'updating'])
     assert.deepEqual(brief[key], boot[key], key);
   assert.equal(brief.status.state, 'stopped');
   assert.equal(brief.status.busy, false);
   for (const key of ['workflows', 'generation', 'config', 'models']) assert.equal(key in brief, false, key);
-  assert.ok(Array.isArray(boot.workflows), 'the page still gets everything');
+  // (0.6.601) The page's answer has its settings, not the catalog of the models of creation, which it reads from
+  // /api/generation: the start of the page waited 2.2 s for it on his computer, for nothing it read.
+  assert.equal('workflows' in boot, false);
+  assert.equal(typeof boot.generation.enabled, 'boolean');
+  assert.equal(typeof boot.runner.state, 'string');
+  assert.ok(Array.isArray((await (await api('generation')).json()).workflows), 'the catalog where the page reads it');
 });
 test('closing the launcher control connection stops the application and releases its port', async t => {
   const { app, api } = await fixture(t);

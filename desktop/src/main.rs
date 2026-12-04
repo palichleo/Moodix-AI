@@ -6,10 +6,15 @@
 //   vue : rien ne change dans les pages (elles se mesurent à 100vh). Ses coins arrondis et son liseré sont dessinés
 //   dans la page (public/moodix.css, `html[data-fenetre='cadre']`), car une vue ne s'arrondit pas. (0.6.592) La barre
 //   et le cadre ont la couleur du fond de la page, celle de la salle choisie (tint) : seul le liseré se voit.
-// - Devant elle, l'écran de démarrage (dist/index.html), jusqu'à ce que la page se dise prête : ses polices, le
-//   Studio et ses images sont alors chargés, et rien ne se dessine en deux fois (sa demande du 1/12).
+// - Devant elle, l'écran de démarrage (dist/index.html). (0.6.601) La scène du démarrage (dist/scene.js), réglée sur
+//   l'horloge du lancement de ce programme : l'écran de démarrage la montre dès sa première image ; la page la pose
+//   aussi dès la sienne (scene.js, dansLaPage), et quand elle l'a dessinée, l'écran de démarrage se ferme sans que
+//   rien ne change (relay). La page montre ensuite ses morceaux quand ils sont prêts, puis l'Éclipse rejoint la
+//   barre (fly). Une page d'avant la 0.6.601 garde le comportement d'avant : l'écran reste jusqu'à ce qu'elle se
+//   dise prête.
+//   Les temps de chaque lancement sont notés (data/demarrage.json) : la scène prévoit sur ceux de cet ordinateur.
 // - Le serveur : celui qui tourne déjà est repris tel quel (et laissé ouvert à la fin) ; sinon le lanceur de Moodix
-//   (scripts/launch.mjs) est démarré, et arrêté proprement à la fin (/api/shutdown).
+//   (scripts/launch.mjs) est démarré, (0.6.601) avant même la fenêtre, et arrêté proprement à la fin (/api/shutdown).
 // - Une seule fenêtre de Moodix (0.6.588) : Moodix.exe relancé alors qu'il tourne (rangé près de l'horloge, ou encore
 //   en train de démarrer) ne démarre rien ; il demande à celui qui tourne de remettre sa fenêtre devant, puis s'arrête
 //   (claim). Jamais deux serveurs sur le même dossier.
@@ -21,13 +26,14 @@
 //   MOODIX_ROOT : le dossier de Moodix (par défaut, celui où se trouve ce programme). MOODIX_PORT : son port (8787).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::PageLoadEvent;
@@ -58,6 +64,21 @@ const UNDER: [&str; 2] = ["page", "splash"];
 // Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
 const START: Duration = Duration::from_secs(90);
 const READY_WITHIN: Duration = Duration::from_secs(25);
+// (0.6.601) Le serveur est demandé tous les dixièmes de seconde (trois avant). Un serveur de cet ordinateur accepte une
+// connexion aussitôt : au lancement, s'il n'a rien accepté en 150 ms, rien n'écoute. L'Éclipse de l'écran de
+// démarrage s'efface sur place devant une page d'avant la 0.6.601 (dist/scene.js, EFFACE), puis il se ferme.
+const POLL: Duration = Duration::from_millis(100);
+const PROBE: Duration = Duration::from_millis(150);
+const FADE: Duration = Duration::from_millis(470);
+// (0.6.601) La scène du démarrage, posée dans la page (dansLaPage) et lue par l'écran de démarrage et la barre.
+const SCENE: &str = include_str!("../dist/scene.js");
+// L'Éclipse de la barre (dist/bar.html : la barre de 40 px, son bouton de 40 px à 3 px du bord, l'icône de 18 px),
+// dans la fenêtre : son centre et sa taille, la cible du vol de l'Éclipse de la page.
+const ECLIPSE: (f64, f64, f64) = (23.0, 20.0, 18.0);
+// Les temps des derniers lancements, gardés pour les prévoir (data/demarrage.json) : la scène en prend les médianes.
+const LAUNCHES: &str = "demarrage.json";
+const KEPT: usize = 40;
+const MISPLACED: &str = "Moodix.exe doit rester dans le dossier de Moodix : remettez-le à sa place.";
 // La petite fenêtre de la fermeture : sa taille, son écart aux bords, le temps qu'elle reste.
 const NOTICE: (f64, f64) = (340.0, 76.0);
 const NOTICE_GAP: f64 = 16.0;
@@ -75,22 +96,38 @@ const CLOSING: &str = "moodix ferme";
 const CLAIM_WITHIN: Duration = Duration::from_secs(30);
 // Posé dans la petite fenêtre de la fermeture quand la création est finie et que Moodix se ferme (dist/notice.html).
 const NOTICE_END: &str = "window.moodixFin = true;";
-// Le titre que la page prend quand elle est prête (WATCH) : la fenêtre le lit, personne ne le voit. (0.6.592) Suivi
-// du fond de sa salle, « Moodix · prêt · #0c0b0e », de nouveau à chaque salle choisie : un seul titre dit tout, car
-// deux titres posés l'un après l'autre peuvent n'être lus qu'une fois.
-const READY: &str = "Moodix · prêt";
+// Ce que la page dit à la fenêtre, par son titre (WATCH) : la fenêtre le lit, personne ne le voit. Un seul titre dit
+// tout, car deux titres posés l'un après l'autre peuvent n'être lus qu'une fois : « Moodix », puis ses mots séparés
+// par « · ». (0.6.592) « prêt » et le fond de sa salle, de nouveau à chaque salle choisie : « Moodix · prêt ·
+// #0c0b0e ». (0.6.601) Avant, ce que dit la scène du démarrage (dist/scene.js) : « scène » (dessinée dans la page),
+// « utilisable », « vol » et le départ du vol (ou « vol place », l'Éclipse effacée sur place) :
+// « Moodix · scène · utilisable · vol 1764972000123.4 640 351 104 23 20 18 · prêt · #0c0b0e ».
+const READY: &str = "prêt";
+const SHOWN: &str = "scène";
+const USABLE: &str = "utilisable";
+const FLIGHT: &str = "vol ";
 // (0.6.592) Le titre de « Fermer l'application » (Paramètres) : le serveur est arrêté, la fenêtre se ferme aussi.
 const CLOSED: &str = "Moodix · fermé";
 // Posé dans la page de Moodix à sa création : elle n'a aucun droit sur la fenêtre, elle dit seulement « prête »
 // quand son démarrage est fini (public/app.js, firstScreens : `data-ready` sur <html>), le fond de sa salle
-// (`data-room`, public/room.mjs), et qu'elle a arrêté Moodix (`window.moodixFermer`, public/app.js).
+// (`data-room`, public/room.mjs), et qu'elle a arrêté Moodix (`window.moodixFermer`, public/app.js). (0.6.601) La
+// scène y ajoute ses mots (`window.moodixDire`), tous gardés dans le titre.
 const WATCH: &str = r#"(() => {
   if (location.hostname !== '127.0.0.1') return;
+  const words = { scene: '', utilisable: '', vol: '', pret: '' };
   let closed = false;
-  const said = () => {
-    if (closed) return;
+  const title = () => {
+    if (!closed) document.title = ['Moodix', ...Object.values(words).filter(Boolean)].join(' · ');
+  };
+  window.moodixDire = (key, said) => {
+    if (!(key in words)) return;
+    words[key] = String(said);
+    title();
+  };
+  const ready = () => {
     const fond = getComputedStyle(document.documentElement).getPropertyValue('--room-bg').trim().toLowerCase();
-    document.title = 'Moodix · prêt' + (/^#[0-9a-f]{6}$/.test(fond) ? ' · ' + fond : '');
+    words.pret = 'prêt' + (/^#[0-9a-f]{6}$/.test(fond) ? ' · ' + fond : '');
+    title();
   };
   window.moodixFermer = () => {
     closed = true;
@@ -98,7 +135,7 @@ const WATCH: &str = r#"(() => {
   };
   const watch = () => {
     const root = document.documentElement;
-    const look = () => root.dataset.ready && said();
+    const look = () => root.dataset.ready && ready();
     new MutationObserver(look).observe(root, { attributes: true, attributeFilter: ['data-ready', 'data-room'] });
     look();
   };
@@ -126,10 +163,36 @@ const FRAMED: &str = r#"(() => {
   }).observe(document, { childList: true });
 })();"#;
 
+/// (0.6.601) Ce que la fenêtre voit du démarrage : les temps (ms depuis le lancement de ce programme), notés pour la
+/// prochaine fois (data/demarrage.json), et ce que l'écran de démarrage doit savoir s'il se charge après.
+#[derive(Default)]
+struct Boot {
+    server: Option<u64>,
+    page: Option<u64>,
+    usable: Option<u64>,
+    ready: Option<u64>,
+    // L'échec, à dire à l'écran de démarrage (moodixEchec) : redit quand il a fini de se charger, car un échec très
+    // tôt (Node.js absent, Moodix.exe déplacé) arrive avant lui.
+    failure: Option<String>,
+    // L'écran de démarrage a laissé la place à la page.
+    relayed: bool,
+    // Le dernier vol transmis à la barre (le titre le redit à chaque changement).
+    flight: String,
+    // Ce lancement est noté.
+    noted: bool,
+}
+
 struct Server {
     port: u16,
-    // Le lanceur démarré par cette fenêtre ; rien quand Moodix tournait déjà.
-    child: Mutex<Option<Child>>,
+    // (0.6.601) Le lancement de ce programme : l'horloge de la scène (ms depuis 1970, et le même instant ici), sa
+    // sorte (« froid », « ouvert » : le serveur tournait déjà, « maj » : le premier après une mise à jour), la version.
+    began: Instant,
+    depart: f64,
+    sorte: &'static str,
+    version: String,
+    boot: Mutex<Boot>,
+    // Le lanceur démarré par cette fenêtre ; rien quand Moodix tournait déjà. (0.6.601) Démarré avant la fenêtre.
+    child: Arc<Mutex<Option<Child>>>,
     // La fenêtre est rangée près de l'horloge.
     hidden: AtomicBool,
     // Le numéro de la dernière petite fenêtre de fermeture montrée.
@@ -156,14 +219,102 @@ fn frame(view: &Webview, full: bool) {
     let _ = view.eval(format!("window.moodixCadre?.({full})"));
 }
 
-/// La couleur de la salle enregistrée (Paramètres › Interface), avant que la page soit là : rien ne change de
-/// couleur à son arrivée. Sans dossier, sans fichier ou salle inconnue : la Salle.
-fn saved_room() -> Color {
+/// La salle enregistrée (Paramètres › Interface), avant que la page soit là : rien ne change de couleur à son
+/// arrivée. Sans dossier, sans fichier ou salle inconnue : la Salle. (0.6.601) Son nom aussi, que la scène pose dans
+/// la page dès sa première image (le fond et les coins du cadre).
+fn saved_room() -> (&'static str, Color) {
     let room = root()
         .and_then(|folder| std::fs::read_to_string(folder.join("data").join("preferences.json")).ok())
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|saved| saved["room"]["room"].as_str().map(String::from));
-    ROOMS.iter().find(|(name, _)| Some(*name) == room.as_deref()).unwrap_or(&ROOMS[0]).1
+    *ROOMS.iter().find(|(name, _)| Some(*name) == room.as_deref()).unwrap_or(&ROOMS[0])
+}
+
+/// (0.6.601) L'heure, en ms depuis 1970 : celle que les pages lisent (performance.timeOrigin + performance.now()).
+fn epoch_ms() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|since| since.as_secs_f64() * 1000.0).unwrap_or(0.0)
+}
+
+/// (0.6.601) Le temps depuis le lancement de ce programme, en ms.
+fn elapsed(handle: &AppHandle) -> u64 {
+    handle.state::<Server>().began.elapsed().as_millis() as u64
+}
+
+/// (0.6.601) Quelque chose écoute sur ce port : une connexion, rien de plus. Un serveur de cet ordinateur l'accepte
+/// aussitôt ; s'il ne l'a pas fait en 150 ms, rien n'écoute (Windows peut, lui, mettre une seconde à le dire).
+fn listening(port: u16) -> bool {
+    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), PROBE).is_ok()
+}
+
+/// (0.6.601) La version de Moodix dans son dossier (package.json).
+fn version_of(folder: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(folder.join("package.json")).ok()?;
+    Some(serde_json::from_str::<Value>(&text).ok()?["version"].as_str()?.to_string())
+}
+
+/// (0.6.601) Les lancements notés sur cet ordinateur (data/demarrage.json), les plus récents à la fin ; aucun sans
+/// fichier, ou s'il est illisible.
+fn launches(folder: &std::path::Path) -> Vec<Value> {
+    std::fs::read_to_string(folder.join("data").join(LAUNCHES))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|saved| saved["lancements"].as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(Value::is_object)
+        .collect()
+}
+
+/// (0.6.601) Ce lancement noté, une fois, quand la page se dit prête : ses temps (ms depuis le lancement), sa sorte
+/// et la version. Les KEPT derniers sont gardés ; le fichier est écrit à côté puis renommé (jamais à moitié).
+fn note(handle: &AppHandle) {
+    let server = handle.state::<Server>();
+    let record = {
+        let mut boot = server.boot.lock().unwrap();
+        if boot.noted {
+            return;
+        }
+        boot.noted = true;
+        let mut record = json!({
+            "depart": server.depart.round() as u64,
+            "version": server.version,
+            "sorte": server.sorte,
+        });
+        let moments =
+            [("serveur", boot.server), ("page", boot.page), ("utilisable", boot.usable), ("pret", boot.ready)];
+        for (name, moment) in moments {
+            if let Some(ms) = moment {
+                record[name] = json!(ms);
+            }
+        }
+        record
+    };
+    let Some(folder) = root() else { return };
+    std::thread::spawn(move || {
+        let data = folder.join("data");
+        let mut kept = launches(&folder);
+        kept.push(record);
+        let kept = kept.split_off(kept.len().saturating_sub(KEPT));
+        let Ok(text) = serde_json::to_string_pretty(&json!({ "lancements": kept })) else { return };
+        let written = data.join(format!("{LAUNCHES}.{}", std::process::id()));
+        if std::fs::write(&written, text).is_ok() && std::fs::rename(&written, data.join(LAUNCHES)).is_err() {
+            let _ = std::fs::remove_file(&written);
+        }
+    });
+}
+
+/// (0.6.601) Ce que l'écran de démarrage dit d'un échec : la raison, en texte JavaScript sûr (guillemets, retours).
+fn failing(reason: &str) -> String {
+    format!("window.moodixEchec?.({})", serde_json::to_string(reason).unwrap_or_else(|_| "''".into()))
+}
+
+/// (0.6.601) Le lanceur n'a pas pu démarrer : dit en clair (Node.js absent de cet ordinateur : le lanceur .cmd le
+/// disait).
+fn launch_failure(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return "Moodix a besoin de Node.js 22 ou plus récent : installez-le (nodejs.org), puis relancez Moodix.".into();
+    }
+    format!("Moodix n’a pas pu démarrer : {error}.")
 }
 
 /// « #rrggbb », comme la page et les feuilles de style l'écrivent.
@@ -452,14 +603,72 @@ fn launch(port: u16, root: PathBuf) -> std::io::Result<Child> {
     command.spawn()
 }
 
-/// La page est prête (ou a trop tardé) : la barre va au bout, puis l'écran de démarrage laisse la place.
+/// (0.6.601) Le relais : la page a dessiné la scène de l'écran de démarrage, à la même horloge (dist/scene.js) ;
+/// l'écran de démarrage se ferme, et rien ne change à l'écran.
+fn relay(handle: &AppHandle) {
+    {
+        let server = handle.state::<Server>();
+        let mut boot = server.boot.lock().unwrap();
+        boot.page.get_or_insert(server.began.elapsed().as_millis() as u64);
+        boot.relayed = true;
+    }
+    if let Some(splash) = handle.get_webview("splash") {
+        let _ = splash.close();
+    }
+}
+
+/// Une page qui ne pose pas la scène (d'avant la 0.6.601) est prête, ou une page a trop tardé : l'Éclipse de l'écran
+/// de démarrage s'efface sur place, puis il laisse la place ; l'icône de la barre revient. Rien après le relais.
 fn reveal(handle: &AppHandle) {
+    {
+        let server = handle.state::<Server>();
+        let mut boot = server.boot.lock().unwrap();
+        if boot.relayed {
+            return;
+        }
+        boot.relayed = true;
+    }
+    show_icon(handle);
     let Some(splash) = handle.get_webview("splash") else { return };
-    let _ = splash.eval("window.moodixAvance?.(1)");
+    let _ = splash.eval("window.moodixEffacer?.()");
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(260));
+        std::thread::sleep(FADE);
         let _ = splash.close();
     });
+}
+
+/// (0.6.601) L'icône de l'Éclipse revient dans la barre, sans vol (dist/bar.html).
+fn show_icon(handle: &AppHandle) {
+    if let Some(bar) = handle.get_webview("bar") {
+        let _ = bar.eval("window.moodixIcone?.()");
+    }
+}
+
+/// (0.6.601) Le vol de l'Éclipse, tel que la page le dit (« vol » et sept nombres : son départ en ms depuis 1970,
+/// son centre et sa taille au départ, puis à l'arrivée, dans la fenêtre) : transmis à la barre, qui en dessine la fin
+/// au même instant (dist/bar.html, moodixVol). « vol place » : effacée sur place, l'icône revient.
+fn fly(handle: &AppHandle, words: &str) {
+    {
+        let server = handle.state::<Server>();
+        let mut boot = server.boot.lock().unwrap();
+        if boot.flight == words {
+            return;
+        }
+        boot.flight = words.to_string();
+    }
+    let Some(bar) = handle.get_webview("bar") else { return };
+    let numbers: Vec<f64> = words.split(' ').filter_map(|word| word.parse::<f64>().ok()).collect();
+    let &[depart, x0, y0, s0, x1, y1, s1] = numbers.as_slice() else {
+        let _ = bar.eval("window.moodixIcone?.()");
+        return;
+    };
+    if numbers.iter().any(|number| !number.is_finite()) {
+        let _ = bar.eval("window.moodixIcone?.()");
+        return;
+    }
+    let _ = bar.eval(format!(
+        "window.moodixVol?.({{ depart: {depart}, x0: {x0}, y0: {y0}, s0: {s0}, x1: {x1}, y1: {y1}, s1: {s1} }})"
+    ));
 }
 
 /// La petite fenêtre de la fermeture, fermée si elle est encore là.
@@ -587,6 +796,9 @@ fn leave(handle: &AppHandle) {
 }
 
 fn main() {
+    // (0.6.601) L'horloge de la scène du démarrage : le lancement de ce programme (dist/scene.js).
+    let began = Instant::now();
+    let depart = epoch_ms();
     let port = std::env::var("MOODIX_PORT").ok().and_then(|value| value.parse().ok()).unwrap_or(8787u16);
     // Une seule fenêtre de Moodix : décidé avant tout le reste ; une autre qui tourne a remis la sienne devant.
     let lock = match claim(port) {
@@ -594,10 +806,43 @@ fn main() {
         Lock::Held(listener) => Some(listener),
         Lock::Without => None,
     };
-    let app = tauri::Builder::default()
+    // (0.6.601) Le lanceur d'abord, avant la fenêtre et ses vues : il les attendait (démarré à 1,2 s chez lui, le
+    // 4/12, pour une fenêtre là à 0,2 s). Rien n'écoute sur le port : il est démarré. Quelque chose écoute : c'est
+    // vérifié plus bas, hors du fil de la fenêtre (token). Un échec est dit par l'écran de démarrage, une fois chargé.
+    let folder = root();
+    let running = listening(port);
+    let (mut child, mut failure) = (None, None);
+    if !running {
+        match folder.clone() {
+            None => failure = Some(failing(MISPLACED)),
+            Some(at) => match launch(port, at) {
+                Ok(started) => child = Some(started),
+                Err(error) => failure = Some(failing(&launch_failure(&error))),
+            },
+        }
+    }
+    let child = Arc::new(Mutex::new(child));
+    // (0.6.601) Ce que cet ordinateur a mis aux derniers lancements, et la sorte de celui-ci : le serveur tournait
+    // déjà, ou c'est le premier depuis une mise à jour (la version a changé), ou un lancement à froid.
+    let version = folder.as_deref().and_then(version_of).unwrap_or_default();
+    let history = folder.as_deref().map(launches).unwrap_or_default();
+    let before = history.last().and_then(|last| last["version"].as_str()).unwrap_or_default().to_string();
+    let sorte = if running {
+        "ouvert"
+    } else if !before.is_empty() && before != version {
+        "maj"
+    } else {
+        "froid"
+    };
+    let built = tauri::Builder::default()
         .manage(Server {
             port,
-            child: Mutex::new(None),
+            began,
+            depart,
+            sorte,
+            version,
+            boot: Mutex::new(Boot { failure, ..Boot::default() }),
+            child: child.clone(),
             hidden: AtomicBool::new(false),
             notices: AtomicU64::new(0),
             closes: AtomicU64::new(0),
@@ -608,8 +853,23 @@ fn main() {
         .setup(move |app| {
             // (0.6.592) La couleur de la salle enregistrée, dès la fenêtre ; ses deux vues locales la prennent avant
             // de se dessiner (dist/bar.html et dist/index.html, moodixFond).
-            let fond = saved_room();
-            let start = format!("window.moodixFondDepart = '{}';", css(fond));
+            let (salle, fond) = saved_room();
+            // (0.6.601) Ce que la scène du démarrage doit savoir, la même partout (dist/scene.js) : l'horloge, la
+            // sorte de ce lancement et les précédents (ses durées prévues), la salle, et la cible du vol de
+            // l'Éclipse (l'icône de la barre, la page posée dans le cadre sous la barre).
+            let options = json!({
+                "depart": depart,
+                "sorte": sorte,
+                "historique": history,
+                "fond": css(fond),
+                "salle": salle,
+                "bord": EDGE,
+                "barre": BAR,
+                "cible": [ECLIPSE.0, ECLIPSE.1, ECLIPSE.2],
+            });
+            let start = format!("window.moodixFondDepart = '{}';\nwindow.moodixDepart = {options};", css(fond));
+            // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
+            let scene = format!("{SCENE}\n;window.moodixScene?.dansLaPage({options});");
             let window = WindowBuilder::new(app, "main")
                 .title("Moodix")
                 .inner_size(1280.0, 720.0)
@@ -633,7 +893,7 @@ fn main() {
                 LogicalPosition::new(0.0, 0.0),
                 size,
             )?;
-            // La page de Moodix ne commande rien de la fenêtre : elle dit seulement qu'elle est prête, par son titre.
+            // La page de Moodix ne commande rien de la fenêtre : elle lui parle par son titre (WATCH).
             let page = window.add_child(
                 WebviewBuilder::new("page", WebviewUrl::App("vide.html".into()))
                     // (0.6.572) Sans cela, sous Windows, Tauri prend pour lui tout ce qu'on dépose dans la vue et la
@@ -643,6 +903,7 @@ fn main() {
                     .background_color(fond)
                     .initialization_script(WATCH)
                     .initialization_script(FRAMED)
+                    .initialization_script(&scene)
                     .on_document_title_changed(|webview, title| {
                         let handle = webview.app_handle();
                         // « Fermer l'application » : le serveur s'est arrêté ; la fenêtre part, Moodix se ferme.
@@ -652,9 +913,25 @@ fn main() {
                             }
                             return finish(handle);
                         }
-                        let Some(rest) = title.strip_prefix(READY) else { return };
+                        let Some(rest) = title.strip_prefix("Moodix · ") else { return };
+                        let words: Vec<&str> = rest.split(" · ").collect();
+                        // (0.6.601) La scène est dessinée dans la page : l'écran de démarrage se ferme (le relais).
+                        if words.contains(&SHOWN) {
+                            relay(handle);
+                        }
+                        if words.contains(&USABLE) {
+                            let at = elapsed(handle);
+                            handle.state::<Server>().boot.lock().unwrap().usable.get_or_insert(at);
+                        }
+                        if let Some(flight) = words.iter().find_map(|word| word.strip_prefix(FLIGHT)) {
+                            fly(handle, flight);
+                        }
+                        let Some(at) = words.iter().position(|word| *word == READY) else { return };
+                        let moment = elapsed(handle);
+                        handle.state::<Server>().boot.lock().unwrap().ready.get_or_insert(moment);
                         reveal(handle);
-                        if let Some(color) = rest.strip_prefix(" · ").and_then(parse_css) {
+                        note(handle);
+                        if let Some(color) = words.get(at + 1).and_then(|word| parse_css(word)) {
                             tint(handle, color);
                         }
                     })
@@ -671,7 +948,23 @@ fn main() {
             let splash = window.add_child(
                 WebviewBuilder::new("splash", WebviewUrl::App("index.html".into()))
                     .background_color(fond)
-                    .initialization_script(&start),
+                    .initialization_script(&start)
+                    // (0.6.601) Ce qui est arrivé avant qu'il ait fini de se charger, dit de nouveau : un échec très
+                    // tôt (Node.js absent, Moodix.exe déplacé), ou le serveur qui répond déjà.
+                    .on_page_load(|view, payload| {
+                        if let PageLoadEvent::Finished = payload.event() {
+                            let server = view.app_handle().state::<Server>();
+                            let (failure, answered) = {
+                                let boot = server.boot.lock().unwrap();
+                                (boot.failure.clone(), boot.server)
+                            };
+                            if let Some(script) = failure {
+                                let _ = view.eval(&script);
+                            } else if let Some(ms) = answered {
+                                let _ = view.eval(format!("window.moodixEtape?.('serveur', {ms})"));
+                            }
+                        }
+                    }),
                 position,
                 room,
             )?;
@@ -709,48 +1002,69 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
-            // Le serveur, hors du fil de la fenêtre : repris s'il tourne, démarré sinon, puis sa page sous l'écran de
-            // démarrage, qui reste jusqu'à ce qu'elle soit prête.
+            // Le serveur, hors du fil de la fenêtre : repris s'il tourne, attendu sinon, puis sa page sous l'écran de
+            // démarrage, qui reste jusqu'à ce qu'elle ait posé la scène (ou, d'avant la 0.6.601, qu'elle soit prête).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let fail = |reason: &str| {
-                    let _ = splash.eval(format!("window.moodixEchec?.({reason:?})"));
+                // (0.6.601) La raison en texte JavaScript sûr, gardée pour l'écran de démarrage qui se chargerait
+                // après (on_page_load) ; l'icône de la barre revient, aucun vol ne viendra.
+                let fail = |script: String| {
+                    handle.state::<Server>().boot.lock().unwrap().failure = Some(script.clone());
+                    show_icon(&handle);
+                    let _ = splash.eval(&script);
                 };
-                if token(port).is_none() {
-                    // (Fermé pendant ce temps : rien n'est démarré, que personne n'arrêterait.)
+                let early = handle.state::<Server>().boot.lock().unwrap().failure.clone();
+                if let Some(script) = early {
+                    return fail(script);
+                }
+                // Ce qui écoute sur le port n'est pas Moodix, ou n'a pas répondu : le lanceur est démarré comme
+                // avant, qui dit ce qui tient le port. (Fermé pendant ce temps : rien n'est démarré, que personne
+                // n'arrêterait.)
+                if running && token(port).is_none() {
                     if handle.state::<Server>().quitting.load(Ordering::SeqCst) {
                         return;
                     }
-                    let Some(root) = root() else {
-                        return fail("Moodix.exe doit rester dans le dossier de Moodix : remettez-le à sa place.");
-                    };
+                    let Some(root) = root() else { return fail(failing(MISPLACED)) };
                     match launch(port, root) {
                         Ok(child) => *handle.state::<Server>().child.lock().unwrap() = Some(child),
-                        // Node.js absent de cet ordinateur : dit en clair (le lanceur .cmd le disait).
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            return fail("Moodix a besoin de Node.js 22 ou plus récent : installez-le (nodejs.org), puis relancez Moodix.")
-                        }
-                        Err(error) => return fail(&format!("Moodix n’a pas pu démarrer : {error}.")),
+                        Err(error) => return fail(failing(&launch_failure(&error))),
                     }
                 }
-                let began = Instant::now();
-                while token(port).is_none() {
-                    if began.elapsed() > START {
-                        return fail("Moodix ne répond pas. Fermez-le par son icône près de l’horloge, puis relancez-le.");
+                // (0.6.601) Demandé seulement quand il écoute : sans lui, Windows refait sa demande de connexion
+                // toutes les 500 ms avant d'abandonner, et le serveur était vu jusqu'à une demi-seconde après.
+                let waited = Instant::now();
+                while !(listening(port) && token(port).is_some()) {
+                    if waited.elapsed() > START {
+                        return fail(failing(
+                            "Moodix ne répond pas. Fermez-le par son icône près de l’horloge, puis relancez-le.",
+                        ));
                     }
-                    std::thread::sleep(Duration::from_millis(300));
+                    std::thread::sleep(POLL);
                 }
-                let _ = splash.eval("window.moodixAvance?.(0.6)");
+                // (0.6.601) Le serveur répond : noté, et dit à l'écran de démarrage (sa ligne, si elle était là).
+                let answered = elapsed(&handle);
+                handle.state::<Server>().boot.lock().unwrap().server = Some(answered);
+                let _ = splash.eval(format!("window.moodixEtape?.('serveur', {answered})"));
                 let url: Url = format!("http://127.0.0.1:{port}/").parse().expect("adresse");
                 let _ = page.navigate(url);
-                // Une page qui ne se dit jamais prête (une version d'avant) : montrée quand même.
+                // Une page qui ne pose pas la scène et ne se dit jamais prête (une version d'avant) : montrée quand
+                // même.
                 std::thread::sleep(READY_WITHIN);
                 reveal(&handle);
             });
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("la fenêtre de Moodix n'a pas pu s'ouvrir");
+        .build(tauri::generate_context!());
+    let app = match built {
+        Ok(app) => app,
+        Err(error) => {
+            // (0.6.601) Sans fenêtre, le lanceur démarré plus haut ne reste pas seul : son serveur s'arrête avec lui.
+            if let Some(mut started) = child.lock().unwrap().take() {
+                let _ = started.kill();
+            }
+            panic!("la fenêtre de Moodix n'a pas pu s'ouvrir : {error}");
+        }
+    };
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
             let server = handle.state::<Server>();
