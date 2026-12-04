@@ -16,9 +16,18 @@ class Element {
       disabled: false,
       hidden: false,
       listeners: {},
-      style: {},
     });
-    this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
+    // (0.6.598) Its classes and its variables, as the page sets them (the stage of a take while its original comes).
+    const marks = (this.marks = new Set()),
+      style = (this.style = {});
+    style.setProperty = (name, value) => (style[name] = value);
+    style.removeProperty = name => delete style[name];
+    this.classList = {
+      toggle: (name, on = !marks.has(name)) => (on ? marks.add(name) : marks.delete(name), on),
+      add: (...names) => names.forEach(name => marks.add(name)),
+      remove: (...names) => names.forEach(name => marks.delete(name)),
+      contains: name => marks.has(name),
+    };
   }
   querySelectorAll(selector) {
     return this.children.flatMap(child => [
@@ -59,7 +68,8 @@ class Element {
     return false;
   }
 }
-async function fixture(t) {
+// (0.6.598) `gallery(route, options)`: the originals of the takes, as the server gives them.
+async function fixture(t, { gallery = null } = {}) {
   const previous = globalThis.document,
     html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -103,6 +113,7 @@ async function fixture(t) {
       stored.push(record);
       return Response.json(record);
     }
+    if (gallery && route.startsWith('gallery/')) return gallery(route, options);
     throw Error('Unexpected ' + route);
   };
   const state = { resourceWorking: false };
@@ -819,4 +830,102 @@ test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its pictur
   $('media-download').onclick();
   assert.deepEqual(saved, [['/media/generated/lampe.glb', 'lampe.glb']]);
   $('original-close').onclick();
+});
+
+test('(0.6.598) a take opened: its thumbnail at once, its original once decoded; ‹ › keeps the originals', async t => {
+  // A browser that decodes when it is told to.
+  const decoding = [],
+    images = [],
+    previous = globalThis.Image,
+    revoke = URL.revokeObjectURL,
+    revoked = [],
+    asked = [],
+    tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  globalThis.Image = class {
+    constructor() {
+      images.push(this);
+    }
+    decode() {
+      return new Promise(resolve =>
+        decoding.push(() => {
+          Object.assign(this, { naturalWidth: 1024, naturalHeight: 768 });
+          resolve();
+        }),
+      );
+    }
+  };
+  URL.revokeObjectURL = url => revoked.push(url);
+  t.after(() => {
+    globalThis.Image = previous;
+    URL.revokeObjectURL = revoke;
+  });
+  const { ui, $ } = await fixture(t, {
+    gallery: (route, options) => {
+      asked.push([route, options.priority]);
+      return new Response(new Blob(['png ' + route], { type: 'image/png' }));
+    },
+  });
+  const take = (id, extra = {}) => ({
+      id,
+      conversationId: 'c',
+      workflowName: 'Krea 2',
+      prompt: 'Prise ' + id,
+      parameters: { width: 1024, height: 768 },
+      outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/media/thumbs/' + id, take: 1, ...extra }],
+    }),
+    tinted = { thumbUrl: undefined, colors: ['#101010', '#202020', '#303030', '#404040'] },
+    list = [take('a'), take('b'), take('c', tinted)],
+    around = { list: () => list, at: () => 0 },
+    stage = $('media-stage'),
+    image = $('original-image');
+  const opening = ui.viewOutput(list[0], 0, undefined, around);
+  await tick();
+  // At once, its thumbnail as the picture of the stage; its original asked first, not shown before it is decoded.
+  assert.deepEqual([stage.style['--media-still'], stage.marks.has('has-still')], ['url("/media/thumbs/a")', true]);
+  assert.deepEqual(asked, [['gallery/c/a/0', 'high']]);
+  assert.deepEqual([image.hidden, image.src], [true, undefined]);
+  // The thumbnail of the take after it, read ahead.
+  assert.deepEqual(images.filter(item => /thumbs/.test(item.src)).map(item => item.src), ['/media/thumbs/b']);
+  decoding.shift()();
+  await opening;
+  const first = image.src;
+  assert.match(first, /^blob:/);
+  assert.deepEqual([image.hidden, image.marks.has('is-coming'), $('media-download').disabled], [false, false, false]);
+  assert.ok($('media-metadata').children.some(item => item.textContent === '1024 × 768'));
+  // ›: its thumbnail at once, the picture of the take before gone.
+  $('media-next').onclick();
+  await tick();
+  assert.deepEqual([stage.style['--media-still'], image.hidden], ['url("/media/thumbs/b")', true]);
+  decoding.shift()();
+  await tick();
+  await tick();
+  assert.match(image.src, /^blob:/);
+  // ‹: the original of the first, kept, not read again.
+  $('media-prev').onclick();
+  await tick();
+  await tick();
+  assert.deepEqual([image.src, asked.length, decoding.length], [first, 2, 0]);
+  // A take without a thumbnail: the gradient of its colors, under the grain, while it comes.
+  const opened = ui.viewOutput(list[2], 0, undefined, { list: () => list, at: () => 2 });
+  await tick();
+  assert.deepEqual(
+    [stage.marks.has('is-tinted'), stage.marks.has('has-still'), stage.style['--media-still']],
+    [true, false, undefined],
+  );
+  assert.deepEqual([1, 2, 3, 4].map(at => stage.style['--tint-' + at]), ['#101010', '#202020', '#303030', '#404040']);
+  decoding.shift()();
+  await opened;
+  // A clip: its thumbnail as its poster.
+  const clip = {
+    ...take('v'),
+    mediaType: 'video',
+    outputs: [{ source: { filename: 'v.mp4' }, originalUrl: '/v.mp4', thumbUrl: '/media/thumbs/v', take: 2 }],
+  };
+  await ui.viewOutput(clip, 0);
+  assert.equal($('original-video').poster, '/media/thumbs/v');
+  assert.equal(stage.marks.has('is-tinted'), false);
+  // Closed: the originals kept are given up.
+  $('original-close').onclick();
+  assert.equal(revoked.length, 3);
+  assert.ok(revoked.includes(first));
 });

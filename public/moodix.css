@@ -13626,6 +13626,135 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
     height: auto;
   }
 }
+/* (0.6.598) The sheet laid out by library.mjs (layoutSheet), by the rules above: 204 px (164 px in a narrow window),
+   each take as wide as its format, 10 px apart, each row but the last of a day filled to the right edge. Only the rows
+   near the screen are in the page, each take at its place; the sheet as high as all of them, for the bar of the page
+   to say it. The page keeps the take at the top of the screen where it is when the sheet is laid out again (not the
+   browser as well), and a bar of the page that comes or goes does not change the width of the sheet. */
+#library-view > .library-creations {
+  position: relative;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
+}
+#library-view #library-grid {
+  position: relative;
+  display: block;
+  height: var(--sheet-height, 0px);
+}
+#library-grid > .library-day {
+  position: absolute;
+  top: var(--day-top, 0px);
+  right: 0;
+  left: 0;
+  height: var(--day-height, 0px);
+}
+#library-grid .library-day-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 12px;
+  margin: 0;
+}
+#library-view #library-grid .library-row {
+  position: absolute;
+  inset: 24px 0 0;
+  display: block;
+}
+#library-view #library-grid .library-row::after {
+  content: none;
+}
+#library-view #library-grid .library-tile {
+  position: absolute;
+  top: var(--tile-y, 0px);
+  left: var(--tile-x, 0px);
+  width: var(--tile-w, 204px);
+  height: var(--tile-h, 204px);
+  aspect-ratio: auto;
+}
+/* (0.6.598) A take while its picture comes, or whose thumbnail is still to be made: a gradient of its own colors, from
+   its top left to its bottom right (`--tint-1` to `--tint-4`, the means of the quarters of its thumbnail, library.mjs),
+   else a dark one of its kind, under the grain of the room (room.mjs), never over the picture: the picture covers both
+   once it is decoded, in a tenth of a second. A sheet that waits for its takes has the same tiles, empty and still. */
+#library-view .library-tile,
+#original-dialog .media-stage {
+  --tint-1: #2c2826;
+  --tint-2: #272321;
+  --tint-3: #1e1b1a;
+  --tint-4: #191716;
+}
+#library-view .library-tile[data-media='video'],
+#original-dialog .media-stage.is-video {
+  --tint-1: #24272d;
+  --tint-2: #202328;
+  --tint-3: #191b1f;
+  --tint-4: #15171a;
+}
+#library-view .library-tile[data-media='object'] {
+  --tint-1: #2a2727;
+  --tint-2: #2a2727;
+  --tint-3: #141416;
+  --tint-4: #141416;
+}
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick,
+#original-dialog .media-stage.is-tinted {
+  isolation: isolate;
+  background: linear-gradient(to right, var(--tint-3), var(--tint-4));
+}
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before,
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after,
+#original-dialog .media-stage.is-tinted::before,
+#original-dialog .media-stage.is-tinted::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before,
+#original-dialog .media-stage.is-tinted::before {
+  background: linear-gradient(to right, var(--tint-1), var(--tint-2));
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
+}
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after,
+#original-dialog .media-stage.is-tinted::after {
+  background-image: var(--grain-image, none);
+  background-size: 256px 256px;
+  opacity: var(--grain-opacity, 0.2);
+  mix-blend-mode: var(--grain-blend, overlay);
+}
+:root[data-grain='aucun'] #library-view #library-grid .library-pick::after,
+:root[data-grain='aucun'] #original-dialog .media-stage.is-tinted::after {
+  display: none;
+}
+#library-view #library-grid .library-pick > img {
+  opacity: 0;
+  transition: opacity 0.1s ease-out;
+}
+#library-view #library-grid .library-pick > img.is-shown {
+  opacity: 1;
+}
+/* (0.6.598) The window of a take: its thumbnail at once, the picture of its stage (the browser holds it since the
+   Archives showed it), or the gradient above; its original over it once the window is open and it is decoded. */
+#original-dialog .media-stage {
+  isolation: isolate;
+}
+#original-dialog .media-stage.has-still {
+  background: center / cover no-repeat var(--media-still, none), rgba(0, 0, 0, 0.35);
+}
+#original-dialog .media-stage #original-image {
+  transition: opacity 0.1s ease-out;
+}
+#original-dialog .media-stage #original-image.is-coming {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #library-view #library-grid .library-pick > img,
+  #original-dialog .media-stage #original-image {
+    transition: none;
+  }
+}
 
 /* The stage hugs the take at its format (16/11): as large as the window allows, no band above or
    under it, « PRISE n » on its corner; the panel is as high as the take (560 px at least) and its

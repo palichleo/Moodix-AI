@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { filtered, lengthText, mediaOf, setupLibrary } from '../public/library.mjs';
+import { filtered, layoutSheet, lengthText, mediaOf, setupLibrary } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { setupProjectNavigation } from '../public/project-navigation.mjs';
 import { createApplication } from '../server.mjs';
@@ -15,7 +15,10 @@ import { STUDIO_ID } from '../lib/studio.mjs';
 
 class Element {
   constructor(tag = '', className = '', textContent = '') {
-    Object.assign(this, { tag, className, textContent, children: [], dataset: {}, attributes: {}, hidden: false, value: '', style: {} });
+    Object.assign(this, { tag, className, textContent, children: [], dataset: {}, attributes: {} });
+    Object.assign(this, { hidden: false, value: '' });
+    // (0.6.598) Its variables, as the page sets them (the place of a tile, its colors).
+    this.style = { setProperty: (name, value) => (this.style[name] = value) };
     // The classes it gains and loses while shown (« is-playing » on the button of a sound).
     const marks = (this.marks = new Set());
     this.classList = {
@@ -38,6 +41,10 @@ class Element {
   }
   getAttribute(name) {
     return this.attributes[name] ?? null;
+  }
+  // (0.6.598) The element it is in (the tile of a button that takes the focus).
+  get parentElement() {
+    return this.parent ?? null;
   }
   // What the fil and its menus ask of an element (project-navigation.mjs).
   addEventListener() {}
@@ -108,12 +115,31 @@ const RUNS = [
   { id: 'r4', conversationId: STUDIO_ID, projectId: 'inbox', legacy: true, prompt: '', outputs: [output(STUDIO_ID, 'r4')] },
 ];
 
-function fixture({ runs = RUNS, historyItems = HISTORY, fail = '', conversationId = 'open', ...more } = {}) {
+function fixture({
+  runs = RUNS,
+  historyItems = HISTORY,
+  fail = '',
+  conversationId = 'open',
+  sheet = null,
+  ...more
+} = {}) {
   const nodes = new Map(),
     $ = id => {
       if (!nodes.has(id)) nodes.set(id, new Element('', id));
       return nodes.get(id);
     };
+  // (0.6.598) `sheet`: a page that lays the sheet out, `width` wide, in what scrolls it, `height` high (`scroller`);
+  // the events of the sheet itself (the focus) in `listeners`.
+  let scroller = null;
+  if (sheet) {
+    const grid = $('library-grid');
+    scroller = { clientHeight: sheet.height, scrollTop: 0, listeners: {} };
+    scroller.addEventListener = (name, fn) => (scroller.listeners[name] = fn);
+    grid.listeners = {};
+    grid.addEventListener = (name, fn) => (grid.listeners[name] = fn);
+    Object.defineProperty(grid, 'parentElement', { value: scroller });
+    grid.clientWidth = sheet.width;
+  }
   const state = { projects: [...PROJECTS], historyItems, conversationId, projectId: 'p1' },
     asked = [],
     viewed = [],
@@ -136,7 +162,7 @@ function fixture({ runs = RUNS, historyItems = HISTORY, fail = '', conversationI
     onFilter: filter => filters.push(filter),
     ...more,
   });
-  return { library, $, state, asked, viewed, opened, created, filters };
+  return { library, $, state, asked, viewed, opened, created, filters, scroller };
 }
 
 test('Archives search the current output of each batch by number, prompt and model, within the selected filters', async () => {
@@ -253,7 +279,10 @@ test('every project: each creation with its project and its conversation; a clic
   // The picture: its thumbnail; the first frame of a clip and its length alone; a sound, a card that
   // plays (« PRISE n » and its kind, its stripes, ▶, its name and its length).
   assert.equal(walk(image).find(item => item.tag === 'img').src, '/media/thumbnail/r1');
-  assert.equal(walk(clip).find(item => item.tag === 'video').src, '/media/generated/c2/r2/0?key=k#t=0.1');
+  // (0.6.598) Never a player in the sheet, nor the file of a take in its tile: a clip without its thumbnail waits on
+  // its gradient, its picture not shown yet (the thumbnails the sheet lacks: see below).
+  assert.equal(walk(grid).some(item => item.tag === 'video'), false);
+  assert.deepEqual(['hidden', 'src'].map(name => walk(clip).find(item => item.tag === 'img')[name]), [true, undefined]);
   assert.equal(find(clip, 'library-length').textContent, '14.71 S');
   assert.equal(find(image, 'library-length'), undefined);
   assert.ok(find(sound, 'library-wave'));
@@ -1185,9 +1214,263 @@ test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge
   assert.deepEqual(pictures.map(item => item.src), [picture]);
   assert.deepEqual(videos, []);
   assert.equal(find(tile, 'library-length').textContent, '3D');
-  // No page makes a thumbnail of it: its picture is one already.
-  assert.equal(pictures[0].onload, undefined);
+  // No page makes a thumbnail of it: its picture is one already. (0.6.598) Loaded, it is shown, nothing more.
+  pictures[0].onload();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(pictures[0].marks.has('is-shown'));
+  assert.deepEqual(f.asked.filter(route => !route.startsWith('library')), []);
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['o1', 0]]);
   assert.match(deleteWords({ outputs: [{}] }, 'object'), /^Supprimer cet objet 3D\s\?$/);
+});
+
+// (0.6.598) The sheet laid out by the page, as the rows of moodix.css placed the takes.
+test('(0.6.598) the sheet is laid out as moodix.css laid its rows: 204 px, 10 px apart, filled to the edge', () => {
+  const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at + '-' + ratio, ratio }));
+  // 1 180 px: five squares of 204 px fit (1 060 px), not six; the first row grows to the right edge, all at one height.
+  const laid = layoutSheet([{ key: 'd', items: items(1, 1, 1, 1, 1, 1, 16 / 9) }], 1180),
+    [day] = laid.days;
+  assert.deepEqual(day.lines.map(line => [line.top, line.height, line.cells.length]), [[0, 228, 5], [238, 204, 2]]);
+  assert.deepEqual(
+    day.lines[0].cells.map(cell => [cell.x, cell.w]),
+    [0, 238, 476, 714, 952].map(x => [x, 228]),
+  );
+  // The last row of a day keeps its height, each take as wide as its format.
+  assert.deepEqual(day.lines[1].cells.map(cell => [cell.x, Math.round(cell.w * 100) / 100]), [[0, 204], [214, 362.67]]);
+  // Its head (24 px), its rows and the 10 px between them.
+  assert.deepEqual([day.top, day.height, laid.height, laid.size], [0, 24 + 238 + 204, 466, 7]);
+  // Another day 26 px under it; each take its place among them all (for a screen reader).
+  const two = layoutSheet([{ key: 'a', items: items(1) }, { key: 'b', items: items(1, 1) }], 1180);
+  assert.deepEqual(two.days.map(item => [item.top, item.height]), [[0, 228], [254, 228]]);
+  assert.deepEqual(two.days[1].items.map(item => item.position), [2, 3]);
+  assert.equal(two.byKey.get(two.days[1].items[1].key).cell.x, 214);
+  // No room left for the gap of the `::after` of the row: the last row grows too, an empty row under it.
+  const full = layoutSheet([{ key: 'd', items: items(1, 1, 1, 1, 1) }], 1065);
+  assert.deepEqual([full.days[0].lines[0].height, full.days[0].height], [205, 24 + 205 + 10]);
+  // A take wider than the sheet: as wide as it, lower.
+  assert.equal(layoutSheet([{ key: 'd', items: items(16 / 9) }], 320).days[0].lines[0].height, 180);
+  // In a narrow window, rows of 164 px.
+  assert.equal(layoutSheet([{ key: 'd', items: items(1, 1) }], 600, 164).days[0].lines[0].height, 164);
+});
+
+const squares = (count, extra = () => ({})) =>
+  Array.from({ length: count }, (_, at) => ({
+    id: 'm' + at,
+    conversationId: 'c1',
+    projectId: 'p1',
+    prompt: 'Image ' + at,
+    createdAt: '2026-11-14T10:00:00.000Z',
+    parameters: { width: 1024, height: 1024 },
+    outputs: [output('c1', 'm' + at, { thumbUrl: '/media/thumbs/m' + at, take: count - at, ...extra(at) })],
+  }));
+
+test('(0.6.598) only the rows within two screens of the one shown are in the page, as it scrolls', async () => {
+  const f = fixture({ runs: squares(300), sheet: { width: 1180, height: 700 } }),
+    grid = f.$('library-grid'),
+    shown = () => walk(grid).filter(item => item.className === 'library-tile');
+  await f.library.show();
+  // 300 squares, five a row of 228 px: 60 rows, the last at 204 px. The bar of the page as long as all of them.
+  assert.equal(grid.style['--sheet-height'], 24 + 59 * 238 + 204 + 'px');
+  assert.equal(f.$('library-total').textContent, '300 prises');
+  // The screen (700 px) and two more under it: nine rows, 45 takes. Each at its place, its place among the 300.
+  assert.equal(shown().length, 45);
+  const first = card(f, 'm0');
+  const at = tile => ['--tile-x', '--tile-y', '--tile-w', '--tile-h'].map(name => tile.style[name]);
+  assert.deepEqual(at(first), ['0px', '0px', '228px', '228px']);
+  assert.deepEqual(['--tile-x', '--tile-y'].map(name => card(f, 'm7').style[name]), ['476px', '238px']);
+  assert.deepEqual([first.attributes['aria-posinset'], first.attributes['aria-setsize']], ['1', '300']);
+  const day = grid.children[0];
+  assert.deepEqual([day.style['--day-top'], find(day, 'library-day-count').textContent], ['0px', '300']);
+  // Scrolled to 5 000 px: the rows from two screens above it to two under it (15 to 29), no others.
+  f.scroller.scrollTop = 5000;
+  f.scroller.listeners.scroll();
+  const places = () => [shown().length, ...[shown()[0], shown().at(-1)].map(item => item.attributes['aria-posinset'])];
+  assert.deepEqual(places(), [75, '76', '150']);
+  assert.equal(card(f, 'm0'), undefined);
+  // A little further: more than a screen still in the page around it, nothing changes.
+  const before = shown();
+  f.scroller.scrollTop = 5300;
+  f.scroller.listeners.scroll();
+  assert.deepEqual(shown(), before);
+  // Back at the top: the same tiles, kept (their pictures are not loaded again).
+  f.scroller.scrollTop = 0;
+  f.scroller.listeners.scroll();
+  assert.equal(card(f, 'm0'), first);
+  // The tile that has the focus stays in the page wherever the sheet goes, and so does a question of deletion.
+  grid.listeners.focusin({ target: find(first, 'library-pick') });
+  f.scroller.scrollTop = 9000;
+  f.scroller.listeners.scroll();
+  assert.equal(card(f, 'm0'), first);
+  assert.ok(card(f, 'm4'), 'its whole row');
+  grid.listeners.focusout({ relatedTarget: null });
+  f.scroller.scrollTop = 9100;
+  f.scroller.listeners.scroll();
+  f.scroller.scrollTop = 3000;
+  f.scroller.listeners.scroll();
+  assert.equal(card(f, 'm0'), undefined);
+  // The window narrower: laid out again, the take at the top of the screen kept there. At 3 000 px, the row of m60
+  // (the 13th, at 2 880 px) began 120 px above it; four a row of 226.25 px now, m60 heads the 16th: the screen follows.
+  grid.clientWidth = 935;
+  f.library.render();
+  assert.deepEqual(['--tile-y', '--tile-w'].map(name => card(f, 'm60').style[name]), [15 * 236.25 + 'px', '226.25px']);
+  assert.equal(f.scroller.scrollTop, 24 + 15 * 236.25 + 120);
+});
+
+test('(0.6.598) while the takes are read: empty tiles; « Aucune création » once read, and none', async () => {
+  let answer;
+  const f = fixture({ api: () => new Promise(resolve => (answer = resolve)) }),
+    grid = f.$('library-grid');
+  const opening = f.library.show();
+  const waiting = walk(grid).filter(item => item.className === 'library-tile is-waiting');
+  assert.ok(waiting.length >= 10, String(waiting.length));
+  assert.ok(waiting.every(item => item.children[0].tag === 'span' && item.children[0].className === 'library-pick'));
+  assert.deepEqual([grid.attributes['aria-busy'], grid.children[0].attributes['aria-hidden']], ['true', 'true']);
+  assert.deepEqual([f.$('library-empty').hidden, f.$('library-total').textContent], [true, '']);
+  answer(Response.json({ runs: [] }));
+  await opening;
+  assert.deepEqual(walk(grid).filter(item => item.className?.includes('is-waiting')), []);
+  assert.deepEqual([grid.attributes['aria-busy'], f.$('library-empty').hidden], ['false', false]);
+  assert.match(f.$('library-empty').children[0].textContent, /^Aucune création pour l’instant\./);
+  assert.equal(f.$('library-total').textContent, '0 prise');
+});
+
+test('(0.6.598) the thumbnails lacking are made from the files, for the takes on screen, two at a time', async t => {
+  // An IntersectionObserver as the page has one: what it watches, and what it tells.
+  const watched = new Set(),
+    previous = globalThis.IntersectionObserver;
+  let tell;
+  globalThis.IntersectionObserver = class {
+    constructor(callback) {
+      tell = callback;
+    }
+    observe(target) {
+      watched.add(target);
+    }
+    unobserve(target) {
+      watched.delete(target);
+    }
+  };
+  t.after(() => (globalThis.IntersectionObserver = previous));
+  const lacking = ['a', 'b', 'c', 'd'].map((id, at) => ({
+      id,
+      conversationId: 'c1',
+      projectId: 'p1',
+      provider: 'native',
+      mediaType: at % 2 ? 'video' : 'image',
+      prompt: id,
+      createdAt: '2026-11-14T10:00:00.000Z',
+      outputs: [output('c1', id, { take: at + 1 })],
+    })),
+    made = [],
+    ends = {},
+    tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const f = fixture({
+    runs: [...lacking, { ...RUNS[0], provider: 'native' }],
+    thumbnail: (api, record, index) => {
+      made.push(record.id);
+      return new Promise(resolve => {
+        ends[record.id] = url => {
+          Object.assign(record.outputs[index], { thumbUrl: url, colors: ['#102030', '#405060'] });
+          resolve(url);
+        };
+      });
+    },
+  });
+  await f.library.show();
+  // Watched: the four without a thumbnail, never r1, which has one; no clip, no original in their tiles.
+  assert.deepEqual([...watched].map(item => item.dataset.id).sort(), ['a', 'b', 'c', 'd']);
+  assert.equal(walk(f.$('library-grid')).some(item => item.tag === 'video' || /generated/.test(item.src ?? '')), false);
+  // On screen, or nearly: two at a time.
+  tell([...watched].map(target => ({ target, isIntersecting: true })));
+  assert.deepEqual(made, ['a', 'b']);
+  // One that leaves before its turn is no longer waited for.
+  tell([{ target: card(f, 'd'), isIntersecting: false }]);
+  ends.a('/media/thumbs/a');
+  await tick();
+  assert.deepEqual(made, ['a', 'b', 'c']);
+  // Made: shown in its tile, its gradient in its colors, no longer watched.
+  const tile = card(f, 'a'),
+    picture = walk(tile).find(item => item.tag === 'img');
+  assert.deepEqual([picture.hidden, picture.src, watched.has(tile)], [false, '/media/thumbs/a', false]);
+  assert.deepEqual([1, 2, 3, 4].map(at => tile.style['--tint-' + at]), ['#102030', '#102030', '#405060', '#405060']);
+  // Loaded, then decoded: it covers the gradient.
+  let decoded;
+  picture.decode = () => new Promise(resolve => (decoded = resolve));
+  picture.onload();
+  assert.equal(picture.marks.has('is-shown'), false);
+  decoded();
+  await tick();
+  assert.equal(picture.marks.has('is-shown'), true);
+  // Back on screen: its turn again.
+  tell([{ target: card(f, 'd'), isIntersecting: true }]);
+  ends.b('/media/thumbs/b');
+  await tick();
+  assert.deepEqual(made, ['a', 'b', 'c', 'd']);
+});
+
+test('(0.6.598) a tile takes the colors of its take; unknown, read and sent once', async t => {
+  const previous = globalThis.document,
+    sent = [],
+    tick = () => new Promise(resolve => setTimeout(resolve, 5));
+  // A canvas that reads one color everywhere.
+  globalThis.document = {
+    visibilityState: 'visible',
+    createElement: () => ({
+      getContext: () => ({
+        drawImage() {},
+        getImageData: (x, y, width, height) => ({
+          data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) => [200, 100, 50, 255][at % 4]),
+        }),
+      }),
+    }),
+  };
+  t.after(() => (globalThis.document = previous));
+  const runs = [
+    {
+      ...RUNS[0],
+      id: 'tinted',
+      provider: 'native',
+      outputs: [
+        output('c1', 'tinted', {
+          thumbUrl: '/media/thumbs/tinted',
+          colors: ['#111111', '#222222', '#333333', '#444444'],
+        }),
+      ],
+    },
+    {
+      ...RUNS[0],
+      id: 'plain',
+      provider: 'native',
+      outputs: [output('c1', 'plain', { thumbUrl: '/media/thumbs/plain' })],
+    },
+  ];
+  const f = fixture({
+    runs,
+    api: async (route, body) => {
+      if (route.startsWith('gallery/')) sent.push([route, body]);
+      return Response.json({ runs });
+    },
+  });
+  await f.library.show();
+  const tints = id => [1, 2, 3, 4].map(at => card(f, id).style['--tint-' + at]);
+  assert.deepEqual(tints('tinted'), ['#111111', '#222222', '#333333', '#444444']);
+  assert.equal(card(f, 'plain').style['--tint-1'], undefined, 'the gradient of its kind');
+  const picture = walk(card(f, 'plain')).find(item => item.tag === 'img');
+  picture.naturalWidth = 512;
+  picture.onload();
+  await tick();
+  assert.deepEqual([1, 4].map(at => card(f, 'plain').style['--tint-' + at]), ['#c86432', '#c86432']);
+  const colors = Array(4).fill('#c86432');
+  assert.deepEqual(sent, [['gallery/thumbnail-colors', { conversationId: 'c1', runId: 'plain', index: 0, colors }]]);
+  picture.onload();
+  walk(card(f, 'tinted')).find(item => item.tag === 'img').onload();
+  await tick();
+  assert.equal(sent.length, 1, 'once');
+});
+
+test('(0.6.598) a take without a date, or with one that is not, is said « Sans date »', async () => {
+  const f = fixture({ runs: [{ ...RUNS[0], createdAt: 'pas une date' }] });
+  await f.library.show();
+  assert.equal(find(f.$('library-grid'), 'library-day-label').textContent, 'Sans date');
+  assert.equal(find(f.$('library-grid'), 'library-date').textContent, '');
 });

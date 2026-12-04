@@ -11,6 +11,7 @@ import { LAYOUT_NAMES, layoutCaption, layoutOf } from './layout-boxes.mjs';
 import { takeBoxes, takeEye } from './take-eye.mjs';
 import { mountViewer } from './object-viewer.mjs';
 import { detailWord, objectPicture } from './objects.mjs';
+import { tintOf } from './thumbnails.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 /** (0.6.477, B33) A box of a take in « Plus de détails »: the words of a text box between « », then its description. */
@@ -115,6 +116,66 @@ export function setupAssets({
 
   // The player of a take opened: none of the browser's controls (take-player.mjs).
   const player = setupTakePlayer({ host: $('take-player'), node });
+  /**
+   * (0.6.598) The originals of the takes opened, the last ones (‹ › back to one: not read again), each with its picture
+   * decoded apart, until the window closes: { blob, url, decoded }.
+   */
+  const originals = new Map(),
+    ORIGINALS = 4;
+  function remember(key, kept) {
+    originals.delete(key);
+    originals.set(key, kept);
+    for (const [old, gone] of originals) {
+      if (originals.size <= ORIGINALS) break;
+      originals.delete(old);
+      URL.revokeObjectURL(gone.url);
+    }
+  }
+  function forget() {
+    for (const kept of originals.values()) URL.revokeObjectURL(kept.url);
+    originals.clear();
+    nearby = [];
+  }
+  // (0.6.598) The thumbnails of the takes beside the one shown, read ahead for ‹ › to show them at once.
+  let nearby = [];
+  /**
+   * (0.6.598) Its window opening: the page behind it blurs for 0.24 s (moodix.css, « mise au point »). Its original is
+   * put in after it, the browser then free to draw it; at once with fewer animations, in the light theme (no blur),
+   * or in a page that does not lay out.
+   */
+  const OPENING = 240;
+  let openedAt = 0;
+  function opened() {
+    const calm =
+      !globalThis.matchMedia ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement?.dataset?.theme === 'light';
+    const left = calm ? 0 : openedAt + OPENING - performance.now();
+    return left > 0 ? new Promise(resolve => setTimeout(resolve, left)) : Promise.resolve();
+  }
+  /**
+   * (0.6.598) What the stage shows while the original comes: `still` (its thumbnail, its picture of the chat) as its
+   * own picture, else the gradient of `colors` (thumbnails.mjs, tintOf), or of its kind, under the grain.
+   */
+  function paintStill(still, colors, media) {
+    const stage = $('media-stage');
+    stage.classList.toggle('is-video', media === 'video');
+    if (still) {
+      stage.style.setProperty?.('--media-still', `url("${String(still).replace(/["\\\n]/g, encodeURIComponent)}")`);
+      stage.classList.add('has-still');
+      return;
+    }
+    stage.classList.add('is-tinted');
+    const four = tintOf(colors);
+    for (const [at, color] of (four ?? []).entries()) stage.style.setProperty?.('--tint-' + (at + 1), color);
+  }
+  function cleanStill() {
+    const stage = $('media-stage');
+    stage.classList.remove('has-still', 'is-tinted', 'is-video');
+    for (const name of ['--media-still', '--tint-1', '--tint-2', '--tint-3', '--tint-4'])
+      stage.style.removeProperty?.(name);
+    $('original-image').classList.remove('is-coming');
+  }
   function cleanViewer() {
     player.detach();
     $('media-download').onclick = null;
@@ -129,12 +190,13 @@ export function setupAssets({
     $('original-video').load();
     $('original-image').removeAttribute('src');
     $('original-image').onload = null;
+    cleanStill();
     if (comparison) {
       comparison.dispose();
       comparison = null;
       $('original-frame').style.removeProperty('--compare-ratio');
     }
-    if (objectURL) URL.revokeObjectURL(objectURL);
+    // (0.6.598) Its address is that of the original kept (`originals`): given up when the window closes.
     objectURL = null;
     eyeOver?.element.remove?.();
     eyeOver = null;
@@ -146,6 +208,7 @@ export function setupAssets({
   }
   $('original-close').onclick = () => $('original-dialog').close();
   $('original-dialog').addEventListener('close', cleanViewer);
+  $('original-dialog').addEventListener('close', forget);
   // Beside the take and its panel closes it, in the margins of its window too: the window keeps its
   // width (1180 px), a narrow take (9:16) leaves wide empty margins in it (17/11). Not the take, its
   // panel nor the arrows.
@@ -268,6 +331,7 @@ export function setupAssets({
     $('media-download').disabled = false;
     if (!$('original-dialog').open) {
       $('original-dialog').showModal();
+      openedAt = globalThis.performance?.now() ?? 0;
       // The take itself in hand, not its player: ‹ › and the arrows go to the next one (a video
       // focused would take them to move in its time).
       $('original-dialog').focus?.();
@@ -376,6 +440,12 @@ export function setupAssets({
     noteArrows();
     $('media-prev').hidden = !(at > 0);
     $('media-next').hidden = !(at >= 0 && at < list.length - 1);
+    // (0.6.598) The thumbnails of the takes beside it, read ahead.
+    if (typeof Image === 'function')
+      nearby = [list[at - 1], list[at + 1]]
+        .map(near => near?.outputs?.[near.outputIndex ?? 0]?.thumbUrl)
+        .filter(Boolean)
+        .map(url => Object.assign(new Image(), { decoding: 'async', src: url }));
     // The arrow that had the focus is gone (the first take, the last one): the take itself takes it.
     // Left on the page, the focus sent the keys there, and ← → no longer reached this window.
     if ([$('media-prev'), $('media-next')].some(arrow => arrow.hidden && arrow === held)) $('original-dialog').focus?.();
@@ -525,11 +595,15 @@ export function setupAssets({
       return;
     }
     if (record.mediaType === 'video') {
-      const video = $('original-video');
+      const video = $('original-video'),
+        // (0.6.598) Its thumbnail as its poster (the browser holds it), its picture of the chat before it; without
+        // either, the gradient behind it until its first picture comes.
+        poster = output.analysisDataUrl || output.thumbUrl;
       video.hidden = false;
       video.preload = 'metadata';
       video.src = output.originalUrl || '';
-      if (output.analysisDataUrl) video.poster = output.analysisDataUrl;
+      if (poster) video.poster = poster;
+      else paintStill('', output.colors, 'video');
       video.onloadedmetadata = () => {
         if (version === viewVersion) {
           resolution.textContent = video.videoWidth + ' × ' + video.videoHeight;
@@ -548,10 +622,9 @@ export function setupAssets({
       $('media-download').disabled = false;
       return;
     }
-    if (output.analysisDataUrl) {
-      $('original-image').src = output.analysisDataUrl;
-      $('original-image').hidden = false;
-    }
+    // (0.6.598) At once, its thumbnail (or its picture of the chat), else the gradient of its colors: the stage was
+    // empty until the original came, during the opening of the window.
+    paintStill(output.analysisDataUrl || output.thumbUrl, output.colors, 'image');
     // The same before/after comparison as in the chat, at the size of the view.
     const source = comparedSource(record);
     if (source) {
@@ -560,41 +633,54 @@ export function setupAssets({
       comparison = imageCompare({ node, host: frame, load: signal => loadSource(api, record, source, signal) });
     }
     try {
-      const blob =
-        originalBlob ||
-        (await (
-          await api(`gallery/${record.conversationId}/${record.id}/${index}`, undefined, {
-            signal: viewController.signal,
-          })
-        ).blob());
-      if (version !== viewVersion || !$('original-dialog').open) return;
-      row('Type', blob.type || 'image', { more: true });
-      row('Taille', size(blob.size), { more: true });
-      objectURL = URL.createObjectURL(blob);
-      const img = $('original-image');
-      img.onload = () => {
-        if (version === viewVersion) {
-          if (comparison && img.naturalWidth)
-            $('original-frame').style.setProperty('--compare-ratio', String(img.naturalWidth / img.naturalHeight));
-          resolution.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
-          shape(img.naturalWidth, img.naturalHeight);
-          $('media-error').textContent = '';
-        }
-      };
-      img.src = objectURL;
-      img.hidden = false;
-      if (img.decode)
-        void img
-          .decode()
-          .then(() => {
-            if (version === viewVersion && img.naturalWidth) {
-              resolution.textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
-              $('media-error').textContent = '';
-            }
-          })
-          .catch(() => {});
+      // (0.6.598) Its original read first of all (`priority`), decoded apart, kept for ‹ › to come back to it; put in
+      // once the window is open and it is decoded, over its thumbnail, in a tenth of a second (moodix.css).
+      const key = `${record.conversationId}/${record.id}/${index}`;
+      let kept = originals.get(key);
+      if (!kept) {
+        const blob =
+          originalBlob ||
+          (await (
+            await api(`gallery/${record.conversationId}/${record.id}/${index}`, undefined, {
+              signal: viewController.signal,
+              priority: 'high',
+            })
+          ).blob());
+        if (version !== viewVersion || !$('original-dialog').open) return;
+        kept = originals.get(key) ?? { blob, url: URL.createObjectURL(blob) };
+      }
+      remember(key, kept);
+      row('Type', kept.blob.type || 'image', { more: true });
+      row('Taille', size(kept.blob.size), { more: true });
+      objectURL = kept.url;
       download(objectURL, output.source.filename);
       $('media-download').disabled = false;
+      if (!kept.decoded && typeof Image === 'function') {
+        const picture = Object.assign(new Image(), { decoding: 'async', src: kept.url });
+        kept.decoded = picture.decode().then(
+          () => picture,
+          () => null,
+        );
+      }
+      const picture = await kept.decoded;
+      await opened();
+      if (version !== viewVersion || !$('original-dialog').open) return;
+      const img = $('original-image'),
+        sized = (width, height) => {
+          if (version !== viewVersion || !width) return;
+          if (comparison) $('original-frame').style.setProperty('--compare-ratio', String(width / height));
+          resolution.textContent = `${width} × ${height}`;
+          shape(width, height);
+          $('media-error').textContent = '';
+        };
+      img.onload = () => sized(img.naturalWidth, img.naturalHeight);
+      img.classList.add('is-coming');
+      img.src = objectURL;
+      img.hidden = false;
+      if (picture) sized(picture.naturalWidth, picture.naturalHeight);
+      // Its style read with the picture still clear, for the fade to start from it.
+      void img.offsetWidth;
+      img.classList.remove('is-coming');
     } catch (error) {
       if (version !== viewVersion) return;
       $('media-error').textContent = 'Original indisponible : ' + error.message;

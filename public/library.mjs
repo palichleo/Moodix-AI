@@ -14,10 +14,14 @@
  * (0.6.154, capture 92) The bobines « Enregistrer » put there take their place in the days too, at the
  * date they were put there, each a card of its own (a strip of film); « Bobines » among the kinds. A
  * click opens one again in the Bobine. They are not takes: « 32 PRISES » does not count them.
+ * (0.6.598) The sheet is laid out here, as moodix.css drew its rows (204 px high, each take as wide as its format,
+ * 10 px apart, each row filled to the right edge but the last of a day): its whole height is known, and only the rows
+ * within two screens of the one shown are in the page. The tiles that leave it are kept for a while, then made again.
+ * No clip is ever played in a tile: a take without its thumbnail shows a gradient of its colors (or of its kind) under
+ * the grain of the room, while the thumbnails of the takes on screen are made from their file, two at a time.
  */
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
-import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
-import { stillClip } from './take-player.mjs';
+import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
@@ -35,6 +39,27 @@ export const KINDS = [
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
 const ROW = 204;
+/**
+ * (0.6.598) The sheet as moodix.css drew it: 10 px between two takes and two rows, 26 px between two days, 24 px for
+ * the head of a day (its line, 12 px, then 12 px); rows of 164 px in a window of 720 px at most; a sound as wide as
+ * `.library-tile.is-sound` says.
+ */
+const GAP = 10,
+  DAY_GAP = 26,
+  HEAD = 24,
+  NARROW_ROW = 164,
+  SOUND = 1.6939;
+/** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
+const AROUND = 2;
+/** (0.6.598) The tiles kept out of the page, the last seen, for them not to be made again when they come back. */
+const KEPT = 400;
+/** (0.6.598) The thumbnails the sheet makes at a time, from the files of the takes on screen. */
+const MAKING = 2;
+/** (0.6.598) The size of the sheet until it can be measured (a page that does not lay out). */
+const WIDTH = 1180,
+  HEIGHT = 720;
+/** (0.6.598) The formats of the tiles of a sheet that waits for the creations. */
+const WAITING = [1, 16 / 9, 9 / 16, 16 / 9, 4 / 3, 1, 16 / 9, 3 / 4, 16 / 9, 1, 9 / 16, 16 / 9];
 
 /** The kind of a creation: its media type, or what its first file says. */
 export function mediaOf(record) {
@@ -88,23 +113,85 @@ const ratioOf = (record, media) => {
   if (width > 0 && height > 0) return width / height;
   return media === 'video' ? 16 / 9 : 1;
 };
+/** (0.6.154) A bobine as wide as its pictures at the height of the row, inside the holes of its strip. */
+const reelRatio = bobine => {
+  const [wide, high] = String(bobine.format || '16:9').split(':').map(Number),
+    cells = Math.max(1, Math.min(2, bobine.archived.pictures.length));
+  return Math.min(3.2, Math.max(0.8, (cells * (wide > 0 && high > 0 ? wide / high : 16 / 9) * (ROW - 32)) / ROW));
+};
+// (0.6.598) One way of writing a date, made once: `toLocaleDateString` made one at each call, 32 µs each, nine
+// tenths of the time the sheet took at 10 000 takes.
+const DAY_MONTH = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' }),
+  DAY_MONTH_YEAR = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+const dateOf = value => {
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(date.getTime()) ? date : null;
+};
 function shortDate(value, now = new Date()) {
-  if (!value) return '';
-  const date = new Date(value);
-  return date.toLocaleDateString('fr-FR', {
-    day: 'numeric', month: 'short', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
-  });
+  const date = dateOf(value);
+  if (!date) return '';
+  return (date.getFullYear() === now.getFullYear() ? DAY_MONTH : DAY_MONTH_YEAR).format(date);
 }
 /** The day of a creation, as the sheet groups them (local time), and its words. */
 function dayOf(value, now = new Date()) {
-  if (!value) return { key: 'unknown', label: 'Sans date' };
-  const date = new Date(value),
-    key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate(),
+  const date = dateOf(value);
+  if (!date) return { key: 'unknown', label: 'Sans date' };
+  const key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate(),
     short = shortDate(date, now),
     today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
     that = new Date(date.getFullYear(), date.getMonth(), date.getDate()),
     days = Math.round((today - that) / 86400000);
   return { key, label: days === 0 ? 'Aujourd’hui · ' + short : days === 1 ? 'Hier · ' + short : short };
+}
+
+/**
+ * (0.6.598) The days of the sheet laid out at `width`, rows of `row` px: each day at its height (`top`, `height`), its
+ * lines (`top` under its head, `height`) and, in each, its takes (`x`, `w`), as the flexible rows of moodix.css placed
+ * them: a take is `row` × its format wide; a row takes the takes that fit, then grows to the right edge, all of its
+ * takes at one height; the last row of a day keeps its height (the `::after` of `.library-row` takes what is left),
+ * unless the gap before that `::after` does not fit: then it grows too, and an empty row follows it.
+ */
+export function layoutSheet(days, width, row = ROW) {
+  const byKey = new Map();
+  let y = 0,
+    position = 0;
+  days.forEach((day, at) => {
+    if (at) y += DAY_GAP;
+    day.top = y;
+    day.lines = [];
+    let line = [],
+      used = 0,
+      below = 0;
+    const close = full => {
+      const sum = line.reduce((total, cell) => total + cell.item.ratio, 0),
+        height = full ? (width - (line.length - 1) * GAP) / sum : row;
+      let x = 0;
+      for (const cell of line) {
+        cell.x = x;
+        cell.w = cell.item.ratio * height;
+        x += cell.w + GAP;
+      }
+      day.lines.push({ top: below, height, cells: line });
+      below += height + GAP;
+      line = [];
+      used = 0;
+    };
+    for (const item of day.items) {
+      const basis = row * item.ratio;
+      if (line.length && used + GAP + basis > width) close(true);
+      used += (line.length ? GAP : 0) + basis;
+      const cell = { item };
+      line.push(cell);
+      item.position = ++position;
+      byKey.set(item.key, { day, line: null, cell });
+    }
+    const wrapped = line.length > 0 && used + GAP > width;
+    if (line.length) close(wrapped);
+    day.height = HEAD + Math.max(0, wrapped ? below : below - GAP);
+    for (const line of day.lines) for (const cell of line.cells) byKey.get(cell.item.key).line = line;
+    y += day.height;
+  });
+  return { days, height: y, width, row, byKey, size: position };
 }
 
 export function setupLibrary({
@@ -124,6 +211,9 @@ export function setupLibrary({
   notice = () => {},
   // (0.6.154) `openBobine({ project, id })`: a bobine of the Archives opened again in the Bobine.
   openBobine = null,
+  // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
+  // or null).
+  thumbnail = missingThumbnail,
 }) {
   const filter = { project: 'all', media: 'all', conversation: 'all' };
   const search = $('library-search');
@@ -143,10 +233,12 @@ export function setupLibrary({
     bobines = [],
     version = 0,
     failed = '',
+    // (0.6.598) The creations read once: until then, the sheet waits (« Aucune création » was said meanwhile).
+    loaded = false,
     playing = null, // { audio, button }: the sound that plays
     asking = null; // { kept, question }: the take whose deletion waits for its answer
   // The tiles drawn, kept from one drawing to the next (another filter, a project renamed):
-  // their pictures are not loaded again.
+  // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
   const cards = new Map();
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
   // Outside any project: « Sans projet » (0.6.0), whatever the stored name of the group.
@@ -220,13 +312,18 @@ export function setupLibrary({
     }
     const audio = node('audio');
     audio.src = outputOf(record).originalUrl || '';
-    audio.onended = () => {
+    // (0.6.598) Its button is that of its tile as it is now (made again after it left the page for long).
+    const stop = () => {
       button.classList.remove('is-playing');
+      if (playing?.audio === audio) playing.button.classList.remove('is-playing');
+    };
+    audio.onended = () => {
+      stop();
       if (playing?.audio === audio) playing = null;
     };
     playing = { audio, button, key: keyOf(record) };
     button.classList.add('is-playing');
-    void audio.play?.()?.catch?.(() => button.classList.remove('is-playing'));
+    void audio.play?.()?.catch?.(stop);
   }
   /** The sound that plays stops (the Pellicule left, its card gone from the sheet). */
   function hush() {
@@ -279,25 +376,21 @@ export function setupLibrary({
       listen.onclick = () => play(kept.record, listen);
       foot.append(listen, node('span', 'library-sound-name', [name, lengthText(secondsOf(record))].filter(Boolean).join(' · ')));
       kept.foot = foot;
-    } else if (media === 'object') {
-      // (0.6.527) Its picture, never its GLB.
-      const picture = node('img');
-      Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: objectPicture(output) });
-      pick.append(picture);
-    } else if (output.thumbUrl || media === 'image') {
-      const picture = node('img');
-      Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: output.thumbUrl || output.originalUrl || '' });
-      // Served whole: a thumbnail is kept for the next time. That of a clip found black: made again.
-      if (!output.thumbUrl) picture.onload = () => void thumbnailOf(api, record, at, picture);
-      else if (media === 'video') picture.onload = () => void healThumbnail(api, kept.record, at, picture);
-      pick.append(picture);
+      kept.listen = listen;
     } else {
-      // Its first picture only, of which a thumbnail is made for the next time; never a player of
-      // the browser, not even from its menu (0.6.97): a click shows the take in its window.
-      const clip = stillClip(node('video'));
-      Object.assign(clip, { muted: true, preload: 'metadata', playsInline: true, src: (output.originalUrl || '') + '#t=0.1' });
-      clip.onloadeddata = () => void thumbnailOf(api, record, at, clip);
-      pick.append(clip);
+      // (0.6.598) Its thumbnail, never its original nor a player of the browser (a clip made 402 of them at 10 000
+      // takes, each one reading its file): until it comes, the gradient of the tile (moodix.css), which it covers in a
+      // tenth of a second. Without one, it is made from the file, off the page, once the tile is on screen (`lacks`).
+      // (0.6.527) An object in 3D: its picture, never its GLB.
+      const picture = node('img');
+      Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async' });
+      picture.hidden = true;
+      picture.onload = () => seen(kept);
+      kept.picture = picture;
+      pick.append(picture);
+      const url = media === 'object' ? objectPicture(output) : output.thumbUrl;
+      if (url) show(kept, url);
+      else kept.lacks = wanting(record, media);
     }
     // On a clip, its length only (« 06.04 S »), at its bottom right.
     // (0.6.527) On an object in 3D, « 3D » at the same place.
@@ -353,7 +446,66 @@ export function setupLibrary({
       card.addEventListener?.('pointerenter', () => held(kept));
       card.append(bin);
     }
+    owners.set(card, kept);
     return kept;
+  }
+  /** (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix). */
+  const wanting = (record, media) =>
+    (media === 'image' || media === 'video') && record.provider === 'native' && Boolean(outputOf(record).originalUrl);
+  /**
+   * (0.6.598) The picture of a tile at `url`. The first time, it covers the gradient once loaded and decoded (seen),
+   * at once when the browser already holds it; another one (made again) takes its place once it is there.
+   */
+  function show(kept, url) {
+    if (!kept.picture || kept.src === url) return;
+    kept.src = url;
+    kept.lacks = false;
+    if (watching) watching.unobserve(kept.card);
+    const { picture } = kept;
+    picture.hidden = false;
+    picture.src = url;
+    if (!kept.shown && picture.complete && picture.naturalWidth) {
+      kept.shown = true;
+      picture.classList.add('is-shown');
+    }
+  }
+  /**
+   * (0.6.598) A picture of a tile loaded: shown, decoded first (it fades in over the gradient, moodix.css). What its
+   * thumbnail says, read once in a while: black (a clip's, kept before 0.5.125), made again from its clip; its colors,
+   * when the server has none, kept with it.
+   */
+  function seen(kept) {
+    const { picture } = kept;
+    if (!kept.shown) {
+      const done = () => {
+        kept.shown = true;
+        picture.classList.add('is-shown');
+      };
+      if (picture.decode) picture.decode().then(done, done);
+      else done();
+    }
+    const record = kept.record,
+      output = outputOf(record);
+    if (kept.media === 'object' || !output.thumbUrl || kept.src !== output.thumbUrl || tintOf(output.colors)) return;
+    idle(() => {
+      if (kept.record !== record || tintOf(output.colors)) return;
+      const look = pictureLook(picture);
+      if (!look) return;
+      if (look.blank) return void (kept.media === 'video' && want(kept, 'heal'));
+      output.colors = look.colors;
+      tint(kept, look.colors);
+      void sendColors(api, record, record.outputIndex ?? 0, look.colors);
+    });
+  }
+  const idle = work =>
+    globalThis.requestIdleCallback ? requestIdleCallback(work, { timeout: 1000 }) : setTimeout(work, 0);
+  /** (0.6.598) The colors of the gradient of a tile (tintOf), in its variables. */
+  function tint(kept, colors) {
+    const four = tintOf(colors),
+      said = four?.join(',') ?? '';
+    if (!four || kept.tint === said) return;
+    kept.tint = said;
+    four.forEach((color, at) => kept.card.style?.setProperty?.('--tint-' + (at + 1), color));
   }
   /** Why the bin of a take is greyed now ('' when it is not), said on it. */
   function held(kept) {
@@ -394,7 +546,13 @@ export function setupLibrary({
     if (!(await remove(kept.record))) return;
     await refresh();
     const next = shown[at] ?? shown[at - 1];
-    if (next) cards.get(keyOf(next))?.pick.focus?.();
+    if (next) focusTake(next);
+  }
+  /** (0.6.598) A take of the sheet in hand: its row put in the page if it is not, its picture focused. */
+  function focusTake(record) {
+    focused = keyOf(record);
+    paintWindow(true);
+    cards.get(focused)?.pick.focus?.();
   }
   const keyOf = record => [record.conversationId, record.id, record.outputIndex ?? 0, outputOf(record).originalUrl || ''].join('|');
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
@@ -426,11 +584,15 @@ export function setupLibrary({
    * of its first takes, « BOBINE », its name, its length and its number of takes. A click opens it again
    * in the Bobine.
    */
-  function reel(bobine) {
-    const key = reelKey(bobine);
-    if (cards.has(key)) return cards.get(key).card;
+  function reel(bobine, key = reelKey(bobine)) {
+    let kept = cards.get(key);
+    if (kept) {
+      // (0.6.598) The last seen at the end of the tiles kept.
+      cards.delete(key);
+      cards.set(key, kept);
+      return kept;
+    }
     const { archived } = bobine,
-      [wide, high] = String(bobine.format || '16:9').split(':').map(Number),
       cells = Math.max(1, Math.min(2, archived.pictures.length)),
       card = node('article', 'library-tile is-bobine'),
       pick = node('button', 'library-pick'),
@@ -440,7 +602,7 @@ export function setupLibrary({
     card.dataset.media = 'bobine';
     card.dataset.id = bobine.id;
     // As wide as its pictures at the height of the row, inside the holes of the strip.
-    card.style?.setProperty?.('--ratio', Math.min(3.2, Math.max(0.8, (cells * (wide > 0 && high > 0 ? wide / high : 16 / 9) * (ROW - 32)) / ROW)).toFixed(4));
+    card.style?.setProperty?.('--ratio', reelRatio(bobine).toFixed(4));
     strip.setAttribute('aria-hidden', 'true');
     const urls = reelPictures(bobine);
     for (let at = 0; at < cells; at++) {
@@ -465,14 +627,20 @@ export function setupLibrary({
     pick.onclick = () => openBobine?.({ project: bobine.project, id: bobine.id });
     pick.append(strip, said);
     card.append(pick);
-    cards.set(key, { card, pick });
-    return card;
+    kept = { card, pick, key };
+    cards.set(key, kept);
+    owners.set(card, kept);
+    return kept;
   }
-  function tile(record) {
-    const key = keyOf(record);
+  /** The tile of a take, kept or made; what it says follows the drawing of the sheet (its filter, its reading). */
+  function tile(record, key = keyOf(record)) {
     let kept = cards.get(key);
-    if (!kept) cards.set(key, (kept = build(record)));
+    if (kept) cards.delete(key);
+    else kept = Object.assign(build(record), { key });
+    cards.set(key, kept);
+    if (kept.record === record && kept.drawn === drawn) return kept;
     kept.record = record;
+    kept.drawn = drawn;
     // Its project said only when every project is shown.
     const where = record.legacy
       ? 'Sans conversation'
@@ -484,7 +652,8 @@ export function setupLibrary({
       kept.from.setAttribute('aria-label', 'Ouvrir la conversation : ' + titleOf(record.conversationId));
     }
     // For a screen reader, everything at once: its take (its kind without one), its prompt, where it was made and when.
-    const take = outputOf(record).take;
+    const output = outputOf(record),
+      take = output.take;
     // (0.6.348) Its number may change from one reading to the next (its conversation gone to another project, a
     // project deleted): the card is kept, « PRISE 7 » stayed at the head of a sound and on its bin.
     if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : kept.media === 'audio' ? 'SON' : '';
@@ -504,14 +673,325 @@ export function setupLibrary({
         .filter(Boolean)
         .join(' · '),
     );
-    return kept.card;
+    // (0.6.598) Its colors and its thumbnail as the server says them now (one made elsewhere since, made again).
+    tint(kept, output.colors);
+    if (kept.media === 'image' || kept.media === 'video') {
+      if (output.thumbUrl) show(kept, output.thumbUrl);
+      else if (!kept.src) kept.lacks = wanting(record, kept.media);
+    }
+    // (0.6.598) The sound that plays, its tile made again: its button says it.
+    if (kept.listen && playing?.key === key && playing.button !== kept.listen) {
+      playing.button = kept.listen;
+      kept.listen.classList.add('is-playing');
+    }
+    return kept;
   }
   // The creations shown, in their order: what the arrows of a take opened go through.
   let shown = [];
   const shownList = () => shown;
+
+  // (0.6.598) ------------------------------------------------------------- the sheet in the page
+  const grid = $('library-grid');
+  /** What scrolls: the part of the page under its head (moodix.css, `#library-view > .library-creations`). */
+  const scroller = () => grid.parentElement ?? null;
+  // The tiles of the cards (card → kept), for the focus and the thumbnails to find their take.
+  const owners = new WeakMap();
+  let model = [], // the days of the sheet, each with its creations (`items`)
+    sheet = layoutSheet([], WIDTH),
+    band = null, // { from, to }: the part of the sheet in the page, in its pixels
+    drawn = 0, // the drawing of the sheet: what a tile says follows it
+    focused = null, // the key of the tile that has the focus: never taken out of the page
+    waiting = null; // the sheet that waits for the creations
+  const inPage = new Map(), // key → kept: the tiles in the page
+    sections = new Map(); // key of a day → its section in the page
+  const rowOf = () => (globalThis.matchMedia?.('(max-width: 720px)').matches ? NARROW_ROW : ROW);
+  const widthOf = () => grid.clientWidth || sheet.width || WIDTH;
+  /** Where the screen is on the sheet, and how high it is. */
+  function screenOf() {
+    const box = scroller();
+    return { top: Math.max(0, (box?.scrollTop || 0) - (grid.offsetTop || 0)), height: box?.clientHeight || HEIGHT };
+  }
+  const setVar = (element, name, value) => element.style?.setProperty?.(name, value);
+  const px = value => Math.round(value * 100) / 100 + 'px';
+  // Where a tile is in its row, and its size (moodix.css, `#library-grid .library-tile`).
+  const TILE = ['--tile-x', '--tile-y', '--tile-w', '--tile-h'];
+  /**
+   * `parent` holds `elements`, in their order: those already there stay in it (one taken out and put back loses
+   * its focus and its pointer, its picture may be drawn again: the sheet would blink as it scrolls).
+   */
+  function put(parent, elements) {
+    if (!parent.insertBefore || !('firstElementChild' in parent)) return parent.replaceChildren(...elements);
+    const wanted = new Set(elements);
+    for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
+    let next = parent.firstElementChild;
+    for (const element of elements) {
+      if (element === next) next = next.nextElementSibling;
+      else parent.insertBefore(element, next);
+    }
+  }
+  /** The section of a day in the page: its head (its words, its line, its number), its row. */
+  function section(day) {
+    let kept = sections.get(day.key);
+    if (!kept) {
+      const element = node('section', 'library-day'),
+        head = node('div', 'library-day-head'),
+        label = node('span', 'library-day-label', ''),
+        count = node('span', 'library-day-count', ''),
+        row = node('div', 'library-row');
+      head.append(label, node('span', 'library-day-rule'), count);
+      head.setAttribute('aria-hidden', 'true');
+      element.append(head, row);
+      sections.set(day.key, (kept = { element, label, count, row }));
+    }
+    if (kept.label.textContent !== day.label) {
+      kept.label.textContent = day.label;
+      kept.element.setAttribute('aria-label', day.label);
+    }
+    const count = String(day.items.length);
+    if (kept.count.textContent !== count) kept.count.textContent = count;
+    if (kept.top !== day.top || kept.height !== day.height) {
+      kept.top = day.top;
+      kept.height = day.height;
+      setVar(kept.element, '--day-top', px(day.top));
+      setVar(kept.element, '--day-height', px(day.height));
+    }
+    return kept;
+  }
+  /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
+  function place(kept, cell, line) {
+    const at = [cell.x, line.top, cell.w, line.height].map(px);
+    if (kept.at !== at.join()) {
+      kept.at = at.join();
+      TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
+    }
+    if (kept.position !== cell.item.position || kept.size !== sheet.size) {
+      kept.position = cell.item.position;
+      kept.size = sheet.size;
+      kept.card.setAttribute('aria-posinset', String(cell.item.position));
+      kept.card.setAttribute('aria-setsize', String(sheet.size));
+    }
+  }
+  /**
+   * The rows within two screens of the one shown in the page, and those of the tile that has the focus and of the take
+   * whose deletion is asked; the others out of it. Again only when less than a screen is left above or under the one
+   * shown (`force`: at once, the sheet laid out again).
+   */
+  function paintWindow(force = false) {
+    if (!loaded) return;
+    const { top, height } = screenOf();
+    const above = band && (band.from <= 0 || top - height >= band.from),
+      under = band && (band.to >= sheet.height || top + 2 * height <= band.to);
+    if (!force && above && under) return;
+    band = { from: top - AROUND * height, to: top + (AROUND + 1) * height };
+    const pinned = [focused, asking && keyOf(asking.kept.record)],
+      pins = new Set(pinned.map(key => key && sheet.byKey.get(key)?.line).filter(Boolean)),
+      now = new Map(),
+      shownDays = [];
+    for (const day of sheet.days) {
+      const near = day.top + day.height >= band.from && day.top <= band.to;
+      if (!near && !day.lines.some(line => pins.has(line))) continue;
+      const lines = day.lines.filter(line => {
+        const from = day.top + HEAD + line.top;
+        return (near && from + line.height >= band.from && from <= band.to) || pins.has(line);
+      });
+      if (!lines.length) continue;
+      const shownDay = section(day),
+        tiles = [];
+      for (const line of lines)
+        for (const cell of line.cells) {
+          const { item } = cell,
+            kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
+          place(kept, cell, line);
+          now.set(item.key, kept);
+          tiles.push(kept.card);
+        }
+      put(shownDay.row, tiles);
+      shownDays.push(shownDay);
+    }
+    put(grid, shownDays.map(kept => kept.element));
+    for (const key of sections.keys()) if (!shownDays.includes(sections.get(key))) sections.delete(key);
+    for (const [key, kept] of inPage) if (now.get(key) !== kept) leave(kept);
+    for (const [key, kept] of now) {
+      if (!inPage.has(key) && kept.lacks) watcher()?.observe(kept.card);
+      inPage.set(key, kept);
+    }
+    for (const key of [...inPage.keys()]) if (!now.has(key)) inPage.delete(key);
+    trim();
+  }
+  /** A tile out of the page: its thumbnail is no longer waited for. */
+  function leave(kept) {
+    kept.near = false;
+    unwant(kept);
+    if (watching) watching.unobserve(kept.card);
+  }
+  /** The tiles kept out of the page beyond KEPT go, the least recently seen first (never the sound that plays). */
+  function trim() {
+    let over = cards.size - inPage.size - KEPT;
+    if (over <= 0) return;
+    for (const [key, kept] of cards) {
+      if (over <= 0) break;
+      if (inPage.has(key) || key === playing?.key || kept === asking?.kept) continue;
+      cards.delete(key);
+      leave(kept);
+      over--;
+    }
+  }
+  /** The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there. */
+  function relayout(keep = false) {
+    const box = scroller();
+    let anchor = null;
+    if (keep && box?.scrollTop > 0) {
+      const { top } = screenOf();
+      for (const day of sheet.days) {
+        const line = day.lines.find(line => day.top + HEAD + line.top + line.height > top);
+        if (line) {
+          anchor = { key: line.cells[0].item.key, offset: day.top + HEAD + line.top - top };
+          break;
+        }
+      }
+    }
+    sheet = layoutSheet(model, widthOf(), rowOf());
+    setVar(grid, '--sheet-height', px(sheet.height));
+    const found = anchor && sheet.byKey.get(anchor.key);
+    if (found) box.scrollTop = found.day.top + HEAD + found.line.top - anchor.offset + (grid.offsetTop || 0);
+    paintWindow(true);
+  }
+  /**
+   * Another size (the window, the page shown, its bar): laid out again before the page is drawn (a ResizeObserver is
+   * told after the layout, before the drawing), never a frame at the width of before.
+   */
+  function resized() {
+    if (!loaded) return paintWaiting();
+    const width = grid.clientWidth;
+    if ((width && Math.abs(width - sheet.width) > 0.5) || rowOf() !== sheet.row) relayout(true);
+    else paintWindow();
+  }
+  // Scrolled: the rows in the page follow (a scroll is said once a frame, before it is drawn).
+  scroller()?.addEventListener?.('scroll', () => paintWindow(), { passive: true });
+  if (globalThis.ResizeObserver) {
+    const sizes = new ResizeObserver(resized);
+    sizes.observe(grid);
+    if (scroller()) sizes.observe(scroller());
+  }
+  // The tile that has the focus stays in the page, wherever the sheet is scrolled to.
+  grid.addEventListener?.('focusin', event => {
+    for (let element = event.target; element && element !== grid; element = element.parentElement)
+      if (owners.has(element)) return void (focused = owners.get(element).key ?? null);
+  });
+  grid.addEventListener?.('focusout', event => {
+    if (!grid.contains?.(event.relatedTarget)) focused = null;
+  });
+  /** (0.6.598) The sheet while the creations are read: empty tiles under the grain, as many as fill the screen. */
+  function paintWaiting() {
+    const width = widthOf(),
+      { height } = screenOf();
+    if (!waiting || waiting.width !== width) {
+      const items = WAITING.concat(WAITING, WAITING, WAITING).map((ratio, at) => ({ key: 'waiting-' + at, ratio })),
+        laid = layoutSheet([{ key: 'waiting', label: '', items }], width, rowOf()),
+        [day] = laid.days,
+        element = node('section', 'library-day is-waiting'),
+        head = node('div', 'library-day-head'),
+        row = node('div', 'library-row'),
+        lines = day.lines.filter(line => HEAD + line.top < Math.max(height, HEIGHT));
+      head.append(node('span', 'library-day-rule'));
+      element.setAttribute('aria-hidden', 'true');
+      for (const line of lines)
+        for (const cell of line.cells) {
+          const card = node('article', 'library-tile is-waiting');
+          card.append(node('span', 'library-pick'));
+          [cell.x, line.top, cell.w, line.height].forEach((value, n) => setVar(card, TILE[n], px(value)));
+          row.append(card);
+        }
+      element.append(head, row);
+      const last = lines.at(-1);
+      waiting = { width, element, height: last ? HEAD + last.top + last.height : 0 };
+      setVar(element, '--day-top', '0px');
+      setVar(element, '--day-height', px(waiting.height));
+    }
+    grid.setAttribute('aria-busy', 'true');
+    setVar(grid, '--sheet-height', px(waiting.height));
+    put(grid, [waiting.element]);
+  }
+
+  // (0.6.598) --------------------------------------------------- the thumbnails the sheet lacks
+  // Those of the tiles on screen or nearly (half a screen above and under it), seen by an IntersectionObserver, made
+  // from their file (thumbnail), MAKING at a time; a tile that leaves before its turn is no longer waited for. A
+  // thumbnail found black (healThumbnail) waits its turn the same way.
+  const queue = [],
+    working = new Set();
+  let watching = null;
+  function watcher() {
+    if (watching || !globalThis.IntersectionObserver) return watching;
+    watching = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) {
+          const kept = owners.get(entry.target);
+          if (!kept) continue;
+          kept.near = entry.isIntersecting;
+          if (entry.isIntersecting) want(kept, 'make');
+          else unwant(kept);
+        }
+      },
+      { root: scroller(), rootMargin: '50% 0px' },
+    );
+    return watching;
+  }
+  function want(kept, job) {
+    if (job === 'make' && !kept.lacks) return;
+    if (working.has(kept) || queue.some(item => item.kept === kept)) return;
+    queue.push({ kept, job });
+    pump();
+  }
+  function unwant(kept) {
+    const at = queue.findIndex(item => item.kept === kept);
+    if (at >= 0) queue.splice(at, 1);
+  }
+  function pump() {
+    while (working.size < MAKING && queue.length) {
+      const { kept, job } = queue.shift();
+      working.add(kept);
+      void make(kept, job)
+        .catch(() => {})
+        .finally(() => {
+          working.delete(kept);
+          pump();
+        });
+    }
+  }
+  async function make(kept, job) {
+    const record = kept.record,
+      at = record.outputIndex ?? 0;
+    if (job === 'heal') {
+      await healThumbnail(api, record, at, kept.picture);
+      kept.src = outputOf(record).thumbUrl ?? kept.src;
+      return tint(kept, outputOf(record).colors);
+    }
+    const url = await thumbnail(api, record, at);
+    if (!url) return;
+    watching?.unobserve(kept.card);
+    tint(kept, outputOf(record).colors);
+    show(kept, url);
+  }
+  // The page shown again: the thumbnails of the tiles on screen, which a hidden page could not make.
+  globalThis.document?.addEventListener?.('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    for (const kept of inPage.values()) if (kept.near && kept.lacks) want(kept, 'make');
+  });
+
   /** The contact sheet: a section a day, its line and its number, its takes in a row that wraps. */
-  function paintGrid() {
-    const words = search.value.trim();
+  function paintGrid({ keep = false } = {}) {
+    drawn++;
+    const empty = $('library-empty');
+    if (!loaded) {
+      // (0.6.598) Nothing is said until the creations are there: they may be many.
+      $('library-total').textContent = '';
+      empty.hidden = true;
+      empty.replaceChildren();
+      return paintWaiting();
+    }
+    grid.setAttribute('aria-busy', 'false');
+    const words = search.value.trim(),
+      now = new Date();
     shown = filtered(runs, filter);
     if (words) shown = shown.filter(record => takeFound(record, words));
     // The card of the sound that plays leaves the sheet (another kind chosen, another project): it
@@ -522,30 +1002,19 @@ export function setupLibrary({
       dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     const days = [];
-    for (const item of dated) {
-      const day = dayOf(item.at);
-      if (days.at(-1)?.key !== day.key) days.push({ ...day, records: [] });
-      days.at(-1).records.push(item);
+    for (const { at, record, bobine } of dated) {
+      const day = dayOf(at, now),
+        media = record && mediaOf(record);
+      if (days.at(-1)?.key !== day.key) days.push({ ...day, items: [] });
+      days.at(-1).items.push(
+        bobine
+          ? { key: reelKey(bobine), bobine, ratio: reelRatio(bobine) }
+          : { key: keyOf(record), record, ratio: media === 'audio' ? SOUND : ratioOf(record, media) },
+      );
     }
-    $('library-grid').replaceChildren(
-      ...days.map(day => {
-        const section = node('section', 'library-day'),
-          head = node('div', 'library-day-head'),
-          row = node('div', 'library-row');
-        head.append(
-          node('span', 'library-day-label', day.label),
-          node('span', 'library-day-rule'),
-          node('span', 'library-day-count', String(day.records.length)),
-        );
-        head.setAttribute('aria-hidden', 'true');
-        section.setAttribute('aria-label', day.label);
-        row.append(...day.records.map(item => (item.bobine ? reel(item.bobine) : tile(item.record))));
-        section.append(head, row);
-        return section;
-      }),
-    );
+    model = days;
+    relayout(keep);
     paintTotal(shown.length, reels.length);
-    const empty = $('library-empty');
     empty.hidden = dated.length > 0;
     if (dated.length) return empty.replaceChildren();
     if (!failed && words) {
@@ -580,9 +1049,9 @@ export function setupLibrary({
       ),
     );
   }
-  function render() {
+  function render({ keep = true } = {}) {
     const gone = paintFilters();
-    paintGrid();
+    paintGrid({ keep });
     if (gone) onFilter({ ...filter });
   }
   function choose(change) {
@@ -591,7 +1060,7 @@ export function setupLibrary({
     Object.assign(filter, change);
     // Another project: every conversation of it.
     if ('project' in change && !('conversation' in change)) filter.conversation = 'all';
-    render();
+    render({ keep: false });
     onFilter({ ...filter });
   }
   /** The creations again, from the server (every conversation, and the one open if not saved yet). */
@@ -612,9 +1081,14 @@ export function setupLibrary({
       bobines = [];
       failed = error.message;
     }
+    loaded = true;
     // Only the tiles of these creations are kept; a question on one gone goes with it.
     const keys = new Set([...runs.map(keyOf), ...bobines.map(reelKey)]);
-    for (const key of [...cards.keys()]) if (!keys.has(key)) cards.delete(key);
+    for (const [key, kept] of [...cards])
+      if (!keys.has(key)) {
+        cards.delete(key);
+        leave(kept);
+      }
     if (asking && !keys.has(keyOf(asking.kept.record))) unask();
     render();
   }
@@ -623,13 +1097,13 @@ export function setupLibrary({
     async show({ project } = {}) {
       unask();
       if (project !== undefined) Object.assign(filter, { project, media: 'all', conversation: 'all' });
-      render();
+      render({ keep: false });
       // The fil at its head says it at once.
       onFilter({ ...filter });
       await refresh();
     },
     refresh,
-    render,
+    render: () => render(),
     filter: () => ({ ...filter }),
     /**
      * The fil in the Pellicule (its menus): a project or a conversation chosen there narrows the

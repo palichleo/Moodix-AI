@@ -1216,6 +1216,247 @@ try {
     await run('Chat après la recherche', () => click('#chat-open'), view('chat'));
   }
   /**
+   * (0.6.598) The sheet of the Archives with many takes: 400 images of a conversation of their own, one picture drawn
+   * by the page (nothing of the user's), none with its thumbnail yet. Only the rows near the screen are in the page,
+   * each take at its place (from the left edge, 10 px apart, its row at one height, filled to the right edge but at
+   * 204 px, no row over another); scrolled to its middle, its takes are there; the thumbnails of the takes on screen
+   * are made by the page, never a clip nor an original in a tile; Tab goes from one take to the next, the take that
+   * has the focus stays in the page when the sheet goes elsewhere; a take opened shows its thumbnail at once, its
+   * original after.
+   */
+  async function archivesSheet() {
+    const picture = await js(`(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 240 }),
+        context = canvas.getContext('2d'),
+        light = context.createLinearGradient(0, 0, 320, 240);
+      light.addColorStop(0, '#5a3d2b');
+      light.addColorStop(1, '#1d3b4a');
+      context.fillStyle = light;
+      context.fillRect(0, 0, 320, 240);
+      context.fillStyle = '#e8c77a';
+      context.fillRect(120, 70, 80, 100);
+      return canvas.toDataURL('image/png').split(',')[1] || null;
+    })()`).catch(() => null);
+    if (!picture) return void console.log('Planche des Archives sautée : ce navigateur ne dessine pas d’image.');
+    const conversation = randomUUID(),
+      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      formats = [[1024, 1024], [1344, 768], [768, 1344], [1536, 640]],
+      at = Date.now() + 20000;
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-planche.png'), Buffer.from(picture, 'base64'));
+    for (let n = 0; n < 400; n++) {
+      const [width, height] = formats[n % formats.length],
+        source = { filename: 'verification-planche.png', subfolder: 'image', type: 'output' };
+      await gallery.put(
+        {
+          id: randomUUID(),
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Planche ' + n,
+          parameters: { width, height },
+          createdAt: new Date(at - n * 60000).toISOString(),
+          outputs: [{ source, width, height, take: 400 - n }],
+        },
+        { persist: true },
+      );
+    }
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: conversation, messages: [{ role: 'user', content: 'Une planche de 400 prises' }] }),
+      });
+    if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const sheet = `document.querySelector('#library-view > .library-creations')`,
+      frames = `new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`,
+      // The tiles of the sheet in sight, as the screen shows them.
+      inSight = `(() => {
+        const view = ${sheet}.getBoundingClientRect();
+        return [...document.querySelectorAll('#library-grid .library-tile')].filter(tile => {
+          const box = tile.getBoundingClientRect();
+          return box.bottom > view.top && box.top < view.bottom;
+        });
+      })()`;
+    await run(
+      'Archives : 400 prises de plus, seules les rangées proches dans la page',
+      async () => {
+        if (!(await click('#library-open'))) return false;
+        await wait(300);
+        // Every project, every kind, no search.
+        // « Tous les projets »: the first line of the menu, above the projects (project-navigation.mjs).
+        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
+        await click('#library-kinds [data-kind="all"]');
+        return true;
+      },
+      () =>
+        js(`(() => {
+          const total = parseInt(document.getElementById('library-total').textContent, 10),
+            tiles = document.querySelectorAll('#library-grid .library-tile').length,
+            sheet = ${sheet};
+          return total >= 400 && tiles > 20 && tiles < total && sheet.scrollHeight > sheet.clientHeight * 10
+            && document.getElementById('library-grid').getAttribute('aria-busy') === 'false';
+        })()`),
+      { within: 5000 },
+    );
+    const placed = `(() => {
+      const grid = document.getElementById('library-grid'),
+        width = grid.clientWidth,
+        origin = grid.getBoundingClientRect(),
+        rows = new Map(),
+        wrong = [];
+      for (const tile of grid.querySelectorAll('.library-tile')) {
+        const box = tile.getBoundingClientRect(), top = Math.round(box.top - origin.top);
+        if (!rows.has(top)) rows.set(top, []);
+        rows.get(top).push({ left: box.left - origin.left, right: box.right - origin.left, top: box.top - origin.top,
+          bottom: box.bottom - origin.top, height: box.height });
+      }
+      const lines = [...rows.values()].sort((a, b) => a[0].top - b[0].top);
+      lines.forEach((row, at) => {
+        row.sort((a, b) => a.left - b.left);
+        const top = Math.round(row[0].top), high = row[0].height;
+        if (Math.abs(row[0].left) > 1) wrong.push('la rangée à ' + top + ' px commence à ' + row[0].left.toFixed(1));
+        row.slice(1).forEach((tile, n) => {
+          const gap = tile.left - row[n].right;
+          if (Math.abs(gap - 10) > 1) wrong.push('écart de ' + gap.toFixed(1) + ' px à ' + top);
+        });
+        if (row.some(tile => Math.abs(tile.height - high) > 1)) wrong.push('hauteurs différentes à ' + top);
+        if (high < 203.5) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
+        const end = row.at(-1).right;
+        if (end > width + 1) wrong.push('la rangée à ' + top + ' dépasse : ' + end.toFixed(1));
+        if (high > 204.5 && Math.abs(end - width) > 1)
+          wrong.push('la rangée à ' + top + ' finit à ' + end.toFixed(1) + ' sur ' + width);
+        const next = lines[at + 1];
+        if (next && next[0].top - Math.max(...row.map(tile => tile.bottom)) < 9)
+          wrong.push('rangées l’une sur l’autre à ' + top);
+      });
+      return wrong.slice(0, 6);
+    })()`;
+    for (const [width, height] of [
+      [1280, 720],
+      [1912, 948],
+    ])
+      await run(
+        `Archives : chaque prise à sa place (${width} × ${height})`,
+        async () => {
+          await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await js(`${sheet}.scrollTop = 0`);
+          return js(frames).then(() => true);
+        },
+        async () => {
+          const wrong = (await js(placed)) ?? ['rien de mesuré'];
+          for (const what of wrong) problems.push([step, 'état', what]);
+          return wrong.length === 0;
+        },
+      );
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await run(
+      'Archives : au milieu de la planche, ses prises y sont',
+      () =>
+        js(`(async () => {
+          const sheet = ${sheet};
+          sheet.scrollTop = (sheet.scrollHeight - sheet.clientHeight) / 2;
+          await ${frames};
+          return true;
+        })()`),
+      () =>
+        js(`(() => {
+          const sheet = ${sheet}, view = sheet.getBoundingClientRect(), seen = ${inSight},
+            middle = view.left + view.width / 2,
+            hits = [0.2, 0.4, 0.6, 0.8].filter(part =>
+              document.elementFromPoint(middle, view.top + view.height * part)?.closest('.library-tile'));
+          return seen.length >= 6 && hits.length >= 2
+            && document.querySelectorAll('#library-grid .library-tile').length < 200;
+        })()`),
+      { within: 2000 },
+    );
+    await run(
+      'Archives : les miniatures des prises à l’écran faites par la page, ni clip ni original dans une tuile',
+      () => js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; return true; })()`),
+      () =>
+        js(`(() => {
+          const seen = ${inSight},
+            made = shown => shown?.classList.contains('is-shown') && shown.complete && shown.naturalWidth > 0
+              && /\\/media\\/thumbs\\//.test(shown.src);
+          return seen.length > 0
+            && seen.every(tile => tile.dataset.media !== 'image' || made(tile.querySelector('.library-pick > img')))
+            && !document.querySelector('#library-grid video')
+            && ![...document.querySelectorAll('#library-grid img')]
+              .some(item => /\\/media\\/generated\\//.test(item.src));
+        })()`),
+      { within: 10000 },
+    );
+    await run(
+      'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
+      async () => {
+        await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
+        // Its picture, the button of its conversation, its bin; then the next take.
+        for (let n = 0; n < 3; n++) await key('Tab', 'Tab', 9);
+        return true;
+      },
+      async () => {
+        const seen = JSON.parse(
+          await js(`(async () => {
+            const held = document.activeElement, tile = held?.closest('.library-tile'), sheet = ${sheet};
+            const said = { at: tile?.getAttribute('aria-posinset'), size: tile?.getAttribute('aria-setsize'),
+              pick: held?.classList.contains('library-pick') };
+            sheet.scrollTop = sheet.scrollHeight;
+            await ${frames};
+            said.kept = document.activeElement === held && held.isConnected;
+            sheet.scrollTop = 0;
+            await ${frames};
+            return JSON.stringify(said);
+          })()`),
+        );
+        const wanted = [];
+        if (!seen.pick || seen.at !== '2')
+          wanted.push('le focus n’est pas sur la deuxième prise : ' + JSON.stringify(seen));
+        if (!(Number(seen.size) >= 400)) wanted.push('aria-setsize : ' + seen.size);
+        if (!seen.kept) wanted.push('la prise qui avait le focus a quitté la page');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    await run(
+      'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',
+      async () => {
+        const first = JSON.parse(
+          await js(`(() => {
+            const pick = [...document.querySelectorAll('#library-grid .library-tile[data-media="image"] .library-pick')]
+              .find(item => item.querySelector('img.is-shown'));
+            if (!pick) return 'null';
+            pick.click();
+            const stage = document.getElementById('media-stage');
+            return JSON.stringify({
+              still: stage.classList.contains('has-still'),
+              url: stage.style.getPropertyValue('--media-still'),
+              hidden: document.getElementById('original-image').hidden,
+            });
+          })()`),
+        );
+        if (!first) return false;
+        const wanted = [];
+        if (!first.still || !/\/media\/thumbs\//.test(first.url))
+          wanted.push('pas de miniature à l’ouverture : ' + JSON.stringify(first));
+        if (!first.hidden) wanted.push('l’original montré avant d’être lu');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      () =>
+        js(`(() => {
+          const image = document.getElementById('original-image');
+          return !image.hidden && image.src.startsWith('blob:') && image.complete && image.naturalWidth > 0
+            && !image.classList.contains('is-coming') && getComputedStyle(image).opacity === '1';
+        })()`),
+      { within: 4000 },
+    );
+    await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog);
+    await run('Chat après la planche', () => click('#chat-open'), view('chat'));
+  }
+  /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
    * drawn by the page itself (a canvas: nothing of the user's). In the Studio: its size at the bottom right of the
    * image, « Comparer » 8 px under the actions; under the pointer, the round loupe of 200 px centred on it, the image
@@ -3981,6 +4222,8 @@ try {
   await studioQueue();
   // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
   await objects();
+  // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
+  await archivesSheet();
   await send('Fetch.disable');
   laidOut = false;
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);

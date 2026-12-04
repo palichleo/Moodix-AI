@@ -362,3 +362,97 @@ test('the thumbnails of one creation leave with it; those of the others of its c
   );
   assert.deepEqual((await readdir(join(directory, 'thumbnails'))).sort(), [Thumbnails.key(conversation, kept, 0) + '.jpg', Thumbnails.key(other, run, 0) + '.jpg'].sort());
 });
+
+// (0.6.598) The colors of a thumbnail, kept with it: painted while a picture comes (the Archives, a take opened).
+test('(0.6.598) the colors of a picture are the means of its quarters; a gradient takes 2, 3 or 4', async () => {
+  const { colorsOf, tintOf } = await import('../public/thumbnails.mjs');
+  // 2 × 2: one color a quarter; a pixel not drawn is not counted.
+  const data = Uint8ClampedArray.from([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 10, 20, 30, 0]);
+  assert.deepEqual(colorsOf(data, 2, 2), ['#ff0000', '#00ff00', '#0000ff', '#555555']);
+  assert.deepEqual(colorsOf(new Uint8ClampedArray(16), 2, 2), [], 'nothing drawn');
+  assert.deepEqual(tintOf(['#111111', '#222222']), ['#111111', '#111111', '#222222', '#222222']);
+  assert.deepEqual(tintOf(['#111111', '#222222', '#333333']), ['#111111', '#222222', '#333333', '#333333']);
+  const five = ['#AABBCC', '#222222', '#333333', '#444444', '#555555'];
+  assert.deepEqual(tintOf(five), ['#aabbcc', '#222222', '#333333', '#444444']);
+  for (const colors of [undefined, [], ['#111111'], ['red', 'blue'], 'x']) assert.equal(tintOf(colors), null);
+});
+
+test('(0.6.598) a thumbnail is sent with its colors (X-Colors)', async t => {
+  const { sent, api } = browser(t),
+    where = { conversationId: conversation, runId: 'a8888888-8888-4888-8888-888888888888', index: 0 };
+  assert.equal(await keepThumbnail(api, where, { videoWidth: 640, videoHeight: 360, light: 180 }), '/media/thumbs/new');
+  assert.equal(sent[0][1]['X-Colors'], '#b4b4b4,#b4b4b4,#b4b4b4,#b4b4b4');
+});
+
+test('(0.6.598) a take without a thumbnail has one made from its file off the page, with its colors, once', async t => {
+  const { missingThumbnail } = await import('../public/thumbnails.mjs');
+  const { clips, sent, api } = browser(t),
+    pictures = [],
+    create = globalThis.document.createElement;
+  // An image of the page: decoded when asked, its file given up after.
+  globalThis.document.createElement = tag => {
+    if (tag !== 'img') return create(tag);
+    const picture = {
+      light: 90,
+      removeAttribute(name) {
+        this.dropped = name;
+      },
+      decode: async () => Object.assign(picture, { naturalWidth: 1024, naturalHeight: 1024 }),
+    };
+    pictures.push(picture);
+    return picture;
+  };
+  const record = (id, extra = {}) => ({
+    id,
+    conversationId: conversation,
+    provider: 'native',
+    mediaType: 'image',
+    outputs: [{ originalUrl: '/media/generated/' + id }],
+    ...extra,
+  });
+  const image = record('b9999999-9999-4999-8999-999999999999');
+  assert.equal(await missingThumbnail(api, image, 0), '/media/thumbs/new');
+  assert.deepEqual([pictures[0].src, pictures[0].dropped], [image.outputs[0].originalUrl, 'src']);
+  assert.deepEqual([sent[0][1]['X-Run-Id'], sent[0][1]['X-Colors']], [image.id, '#5a5a5a,#5a5a5a,#5a5a5a,#5a5a5a']);
+  assert.deepEqual(image.outputs[0], {
+    originalUrl: '/media/generated/b9999999-9999-4999-8999-999999999999',
+    thumbUrl: '/media/thumbs/new',
+    colors: Array(4).fill('#5a5a5a'),
+  });
+  // Once: it has one now, and an output tried is not tried again this session.
+  image.outputs[0].thumbUrl = undefined;
+  assert.equal(await missingThumbnail(api, image, 0), null);
+  // A clip: its first frame (black at first, a little further a picture).
+  const clip = record('c1010101-1010-4010-8010-101010101010', { mediaType: 'video' });
+  assert.equal(await missingThumbnail(api, clip, 0), '/media/thumbs/new');
+  assert.deepEqual([clips[0].source, clips[0].time], [clip.outputs[0].originalUrl + '#t=0.1', 0.4]);
+  // Never for a take that has one, a sound, an object in 3D, nor one not made by Moodix.
+  for (const other of [
+    record('d1111111-1111-4111-8111-111111111112', { outputs: [{ originalUrl: '/x', thumbUrl: '/t' }] }),
+    record('d1111111-1111-4111-8111-111111111113', { mediaType: 'audio' }),
+    record('d1111111-1111-4111-8111-111111111114', { mediaType: 'object' }),
+    record('d1111111-1111-4111-8111-111111111115', { provider: undefined }),
+  ])
+    assert.equal(await missingThumbnail(api, other, 0), null);
+  assert.equal(sent.length, 2);
+  // Hidden, the page decodes nothing: tried the next time it is shown.
+  const later = record('e1212121-1212-4212-8212-121212121212');
+  globalThis.document.visibilityState = 'hidden';
+  assert.equal(await missingThumbnail(api, later, 0), null);
+  globalThis.document.visibilityState = 'visible';
+  assert.equal(await missingThumbnail(api, later, 0), '/media/thumbs/new');
+});
+
+test('(0.6.598) the colors of a thumbnail kept without them are sent once, alone', async () => {
+  const { sendColors } = await import('../public/thumbnails.mjs');
+  const sent = [],
+    api = async (route, body) => (sent.push([route, body]), Response.json({})),
+    record = { id: 'f1313131-1313-4313-8313-131313131313', conversationId: conversation, provider: 'native' },
+    colors = ['#010203', '#040506', '#070809', '#0a0b0c'];
+  record.outputs = [{ thumbUrl: '/t' }];
+  assert.equal(await sendColors(api, record, 0, colors), true);
+  assert.equal(await sendColors(api, record, 0, colors), false, 'once');
+  assert.equal(await sendColors(api, { ...record, id: 'other', outputs: [{}] }, 0, colors), false, 'no thumbnail');
+  const body = { conversationId: conversation, runId: record.id, index: 0, colors };
+  assert.deepEqual(sent, [['gallery/thumbnail-colors', body]]);
+});

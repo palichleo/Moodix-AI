@@ -49,7 +49,7 @@ import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS } fro
 import { HistoryJournal } from './lib/history-journal.mjs';
 import { chooseLocalFile, isFileKind } from './lib/file-picker.mjs';
 import { Gallery } from './lib/gallery.mjs';
-import { Thumbnails } from './lib/thumbnails.mjs';
+import { Thumbnails, thumbnailColors } from './lib/thumbnails.mjs';
 import { ToolRuntime, chatImageUrls, collectToolCalls, firstWholeCall, unreadAnswer } from './lib/tool-runtime.mjs';
 import { roomSettings } from './public/room.mjs';
 import { WATERMARKS, watermarkSetting } from './public/watermark.mjs';
@@ -649,21 +649,21 @@ export async function createApplication({
    */
   async function projectTakes(conversationId, project) {
     const ids = new Set(conversationId ? [conversationId] : []);
+    // (0.6.598) From the summaries and the index of the takes kept in memory (lib/history.mjs, lib/gallery.mjs).
     if (preferences.saveHistory)
-      for (const item of (await history.list().catch(() => ({ conversations: [] }))).conversations)
+      for (const item of (await history.summaries().catch(() => ({ conversations: [] }))).conversations)
         if ((item.projectId || 'inbox') === project) ids.add(item.id);
-    const found = [];
+    const { lists } = await gallery.lists(ids, { includeImages: false }).catch(() => ({ lists: new Map() })),
+      found = [];
+    // A conversation that cannot be read has no list: it leaves the others.
     for (const id of ids)
-      try {
-        for (const run of (await gallery.list(id, { includeImages: false })).runs)
-          if (run.provider === 'native')
-            run.outputs.forEach((output, index) => {
-              if (Number.isInteger(output.take))
-                found.push({ take: output.take, id: run.id, index, conversationId: id, mediaType: run.mediaType || 'image' });
-            });
-      } catch {
-        // A conversation that cannot be read leaves the others.
-      }
+      for (const run of lists.get(id) ?? [])
+        if (run.provider === 'native')
+          run.outputs.forEach((output, index) => {
+            if (!Number.isInteger(output.take)) return;
+            const mediaType = run.mediaType || 'image';
+            found.push({ take: output.take, id: run.id, index, conversationId: id, mediaType });
+          });
     return found.sort((a, b) => a.take - b.take);
   }
   /** The sources of a call named by their number, `{ take: 12 }`, made the take they stand for. */
@@ -753,6 +753,10 @@ export async function createApplication({
   // (0.6.392) The folders of the updates installed before, but the last one (lib/update-install.mjs): each
   // kept the sources of the version before, 10 MB more at every update. Not waited for.
   void pruneInstalls(dataDir).catch(() => {});
+  // (0.6.598) The summaries of the history and the index of the takes, read in the background (lib/history.mjs,
+  // lib/gallery.mjs): the Archives, the Sortie of the Studio and the takes named by the model wait for them.
+  void history.index();
+  void gallery.index();
   const generation = await new GenerationService({
     root,
     dataDir,
@@ -982,15 +986,42 @@ export async function createApplication({
                 : {}),
               // (0.6.459) What its piece shows on the timeline of the Bobine: read when first asked (filmOf).
               ...(['video', 'audio'].includes(record.mediaType) ? { filmUrl: filmUrl(record.conversationId, record.id, index) } : {}),
+              // (0.6.598) The colours of its thumbnail, for the gradient the page draws while it loads.
+              ...colorsOf(record.conversationId, record.id, index),
             }
           : {}),
       })),
     };
   }
+  /** (0.6.598) `{ colors }` of an output whose thumbnail has some (lib/thumbnails.mjs), else nothing. */
+  function colorsOf(conversationId, runId, index) {
+    const colors = thumbnails.colors(Thumbnails.key(conversationId, runId, index));
+    return colors ? { colors: [...colors] } : {};
+  }
   /** The file of a creation as it was made. */
   const generatedUrl = (conversationId, runId, index) =>
     `/media/generated/${conversationId}/${runId}/${index}?key=` +
     mediaKey(conversationId + '/' + runId + '/' + index, 'generated');
+  /**
+   * (0.6.598) The original of a take by its address (generatedUrl, and /api/gallery/<conversation>/<run>/<index> that
+   * the window of a take reads): the browser keeps it for good. A run is never written again under another file (a
+   * take made again is a new run, an output removed answers 404 and its index is never given to another), and its
+   * file is not written again once its sheet is in it (lib/media-info.mjs, right after its record, before the job
+   * gives it to the page). Only its bytes, whole or in part: a refusal (416) and an error keep the `no-store` of every
+   * answer.
+   */
+  async function sendOriginal(req, res, asset) {
+    // Not in the first minute after its file was written: its sheet goes into it right after its record (the job
+    // stamps it), and a listing read meanwhile kept for good a file without its sheet, or mixed the parts of both.
+    const settled = !(asset?.info?.mtimeMs > Date.now() - 60_000);
+    const writeHead = res.writeHead;
+    res.writeHead = function (status, ...rest) {
+      if (settled && (status === 200 || status === 206))
+        this.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+      return writeHead.call(this, status, ...rest);
+    };
+    await sendResourceMedia(req, res, asset);
+  }
   // `v`: the time it was written; one made again has another address, the browser keeping each for good.
   const thumbUrl = (conversationId, runId, index) =>
     `/media/thumbs/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'thumb')}` +
@@ -1445,7 +1476,7 @@ export async function createApplication({
         if (!source) throw problem('Sortie introuvable.', 404);
         if (record.provider !== 'native')
           throw problem('Original ComfyUI non disponible : seule la copie compressée est conservée.', 410);
-        await sendResourceMedia(req, res, await generatedMedia(outputDir, source));
+        await sendOriginal(req, res, await generatedMedia(outputDir, source));
         return;
       }
       // (0.6.527) The picture of an object in 3D (pictureUrl): the PNG beside its GLB; nothing for another take.
@@ -1651,6 +1682,10 @@ export async function createApplication({
         await thumbnails.write(Thumbnails.key(conversationId, runId, index), Buffer.concat(parts), {
           replace: req.headers['x-replace'] === '1' && req.headers['x-preview'] !== '1',
         });
+        // (0.6.598) `X-Colors`: its colours, for the gradient shown while a take loads (2 to 4 `#rrggbb`, separated by
+        // commas). Anything else is left aside, the thumbnail kept all the same.
+        const colors = thumbnailColors(req.headers['x-colors']);
+        if (colors) thumbnails.paint(Thumbnails.key(conversationId, runId, index), colors);
         return send(201, { thumbUrl: thumbUrl(conversationId, runId, index) });
       }
       // (0.6.451) What was said into the microphone, as a WAV the page made (PCM 16 bits, mono, 16 kHz, two
@@ -1805,16 +1840,14 @@ export async function createApplication({
           open = requestURL.searchParams.get('conversation'),
           includeImages = requestURL.searchParams.get('images') !== '0',
           ids = new Set(open ? [open] : []);
+        // (0.6.598) From the summaries and the index of the takes kept in memory, as the Archives.
         if (preferences.saveHistory)
-          for (const item of (await history.list()).conversations)
+          for (const item of (await history.summaries()).conversations)
             if ((item.projectId || 'inbox') === project) ids.add(item.id);
-        const runs = [];
-        for (const id of ids)
-          try {
-            runs.push(...(await gallery.list(id, { includeImages })).runs);
-          } catch {
-            // A conversation that cannot be read leaves the others.
-          }
+        const { lists } = await gallery.lists(ids, { includeImages }),
+          runs = [];
+        // A conversation that cannot be read has no list: it leaves the others.
+        for (const id of ids) runs.push(...(lists.get(id) ?? []));
         runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         // The number of the take to come (« PRISE 32 » on the screen of the Studio while it is made).
         // (0.6.583) Without the takes whose file was deleted by hand: their numbers are not given again.
@@ -1845,28 +1878,30 @@ export async function createApplication({
           includeImages = requestURL.searchParams.get('images') !== '0',
           places = new Map(open ? [[open, projectId(requestURL.searchParams.get('project') || 'inbox')]] : []),
           unsaved = new Set();
-        if (preferences.saveHistory) {
-          for (const item of (await history.list()).conversations) places.set(item.id, item.projectId || 'inbox');
-          for (const id of await gallery.conversations())
-            if (!places.has(id) && id !== STUDIO_ID) {
-              places.set(id, 'inbox');
-              unsaved.add(id);
-            }
-        }
+        // (0.6.598) From the summaries and the index of the takes kept in memory (lib/history.mjs, lib/gallery.mjs):
+        // every conversation.json and every manifest read again took 12.5 s for 10 000 takes. The same answer.
+        if (preferences.saveHistory)
+          for (const item of (await history.summaries()).conversations) places.set(item.id, item.projectId || 'inbox');
+        const { lists, conversations } = await gallery.lists([...places.keys(), STUDIO_ID], {
+          includeImages,
+          all: preferences.saveHistory,
+        });
+        for (const id of conversations)
+          if (!places.has(id) && id !== STUDIO_ID) {
+            places.set(id, 'inbox');
+            unsaved.add(id);
+          }
         places.set(STUDIO_ID, 'inbox');
         const runs = [];
+        // A conversation that cannot be read has no list: it leaves the others.
         for (const [id, project] of places)
-          try {
-            for (const run of (await gallery.list(id, { includeImages })).runs)
-              runs.push({
-                ...run,
-                projectId: project,
-                ...(id === STUDIO_ID ? { legacy: true } : {}),
-                ...(unsaved.has(id) ? { unsaved: true } : {}),
-              });
-          } catch {
-            // A conversation that cannot be read leaves the others.
-          }
+          for (const run of lists.get(id) ?? [])
+            runs.push({
+              ...run,
+              projectId: project,
+              ...(id === STUDIO_ID ? { legacy: true } : {}),
+              ...(unsaved.has(id) ? { unsaved: true } : {}),
+            });
         runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         // (0.6.154) The bobines « Enregistrer » put in the Archives, of every project, the last put first.
         const bobines = [];
@@ -1898,7 +1933,7 @@ export async function createApplication({
         if (!/^\d+$/.test(index) || !record.outputs[Number(index)]?.source) throw problem('Image introuvable.', 404);
         if (record.provider !== 'native')
           throw problem('Original ComfyUI non disponible : seule la copie compressée est conservée.', 410);
-        await sendResourceMedia(req, res, await generatedMedia(outputDir, record.outputs[Number(index)].source));
+        await sendOriginal(req, res, await generatedMedia(outputDir, record.outputs[Number(index)].source));
         return;
       }
       if (req.method === 'GET' && path === '/api/projects') return send(200, { projects: await projects.list() });
@@ -2887,6 +2922,21 @@ export async function createApplication({
           persistingGallery = false;
         }
       }
+      // (0.6.598) The colours of a thumbnail kept before them (lib/thumbnails.mjs), for the gradient shown while a take
+      // loads: what the page sends for a take that has its thumbnail and no colours yet, the take checked as for its
+      // thumbnail (/api/gallery/thumbnail).
+      if (path === '/api/gallery/thumbnail-colors') {
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        if (clearingHistory) throw problem('Suppression de l’historique en cours.', 409);
+        const index = body?.index,
+          colors = thumbnailColors(body?.colors);
+        if (!Number.isInteger(index) || index < 0) throw problem('Index de sortie invalide.');
+        if (!colors) throw problem('Couleurs de vignette invalides.');
+        const record = await gallery.get(body.conversationId, body.runId, { includeImages: false });
+        if (record.provider !== 'native' || !record.outputs[index]?.source) throw problem('Sortie introuvable.', 404);
+        thumbnails.paint(Thumbnails.key(body.conversationId, body.runId, index), colors);
+        return send(201, {});
+      }
       if (path === '/api/gallery/read')
         return send(
           200,
@@ -3804,6 +3854,10 @@ export async function createApplication({
         () => history.flush(),
         () => galleryBatch.catch(() => {}),
         () => gallery.pending,
+        // (0.6.598) The indexes at rest (no folder read any more), the colours of the thumbnails written.
+        () => history.whenIdle(),
+        () => gallery.whenIdle(),
+        () => thumbnails.flush(),
       ])
         try {
           await step();
