@@ -8,11 +8,11 @@ import * as sessionCopies from '../public/session-copies.mjs';
 // before): what those tests checked of the places, the library and the model, now on the top bar.
 const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 
-test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Bobine · Archives, then the model and the gear; no sidebar', async () => {
+test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Archives, then the model and the gear; no sidebar', async () => {
   const html = await read('index.html'),
     top = html.slice(html.indexOf('<header id="top"'), html.indexOf('</header>', html.indexOf('<header id="top"')));
   assert.ok(top.length > 100);
-  const order = ['id="brand-home"', 'aria-label="Accueil" title="Accueil"><svg class="brand-eclipse"', 'id="chat-open"', 'id="studio-open"', 'id="bobine-open"', 'id="library-open"', 'id="toggle-engine"', 'id="engine-name"', 'id="settings-open"'].map(
+  const order = ['id="brand-home"', 'aria-label="Accueil" title="Accueil"><svg class="brand-eclipse"', 'id="chat-open"', 'id="studio-open"', 'id="library-open"', 'id="toggle-engine"', 'id="engine-name"', 'id="settings-open"'].map(
     mark => top.indexOf(mark),
   );
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
@@ -24,8 +24,13 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Bobi
     /<a id="brand-home" class="top-brand" href="\/" aria-label="Accueil" title="Accueil"><svg class="brand-eclipse" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15\.2" fill="none" stroke="currentColor" stroke-opacity="0\.7" stroke-width="1\.6" vector-effect="non-scaling-stroke"\/><path d="M2\.01 10\.06A15\.2 15\.2 0 1 0 29\.99 10\.06A14 14 0 0 1 2\.01 10\.06Z" fill="currentColor"\/><\/svg><\/a>/,
   );
   assert.doesNotMatch(top, /top-mark|eclipse-ring|eclipse\.svg/);
-  // (0.6.148) The Bobine (ex-Montage) beside the Studio, the Archives (ex-Pellicule) after it.
-  assert.match(top, /<button id="bobine-open" type="button" class="top-place" aria-controls="bobine-view">Bobine<\/button>/);
+  // (0.6.148) The Bobine (ex-Montage) beside the Studio, the Archives (ex-Pellicule) after it. (0.6.600) The Bobine
+  // under the Studio, one page (#atelier): no tab of its own any more.
+  assert.match(
+    top,
+    /<button id="studio-open" type="button" class="top-place" aria-controls="atelier">Studio<\/button>/,
+  );
+  assert.doesNotMatch(top, /bobine-open/);
   assert.match(top, /<button id="library-open" type="button" class="top-place" aria-controls="library-view">Archives<\/button>/);
   // No sidebar, no drawer, no button « Nouveau chat » any more: the fil holds the conversations.
   assert.doesNotMatch(html, /id="sidebar"|id="navigation-open"|id="new-chat"|id="sidebar-toggle"|class="mdx-filet"|sidebar-state\.js/);
@@ -87,7 +92,7 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   assert.match(html, /<body data-view="chat">/);
   assert.match(app, /\n {2}view: 'chat',\n/);
   assert.match(navigation, /\$\('library-open'\)\?\.setAttribute\('aria-current', state\.view === 'library' \? 'page' : 'false'\);/);
-  assert.match(navigation, /'#thread button,#chat-open,#studio-open,#bobine-open,#library-open'/);
+  assert.match(navigation, /'#thread button,#chat-open,#studio-open,#library-open'/);
   assert.match(css, /body\[data-view='library'\] \.library-view \{\n {2}display: flex;/);
   assert.match(css, /\.library-note \{\n {2}margin: 0;\n {2}color: var\(--text-2\);/);
   assert.match(css, /body\[data-view='library'\] \.chat-area,\nbody\[data-view='library'\] \.composer-region \{/);

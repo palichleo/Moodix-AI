@@ -6,7 +6,9 @@ import { preparationBytes } from '../lib/python-environment.mjs';
 
 // (0.6.148) La Bobine (ex-Montage, the fourth mode of the Studio from 0.6.137 to 0.6.146): a page of its
 // own, three fixed columns (« Prises », the preview, « À créer ») over a timeline of four tracks, a small
-// bar above what is chosen, the fil at the top (maquette « La Bobine », captures 70 à 92).
+// bar above what is chosen, the fil at the top (maquette « La Bobine », captures 70 à 92). (0.6.600) Under the
+// Studio, one page: « Prises » at its right, the screen in the middle, the bobine under them; no « À créer », a take
+// to create set in the panel of creation of the Studio (element, editElement, createElement).
 class Fake {
   constructor(tag, className = '', text = '') {
     Object.assign(this, { tagName: tag.toUpperCase(), className, own: text, children: [], dataset: {}, attributes: {}, hidden: false, paused: true, currentTime: 0 });
@@ -185,11 +187,14 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
   };
   const notices = [],
     heard = new Map(),
+    // (0.6.600) The takes to create the panel of creation of the Studio was told of, in turn (null once it is gone).
+    told = [],
     // (0.6.169) `win`: what a page has besides (its images of the screen, what the Flux draws with).
     page = { document: shown, addEventListener: (type, listener) => heard.set(type, listener), removeEventListener: type => heard.delete(type), ...win };
   shown.activeElement = null;
   const ui = setupMontage({
     page,
+    onElement: element => told.push(element),
     ...(create ? { create } : {}),
     ...(busyWith ? { busyWith } : {}),
     ...(followed ? { followed } : {}),
@@ -291,43 +296,21 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     // The small bar of what is chosen: the words of its controls.
     pop: () => f.get('montage-pop')[0],
     popLabels: () => under(f.pop()).slice(1).map(item => item.attributes['aria-label']).filter(Boolean),
-    // « À créer »: each line, [its instants, its model or state, what it is, why it cannot be created].
-    // (0.6.210) What it is: the name of the row of its pieces (written in the line before).
-    // (0.6.461) Its state beside its instants, its model at the right: the state when there is one.
-    lines: () =>
-      f.get('bobine-line').map(line => [
-        find(line, 'bobine-line-when')[0].textContent,
-        find(line, 'bobine-line-state')[0]?.textContent || find(line, 'bobine-line-right')[0].textContent,
-        find(line, 'bobine-line-middle')[0].attributes['aria-label'],
-        find(line, 'bobine-line-reason').map(reason => reason.textContent).join(''),
-      ]),
-    // (0.6.210) The pieces of each line: the word of each, then « + ».
-    pieces: () =>
-      f.get('bobine-line').map(line => [
-        ...find(line, 'bobine-piece').map(piece => find(piece, 'bobine-piece-word')[0].textContent),
-        ...find(line, 'bobine-piece-add').map(() => '+'),
-      ]),
-    // (0.6.462, Bobine Pro, B05) The places of each line drawn empty, in dashes: their words.
-    holes: () =>
-      f.get('bobine-line').map(line =>
-        find(line, 'bobine-piece')
-          .filter(piece => String(piece.className).split(' ').includes('is-empty'))
-          .map(piece => find(piece, 'bobine-piece-word')[0].textContent),
-      ),
-    piece: (at, word) => find(f.get('bobine-line')[at], 'bobine-piece').find(piece => find(piece, 'bobine-piece-word')[0].textContent === word),
-    adder: at => find(f.get('bobine-line')[at], 'bobine-piece-add')[0],
-    // The list open on a piece or on « + »: each choice [its name, what is said of it, why it is greyed], '—' for a rule.
-    menu: () => f.get('bobine-piece-menu')[0],
-    choices: () =>
-      (f.menu()?.children ?? []).map(item =>
-        String(item.className).includes('glass-menu-rule')
-          ? '—'
-          : [find(item, 'bobine-piece-choice')[0]?.textContent, find(item, 'glass-menu-note')[0]?.textContent ?? '', item.dataset.tip ?? ''],
-      ),
-    choose: name => f.menu().children.find(item => find(item, 'bobine-piece-choice')[0]?.textContent === name).onclick(),
-    write: (at, words) => Object.assign(f.get('bobine-line-words')[at], { value: words }).oninput(),
-    go: () => f.said('bobine-go-label')[0],
-    goMain: () => f.get('bobine-go-main')[0],
+    // (0.6.600) No « À créer » any more (its cards, their pieces, « Créer n prises »): a take to create is set in the
+    // panel of creation of the Studio, at the left of the page, through what the Bobine gives it. The takes to create
+    // of
+    // the bobine, in its order; what the panel is told of the `at`-th one; its text written there; « Créer » pressed
+    // there for it alone (its parts in a row), or for every take to create (`{ all: true }`).
+    todos: () => f.ui.state().montage.plans.filter(plan => plan.todo),
+    element: (at = 0) => f.ui.element(f.todos()[at]?.id),
+    write: (at, words) => f.ui.editElement(f.todos()[at].id, { prompt: words }),
+    make: (at = 0, options = {}) => f.ui.createElement(f.todos()[at].id, options),
+    // Each take to create as the panel says it: [where it goes (« ↳ Suite de la 50 »), its state, why it failed].
+    states: () => f.todos().map(plan => (said => [said.words, said.state, said.failed])(f.ui.element(plan.id))),
+    // The model each take to create is made with, on its take of the timeline.
+    models: () => f.said('montage-piece-model'),
+    // The takes to create the panel was told of (onElement), in turn.
+    told,
     pick: value => Object.assign(f.get('montage-pick')[0], { value }).onchange(),
   };
   f.open = async () => {
@@ -348,19 +331,30 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   const f = await setup().open();
   // Its fil at the top of the page when the page gives none.
   assert.deepEqual([f.root.className, f.root.children[0].className], ['studio-desk bobine-desk', 'bobine-fil']);
+  // (0.6.600) No « À créer » any more: a take to create is set in the panel of creation of the Studio, at the left of
+  // the page; the Prises at the right, the screen in the middle, the bobine under them.
   assert.deepEqual(f.root.children.slice(1).map(part => part.className), [
     'studio-block is-settings montage-takes',
     'studio-block is-preview montage-screen',
-    'studio-block is-settings bobine-create',
     'studio-block is-output montage-timeline',
   ]);
   assert.deepEqual(f.said('montage-take-number'), ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']);
-  // (0.6.458, Bobine Pro, B01) An image says what it is by its sign, not by « Image » on black.
-  assert.deepEqual(f.said('montage-take-length'), ['05.00 s', '03.00 s', '', '30.00 s']);
-  assert.deepEqual(f.get('montage-take-length')[2].children.map(child => child.className), ['icon-image']);
+  // (0.6.458, Bobine Pro, B01) An image says what it is by its sign, not by « Image » on black. (0.6.600) Every take by
+  // the icon of its kind, without its length; its kind said to a screen reader.
+  assert.deepEqual(
+    f.get('montage-take-kind').map(kind => kind.children.map(child => child.className)),
+    [['icon-video'], ['icon-video'], ['icon-image'], ['icon-wave']],
+  );
+  assert.deepEqual(f.get('montage-take').map(tile => tile.attributes['aria-label']), [
+    'Prise 1, vidéo',
+    'Prise 2, vidéo',
+    'Prise 3, image',
+    'Prise 4, son',
+  ]);
   // (0.6.198) The track of the images says « Images », as the Bobine says « image de début » (« Photos » before).
   // (0.6.516) One track « Audio » (« Piste audio 1 » and « 2 » before): the desk says one row, the timeline is lower.
-  assert.deepEqual([f.said('montage-track-name'), f.root.dataset.audio], [['Images', 'Prises', 'Audio'], '1']);
+  // (0.6.600) « Vidéo » for the takes (« Prises » before), the column at the right of the page being « Prises ».
+  assert.deepEqual([f.said('montage-track-name'), f.root.dataset.audio], [['Images', 'Vidéo', 'Audio'], '1']);
   // The preview of an empty bobine: its frame and the Éclipse, no words.
   const [blank] = f.get('montage-blank');
   assert.deepEqual([blank.hidden, blank.children.map(child => child.className), blank.textContent], [false, ['icon-eclipse'], '']);
@@ -387,10 +381,22 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   const [go] = f.get('montage-export');
   assert.deepEqual([go.disabled, go.textContent, go.title, go.children[0].className], [true, 'Exporter', 'Posez au moins une prise pour exporter', 'icon-download']);
   assert.equal(f.get('montage-play')[0].disabled, true);
-  // « À créer », always there: nothing in it, its button says « Créer » and waits.
-  assert.deepEqual([f.said('bobine-create-title'), f.get('bobine-line').length, f.go(), f.goMain().disabled], [['À créer'], 0, 'Créer', true]);
+  // « À créer », always there: nothing in it, its button says « Créer » and waits. (0.6.600) Nothing to create, and no
+  // « À créer » on the page: « Créer » is the Studio's.
+  assert.deepEqual([f.get('bobine-create').length, f.get('bobine-line').length, f.ui.toCreate()], [0, 0, 0]);
   assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox']);
-  // A kind alone: the others leave the grid, the count stays that of the project.
+  // A kind alone: the others leave the grid, the count stays that of the project. (0.6.600) The kinds folded under
+  // « Tout ⌄ », which unfolds them.
+  const [sort] = f.get('montage-sort');
+  assert.deepEqual(
+    [sort.textContent, sort.attributes['aria-expanded'], f.get('montage-filters')[0].hidden],
+    ['Tout', 'false', true],
+  );
+  sort.onclick();
+  assert.deepEqual(
+    [f.get('montage-sort')[0].attributes['aria-expanded'], f.get('montage-filters')[0].hidden],
+    ['true', false],
+  );
   f.get('montage-filter')[3].onclick();
   assert.deepEqual([f.said('montage-take-number'), f.said('montage-count')], [['Prise 4'], ['4']]);
   // (0.6.194) « Images » second, as in the Archives.
@@ -401,7 +407,10 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
 test('takes laid by a double click or Enter go on their tracks, kept a moment later, once (0.6.137, 0.6.148)', async () => {
   const f = await setup().open();
   f.get('montage-take')[0].ondblclick();
+  // (0.6.600) Entrée alone shows the take on the screen, as its click: Maj+Entrée lays it.
   f.get('montage-take')[2].onkeydown({ key: 'Enter' });
+  assert.deepEqual(f.names(), ['Prise 1']);
+  f.get('montage-take')[2].onkeydown({ key: 'Enter', shiftKey: true });
   f.get('montage-take')[3].ondblclick();
   f.get('montage-take')[1].onkeydown({ key: 'Tab' });
   assert.deepEqual([f.names(), f.lengths()], [['Prise 1', 'Prise 3'], ['05.00 s', '03.00 s']]);
@@ -748,8 +757,8 @@ test('the bobine is read in the preview: the head moves, each take is shown in i
   key('End', 'DIV');
   assert.equal(f.ui.state().head, 6);
   // (0.6.148) The Bobine is a page of its own: another page of the application shown, it does not go
-  // on playing behind it; on its page it does.
-  for (const [view, playing] of [['bobine', true], ['studio', false]]) {
+  // on playing behind it; on its page it does. (0.6.600) Its page is the Studio's, the bobine under it.
+  for (const [view, playing] of [['studio', true], ['chat', false]]) {
     globalThis.document = { body: { dataset: { view } } };
     try {
       f.ui.seek(0);
@@ -835,10 +844,15 @@ test('the bobine of the project is found again; renamed and taken out from the f
   f.pick(id(900));
   await settle();
   assert.equal(f.ui.state().montage.name, 'Aube');
+  // (0.6.600) The question of the fil, a line of words: the request to Moodix AI is in the fil too (its box).
+  const question = () => f.get('bobine-ask').filter(item => item.tagName === 'SPAN').map(item => item.textContent);
   f.pick('remove');
-  assert.deepEqual(f.said('bobine-ask'), ['Supprimer « Aube » ?']);
+  assert.deepEqual(question(), ['Supprimer « Aube » ?']);
   f.button('Garder').onclick();
-  assert.deepEqual([f.get('bobine-ask').length, f.get('montage-pick').length, f.calls.some(call => call.route === 'montages/remove')], [0, 1, false]);
+  assert.deepEqual(
+    [question().length, f.get('montage-pick').length, f.calls.some(call => call.route === 'montages/remove')],
+    [0, 1, false],
+  );
   f.pick('remove');
   f.button('Supprimer').onclick();
   await settle();
@@ -1007,10 +1021,11 @@ test('a file dropped is refused by a sentence: no sound, several, the server, th
     [''],
     [],
   ]);
-  // While Moodix AI writes the takes: what the bobine says of any change, nothing sent.
+  // While Moodix AI writes the takes: what the bobine says of any change, nothing sent. (0.6.600) Its Éclipse in the
+  // fil.
   const { pens, write } = pen();
   const { f: busy } = await series({ texts: ['', ''], write });
-  busy.get('bobine-go-agent')[0].onclick();
+  busy.get('bobine-write')[0].onclick();
   await settle();
   busy.lanes()[1].ondrop(fromComputer(0, { name: 'pluie.mp3' }));
   assert.deepEqual([busy.notices.at(-1), busy.calls.some(call => call.route === 'montages/import-sound')], [
@@ -1064,9 +1079,15 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   assert.equal(shade().hidden, true);
   // A click lays it there (0.6.169, his words of 21/11: « Je ne veux plus de double click pour ajouter une
   // prise vide, mais un simple click. »): a take to create of five seconds, chosen; its line waits for its text.
+  // (0.6.600) Chosen, it is told to the panel of creation of the Studio, where its text waits.
   lane.onclick({ clientX: 900, target: lane });
   assert.deepEqual(plans(), [[0, 5, false], [6.5, 5, true]]);
-  assert.deepEqual([f.ui.state().chosen, f.lines()], [f.ui.state().montage.plans[1].id, [['06.50 → 11.50', '', 'Nouvelle prise', '']]]);
+  assert.deepEqual([f.ui.state().chosen, f.told.at(-1), f.states()], [
+    f.ui.state().montage.plans[1].id,
+    f.ui.state().montage.plans[1].id,
+    [['↳ Après la 1', '', '']],
+  ]);
+  assert.deepEqual([f.element(0).prompt, f.element(0).to, f.element(0).suite], ['', 5, false]);
   // Pressed in the hole between them and pulled: drawn there, as long as it is pulled, within the hole;
   // a few pixels from the end of the video, against it. (Twenty seconds shown now: 50 pixels a second.)
   const draw = (from, to) => {
@@ -1107,7 +1128,11 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   assert.deepEqual([f.ui.state().montage.plans.length, f.ui.state().chosen], [5, f.ui.state().montage.plans.at(-1).id]);
   f.ui.undo();
   // A drawn take never goes on from what is before it: a clip of its own, from its text.
-  assert.deepEqual(f.lines().map(line => line[2]), ['Nouvelle prise', 'Nouvelle prise', 'Nouvelle prise']);
+  assert.deepEqual(f.todos().map((_, at) => [f.element(at).suite, f.element(at).verb]), [
+    [false, 'create_video'],
+    [false, 'create_video'],
+    [false, 'create_video'],
+  ]);
   await f.later();
   assert.deepEqual(f.saves().at(-1).body.montage.plans.map(plan => [plan.at, plan.todo?.suite ?? null]), [[0, null], [5, null], [6.5, null], [11.5, null]]);
   // (0.6.152) Longer than its model makes at once, it is made in equal parts: a minute at most.
@@ -1121,12 +1146,8 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   g.pointer.move(3000);
   g.pointer.up();
   assert.deepEqual(g.ui.state().montage.plans.map(plan => [plan.at, plan.to]), [[0, 30]]);
-  assert.deepEqual([g.lines()[0][0], g.said('bobine-line-parts')], ['00.00 → 30.00', ['2 × 15.00 s']]);
-  // (0.6.460, Bobine Pro, B01) Beside its instants, under what it is. (0.6.461, B04) Its state after them, unsaid at rest.
-  assert.deepEqual(
-    g.get('bobine-line-sub')[0].children.map(part => [part.className, Boolean(part.hidden)]),
-    [['bobine-line-when', false], ['bobine-line-parts', false], ['bobine-line-state', true]],
-  );
+  // (0.6.600) Its two parts, as the panel of creation is told them (its card said « 2 × 15.00 s »).
+  assert.deepEqual([g.element(0).to, g.element(0).parts, g.ui.toCreate()], [30, 2, 0]);
   assert.deepEqual(find(g.plans()[0], 'bobine-part').map(cut => [cut.textContent, cut.style.left]), [['↳ Suite', '50%']]);
   // (0.6.465, check 5 of PROMPT.md) Each part says its length at its top right; the length of the whole take is hidden
   // (moodix.css), which went against the « ↳ SUITE » of its last part. Each part's only when it is 150 px wide or more.
@@ -1201,6 +1222,7 @@ test('a hole of the bobine is black in the preview; the empty bobine shows its �
 
 test('photos dragged to their track become takes to create, each against the edge of its take, listed in « À créer » (0.6.142, 0.6.149)', async () => {
   const f = await setup({ extra: photos(), create: async () => null }).open();
+  const source = n => ({ conversationId: C, runId: id(n), output: 0 });
   const carry = at => f.get('montage-take')[at].ondragstart({ dataTransfer: { setData() {} } }),
     pins = () => laid(f).map(pin => [pin.className, pin.style.left ?? null, pin.style.right ?? null, pin.attributes['aria-label']]);
   // An image is taken there; a clip or a sound is not.
@@ -1234,32 +1256,42 @@ test('photos dragged to their track become takes to create, each against the edg
   ]);
   go.onclick();
   // « À créer »: a line for each, in the order of the bobine. (0.6.149) The second does not go on from
-  // the first: a clip of its own, towards its photo.
-  assert.deepEqual(f.lines(), [
-    ['00.00 → 05.00', '', 'Nouvelle prise · images de début et de fin', ''],
-    ['05.00 → 07.00', '', 'Nouvelle prise · image de fin', ''],
+  // the first: a clip of its own, towards its photo. (0.6.600) What the panel of creation is told of each.
+  assert.deepEqual(f.todos().map((_, at) => [f.element(at).words, f.element(at).suite, f.element(at).photos]), [
+    ['↳ Début de la bobine', false, { start: source(3), end: source(5) }],
+    ['↳ Après la prise à créer', false, { start: null, end: source(6) }],
   ]);
-  // The last laid is the one chosen: its line says it, its bar is above it.
-  assert.deepEqual([f.get('bobine-line').map(line => line.attributes['aria-pressed']), f.popLabels()], [['false', 'true'], ['Retirer l’image de fin', 'Retirer de la bobine (Suppr)']]);
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer', true]);
-  // Written in its line: « À créer » stays under the hand, the take shows its text, the button counts.
-  const [panel] = f.get('bobine-create'),
-    field = f.get('bobine-line-words')[1];
+  // The last laid is the one chosen: told to the panel, its bar is above it.
+  assert.deepEqual([f.ui.state().chosen, f.told.at(-1), f.popLabels()], [
+    f.ui.state().montage.plans[1].id,
+    f.ui.state().montage.plans[1].id,
+    ['Retirer l’image de fin', 'Retirer de la bobine (Suppr)'],
+  ]);
+  assert.equal(f.ui.toCreate(), 0);
+  // Written in the panel: the take shows its text, « Créer » counts it.
   f.write(1, 'Il regarde la mer.');
-  assert.deepEqual([f.get('bobine-create')[0], f.get('bobine-line-words')[1], f.ui.state().montage.plans[1].todo.prompt], [panel, field, 'Il regarde la mer.']);
-  assert.deepEqual([find(f.plans()[1], 'montage-piece-kind')[0].textContent, f.go()], ['Il regarde la mer.', 'Créer 1 prise']);
-  // A line chosen chooses its take and brings the head to it.
-  f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
-  assert.deepEqual([f.ui.state().chosen, f.ui.state().head], [f.ui.state().montage.plans[0].id, 0]);
+  assert.deepEqual(
+    [f.ui.state().montage.plans[1].todo.prompt, f.element(1).prompt],
+    ['Il regarde la mer.', 'Il regarde la mer.'],
+  );
+  assert.deepEqual(
+    [find(f.plans()[1], 'montage-piece-kind')[0].textContent, f.ui.toCreate()],
+    ['Il regarde la mer.', 1],
+  );
+  // A take chosen on the timeline is told to the panel; set there, the head of the bobine goes to it (seekElement).
+  f.plans()[0].onclick();
+  f.ui.seek(6);
+  f.ui.seekElement(f.todos()[0].id);
+  assert.deepEqual([f.ui.state().chosen, f.told.at(-1), f.ui.state().head], [f.todos()[0].id, f.todos()[0].id, 0]);
   f.write(0, 'Il lève les yeux.');
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer 2 prises', false]);
+  assert.equal(f.ui.toCreate(), 2);
   // Its length by its right edge, within what a clip can be; it has no left edge to pull. (Fifty
   // pixels a second: its end, at 7 s, is at 350.)
   assert.deepEqual(find(f.plans()[1], 'montage-grip').map(grip => grip.className), ['montage-grip is-end']);
   f.press(find(f.plans()[1], 'montage-grip')[0], 350);
   f.pointer.move(425);
   f.pointer.up();
-  assert.deepEqual([f.ui.state().montage.plans[1].to, f.lines()[1][0]], [3.5, '05.00 → 08.50']);
+  assert.deepEqual([f.ui.state().montage.plans[1].to, f.element(1).to], [3.5, 3.5]);
   // A photo clicked chooses its take; one taken off from its bar leaves the other.
   laid(f)[0].onclick();
   assert.deepEqual([f.ui.state().chosen, f.popLabels()], [f.ui.state().montage.plans[0].id, ['Retirer l’image de début', 'Retirer l’image de fin', 'Retirer de la bobine (Suppr)']]);
@@ -1286,8 +1318,9 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   }).open();
   lay(f);
   f.write(0, 'Il lève les yeux.');
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer 1 prise', false]);
-  f.goMain().onclick();
+  // (0.6.600) « Créer » of the panel of creation for every take to create of the bobine (« Créer 1 prise » before).
+  assert.equal(f.ui.toCreate(), 1);
+  void f.make(0, { all: true });
   await settle();
   // Kept first, then asked as the Studio asks a clip: its text, its length, the format of the bobine, its two photos, at its size.
   assert.equal(f.saves().length, 1);
@@ -1299,19 +1332,27 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
     place: placeOf(f, 0),
   });
   // Being made: said on the take, in its line, in the button that fills, in the preview (what the engine shows, blurred).
-  // (0.6.200) How far it is, in the button alone (check of 21/11, overload, problem 2: « 40 % » four times).
+  // (0.6.200) How far it is, in the button alone (check of 21/11, overload, problem 2: « 40 % » four times). (0.6.600)
+  // The panel of creation is told it is being made, and the series where it is.
   asked[0].hooks.onProgress('Étape 3 sur 8', 0.4, '/preview/a.jpg');
   const [frame] = f.get('montage-frame'),
     [, picture, , caption] = frame.children;
   assert.deepEqual([f.plans()[0].className, f.names()[0], find(f.root, 'montage-piece-bar-done')[0].style.width], ['montage-piece is-todo is-making', 'En cours', '40%']);
-  assert.deepEqual([f.lines()[0][1], f.get('bobine-line')[0].dataset.state], ['En cours', 'making']);
-  assert.deepEqual([f.go(), f.goMain().disabled, f.get('bobine-go-fill')[0].style.width], ['1 sur 1 · 40 %', true, '40%']);
+  assert.deepEqual([f.element(0).state, f.ui.series()], ['En cours', { stage: 'running', done: 0, total: 1 }]);
   assert.deepEqual([picture.src, picture.hidden, caption.textContent, frame.dataset.busy], ['/preview/a.jpg', false, 'En cours', 'true']);
   // (0.6.159, capture 87) No text over what is being made: it covered the frame, under « EN COURS ».
   const [words] = find(frame, 'montage-frame-words');
   assert.deepEqual([words.hidden, words.textContent], [true, '']);
   // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text.
-  assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled, f.get('bobine-line-words')[0].disabled], [true, true, true, true]);
+  assert.deepEqual(
+    [f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled],
+    [true, true, true],
+  );
+  f.write(1, 'Il nage.');
+  assert.deepEqual(
+    [f.todos()[1].todo.prompt, f.notices.at(-1)],
+    ['', 'Des prises sont en cours de création : attendez la fin, ou arrêtez.'],
+  );
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Des prises sont en cours de création : attendez la fin, ou arrêtez.']);
   // Made (the Studio has read the takes of the project again): the take to create is the take made;
@@ -1320,32 +1361,42 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   answer.resolve(f.runs.at(-1));
   await settle();
   assert.deepEqual([f.plans()[0].className, f.names()[0], f.lengths()[0]], ['montage-piece', 'Prise 50', '05.04 s']);
-  assert.deepEqual([f.ui.state().making, f.ui.state().filling, f.get('bobine-line').length], [null, null, 1]);
+  assert.deepEqual([f.ui.state().making, f.ui.state().filling, f.ui.series(), f.todos().length], [null, null, null, 1]);
   // (0.6.159, capture 88) Made, it has no photo any more: none is left above it on the track of the photos.
   assert.deepEqual(f.ui.state().montage.plans[0], { id: f.ui.state().montage.plans[0].id, at: 0, kind: 'video', from: 0, to: 5.042, frame: 'fit', volume: 1, source: { conversationId: C, runId: id(50), output: 0 } });
   assert.deepEqual(laid(f).map(pin => pin.dataset.plan), [f.ui.state().montage.plans[1].id]);
   assert.deepEqual([f.saves().at(-1).body.montage.plans[0].source.runId, f.ui.state().montage.plans[1].at], [id(50), 5.042]);
   // (0.6.149) The second is a clip of its own, towards its photo: nothing of the first is asked for it.
-  assert.deepEqual([f.plans()[1].className, f.names()[1], f.lines()[0][2]], ['montage-piece is-todo', '', 'Nouvelle prise · image de fin']);
+  assert.deepEqual(
+    [f.plans()[1].className, f.names()[1], f.element(0).words, f.element(0).suite],
+    ['montage-piece is-todo', '', '↳ Après la 50', false],
+  );
   f.write(0, 'Il regarde la mer.');
-  f.goMain().onclick();
+  // (0.6.600) « Créer » of the panel for this take alone.
+  void f.make(0);
   await settle();
   assert.deepEqual(asked[1].wanted.args, { prompt: 'Il regarde la mer.', intention: INTENTION, duration: 2, format: '16:9', end_image: { output: id(6) } });
   // Refused by the engine: said in its line, in amber; the take is still to create and can be tried again.
   answer.reject(new Error('Mémoire vidéo insuffisante.'));
   await settle();
-  assert.deepEqual([f.lines(), f.get('bobine-line')[0].dataset.state], [[['05.04 → 07.04', 'Échec', 'Nouvelle prise · image de fin', 'Mémoire vidéo insuffisante.']], 'failed']);
-  assert.deepEqual([f.plans()[1].className, f.names()[1], f.ui.state().making, f.go(), f.goMain().disabled], ['montage-piece is-todo is-failed', 'Échec', null, 'Créer 1 prise', false]);
+  assert.deepEqual(f.states(), [['↳ Après la 50', 'Échec', 'Mémoire vidéo insuffisante.']]);
+  assert.deepEqual(
+    [f.plans()[1].className, f.names()[1], f.ui.state().making, f.ui.toCreate()],
+    ['montage-piece is-todo is-failed', 'Échec', null, 1],
+  );
   // Its suite pulled from the end of the take made (fifty pixels a second: 5,04 s is at 252): the
   // continuation itself, whose file holds the take first; the take after it goes later.
   f.press(find(f.plans()[0], 'montage-grip')[1], 252);
   f.pointer.move(352);
   f.pointer.up();
-  assert.deepEqual([f.names(), f.lines().map(line => line.slice(0, 3))], [['Prise 50', '↳ Suite', 'Échec'], [['05.04 → 07.04', '', 'Suite de la prise 50'], ['07.04 → 09.04', 'Échec', 'Nouvelle prise · image de fin']]]);
+  assert.deepEqual([f.names(), f.states().map(said => said.slice(0, 2))], [
+    ['Prise 50', '↳ Suite', 'Échec'],
+    [['↳ Suite de la 50', ''], ['↳ Après la prise à créer', 'Échec']],
+  ]);
   f.write(0, 'Il se retourne.');
   // Both are made, one after the other: the suite first, as the Studio prolongs a clip.
-  assert.equal(f.go(), 'Créer 2 prises');
-  f.goMain().onclick();
+  assert.equal(f.ui.toCreate(), 2);
+  void f.make(0, { all: true });
   await settle();
   // (0.6.181) A suite: its take holds the video it goes on from, and is shown from the end of that one.
   assert.deepEqual(asked[2].wanted, { verb: 'extend_video', args: { prompt: 'Il se retourne.', intention: INTENTION, duration: 2, source: { output: id(50) } }, size: FILM, place: placeOf(f, 1, 5.042) });
@@ -1359,7 +1410,7 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   assert.deepEqual(asked[3].wanted.args.end_image, { output: id(6) });
   answer.resolve(null);
   await settle();
-  assert.deepEqual(f.lines()[0].slice(1), ['Échec', 'Nouvelle prise · image de fin', 'La création n’a pas pu commencer.']);
+  assert.deepEqual(f.states(), [['↳ Après la 51', 'Échec', 'La création n’a pas pu commencer.']]);
   // Taken out, every take is made: the film can be exported.
   f.plans()[2].onkeydown({ key: 'Delete' });
   assert.equal(f.get('montage-export')[0].disabled, false);
@@ -1375,26 +1426,26 @@ test('a take to create whose images are gone says which, in the words of the Bob
       schemaVersion: 1, id: id(960), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
       plans: [{ id: id(961), kind: 'video', todo: { prompt }, from: 0, to: 5, frame: 'fit', volume: 1, photos }],
     }),
-    reasons = f => f.lines().map(line => line[3]);
+    // (0.6.600) Why it failed, as the panel of creation is told it (under its prompt, in amber).
+    reasons = f => f.states().map(said => said[2]);
   // Its two images taken out of the project since (the takes 42 and 43): « Créer » says which; nothing is asked.
   let f = await setup({ stored: [stored('Le phare s’allume.', { start: photo(42), end: photo(43) })], create }).open();
   await settle();
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer 1 prise', false]);
-  f.goMain().onclick();
+  assert.equal(f.ui.toCreate(), 1);
+  void f.make(0);
   await settle();
   assert.deepEqual(reasons(f), ['L’image de début n’est plus dans le projet.']);
-  f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
-  if (f.ui.state().chosen !== id(961)) f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
+  if (f.ui.state().chosen !== id(961)) f.plans()[0].onclick();
   assert.deepEqual(f.popLabels().slice(0, 2), ['Retirer l’image de début', 'Retirer l’image de fin']);
   f.button('Retirer l’image de début').onclick();
-  f.goMain().onclick();
+  void f.make(0);
   await settle();
   assert.deepEqual(reasons(f), ['L’image de fin n’est plus dans le projet.']);
   // Without its text, Moodix AI would write it from its image, gone too: said in the same words.
   f = await setup({ stored: [stored('', { start: photo(42) })], create, write: async () => ({ prompt: 'Le phare s’allume.' }) }).open();
   await settle();
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer 1 prise', false]);
-  f.goMain().onclick();
+  assert.equal(f.ui.toCreate(), 1);
+  void f.make(0, { all: true });
   await settle();
   assert.deepEqual(reasons(f), ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez ce qui se passe.']);
   assert.equal(asked.length, 0);
@@ -1412,7 +1463,12 @@ test('a photo laid above a video cuts it there: its end is greyed until the new 
     ['montage-piece is-todo is-replacing', 'Sera remplacé', 'url("/thumb/1")'],
   ]);
   assert.deepEqual([f.lengths(), laid(f).map(pin => [pin.className, pin.style.left])], [['03.00 s', '02.00 s'], [['montage-photo is-start', '30%']]]);
-  assert.deepEqual(f.lines(), [['03.00 → 05.00', '', 'Nouvelle prise · image de début', '']]);
+  // (0.6.600) What the panel of creation is told of it: after the video, from its image, no suite of it.
+  const start = { conversationId: C, runId: id(3), output: 0 };
+  assert.deepEqual(
+    [f.element(0).words, f.element(0).suite, f.element(0).photos],
+    ['↳ Après la 1', false, { start, end: null }],
+  );
   // In the preview, a take to create is the photo it starts on, veiled; without one, the empty frame.
   const [frame] = f.get('montage-frame'),
     [blank, picture, video, caption] = frame.children;
@@ -1424,12 +1480,17 @@ test('a photo laid above a video cuts it there: its end is greyed until the new 
   assert.deepEqual([blank.hidden, picture.hidden, caption.textContent], [false, true, 'À créer']);
   // (0.6.149) Without its photo it is a clip of its own, from its text: it does not go on from the video.
   f.write(0, 'Il plonge.');
-  f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
-  assert.deepEqual(f.lines(), [['03.00 → 05.00', '', 'Nouvelle prise', '']]);
+  if (f.ui.state().chosen !== f.todos()[0].id) f.plans()[1].onclick();
+  assert.deepEqual(
+    [f.element(0).suite, f.element(0).verb, f.element(0).photos],
+    [false, 'create_video', { start: null, end: null }],
+  );
   // Without a creation here, nothing can be created; taken out, the video has its end back.
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer 1 prise', true]);
+  assert.equal(f.ui.toCreate(), 1);
+  await f.make(0, { all: true });
+  assert.deepEqual([f.ui.state().filling, f.ui.state().making], [null, null]);
   f.button('Retirer, et rendre sa fin à la vidéo').onclick();
-  assert.deepEqual([f.names(), f.lengths(), f.get('bobine-line').length], [['Prise 1'], ['05.00 s'], 0]);
+  assert.deepEqual([f.names(), f.lengths(), f.todos().length], [['Prise 1'], ['05.00 s'], 0]);
   // Too near the end of the video, nothing would be replaced: said, nothing changed.
   carry(2);
   f.photos().ondrop(event(450));
@@ -1448,12 +1509,13 @@ test('a take whose small picture has just been made shows it on the timeline at 
   const tile = () => f.get('montage-take').find(item => item.dataset.id === id(9));
   tile().ondblclick();
   assert.deepEqual([f.plans().length, f.plans()[0].style.backgroundImage], [1, undefined]);
-  const [panel] = f.get('bobine-create');
+  // (0.6.600) No « À créer » any more: « Prises » beside the timeline.
+  const [panel] = f.get('montage-takes');
   tile().querySelectorAll('VIDEO')[0].onloadeddata();
   await settle();
   assert.equal(f.plans()[0].style.backgroundImage, 'url("/thumb/9")');
   // (Only the timeline is drawn again: what is being written in « À créer » stays under the hand.)
-  assert.equal(f.get('bobine-create')[0], panel);
+  assert.equal(f.get('montage-takes')[0], panel);
   // A take that is on no take of the bobine draws nothing again.
   const other = take(10, 'video', { parameters: { frames: 48, fps: 24 }, outputs: [{ take: 10, originalUrl: '/media/10' }] });
   const g = await setup({ extra: [other], thumbnail: async (api, record) => void (record.outputs[0].thumbUrl = '/thumb/10') }).open();
@@ -1493,11 +1555,18 @@ test('the end of a video pulled beyond its take shows its suite to create, joine
   // Pulled back within the take: gone, as if nothing had been asked.
   f.pointer.move(450);
   assert.deepEqual([plans().length, plans()[0].to, f.get('montage-tip').length], [2, 4.5, 0]);
-  // Beyond again, and let go: the suite is chosen, what happens next is written in its line.
+  // Beyond again, and let go: the suite is chosen, what happens next is written in its line. (0.6.600) In the panel of
+  // creation, which is told of it: a continuation of the video.
   f.pointer.move(700);
   f.pointer.up();
   assert.deepEqual([plans().length, plans()[0].to, plans()[1].to, f.ui.state().chosen === plans()[1].id, f.get('montage-tip').length], [3, 5, 2, true, 0]);
-  assert.deepEqual([f.lines(), f.popLabels()], [[['05.00 → 07.00', '', 'Suite de la prise 1', '']], ['Retirer de la bobine (Suppr)']]);
+  assert.deepEqual([f.told.at(-1), f.states(), f.element(0).suite, f.element(0).verb, f.popLabels()], [
+    plans()[1].id,
+    [['↳ Suite de la 1', '', '']],
+    true,
+    'extend_video',
+    ['Retirer de la bobine (Suppr)'],
+  ]);
   await f.later();
   assert.deepEqual(f.saves().at(-1).body.montage.plans.map(plan => [Boolean(plan.todo), plan.to]), [[false, 5], [true, 2], [false, 3]]);
   // It has its suite: the edge of the video stops at the end of its take, the suite has its own edge.
@@ -1513,7 +1582,10 @@ test('the end of a video pulled beyond its take shows its suite to create, joine
   f.get('montage-take')[4].ondragstart({ dataTransfer: { setData() {} } });
   // (The bobine is 11,5 s long now, still twenty shown: 7,5 s, on the second half of the suite.)
   f.photos().ondrop(event(750));
-  assert.deepEqual([f.plans()[1].className, f.lines()[0][2]], ['montage-piece is-todo is-suite', 'Suite de la prise 1 · image de fin']);
+  assert.deepEqual(
+    [f.plans()[1].className, f.element(0).words, f.element(0).photos.end?.runId],
+    ['montage-piece is-todo is-suite', '↳ Suite de la 1', id(5)],
+  );
   // Taken out: the bobine as it was.
   f.button('Retirer de la bobine (Suppr)').onclick();
   assert.deepEqual(look(), [
@@ -1558,15 +1630,19 @@ test('when LTX 2.5 is here, every take of the bobine is asked to it by its name,
   await settle();
   // Both asked by its name, the suite and the new take, to know their model as to make them.
   assert.deepEqual(foreseen.map(wanted => [wanted.verb, wanted.args.workflow]), [['extend_video', 'ltx-25'], ['create_video', 'ltx-25']]);
-  assert.deepEqual(f.lines().map(line => [line[1], line[2]]), [['LTX 2.5', 'Suite de la prise 1'], ['LTX 2.5', 'Nouvelle prise']]);
-  f.goMain().onclick();
+  // (0.6.600) Its model said on its take of the timeline (its card of « À créer » said it too).
+  assert.deepEqual(
+    [f.models(), f.states().map(said => said[0])],
+    [['LTX 2.5', 'LTX 2.5'], ['↳ Suite de la 1', '↳ Après la prise à créer']],
+  );
+  void f.make(0, { all: true });
   await settle();
   assert.deepEqual(asked[0], { verb: 'extend_video', args: { prompt: 'Il se retourne.', intention: INTENTION, duration: 2, workflow: 'ltx-25', source: { output: id(1) } }, size: FILM, place: placeOf(f, 1, 5) });
   // Without it, nothing is named: the server chooses, as for any creation.
   const g = await setup({ create: wanted => (asked.push(structuredClone(wanted)), new Promise(() => {})) }).open();
   g.lanes()[0].onclick({ clientX: 300, target: g.lanes()[0] });
   g.write(0, 'La brume se lève.');
-  g.goMain().onclick();
+  void g.make(0, { all: true });
   await settle();
   assert.equal('workflow' in asked.at(-1).args, false);
 });
@@ -1596,15 +1672,16 @@ test('a take longer than its model makes is cut live in equal parts; « Créer �
     ['2', ['05.50 s', '05.50 s']],
   );
   f.pointer.up();
-  // One line for it, one text: « 2 × 05.50 s »; the button counts each part.
-  assert.deepEqual([f.lines(), f.said('bobine-line-parts')], [[['05.00 → 16.00', '', 'Suite de la prise 7', '']], ['2 × 05.50 s']]);
+  // One line for it, one text: « 2 × 05.50 s »; the button counts each part. (0.6.600) One take to create for the
+  // panel of creation, its two parts; « Créer » there makes them one after the other.
+  assert.deepEqual([f.states(), f.element(0).to, f.element(0).parts], [[['↳ Suite de la 7', '', '']], 11, 2]);
   f.write(0, 'Il marche vers la mer.');
-  assert.equal(f.go(), 'Créer 2 prises');
-  f.goMain().onclick();
+  assert.equal(f.ui.toCreate(), 2);
+  void f.make(0);
   await settle();
   // The first part: a continuation of the video, half of it, asked to LTX 2.5.
   assert.deepEqual(asked[0], { verb: 'extend_video', args: { prompt: 'Il marche vers la mer.', intention: INTENTION, duration: 5.5, workflow: 'ltx-25', source: { output: id(7) } }, size: FILM, place: placeOf(f, 1, 5) });
-  assert.deepEqual([f.go(), f.names()], ['1 sur 2', ['Prise 7', 'En cours']]);
+  assert.deepEqual([f.ui.series(), f.names()], [{ stage: 'running', done: 0, total: 2 }, ['Prise 7', 'En cours']]);
   // Made: the part is its take, what is left a suite of it, still to the same end; asked in its turn.
   // (0.6.181) Its record says its place, as the server keeps it. The page that asked lays it itself, once:
   // the takes read again before it is handed back, or after, lay nothing more (what is left of the take
@@ -1617,14 +1694,21 @@ test('a take longer than its model makes is cut live in equal parts; « Créer �
   await settle();
   f.ui.refreshed();
   assert.deepEqual(f.ui.state().montage.plans.map(plan => [plan.at, plan.from, plan.to, Boolean(plan.todo)]), [[0, 0, 5, false], [5, 5, 10.5, false], [10.5, 0, 5.5, true]]);
-  assert.deepEqual([f.lines().map(line => line.slice(0, 3)), f.said('bobine-line-parts'), f.go()], [[['10.50 → 16.00', 'En cours', 'Suite de la prise 60']], [], '2 sur 2']);
+  assert.deepEqual([f.states().map(said => said.slice(0, 2)), f.element(0).parts, f.ui.series()], [
+    [['↳ Suite de la 60', 'En cours']],
+    1,
+    { stage: 'running', done: 1, total: 2 },
+  ]);
   assert.deepEqual(asked[1].args, { prompt: 'Il marche vers la mer.', intention: INTENTION, duration: 5.5, workflow: 'ltx-25', source: { output: id(60) } });
   assert.deepEqual(asked[1].place, placeOf(f, 2, 10.5));
   f.runs.push(made(61, 384, { continuation: { overlapFrames: 9, sourceFrames: 252, newFrames: 132 } }));
   answers[1].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  assert.deepEqual([f.names(), f.get('bobine-line').length, f.ui.state().filling, f.ui.state().montage.plans.map(plan => [plan.from, plan.to])], [['Prise 7', 'Prise 60', 'Prise 61'], 0, null, [[0, 5], [5, 10.5], [10.5, 16]]]);
+  assert.deepEqual(
+    [f.names(), f.todos().length, f.ui.state().filling, f.ui.state().montage.plans.map(plan => [plan.from, plan.to])],
+    [['Prise 7', 'Prise 60', 'Prise 61'], 0, null, [[0, 5], [5, 10.5], [10.5, 16]]],
+  );
 });
 
 test('a photo carried lights up the places where it can go; it goes in the one it is dropped on, never shared (0.6.152)', async () => {
@@ -1731,28 +1815,34 @@ async function series({ times = { workflowName: 'LTX 2.5' }, texts = ['Il lève 
 test('« Créer 2 prises » makes them at once, one after the other, in the order of the bobine; the model of each is said in its line (0.6.144, 0.6.148)', async () => {
   // (On the card, 20/11, a suite went to a model nobody had named. The model is said in its line before
   // anything is made; no agreement apart any more, no time: « À créer » is the list, the button does it.)
+  // (0.6.600) « Créer » of the panel of creation of the Studio for every take to create (createElement, `all`); the
+  // Studio draws its « Pause » and « Arrêter » (tests/studio.mjs).
   const { f, asked, foreseen, answers } = await series();
   // Its model asked to the server once for each kind of take, never for its text: here the first, from a
   // photo to a photo (the second goes on from it: asked once the first is made).
   const shape = { prompt: 'Prise.', intention: INTENTION, duration: 5, format: '16:9', start_image: { output: id(3) }, end_image: { output: id(5) } };
   assert.deepEqual(foreseen, [{ verb: 'create_video', args: shape, size: FILM }]);
-  assert.deepEqual(f.lines().map(line => line[1]), ['LTX 2.5', '']);
-  assert.deepEqual([f.go(), f.goMain().disabled, asked.length], ['Créer 2 prises', false, 0]);
-  f.goMain().onclick();
+  assert.deepEqual(f.models(), ['LTX 2.5', '']);
+  assert.deepEqual([f.ui.toCreate(), f.ui.series(), asked.length], [2, null, 0]);
+  void f.make(0, { all: true });
   await settle();
   // The first is asked as a hand asks it; the second waits its turn.
   assert.deepEqual(asked.map(item => item.wanted), [{ ...foreseen[0], args: { ...foreseen[0].args, prompt: 'Il lève les yeux.' }, place: placeOf(f, 0) }]);
-  assert.deepEqual([f.names(), f.lines().map(line => line[1]), f.go(), f.get('bobine-go-fill')[0].style.width], [['En cours', 'En attente'], ['En cours', 'En attente'], '1 sur 2', '0%']);
-  // Pause and stop beside it (capture 87: two bars, a square); nothing else is offered meanwhile, not
-  // even the small bar of the take being made.
-  assert.deepEqual([f.button('Mettre en pause après cette prise').hidden, Boolean(f.button('Arrêter'))], [false, true]);
-  assert.deepEqual([f.button('Mettre en pause après cette prise').children[0].className, f.button('Arrêter').children[0].className], ['icon-pause', 'icon-stop']);
+  assert.deepEqual([f.names(), f.states().map(said => said[1]), f.ui.series()], [
+    ['En cours', 'En attente'],
+    ['En cours', 'En attente'],
+    { stage: 'running', done: 0, total: 2 },
+  ]);
+  // Nothing else is offered meanwhile, not even the small bar of the take being made.
   assert.deepEqual([f.ui.state().chosen, f.get('montage-pop').length], [f.ui.state().montage.plans[0].id, 0]);
   assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true, true]);
   // Its progress: in the button, which fills (half of the first of two: a quarter). (0.6.200) « En cours » alone on
-  // the take and in its line: the figure once.
+  // the take and in its line: the figure once. (0.6.600) The bar of its take fills.
   asked[0].hooks.onProgress('Étape 4 sur 8', 0.5);
-  assert.deepEqual([f.names()[0], f.lines()[0][1], f.go(), f.get('bobine-go-fill')[0].style.width], ['En cours', 'En cours', '1 sur 2 · 50 %', '25%']);
+  assert.deepEqual(
+    [f.names()[0], f.states()[0][1], find(f.root, 'montage-piece-bar-done')[0].style.width],
+    ['En cours', 'En cours', '50%'],
+  );
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Des prises sont en cours de création : attendez la fin, ou arrêtez.']);
   // The first made: the second is asked in its turn, from the last image of the first.
@@ -1762,64 +1852,77 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
   await settle();
   // (0.6.152) As a continuation of it that arrives on its photo.
   assert.deepEqual([asked[1].wanted.verb, asked[1].wanted.args], ['extend_video', { prompt: 'Il regarde la mer.', intention: INTENTION, duration: 2, end_image: { output: id(6) }, source: { output: id(50) } }]);
-  assert.deepEqual([f.names(), f.lines().map(line => line[1]), f.go(), f.get('bobine-go-fill')[0].style.width], [['Prise 50', 'En cours'], ['En cours'], '2 sur 2', '50%']);
+  assert.deepEqual([f.names(), f.states().map(said => said[1]), f.ui.series()], [
+    ['Prise 50', 'En cours'],
+    ['En cours'],
+    { stage: 'running', done: 1, total: 2 },
+  ]);
   // The second made: all of it is made; « Exporter » and the fil are back.
   f.runs.push(made(51, 49));
   answers[1].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  assert.deepEqual([f.ui.state().filling, f.get('bobine-line').length, f.go(), f.goMain().disabled], [null, 0, 'Créer', true]);
+  assert.deepEqual([f.ui.state().filling, f.ui.series(), f.todos().length, f.ui.toCreate()], [null, null, 0, 0]);
   assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.names()], [false, false, ['Prise 50', 'Prise 51']]);
 });
 
 test('the creation is paused after the take being made, stopped at once, and ends on a refusal (0.6.144, 0.6.148)', async () => {
+  // (0.6.600) « Créer », « Pause : après cette prise », « Reprendre » and « Arrêter » are the Studio's: what they ask
+  // the
+  // Bobine (createElement, pauseSeries, resumeSeries, stopSeries).
   let { f, asked, answers } = await series();
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   // Pause asked: the take being made goes to its end.
-  f.button('Mettre en pause après cette prise').onclick();
-  assert.deepEqual([f.go(), f.button('Mettre en pause après cette prise').disabled], ['1 sur 2 · pause demandée', true]);
+  f.ui.pauseSeries();
+  assert.deepEqual([f.ui.series(), f.ui.state().filling.pausing], [{ stage: 'running', done: 0, total: 2 }, true]);
   f.runs.push(made(50, 121));
   answers[0].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  assert.deepEqual([asked.length, f.ui.state().filling.stage, f.go(), f.goMain().disabled, f.button('Mettre en pause après cette prise').hidden], [1, 'paused', 'Reprendre · 1 sur 2', false, true]);
-  assert.deepEqual(f.lines().map(line => line[1]), ['En attente']);
+  assert.deepEqual([asked.length, f.ui.series()], [1, { stage: 'paused', done: 1, total: 2 }]);
+  assert.deepEqual(f.states().map(said => said[1]), ['En attente']);
   // In pause the bobine is still the one being created.
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.equal(f.notices.at(-1), 'La création est en pause : reprenez-la ou arrêtez-la avant de modifier la bobine.');
   // « Reprendre »: the second, in its turn. Stopped: the creation is stopped on the card, nothing is said to have failed.
-  f.goMain().onclick();
+  f.ui.resumeSeries();
   await settle();
-  assert.deepEqual([asked.length, f.go()], [2, '2 sur 2']);
-  f.button('Arrêter').onclick();
+  assert.deepEqual([asked.length, f.ui.series()], [2, { stage: 'running', done: 1, total: 2 }]);
+  f.ui.stopSeries();
   assert.equal(f.halted(), 1);
   answers[1].reject(new Error('Génération arrêtée.'));
   await settle();
   await settle();
-  assert.deepEqual([f.ui.state().filling, f.ui.state().failed.size, f.names(), f.lines().map(line => line[3]), f.go()], [null, 0, ['Prise 50', '↳ Suite'], [''], 'Créer 1 prise']);
+  assert.deepEqual(
+    [f.ui.state().filling, f.ui.state().failed.size, f.names(), f.states().map(said => said[2]), f.ui.toCreate()],
+    [null, 0, ['Prise 50', '↳ Suite'], [''], 1],
+  );
   // Stopped while in pause: nothing to stop on the card, the creation ends there.
   ({ f, asked, answers } = await series());
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
-  f.button('Mettre en pause après cette prise').onclick();
+  f.ui.pauseSeries();
   f.runs.push(made(50, 121));
   answers[0].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  f.button('Arrêter').onclick();
-  assert.deepEqual([f.halted(), asked.length, f.ui.state().filling, f.go()], [0, 1, null, 'Créer 1 prise']);
+  f.ui.stopSeries();
+  assert.deepEqual([f.halted(), asked.length, f.ui.state().filling, f.ui.toCreate()], [0, 1, null, 1]);
   // Refused by the engine: said in its line, and the take after it is not asked.
   ({ f, asked, answers } = await series());
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   answers[0].reject(new Error('Mémoire vidéo insuffisante.'));
   await settle();
   await settle();
-  assert.deepEqual([asked.length, f.ui.state().filling, f.names(), f.go()], [1, null, ['Échec', '↳ Suite'], 'Créer 2 prises']);
-  assert.deepEqual(f.lines().map(line => [line[1], line[3]]), [['Échec', 'Mémoire vidéo insuffisante.'], ['', '']]);
+  assert.deepEqual(
+    [asked.length, f.ui.state().filling, f.names(), f.ui.toCreate()],
+    [1, null, ['Échec', '↳ Suite'], 2],
+  );
+  assert.deepEqual(f.states().map(said => [said[1], said[2]]), [['Échec', 'Mémoire vidéo insuffisante.'], ['', '']]);
   // A bobine is not taken out under a take being created: its take would have no bobine to go to.
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   f.pick('remove');
   f.button('Supprimer').onclick();
@@ -1827,9 +1930,9 @@ test('the creation is paused after the take being made, stopped at once, and end
   assert.deepEqual([f.notices.at(-1), f.calls.some(call => call.route === 'montages/remove')], ['Une prise est en cours de création : attendez sa fin, ou arrêtez-la.', false]);
   // Leaving the page ends a creation in pause.
   ({ f, answers } = await series());
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
-  f.button('Mettre en pause après cette prise').onclick();
+  f.ui.pauseSeries();
   f.runs.push(made(50, 121));
   answers[0].resolve(f.runs.at(-1));
   await settle();
@@ -1839,25 +1942,43 @@ test('the creation is paused after the take being made, stopped at once, and end
 });
 
 test('what cannot be created is said in its line and left aside, and what goes on from it with it (0.6.144, 0.6.148)', async () => {
+  // (0.6.600) Said under the prompt of the panel of creation of the Studio once « Créer » is pressed there for it
+  // (element.failed); nothing is made.
   // The first without its text, the second going on from it: nothing to create.
-  let { f } = await series({ texts: ['', 'Il regarde la mer.'] });
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer', true]);
-  assert.deepEqual(f.lines().map(line => line[3]), ['', 'Elle continue la prise d’avant, qui ne peut pas être créée.']);
+  let { f, asked } = await series({ texts: ['', 'Il regarde la mer.'] });
+  assert.equal(f.ui.toCreate(), 0);
+  await f.make(1);
+  assert.deepEqual([f.states().map(said => said[2]), f.ui.state().filling, asked.length], [
+    ['', 'Elle continue la prise d’avant, qui ne peut pas être créée.'],
+    null,
+    0,
+  ]);
   // The model of the first is not on this computer: its name in amber in its line, said once above the
-  // button (capture 89); the second, which goes on from it, is left aside with it.
-  ({ f } = await series({ times: { workflowName: 'LTX 2.5', missing: true } }));
-  assert.deepEqual(f.lines().map(line => [line[1], line[3]]), [['LTX 2.5', ''], ['', 'Elle continue la prise d’avant, qui ne peut pas être créée.']]);
-  assert.deepEqual(f.said('bobine-missing'), ['LTX 2.5 n’est pas sur cet ordinateur.']);
-  assert.equal(f.get('bobine-line-right')[0].dataset.missing, 'true');
-  assert.deepEqual([f.go(), f.goMain().disabled], ['Créer', true]);
+  // button (capture 89); the second, which goes on from it, is left aside with it. (0.6.600) Its model on its take; the
+  // Studio offers its download.
+  ({ f, asked } = await series({ times: { workflowName: 'LTX 2.5', missing: true } }));
+  assert.deepEqual([f.models(), f.ui.toCreate()], [['LTX 2.5', ''], 0]);
+  await f.make(0);
+  // (0.6.600) Named, as « À créer » named it above its button.
+  assert.deepEqual([f.states()[0][2], asked.length], ['LTX 2.5 n’est pas sur cet ordinateur.', 0]);
   await f.ui.createAll();
   assert.equal(f.ui.state().filling, null);
   // The server cannot say (its engine busy): no model said, the takes can be created all the same.
   ({ f } = await series({ times: new Error('Le serveur ne répond pas.') }));
-  assert.deepEqual([f.lines().map(line => line[1]), f.go()], [['', ''], 'Créer 2 prises']);
+  assert.deepEqual([f.models(), f.ui.toCreate()], [['', ''], 2]);
   // One take ready, one left aside without its text.
   ({ f } = await series({ texts: ['Il lève les yeux.', ''] }));
-  assert.deepEqual([f.go(), f.lines().map(line => line[3])], ['Créer 1 prise', ['', '']]);
+  assert.deepEqual([f.ui.toCreate(), f.states().map(said => said[2])], [1, ['', '']]);
+});
+
+// (0.6.600) « Créer » pressed in the panel for a suite whose take before cannot be created says why, as « À créer » did.
+test('(0.6.600) a suite of a take that cannot be created says why when « Créer » is pressed', async () => {
+  const { f, asked } = await series({ times: { workflowName: 'LTX 2.5', missing: true } });
+  await f.make(1);
+  assert.deepEqual(
+    [f.states()[1][2], asked.length],
+    ['Elle continue la prise d’avant, qui ne peut pas être créée.', 0],
+  );
 });
 
 // (0.6.146) What Moodix AI is asked to write, each request answered by hand: [{ wanted, signal, resolve, reject }].
@@ -1871,19 +1992,31 @@ function pen() {
 
 test('the Éclipse has Moodix AI write the takes to create that have no text, from their photos; nothing is made (0.6.146, 0.6.148)', async () => {
   // (His words of 20/11: he lays photos, « et le modèle s'occupe de combler les trous ». In the Bobine
-  // the Éclipse is the third part of the button of « À créer ».)
+  // the Éclipse is the third part of the button of « À créer ».) (0.6.600) In the fil, beside the request to Moodix AI.
   let { pens, write } = pen();
   let { f, asked } = await series({ texts: ['', ''], write });
-  const agent = () => f.get('bobine-go-agent')[0];
-  assert.deepEqual([agent().disabled, agent().attributes['aria-label'], agent().children[0].className], [false, 'Moodix AI écrit ce qui se passe dans les prises sans texte', 'icon-eclipse']);
+  const agent = () => f.get('bobine-write')[0];
+  assert.deepEqual([agent().disabled, agent().attributes['aria-label'], agent().title, agent().children[0].className], [
+    false,
+    'Moodix AI écrit les prises sans texte',
+    'Moodix AI écrit les prises sans texte, d’après leurs images',
+    'icon-eclipse',
+  ]);
   agent().onclick();
   await settle();
   // The first: from its photo to its photo, for its length.
   assert.deepEqual(pens[0].wanted, { verb: 'create_video', seconds: 5, start: { output: id(3) }, end: { output: id(5) } });
-  // (0.6.153, capture 86: in its field, its model still at the right of its line.)
-  assert.deepEqual([f.names(), f.plans()[0].className, f.lines()[0][1], f.said('bobine-line-writing')], [['Moodix AI écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', ['Moodix AI écrit']]);
-  // At work: it says so; it can be stopped; nothing else is offered meanwhile.
-  assert.deepEqual([agent().className, agent().disabled, f.said('bobine-halt'), f.goMain().disabled, f.get('montage-pick')[0].disabled], ['bobine-go-part bobine-go-agent is-thinking', true, ['Arrêter'], true, true]);
+  // (0.6.153, capture 86: in its field, its model still at the right of its line.) (0.6.600) On its take, its model
+  // still on it; the panel of creation is told it.
+  assert.deepEqual(
+    [f.names(), f.plans()[0].className, f.models()[0], f.states()[0][1]],
+    [['Moodix AI écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', 'Moodix AI écrit'],
+  );
+  // At work: it says so; nothing else is offered meanwhile. (0.6.600) The Éclipse of the fil is its « Arrêter » then.
+  assert.deepEqual(
+    [agent().disabled, agent().title, agent().attributes['aria-label'], f.get('montage-pick')[0].disabled],
+    [false, 'Arrêter : Moodix AI écrit les prises sans texte', 'Arrêter l’écriture des prises', true],
+  );
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
   // Written: the second goes on from the photo the first arrives on, with what happens before it.
@@ -1894,12 +2027,19 @@ test('the Éclipse has Moodix AI write the takes to create that have no text, fr
   pens[1].resolve({ prompt: 'He looks at the sea.' });
   for (let turn = 0; turn < 4; turn++) await settle();
   // Both written in their lines and kept; nothing is made: « Créer 2 prises » does it.
-  assert.deepEqual([f.get('bobine-line-words').map(field => field.value), f.saves().at(-1).body.montage.plans[1].todo.prompt], [['An old fisherman lifts his eyes.', 'He looks at the sea.'], 'He looks at the sea.']);
-  assert.deepEqual([f.ui.state().writing, asked.length, f.go(), f.goMain().disabled, agent().className, agent().disabled], [null, 0, 'Créer 2 prises', false, 'bobine-go-part bobine-go-agent', true]);
-  // While they are created, the pause and the stop take the place of the Éclipse (capture 87).
-  f.goMain().onclick();
+  assert.deepEqual(
+    [f.todos().map(plan => plan.todo.prompt), f.saves().at(-1).body.montage.plans[1].todo.prompt],
+    [['An old fisherman lifts his eyes.', 'He looks at the sea.'], 'He looks at the sea.'],
+  );
+  assert.deepEqual(
+    [f.ui.state().writing, asked.length, f.ui.toCreate(), agent().disabled, agent().title],
+    [null, 0, 2, true, 'Toutes les prises à créer ont leur texte.'],
+  );
+  // While they are created, the pause and the stop take the place of the Éclipse (capture 87). (0.6.600) The Studio's
+  // pause and stop; the Éclipse greyed in the fil, why in its bubble.
+  void f.make(0, { all: true });
   await settle();
-  assert.deepEqual([f.get('bobine-go-agent').length, f.get('bobine-go-part').map(part => part.attributes['aria-label'])], [0, ['Mettre en pause après cette prise', 'Arrêter']]);
+  assert.deepEqual([agent().disabled, agent().title], [true, 'La bobine travaille : attendez sa fin.']);
   // What the user wrote is left as it is: only the take without text is written, the other is its story before.
   ({ pens, write } = pen());
   ({ f } = await series({ texts: ['Il lève les yeux.', ''], write }));
@@ -1915,16 +2055,17 @@ test('the Éclipse has Moodix AI write the takes to create that have no text, fr
   assert.equal(agent().disabled, true);
   await f.ui.askAgent();
   assert.equal(pens.length, 0);
-  // Without Moodix AI at hand (no `write`): no Éclipse.
+  // Without Moodix AI at hand (no `write`): no Éclipse. (0.6.600) In the fil, greyed.
   ({ f } = await series());
-  assert.equal(f.get('bobine-go-agent').length, 0);
+  assert.equal(agent().disabled, true);
 });
 
 test('what Moodix AI cannot write is said; its writing is stopped at once, and ends with the page (0.6.146, 0.6.148)', async () => {
   // Refused (a chat model that does not see images): said with the take, which is left to the user.
   let { pens, write } = pen();
   let { f } = await series({ texts: ['', ''], write });
-  const agent = () => f.get('bobine-go-agent')[0];
+  // (0.6.600) The Éclipse in the fil.
+  const agent = () => f.get('bobine-write')[0];
   agent().onclick();
   await settle();
   pens[0].reject(new Error('Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'));
@@ -1937,19 +2078,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   pens[1].resolve({ prompt: '   ' });
   for (let turn = 0; turn < 3; turn++) await settle();
   assert.deepEqual(f.said('montage-status'), ['Prise de 00.00 à 05.00 non écrite : Moodix AI n’a rien écrit.']);
-  // « Arrêter » while the second is written: its request is let go; what is written stays.
-  ({ pens, write } = pen());
-  ({ f } = await series({ texts: ['', ''], write }));
-  agent().onclick();
-  await settle();
-  pens[0].resolve({ prompt: 'An old fisherman lifts his eyes.' });
-  await settle();
-  f.button('Arrêter').onclick();
-  assert.deepEqual([pens[1].signal.aborted, f.halted()], [true, 0]);
-  pens[1].reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
-  for (let turn = 0; turn < 3; turn++) await settle();
-  // (0.6.155) Stopped by the hand: nothing said in the fil.
-  assert.deepEqual([f.said('montage-status'), f.ui.state().montage.plans.map(plan => plan.todo.prompt)], [[''], ['An old fisherman lifts his eyes.', '']]);
+  // « Arrêter » while the second is written: (0.6.600) set aside below, the page has none any more.
   // Leaving the page lets its request go; its answer, late, writes nothing.
   ({ pens, write } = pen());
   ({ f } = await series({ texts: ['', ''], write }));
@@ -1967,7 +2096,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   g.press(find(g.root, 'montage-grip')[1], 500);
   g.pointer.move(700);
   g.pointer.up();
-  g.get('bobine-go-agent')[0].onclick();
+  g.get('bobine-write')[0].onclick();
   await settle();
   assert.deepEqual(pens[0].wanted, { verb: 'extend_video', seconds: 2, start: { output: id(1), frame: 'last' }, previous: 'Prise 1' });
   pens[0].reject(new Error('non'));
@@ -1986,348 +2115,54 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   assert.deepEqual([pens.length, f.said('montage-status'), f.ui.state().writing], [0, ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
 });
 
-test('the wand: what has a text is enriched by Moodix AI, one take after another, until Échap; Ctrl+Z gives the text back (0.6.153)', async () => {
-  // (Captures 84 et 85: « tout ce qui peut être enrichi s'entoure […] ; ce qui est sous la baguette se
-  // remplit, des deux côtés à la fois. Un clic l'enrichit […]. Le mode reste ouvert […] jusqu'à Échap ou
-  // un nouveau clic sur la baguette. Ctrl+Z revient au texte d'avant. Un texte vide n'est pas enrichissable. »)
-  const asked = [],
-    signals = [];
-  let answer = null;
-  const f = await setup({
-    extra: photos(),
-    create: async () => null,
-    write: () => new Promise(() => {}),
-    enrich: (wanted, { signal }) => (asked.push(structuredClone(wanted)), signals.push(signal), new Promise((resolve, reject) => (answer = { resolve, reject }))),
-  }).open();
-  lay(f);
-  const wand = () => f.get('bobine-go-wand')[0],
-    agent = () => f.get('bobine-go-agent')[0],
-    lines = () => f.get('bobine-line'),
-    key = (name, more = {}) => f.root.onkeydown({ key: name, target: { tagName: 'DIV' }, preventDefault() {}, ...more });
-  // Between « Créer » and the Éclipse; nothing to enrich without a text: greyed, until a text is written.
-  assert.deepEqual(f.get('bobine-go')[0].children.map(part => part.className), ['bobine-go-main', 'bobine-go-part bobine-go-wand', 'bobine-go-part bobine-go-agent']);
-  assert.deepEqual([wand().attributes['aria-label'].split(' :')[0], wand().attributes['aria-pressed'], wand().disabled], ['Enrichir', 'false', true]);
-  f.write(0, 'Il lève les yeux.');
-  assert.equal(wand().disabled, false);
-  wand().onclick();
-  assert.deepEqual([f.ui.state().wand, f.root.dataset.wand, wand().attributes['aria-pressed'], agent().disabled], [true, 'true', 'true', true]);
-  // What can be enriched is said so, in « À créer » and on the track; under the pointer, both together.
-  assert.deepEqual([lines().map(line => line.dataset.enrichable), f.plans().map(piece => piece.dataset.enrichable)], [['true', 'false'], ['true', 'false']]);
-  lines()[0].onpointerenter();
-  assert.deepEqual([lines()[0].dataset.linked, f.plans()[0].dataset.linked, f.plans()[1].dataset.linked], ['true', 'true', undefined]);
-  lines()[0].onpointerleave();
-  assert.equal(f.plans()[0].dataset.linked, 'false');
-  // A click: Moodix AI details it, as the wand of the Studio does (its verb: a new take); meanwhile it
-  // says so, and nothing else is enriched or created.
-  lines()[0].onclick({ target: lines()[0] });
-  // (0.6.589, « Enrichissement intelligent ») With its start and end images: the text agrees with them.
-  assert.deepEqual(asked, [
-    {
-      prompt: 'Il lève les yeux.',
-      verb: 'create_video',
-      inputs: [
-        { role: 'start_image', source: { output: '00000003-0000-4000-8000-000000000000' } },
-        { role: 'end_image', source: { output: '00000005-0000-4000-8000-000000000000' } },
-      ],
-    },
-  ]);
-  assert.deepEqual([lines()[0].dataset.state, f.said('bobine-line-writing'), f.get('bobine-line-words')[0].disabled, f.goMain().disabled, f.plans()[0].dataset.enriching], ['enriching', ['Moodix AI enrichit'], true, true, 'true']);
-  f.plans()[0].onclick();
-  assert.equal(asked.length, 1);
-  answer.resolve({ prompt: '  Gros plan : il lève lentement les yeux vers la mer, lumière d’aube.  ' });
+// (0.6.600) The Éclipse of the fil is « Arrêter » while it has the takes written: nothing else could stop it.
+test('(0.6.600) « Arrêter » while the Éclipse of the fil has a take written: its request let go', async () => {
+  const { pens, write } = pen(),
+    { f } = await series({ texts: ['', ''], write });
+  f.get('bobine-write')[0].onclick();
   await settle();
-  assert.equal(f.ui.state().montage.plans[0].todo.prompt, 'Gros plan : il lève lentement les yeux vers la mer, lumière d’aube.');
-  // It lights up a moment, on both sides; the wand is still in the hand.
-  assert.deepEqual([lines()[0].dataset.lit, f.plans()[0].dataset.lit, f.ui.state().wand], ['true', 'true', true]);
-  await f.later();
-  assert.deepEqual([lines()[0].dataset.lit, f.plans()[0].dataset.lit], [undefined, undefined]);
-  // An empty text is not enriched: said; a take on the track is enriched by a click too.
-  lines()[1].onclick({ target: lines()[1] });
-  assert.deepEqual([asked.length, f.notices.at(-1)], [1, 'Un texte vide ne s’enrichit pas : écrivez d’abord ce qui se passe.']);
-  f.plans()[0].onclick();
-  assert.equal(asked.length, 2);
-  answer.reject(new Error('Le moteur n’est pas prêt.'));
+  pens[0].resolve({ prompt: 'An old fisherman lifts his eyes.' });
   await settle();
-  assert.deepEqual([f.notices.at(-1), f.ui.state().montage.plans[0].todo.prompt, f.ui.state().enrichingId], ['Texte non enrichi : Le moteur n’est pas prêt.', 'Gros plan : il lève lentement les yeux vers la mer, lumière d’aube.', null]);
-  // Échap puts the wand down, heard by the page wherever the keys are (a click with the wand takes
-  // no focus): a click on a line chooses it again.
-  f.pageKey('Escape');
-  assert.deepEqual([f.ui.state().wand, f.root.dataset.wand], [false, 'false']);
-  f.pageKey('Escape');
-  assert.equal(f.ui.state().wand, false);
-  lines()[1].onclick({ target: lines()[1] });
-  assert.deepEqual([asked.length, f.ui.state().chosen], [2, f.ui.state().montage.plans[1].id]);
-  // (0.6.154) Ctrl+Z, « Annuler »: the text of before; Ctrl+Maj+Z, « Rétablir »: the enriched one again.
-  // Not in a field being typed in: its own text comes back there.
-  const prompt = () => f.ui.state().montage.plans[0].todo.prompt,
-    enriched = 'Gros plan : il lève lentement les yeux vers la mer, lumière d’aube.';
-  f.pageKey('z', { ctrlKey: true });
-  assert.equal(prompt(), 'Il lève les yeux.');
-  f.pageKey('z', { ctrlKey: true, shiftKey: true });
-  assert.equal(prompt(), enriched);
-  f.pageKey('z', { ctrlKey: true, target: { tagName: 'TEXTAREA' } });
-  assert.equal(prompt(), enriched);
-  wand().onclick();
-  lines()[0].onclick({ target: lines()[0] });
-  answer.resolve({ prompt: 'Plan large : il lève les yeux.' });
-  await settle();
-  f.write(0, 'Plan large : il lève les yeux, puis sourit.');
-  // Written since: « Annuler » takes back what was written, then the enrichment.
-  f.pageKey('z', { ctrlKey: true });
-  assert.equal(prompt(), 'Plan large : il lève les yeux.');
-  f.pageKey('y', { ctrlKey: true });
-  assert.equal(prompt(), 'Plan large : il lève les yeux, puis sourit.');
-  // Written meanwhile (its field is greyed, the text changed all the same): the user's text stays.
-  assert.equal(f.ui.state().wand, true);
-  lines()[0].onclick({ target: lines()[0] });
-  assert.equal(f.ui.state().enrichingId, f.ui.state().montage.plans[0].id);
-  f.write(0, 'Il sourit.');
-  answer.resolve({ prompt: 'Gros plan : il sourit.' });
-  await settle();
-  assert.equal(f.ui.state().montage.plans[0].todo.prompt, 'Il sourit.');
-  f.write(0, 'Plan large : il lève les yeux, puis sourit.');
-  // A click on the wand puts it down too. Leaving the page puts it down and lets go of the enrichment asked.
-  wand().onclick();
-  assert.equal(f.ui.state().wand, false);
-  wand().onclick();
-  lines()[0].onclick({ target: lines()[0] });
-  await f.ui.leave();
-  assert.deepEqual([f.ui.state().wand, f.ui.state().enrichingId, signals.at(-1).aborted], [false, null, true]);
-  answer.resolve({ prompt: 'Trop tard.' });
-  await settle();
-  assert.equal(f.ui.state().montage.plans[0].todo.prompt, 'Plan large : il lève les yeux, puis sourit.');
-  // Without Moodix AI at hand: no wand.
-  const bare = await setup({ create: async () => null }).open();
-  assert.equal(bare.get('bobine-go-wand').length, 0);
-});
-
-test('while Moodix AI writes, its field says it and « Arrêter » is at the left of the button (0.6.153)', async () => {
-  // (Capture 86.)
-  const { write } = pen();
-  const { f } = await series({ texts: ['', ''], write });
-  f.get('bobine-go-agent')[0].onclick();
-  await settle();
-  assert.deepEqual(f.get('bobine-foot')[0].children.map(part => part.className), ['bobine-halt', 'bobine-go']);
-  assert.deepEqual([f.said('bobine-line-writing'), f.lines()[0][1]], [['Moodix AI écrit'], 'LTX 2.5']);
-});
-
-test('a model missing is downloaded from « À créer » at once, as in Paramètres › Modèles: its line, its figures, « Arrêter »; « À créer » keeps its lines (0.6.155)', async () => {
-  // (Capture 89 and his relecture of 20/11: « Le clic doit lancer le téléchargement tout de suite, sans
-  // ouvrir la carte du chat. […] le bouton garde sa place : un trait d'avancée, « 3,4 / 20,0 GO » en mono
-  // et « Arrêter ». Les licences sont au survol du bouton. »)
-  const GB = 1024 ** 3,
-    free = [{ file: 'ltx-2.5-int8.safetensors', size: 20 * GB, license: { name: 'Apache 2.0' } }],
-    offer = { workflowId: 'ltx', files: free, bytes: 20 * GB, left: 20 * GB, needsToken: false, page: '' };
-  let answer = { workflowName: 'LTX 2.5', missing: offer };
-  const job = { state: 'idle' },
-    asked = [],
-    downloads = (route, body) => {
-      asked.push(body === undefined ? [route] : [route, body]);
-      if (route === 'downloads/start') Object.assign(job, { state: 'running', workflowId: 'ltx', name: 'LTX 2.5', received: 0, total: 20 * GB });
-      if (route === 'downloads/cancel') job.state = 'cancelled';
-      return structuredClone(route === 'downloads' ? { job } : job);
-    };
-  const { f } = await series({ estimate: () => structuredClone(answer), downloads });
-  // Said once above the button; « Télécharger · 20,0 Go » in the place of « Créer », its licences under the pointer.
-  assert.deepEqual([f.said('bobine-missing'), f.get('bobine-line-right')[0].dataset.missing], [['LTX 2.5 n’est pas sur cet ordinateur.'], 'true']);
-  const fetch = () => f.get('bobine-go-download')[0];
-  assert.deepEqual([fetch().textContent, fetch().title, f.get('bobine-go')[0].children.length, f.get('bobine-go-wand').length], ['Télécharger · 20,0 Go', 'Licence : Apache 2.0. En téléchargeant, vous l’acceptez.', 1, 0]);
-  // (A download of it under way elsewhere was looked for, once.)
-  assert.deepEqual(asked, [['downloads']]);
-  // The click: downloaded at once, nothing opened; the lines stay, the button keeps its place.
-  fetch().onclick();
-  await settle();
-  assert.deepEqual(asked.at(-1), ['downloads/start', { id: 'ltx' }]);
-  assert.deepEqual([f.get('missing-card').length, f.get('bobine-line').length, fetch().disabled, fetch().dataset.state, fetch().textContent], [0, 2, true, 'running', '0 / 20,0 Go']);
-  assert.deepEqual([f.said('bobine-halt'), f.said('bobine-missing')], [['Arrêter'], ['LTX 2.5 n’est pas sur cet ordinateur.']]);
-  // As it comes: its line and its figures, the panel not drawn again (a text being written stays in the hand).
-  const field = f.get('bobine-line-words')[0];
-  job.received = 3.4 * GB;
-  await f.later({ ms: 1000 });
-  assert.deepEqual([fetch().textContent, find(fetch(), 'bobine-go-fill')[0].style.width, f.get('bobine-line-words')[0]], ['3,4 / 20,0 Go', '17%', field]);
-  // « Arrêter »: stopped, what is left of it asked again with the models.
-  f.get('bobine-halt')[0].onclick();
-  await settle();
-  assert.deepEqual(asked.at(-1), ['downloads/cancel', {}]);
-  offer.left = 16.6 * GB;
-  await f.later({ ms: 1000 });
-  await settle();
-  await settle();
-  assert.deepEqual([f.ui.state().downloading, fetch().textContent, f.said('bobine-halt')], [null, 'Télécharger · 16,6 Go', []]);
-  // Downloaded to its end: the models asked again, « Créer » is back.
-  fetch().onclick();
-  await settle();
-  job.state = 'done';
-  answer = { workflowName: 'LTX 2.5' };
-  await f.later({ ms: 1000 });
-  await settle();
-  await settle();
-  assert.deepEqual([f.ui.state().downloading, f.get('bobine-go-download').length, f.go(), f.said('bobine-missing')], [null, 0, 'Créer 2 prises', []]);
-});
-
-test('a licence with conditions is read in « À créer » before the download, accepted or refused; refusals and other downloads are said (0.6.155)', async () => {
-  const GB = 1024 ** 3,
-    files = [{ file: 'ltx-2.5-int8.safetensors', size: 20 * GB, license: { name: 'LTX-2 Community License', url: 'https://example.test/ltx', limits: 'Pas pour un concurrent.', restricted: true } }],
-    offer = { workflowId: 'ltx', files, bytes: 20 * GB, left: 20 * GB, needsToken: false, page: '' };
-  const job = { state: 'idle' },
-    asked = [];
-  let refuse = '';
-  const downloads = (route, body) => {
-    asked.push([route, body]);
-    if (route === 'downloads/start') {
-      if (refuse) throw new Error(refuse);
-      Object.assign(job, { state: 'running', workflowId: 'ltx', name: 'LTX 2.5', received: 0, total: 20 * GB });
-    }
-    return structuredClone(route === 'downloads' ? { job } : job);
-  };
-  const { f } = await series({ times: { workflowName: 'LTX 2.5', missing: offer }, downloads });
-  const fetch = () => f.get('bobine-go-download')[0];
-  assert.equal(fetch().title, 'Licence : LTX-2 Community License (à conditions). En téléchargeant, vous l’acceptez.');
-  // The click shows it, in the place of the sentence; the lines stay; nothing is asked yet.
-  fetch().onclick();
-  await settle();
-  assert.deepEqual([asked.filter(([route]) => route === 'downloads/start').length, f.get('license-block').length, f.said('license-head'), f.said('bobine-missing'), f.get('bobine-line').length], [0, 1, ['À lire avant de télécharger'], [], 2]);
-  assert.deepEqual([fetch().textContent, f.said('bobine-halt')], ['J’ai lu, télécharger · 20,0 Go', ['Refuser']]);
-  // « Refuser »: as it was, nothing downloaded.
-  f.get('bobine-halt')[0].onclick();
-  assert.deepEqual([f.ui.state().downloading, f.get('license-block').length, fetch().textContent], [null, 0, 'Télécharger · 20,0 Go']);
-  // Accepted: the download, with the word that it was read.
-  fetch().onclick();
-  fetch().onclick();
-  await settle();
-  assert.deepEqual([asked.at(-1), f.ui.state().downloading.stage], [['downloads/start', { id: 'ltx', accepted: true }], 'running']);
-  // Another download under way: said, the button back.
-  Object.assign(job, { workflowId: 'wan', name: 'Wan 2.2' });
-  await f.later({ ms: 1000 });
-  assert.deepEqual([f.ui.state().downloading, f.said('bobine-missing'), fetch().textContent], [null, ['Un autre téléchargement est en cours (Wan 2.2) : attendez sa fin.'], 'Télécharger · 20,0 Go']);
-  // Refused by the server: said.
-  refuse = 'Disque plein.';
-  fetch().onclick();
-  fetch().onclick();
-  await settle();
-  assert.deepEqual(f.said('bobine-missing'), ['Téléchargement impossible : Disque plein.']);
-  // A model behind a Hugging Face account: said, the button greyed.
-  const { f: g } = await series({ times: { workflowName: 'LTX 2.5', missing: { ...offer, needsToken: true, page: 'huggingface.co/Lightricks' } }, downloads });
-  // (0.6.461) In a low window, in a line (moodix.css): the whole in its bubble, and for a screen reader.
-  // (0.6.479) Where the token is made, said with the rest.
-  const account =
-      'LTX 2.5 demande un compte Hugging Face : acceptez sa licence sur huggingface.co/Lightricks avec ce compte, ' +
-      'créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-      'puis enregistrez votre jeton dans Paramètres › Modèles › Fichiers.',
-    brief = g.get('bobine-missing-brief')[0];
+  const halt = f.get('bobine-write')[0];
+  assert.deepEqual([halt.disabled, halt.title], [false, 'Arrêter : Moodix AI écrit les prises sans texte']);
+  halt.onclick();
+  assert.deepEqual([pens[1].signal.aborted, f.halted()], [true, 0]);
+  pens[1].reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
+  for (let turn = 0; turn < 3; turn++) await settle();
+  // (0.6.155) Stopped by the hand: nothing said in the fil.
   assert.deepEqual(
-    [g.get('bobine-go-download')[0].disabled, g.said('bobine-missing-whole'), brief.textContent, brief.dataset.tip, brief.attributes['aria-hidden']],
-    [true, [account], 'LTX 2.5 demande un compte Hugging Face.', account, 'true'],
-  );
-  // (0.6.479) Greyed, its bubble says why, not its licences (« En téléchargeant, vous les acceptez »).
-  assert.equal(g.get('bobine-go-download')[0].title, account);
-  // Its download already under way (from Paramètres › Modèles): followed here.
-  Object.assign(job, { state: 'running', workflowId: 'ltx', name: 'LTX 2.5', received: 10 * GB, total: 20 * GB });
-  const { f: h } = await series({ times: { workflowName: 'LTX 2.5', missing: offer }, downloads });
-  await settle();
-  assert.deepEqual([h.ui.state().downloading?.stage, h.get('bobine-go-download')[0].textContent], ['running', '10,0 / 20,0 Go']);
-  // A model whose download nobody can say (no offer): the sentence, « Créer » greyed.
-  const { f: k } = await series({ times: { workflowName: 'LTX 2.5', missing: true } });
-  assert.deepEqual([k.said('bobine-missing'), k.get('bobine-go-download').length, k.go(), k.goMain().disabled], [['LTX 2.5 n’est pas sur cet ordinateur.'], 0, 'Créer', true]);
-});
-
-test('(0.6.479) a new installation: « Télécharger » of « À créer » brings the engine, said as prepared', async () => {
-  // The user's choice of 27/11 (« Oui, d'un seul clic »): the engine of generation comes with the first model.
-  const GB = 1024 ** 3,
-    // (0.6.506) The engine as the server says it on Windows, measured on 27/11: « 2,1 Go ».
-    ENGINE = preparationBytes('win32'),
-    free = [{ file: 'ltx-2.5-int8.safetensors', size: 20 * GB, license: { name: 'Apache 2.0' } }],
-    offer = { workflowId: 'ltx', files: free, bytes: 20 * GB, left: 20 * GB, needsToken: false, page: '' };
-  offer.engine = { bytes: ENGINE };
-  const job = { state: 'idle' },
-    downloads = route => {
-      if (route === 'downloads/start') {
-        const total = 20 * GB + ENGINE;
-        Object.assign(job, { state: 'running', workflowId: 'ltx', name: 'LTX 2.5', received: 0, total });
-      }
-      return structuredClone(route === 'downloads' ? { job } : job);
-    },
-    idle = route => (route === 'downloads' ? { job: { state: 'idle' } } : {});
-  const { f } = await series({ times: { workflowName: 'LTX 2.5', missing: offer }, downloads });
-  const fetch = () => f.get('bobine-go-download')[0],
-    engine =
-      'Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles.';
-  // (In a low window, what it lacks alone in a line, the whole in its bubble: two sentences took the room of
-  // « À créer ».)
-  assert.deepEqual(
-    [fetch().textContent, f.said('bobine-missing-whole'), f.said('bobine-missing-brief')],
-    [
-      'Télécharger · 22,1 Go',
-      ['LTX 2.5 n’est pas sur cet ordinateur. ' + engine],
-      ['LTX 2.5 n’est pas sur cet ordinateur.'],
-    ],
-  );
-  fetch().onclick();
-  await settle();
-  assert.equal(fetch().textContent, '0 / 22,1 Go');
-  // Its files there, the engine prepared: what it does, in the place of the figures (uv does not tell its bytes).
-  Object.assign(job, { received: 20 * GB, engine: 'preparing', current: 'Préparation du moteur' });
-  await f.later({ ms: 1000 });
-  assert.equal(fetch().textContent, 'Préparation du moteur…');
-  // Behind a Hugging Face account: the engine its button counts, said once the token is there (with it, the line took
-  // seven lines at 1440 × 900, and the card of « À créer » was cut).
-  const gated = { ...offer, needsToken: true, page: 'huggingface.co/Lightricks' },
-    { f: g } = await series({ times: { workflowName: 'LTX 2.5', missing: gated }, downloads: idle });
-  assert.deepEqual(
-    [g.get('bobine-go-download')[0].textContent, g.said('bobine-missing-whole')[0].endsWith(' Fichiers.')],
-    ['Télécharger · 22,1 Go', true],
-  );
-  // Its files all here (decision of 27/11): offered as a file to download, what it lacks said, never « n’est pas sur
-  // cet ordinateur ».
-  const alone =
-      'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
-      'installé une seule fois pour tous les modèles.',
-    whole = { workflowId: 'ltx', files: [], bytes: 0, left: 0, needsToken: false, page: '', engine: { bytes: ENGINE } },
-    { f: e } = await series({ times: { workflowName: 'LTX 2.5', missing: whole }, downloads: idle });
-  assert.deepEqual(
-    [
-      e.get('bobine-go-download')[0].textContent,
-      e.get('bobine-go-download')[0].title,
-      e.said('bobine-missing-whole'),
-      e.said('bobine-missing-brief'),
-    ],
-    ['Télécharger · 2,1 Go', alone, [alone], ['Il manque le moteur de génération.']],
+    [f.said('montage-status'), f.ui.state().montage.plans.map(plan => plan.todo.prompt)],
+    [[''], ['An old fisherman lifts his eyes.', '']],
   );
 });
+
+// (0.6.600) No « À créer » any more: its wand (« Enrichir » in mode, until Échap), the line of a take Moodix AI writes
+// with « Arrêter » at its left, and the download of a model missing from its button (« Télécharger · 20,0 Go », its
+// licence, the engine of a new installation) are gone with it. The download is the Studio’s (tests/studio.mjs).
 
 test('a line of « À créer » and its take on the track light up together; a click on one brings the other in view (0.6.153)', async () => {
-  // (Capture 78.)
+  // (Capture 78.) (0.6.600) No line any more: the take to create and its images light up together under the pointer;
+  // a click chooses it, told to the panel of creation of the Studio.
   const f = await setup({ extra: photos(), create: async () => null }).open();
   lay(f);
-  const lines = () => f.get('bobine-line'),
-    seen = [];
-  // Its line under the pointer: the take and its photos lit.
-  lines()[0].onpointerenter();
-  assert.deepEqual([f.plans()[0].dataset.linked, laid(f).filter(pin => pin.dataset.plan === f.ui.state().montage.plans[0].id).map(pin => pin.dataset.linked)], ['true', ['true', 'true']]);
-  lines()[0].onpointerleave();
+  const lit = at => [
+    f.plans()[at].dataset.linked,
+    ...laid(f).filter(pin => pin.dataset.plan === f.ui.state().montage.plans[at].id).map(pin => pin.dataset.linked),
+  ];
+  // The take under the pointer: it and its photos lit.
+  f.plans()[0].onpointerenter();
+  assert.deepEqual(lit(0), ['true', 'true', 'true']);
   // Lit still when the timeline is drawn again under the pointer (a change of the bobine).
-  lines()[0].onpointerenter();
   f.root.onkeydown({ key: 'Home', target: { tagName: 'DIV' }, preventDefault() {} });
   f.get('montage-filter')[1].onclick();
-  assert.deepEqual([lines()[0].dataset.linked, f.plans()[0].dataset.linked], ['true', 'true']);
-  lines()[0].onpointerleave();
-  // The take under the pointer: its line lit.
-  f.plans()[1].onpointerenter();
-  assert.deepEqual(lines().map(line => line.dataset.linked), ['false', 'true']);
-  f.plans()[1].onpointerleave();
-  // A click on a line chooses its take and brings it into the timeline; one on a take brings its line into the list.
-  // (What is brought into view is the element drawn again after the choice.)
-  Fake.prototype.scrollIntoView = function (options) {
-    seen.push([String(this.className).split(' ')[0], this.dataset.id, options]);
-  };
-  try {
-    lines()[0].onclick({ target: lines()[0] });
-    assert.deepEqual([f.ui.state().chosen, seen], [f.ui.state().montage.plans[0].id, [['montage-piece', f.ui.state().montage.plans[0].id, { block: 'nearest', inline: 'nearest' }]]]);
-    f.plans()[1].onclick();
-    assert.deepEqual([f.ui.state().chosen, seen.at(-1)], [f.ui.state().montage.plans[1].id, ['bobine-line', f.ui.state().montage.plans[1].id, { block: 'nearest', inline: 'nearest' }]]);
-  } finally {
-    delete Fake.prototype.scrollIntoView;
-  }
+  assert.deepEqual(lit(0), ['true', 'true', 'true']);
+  f.plans()[0].onpointerleave();
+  assert.deepEqual(lit(0), ['false', 'false', 'false']);
+  f.plans()[0].onclick();
+  assert.deepEqual(
+    [f.ui.state().chosen, f.told.at(-1)],
+    [f.ui.state().montage.plans[0].id, f.ui.state().montage.plans[0].id],
+  );
 });
 
 // ---- 0.6.154, lot 5 de la Bobine : Annuler, Rétablir, Enregistrer, Exporter à deux choix ----------------
@@ -2385,7 +2220,8 @@ test('a text typed in a row is one step, a pause makes another; the volume slid 
   f.get('montage-take')[0].ondblclick();
   f.lanes()[0].onclick({ clientX: 800, target: f.lanes()[0] });
   const before = f.ui.state().past;
-  assert.equal(f.get('bobine-line-words').length, 1, 'a take to create, laid by a click');
+  // (0.6.600) Its text typed in the panel of creation of the Studio (editElement).
+  assert.equal(f.todos().length, 1, 'a take to create, laid by a click');
   const prompt = () => f.ui.state().montage.plans.find(plan => plan.todo).todo.prompt;
   for (const words of ['Il', 'Il lève', 'Il lève les yeux.']) f.write(0, words);
   assert.equal(f.ui.state().past, before + 1);
@@ -2410,7 +2246,7 @@ test('a text typed in a row is one step, a pause makes another; the volume slid 
 test('a take created is a step: undone it is to create again, the take made stays in « Prises »; nothing is undone meanwhile (0.6.154)', async () => {
   const { f, answers } = await series();
   f.write(1, 'Il regarde la mer, au loin.');
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   // While takes are made: greyed, and refused by the keys with the reason.
   assert.deepEqual(f.get('bobine-step').map(control => control.disabled), [true, true]);
@@ -2569,7 +2405,8 @@ test('while takes are to create, « Un seul fichier » is greyed with its reason
 test('the texts Moodix AI writes at once are one step of « Annuler » (0.6.154)', async () => {
   const { pens, write } = pen();
   const { f } = await series({ texts: ['', ''], write });
-  f.get('bobine-go-agent')[0].onclick();
+  // (0.6.600) The Éclipse of the fil.
+  f.get('bobine-write')[0].onclick();
   await settle();
   pens[0].resolve({ prompt: 'An old fisherman lifts his eyes.' });
   await settle();
@@ -2600,10 +2437,13 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
   // (Captures 70, 73, 74: « Créer 3 prises » with a suite still without its text. His words of 20/11:
   // « Une prise sans texte n'empêche rien : Moodix AI l'écrit d'abord, comme l'Éclipse, puis la crée dans
   // la série. « Créer » n'est grisé que s'il n'y a rien à créer. »)
+  // (0.6.600) « Créer » of the panel of creation for every take to create (createElement, `all`); its stop, the
+  // Studio's
+  // « Arrêter » (stopSeries).
   const { pens, write } = pen();
   const { f, asked, answers } = await series({ texts: ['Il lève les yeux.', ''], write });
-  assert.deepEqual([f.go(), f.goMain().disabled, f.lines().map(line => line[3])], ['Créer 2 prises', false, ['', '']]);
-  f.goMain().onclick();
+  assert.deepEqual([f.ui.toCreate(), f.states().map(said => said[2])], [2, ['', '']]);
+  void f.make(0, { all: true });
   await settle();
   assert.equal(asked.length, 1);
   f.runs.push(made(50, 121));
@@ -2611,8 +2451,19 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
   await settle();
   await settle();
   // Its turn: Moodix AI writes it from what it starts and arrives on, « MOODIX AI ÉCRIT » in its line; nothing is made meanwhile.
-  assert.deepEqual([pens.length, pens[0].wanted, f.said('bobine-line-writing'), asked.length, f.go()], [1, { verb: 'extend_video', seconds: 2, start: { output: id(50), frame: 'last' }, end: { output: id(6) }, previous: 'Prise 50' }, ['Moodix AI écrit'], 1, '2 sur 2']);
-  assert.deepEqual([f.get('bobine-halt').length, Boolean(f.button('Arrêter'))], [0, true], 'the stop of the series stops it');
+  assert.deepEqual([pens.length, pens[0].wanted, f.states()[0][1], asked.length, f.ui.series()], [
+    1,
+    {
+      verb: 'extend_video',
+      seconds: 2,
+      start: { output: id(50), frame: 'last' },
+      end: { output: id(6) },
+      previous: 'Prise 50',
+    },
+    'Moodix AI écrit',
+    1,
+    { stage: 'running', done: 1, total: 2 },
+  ]);
   pens[0].resolve({ prompt: 'He looks at the sea.' });
   await settle();
   await settle();
@@ -2625,29 +2476,36 @@ test('« Créer » counts every take to create: Moodix AI writes those without t
   // What Moodix AI could not write: in its line, in amber; the series ends there.
   const { pens: tips, write: writes } = pen();
   const { f: g } = await series({ texts: ['', ''], write: writes });
-  assert.equal(g.go(), 'Créer 2 prises');
-  g.goMain().onclick();
+  assert.equal(g.ui.toCreate(), 2);
+  void g.make(0, { all: true });
   await settle();
   tips[0].reject(new Error('Le modèle de chat ne répond pas.'));
   await settle();
   await settle();
-  assert.deepEqual([g.ui.state().filling, g.lines()[0][3], g.get('bobine-line')[0].dataset.state, g.ui.state().writing], [null, 'Texte non écrit : Le modèle de chat ne répond pas.', 'failed', null]);
+  assert.deepEqual([g.ui.state().filling, g.states()[0], g.ui.state().writing], [
+    null,
+    ['↳ Début de la bobine', 'Échec', 'Texte non écrit : Le modèle de chat ne répond pas.'],
+    null,
+  ]);
   // Stopped while it writes: let go at once, nothing made.
   const { pens: held, write: holds } = pen();
   const { f: h, asked: made2 } = await series({ texts: ['', ''], write: holds });
-  h.goMain().onclick();
+  void h.make(0, { all: true });
   await settle();
-  h.button('Arrêter').onclick();
+  h.ui.stopSeries();
   await settle();
   await settle();
-  assert.deepEqual([held[0].signal.aborted, h.ui.state().filling, h.ui.state().writing, made2.length, h.lines()[0][3]], [true, null, null, 0, '']);
+  assert.deepEqual(
+    [held[0].signal.aborted, h.ui.state().filling, h.ui.state().writing, made2.length, h.states()[0][2]],
+    [true, null, null, 0, ''],
+  );
   // Nothing to look at (a take drawn, without photo): not counted; without Moodix AI at hand, those without text neither.
   const { pens: none, write: blind } = pen();
   const k = await setup({ write: blind, create: async () => null }).open();
   k.lanes()[0].onclick({ clientX: 300, target: k.lanes()[0] });
-  assert.deepEqual([k.go(), k.goMain().disabled, none.length], ['Créer', true, 0]);
+  assert.deepEqual([k.ui.toCreate(), none.length], [0, 0]);
   const { f: m } = await series({ texts: ['Il lève les yeux.', ''] });
-  assert.equal(m.go(), 'Créer 1 prise');
+  assert.equal(m.ui.toCreate(), 1);
 });
 
 test('the bar of a take to create never lies over its photos nor their places: centred, or in the take when it is narrow (0.6.155)', async () => {
@@ -2754,32 +2612,16 @@ test('a suite without its text that its video stops says so in its line (0.6.159
     ],
   };
   const f = await setup({ stored: [old], create: async () => null, write: async () => ({ prompt: 'x' }) }).open();
-  assert.deepEqual([f.lines().map(line => line[3]), f.go(), f.goMain().disabled], [['La vidéo d’avant est coupée avant sa fin : rendez-lui sa fin, ou posez une image de début.'], 'Créer', true]);
+  // (0.6.600) Said to the panel of creation once « Créer » is pressed there for it; nothing is made.
+  assert.equal(f.ui.toCreate(), 0);
+  await f.make(0);
+  assert.deepEqual(
+    [f.states().map(said => said[2]), f.ui.state().filling],
+    [['La vidéo d’avant est coupée avant sa fin : rendez-lui sa fin, ou posez une image de début.'], null],
+  );
 });
 
-test('(0.6.459) the wand in hand: no drawn pointer and no dashes, what can be enriched is lit, more under the pointer', async () => {
-  // (27/11: « enlève le pointeur dans bobine (le fake pointeur). À la place je veux juste que les zones d'intérêt
-  // s'illuminent, sans abuser, en restant pro ». What is drawn cannot be read here: the rules that draw it are.)
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const wand = css
-    .split('}')
-    .map(rule => rule.replace(/\/\*[\s\S]*?\*\//g, '').trim())
-    .filter(rule => rule.startsWith(".bobine-desk[data-wand='true']"));
-  // The pointer, what can be enriched, what is under the pointer (and the foot of its field, let through).
-  assert.equal(wand.length, 4);
-  const [pointer, zones, under] = wand;
-  // The pointer of the page: the hand of what is pressed, never a picture in its place.
-  assert.match(pointer, /\{\s*cursor: pointer;\s*$/);
-  assert.equal(wand.some(rule => /url\(|crosshair|dashed|animation|blink/.test(rule)), false);
-  // A fine light on every zone, a clearer one under the pointer; they change softly, nothing moves.
-  const light = rule => Number(/outline(?:-color)?: [^;]*rgba\(208, 202, 221, ([\d.]+)\)/.exec(rule)?.[1]);
-  assert.ok(light(zones) > 0 && light(zones) <= 0.4, 'a fine light: ' + light(zones));
-  assert.ok(light(under) >= 2 * light(zones), 'clearer under the pointer: ' + light(under));
-  assert.match(zones, /outline: 1px solid/);
-  assert.match(zones, /transition: outline-color [\d.]+s ease-out, background-color [\d.]+s ease-out;/);
-  assert.equal(/width|height|margin|padding|border|transform/.test(zones + under), false, 'nothing of the layout moves');
-});
+// (0.6.600) The styles of the wand in hand (« Enrichir » in mode) are gone with it.
 
 test('the styles of the Bobine: a take being made fills from the left, no moving ground; the text of the preview is three lines at most (0.6.159)', async () => {
   // (His photos of 20/11: the take being made kept the moving ground of the Montage of 0.6.142, and the
@@ -2845,18 +2687,20 @@ test('the parts of a take are counted again as each is made: one made shorter th
   // than a continuation makes at once: the second part made half of them, and the series ended with 5 s
   // of the take still to create.)
   const { f, asked, answer } = await parted(suiteOf(19));
-  assert.deepEqual([f.said('bobine-line-parts'), f.go()], [['2 × 09.50 s'], 'Créer 2 prises']);
-  f.goMain().onclick();
+  // (0.6.600) « Créer » of the panel of creation for this take alone: its parts in a row (createElement).
+  const said = (done, total) => ({ stage: 'running', done, total });
+  assert.deepEqual([f.element(0).parts, f.ui.toCreate()], [2, 2]);
+  void f.make(0);
   await settle();
-  assert.deepEqual([asked[0].args.duration, f.go()], [9.5, '1 sur 2']);
+  assert.deepEqual([asked[0].args.duration, f.ui.series()], [9.5, said(0, 2)]);
   // 9 s made (its file: 14 s with the video): 10 s are left, two parts of 5 s. The series has three.
   await answer(60, 336);
-  assert.deepEqual([f.go(), asked[1].args.duration, asked[1].args.source], ['2 sur 3', 5, { output: id(60) }]);
+  assert.deepEqual([f.ui.series(), asked[1].args.duration, asked[1].args.source], [said(1, 3), 5, { output: id(60) }]);
   assert.deepEqual(f.ui.state().montage.plans.map(plan => [plan.at, plan.from, plan.to, Boolean(plan.todo)]), [[0, 0, 5, false], [5, 5, 14, false], [14, 0, 10, true]]);
   await answer(61, 456);
-  assert.deepEqual([f.go(), asked[2].args.duration, asked[2].args.source], ['3 sur 3', 5, { output: id(61) }]);
+  assert.deepEqual([f.ui.series(), asked[2].args.duration, asked[2].args.source], [said(2, 3), 5, { output: id(61) }]);
   await answer(62, 576);
-  assert.deepEqual([f.ui.state().filling, f.get('bobine-line').length, f.go(), asked.length], [null, 0, 'Créer', 3]);
+  assert.deepEqual([f.ui.state().filling, f.todos().length, f.ui.toCreate(), asked.length], [null, 0, 0, 3]);
   assert.deepEqual(f.ui.state().montage.plans.map(plan => [plan.from, plan.to, Boolean(plan.todo)]), [[0, 5, false], [5, 14, false], [14, 19, false], [19, 24, false]]);
 });
 
@@ -2866,24 +2710,29 @@ test('a part made much longer than asked: the take is whole sooner, and the seri
   // never made.)
   const own = { id: id(953), at: 30, kind: 'video', todo: { prompt: 'La mer, au matin.' }, from: 0, to: 3, frame: 'fit', volume: 1 };
   const { f, asked, answer } = await parted(suiteOf(25, [own]));
-  assert.equal(f.go(), 'Créer 4 prises');
-  f.goMain().onclick();
+  // (0.6.600) « Créer » of the panel for every take to create of the bobine.
+  const said = (done, total) => ({ stage: 'running', done, total });
+  assert.equal(f.ui.toCreate(), 4);
+  void f.make(0, { all: true });
   await settle();
   await answer(60, 504);
-  assert.deepEqual([f.go(), asked[1].args.duration], ['2 sur 3', 9]);
+  assert.deepEqual([f.ui.series(), asked[1].args.duration], [said(1, 3), 9]);
   await answer(61, 720);
-  assert.deepEqual([f.go(), asked.length, asked[2].verb, asked[2].args.prompt], ['3 sur 3', 3, 'create_video', 'La mer, au matin.']);
+  assert.deepEqual(
+    [f.ui.series(), asked.length, asked[2].verb, asked[2].args.prompt],
+    [said(2, 3), 3, 'create_video', 'La mer, au matin.'],
+  );
   await answer(62, 72);
-  assert.deepEqual([f.ui.state().filling, f.get('bobine-line').length, [...f.ui.state().failed]], [null, 0, []]);
+  assert.deepEqual([f.ui.state().filling, f.todos().length, [...f.ui.state().failed]], [null, 0, []]);
 });
 
 test('a model that makes next to nothing each time is not asked without end: the series stops at twice its length (0.6.160)', async () => {
   const { f, asked, answer } = await parted(suiteOf(19));
-  f.goMain().onclick();
+  void f.make(0);
   await settle();
   // Half a second each time, of 9,5 s asked: two parts foreseen, four made at most; what is left stays to create.
   for (let part = 0; part < 4; part++) await answer(60 + part, 120 + 12 * (part + 1));
-  assert.deepEqual([asked.length, f.ui.state().filling, f.get('bobine-line').length, f.go()], [4, null, 1, 'Créer 2 prises']);
+  assert.deepEqual([asked.length, f.ui.state().filling, f.todos().length, f.ui.toCreate()], [4, null, 1, 2]);
 });
 
 test('leaving the page while Moodix AI writes a take of the series ends the series there, and its line says why (0.6.160)', async () => {
@@ -2891,7 +2740,7 @@ test('leaving the page while Moodix AI writes a take of the series ends the seri
   // Moodix AI wrote one, it ended there without a word.)
   const { pens, write } = pen();
   const { f, asked } = await series({ texts: ['', 'Il regarde la mer.'], write });
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   assert.deepEqual([pens.length, f.ui.state().writing.series], [1, true]);
   await f.ui.leave();
@@ -2900,16 +2749,24 @@ test('leaving the page while Moodix AI writes a take of the series ends the seri
   pens[0].resolve({ prompt: 'Too late.' });
   for (let turn = 0; turn < 3; turn++) await settle();
   assert.deepEqual([asked.length, f.ui.state().montage.plans.map(plan => plan.todo.prompt)], [0, ['', 'Il regarde la mer.']]);
-  // Back on the page: said in its line, as what stops a take is. « Créer » takes it up again.
+  // Back on the page: said in its line, as what stops a take is. « Créer » takes it up again. (0.6.600) Said to the
+  // panel of creation.
   f.root = f.ui.desk();
-  assert.deepEqual([f.lines()[0][3], f.get('bobine-line')[0].dataset.state, f.go()], ['Série arrêtée : vous avez quitté la Bobine pendant que Moodix AI écrivait cette prise.', 'failed', 'Créer 2 prises']);
-  f.goMain().onclick();
+  assert.deepEqual([f.states()[0], f.ui.toCreate()], [
+    [
+      '↳ Début de la bobine',
+      'Échec',
+      'Série arrêtée : vous avez quitté la Bobine pendant que Moodix AI écrivait cette prise.',
+    ],
+    2,
+  ]);
+  void f.make(0, { all: true });
   await settle();
-  assert.deepEqual([pens.length, f.lines()[0][3], f.said('bobine-line-writing')], [2, '', ['Moodix AI écrit']]);
+  assert.deepEqual([pens.length, f.states()[0][2], f.states()[0][1]], [2, '', 'Moodix AI écrit']);
   // The texts the Éclipse asks for, let go with the page too, are no series: nothing is said of them.
   const { pens: others, write: eclipse } = pen();
   const { f: g } = await series({ texts: ['', ''], write: eclipse });
-  g.get('bobine-go-agent')[0].onclick();
+  g.get('bobine-write')[0].onclick();
   await settle();
   await g.ui.leave();
   assert.deepEqual([others[0].signal.aborted, [...g.ui.state().failed]], [true, []]);
@@ -2920,7 +2777,7 @@ test('another project chosen on the page while Moodix AI writes a take of a seri
   // nothing did: its text was written in the bobine of the other project, kept there, its take asked there.)
   const { pens, write } = pen();
   const { f, asked } = await series({ texts: ['', 'Il regarde la mer.'], write });
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   f.move('p2');
   f.ui.refreshed();
@@ -3089,7 +2946,8 @@ async function asking(more = {}) {
   }).open();
   f.get('montage-take')[0].ondblclick();
   await f.later();
-  const box = () => f.get('bobine-ask')[0],
+  // (0.6.600) Its box in the middle of the fil (the question of the fil, « Supprimer … ? », a line of its own).
+  const box = () => f.get('bobine-ask').find(item => item.tagName === 'DIV'),
     field = () => find(box(), 'bobine-ask-words')[0],
     send = () => find(box(), 'bobine-ask-send')[0],
     state = () => find(box(), 'bobine-ask-field')[0].dataset.state,
@@ -3108,11 +2966,25 @@ const SUITE = { say: 'Deux prises : il se lève, puis la mer.', fill: [], add: [
 test('above « Créer » (under the preview until 0.6.456), a request is asked to Moodix AI; its plan is laid in takes to create, one step of « Annuler » (0.6.162)', async () => {
   const { f, asked, box, field, send, state, type, enter, link, answer } = await asking();
   // At rest: its words of invitation, nothing to send. (0.6.456, Bobine Pro, B01) Above « Créer » and what is said of
-  // it, no longer between the time and the format.
+  // it, no longer between the time and the format. (0.6.600, his choice 9 of 04/12) In the middle of the fil, the
+  // Éclipse beside it, until the conversation is everywhere.
   const transport = f.get('montage-transport')[0],
-    column = find(f.get('bobine-create')[0], 'studio-block-body')[0];
+    fil = f.root.children[0],
+    first = box();
   assert.deepEqual(transport.children.map(child => child.className.split(' ')[0]), ['montage-times', 'montage-controls', 'montage-tools']);
-  assert.deepEqual(column.children.map(child => child.className.split(' ')[0]), ['bobine-panel-head', 'bobine-lines', 'bobine-ask', 'bobine-waits', 'bobine-stage', 'bobine-foot']);
+  assert.deepEqual(fil.children.map(child => child.className.split(' ')[0]), [
+    'thread-slash',
+    'montage-pick',
+    'bobine-fil-gap',
+    'bobine-ask',
+    'bobine-write',
+    'bobine-fil-gap',
+    'montage-status',
+    'bobine-step',
+    'bobine-step',
+    'bobine-save',
+    'montage-export',
+  ]);
   // (No Éclipse at the left of its field any more: the field, the dictation, the arrow.)
   assert.deepEqual(find(box(), 'bobine-ask-field')[0].children.map(child => child.className.split(' ')[0]), ['bobine-ask-words', 'bobine-ask-send']);
   assert.deepEqual([field().placeholder, field().value, send().disabled, state(), box().attributes['aria-label']], ['Demandez un film, une suite…', '', true, 'rest', 'Moodix AI']);
@@ -3148,9 +3020,21 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
   );
   // Said in one line, the facts counted here; the field is empty for the next request; kept at once.
   assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, find(box(), 'bobine-ask-done').length, find(box(), 'bobine-ask-said').length], ['2 prises ajoutées', 1, 0]);
-  assert.deepEqual([field().value, state(), send().disabled, f.go(), f.saves().length > saves, f.get('montage-frame')[0].dataset.asked], ['', 'rest', true, 'Créer 2 prises', true, undefined]);
-  // (0.6.456) Drawn again since, « À créer » keeps the same box: its field is the one that was written in.
-  assert.equal(find(f.get('bobine-create')[0], 'bobine-ask')[0], box());
+  assert.deepEqual(
+    [
+      field().value,
+      state(),
+      send().disabled,
+      f.ui.toCreate(),
+      f.saves().length > saves,
+      f.get('montage-frame')[0].dataset.asked,
+    ],
+    ['', 'rest', true, 2, true, undefined],
+  );
+  // (0.6.456) Drawn again since, « À créer » keeps the same box: its field is the one that was written in. (0.6.600)
+  // The
+  // fil keeps it.
+  assert.equal(box(), first);
   assert.deepEqual(f.saves().at(-1).body.montage.plans.length, 3);
   // « Annuler » takes all of it out at once; « Rétablir » puts it back, and nothing is said of it any more.
   link('Annuler').onclick();
@@ -3331,14 +3215,33 @@ test('« Arrêter » lets the request go at once, and so does leaving the page; 
   // Its answer, late, lays nothing.
   await answer(SUITE);
   assert.deepEqual([f.ui.state().montage.plans.length, f.ui.state().laid], [1, null]);
-  // The page left while it arranges: let go; back on the page, the words are still there.
+  // The page left while it arranges: let go. (0.6.600) Back on the page: below.
   enter();
   await settle();
   await f.ui.leave();
   assert.deepEqual([asked[1].signal.aborted, f.ui.state().arranging], [true, null]);
+});
+
+// (0.6.600) The box of the request is in the fil, made again once the page was left (leave lets it go): the Studio
+// leaves the Bobine at each other page shown (app.js, switchView), and draws it again when it comes back.
+test('(0.6.600) back on the page left while Moodix AI arranged, the field of the request has its words', async () => {
+  const { f, asked, type, enter, answer } = await asking();
+  type('Invente la suite.');
+  enter();
+  await settle();
+  await f.ui.leave();
+  assert.deepEqual([asked[0].signal.aborted, f.ui.state().arranging], [true, null]);
   await answer(SUITE);
   f.root = f.ui.desk();
-  assert.deepEqual([f.ui.state().montage.plans.length, find(f.get('bobine-ask')[0], 'bobine-ask-words')[0].value], [1, 'Invente la suite.']);
+  const box = f.get('bobine-ask').find(item => item.tagName === 'DIV'),
+    field = find(box, 'bobine-ask-words')[0];
+  assert.deepEqual(
+    [f.ui.state().montage.plans.length, field?.value, find(box, 'bobine-halt').length],
+    [1, 'Invente la suite.', 0],
+  );
+  // Typed again: its arrow follows.
+  Object.assign(field, { value: 'Invente la fin.' }).oninput();
+  assert.equal(find(box, 'bobine-ask-send')[0].disabled, false);
 });
 
 test('nothing is asked while the bobine is at work, nor without Moodix AI at hand (0.6.162)', async () => {
@@ -3350,15 +3253,24 @@ test('nothing is asked while the bobine is at work, nor without Moodix AI at han
   await settle();
   await answer(SUITE);
   type('Encore une.');
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   assert.deepEqual([makes.length, field().disabled, send().disabled, field().value], [1, true, true, 'Encore une.']);
   enter();
   await settle();
   assert.equal(asked.length, 1);
-  // Without it (a page that gives none): the row is as it was, with its empty middle.
+  // Without it (a page that gives none): the row is as it was, with its empty middle. (0.6.600) The box in the fil
+  // asks nothing then.
   const bare = await setup().open();
-  assert.deepEqual([bare.get('bobine-ask').length, bare.get('montage-transport')[0].children.map(child => child.className.split(' ')[0])], [0, ['montage-times', 'montage-controls', 'montage-tools']]);
+  assert.deepEqual(
+    bare.get('montage-transport')[0].children.map(child => child.className.split(' ')[0]),
+    ['montage-times', 'montage-controls', 'montage-tools'],
+  );
+  const words = Object.assign(find(bare.root.children[0], 'bobine-ask-words')[0], { value: 'Invente la suite.' });
+  words.oninput();
+  words.onkeydown({ key: 'Enter', preventDefault() {} });
+  await settle();
+  assert.equal(bare.ui.state().arranging, null);
 });
 
 test('the styles of the request: above « Créer », what is laid is said above it, nothing over the preview (0.6.162, 0.6.456)', async () => {
@@ -3371,16 +3283,26 @@ test('the styles of the request: above « Créer », what is laid is said above 
   };
   // (0.6.456, Bobine Pro, B01) In the flow of « À créer », 10 px above the button; its field 44 px high, growing
   // upwards over the list, which narrows. (0.6.460, B06) The 10 px are the button's: they were 22 (both margins).
-  assert.match(rule('.bobine-ask'), /flex: none;[\s\S]*margin: 10px 0 0;/);
-  assert.match(css, /\n#bobine-view \.bobine-create \.bobine-foot \{\n  margin-top: 10px;\n\}/);
-  // (0.6.460) 8 px in a low window (1280 × 720), where a card holds whole above them, its text on one line at first
-  // (the model missing, what is said above the button leaves 140 px to the list: two lines made it 156).
-  assert.match(css, /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-panel-head \{\n    height: 40px;\n  \}[\s\S]*?#bobine-view \.bobine-create \.bobine-ask,\n  #bobine-view \.bobine-create \.bobine-foot \{\n    margin-top: 8px;/);
-  assert.match(css, /@media \(max-height: 800px\) \{[\s\S]*?#bobine-view \.bobine-desk textarea\.bobine-line-words \{\n    min-height: calc\(1lh \+ 18px\);\n  \}/);
-  assert.doesNotMatch(rule('.bobine-ask'), /position|height: 40px/);
-  assert.match(rule('.bobine-ask-stack'), /display: flex;\n  flex-direction: column;\n  align-items: stretch;\n  gap: 8px;/);
-  assert.doesNotMatch(rule('.bobine-ask-stack'), /position: absolute/);
-  assert.match(rule('.bobine-ask-field'), /box-sizing: border-box;\n  min-height: 44px;\n  padding: 6px 7px 6px 12px;/);
+  // (0.6.600) In the middle of the fil, one line of 420 px at most; what was laid opens under it, on its plate, over
+  // the
+  // page: nothing over the preview.
+  assert.match(
+    rule('#atelier .bobine-fil div.bobine-ask'),
+    /position: relative;\n  flex: 0 1 420px;\n  min-width: 160px;/,
+  );
+  assert.match(
+    rule('#atelier .bobine-fil .bobine-ask-answer'),
+    /position: absolute;\n  z-index: 20;\n  top: calc\(100% \+ 6px\);/,
+  );
+  assert.match(rule('#atelier .bobine-fil .bobine-ask-field'), /min-height: 34px;\n  max-height: 34px;/);
+  assert.match(rule('#atelier .bobine-fil textarea.bobine-ask-words'), /white-space: nowrap;\n  overflow: hidden;/);
+  assert.match(rule('#atelier .bobine-fil textarea.bobine-ask-words::placeholder'), /white-space: nowrap;/);
+  assert.match(rule('#atelier .bobine-fil .bobine-ask-stack'), /display: block;/);
+  // (Its own rules, under those of the fil.)
+  const own = selector =>
+    css.match(new RegExp('\\n' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*\\}'))?.[0] ?? '';
+  assert.doesNotMatch(own('.bobine-ask-stack'), /position: absolute/);
+  assert.match(own('.bobine-ask-field'), /box-sizing: border-box;\n  min-height: 44px;\n  padding: 6px 7px 6px 12px;/);
   assert.match(rule('.bobine-ask-send'), /width: 30px;\n  height: 30px;/);
   // (0.6.460, B06) What was laid, on the panel itself, 4 px in from the edges of the field: its plate only once unfolded.
   const done = css.match(/\n\.bobine-ask-done \{[^}]*\}/)?.[0] ?? '';
@@ -3388,7 +3310,7 @@ test('the styles of the request: above « Créer », what is laid is said above 
   assert.doesNotMatch(done, /background|border:/);
   // (Seen in the real page: what is said above the field went out of its plate; at 1280 wide, the invitation of the
   // field took two lines.)
-  assert.match(rule('.bobine-ask-stack'), /white-space: normal;/);
+  assert.match(own('.bobine-ask-stack'), /white-space: normal;/);
   assert.match(rule('#bobine-view .bobine-desk textarea.bobine-ask-words::placeholder'), /white-space: nowrap;\n  text-overflow: ellipsis;/);
   assert.match(css, /#bobine-view \.bobine-desk textarea\.bobine-ask-words \{\n  flex: 1 1 auto;\n  field-sizing: content;[\s\S]*?max-height: calc\(5lh \+ 10px\);/);
   assert.doesNotMatch(rule('.bobine-ask-answer'), /max-content/);
@@ -3441,7 +3363,7 @@ test('another bobine: what was asked in the one before is not said again to Mood
 // ------------------------------------------------------------------ his returns of 21/11 (0.6.169)
 test('a click on a take of « Prises » opens it once the time of a double click is past; a double click lays it, unopened (0.6.169)', async () => {
   // (His words of 21/11: « un click simple dans un média à gauche dans bobine doit l'ouvrir en grand. Le
-  // double click doit le mettre dans la timeline. »)
+  // double click doit le mettre dans la timeline. ») (0.6.600) Opened on the screen of the page (showTake).
   const f = await setup().open();
   const tile = () => f.get('montage-take')[0],
     opened = () => f.calls.filter(call => call.route === 'open').map(call => call.body);
@@ -3455,17 +3377,22 @@ test('a click on a take of « Prises » opens it once the time of a double click
   tile().ondblclick();
   await f.later();
   assert.deepEqual([opened(), f.plans().length], [[id(1)], 1]);
-  // Entrée lays it (the click a button gets from that key is not let through: it would open it too).
+  // Entrée lays it (the click a button gets from that key is not let through: it would open it too). (0.6.600)
+  // Maj+Entrée lays it; Entrée alone opens it at once, by the click it gets (no detail: no double click to wait for).
   let taken = false;
-  tile().onkeydown({ key: 'Enter', preventDefault: () => (taken = true) });
+  tile().onkeydown({ key: 'Enter', shiftKey: true, preventDefault: () => (taken = true) });
   await f.later();
   assert.deepEqual([opened(), f.plans().length, taken], [[id(1)], 2, true]);
+  taken = false;
+  tile().onkeydown({ key: 'Enter', preventDefault: () => (taken = true) });
+  tile().onclick({ detail: 0 });
+  assert.deepEqual([opened(), f.plans().length, taken], [[id(1), id(1)], 2, false]);
   // A drag begun meanwhile opens nothing.
   tile().onclick({ detail: 1 });
   tile().ondragstart({ dataTransfer: { setData() {} } });
   tile().ondragend();
   await f.later();
-  assert.deepEqual(opened(), [id(1)]);
+  assert.deepEqual(opened(), [id(1), id(1)]);
 });
 
 test('a take carried over the timeline is drawn where it would go, the takes it pushes making room; nothing changes until it is dropped (0.6.169)', async () => {
@@ -3572,7 +3499,7 @@ test('a take being made shows the Flux of the Studio in the preview, from its st
   }).open();
   lay(f);
   f.write(0, 'Il lève les yeux.');
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   const [frame] = f.get('montage-frame');
   // From its start photo, once it is there.
@@ -3601,7 +3528,7 @@ test('a take being made shows the Flux of the Studio in the preview, from its st
   g.photos().ondrop(event(500));
   assert.deepEqual(g.ui.state().montage.plans.map(plan => [plan.at, plan.to, Object.keys(plan.photos ?? {})]), [[0, 5, ['end']]]);
   g.write(0, 'Il arrive au ponton.');
-  g.goMain().onclick();
+  void g.make(0, { all: true });
   await settle();
   assert.equal(pictures.at(-1).src, '/thumb/6');
   delete shown.documentElement;
@@ -3761,7 +3688,7 @@ test('while the bobine cannot change, a take carried over it shows nowhere to go
   f.lanes()[0].ondragover(event(100));
   assert.equal(f.get('bobine-drop').length, 1);
   assert.notDeepEqual(lefts(), still);
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   // (Drawn again for the creation: what was shown is gone with it.)
   assert.deepEqual([f.get('bobine-drop').length, lefts()], [0, still]);
@@ -3819,7 +3746,7 @@ test('a take made for a take to create while no page was there is laid at its pl
   // it, but the page that would have laid it is gone. The take stayed « à créer », its take in « Prises ».)
   const f = await setup({ stored: [waiting()], extra: [madeFor(50)] }).open();
   // Laid as the page that asked would have: the take made, as long as it is, nothing left to create; kept.
-  assert.deepEqual([f.names(), f.lengths(), f.lines()], [['Prise 50'], ['05.04 s'], []]);
+  assert.deepEqual([f.names(), f.lengths(), f.todos().length], [['Prise 50'], ['05.04 s'], 0]);
   assert.deepEqual(f.ui.state().montage.plans[0], { id: id(701), at: 0, kind: 'video', from: 0, to: 5.042, frame: 'fit', volume: 1, source: { conversationId: C, runId: id(50), output: 0 } });
   await settle();
   assert.deepEqual(f.saves().map(save => save.body.montage.plans[0].source?.runId), [id(50)]);
@@ -3829,7 +3756,10 @@ test('a take made for a take to create while no page was there is laid at its pl
   f.ui.leave();
   f.root = f.ui.desk();
   await f.later();
-  assert.deepEqual([f.names(), f.ui.state().montage.plans[0].todo?.prompt, f.lines().length], [[''], 'Il lève les yeux.', 1]);
+  assert.deepEqual(
+    [f.names(), f.ui.state().montage.plans[0].todo?.prompt, f.todos().length],
+    [[''], 'Il lève les yeux.', 1],
+  );
   // A suite holds the video it goes on from: shown from where its record says.
   const suite = await setup({ stored: [waiting()], extra: [madeFor(50, { from: 2 })] }).open();
   assert.deepEqual([suite.ui.state().montage.plans[0].from, suite.ui.state().montage.plans[0].to, suite.lengths()], [2, 5.042, ['03.04 s']]);
@@ -3843,29 +3773,28 @@ test('only what is its own, and still wanted: a take made before the bobine was 
   // create since — « Annuler », kept. Laid again at each opening, it could never be undone.)
   const f = await setup({ stored: [waiting()], extra: [before, elsewhere, gone] }).open();
   await f.later();
-  assert.deepEqual([f.names(), f.lines().length, f.saves().length, f.ui.state().past], [[''], 1, 0, 0]);
+  assert.deepEqual([f.names(), f.todos().length, f.saves().length, f.ui.state().past], [[''], 1, 0, 0]);
   for (const n of [50, 51, 52]) assert.ok(f.said('montage-take-number').includes('Prise ' + n));
 });
 
 test('its take found being made after a reload says « En cours » on its take and in its line, then is laid at its place (0.6.181)', async () => {
   // (The Studio follows the work again, take-recovery.mjs, and says which take of which bobine it is for.)
+  // (0.6.600) What its line said is what the panel of creation is told (element.state).
   let going = null;
   const f = await setup({ stored: [waiting()], followed: () => going }).open();
-  const line = () => f.get('bobine-line')[0],
-    bar = () => find(f.root, 'montage-piece-bar-done').map(done => done.style.width),
-    shown = () => [f.plans()[0].className, f.names(), f.lines()[0][1], line().dataset.state, bar()],
-    REST = ['montage-piece is-todo', [''], '', '', []];
+  const bar = () => find(f.root, 'montage-piece-bar-done').map(done => done.style.width),
+    shown = () => [f.plans()[0].className, f.names(), f.element(0).state, bar()],
+    REST = ['montage-piece is-todo', [''], '', []];
   assert.deepEqual(shown(), REST);
   going = { id: id(700), plan: id(701), fraction: 0.4 };
   f.ui.busyChanged();
   // (0.6.200) How far it is, once: in its line (no button of the Bobine makes it); « En cours » on its take.
-  assert.deepEqual(shown(), ['montage-piece is-todo is-making', ['En cours'], 'En cours · 40 %', 'making', ['40%']]);
+  assert.deepEqual(shown(), ['montage-piece is-todo is-making', ['En cours'], 'En cours · 40 %', ['40%']]);
   // As it goes on its words follow it, nothing drawn again: a text being typed keeps its field.
-  const [piece] = f.plans(),
-    row = line();
+  const [piece] = f.plans();
   going = { ...going, fraction: 0.6 };
   f.ui.busyChanged();
-  assert.deepEqual([f.plans()[0] === piece, line() === row, ...shown().slice(1)], [true, true, ['En cours'], 'En cours · 60 %', 'making', ['60%']]);
+  assert.deepEqual([f.plans()[0] === piece, ...shown().slice(1)], [true, ['En cours'], 'En cours · 60 %', ['60%']]);
   // A work for another bobine, for a take that is not here, or over without a take: as it was.
   for (const other of [{ id: id(799), plan: id(701), fraction: 0.6 }, { id: id(700), plan: id(702), fraction: 0.6 }, null]) {
     going = other;
@@ -3873,208 +3802,23 @@ test('its take found being made after a reload says « En cours » on its take a
     assert.deepEqual(shown(), REST);
     going = { id: id(700), plan: id(701), fraction: null };
     f.ui.busyChanged();
-    assert.deepEqual(shown().slice(1, 4), [['En cours'], 'En cours', 'making']);
+    assert.deepEqual(shown().slice(1, 3), [['En cours'], 'En cours']);
   }
   // Made: the Studio reads the takes of the project again, and the take is laid where it was asked. Kept.
   going = null;
   f.runs.push(madeFor(50));
   f.ui.refreshed();
   await settle();
-  assert.deepEqual([f.names(), f.lines(), f.saves().at(-1).body.montage.plans[0].source.runId, f.ui.state().past], [['Prise 50'], [], id(50), 1]);
+  assert.deepEqual(
+    [f.names(), f.todos().length, f.saves().at(-1).body.montage.plans[0].source.runId, f.ui.state().past],
+    [['Prise 50'], 0, id(50), 1],
+  );
 });
 
-test('the take being made says the step the engine is at and how long it has been, in amber when it lacks video memory (0.6.182)', async () => {
-  // (Audit of 21/11, B1. The Studio says « Étape 3 sur 8 · 1 min 12 s » under « Générer », the card of the
-  // Chat turns amber when the engine tries again for lack of video memory; the Bobine said « En cours · 40 % ».)
-  const { f, asked, answers } = await series();
-  // (Above the button, not in the line of the take: at 1280 × 720 the end of a line is under the fade of the list.)
-  const step = () => f.get('bobine-stage').map(line => [line.textContent, line.hidden, line.dataset.warned]),
-    // (What is drawn just before the row of the button.)
-    before = () => {
-      const all = under(f.root);
-      return all[all.indexOf(f.get('bobine-foot')[0]) - 1].className;
-    };
-  // Nothing is being made: nothing said.
-  assert.deepEqual(step(), [['', true, 'false']]);
-  f.goMain().onclick();
-  await settle();
-  // From its first instant, just above the row of the button.
-  assert.deepEqual([step(), before()], [[['Préparation…', false, 'false']], 'bobine-stage']);
-  // The step and the count of the Studio, as it says them; a step said without a time keeps the last one.
-  const [row] = f.get('bobine-stage');
-  asked[0].hooks.onProgress('Étape 3 sur 8', 0.4, null, '1 min 12 s');
-  assert.deepEqual(step(), [['Étape 3 sur 8 · 1 min 12 s', false, 'false']]);
-  asked[0].hooks.onProgress('Étape 4 sur 8', 0.5);
-  assert.deepEqual(step(), [['Étape 4 sur 8 · 1 min 12 s', false, 'false']]);
-  // The second goes by, the step unchanged; nothing is drawn again under the hands.
-  asked[0].hooks.onProgress('', 0.5, null, '1 min 13 s');
-  assert.deepEqual([step(), f.get('bobine-stage')[0] === row], [[['Étape 4 sur 8 · 1 min 13 s', false, 'false']], true]);
-  // The engine lacks video memory and tries again, more slowly: in amber; back to ink after. (0.6.200) On one
-  // line at 1280 × 720, its whole words in its bubble.
-  asked[0].hooks.onProgress('Mémoire vidéo insuffisante : nouvel essai, plus lent…', 0.5, null, '1 min 20 s');
-  assert.deepEqual(step(), [['Nouvel essai, plus lent… · 1 min 20 s', false, 'true']]);
-  assert.equal(f.get('bobine-stage')[0].title, 'Mémoire vidéo insuffisante : nouvel essai, plus lent… · 1 min 20 s');
-  asked[0].hooks.onProgress('Étape 5 sur 8', 0.6, null, '2 min 04 s');
-  assert.deepEqual([step(), f.get('bobine-stage')[0].title], [[['Étape 5 sur 8 · 2 min 04 s', false, 'false']], '']);
-  // Made: the next one counts from nothing. The last one made: nothing said any more.
-  f.runs.push(made(50, 121));
-  answers[0].resolve(f.runs.at(-1));
-  await settle();
-  await settle();
-  assert.deepEqual([step(), f.lines().length], [[['Préparation…', false, 'false']], 1]);
-  f.runs.push(made(51, 49));
-  answers[1].resolve(f.runs.at(-1));
-  await settle();
-  await settle();
-  assert.deepEqual([step(), f.ui.state().making], [[['', true, 'false']], null]);
-  // (What is drawn cannot be read here: the rules that draw it are. Never under 12 px; amber as a reason is.)
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => css.slice(css.lastIndexOf(selector + ' {'), css.indexOf('}', css.lastIndexOf(selector + ' {')));
-  assert.match(rule('#bobine-view .bobine-create .bobine-stage'), /font: 400 12\.5px\/1\.4 var\(--font-ui\);[\s\S]*color: var\(--muted\);/);
-  assert.match(rule("#bobine-view .bobine-create .bobine-stage[data-warned='true']"), /color: var\(--warning\);/);
-});
-
-test('a take found being made after a reload says its step and its time too (0.6.182)', async () => {
-  let going = { id: id(700), plan: id(701), fraction: 0.4, label: 'Étape 3 sur 8', time: '48 s' };
-  const f = await setup({ stored: [waiting()], followed: () => going }).open();
-  const step = () => f.get('bobine-stage').map(line => [line.textContent, line.hidden, line.dataset.warned]);
-  f.ui.busyChanged();
-  assert.deepEqual(step(), [['Étape 3 sur 8 · 48 s', false, 'false']]);
-  going = { ...going, label: 'Mémoire vidéo insuffisante : nouvel essai, plus lent…', time: '52 s' };
-  f.ui.busyChanged();
-  assert.deepEqual(step(), [['Nouvel essai, plus lent… · 52 s', false, 'true']]);
-  going = null;
-  f.ui.busyChanged();
-  assert.deepEqual(step(), [['', true, 'false']]);
-});
-
-// (0.6.200, check of 21/11, overload, problem 4) At 1280 × 720 « À créer » is 262 px wide: the wait and the step
-// of a take followed after a reload were said at once above « Créer », each on two lines, and the list scrolled
-// for a single take; why a take failed was under the fade of the list. One line at a time, each said short there
-// when its words would take two (measured in Brave, claude_design/construction/alleger), whole in its bubble.
-test('(0.6.200) above « Créer », never the wait and the step at once: a take followed here says its step, « Créer » the wait in its bubble', async () => {
-  const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
-  let going = null,
-    why = '';
-  const f = await setup({ stored: [waiting()], followed: () => going, busyWith: () => why }).open();
-  const said = () =>
-    [...f.get('bobine-waits'), ...f.get('bobine-stage')].filter(line => !line.hidden).map(line => [line.className, line.textContent, line.title || '']);
-  // Found before its step is known: the wait alone, short.
-  going = { id: id(700), plan: id(701), fraction: 0.4 };
-  why = HELD;
-  f.ui.busyChanged();
-  assert.deepEqual(said(), [['bobine-waits', 'Attendez la fin de la génération en cours.', HELD]]);
-  // Its step, in place: words it has none shorter for, too long for the line all the same (as the browser lays them
-  // out, nothing while hidden), cut with « … » there and whole in its bubble; the wait goes.
-  const [stage] = f.get('bobine-stage'),
-    untold = 'Une étape que la page ne connaît pas encore, aux mots bien trop longs…';
-  let width = 300;
-  Object.defineProperties(stage, { scrollWidth: { get: () => (stage.hidden ? 0 : width) }, clientWidth: { get: () => (stage.hidden ? 0 : 262) } });
-  going = { ...going, label: untold, time: '1 min 20 s' };
-  f.ui.busyChanged();
-  assert.deepEqual([said(), f.get('bobine-stage')[0] === stage], [[['bobine-stage', untold + ' · 1 min 20 s', untold + ' · 1 min 20 s']], true]);
-  width = 200;
-  going = { ...going, label: 'Repérage des personnages dans la vidéo…', time: '1 min 24 s' };
-  f.ui.busyChanged();
-  assert.deepEqual(said(), [['bobine-stage', 'Repérage des personnages… · 1 min 24 s', 'Repérage des personnages dans la vidéo… · 1 min 24 s']]);
-  assert.deepEqual([f.goMain().disabled, f.goMain().dataset.tip], [true, HELD]);
-  // Over: nothing above the button any more.
-  going = null;
-  why = '';
-  f.ui.busyChanged();
-  assert.deepEqual(said(), []);
-  // Words it has none shorter for, too long for the line all the same (as the browser lays them out, nothing while
-  // hidden): cut with « … » there, whole in its bubble.
-  const [waits] = f.get('bobine-waits'),
-    unknown = 'Un travail que la page ne connaît pas encore est en cours ailleurs : attendez sa fin.';
-  let wide = 400;
-  Object.defineProperties(waits, { scrollWidth: { get: () => (waits.hidden ? 0 : wide) }, clientWidth: { get: () => (waits.hidden ? 0 : 262) } });
-  why = unknown;
-  f.ui.busyChanged();
-  assert.deepEqual(said(), [['bobine-waits', unknown, unknown]]);
-  wide = 200;
-  // Each wait alone, short on its line; whole in its bubble and in that of « Créer ». Short enough: as it is.
-  for (const [whole, short] of [
-    ['Moodix attend votre accord dans « Renard dans la neige » : répondez-lui d’abord.', 'Répondez d’abord à Moodix.'],
-    ['Moodix attend votre accord dans le Chat : répondez-lui d’abord.', 'Répondez d’abord à Moodix.'],
-    ['Moodix répond dans « Renard dans la neige » : attendez la fin de sa réponse.', 'Attendez la fin de la réponse de Moodix.'],
-    ['Moodix répond : attendez la fin de sa réponse.', 'Attendez la fin de la réponse de Moodix.'],
-    ['Génération en cours dans « Renard dans la neige » : attendez sa fin.', 'Attendez la fin de la génération en cours.'],
-    ['Génération en cours : attendez sa fin.', 'Attendez la fin de la génération en cours.'],
-    [HELD, 'Attendez la fin de la génération en cours.'],
-    ['Une création est en cours dans une autre conversation : attendez sa fin.', 'Attendez la fin de la génération en cours.'],
-    ['Attendez la fin de la réponse en cours.', 'Attendez la fin de la réponse en cours.'],
-    ['Attendez la fin de l’opération en cours.', 'Attendez la fin de l’opération en cours.'],
-  ]) {
-    why = whole;
-    f.ui.busyChanged();
-    assert.deepEqual([said(), f.goMain().dataset.tip], [[['bobine-waits', short, short === whole ? '' : whole]], whole]);
-  }
-});
-
-test('(0.6.200) the step of the take being made, short above « Créer » when its words would take two lines, whole in its bubble', async () => {
-  const { f, asked } = await series();
-  f.goMain().onclick();
-  await settle();
-  const step = () => f.get('bobine-stage').map(line => [line.textContent, line.title || '']);
-  // (How wide its words are on one line, as the browser lays them out: nothing while it is hidden.)
-  const [line] = f.get('bobine-stage');
-  let wide = 0;
-  Object.defineProperties(line, { scrollWidth: { get: () => (line.hidden ? 0 : wide) }, clientWidth: { get: () => (line.hidden ? 0 : 262) } });
-  // Words this page has no short ones for, too long for the line all the same, the first it says: cut with « … »
-  // there, whole in its bubble.
-  const unknown = 'Une étape que la page ne connaît pas encore, aux mots bien trop longs…';
-  wide = 300;
-  asked[0].hooks.onProgress(unknown, 0.1, null, '5 s');
-  assert.deepEqual(step(), [[unknown + ' · 5 s', unknown + ' · 5 s']]);
-  // (The page makes its title the words of its bubble, help-tips.mjs.) Fitting, no bubble saying the same words.
-  line.dataset.tip = line.title;
-  wide = 200;
-  for (const [whole, short] of [
-    ['Chargement de l’encodeur de texte…', 'Chargement de l’encodeur…'],
-    // (0.6.199: the server says « Préparation des images… » itself, short as it is.)
-    ['Préparation des images…', 'Préparation des images…'],
-    ['Préparation du son de la vidéo source…', 'Préparation du son…'],
-    ['Repérage des personnages dans la vidéo…', 'Repérage des personnages…'],
-    ['Mémoire vidéo insuffisante : nouvel essai, plus lent…', 'Nouvel essai, plus lent…'],
-    ['Décodage de la vidéo, avec toute la carte…', 'Décodage de la vidéo…'],
-    ['Agrandissement de la première passe…', 'Agrandissement…'],
-    // (What the server says itself of a work, lib/tool-runtime.mjs: at its start, at its end, after it.)
-    ['Vérification du moteur de génération…', 'Vérification du moteur…'],
-    ['Libération du moteur de génération…', 'Libération du moteur…'],
-    ['Rechargement du modèle et de la vision…', 'Rechargement du modèle…'],
-    ['Chargement du modèle vidéo…', 'Chargement du modèle vidéo…'],
-    ['Génération · 5/8', 'Génération · 5/8'],
-  ]) {
-    asked[0].hooks.onProgress(whole, 0.5, null, '12 min 34 s');
-    assert.deepEqual(step(), [[short + ' · 12 min 34 s', short === whole ? '' : whole + ' · 12 min 34 s']]);
-  }
-  assert.equal(line.dataset.tip, undefined);
-  // (Never under 12 px; on one line whatever is said: cut with « … » rather than on two.)
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => css.slice(css.lastIndexOf(selector + ' {'), css.indexOf('}', css.lastIndexOf(selector + ' {')));
-  assert.match(rule('#bobine-view .bobine-create :is(.bobine-waits, .bobine-stage)'), /white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;/);
-});
-
-test('(0.6.200) why a take to create failed is said before its field, two lines high then: read at 1280 × 720 without scrolling', async () => {
-  const { f, answers } = await series();
-  f.goMain().onclick();
-  await settle();
-  answers[0].reject(new Error('Mémoire vidéo insuffisante : fermez les programmes qui utilisent la carte graphique, puis réessayez.'));
-  await settle();
-  await settle();
-  const [failed, next] = f.get('bobine-line');
-  assert.deepEqual(failed.children.map(part => part.className), ['bobine-line-top', 'bobine-line-reason', 'bobine-line-field', 'bobine-line-middle']);
-  assert.deepEqual(next.children.map(part => part.className), ['bobine-line-top', 'bobine-line-field', 'bobine-line-middle']);
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => css.slice(css.lastIndexOf(selector + ' {'), css.indexOf('}', css.lastIndexOf(selector + ' {')));
-  // (0.6.210) Two whole lines: its margins and its frame beside them. (0.6.460, Bobine Pro) 16 px and 2 px; two lines, no
-  // more and no less (the card's field is 66 px at least otherwise).
-  assert.match(rule('#bobine-view .bobine-desk .bobine-line:has(.bobine-line-reason) textarea.bobine-line-words'), /min-height: calc\(2lh \+ 18px\);\s+max-height: calc\(2lh \+ 18px\);/);
-});
+// (0.6.600) No « À créer » any more: what was said above its « Créer » is gone with it: the step of the take being made
+// and its time (in amber for the video memory), the wait for a work outside, short on one line, whole in its bubble,
+// and the place of why a take failed before its field. The Studio, which makes the take, says its step and its time
+// under its screen and in its « Créer »; why a take of the bobine failed, under its prompt (tests/studio.mjs).
 
 test('a part laid by the page that asked for it is never laid again on what is left of its take (0.6.181)', async () => {
   // (What is left of a take made in parts keeps its id: the record of its first part names it too. In
@@ -4092,9 +3836,9 @@ test('a part laid by the page that asked for it is never laid again on what is l
   f.pointer.move(1600);
   f.pointer.up();
   f.write(0, 'Il marche vers la mer.');
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
-  f.button('Mettre en pause après cette prise').onclick();
+  f.ui.pauseSeries();
   f.runs.push({ ...made(60, 252, { continuation: { overlapFrames: 9, sourceFrames: 120, newFrames: 132 } }), createdAt: MADE_AT, bobine: asked[0].place });
   answers[0].resolve(f.runs.at(-1));
   await settle();
@@ -4111,7 +3855,10 @@ test('a take made for it while another page was shown is laid when the Bobine is
   f.runs.push(madeFor(50));
   f.root = f.ui.desk();
   await settle();
-  assert.deepEqual([f.names(), f.lines(), f.saves().at(-1).body.montage.plans[0].source.runId], [['Prise 50'], [], id(50)]);
+  assert.deepEqual(
+    [f.names(), f.todos().length, f.saves().at(-1).body.montage.plans[0].source.runId],
+    [['Prise 50'], 0, id(50)],
+  );
 });
 
 test('a take made for it is laid though the bobine was kept between its end and the moment the page learns of it (0.6.195)', async () => {
@@ -4129,18 +3876,23 @@ test('a take made for it is laid though the bobine was kept between its end and 
   f.runs.push(madeFor(50, { at: '2026-11-20T03:00:00.500Z' }));
   f.ui.refreshed();
   await settle();
-  assert.deepEqual([f.names(), f.lines(), f.saves().at(-1).body.montage.plans[0].source?.runId], [['Prise 50'], [], id(50)]);
+  assert.deepEqual(
+    [f.names(), f.todos().length, f.saves().at(-1).body.montage.plans[0].source?.runId],
+    [['Prise 50'], 0, id(50)],
+  );
   // Put back to create (« Annuler »): it stays so, the takes read again, as any take this page laid.
   f.ui.undo();
   f.ui.refreshed();
   await f.later();
-  assert.deepEqual([f.names(), f.lines().length], [[''], 1]);
+  assert.deepEqual([f.names(), f.todos().length], [[''], 1]);
 });
 
 test('a work going on outside the Bobine greys « Créer », the wand, the Éclipse and the request, and says why (0.6.175)', async () => {
   // (Audit of 21/11, A4 and B6. During a creation of the Chat or of the Studio, or while Moodix answered,
   // « Créer » stayed lit: its click was refused there without a word, and the take was noted « Échec · La
   // création n'a pas pu commencer. »; the wand and the Éclipse said « La génération utilise le GPU. »)
+  // (0.6.600) « Créer » is the Studio's, greyed there with the same reason (whyNot); no wand any more. The Éclipse and
+  // the request in the fil: each says why in its bubble.
   const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
   let why = '';
   const { f, asked } = await series({
@@ -4148,47 +3900,75 @@ test('a work going on outside the Bobine greys « Créer », the wand, the Écli
     write: () => new Promise(() => {}),
     more: { busyWith: () => why, enrich: () => new Promise(() => {}), arrange: () => new Promise(() => {}) },
   });
-  const wand = () => f.get('bobine-go-wand')[0],
-    agent = () => f.get('bobine-go-agent')[0],
+  const agent = () => f.get('bobine-write')[0],
     send = () => f.get('bobine-ask-send')[0],
     field = () => f.get('bobine-ask-words')[0],
-    waits = () => f.get('bobine-waits').map(line => [line.textContent, line.hidden]),
-    greyed = () => [f.goMain().disabled, wand().disabled, agent().disabled, send().disabled];
+    greyed = () => [agent().disabled, send().disabled];
   Object.assign(field(), { value: 'Un film sur la mer' }).oninput();
-  assert.deepEqual([greyed(), waits(), field().disabled], [[false, false, false, false], [['', true]], false]);
+  assert.deepEqual([greyed(), field().disabled], [[false, false], false]);
   // A work begins outside (the Studio says which): everything that would ask the card or Moodix AI waits,
   // and the sentence above « Créer » says why. The words of a request can still be written. (0.6.200) Short, on
   // one line at 1280 × 720; whole in its bubble, and in that of « Créer ».
+  // (0.6.600) The Éclipse: set aside below.
   why = HELD;
   f.ui.busyChanged();
-  assert.deepEqual([greyed(), waits(), field().disabled], [[true, true, true, true], [['Attendez la fin de la génération en cours.', false]], false]);
-  assert.deepEqual([f.get('bobine-waits')[0].title, f.goMain().dataset.tip], [HELD, HELD]);
+  assert.deepEqual([send().disabled, field().disabled], [true, false]);
   // Asked all the same (a key, a click sent before the grey): said, and nothing begins.
   const said = f.notices.length;
-  f.goMain().onclick();
   agent().onclick();
-  wand().onclick();
   field().onkeydown({ key: 'Enter', preventDefault() {} });
   await settle();
   const state = f.ui.state();
-  assert.deepEqual([f.notices.slice(said), asked.length, state.writing, state.wand, state.arranging, state.filling], [[HELD, HELD, HELD, HELD], 0, null, false, null, null]);
+  assert.deepEqual(
+    [f.notices.slice(said), asked.length, state.writing, state.arranging, state.filling],
+    [[HELD, HELD], 0, null, null, null],
+  );
   // The work over: lit again, nothing said.
   why = '';
   f.ui.busyChanged();
-  assert.deepEqual([greyed(), waits()], [[false, false, false, false], [['', true]]]);
+  assert.deepEqual([greyed(), f.notices.length], [[false, false], said + 2]);
   // At a work of its own the Bobine says it itself, whatever goes on outside (the Studio never names
   // the take the Bobine is making; if it did, nothing of it is shown here).
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   why = HELD;
   f.ui.busyChanged();
-  assert.deepEqual([asked.length, f.ui.state().filling.stage, waits()], [1, 'running', [['', true]]]);
+  assert.deepEqual(
+    [asked.length, f.ui.state().filling.stage, agent().title],
+    [1, 'running', 'La bobine travaille : attendez sa fin.'],
+  );
+});
+
+// (0.6.600) The Éclipse of the fil follows a work outside (busyChanged), its reason in its bubble, never a notice.
+test('(0.6.600) the Éclipse of the fil follows a work outside: greyed, why in its bubble, no notice', async () => {
+  const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
+  let why = '';
+  const { f } = await series({
+    texts: ['Il lève les yeux.', ''],
+    write: () => new Promise(() => {}),
+    more: { busyWith: () => why },
+  });
+  const agent = () => f.get('bobine-write')[0],
+    said = f.notices.length;
+  why = HELD;
+  f.ui.busyChanged();
+  assert.deepEqual([agent().disabled, agent().title], [true, HELD]);
+  // The bobine drawn again meanwhile (a take chosen): nothing said, nothing was asked.
+  f.ui.select(f.todos()[0].id);
+  f.ui.select(null);
+  assert.equal(f.notices.length, said);
+  why = '';
+  f.ui.busyChanged();
+  assert.deepEqual(
+    [agent().disabled, agent().title],
+    [false, 'Moodix AI écrit les prises sans texte, d’après leurs images'],
+  );
 });
 
 test('a take the Studio refuses to begin is no failure: its reason is said, the series ends, the take is still to create (0.6.175)', async () => {
   // (A work begun outside between two takes of a series, or between the click and the request.)
   const { f, asked, answers } = await series();
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   const said = f.notices.length;
   answers[0].reject(Object.assign(new Error('Attendez la fin de la réponse en cours.'), { refused: true }));
@@ -4196,15 +3976,21 @@ test('a take the Studio refuses to begin is no failure: its reason is said, the 
   await settle();
   let state = f.ui.state();
   assert.deepEqual([asked.length, state.filling, state.failed.size, f.notices.slice(said)], [1, null, 0, ['Attendez la fin de la réponse en cours.']]);
-  assert.deepEqual([f.lines().some(line => line[1] === 'Échec' || line[3]), f.get('bobine-line').length, f.go(), f.goMain().disabled], [false, 2, 'Créer 2 prises', false]);
+  assert.deepEqual(
+    [f.states().some(said => said[1] === 'Échec' || said[2]), f.todos().length, f.ui.toCreate()],
+    [false, 2, 2],
+  );
   // The user said no himself (what the creation would cost him): nothing to say again.
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   answers[1].reject(Object.assign(new Error(''), { refused: true }));
   await settle();
   await settle();
   state = f.ui.state();
-  assert.deepEqual([asked.length, state.filling, state.failed.size, f.notices.length, f.go()], [2, null, 0, said + 1, 'Créer 2 prises']);
+  assert.deepEqual(
+    [asked.length, state.filling, state.failed.size, f.notices.length, f.ui.toCreate()],
+    [2, null, 0, said + 1, 2],
+  );
 });
 
 test('a take stopped from outside the Bobine is a stop, not a failure: nothing is noted, the series ends (0.6.176)', async () => {
@@ -4212,7 +3998,7 @@ test('a take stopped from outside the Bobine is a stop, not a failure: nothing i
   // the Bobine: it was noted « Échec · Génération arrêtée. » or « Génération annulée. »; only its own
   // « Arrêter » counted as a stop.)
   const { f, asked, answers } = await series();
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   const said = f.notices.length;
   answers[0].reject(Object.assign(new Error('Génération arrêtée.'), { stopped: true }));
@@ -4220,451 +4006,150 @@ test('a take stopped from outside the Bobine is a stop, not a failure: nothing i
   await settle();
   const state = f.ui.state();
   assert.deepEqual([asked.length, state.filling, state.making, state.failed.size, f.notices.length], [1, null, null, 0, said]);
-  assert.deepEqual([f.lines().some(line => line[1] === 'Échec' || line[3]), f.get('bobine-line').length, f.go(), f.goMain().disabled], [false, 2, 'Créer 2 prises', false]);
+  assert.deepEqual(
+    [f.states().some(said => said[1] === 'Échec' || said[2]), f.todos().length, f.ui.toCreate()],
+    [false, 2, 2],
+  );
   // (A fault of the engine is still one.)
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   answers[1].reject(new Error('Mémoire vidéo insuffisante.'));
   await settle();
   await settle();
-  assert.deepEqual([f.ui.state().failed.size, f.lines()[0].slice(1, 2), f.lines()[0][3]], [1, ['Échec'], 'Mémoire vidéo insuffisante.']);
+  assert.deepEqual(
+    [f.ui.state().failed.size, f.states()[0][1], f.states()[0][2]],
+    [1, 'Échec', 'Mémoire vidéo insuffisante.'],
+  );
 });
 
 test('a creation in pause is not taken up again while a work goes on outside the Bobine (0.6.175)', async () => {
+  // (0.6.600) « Reprendre » is the Studio's (resumeSeries), greyed there while a work goes on outside (whyNot).
   let why = '';
   const { f, asked, answers } = await series({ more: { busyWith: () => why } });
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
-  f.button('Mettre en pause après cette prise').onclick();
+  f.ui.pauseSeries();
   f.runs.push(made(50, 121));
   answers[0].resolve(f.runs.at(-1));
   await settle();
   await settle();
-  assert.deepEqual([f.go(), f.goMain().disabled, f.get('bobine-waits')[0].hidden], ['Reprendre · 1 sur 2', false, true]);
+  assert.deepEqual(f.ui.series(), { stage: 'paused', done: 1, total: 2 });
   // A creation begins in the Chat meanwhile: « Reprendre » waits for it, and says so.
   why = 'Génération en cours dans cette conversation : attendez sa fin.';
   f.ui.busyChanged();
-  assert.deepEqual([f.go(), f.goMain().disabled, f.get('bobine-waits')[0].textContent], ['Reprendre · 1 sur 2', true, 'Attendez la fin de la génération en cours.']);
-  // (Its click sent all the same: said, the second take is not asked.)
-  f.goMain().onclick();
+  // (« Créer » pressed all the same: the series in pause is not begun again, the second take is not asked.)
+  void f.make(0, { all: true });
   await settle();
-  assert.deepEqual([asked.length, f.ui.state().filling.stage, f.notices.at(-1)], [1, 'paused', why]);
+  assert.deepEqual([asked.length, f.ui.series()], [1, { stage: 'paused', done: 1, total: 2 }]);
   why = '';
   f.ui.busyChanged();
-  f.goMain().onclick();
+  f.ui.resumeSeries();
   await settle();
-  assert.deepEqual([asked.length, f.ui.state().filling.stage, f.goMain().disabled], [2, 'running', true]);
+  assert.deepEqual([asked.length, f.ui.series()], [2, { stage: 'running', done: 1, total: 2 }]);
 });
 
 // ------------------------------------------------------------------ gestures and greyed buttons (0.6.194, audit of 21/11)
 // (Audit of 21/11, A4 and point 6 of the overload check: « Raccords » has nothing to create, and « Créer »
 // was greyed with nothing to say why, nor where to begin. The rule of the page: greyed, its reason said.)
-const NOTHING = 'Aucune prise à créer dans cette bobine.',
-  BEGIN = 'Cliquez dans la piste Prises, là où elle est vide, pour poser une prise à créer.',
-  INVITE = 'Ce qui se passe dans cette prise';
-/** What « Créer » says under the pointer (help-tips.mjs shows it): null when it says nothing. */
-const tipOf = f => f.goMain().dataset.tip ?? null;
-
-test('an empty « À créer » says where to begin; « Créer » greyed says why: nothing to create, a text to write (0.6.194)', async () => {
-  const f = await setup({ create: async () => null }).open();
-  // A new bobine: nothing to create, said on the button; the panel says where to begin.
-  assert.deepEqual([f.goMain().disabled, tipOf(f), f.said('bobine-none')], [true, NOTHING, [BEGIN]]);
-  // Its takes all made (« Raccords »): the same.
-  f.get('montage-take')[0].ondblclick();
-  assert.deepEqual([f.plans().length, f.goMain().disabled, tipOf(f), f.said('bobine-none')], [1, true, NOTHING, [BEGIN]]);
-  // The gesture it says is the one that lays a take to create: a click in the void of the track « Prises ».
-  f.lanes()[0].onclick({ clientX: 900, target: f.lanes()[0] });
-  assert.deepEqual(f.ui.state().montage.plans.map(plan => Boolean(plan.todo)), [false, true]);
-  // Its line takes the place of the sentence; its empty field says what it is for; « Créer » says what is missing.
-  assert.deepEqual([f.said('bobine-none'), f.get('bobine-line-words').map(field => field.placeholder)], [[], [INVITE]]);
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [true, 'Écrivez ce qui se passe dans la prise à créer.']);
-  // Two without their text: said of both.
-  f.lanes()[0].onclick({ clientX: 990, target: f.lanes()[0] });
-  assert.deepEqual([f.get('bobine-line').length, tipOf(f)], [2, 'Écrivez ce qui se passe dans les prises à créer.']);
-  // A text written: it can be pressed, and says nothing more under the pointer.
-  f.write(0, 'Il lève les yeux.');
-  assert.deepEqual([f.go(), f.goMain().disabled, tipOf(f)], ['Créer 1 prise', false, null]);
-  // (Never under 12 px, in the quiet colour of what is said above the button.)
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    at = css.lastIndexOf('.bobine-none {');
-  assert.notEqual(at, -1);
-  assert.match(css.slice(at, css.indexOf('}', at)), /font: 400 12\.5px\/1\.4 var\(--font-ui\);\n  color: var\(--muted\);/);
-});
-
-test('« Créer » greyed says why whatever holds it: its model, the video before it, Moodix AI at work, a work elsewhere (0.6.194)', async () => {
-  // Its model not on this computer (nothing to download): the sentence above the button, under the pointer too.
-  let { f } = await series({ times: { workflowName: 'LTX 2.5', missing: true } });
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [true, 'LTX 2.5 n’est pas sur cet ordinateur.']);
-  // A suite whose video stops before its end: what its line says.
-  const cut = {
-    schemaVersion: 1, id: id(960), name: 'Coupée', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
-    plans: [
-      { id: id(961), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 3, frame: 'fit', volume: 1 },
-      { id: id(962), at: 3, kind: 'video', todo: { prompt: 'Il se retourne.', suite: true }, from: 0, to: 4, frame: 'fit', volume: 1 },
-    ],
-  };
-  f = await setup({ stored: [cut], create: async () => null }).open();
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [true, 'La vidéo d’avant est coupée avant sa fin : rendez-lui sa fin, ou posez une image de début.']);
-  // Moodix AI writes the takes: the sentence of the Bobine; the field it writes in has no invitation (its words go there).
-  ({ f } = await series({ texts: ['', ''], write: pen().write }));
-  f.get('bobine-go-agent')[0].onclick();
-  await settle();
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [true, 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
-  assert.deepEqual(f.get('bobine-line-words').map(field => field.placeholder ?? ''), ['', INVITE]);
-  // Takes being created.
-  ({ f } = await series());
-  f.goMain().onclick();
-  await settle();
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [true, 'Des prises sont en cours de création : attendez la fin, ou arrêtez.']);
-  // A text being enriched.
-  f = await setup({ create: async () => null, enrich: () => new Promise(() => {}) }).open();
-  f.lanes()[0].onclick({ clientX: 300, target: f.lanes()[0] });
-  f.write(0, 'Il lève les yeux.');
-  f.get('bobine-go-wand')[0].onclick();
-  f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
-  assert.deepEqual([f.ui.state().enrichingId, f.goMain().disabled, tipOf(f)], [f.ui.state().montage.plans[0].id, true, 'Moodix AI enrichit le texte d’une prise : attendez la fin.']);
-  // Moodix AI arranges the bobine: greyed too, its sentence said (lit, its click was refused without a
-  // word); the takes it lays will fill « À créer »: no sentence of where to begin meanwhile.
-  let { f: g, type, enter } = await asking();
-  assert.deepEqual(g.said('bobine-none'), [BEGIN]);
-  g.lanes()[0].onclick({ clientX: 900, target: g.lanes()[0] });
-  g.write(0, 'Il lève les yeux.');
-  assert.deepEqual([g.go(), g.goMain().disabled], ['Créer 1 prise', false]);
-  type('Invente la suite.');
-  enter();
-  await settle();
-  assert.deepEqual([Boolean(g.ui.state().arranging), g.goMain().disabled, tipOf(g)], [true, true, 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.']);
-  ({ f: g, type, enter } = await asking());
-  type('Invente un film.');
-  enter();
-  await settle();
-  assert.deepEqual([Boolean(g.ui.state().arranging), g.said('bobine-none'), tipOf(g)], [true, [], 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.']);
-  // A work going on elsewhere: the sentence above the button, under the pointer too; gone with it.
-  let why = '';
-  ({ f } = await series({ more: { busyWith: () => why } }));
-  assert.deepEqual([f.go(), f.goMain().disabled, tipOf(f)], ['Créer 2 prises', false, null]);
-  why = 'Génération en cours dans cette conversation : attendez sa fin.';
-  f.ui.busyChanged();
-  assert.deepEqual([f.goMain().disabled, tipOf(f), f.get('bobine-waits')[0].textContent], [true, why, 'Attendez la fin de la génération en cours.']);
-  why = '';
-  f.ui.busyChanged();
-  assert.deepEqual([f.goMain().disabled, tipOf(f)], [false, null]);
-});
+// (0.6.600) « À créer » and its « Créer » are gone: the sentence of an empty « À créer » (where to begin), and the
+// bubble of « Créer » greyed (nothing to create, a text to write, its model, the video before it, Moodix AI at work, a
+// work elsewhere). The Studio greys its own « Créer » for a take of the bobine (tests/studio.mjs).
 
 test('the kinds of takes of the Bobine are in the order of the Archives: Tout, Images, Vidéos, Sons (0.6.194)', async () => {
-  // (Audit of 21/11, B9: « Tout, Vidéos, Images, Sons » here, « Tout, Images, Vidéos, Sons » there.)
+  // (Audit of 21/11, B9: « Tout, Vidéos, Images, Sons » here, « Tout, Images, Vidéos, Sons » there.) (0.6.600) The
+  // objects in 3D after them, as there (« 3D » here: the Prises are those of the whole page), under « Tout ⌄ ».
   const f = await setup().open();
-  assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons']);
-  assert.deepEqual(f.said('montage-filter'), KINDS.filter(kind => !['bobine', 'object'].includes(kind.id)).map(kind => kind.label));
-  // Each shows what it says.
-  const shown = at => (f.get('montage-filter')[at].onclick(), f.said('montage-take-number'));
-  assert.deepEqual([shown(1), shown(2), shown(3), shown(0)], [['Prise 3'], ['Prise 1', 'Prise 2'], ['Prise 4'], ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']]);
-});
-
-test('(0.6.210) the pieces of a take to create, in its line: Début, Fin, « + » and its list; changed or taken away there, the track Images follows', async () => {
-  // (LOTS.md, lot 13; captures 103 and 104) Where « Nouvelle prise · images de début et de fin » was written. The
-  // words are those of the plateau of the Studio and of a card of the Chat (public/pieces.mjs).
-  const { PIECE_WORDS, PIECES } = await import('../public/pieces.mjs');
-  const f = await setup({ extra: photos(), create: async () => null, estimate: async () => ({ workflowName: 'LTX 2.5' }) }).open();
-  lay(f);
-  await f.later();
-  // (A press on a piece or on « + » is not one on its line, which would be drawn again under its list.)
-  const press = target => {
-      let stopped = 0;
-      target.onclick({ stopPropagation: () => stopped++ });
-      assert.equal(stopped, 1, 'the press stays on the piece');
-    },
-    photosOf = at => f.ui.state().montage.plans[at].photos ?? {},
-    pins = () => laid(f).map(pin => [pin.style.backgroundImage, pin.textContent]);
-  // The first from an image to an image, the second towards its own: their pieces, then « + ». (0.6.462, Bobine Pro, B05)
-  // The place of its start drawn empty, in dashes, while its model takes it.
-  assert.deepEqual(f.pieces(), [[PIECE_WORDS.start_image, PIECE_WORDS.end_image, '+'], [PIECE_WORDS.start_image, PIECE_WORDS.end_image, '+']]);
-  assert.deepEqual([f.pieces(), f.holes()], [[['Début', 'Fin', '+'], ['Début', 'Fin', '+']], [[], ['Début']]]);
-  // Empty: the sign Image in its box; pressed, the images of the project (below).
-  const hole = f.piece(1, 'Début');
+  f.get('montage-sort')[0].onclick();
+  assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons', '3D']);
   assert.deepEqual(
-    [hole.tagName, hole.className, hole.children[0].className, find(hole.children[0], 'icon-image').length, hole.attributes['aria-label'], hole.attributes['aria-haspopup'], hole.dataset.tip, hole.dataset.side],
-    ['BUTTON', 'bobine-piece is-empty', 'bobine-piece-box', 1, 'Image de début : choisir une image', 'dialog', 'Image de début : choisissez-la, ou glissez une image ici', 'start'],
+    f.said('montage-filter').slice(0, 4),
+    KINDS.filter(kind => !['bobine', 'object'].includes(kind.id)).map(kind => kind.label),
   );
-  // What it is stays the name of that row, for a screen reader; nothing else is written in the line.
-  assert.deepEqual(f.get('bobine-line-middle').map(row => [row.attributes.role, row.attributes['aria-label']]), [
-    ['group', 'Nouvelle prise · images de début et de fin'],
-    ['group', 'Nouvelle prise · image de fin'],
-  ]);
-  assert.equal(f.get('bobine-line-what').length, 0);
-  // A piece: the picture of its image in its box, its word under it, what it is under the pointer.
-  const start = f.piece(0, 'Début');
-  assert.deepEqual([start.tagName, start.children[0].className, start.children[0].children[0].tagName, start.children[0].children[0].src, start.children[1].className, start.attributes['aria-label'], start.dataset.tip, start.dataset.side, start.dataset.missing, start.disabled], [
-    'BUTTON', 'bobine-piece-box', 'IMG', '/thumb/3', 'bobine-piece-word', 'Image de début · Prise 3', 'Image de début · Prise 3', 'start', 'false', false,
-  ]);
-  assert.equal(f.piece(1, 'Fin').attributes['aria-label'], 'Image de fin · Prise 6');
-
-  // « + »: what the take can still be given, then what the Bobine does not make, greyed with its reason.
-  const chosen = f.ui.state().chosen,
-    add = f.adder(1);
-  assert.deepEqual([add.attributes['aria-label'], add.attributes['aria-haspopup'], add.attributes['aria-expanded'], add.disabled, add.dataset.tip], ['Ajouter une pièce', 'menu', 'false', false, 'Ajouter une pièce : une image de début, de fin, un sujet…']);
-  press(add);
-  const outside = 'Pas dans la Bobine : toutes ses prises sont faites par LTX 2.5.';
-  // (0.6.462, B05) A subject: its model not known here, nothing is refused.
-  assert.deepEqual(f.choices(), [
-    ['Image de début', '', ''],
-    ['Image de fin', 'déjà donnée', 'Image de fin : déjà donnée. Cliquez sur sa pièce pour en changer.'],
-    ['Sujet', '', ''],
-    '—',
-    ['Vidéo à suivre', 'avec SCAIL-2', outside],
-    ['Personnage', 'avec SCAIL-2', outside],
-  ]);
-  assert.deepEqual([PIECES.follow.name, PIECES.character.name, PIECES.end_image.given], ['Vidéo à suivre', 'Personnage', 'déjà donnée']);
-  const list = f.menu();
-  assert.deepEqual([list.attributes.role, list.attributes['aria-label'], add.attributes['aria-expanded'], f.heard('pointerdown')], ['menu', 'Ajouter une pièce', 'true', true]);
-  // One of our lists of glass, in « À créer » and not in its line; the reasons at its left (it is against the edge
-  // of the page); its first choice in hand; the line was not pressed (its take is not chosen for it).
-  assert.ok(list.className.split(' ').includes('glass-menu'));
-  assert.equal(list.parent, f.get('bobine-create')[0]);
-  assert.deepEqual(list.children.filter(item => item.dataset.tip).map(item => [item.dataset.tipSide, item.attributes['aria-disabled'], item.attributes['aria-label'] ?? null]), [
-    ['left', 'true', 'Image de fin, déjà donnée'],
-    ['left', 'true', 'Vidéo à suivre, avec SCAIL-2'],
-    ['left', 'true', 'Personnage, avec SCAIL-2'],
-  ]);
-  assert.equal(f.focused(), list.children[0]);
-  assert.equal(f.ui.state().chosen, chosen);
-  // A greyed choice does nothing; the arrows go through every choice, the greyed ones too.
-  list.children[1].onclick();
-  assert.equal(f.menu(), list);
-  list.onkeydown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
-  assert.equal(f.focused(), list.children[1]);
-  list.onkeydown({ key: 'End', preventDefault() {}, stopPropagation() {} });
-  assert.equal(f.focused(), list.children[5]);
-  list.onkeydown({ key: 'ArrowDown', preventDefault() {}, stopPropagation() {} });
-  assert.equal(f.focused(), list.children[0], 'from the last to the first');
-  // Échap closes it, the focus back on « + »; pressed again, « + » closes it too.
-  let stopped = 0;
-  list.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation: () => stopped++ });
-  assert.deepEqual([f.menu(), list.removed, add.attributes['aria-expanded'], f.heard('pointerdown'), f.focused(), stopped], [undefined, true, 'false', false, add, 1]);
-  press(add);
-  press(add);
-  assert.equal(f.menu(), undefined);
-  // Tab leaves it: closed.
-  press(add);
-  f.menu().onkeydown({ key: 'Tab', preventDefault() {}, stopPropagation() {} });
-  assert.equal(f.menu(), undefined);
-  // « Image de début »: « Créations du projet », the images of the project, in the order of « Prises ».
-  // (The other take chosen meanwhile: the image taken chooses the take it goes to.)
-  f.get('bobine-line')[0].onclick({ target: f.get('bobine-line')[0] });
-  assert.equal(f.ui.state().chosen, f.ui.state().montage.plans[0].id);
-  press(f.adder(1));
-  f.choose('Image de début');
-  const picker = f.menu();
-  assert.deepEqual([picker.className, picker.attributes.role, picker.attributes['aria-label'], find(picker, 'bobine-pick-title')[0].textContent], [
-    'glass-menu bobine-piece-menu bobine-pick', 'dialog', 'Image de début : créations du projet', 'Créations du projet',
-  ]);
-  const picks = () => f.get('bobine-pick-item');
-  assert.deepEqual(picks().map(pick => [pick.attributes['aria-label'], pick.children[0].src, pick.attributes['aria-pressed']]), [
-    ['Prendre : Prise 3', '/thumb/3', 'false'],
-    ['Prendre : Prise 5', '/thumb/5', 'false'],
-    ['Prendre : Prise 6', '/thumb/6', 'false'],
-  ]);
-  assert.deepEqual([f.adder(1).attributes['aria-expanded'], f.focused()], ['true', picks()[0]]);
-  // The one taken is its start: its piece, and its image on the track Images, as one dropped there.
-  picks()[1].onclick();
-  assert.deepEqual([f.menu(), f.heard('pointerdown')], [undefined, false]);
-  assert.deepEqual(photosOf(1).start, { conversationId: C, runId: id(5), output: 0 });
-  assert.deepEqual(f.pieces(), [['Début', 'Fin', '+'], ['Début', 'Fin', '+']]);
-  assert.deepEqual(pins(), [['url("/thumb/3")', 'Début'], ['url("/thumb/5")', 'Fin'], ['url("/thumb/5")', 'Début'], ['url("/thumb/6")', 'Fin']]);
-  assert.equal(f.lines()[1][2], 'Nouvelle prise · images de début et de fin');
-  assert.equal(f.ui.state().chosen, f.ui.state().montage.plans[1].id);
-  // Both given: « + » still says so.
-  press(f.adder(1));
-  assert.deepEqual(f.choices().slice(0, 2).map(choice => choice.slice(0, 2)), [['Image de début', 'déjà donnée'], ['Image de fin', 'déjà donnée']]);
-  // A piece pressed: « Changer… » and « Retirer l’image de fin », the words of the small bar of its take. The list
-  // of « + » closes for it: one at a time.
-  const end = f.piece(1, 'Fin');
-  assert.deepEqual([end.attributes['aria-haspopup'], end.attributes['aria-expanded']], ['menu', 'false']);
-  press(end);
-  assert.deepEqual([f.get('bobine-piece-menu').length, f.menu().attributes['aria-label'], end.attributes['aria-expanded'], f.adder(1).attributes['aria-expanded']], [1, 'Image de fin', 'true', 'false']);
-  assert.deepEqual(f.choices(), [['Changer…', '', ''], ['Retirer l’image de fin', '', '']]);
-  assert.ok(f.popLabels().includes('Retirer l’image de fin'));
-  // Pressed again, it closes its list.
-  press(end);
-  assert.deepEqual([f.menu(), end.attributes['aria-expanded'], f.focused()], [undefined, 'false', end]);
-  // « Changer… »: the one it has is marked; another taken replaces it.
-  press(end);
-  f.choose('Changer…');
-  assert.deepEqual(picks().map(pick => pick.attributes['aria-pressed']), ['false', 'false', 'true']);
-  assert.equal(f.menu().attributes['aria-label'], 'Image de fin : créations du projet');
-  picks()[0].onclick();
-  assert.deepEqual([photosOf(1).end, f.piece(1, 'Fin').attributes['aria-label']], [{ conversationId: C, runId: id(3), output: 0 }, 'Image de fin · Prise 3']);
-  // « Retirer l’image de début »: gone from the line and from the track; one step of « Annuler » gives it back.
-  press(f.piece(1, 'Début'));
-  assert.deepEqual(f.choices().map(choice => choice[0]), ['Changer…', 'Retirer l’image de début']);
-  f.choose('Retirer l’image de début');
-  assert.deepEqual([photosOf(1), f.pieces()[1], f.holes()[1], f.menu(), f.lines()[1][2]], [{ end: { conversationId: C, runId: id(3), output: 0 } }, ['Début', 'Fin', '+'], ['Début'], undefined, 'Nouvelle prise · image de fin']);
-  assert.deepEqual(pins(), [['url("/thumb/3")', 'Début'], ['url("/thumb/5")', 'Fin'], ['url("/thumb/3")', 'Fin']]);
-  f.pageKey('z', { ctrlKey: true });
-  assert.deepEqual([f.pieces()[1], f.holes()[1]], [['Début', 'Fin', '+'], []]);
-  // The menu of « Exporter » and a list of a line: never both.
-  press(f.adder(0));
-  f.get('montage-export')[0].onclick();
-  assert.deepEqual([f.get('bobine-piece-menu').length, f.get('bobine-export-menu').length], [0, 1]);
-  press(f.adder(0));
-  assert.deepEqual([f.get('bobine-piece-menu').length, f.get('bobine-export-menu').length], [1, 0]);
-  // A press beside it closes it; in it, or on what opened it, does not.
-  const open = f.menu();
-  f.pagePress(open.children[0]);
-  f.pagePress(f.adder(0));
-  assert.equal(f.menu(), open);
-  f.pagePress(f.get('bobine-line')[0]);
-  assert.equal(f.menu(), undefined);
-  // A line drawn again (its take chosen) takes its list with it: the list never points at a piece that is gone.
-  press(f.adder(0));
-  f.get('bobine-line')[1].onclick({ target: f.get('bobine-line')[1] });
-  assert.deepEqual([f.get('bobine-piece-menu').length, f.heard('pointerdown')], [0, false]);
-  // The page left with a list open: closed, nothing of it heard any more.
-  press(f.adder(0));
-  const left = f.menu();
-  await f.ui.leave();
-  assert.deepEqual([left.removed, f.heard('pointerdown')], [true, false]);
-  // The model of the takes is said as its line says it (another one than LTX 2.5 on a computer without it).
-  const other = await setup({ extra: photos(), create: async () => null, estimate: async () => ({ workflowName: 'MiniMax H3 Omni' }) }).open();
-  lay(other);
-  await other.later();
-  press(other.adder(0));
-  assert.equal(other.choices()[4][2], 'Pas dans la Bobine : toutes ses prises sont faites par MiniMax H3 Omni.');
+  assert.deepEqual(KINDS.map(kind => kind.id).indexOf('object'), 4);
+  // Each shows what it says; the button says the kind shown.
+  const shown = at => (f.get('montage-filter')[at].onclick(), f.said('montage-take-number'));
+  assert.deepEqual(
+    [shown(1), shown(2), shown(3), shown(4), shown(0)],
+    [['Prise 3'], ['Prise 1', 'Prise 2'], ['Prise 4'], [], ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']],
+  );
+  shown(2);
+  assert.deepEqual(
+    [f.get('montage-sort')[0].textContent, f.get('montage-sort')[0].attributes['aria-label']],
+    ['Vidéos', 'Type de prise : vidéos'],
+  );
 });
 
-test('(0.6.210) a suite has « À prolonger » for its first piece, the video it goes on from; a take whose image is gone says so on its piece', async () => {
-  // (LOTS.md, point 7: not drawn; as in the Studio since 0.6.207.) Eight seconds of takes on 2000 pixels.
-  const f = await setup({ extra: photos(), create: async () => null, width: 2000 }).open();
-  for (const at of [0, 2]) f.get('montage-take')[at].ondblclick();
-  const grips = () => find(f.root, 'montage-grip'),
-    press = target => target.onclick({ stopPropagation() {} });
-  f.press(grips()[1], 500);
-  f.pointer.move(700);
-  f.pointer.up();
-  // (0.6.462, Bobine Pro, B05) The place of its end empty, in dashes.
-  assert.deepEqual([f.lines().map(line => line[2]), f.pieces(), f.holes()], [['Suite de la prise 1'], [['À prolonger', 'Fin', '+']], [['Fin']]]);
-  // The clip it goes on from: its picture, what it is under the pointer; nothing opens from it, it is the take before.
-  const clip = f.piece(0, 'À prolonger');
-  assert.deepEqual([clip.tagName, clip.className, clip.children[0].children[0].src, clip.dataset.tip, clip.onclick ?? null, clip.attributes['aria-haspopup'] ?? null], [
-    'SPAN', 'bobine-piece is-fixed', '/thumb/1', 'Suite de la prise 1', null, null,
-  ]);
-  // No start of its own: « Image de début » greyed, in the words of the track Images when an image is dropped there.
-  press(f.adder(0));
-  assert.deepEqual(f.choices().slice(0, 2), [
-    ['Image de début', '', 'Une suite part de la fin de sa vidéo : elle n’a que son image de fin.'],
-    ['Image de fin', '', ''],
-  ]);
-  // Its end given from the list: « À prolonger », « Fin ».
-  f.choose('Image de fin');
-  f.get('bobine-pick-item')[0].onclick();
-  assert.deepEqual([f.pieces(), f.holes(), f.lines()[0][2]], [[['À prolonger', 'Fin', '+']], [[]], 'Suite de la prise 1 · image de fin']);
-
-  // Images taken out of the project since: their pieces say so, in amber; they can still be changed or taken away.
-  const photo = n => ({ conversationId: C, runId: id(n), output: 0 }),
-    stored = photos => ({
-      schemaVersion: 1, id: id(960), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
-      plans: [{ id: id(961), kind: 'video', todo: { prompt: 'Le phare s’allume.' }, from: 0, to: 5, frame: 'fit', volume: 1, ...(photos ? { photos } : {}) }],
-    });
-  const gone = await setup({ stored: [stored({ start: photo(42), end: photo(3) })], create: async () => null }).open();
-  await settle();
-  const [lost, kept] = [gone.piece(0, 'Début'), gone.piece(0, 'Fin')];
-  assert.deepEqual([lost.dataset.missing, lost.attributes['aria-label'], lost.children[0].children[0].tagName === 'IMG', kept.dataset.missing, kept.attributes['aria-label']], [
-    'true', 'Image de début : sa prise n’est plus dans le projet', false, 'false', 'Image de fin · Prise 3',
-  ]);
-  press(lost);
-  assert.deepEqual(gone.choices().map(choice => choice[0]), ['Changer…', 'Retirer l’image de début']);
-  // A take to create without any image: its two places empty, then « + ». (0.6.462) Its empty end pressed: « Créations du
-  // projet », which says there is no image in the project.
-  const bare = await setup({ stored: [stored(null)], create: async () => null, base: false, extra: [take(7, 'video', { parameters: { frames: 80, fps: 16 } })] }).open();
-  await settle();
-  assert.deepEqual([bare.pieces(), bare.holes()], [[['Début', 'Fin', '+']], [['Début', 'Fin']]]);
-  press(bare.piece(0, 'Fin'));
-  assert.deepEqual([bare.menu().attributes['aria-label'], bare.piece(0, 'Fin').attributes['aria-expanded']], ['Image de fin : créations du projet', 'true']);
-  // Pressed again, it closes it.
-  press(bare.piece(0, 'Fin'));
-  assert.equal(bare.menu(), undefined);
-  press(bare.adder(0));
-  bare.choose('Image de fin');
-  assert.deepEqual([bare.get('bobine-pick-item').length, bare.said('bobine-pick-none'), bare.get('bobine-pick-grid').length], [0, ['Aucune image dans ce projet pour l’instant.'], 0]);
-  // (Échap closes it with nothing in hand.)
-  bare.menu().onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
-  assert.equal(bare.menu(), undefined);
-});
-
-test('(0.6.210) while a take is made, the pieces of every line and their « + » are greyed, with why; a list open closes', async () => {
-  const f = await setup({ extra: photos(), create: () => new Promise(() => {}), estimate: async () => ({ workflowName: 'LTX 2.5' }) }).open();
+// (0.6.600) No pieces in a line of « À créer » any more (Début, Fin, « + » and its lists, « À prolonger », greyed while
+// a
+// take is made): the cases of the panel of creation of the Studio give a take to create its images (editElement).
+test('(0.6.210, 0.6.600) the images of a take given or taken away in the panel: the track Images follows', async () => {
+  const f = await setup({ extra: photos(), create: () => new Promise(() => {}) }).open();
   lay(f);
-  f.write(0, 'Il lève les yeux.');
   await f.later();
-  f.adder(1).onclick({ stopPropagation() {} });
-  assert.equal(f.get('bobine-piece-menu').length, 1);
-  f.goMain().onclick();
+  const source = n => ({ conversationId: C, runId: id(n), output: 0 }),
+    pins = () => laid(f).map(pin => [pin.style.backgroundImage, pin.textContent]),
+    [first, second] = f.todos().map(plan => plan.id);
+  // Its start given: its image on the track Images, as one dropped there; its end kept.
+  assert.equal(f.ui.editElement(second, { photos: { start: source(5), end: source(6) } }), true);
+  assert.deepEqual([f.element(1).photos, f.ui.state().montage.plans[1].photos], [
+    { start: source(5), end: source(6) },
+    { start: source(5), end: source(6) },
+  ]);
+  assert.deepEqual(pins(), [['url("/thumb/3")', 'Début'], ['url("/thumb/5")', 'Fin'], ['url("/thumb/5")', 'Début'], ['url("/thumb/6")', 'Fin']]);
+  // The same images again: nothing changed, no step.
+  const steps = f.ui.state().past;
+  assert.deepEqual(
+    [f.ui.editElement(second, { photos: { start: source(5), end: source(6) } }), f.ui.state().past],
+    [false, steps],
+  );
+  // Its start taken away a moment later: gone from the track; one step of « Annuler » gives it back. (The changes of a
+  // moment in the panel are one step.)
+  f.tick(2000);
+  f.ui.editElement(second, { photos: { start: null, end: source(6) } });
+  assert.deepEqual(
+    [f.ui.state().montage.plans[1].photos, pins().length, f.ui.state().past],
+    [{ end: source(6) }, 3, steps + 1],
+  );
+  f.pageKey('z', { ctrlKey: true });
+  assert.deepEqual(f.ui.state().montage.plans[1].photos, { start: source(5), end: source(6) });
+  // Both taken away: no image of its own.
+  f.ui.editElement(first, { photos: { start: null, end: null } });
+  assert.equal(f.ui.state().montage.plans[0].photos, undefined);
+  // While a take is made, nothing is changed: refused in the words of the bobine.
+  f.write(1, 'Il regarde la mer.');
+  void f.make(1);
   await settle();
-  // (The words of what is refused then, whatever is tried on the bobine: `refusal`.)
-  const why = 'Des prises sont en cours de création : attendez la fin, ou arrêtez.';
-  assert.equal(f.get('bobine-piece-menu').length, 0);
-  // (0.6.462) The empty place of the start of the second too.
-  assert.deepEqual([...f.get('bobine-piece'), ...f.get('bobine-piece-add')].map(control => [control.disabled, control.dataset.tip]), Array(6).fill([true, why]));
-  // (Their words stay: what the take is made from is still read.)
-  assert.deepEqual(f.pieces(), [['Début', 'Fin', '+'], ['Début', 'Fin', '+']]);
-  // An image dropped on the track Images then is refused in the same words.
-  f.get('montage-take')[2].ondragstart({ dataTransfer: { setData() {} } });
-  f.photos().ondrop(event(900));
-  assert.equal(f.notices.at(-1), why);
+  f.ui.editElement(second, { photos: { start: null, end: null } });
+  assert.deepEqual([f.ui.state().montage.plans[1].photos, f.notices.at(-1)], [
+    { start: source(5), end: source(6) },
+    'Des prises sont en cours de création : attendez la fin, ou arrêtez.',
+  ]);
+  // A suite has no start of its own: it goes on from the end of its video.
+  const g = await setup({ extra: photos(), width: 2000 }).open();
+  g.get('montage-take')[0].ondblclick();
+  g.press(find(g.root, 'montage-grip')[1], 500);
+  g.pointer.move(700);
+  g.pointer.up();
+  g.ui.editElement(g.todos()[0].id, { photos: { start: source(3), end: source(5) } });
+  assert.deepEqual(
+    [g.element(0).suite, g.element(0).photos, laid(g).map(pin => pin.textContent)],
+    [true, { start: null, end: source(5) }, ['Fin']],
+  );
 });
-
-test('(0.6.210) the styles of the pieces of a line: 26 px high, 12 px words; (0.6.460) each line a card; three lines of text while a take is made', async () => {
+test('(0.6.210, 0.6.462) the subjects of a take to create on its take: 18 px at its bottom left, square', async () => {
+  // (0.6.600) The pieces of a line of « À créer », its cards, their field and their lists are gone with it: what is
+  // left of their styles is of the timeline.
   const { readFile } = await import('node:fs/promises');
-  // (`nth`: the rule of that name written again further down the sheet, where it is.)
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = (selector, nth = 0) => {
-      let at = -1;
-      for (let seen = 0; seen <= nth; seen++) at = css.indexOf('\n' + selector + ' {', at + 1);
+    rule = selector => {
+      const at = css.indexOf('\n' + selector + ' {');
       assert.ok(at >= 0, selector);
       return css.slice(at, css.indexOf('}', at));
     };
-  // (0.6.462, Bobine Pro, B05) 54 × 44, 6 px apart, the word under its box, 10 px under it, in 12 px TX3 (11 on the mockup:
-  // 12 px at least); an empty one in dashes; « + » 28 × 44. In a low window: 40 × 30 without their words.
-  assert.match(rule('.bobine-pieces'), /flex-wrap: wrap;\s+align-items: flex-start;\s+gap: 10px 6px;/);
-  assert.match(rule('#bobine-view .bobine-piece'), /flex-direction: column;\s+align-items: center;\s+gap: 10px;[\s\S]*width: 54px;/);
-  assert.match(rule('#bobine-view .bobine-piece'), /color: var\(--text-3\);\s+font: 400 12px\/1 var\(--font-ui\);/);
-  assert.match(rule('#bobine-view .bobine-piece-box'), /width: 54px;\s+height: 44px;\s+overflow: hidden;\s+border: 1px solid rgba\(238, 232, 222, 0\.12\);\s+border-radius: 6px;/);
-  assert.match(rule('#bobine-view .bobine-piece-box > img'), /width: 100%;\s+height: 100%;\s+object-fit: cover;/);
-  assert.match(rule('#bobine-view .bobine-piece.is-empty > .bobine-piece-box'), /border-style: dashed;/);
-  assert.match(rule('#bobine-view .bobine-piece-add'), /width: 28px;\s+height: 44px;[\s\S]*border: 1px solid rgba\(238, 232, 222, 0\.12\);\s+border-radius: 6px;/);
-  assert.match(rule("#bobine-view .bobine-piece:disabled,\n#bobine-view .bobine-piece-add:disabled,\n#bobine-view .bobine-piece-add[aria-disabled='true']"), /opacity: 0\.45;/);
-  assert.match(rule("#bobine-view .bobine-piece[data-missing='true'] > .bobine-piece-box"), /border-color: rgba\(214, 160, 90, 0\.55\);/);
-  assert.match(css, /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-piece \{\n    width: 40px;\n    gap: 0;\n  \}\n  #bobine-view \.bobine-piece-box \{\n    width: 40px;\n    height: 30px;\n  \}\n  #bobine-view \.bobine-piece-word \{\n    display: none;\n  \}\n  #bobine-view \.bobine-piece-add \{\n    height: 30px;\n  \}\n\}/);
   // Its subjects on the track: 18 px at its bottom left.
   assert.match(rule('#bobine-view .montage-piece-subjects'), /left: 8px;\s+bottom: 8px;\s+display: flex;\s+gap: 3px;/);
   // (0.6.516) Square, as everything laid on the timeline.
   assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;[\s\S]*border-radius: 0;/);
-  // (Captures 103 and 103b) To hold at 1280 × 720. (0.6.460, Bobine Pro, B01) Each line a card: no margins to take
-  // off above the first and under the last any more.
-  assert.doesNotMatch(css, /\.bobine-lines > \.bobine-line:(first|last)-child/);
-  assert.match(rule('.bobine-line'), /gap: 11px;\n  padding: 11px;\n  border: 1px solid rgba\(238, 232, 222, 0\.07\);\n  border-radius: 10px;\n  background: rgba\(238, 232, 222, 0\.035\);/);
-  assert.match(rule("#bobine-view .bobine-desk .bobine-line[data-state='making'] textarea.bobine-line-words"), /max-height: calc\(3lh \+ 18px\);/);
-  // Never a line cut in two at the foot of the field (it showed in capture 103): a whole number of lines (its
-  // margins, 16 px, and its frame, 2 px, beside them: the frame was taken from the last one), and its bottom
-  // margin, where the top of the next line showed, covered by the ground of the field; a block, which left 6 px
-  // empty under it. (0.6.460, B01) 66 px at least: two lines and 8 px more, as on the mockup.
-  const field = rule('#bobine-view .bobine-desk textarea.bobine-line-words', 1);
-  assert.match(field, /display: block;/);
-  assert.match(field, /min-height: calc\(2lh \+ 26px\);\s+max-height: calc\(4lh \+ 18px\);/);
-  assert.match(rule('#bobine-view .bobine-desk textarea.bobine-line-words'), /padding: 8px 10px;[\s\S]*line-height: 20px;/);
-  const cover = rule('#bobine-view .bobine-line-field::after');
-  assert.match(cover, /bottom: 1px;\s+left: 1px;\s+height: 8px;/);
-  assert.match(cover, /background: var\(--field\);/);
-  assert.match(cover, /right: 12px;/);
-  assert.match(cover, /pointer-events: none;/);
-  // Its lists: the name at the left, what is said of it at the right, as « Ajouter » of the Studio.
-  assert.match(rule('.glass-menu.bobine-piece-menu .glass-menu-item'), /justify-content: space-between;/);
-  assert.match(rule('.bobine-pick-grid'), /grid-template-columns: repeat\(4, 1fr\);/);
-  assert.doesNotMatch(css, /\.bobine-line-what\b/);
-  // The Bobine reads the table of the pieces, and writes none of its words itself in its lines.
-  const source = await readFile(new URL('../public/montage.mjs', import.meta.url), 'utf8');
-  assert.match(source, /from '\.\/pieces\.mjs'/);
 });
 
 test('a bobine asked from the Archives is not opened in the place of one whose take is being created (0.6.295)', async () => {
@@ -4689,7 +4174,7 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
       const answers = [],
         f = setup({ stored: two(), create: () => new Promise(resolve => answers.push({ resolve })) });
       await f.open();
-      f.goMain().onclick();
+      void f.make(0, { all: true });
       await turns();
       assert.deepEqual([f.ui.state().montage.name, f.ui.state().making?.id], ['A', id(901)]);
       return { f, answers };
@@ -4709,8 +4194,8 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
   answers[0].resolve(f.runs.at(-1));
   await turns();
   assert.deepEqual([laid(f), f.kept.get(id(900)).plans[0].source?.runId, answers.length], [[id(50), 'à créer'], id(50), 2]);
-  // The series over, nothing made any more: the card opens its bobine.
-  f.button('Arrêter').onclick();
+  // The series over, nothing made any more: the card opens its bobine. (0.6.600) « Arrêter » of the Studio.
+  f.ui.stopSeries();
   answers[1].resolve(null);
   await turns();
   assert.deepEqual([f.ui.state().making, f.ui.state().filling], [null, null]);
@@ -4735,7 +4220,7 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
 
   // While Moodix AI writes the takes of a bobine, the same: it stays open, and why is said.
   const { f: written } = await series({ texts: ['', ''], write: pen().write });
-  written.get('bobine-go-agent')[0].onclick();
+  written.get('bobine-write')[0].onclick();
   await settle();
   const open = written.ui.state().montage.id;
   written.kept.set(id(910), two()[1]);
@@ -4804,57 +4289,42 @@ test('a bobine is kept in the project it was read from, whatever project the pag
 });
 
 test('a model said missing is asked again when the settings close or the page is drawn again (0.6.346)', async () => {
-  // Downloaded in Paramètres › Modèles, it was said missing until the page was loaded again.
+  // Downloaded in Paramètres › Modèles, it was said missing until the page was loaded again. (0.6.600) Its takes are
+  // not made by « Créer » (toCreate) while it is missing; its download is the Studio's (no « Télécharger » here).
   const GB = 1024 ** 3,
     files = [{ file: 'ltx-2.5-int8.safetensors', size: 20 * GB, license: { name: 'Apache 2.0' } }],
     offer = { workflowId: 'ltx', files, bytes: 20 * GB, left: 20 * GB, needsToken: false, page: '' },
-    job = { state: 'idle' },
-    downloads = route => structuredClone(route === 'downloads' ? { job } : job),
     waiting = [];
   let installed = false,
     slow = false;
   const answer = () => ({ workflowName: 'LTX 2.5', ...(installed ? {} : { missing: structuredClone(offer) }) }),
     estimate = () => (slow ? new Promise(done => waiting.push(() => done(answer()))) : answer());
   // Downloaded while the page was left (from a card of the chat, which says nothing to the Studio): drawn again.
-  const { f: g } = await series({ estimate, downloads });
-  assert.deepEqual(g.said('bobine-missing'), ['LTX 2.5 n’est pas sur cet ordinateur.']);
+  const { f: g } = await series({ estimate });
+  assert.equal(g.ui.toCreate(), 0);
   installed = true;
   await g.ui.leave();
   g.root = g.ui.desk();
   await settle();
   await settle();
-  assert.deepEqual([g.get('bobine-go-download').length, g.go(), g.said('bobine-missing')], [0, 'Créer 2 prises', []]);
+  assert.equal(g.ui.toCreate(), 2);
   // Downloaded in Paramètres over the page, the settings closed (studio.mjs `invalidate`): asked again, said as
   // it was until the server answers, even drawn again meanwhile.
   installed = false;
-  const { f, foreseen } = await series({ estimate, downloads });
-  const fetch = () => f.get('bobine-go-download')[0],
-    missing = ['LTX 2.5 n’est pas sur cet ordinateur.'],
-    offered = 'Télécharger · 20,0 Go';
-  assert.deepEqual([f.said('bobine-missing'), fetch().textContent], [missing, offered]);
+  const { f, foreseen } = await series({ estimate });
+  assert.equal(f.ui.toCreate(), 0);
   const before = foreseen.length;
   installed = slow = true;
   f.ui.toolsChanged();
-  f.get('bobine-line')[0].onclick({});
-  assert.deepEqual([foreseen.length, waiting.length], [before + 1, 1]);
-  assert.deepEqual([fetch()?.textContent, f.said('bobine-missing')], [offered, missing]);
+  f.ui.select(f.todos()[1].id);
+  assert.deepEqual([foreseen.length, waiting.length, f.ui.toCreate()], [before + 1, 1, 0]);
   waiting.shift()();
   await settle();
   await settle();
-  assert.deepEqual([f.get('bobine-go-download').length, f.go(), f.said('bobine-missing')], [0, 'Créer 2 prises', []]);
+  assert.equal(f.ui.toCreate(), 2);
   // A model there is not asked again.
   f.ui.toolsChanged();
   assert.equal(foreseen.length, before + 1);
-  // Its download begun there once the page had looked for one: looked for again, followed.
-  slow = false;
-  installed = false;
-  const { f: h } = await series({ estimate, downloads });
-  Object.assign(job, { state: 'running', workflowId: 'ltx', name: 'LTX 2.5', received: 5 * GB, total: 20 * GB });
-  h.ui.toolsChanged();
-  await settle();
-  await settle();
-  const shown = h.get('bobine-go-download')[0];
-  assert.deepEqual([h.ui.state().downloading?.stage, shown.textContent], ['running', '5,0 / 20,0 Go']);
 });
 
 test('the model of a take is not looked for once it is made: the answer of the server is kept (0.6.347)', async () => {
@@ -4874,9 +4344,8 @@ test('the model of a take is not looked for once it is made: the answer of the s
     estimate: () => (asked++, new Promise(resolve => (told = resolve))),
   }).open();
   await turns();
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await turns();
-  f.goMain().focus();
   const record = { ...made(50, 121), createdAt: '2026-11-20T04:00:00.000Z' };
   f.runs.push(record);
   done(record);
@@ -4890,19 +4359,8 @@ test('the model of a take is not looked for once it is made: the answer of the s
   assert.deepEqual([f.ui.state().montage.plans.map(plan => Boolean(plan.todo)), asked], [[false, true], 1]);
 });
 
-test('« Créations du projet » offers every image of the project, not the first 40 alone (0.6.349)', async () => {
-  // Its grid scrolls (moodix.css, .bobine-pick-grid); beyond 40 images, the others were left out without a word.
-  const images = Array.from({ length: 45 }, (_, at) => take(100 + at, 'image')),
-    plan = { id: id(961), kind: 'video', todo: { prompt: 'Le phare s’allume.' }, from: 0, to: 5, frame: 'fit' },
-    stored = { schemaVersion: 1, id: id(960), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24 },
-    bobine = { ...stored, sounds: [], plans: [plan] },
-    f = await setup({ stored: [bobine], create: async () => null, base: false, extra: images }).open();
-  await settle();
-  f.adder(0).onclick({ stopPropagation() {} });
-  f.choose('Image de fin');
-  const picks = f.get('bobine-pick-item');
-  assert.deepEqual([picks.length, picks.at(-1).attributes['aria-label']], [45, 'Prendre : Prise 144']);
-});
+// (0.6.600) « Créations du projet », the list of the images of a piece of « À créer », is gone with it: the cases of
+// the panel of creation of the Studio take the images of the project (tests/studio.mjs).
 
 test('the page left while a take is pressed lets it go: the hand moves nothing after (0.6.350)', async () => {
   // Left with the button of the mouse down (a key, a view changed by the application): its first move read the
@@ -4933,7 +4391,9 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   const kept = { schemaVersion: 1, id: id(900), name: 'Le pêcheur à l’aube', format: '16:9', plans: [], sounds: [] },
     broken = { id: id(901), name: 'Le phare (illisible)', unreadable: true },
     why = 'Son fichier est abîmé ; il est gardé tel quel.',
-    names = f => f.get('montage-pick')[0].children.map(option => option.textContent);
+    names = f => f.get('montage-pick')[0].children.map(option => option.textContent),
+    // (0.6.600) The question of the fil, a line of words: the request to Moodix AI is in the fil too (its box).
+    question = f => f.get('bobine-ask').filter(item => item.tagName === 'SPAN').map(item => item.textContent);
   // The last changed, it comes first in the list of the project: the one opened is the other.
   const f = await setup({ stored: [broken, kept], fail: { ['montages/inbox/' + id(901)]: why } }).open();
   assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox', 'montages/inbox/' + id(900)]);
@@ -4943,11 +4403,11 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   f.pick(id(901));
   await settle();
   assert.deepEqual(
-    [f.ui.state().montage.id, f.ui.state().status, f.said('bobine-ask')],
+    [f.ui.state().montage.id, f.ui.state().status, question(f)],
     [id(900), 'Bobine illisible : ' + why, ['Supprimer « Le phare (illisible) » ?']],
   );
   f.button('Garder').onclick();
-  assert.deepEqual([f.get('bobine-ask').length, f.calls.some(call => call.route === 'montages/remove')], [0, false]);
+  assert.deepEqual([question(f).length, f.calls.some(call => call.route === 'montages/remove')], [0, false]);
   // « Supprimer »: its file alone goes; the bobine open stays, the list is not read again. Pressed twice, it
   // never takes out the bobine open.
   f.pick(id(901));
@@ -4973,7 +4433,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   assert.deepEqual([f.calls.filter(call => call.route === 'montages/inbox').length, f.ui.state().status], [1, '']);
   // The one open is taken out as before, by its own question.
   f.pick('remove');
-  assert.deepEqual(f.said('bobine-ask'), ['Supprimer « Le pêcheur à l’aube » ?']);
+  assert.deepEqual(question(f), ['Supprimer « Le pêcheur à l’aube » ?']);
   // Refused: said, and back in the menu.
   const g = await setup({
     stored: [broken, kept],
@@ -5155,21 +4615,19 @@ async function proCss() {
 }
 
 test('(0.6.456, Bobine Pro, B01) « Prises » and « À créer » have the same head: their name, their count beside it; no title in Gloock', async () => {
+  // (0.6.600) No « À créer » any more: the head of « Prises » alone.
   const f = await setup().open();
   const heads = f.get('bobine-panel-head');
   assert.deepEqual(
     heads.map(head => [find(head, 'bobine-panel-name')[0].textContent, find(head, 'bobine-panel-count')[0].textContent]),
-    [
-      ['Prises', '4'],
-      ['À créer', '0'],
-    ],
+    [['Prises', '4']],
   );
   assert.equal(under(f.root).some(item => item.tagName === 'H2'), false);
-  // A bobine with a suite to create: counted in its head.
+  // A bobine with a suite to create: (0.6.600) the takes of the project counted, the suite not among them.
   const g = await setup({ stored: [suiteOf(6)], extra: [made(7, 120)] }).open();
   await settle();
   await settle();
-  assert.deepEqual(g.said('bobine-panel-count'), ['5', '1']);
+  assert.deepEqual([g.said('bobine-panel-count'), g.todos().length], [['5'], 1]);
 });
 
 test('(0.6.456, Bobine Pro, B01) the room is lit by the colour of the image under the head, read once from its small picture; nothing under it, no light', async () => {
@@ -5480,6 +4938,8 @@ test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14
 
 // (0.6.458, Bobine Pro, lot 3, B01) The takes of the project.
 test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en liste » in its head; a tile, its picture in a frame and at its foot « Prise n » with its length or the sign of an image', async () => {
+  // (0.6.600, his rule of 04/12) « Tout ⌄ » after them, which unfolds the kinds; a tile, three things: its picture,
+  // « Prise n », the icon of its kind (no length any more).
   const f = await setup().open();
   const [head] = find(f.get('montage-takes')[0], 'bobine-panel-head');
   assert.deepEqual(
@@ -5487,11 +4947,12 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
     [
       ['Chercher une prise', 'Chercher une prise', 'icon-search'],
       ['En liste', 'En liste', 'icon-grid'],
+      ['Type de prise : tout', undefined, 'icon-tries-down'],
     ],
   );
   assert.equal(f.button('Chercher une prise').attributes['aria-expanded'], 'false');
   // (The kinds stay in the order of the Archives, 0.6.194: the maquette drew « Tout · Vidéos · Images · Sons ».)
-  assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons']);
+  assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons', '3D']);
   const tiles = f.get('montage-take');
   assert.deepEqual(
     tiles.map(tile => [tile.children.map(child => child.className), tile.children[0].children.map(child => child.tagName + '.' + child.className)]),
@@ -5505,14 +4966,14 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   assert.deepEqual(
     tiles.map(tile => tile.children[1].children.map(child => [child.className, child.textContent])),
     [
-      [['montage-take-number', 'Prise 1'], ['montage-take-length', '05.00 s']],
-      [['montage-take-number', 'Prise 2'], ['montage-take-length', '03.00 s']],
-      [['montage-take-number', 'Prise 3'], ['montage-take-length', '']],
-      [['montage-take-number', 'Prise 4'], ['montage-take-length', '30.00 s']],
+      [['montage-take-number', 'Prise 1'], ['montage-take-kind', '']],
+      [['montage-take-number', 'Prise 2'], ['montage-take-kind', '']],
+      [['montage-take-number', 'Prise 3'], ['montage-take-kind', '']],
+      [['montage-take-number', 'Prise 4'], ['montage-take-kind', '']],
     ],
   );
-  assert.deepEqual(find(tiles[2], 'montage-take-length')[0].children.map(child => child.className), ['icon-image']);
-  // Its text is for the list alone.
+  assert.deepEqual(find(tiles[2], 'montage-take-kind')[0].children.map(child => child.className), ['icon-image']);
+  // Its text is for the list alone. (0.6.600) Nor there.
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length], ['grid', 0]);
 });
 
@@ -5533,8 +4994,9 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
     take(120, 'image', { prompt: 'Astronaut on the Moon' }),
   ];
   const f = await setup({ extra }).open();
+  // (0.6.600) No « À créer » any more: the timeline beside them.
   const screen = f.get('montage-screen')[0],
-    create = f.get('bobine-create')[0];
+    create = f.get('montage-timeline')[0];
   f.button('Chercher une prise').onclick();
   const [field] = f.get('montage-search-words');
   assert.deepEqual(
@@ -5560,7 +5022,10 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
   assert.deepEqual(type('prise 2'), ['Prise 2']);
   assert.deepEqual([type('lune'), f.said('montage-none')], [[], ['Aucune prise ne correspond à « lune ».']]);
   // Only the takes shown were drawn again: the field keeps the hand, the screen and « À créer » are those they were.
-  assert.deepEqual([f.get('montage-search-words')[0], f.focused(), f.get('montage-screen')[0], f.get('bobine-create')[0]], [field, field, screen, create]);
+  assert.deepEqual(
+    [f.get('montage-search-words')[0], f.focused(), f.get('montage-screen')[0], f.get('montage-timeline')[0]],
+    [field, field, screen, create],
+  );
   // A kind chosen: the search stays, with it.
   type('1');
   f.get('montage-filter')[1].onclick();
@@ -5589,13 +5054,14 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   f.button('En liste').focus();
   f.button('En liste').onclick();
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.focused(), f.button('En grille').children[0].className], ['list', f.button('En grille'), 'icon-list']);
-  const text = n => find(f.get('montage-take').find(tile => tile.dataset.id === id(n)), 'montage-take-text')[0].textContent;
-  // Its text, cut to 240 letters (the line ends it with « … »); without one, its model.
-  assert.deepEqual([text(1), text(7), text(8)], ['Prise 1', 'a'.repeat(240), 'Wan 2.2']);
+  // Its text, cut to 240 letters (the line ends it with « … »); without one, its model. (0.6.600, his rule of 04/12) In
+  // a
+  // list as in a grid, three things and nothing else: its picture, « Prise n », the icon of its kind.
   assert.deepEqual(
     f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
-    ['montage-take-picture', 'montage-take-foot', 'montage-take-text'],
+    ['montage-take-picture', 'montage-take-foot'],
   );
+  assert.equal(f.get('montage-take-text').length, 0);
   assert.equal(f.get('montage-screen')[0], screen);
   f.button('En grille').onclick();
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length, f.focused(), f.get('montage-screen')[0]], ['grid', 0, f.button('En liste'), screen]);
@@ -5628,7 +5094,7 @@ test('(0.6.458, Bobine Pro, B01) the styles of « Prises »: tiles at 5:3 in row
 test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and the wave of their sound, each film read once, two at once', async () => {
   // The film of a take is asked at the address its output gives the first time the timeline shows it; until it comes,
   // its thumbnail every 62 px. A video: its pictures above, its wave under them; an image: its picture, a flat wave; a
-  // sound: its wave on all of it.
+  // sound: its wave on all of it. (0.6.600) Every 44 px, the bobine being lower under the Studio (FRAME).
   const asked = [],
     waiting = new Map(),
     takeFilm = url =>
@@ -5660,9 +5126,9 @@ test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and th
       const [shown] = find(piece(n), 'montage-piece-wave');
       return [shown.dataset.state, String(shown.style['--wave']).slice(0, 24)];
     };
-  // Their names first; until their films come, their thumbnails every 62 px, no wave; an image: flat.
+  // Their names first; until their films come, their thumbnails every 44 px, no wave; an image: flat.
   assert.deepEqual([31, 32, 34].map(n => piece(n).children[0].textContent), ['Prise 31', 'Prise 32', 'Prise 34']);
-  assert.deepEqual([cells(31).length, cells(32).length, cells(34).length], [6, 3, 2]);
+  assert.deepEqual([cells(31).length, cells(32).length, cells(34).length], [8, 4, 3]);
   assert.deepEqual(cells(31)[0], ['url("/thumb/31")', null]);
   assert.deepEqual([wave(31), wave(34), wave(33)], [['', 'none'], ['flat', 'none'], ['', 'none']]);
   // Its film come: the pictures of its strip, each the one at the middle of what shows of it; its wave.
@@ -5670,9 +5136,9 @@ test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and th
   await settle();
   assert.deepEqual(
     cells(31).map(([picture, place]) => [picture, place]),
-    [1, 5, 9, 13, 16, 19].map(index => ['url("/media/strips/31?key=s31")', `${-index * 62}px 0`]),
+    [1, 3, 6, 9, 11, 14, 17, 19].map(index => ['url("/media/strips/31?key=s31")', `${-index * 44}px 0`]),
   );
-  assert.equal(find(piece(31), 'montage-piece-frame')[0].style.backgroundSize, '1240px 62px');
+  assert.equal(find(piece(31), 'montage-piece-frame')[0].style.backgroundSize, '880px 44px');
   assert.deepEqual(wave(31), ['sound', 'url("data:image/svg+xml,']);
   // The sound asked now that a place is free; a video without a sound: flat, its thumbnail where it has no strip.
   assert.deepEqual(asked.at(-1), '/media/films/33?key=k33');
@@ -5738,55 +5204,9 @@ test('(0.6.459, Bobine Pro, B01) a take to create says its model at its bottom r
   assert.equal(f.plans()[1].dataset.under, 'false');
 });
 
-test('(0.6.460, Bobine Pro, B01) « À créer »: a card by take to create, what it is above its instants, its model at the right, its text, then its pieces; the head on its take lights its edge', async () => {
-  const stored = {
-    schemaVersion: 1,
-    id: id(970),
-    name: 'La mer',
-    format: '16:9',
-    width: 1344,
-    height: 768,
-    fps: 24,
-    sounds: [],
-    plans: [
-      { id: id(971), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 },
-      { id: id(972), at: 5, kind: 'video', todo: { prompt: '', suite: true }, from: 0, to: 4, frame: 'fit', volume: 1 },
-    ],
-  };
-  const f = await setup({ stored: [stored], estimate: async () => ({ workflowName: 'LTX 2.5' }) }).open();
-  await settle();
-  const card = () => f.get('bobine-line')[0],
-    [top, field, pieces] = card().children;
-  assert.deepEqual(card().children.map(part => part.className), ['bobine-line-top', 'bobine-line-field', 'bobine-line-middle']);
-  // What it is in words, its images being its pieces: the name of the row of its pieces says it whole.
-  const [heading, right] = top.children,
-    [title, times] = heading.children;
-  assert.deepEqual(
-    [heading.className, title.className, title.textContent, times.className, find(times, 'bobine-line-when')[0].textContent, right.className, right.textContent],
-    ['bobine-line-head', 'bobine-line-title', pieces.attributes['aria-label'], 'bobine-line-sub', '05.00 → 09.00', 'bobine-line-right', 'LTX 2.5'],
-  );
-  assert.match(title.textContent, /^Suite de la prise \d+$/);
-  assert.deepEqual([find(field, 'bobine-line-words')[0].placeholder, f.pieces(), f.holes()], ['Ce qui se passe dans cette prise', [['À prolonger', 'Fin', '+']], [['Fin']]]);
-  // The head at the start of the bobine, then on its take (said without drawing « À créer » again), then past it.
-  assert.equal(card().dataset.under, 'false');
-  const drawn = card();
-  f.press(f.get('montage-ruler')[0], 300);
-  assert.deepEqual([f.ui.state().head, card().dataset.under], [6, 'true']);
-  assert.equal(card(), drawn);
-  f.press(f.get('montage-ruler')[0], 450);
-  assert.equal(card().dataset.under, 'false');
-  // Its edge, the accent at 34 %; lighter under the pointer; amber once failed (moodix.css).
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-  assert.match(rule(".bobine-line[data-under='true']"), /border-color: color-mix\(in srgb, var\(--accent\) 34%, transparent\);/);
-  assert.match(rule(".bobine-line[data-linked='true']"), /border-color: rgba\(238, 232, 222, 0\.22\);/);
-  assert.match(css, /\n\.bobine-line\[data-state='failed'\],\n\.bobine-line\[data-state='failed'\]\[data-linked='true'\] \{\n  border-color: rgba\(214, 160, 90, 0\.42\);/);
-  assert.match(rule('.bobine-line-title'), /font: 500 13\.5px\/1\.3 var\(--font-ui\);/);
-  // (The edge of its field without the id of the page: the amber of a failure, and the tint under the wand, go over it.)
-  assert.match(rule('.bobine-line textarea.bobine-line-words'), /border-color: rgba\(238, 232, 222, 0\.06\);/);
-  assert.doesNotMatch(css.match(/\n#bobine-view \.bobine-desk textarea\.bobine-line-words \{[^}]*\}/)[0], /border-color|background/);
-});
+// (0.6.600) No card of « À créer » any more (what it is above its instants, its model at the right, its text, its
+// pieces, its edge lit under the head): the panel of creation of the Studio says a take of the bobine
+// (tests/studio.mjs).
 
 test('(0.6.461, Bobine Pro, B04) the model of each take to create: chosen in its card, kept in it, the next takes made with it; what it does not take greyed, never thrown away', async () => {
   const roles = (start, end, subjects, required = false) => ({ start_image: { count: start, ...(required ? { required } : {}) }, end_image: { count: end }, reference: { count: subjects } }),
@@ -5826,89 +5246,52 @@ test('(0.6.461, Bobine Pro, B04) the model of each take to create: chosen in its
     create: wanted => (asked.push(structuredClone(wanted)), new Promise(() => {})),
   }).open();
   await settle();
-  const card = at => f.get('bobine-line')[at],
-    button = at => find(card(at), 'bobine-line-model')[0],
-    named = () => [0, 1].map(at => find(button(at), 'bobine-line-model-name')[0].textContent),
-    todo = at => f.ui.state().montage.plans[at].todo,
-    open = at => (button(at).onclick({ stopPropagation() {} }), f.get('bobine-model-menu')[0]),
-    items = menu =>
-      menu.children.map(item => [find(item, 'bobine-model-name')[0].textContent, find(item, 'bobine-model-takes')[0].textContent, item.attributes['aria-checked'], item.dataset.tip ?? '', find(item, 'icon-check').length]),
-    pick = (at, name) =>
-      open(at)
-        .children.find(item => find(item, 'bobine-model-name')[0].textContent === name)
-        .onclick();
-  // LTX 2.5 for both at first, in a button with its « ⌄ »; the take of 25 s in three parts of what LTX 2.5 makes at once.
-  assert.deepEqual([named(), find(button(0), 'icon-chevron').length, f.said('bobine-line-parts'), f.go()], [['LTX 2.5', 'LTX 2.5'], 1, ['3 × 08.33 s'], 'Créer 4 prises']);
-  // The list of the suite: what each takes, LTX 2.5 checked; those that make no suite greyed, their reason at the left.
-  const menu = open(0);
-  assert.deepEqual([button(0).attributes['aria-expanded'], menu.attributes.role], ['true', 'menu']);
-  assert.deepEqual(items(menu), [
-    ['LTX 2.5', 'Début, fin, 2 sujets, son', 'true', '', 1],
-    ['MiniMax H3', '3 sujets, son', 'false', '', 0],
-    ['pi H3', 'Début, fin, son', 'false', 'pi H3 ne prolonge pas une vidéo. Pour une suite : LTX 2.5 ou MiniMax H3.', 0],
-    ['Wan 2.2', 'Début seulement, sans son', 'false', 'Wan 2.2 ne prolonge pas une vidéo. Pour une suite : LTX 2.5 ou MiniMax H3.', 0],
-  ]);
+  // (0.6.600) No card any more: the model of a take to create is chosen in the panel of creation of the Studio, which
+  // gives it to the Bobine (editElement, by its family); said on its take of the timeline. Its list and its « + » are
+  // the panel's. (The next takes made with it: set aside after the test of n° 1, 2, 3 and 8 of the 0.6.464.)
+  const todo = at => f.ui.state().montage.plans[at].todo,
+    choose = (plan, family) => f.ui.editElement(plan, { model: family });
+  // LTX 2.5 for both at first; the take of 25 s in three parts of what LTX 2.5 makes at once.
   assert.deepEqual(
-    menu.children.map(item => [item.attributes['aria-disabled'], item.dataset.tipSide]),
-    [[undefined, undefined], [undefined, undefined], ['true', 'left'], ['true', 'left']],
+    [f.models(), f.element(0).family, f.element(1).parts, f.ui.toCreate()],
+    [['LTX 2.5', 'LTX 2.5'], 'ltx25', 3, 4],
   );
-  // A greyed one is not chosen.
-  menu.children[2].onclick();
-  assert.deepEqual([todo(1).model, f.get('bobine-model-menu').length], [undefined, 1]);
-  // MiniMax H3 for the suite: kept in the take, said in its card and on its take of the timeline; asked to it.
-  menu.children[1].onclick();
-  assert.deepEqual([todo(1), named(), f.get('bobine-model-menu').length], [{ prompt: 'Il marche.', suite: true, model: 'minimax_h3' }, ['MiniMax H3', 'LTX 2.5'], 0]);
-  assert.deepEqual(f.said('montage-piece-model').slice(0, 2), ['MiniMax H3', 'LTX 2.5']);
+  // MiniMax H3 for the suite: kept in the take, said on its take of the timeline; asked to it (as « Créer » counts its
+  // takes, which the panel says).
+  assert.equal(choose(id(982), 'minimax_h3'), true);
+  assert.deepEqual(
+    [todo(1), f.element(0).family, f.models(), f.ui.toCreate()],
+    [{ prompt: 'Il marche.', suite: true, model: 'minimax_h3' }, 'minimax_h3', ['MiniMax H3', 'LTX 2.5'], 4],
+  );
   await settle();
   assert.ok(estimated.some(wanted => wanted.verb === 'extend_video' && wanted.args.workflow === 'minimax-h3' && !wanted.args.end_image));
-  // Its « + »: no image of end with MiniMax H3 for a suite, which LTX 2.5 takes; the models of the Bobine named.
-  f.adder(0).onclick({ stopPropagation() {} });
-  const outside = 'Pas dans la Bobine : ses prises se font avec LTX 2.5, MiniMax H3, pi H3 ou Wan 2.2.';
-  // (0.6.462, Bobine Pro, B05) Its subjects: three with MiniMax H3, in a suite too. Its end it does not take is not drawn
-  // empty in its card: « + » says why.
-  assert.deepEqual(f.choices(), [
-    ['Image de début', '', 'Une suite part de la fin de sa vidéo : elle n’a que son image de fin.'],
-    ['Image de fin', '', 'MiniMax H3 ne prend pas d’image de fin : choisissez LTX 2.5.'],
-    ['Sujet', 'jusqu’à 3', ''],
-    '—',
-    ['Vidéo à suivre', 'avec SCAIL-2', outside],
-    ['Personnage', 'avec SCAIL-2', outside],
-  ]);
-  assert.deepEqual([f.pieces()[0], f.holes()[0]], [['À prolonger', '+'], []]);
-  f.adder(0).onclick({ stopPropagation() {} });
-  // A take laid now is made with MiniMax H3, the model last chosen.
-  const before = new Set(f.ui.state().montage.plans.map(plan => plan.id));
-  f.lanes()[0].onclick({ clientX: 990, target: f.lanes()[0] });
-  assert.deepEqual(f.ui.state().montage.plans.find(plan => !before.has(plan.id))?.todo, { prompt: '', model: 'minimax_h3' });
   // The new take to MiniMax H3: two parts of 12,5 s, the button counts again; its images kept, greyed, not sent.
-  pick(1, 'MiniMax H3');
-  assert.deepEqual([todo(2).model, f.said('bobine-line-parts'), f.go()], ['minimax_h3', ['2 × 12.50 s'], 'Créer 3 prises']);
+  choose(id(983), 'minimax_h3');
+  assert.deepEqual([todo(2).model, f.element(1).parts, f.ui.toCreate()], ['minimax_h3', 2, 3]);
   assert.deepEqual(f.ui.state().montage.plans[2].photos, { start: image(3), end: image(5) });
-  assert.deepEqual(
-    ['Début', 'Fin'].map(word => [f.piece(1, word).dataset.left, f.piece(1, word).dataset.tip]),
-    [
-      ['true', 'MiniMax H3 ne prend pas d’image de début : elle reste là, mais n’est pas envoyée.'],
-      ['true', 'MiniMax H3 ne prend pas d’image de fin : elle reste là, mais n’est pas envoyée.'],
-    ],
-  );
   await settle();
   // (Asked once for each kind of take, its length aside: the one laid before was asked for it.)
   assert.ok(estimated.some(wanted => wanted.verb === 'create_video' && wanted.args.workflow === 'minimax-h3' && !wanted.args.start_image));
   // pi H3: it makes 14,375 s at once and no suite: the take of 25 s is not made, said in its card (0.6.464: « 14,3 s »,
-  // a length the take may have).
-  pick(1, 'pi H3');
+  // a length the take may have). (0.6.600) Said once « Créer » is pressed for it.
+  choose(id(983), 'pi_h3');
+  await f.make(1);
   assert.deepEqual(
-    [f.said('bobine-line-reason'), f.go()],
-    [['pi H3 fait 14,3 s au plus d’un coup et ne prolonge pas une vidéo : raccourcissez la prise, ou choisissez LTX 2.5 ou MiniMax H3.'], 'Créer 1 prise'],
+    [f.states()[1][2], f.ui.toCreate()],
+    [
+      'pi H3 fait 14,3 s au plus d’un coup et ne prolonge pas une vidéo : ' +
+        'raccourcissez la prise, ou choisissez LTX 2.5 ou MiniMax H3.',
+      1,
+    ],
   );
   // Back to LTX 2.5: nothing was thrown away, three parts again.
-  pick(1, 'LTX 2.5');
+  choose(id(983), 'ltx25');
   assert.deepEqual(
-    [todo(2).model, f.said('bobine-line-parts'), f.go(), ['Début', 'Fin'].map(word => f.piece(1, word).dataset.left)],
-    ['ltx25', ['3 × 08.33 s'], 'Créer 4 prises', [undefined, undefined]],
+    [todo(2).model, f.element(1).parts, f.ui.toCreate(), f.ui.state().montage.plans[2].photos],
+    ['ltx25', 3, 4, { start: image(3), end: image(5) }],
   );
   // Created: the suite first, asked to MiniMax H3 by its name, without an image of end; then the take, to LTX 2.5.
-  f.goMain().onclick();
+  void f.make(0, { all: true });
   await settle();
   assert.deepEqual(asked[0], { verb: 'extend_video', args: { prompt: 'Il marche.', intention: INTENTION, duration: 4, workflow: 'minimax-h3', source: { output: id(1) } }, size: FILM, place: placeOf(f, 1, 5) });
 });
@@ -5955,6 +5338,8 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
   const f = await setup({
     stored: [stored],
     extra: [take(5, 'image')],
+    // (0.6.600) What is made, never answered here: « Créer » is pressed for what it says, not to make it.
+    create: () => new Promise(() => {}),
     videoModels: () => models,
     modelFor: (verb, family) => byFamily[family]?.[verb]?.id ?? null,
     longestFor: (verb, family) => byFamily[family]?.[verb]?.longest ?? null,
@@ -5965,17 +5350,12 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
   }).open();
   await settle();
   await settle();
-  const cardOf = plan => f.get('bobine-line').find(line => line.dataset.id === plan),
-    nameOf = plan => find(cardOf(plan), 'bobine-line-model-name')[0]?.textContent ?? null,
-    // (What is said above its field: a note whole, in its span, beside its first sentence for a low window.)
-    toldOf = plan => find(cardOf(plan), 'bobine-line-reason').map(line => (find(line, 'bobine-line-whole')[0] ?? line).textContent),
-    named = () => f.get('bobine-line').map(line => find(line, 'bobine-line-model-name')[0]?.textContent ?? null),
+  // (0.6.600) No card any more: the model of each take on its take of the timeline (its family, as the panel of
+  // creation
+  // of the Studio is told it), chosen there (editElement). What its card noted of a length its model makes otherwise is
+  // gone with it; why a take cannot be made is said once « Créer » is pressed for it.
+  const familyOf = plan => f.ui.element(plan).family,
     planOf = plan => f.ui.state().montage.plans.find(item => item.id === plan),
-    open = plan => (find(cardOf(plan), 'bobine-line-model')[0].onclick({ stopPropagation() {} }), f.get('bobine-model-menu')[0]),
-    pick = (plan, name) =>
-      open(plan)
-        .children.find(item => find(item, 'bobine-model-name')[0].textContent === name)
-        .onclick({ detail: 1 }),
     laid = gesture => {
       const before = new Set(f.ui.state().montage.plans.map(item => item.id));
       gesture();
@@ -5988,40 +5368,35 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
   // refused, the others that make 4 s named). From an image of start, which MiniMax H3 does not take: pi H3. Of a family
   // this version does not know: MiniMax H3, in a button with its list, its family kept in the file. Towards an image of end
   // for 25 s, which none here makes as it is: LTX 2.5, its download offered (the only one that would).
-  assert.deepEqual(named(), ['MiniMax H3', 'pi H3', 'MiniMax H3', 'LTX 2.5']);
-  assert.deepEqual(toldOf(id(1002)), ['MiniMax H3 fait 4,3 s au moins : la prise fera 4,3 s. Pour 4 s : LTX 2.5.']);
-  // In a low window, its first sentence alone on a line (moodix.css), the whole in its bubble; a screen reader reads the whole.
-  // (0.6.505) There, that line is the bubble of its instants (`is-when`).
-  const note = find(cardOf(id(1002)), 'bobine-line-reason')[0],
-    brief = find(note, 'bobine-line-brief')[0];
+  assert.deepEqual(f.models(), ['MiniMax H3', 'pi H3', 'MiniMax H3', 'LTX 2.5']);
   assert.deepEqual(
-    [note.className, brief.textContent, brief.dataset.tip, brief.attributes['aria-hidden']],
-    [
-      'bobine-line-reason is-note is-when',
-      'MiniMax H3 fait 4,3 s au moins : la prise fera 4,3 s.',
-      'MiniMax H3 fait 4,3 s au moins : la prise fera 4,3 s. Pour 4 s : LTX 2.5.',
-      'true',
-    ],
+    [id(1002), id(1003), id(1004), id(1005)].map(familyOf),
+    ['minimax_h3', 'pi_h3', 'minimax_h3', 'ltx25'],
   );
-  assert.deepEqual([toldOf(id(1003)), toldOf(id(1004)), toldOf(id(1005))], [[], [], []]);
-  assert.deepEqual([planOf(id(1004)).todo.model, find(cardOf(id(1004)), 'bobine-line-model')[0].tagName], ['inconnu', 'BUTTON']);
-  assert.deepEqual(
-    open(id(1004)).children.map(item => [find(item, 'bobine-model-name')[0].textContent, item.attributes['aria-checked']]),
-    [['LTX 2.5', 'false'], ['MiniMax H3', 'true'], ['pi H3', 'false'], ['Wan 2.2', 'false']],
-  );
-  f.pagePress({});
+  assert.equal(planOf(id(1004)).todo.model, 'inconnu');
+  // (Asked as « Créer » counts its takes, which the panel says: once the server answered, all but the one of LTX 2.5.)
+  f.ui.toCreate();
+  await settle();
   for (const asked of [['extend_video', 'minimax-h3'], ['create_video', 'pi-h3'], ['create_video', 'minimax-h3'], ['create_video', 'ltx-25']])
     assert.ok(estimated.some(item => item.join() === asked.join()), asked.join());
-  assert.equal(f.get('bobine-missing').length, 1);
+  assert.equal(f.ui.toCreate(), 3);
   // Wan 2.2 chosen for the take of 6 s: refused in its card, in a length it may have (it makes 5,063 s at most).
-  pick(id(1004), 'Wan 2.2');
-  assert.deepEqual([planOf(id(1004)).todo.model, toldOf(id(1004))], ['wan22', ['Wan 2.2 fait 5 s au plus d’un coup et ne prolonge pas une vidéo : raccourcissez la prise, ou choisissez LTX 2.5 ou MiniMax H3.']]);
+  f.ui.editElement(id(1004), { model: 'wan22' });
+  await f.make(2);
+  assert.deepEqual(
+    [planOf(id(1004)).todo.model, f.states()[2][2]],
+    [
+      'wan22',
+      'Wan 2.2 fait 5 s au plus d’un coup et ne prolonge pas une vidéo : ' +
+        'raccourcissez la prise, ou choisissez LTX 2.5 ou MiniMax H3.',
+    ],
+  );
   // A take laid with a click has no image: Wan 2.2, which animates one, is not given it; it has MiniMax H3, by default.
   const bare = click();
-  assert.deepEqual([bare.todo, nameOf(bare.id)], [{ prompt: '' }, 'MiniMax H3']);
+  assert.deepEqual([bare.todo, familyOf(bare.id)], [{ prompt: '' }, 'minimax_h3']);
   // MiniMax H3 chosen last; an image laid as « une nouvelle prise, qui part de cette image »: MiniMax H3 would leave the
   // image out, so the take has pi H3, which makes 5,17 s at least: said in its card, with those that make 5 s from it.
-  pick(id(1003), 'MiniMax H3');
+  f.ui.editElement(id(1003), { model: 'minimax_h3' });
   assert.equal(planOf(id(1003)).todo.model, 'minimax_h3');
   const started = laid(() => {
     f.get('montage-take').find(tile => tile.dataset.id === id(3)).ondragstart({ dataTransfer: { setData() {} } });
@@ -6030,80 +5405,40 @@ test('(0.6.464, relecture des lots 5 et 6, n° 1, 2, 3 et 8) a take without a mo
     target.ondragover(over);
     target.ondrop({ ...event(0), stopPropagation() {} });
   });
-  assert.deepEqual([started.todo, started.photos, nameOf(started.id)], [{ prompt: '' }, { start: image(3) }, 'pi H3']);
-  assert.deepEqual(toldOf(started.id), ['pi H3 fait 5,2 s au moins : la prise fera 5,2 s. Pour 5 s : LTX 2.5 ou Wan 2.2.']);
-  // A take laid with a click now: MiniMax H3 makes it as it is.
-  const after = click();
-  assert.deepEqual([after.todo, nameOf(after.id), toldOf(after.id)], [{ prompt: '', model: 'minimax_h3' }, 'MiniMax H3', ['MiniMax H3 fait 5,2 s au moins : la prise fera 5,2 s. Pour 5 s : LTX 2.5.']]);
+  assert.deepEqual(
+    [started.todo, started.photos, familyOf(started.id)],
+    [{ prompt: '' }, { start: image(3) }, 'pi_h3'],
+  );
+  // A take laid with a click now: MiniMax H3 makes it as it is. (0.6.600) Set aside below: the model chosen in the
+  // panel
+  // is not the one the next takes are made with.
 });
 
-test('(0.6.464, relecture des lots 5 et 6, n° 5 et 7) a model chosen with the keyboard gives the keys back to the model of its card, with the mouse to the desk; the instants of a card go to a second line rather than under its model', async () => {
+// (0.6.600, B04) The model chosen in the panel for a take of the bobine is the one of the takes laid next.
+test('(0.6.600) the model chosen in the panel for a take of the bobine is the one of the next ones', async () => {
   const models = bobineModels(),
     byFamily = Object.fromEntries(models.map(model => [model.family, model])),
-    stored = {
-      schemaVersion: 1,
-      id: id(1010),
-      name: 'La nuit',
-      format: '16:9',
-      width: 1344,
-      height: 768,
-      fps: 24,
-      sounds: [],
-      plans: [
-        { id: id(1011), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 },
-        { id: id(1012), at: 6, kind: 'video', todo: { prompt: 'Il se lève.' }, from: 0, to: 6, frame: 'fit', volume: 1 },
-      ],
-    };
-  const f = await setup({
-    stored: [stored],
-    videoModels: () => models,
-    modelFor: (verb, family) => byFamily[family]?.[verb]?.id ?? null,
-    longestFor: (verb, family) => byFamily[family]?.[verb]?.longest ?? null,
-    estimate: async () => ({ workflowName: 'LTX 2.5' }),
-  }).open();
-  await settle();
-  const model = () => find(f.get('bobine-line')[0], 'bobine-line-model')[0],
-    choose = (name, detail) => {
-      model().onclick({ stopPropagation() {} });
-      f.get('bobine-model-menu')[0]
-        .children.find(item => find(item, 'bobine-model-name')[0].textContent === name)
-        .onclick({ detail });
-    },
-    family = () => f.ui.state().montage.plans[1].todo.model;
-  // With the keyboard (Entrée: a click of no detail): MiniMax H3, the keys on the model of the card, drawn again with it.
-  const was = model();
-  choose('MiniMax H3', 0);
-  assert.deepEqual([family(), find(model(), 'bobine-line-model-name')[0].textContent, model() !== was, f.focused() === model()], ['minimax_h3', 'MiniMax H3', true, true]);
-  // The one it has chosen again: as Échap, the keys back to it.
-  choose('MiniMax H3', 0);
-  assert.deepEqual([family(), f.focused() === model()], ['minimax_h3', true]);
-  // With the mouse: to the desk, where the space bar reads the film.
-  choose('LTX 2.5', 1);
-  assert.deepEqual([family(), f.focused() === f.root], ['ltx25', true]);
-  // Its instants, its parts and its state: on a second line when they do not hold beside its model (moodix.css).
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = css.match(/\n\.bobine-line-sub \{[^}]*\}/)[0];
-  assert.match(rule, /flex-wrap: wrap;/);
-  assert.match(rule, /gap: 3px 8px;/);
-  // (n° 3) The note of a take its model makes longer, in a low window: its first sentence on a line, its field one line high
-  // first, as without it (a card of 164 px in a list of 167 at 1280 × 720, where it was 201 px).
-  const low = css.slice(css.indexOf('#bobine-view .bobine-line-reason.is-note {'), css.indexOf('}', css.indexOf('.bobine-line:has(.bobine-line-reason.is-note) textarea')) + 1);
-  assert.match(css.slice(css.lastIndexOf('@media (max-height: 800px)', css.indexOf('#bobine-view .bobine-line-reason.is-note {'))), /^@media \(max-height: 800px\) \{/);
-  assert.match(low, /white-space: nowrap;\n    overflow: hidden;\n    text-overflow: ellipsis;/);
-  assert.match(low, /textarea\.bobine-line-words \{\n    min-height: calc\(1lh \+ 18px\);/);
-  assert.match(css, /\n\.bobine-missing-brief,\n\.bobine-line-brief \{\n  display: none;/);
+    f = await setup({
+      videoModels: () => models,
+      modelFor: (verb, family) => byFamily[family]?.[verb]?.id ?? null,
+      longestFor: (verb, family) => byFamily[family]?.[verb]?.longest ?? null,
+      estimate: async () => ({ workflowName: 'LTX 2.5' }),
+    }).open();
+  f.lanes()[0].onclick({ clientX: 300, target: f.lanes()[0] });
+  f.ui.editElement(f.todos()[0].id, { model: 'minimax_h3' });
+  f.lanes()[0].onclick({ clientX: 990, target: f.lanes()[0] });
+  assert.deepEqual(f.todos().map(plan => plan.todo.model), ['minimax_h3', 'minimax_h3']);
 });
 
+// (0.6.600) The list of the models of a card of « À créer » (the keys after a model chosen, its instants on a second
+// line, the note of a low window) is gone with it: the model of a take of the bobine is the panel’s.
+
 test('(0.6.464, relecture des lots 5 et 6, n° 9) the models are read again once a download made in the Bobine ends, or the settings closed: the model there is no longer in amber in their list, and a take without a model of its own has it again', async () => {
+  // (0.6.600) No download in the Bobine any more (it is the Studio's): its models read again once the settings close (a
+  // model downloaded in Paramètres › Modèles, or by the Studio), and a take without a model of its own has it again.
   const GB = 1024 ** 3,
     offer = { workflowId: 'ltx-25', files: [{ file: 'ltx-2.5.safetensors', size: 20 * GB, license: { name: 'Apache 2.0' } }], bytes: 20 * GB, left: 20 * GB, needsToken: false, page: '' },
-    job = { state: 'idle' },
     relists = [],
-    downloads = route => {
-      if (route === 'downloads/start') Object.assign(job, { state: 'running', workflowId: 'ltx-25', name: 'LTX 2.5', received: 0, total: 20 * GB });
-      return structuredClone(route === 'downloads' ? { job } : job);
-    },
     stored = {
       schemaVersion: 1,
       id: id(1020),
@@ -6124,7 +5459,6 @@ test('(0.6.464, relecture des lots 5 et 6, n° 9) the models are read again once
   const byFamily = family => models.find(model => model.family === family),
     f = await setup({
       stored: [stored],
-      downloads,
       videoModels: () => models,
       modelFor: (verb, family) => byFamily(family)?.[verb]?.id ?? null,
       longestFor: (verb, family) => byFamily(family)?.[verb]?.longest ?? null,
@@ -6136,26 +5470,27 @@ test('(0.6.464, relecture des lots 5 et 6, n° 9) the models are read again once
     }).open();
   await settle();
   await settle();
-  const named = () => f.get('bobine-line').map(line => find(line, 'bobine-line-model-name')[0].textContent),
-    amber = () => {
-      find(f.get('bobine-line')[0], 'bobine-line-model')[0].onclick({ stopPropagation() {} });
-      const said = f.get('bobine-model-menu')[0].children.filter(item => item.dataset.missing === 'true').map(item => find(item, 'bobine-model-name')[0].textContent);
-      f.pagePress({});
-      return said;
-    };
   // LTX 2.5 lacking: LTX 2.5 for the take of 25 s towards an image of end, which none here makes as it is; MiniMax H3 for
-  // its suite, the first here that makes one.
-  assert.deepEqual([named(), amber(), f.get('bobine-go-download').length], [['LTX 2.5', 'MiniMax H3'], ['LTX 2.5'], 1]);
-  // Downloaded from « À créer » to its end: their list read again; LTX 2.5 for both, as before it lacked.
-  f.get('bobine-go-download')[0].onclick();
+  // its suite, the first here that makes one. Nothing to create meanwhile.
+  f.ui.toCreate();
   await settle();
+  assert.deepEqual(
+    [f.models(), f.todos().map((_, at) => f.element(at).family), f.ui.toCreate()],
+    [['LTX 2.5', 'MiniMax H3'], ['ltx25', 'minimax_h3'], 0],
+  );
+  // Downloaded meanwhile, the settings closed: their list read again; LTX 2.5 for both, as before it lacked.
   here = true;
-  job.state = 'done';
-  await f.later({ ms: 1000 });
+  f.ui.toolsChanged();
   await settle();
   await settle();
-  assert.deepEqual([relists, named(), amber(), f.get('bobine-go-download').length, f.go()], [[true], ['LTX 2.5', 'LTX 2.5'], [], 0, 'Créer 4 prises']);
-  // The settings closed (a model downloaded in Paramètres › Modèles): read again too.
+  assert.deepEqual(
+    [relists, f.models(), f.todos().map((_, at) => f.element(at).family)],
+    [[true], ['LTX 2.5', 'LTX 2.5'], ['ltx25', 'ltx25']],
+  );
+  f.ui.toCreate();
+  await settle();
+  assert.equal(f.ui.toCreate(), 4);
+  // Closed again: read again too.
   f.ui.toolsChanged();
   await settle();
   assert.equal(relists.length, 2);
@@ -6198,86 +5533,45 @@ test('(0.6.462, Bobine Pro, B05) the subjects of a take to create: after its sta
     create: wanted => (asked.push(structuredClone(wanted)), new Promise(() => {})),
   }).open();
   await settle();
-  const press = target => target.onclick({ stopPropagation() {} }),
-    todo = () => f.ui.state().montage.plans[2].todo,
-    carry = n => f.get('montage-take').find(tile => tile.dataset.id === id(n)).ondragstart({ dataTransfer: { setData() {} } }),
-    drop = target => target.ondrop({ preventDefault() {}, stopPropagation() {} }),
-    faces = () => find(f.get('montage-piece').find(piece => String(piece.className).includes('is-todo') && find(piece, 'montage-piece-subjects').length) ?? f.root, 'montage-piece-subject').map(face => [face.style.backgroundImage, face.dataset.left]);
-  // The suite: « À prolonger », its end empty; the new take: its start empty, its end. No subject yet.
-  assert.deepEqual([f.pieces(), f.holes()], [[['À prolonger', 'Fin', '+'], ['Début', 'Fin', '+']], [['Fin'], ['Début']]]);
-  // A suite to LTX 2.5 takes no subject beside the video it continues: « Sujet » greyed, why, and who does.
-  press(f.adder(0));
-  assert.deepEqual(f.choices()[2], ['Sujet', '', 'LTX 2.5 ne prend pas de sujet dans une suite. Pour une suite avec des sujets : MiniMax H3.']);
-  press(f.adder(0));
-  // Dropped on its card: refused in those words.
-  carry(7);
-  drop(f.get('bobine-line')[0]);
-  assert.deepEqual([f.notices.at(-1), f.ui.state().montage.plans[1].todo.subjects], ['LTX 2.5 ne prend pas de sujet dans une suite. Pour une suite avec des sujets : MiniMax H3.', undefined]);
-  // The new take: « Sujet », up to two with LTX 2.5; « Créations du projet », the one taken is its first subject.
-  press(f.adder(1));
-  assert.deepEqual(f.choices()[2], ['Sujet', 'jusqu’à 2', '']);
-  f.choose('Sujet');
-  assert.equal(f.menu().attributes['aria-label'], 'Sujet : créations du projet');
-  f.get('bobine-pick-item').find(pick => pick.attributes['aria-label'] === 'Prendre : Prise 6').onclick();
-  assert.deepEqual([todo().subjects, f.pieces()[1]], [[image(6)], ['Début', 'Fin', 'Sujet 1', '+']]);
-  const first = f.piece(1, 'Sujet 1');
-  assert.deepEqual([first.children[0].children[0].src, first.attributes['aria-label'], first.dataset.tip, first.dataset.subject, first.dataset.left], ['/thumb/6', 'Sujet 1 · Prise 6', 'Sujet 1 · Prise 6', '0', undefined]);
-  // Dropped on its card: one more; on its empty start, its start (as on the track Images).
-  carry(7);
-  drop(f.get('bobine-line')[1]);
-  carry(3);
-  drop(f.piece(1, 'Début'));
-  assert.deepEqual([todo().subjects, f.ui.state().montage.plans[2].photos, f.pieces()[1], f.holes()[1]], [[image(6), image(7)], { start: image(3), end: image(5) }, ['Début', 'Fin', 'Sujet 1', 'Sujet 2', '+'], []]);
-  // Small on its take of the timeline, not on the track Images.
+  // (0.6.600) Given in the panel of creation of the Studio (its references: editElement), no longer chosen in a card
+  // of « À créer » nor dropped on it: kept in the take, small on its take of the timeline, sent under their role; those
+  // its model does not take dimmed there, never thrown away.
+  const todo = () => f.ui.state().montage.plans[2].todo,
+    faces = () =>
+      find(f.plans()[2], 'montage-piece-subject').map(face => [face.style.backgroundImage, face.dataset.left]),
+    given = subjects => f.ui.editElement(id(993), { subjects });
+  // Two with LTX 2.5: kept in the take, small on its take of the timeline, not on the track Images.
+  given([image(6), image(7)]);
+  assert.deepEqual([todo().subjects, f.element(1).subjects], [[image(6), image(7)], [image(6), image(7)]]);
   assert.deepEqual(faces(), [['url("/thumb/6")', 'false'], ['url("/thumb/7")', 'false']]);
-  assert.deepEqual(laid(f).map(pin => pin.style.backgroundImage), ['url("/thumb/3")', 'url("/thumb/5")']);
-  // Nothing left to add with LTX 2.5: « + » greyed, why in its bubble, who takes more; pressed, nothing opens.
-  const full = f.adder(1);
-  assert.deepEqual([full.attributes['aria-disabled'], full.disabled, full.dataset.tip], ['true', false, 'Rien d’autre à ajouter avec LTX 2.5 : MiniMax H3 prend jusqu’à 3 sujets.']);
-  press(full);
-  assert.equal(f.menu(), undefined);
-  // To MiniMax H3: its images kept, greyed; one more subject, its third.
-  const pick = name => {
-    find(f.get('bobine-line')[1], 'bobine-line-model')[0].onclick({ stopPropagation() {} });
-    f.get('bobine-model-menu')[0].children.find(item => find(item, 'bobine-model-name')[0].textContent === name).onclick();
-  };
-  pick('MiniMax H3');
-  assert.deepEqual([f.piece(1, 'Début').dataset.left, f.piece(1, 'Fin').dataset.left, f.adder(1).attributes['aria-disabled']], ['true', 'true', undefined]);
-  press(f.adder(1));
-  assert.deepEqual(f.choices()[2], ['Sujet', 'jusqu’à 3', '']);
-  f.choose('Sujet');
-  // (Its subjects marked among the images of the project.)
-  assert.deepEqual(f.get('bobine-pick-item').map(item => item.attributes['aria-pressed']), ['false', 'false', 'true', 'true', 'false']);
-  f.get('bobine-pick-item').find(item => item.attributes['aria-label'] === 'Prendre : Prise 8').onclick();
+  assert.deepEqual(laid(f).map(pin => pin.style.backgroundImage), ['url("/thumb/5")']);
+  // To MiniMax H3: one more subject, its third.
+  f.ui.editElement(id(993), { model: 'minimax_h3' });
+  given([image(6), image(7), image(8)]);
   assert.deepEqual(todo(), { prompt: 'Il se lève.', model: 'minimax_h3', subjects: [image(6), image(7), image(8)] });
-  // Back to LTX 2.5: the third greyed, why in its bubble, kept; dimmed on its take too.
-  pick('LTX 2.5');
-  const third = f.piece(1, 'Sujet 3');
-  assert.deepEqual([todo().subjects.length, third.dataset.left, third.dataset.tip], [3, 'true', 'LTX 2.5 prend 2 sujets au plus : celui-ci reste là, mais n’est pas envoyé.']);
-  assert.deepEqual(faces().map(face => face[1]), ['false', 'false', 'true']);
-  // A subject pressed: « Changer… » and « Retirer le sujet ». The first taken away, the third is the second, sent.
-  press(f.piece(1, 'Sujet 1'));
-  assert.deepEqual([f.menu().attributes['aria-label'], f.choices().map(choice => choice[0])], ['Sujet 1', ['Changer…', 'Retirer le sujet']]);
-  f.choose('Retirer le sujet');
-  assert.deepEqual([todo().subjects, f.piece(1, 'Sujet 2').dataset.left], [[image(7), image(8)], undefined]);
-  // « Changer… »: the one it has marked; another takes its place.
-  press(f.piece(1, 'Sujet 2'));
-  f.choose('Changer…');
-  assert.equal(f.menu().attributes['aria-label'], 'Sujet 2 : créations du projet');
-  assert.deepEqual(f.get('bobine-pick-item').map(item => item.attributes['aria-pressed']), ['false', 'false', 'false', 'false', 'true']);
-  f.get('bobine-pick-item').find(item => item.attributes['aria-label'] === 'Prendre : Prise 6').onclick();
-  assert.deepEqual(todo().subjects, [image(7), image(6)]);
-  // Dropped on a subject: it takes its place.
-  carry(8);
-  drop(f.piece(1, 'Sujet 1'));
-  assert.deepEqual(todo().subjects, [image(8), image(6)]);
+  // Back to LTX 2.5: the third kept, dimmed on its take.
+  f.ui.editElement(id(993), { model: 'ltx25' });
+  assert.deepEqual([todo().subjects.length, faces().map(face => face[1])], [3, ['false', 'false', 'true']]);
+  // The first taken away: the third is the second, sent.
+  given([image(7), image(8)]);
+  assert.deepEqual([todo().subjects, faces().map(face => face[1])], [[image(7), image(8)], ['false', 'false']]);
+  // Nine at most (what MiniMax H3 takes); none: no subject kept.
+  given(Array.from({ length: 12 }, () => image(6)));
+  assert.equal(todo().subjects.length, 9);
+  given([]);
+  assert.equal(todo().subjects, undefined);
+  given([image(8), image(6)]);
   // Created: its subjects under their role, with its images, to LTX 2.5.
-  f.goMain().onclick();
+  f.ui.editElement(id(993), { photos: { start: image(3), end: image(5) } });
+  void f.make(1);
   await settle();
   assert.deepEqual([asked[0].verb, asked[0].args.workflow, asked[0].args.start_image, asked[0].args.end_image, asked[0].args.reference], ['create_video', 'ltx-25', { output: id(3) }, { output: id(5) }, [{ output: id(8) }, { output: id(6) }]]);
 });
 
-test('(0.6.466, relecture du lot 7) an image refused where it is dropped leaves the track Images at rest; once a list of a piece has chosen, the keys go to the desk (mouse) or back to that piece (keyboard); a take made in parts says its subjects go to its first part alone; its model leaves its subjects their place on its take; the list of the models counts no subject without their LoRA', async () => {
+test('(0.6.466, relecture du lot 7, n° 2) its model leaves the subjects of a take their place on it', async () => {
+  // (0.6.600) What else this test read was in a card of « À créer » (an image refused on a card, the keys after a list
+  // of
+  // a piece, the note of subjects made in parts, the list of the models): gone with it.
   const image = n => ({ conversationId: C, runId: id(n), output: 0 }),
     stored = {
       schemaVersion: 1,
@@ -6307,36 +5601,6 @@ test('(0.6.466, relecture du lot 7) an image refused where it is dropped leaves 
       estimate: async () => ({ workflowName: 'LTX 2.5' }),
     }).open();
   await settle();
-  const press = target => target.onclick({ stopPropagation() {} }),
-    tile = n => f.get('montage-take').find(item => item.dataset.id === id(n)),
-    carry = n => tile(n).ondragstart({ dataTransfer: { setData() {} } }),
-    drop = target => target.ondrop({ preventDefault() {}, stopPropagation() {} }),
-    atRest = () => [f.photos().dataset.carrying, f.get('is-new').length],
-    toldOf = at => find(f.get('bobine-line')[at], 'bobine-line-reason').map(line => (find(line, 'bobine-line-whole')[0] ?? line).textContent),
-    todo = () => f.ui.state().montage.plans[3].todo,
-    pick = (name, more) => f.get('bobine-pick-item').find(item => item.attributes['aria-label'] === 'Prendre : ' + name).onclick(more),
-    // (A choice of a list: with the mouse, a click of one; with the keyboard, Entrée, a click of none.)
-    choose = (name, detail) => f.menu().children.find(item => find(item, 'bobine-piece-choice')[0]?.textContent === name).onclick({ detail });
-  // (n° 1) Carried, the image lights the track Images; dropped on a suite to LTX 2.5, which takes no subject: refused in
-  // those words, and the track at rest again. Dropped on a subject it is already beside: the same.
-  carry(8);
-  assert.deepEqual(atRest(), ['true', 1]);
-  drop(f.get('bobine-line')[0]);
-  assert.deepEqual([f.notices.at(-1), atRest()], ['LTX 2.5 ne prend pas de sujet dans une suite. Pour une suite avec des sujets : MiniMax H3.', ['false', 0]]);
-  tile(8).ondragend();
-  assert.deepEqual(atRest(), ['false', 0]);
-  carry(7);
-  drop(f.piece(1, 'Sujet 1'));
-  assert.deepEqual([f.notices.at(-1), atRest(), f.ui.state().montage.plans[2].todo.subjects], ['Cette image est déjà le sujet 2 de cette prise.', ['false', 0], [image(6), image(7)]]);
-  tile(7).ondragend();
-  // (n° 3) Made in three parts by LTX 2.5, whose suites take no subject: said in its card before it is asked, the model that
-  // takes them in all its parts named; in a low window, its first sentence. With MiniMax H3, each part has them: nothing.
-  assert.deepEqual([toldOf(0), toldOf(1), toldOf(2)], [[], ['LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s). Pour toutes les parties : MiniMax H3.'], []]);
-  const brief = find(f.get('bobine-line')[1], 'bobine-line-brief')[0];
-  assert.deepEqual([brief.textContent, brief.dataset.tip], ['LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s).', 'LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s). Pour toutes les parties : MiniMax H3.']);
-  find(f.get('bobine-line')[1], 'bobine-line-model')[0].onclick({ stopPropagation() {} });
-  f.get('bobine-model-menu')[0].children.find(item => find(item, 'bobine-model-name')[0].textContent === 'MiniMax H3').onclick({ detail: 1 });
-  assert.deepEqual([f.ui.state().montage.plans[2].todo.model, toldOf(1), find(f.get('bobine-line')[1], 'bobine-line-parts')[0].textContent], ['minimax_h3', [], '2 × 12.50 s']);
   // (n° 2) On the timeline, how many subjects each take to create has: its model's name leaves them their place
   // (moodix.css, measured in the page), or goes when less than 30 px would be left to it.
   assert.deepEqual(f.plans().map(piece => piece.dataset.subjects), [undefined, undefined, '2', '1']);
@@ -6346,88 +5610,40 @@ test('(0.6.466, relecture du lot 7) an image refused where it is dropped leaves 
     assert.match(css, new RegExp(`\\n#bobine-view \\.montage-piece\\[data-subjects='${n}'\\] > \\.montage-piece-model \\{\\n  max-width: calc\\(100% - ${21 * n + 19}px\\);\\n\\}`));
   for (let n = 2; n <= 9; n++)
     assert.match(css, new RegExp(`\\n@container \\(max-width: ${21 * n + 48}\\.98px\\) \\{\\n  #bobine-view \\.montage-piece\\[data-subjects='${n}'\\] > \\.montage-piece-model \\{\\n    display: none;`));
-  // (n° 5, and n° 7 of the lots 5 and 6) The keys once a list of a piece has chosen. With the keyboard: « Changer… », then an
-  // image of the project: back to its subject, drawn again.
-  press(f.piece(2, 'Sujet 1'));
-  choose('Changer…', 0);
-  pick('Prise 8');
-  assert.deepEqual([todo().subjects, f.focused() === f.piece(2, 'Sujet 1')], [[image(8)], true]);
-  // With the mouse, « Retirer le sujet »: to the desk, where the space bar reads the film.
-  press(f.piece(2, 'Sujet 1'));
-  choose('Retirer le sujet', 1);
-  assert.deepEqual([todo().subjects, f.focused() === f.root], [undefined, true]);
-  // With the keyboard, « Retirer l’image de fin »: to its place, drawn empty.
-  press(f.piece(2, 'Fin'));
-  choose('Retirer l’image de fin', 0);
-  assert.deepEqual([f.ui.state().montage.plans[3].photos, f.focused() === f.piece(2, 'Fin'), f.focused().className], [undefined, true, 'bobine-piece is-empty']);
-  // With the mouse, an image in that empty place: to the desk.
-  press(f.piece(2, 'Fin'));
-  pick('Prise 5', { detail: 1 });
-  assert.deepEqual([f.ui.state().montage.plans[3].photos, f.focused() === f.root], [{ end: image(5) }, true]);
-  // With the keyboard, « + », « Sujet », an image: back to « + ». The same image again, refused: back to « + » all the same.
-  press(f.adder(2));
-  f.choose('Sujet');
-  pick('Prise 7');
-  assert.deepEqual([todo().subjects, f.focused() === f.adder(2)], [[image(7)], true]);
-  press(f.adder(2));
-  f.choose('Sujet');
-  pick('Prise 7');
-  assert.deepEqual([f.notices.at(-1), todo().subjects, f.focused() === f.adder(2)], ['Cette image est déjà le sujet 1 de cette prise.', [image(7)], true]);
-  // With the keyboard, « Retirer le sujet » of its only subject: no piece left at its place, to « + ».
-  press(f.piece(2, 'Sujet 1'));
-  choose('Retirer le sujet', 0);
-  assert.deepEqual([todo().subjects, f.focused() === f.adder(2)], [undefined, true]);
-  // (n° 4) A workflow of LTX 2.5 without the LoRA of its subjects: its list no longer says « 2 sujets ».
-  const takes = () => {
-    find(f.get('bobine-line')[2], 'bobine-line-model')[0].onclick({ stopPropagation() {} });
-    const said = f.get('bobine-model-menu')[0].children.map(item => find(item, 'bobine-model-takes')[0].textContent);
-    f.pagePress({});
-    return said;
-  };
-  assert.deepEqual(takes(), ['Début, fin, 2 sujets, son', '3 sujets, son', 'Début, fin, son', 'Début seulement, sans son']);
-  models = models.map(model => (model.family === 'ltx25' ? { ...model, create_video: { ...model.create_video, roles: { ...model.create_video.roles, reference: { count: 2, lora: false } } } } : model));
-  assert.deepEqual(takes()[0], 'Début, fin, son');
 });
 
 // ------------------------------------------------------------------ (0.6.475) Défauts de la Bobine du 27/11
 test('(0.6.475, défauts de la Bobine, n° 1) the wand and the Éclipse beside « Créer », greyed, say why in their bubble, as « Créer » does; lit, what they do; their names stay what they do', async () => {
-  const wandTip = 'Enrichir : Moodix AI détaille le texte d’une prise (cadre, lumière, mouvement) ; Échap pour finir',
-    agentTip = 'Moodix AI écrit ce qui se passe dans les prises sans texte',
-    enrich = () => new Promise(() => {}),
+  // (0.6.600) No wand any more; the Éclipse in the fil, greyed with why in its bubble, lit with what it does.
+  const lit = 'Moodix AI écrit les prises sans texte, d’après leurs images',
     { write } = pen();
   // Every take to create has its text: the Éclipse has nothing to write (it said « Moodix AI écrit ce qui se passe dans
-  // les prises sans texte »); the wand is lit.
-  let { f } = await series({ write, more: { enrich } });
-  const wand = () => f.get('bobine-go-wand')[0],
-    agent = () => f.get('bobine-go-agent')[0],
+  // les prises sans texte »).
+  let { f } = await series({ write });
+  const agent = () => f.get('bobine-write')[0],
     tipOf = part => [part.disabled, part.title];
-  assert.deepEqual([tipOf(agent()), agent().attributes['aria-label']], [[true, 'Toutes les prises à créer ont déjà un texte : rien à écrire.'], agentTip]);
-  assert.deepEqual(tipOf(wand()), [false, wandTip]);
-  // The wand in the hand: the Éclipse waits for it to be put down.
-  wand().onclick();
-  assert.deepEqual(tipOf(agent()), [true, 'Le mode Enrichir est ouvert : Échap, ou la baguette, pour le fermer.']);
-  f.pageKey('Escape');
-  assert.equal(agent().title, 'Toutes les prises à créer ont déjà un texte : rien à écrire.');
-  // No text yet: the wand has nothing to enrich, near the words it says when an empty text is clicked; the Éclipse is
-  // lit.
-  ({ f } = await series({ texts: ['', ''], write, more: { enrich } }));
-  assert.deepEqual([tipOf(wand()), wand().attributes['aria-label']], [[true, 'Un texte vide ne s’enrichit pas : écrivez d’abord ce qui se passe dans une prise.'], wandTip]);
-  assert.deepEqual(tipOf(agent()), [false, agentTip]);
-  // A text written, the panel not drawn again: the wand lit, its bubble what it does.
-  f.write(0, 'Il lève les yeux.');
-  assert.deepEqual(tipOf(wand()), [false, wandTip]);
-  // While Moodix AI writes: why, in the words the bobine says it.
+  assert.deepEqual(
+    [tipOf(agent()), agent().attributes['aria-label']],
+    [[true, 'Toutes les prises à créer ont leur texte.'], 'Moodix AI écrit les prises sans texte'],
+  );
+  // No text yet: lit, its bubble what it does.
+  ({ f } = await series({ texts: ['', ''], write }));
+  assert.deepEqual(tipOf(agent()), [false, lit]);
+  // While Moodix AI writes: (0.6.600) its « Arrêter ».
   agent().onclick();
   await settle();
-  const writing = 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.';
-  assert.deepEqual([tipOf(agent()), tipOf(wand())], [[true, writing], [true, writing]]);
+  assert.deepEqual(tipOf(agent()), [false, 'Arrêter : Moodix AI écrit les prises sans texte']);
   // A work outside the Bobine: its words, as « Créer » says them.
   const outside = 'Une vidéo du Chat est en cours : attendez sa fin.';
-  ({ f } = await series({ texts: ['', 'Il regarde la mer.'], write, more: { enrich, busyWith: () => outside } }));
-  assert.deepEqual([tipOf(agent()), tipOf(wand()), f.goMain().dataset.tip], [[true, outside], [true, outside], outside]);
-  // Nothing to create: both say it, as « Créer ».
-  f = await setup({ write, enrich, create: () => new Promise(() => {}) }).open();
-  assert.deepEqual([tipOf(agent()), tipOf(wand()), f.goMain().dataset.tip], [[true, 'Aucune prise à créer dans cette bobine.'], [true, 'Aucune prise à créer dans cette bobine.'], 'Aucune prise à créer dans cette bobine.']);
+  ({ f } = await series({ texts: ['', 'Il regarde la mer.'], write, more: { busyWith: () => outside } }));
+  assert.deepEqual(tipOf(agent()), [true, outside]);
+});
+
+// (0.6.600) The Éclipse of a bobine with no take to create says so (partWhy, 0.6.475).
+test('(0.6.600) the Éclipse of a bobine with nothing to create says so in its bubble', async () => {
+  const f = await setup({ write: pen().write, create: () => new Promise(() => {}) }).open();
+  const agent = f.get('bobine-write')[0];
+  assert.deepEqual([agent.disabled, agent.title], [true, 'Aucune prise à créer dans cette bobine.']);
 });
 
 test('(0.6.475, défauts de la Bobine, n° 2) a bobine never put in the Archives has no point on « Enregistrer », opened or changed: its bubble says what the button does; put there, then changed, its point', async () => {
@@ -6447,59 +5663,8 @@ test('(0.6.475, défauts de la Bobine, n° 2) a bobine never put in the Archives
   assert.deepEqual(said(), ['Enregistrer', false, 'true', 'Enregistrer la bobine dans les Archives : elle a changé depuis']);
 });
 
-test('(0.6.475, défauts de la Bobine, n° 3) made in parts, the note of its subjects is the bubble of its parts in a low window, its line kept for a screen reader; the other notes stay on their line', async () => {
-  const image = n => ({ conversationId: C, runId: id(n), output: 0 }),
-    stored = {
-      schemaVersion: 1,
-      id: id(1070),
-      name: 'Parties',
-      format: '16:9',
-      width: 1344,
-      height: 768,
-      fps: 24,
-      sounds: [],
-      plans: [
-        { id: id(1071), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 },
-        // (25 s: three parts of 8,33 s with LTX 2.5, whose suites take no subject.)
-        { id: id(1072), at: 5, kind: 'video', todo: { prompt: 'La barque s’éloigne.', subjects: [image(5), image(6)] }, from: 0, to: 25, frame: 'fit', volume: 1 },
-        // (2 s with MiniMax H3, which makes 5,17 s at least: its note stays on its line, it has no parts.)
-        { id: id(1073), at: 30, kind: 'video', todo: { prompt: 'Un regard.', model: 'minimax_h3' }, from: 0, to: 2, frame: 'fit', volume: 1 },
-      ],
-    },
-    models = bobineModels(),
-    byFamily = family => models.find(model => model.family === family),
-    f = await setup({
-      stored: [stored],
-      extra: photos(),
-      videoModels: () => models,
-      modelFor: (verb, family) => byFamily(family)?.[verb]?.id ?? null,
-      longestFor: (verb, family) => byFamily(family)?.[verb]?.longest ?? null,
-      estimate: async () => ({ workflowName: 'LTX 2.5' }),
-    }).open();
-  await settle();
-  const [parted, short] = f.get('bobine-line'),
-    note = 'LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s). Pour toutes les parties : MiniMax H3.';
-  // Its parts, « 3 × 08.33 s », carry the whole note in their bubble; its line is the one only a low window hides.
-  const parts = find(parted, 'bobine-line-parts')[0];
-  assert.deepEqual([parts.textContent, parts.dataset.tip], ['3 × 08.33 s', note]);
-  assert.deepEqual(find(parted, 'bobine-line-reason').map(line => [line.className, find(line, 'bobine-line-whole')[0].textContent]), [['bobine-line-reason is-note is-parts', note]]);
-  // A take made at once: no parts, its note on its line as before. (0.6.505) In a low window, the bubble of its
-  // instants.
-  assert.deepEqual(
-    [find(short, 'bobine-line-parts').length, find(short, 'bobine-line-reason').map(line => line.className)],
-    [0, ['bobine-line-reason is-note is-when']],
-  );
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    at = css.indexOf('  #bobine-view .bobine-line-reason.is-note.is-parts {'),
-    rule = css.slice(at, css.indexOf('}', css.indexOf('#bobine-view .bobine-line-parts[data-tip] {', at)) + 1);
-  assert.ok(at > 0, 'its rule');
-  // (In the block of a low window, not after it.)
-  const media = css.lastIndexOf('@media (max-height: 800px) {', at);
-  assert.equal([...css.slice(media, at)].reduce((depth, char) => depth + (char === '{') - (char === '}'), 0), 1, 'in a low window');
-  assert.match(rule, /\{\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    margin: -1px;\n    overflow: hidden;\n    clip: rect\(0, 0, 0, 0\);/);
-  assert.match(rule, /#bobine-view \.bobine-line-parts\[data-tip\] \{\n    color: var\(--warning\);\n  \}$/);
-});
+// (0.6.600) The notes of a card of « À créer » (its subjects that go to its first part alone, in the bubble of its
+// parts in a low window) are gone with it.
 
 test('(0.6.475, défauts de la Bobine, n° 4) the models read again before the Bobine is ever drawn (a download of a card of the Chat ended): the list drawn after says the model there', async () => {
   const GB = 1024 ** 3,
@@ -6538,9 +5703,10 @@ test('(0.6.475, défauts de la Bobine, n° 4) the models read again before the B
   assert.deepEqual(relists, [true]);
   await f.open();
   await settle();
-  find(f.get('bobine-line')[0], 'bobine-line-model')[0].onclick({ stopPropagation() {} });
-  const amber = f.get('bobine-model-menu')[0].children.filter(item => item.dataset.missing === 'true').map(item => find(item, 'bobine-model-name')[0].textContent);
-  assert.deepEqual([amber, f.get('bobine-go-download').length, f.go()], [[], 0, 'Créer 1 prise']);
+  // (0.6.600) Its model on its take, and « Créer » counts the take: LTX 2.5 is there.
+  f.ui.toCreate();
+  await settle();
+  assert.deepEqual([f.models(), f.element(0).family, f.ui.toCreate()], [['LTX 2.5'], 'ltx25', 1]);
 });
 
 test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its model does not take stays, greyed, why in its bubble in the words of its card; an image dropped there, or beside it on the track, is refused with them', async () => {
@@ -6591,10 +5757,7 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
     ['montage-photo is-start is-slot', '', '', 'Image de début, prise de 15.00 à 20.00 : glissez une image ici'],
     ['montage-photo is-end is-slot', '', '', 'Image de fin, prise de 15.00 à 20.00 : glissez une image ici'],
   ]);
-  // The words of its card: what its « + » says of the same place.
-  f.adder(0).onclick({ stopPropagation() {} });
-  assert.deepEqual(f.choices().slice(0, 2).map(choice => choice[2]), [start, end]);
-  f.pagePress({});
+  // The words of its card: what its « + » says of the same place. (0.6.600) No card any more.
   // Carried, an image does not light a greyed place; dropped there, it is refused with why, nothing laid.
   const tile = n => f.get('montage-take').find(item => item.dataset.id === id(n)),
     carry = n => tile(n).ondragstart({ dataTransfer: { setData() {} } }),
@@ -6662,95 +5825,10 @@ async function cssRules(head, last) {
   return { css, at, depth, rule: at < 0 ? '' : css.slice(at, css.indexOf('}', css.indexOf(last, at)) + 1) };
 }
 
-test(
-  '(0.6.505, petits défauts, n° 2) made longer by its model, the note of a take is the bubble of its instants in a ' +
-    'low window, in amber, its line kept for a screen reader; one made in parts keeps that of its parts',
-  async () => {
-    const image = n => ({ conversationId: C, runId: id(n), output: 0 }),
-      two = 'Un vieux pêcheur en manteau de laine traverse les planches mouillées du ponton, la brume se lève.',
-      todo = (n, at, to, more) => ({ id: id(n), at, kind: 'video', todo: more, from: 0, to, frame: 'fit', volume: 1 }),
-      stored = {
-        schemaVersion: 1,
-        id: id(1090),
-        name: 'Courte longue',
-        format: '16:9',
-        width: 1344,
-        height: 768,
-        fps: 24,
-        sounds: [],
-        plans: [
-          { id: id(1091), at: 0, kind: 'video', source: image(1), from: 0, to: 5.04, frame: 'fit', volume: 1 },
-          // (2 s with MiniMax H3, which makes 5,17 s at least, its text of two lines: « 05.04 → 07.04 ».)
-          todo(1092, 5.04, 2, { prompt: two, model: 'minimax_h3' }),
-          // (25 s: three parts of 8,33 s with LTX 2.5, whose suites take no subject.)
-          todo(1093, 7.04, 25, { prompt: 'La barque s’éloigne.', subjects: [image(5), image(6)] }),
-          // (5 s with LTX 2.5: nothing to say.)
-          todo(1094, 32.04, 5, { prompt: 'Un regard.' }),
-        ],
-      },
-      models = bobineModels(),
-      byFamily = family => models.find(model => model.family === family),
-      f = await setup({
-        stored: [stored],
-        extra: photos(),
-        videoModels: () => models,
-        modelFor: (verb, family) => byFamily(family)?.[verb]?.id ?? null,
-        longestFor: (verb, family) => byFamily(family)?.[verb]?.longest ?? null,
-        estimate: async () => ({ workflowName: 'LTX 2.5' }),
-      }).open();
-    await settle();
-    const [short, parted, plain] = f.get('bobine-line'),
-      when = card => find(card, 'bobine-line-when')[0],
-      said = 'MiniMax H3 fait 5,2 s au moins : la prise fera 5,2 s. Pour 2 s : LTX 2.5.',
-      subjects = 'LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s). Pour toutes les parties : MiniMax H3.';
-    // Its instants carry the whole note in their bubble; its line, which only a low window hides, says it whole.
-    assert.deepEqual([when(short).textContent, when(short).dataset.tip], ['05.04 → 07.04', said]);
-    assert.deepEqual(
-      find(short, 'bobine-line-reason').map(line => [line.className, find(line, 'bobine-line-whole')[0].textContent]),
-      [['bobine-line-reason is-note is-when', said]],
-    );
-    // Made in parts: the bubble of its parts (0.6.475), none on its instants. With nothing to say: no bubble, no line.
-    assert.deepEqual(
-      [
-        when(parted).dataset.tip,
-        find(parted, 'bobine-line-parts')[0].dataset.tip,
-        find(parted, 'bobine-line-reason').map(line => line.className),
-      ],
-      [undefined, subjects, ['bobine-line-reason is-note is-parts']],
-    );
-    assert.deepEqual([when(plain).dataset.tip, find(plain, 'bobine-line-reason').length], [undefined, 0]);
-    // In the block of a low window: its line out of sight (1 px, clipped), its instants in amber.
-    const { at, depth, rule } = await cssRules(
-      '  #bobine-view .bobine-line-reason.is-note.is-when {',
-      '#bobine-view .bobine-line-when[data-tip] {',
-    );
-    assert.deepEqual([at > 0, depth], [true, 1], 'in a low window');
-    assert.match(
-      rule,
-      new RegExp(
-        String.raw`\{\n {4}position: absolute;\n {4}width: 1px;\n {4}height: 1px;\n {4}margin: -1px;\n` +
-          String.raw` {4}overflow: hidden;\n {4}clip: rect\(0, 0, 0, 0\);`,
-      ),
-    );
-    assert.match(rule, /#bobine-view \.bobine-line-when\[data-tip\] \{\n {4}color: var\(--warning\);\n {2}\}$/);
-  },
-);
+// (0.6.600) The note of a card of « À créer » made longer by its model (the bubble of its instants in a low window) is
+// gone with it.
 
-test(
-  '(0.6.505, petits défauts, n° 2) in a low window, what is said above « Créer » is 8 px under what comes before ' +
-    'it, as the rest of « À créer »',
-  async () => {
-    // At 1280 × 720 with a model to download, 10 px left the list 139,5 px for a card of 140,2 (border, 9 px of
-    // padding, its head of 36,2, its field of one line, 38, its pieces of 30, 8 px between them): 1,7 px beyond it.
-    const { css, at, depth, rule } = await cssRules(
-        '  #bobine-view .bobine-create .bobine-missing {\n    margin-top: 8px;',
-        '#bobine-view .bobine-create .bobine-missing {',
-      ),
-      anywhere = css.indexOf('#bobine-view .bobine-create .bobine-missing {\n  margin: 10px 0 0;\n}');
-    assert.deepEqual([at > 0, depth, anywhere > 0 && anywhere < at], [true, 1, true], 'after the rule of any window');
-    assert.equal(rule, '  #bobine-view .bobine-create .bobine-missing {\n    margin-top: 8px;\n  }');
-  },
-);
+// (0.6.600) What was said above « Créer » of « À créer » in a low window is gone with it.
 
 // ------------------------------------------------------------------ a film handed over by the Chat (0.6.510)
 // (Maquette « du Chat à la Bobine » du 28/11 : une bobine neuve au nom de la conversation, la demande dans le champ,
@@ -6836,10 +5914,10 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
   const litTakes = () => f.get('montage-piece').filter(piece => piece.dataset.aiLit === 'take');
   assert.equal(litTakes().length, 3);
   assert.deepEqual([field().value, f.ui.state().laid.chat, f.ui.state().making], ['', true, null]);
-  // One of them changed by the user (its text in « À créer »): its light goes, the others keep theirs.
-  const first = f.ui.state().montage.plans[0].id,
-    words = f.get('bobine-line-words').find(item => item.dataset.id === first);
-  Object.assign(words, { value: 'Un autre texte.' }).oninput();
+  // One of them changed by the user (its text in « À créer »): its light goes, the others keep theirs. (0.6.600) In the
+  // panel of creation of the Studio.
+  const first = f.ui.state().montage.plans[0].id;
+  f.ui.editElement(first, { prompt: 'Un autre texte.' });
   await settle();
   assert.deepEqual([litTakes().length, litTakes().some(piece => piece.dataset.id === first)], [2, false]);
   // The next request typed in that bobine is the user's own: « prise ajoutée » again, « Détail » closed.
@@ -6932,7 +6010,7 @@ test('(0.6.511) « Détail » of a film of the Chat names the button as it is: p
   await turns();
   assert.equal(f.ui.state().montage.id, made.id);
   await answer(THREE);
-  assert.equal(f.go(), 'Créer 6 prises');
+  assert.equal(f.ui.toCreate(), 6);
   // (0.6.553, the mock-up of 1/12, f1) No sentence over it any more: the summary of the film, here what the Bobine's
   // Moodix AI said as it laid it (no words of the Chat), and the button as it is.
   assert.equal(find(box(), 'bobine-ask-say').length, 0);
@@ -6943,8 +6021,10 @@ test('(0.6.516) the styles of the timeline: square corners on what is laid there
   // « Ça ferait beaucoup plus pro si les bords des prises c'était pas arrondi, mais bien carré » (30/11).
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  // (0.6.600) The rule of that selector itself, at the start of its line: « #atelier #bobine-view .montage-piece » (the
+  // bobine under the Studio, its takes 60 px high) is another.
   const rule = selector => {
-    const at = css.lastIndexOf(selector + ' {');
+    const at = css.lastIndexOf('\n' + selector + ' {');
     assert.notEqual(at, -1, selector);
     return css.slice(at, css.indexOf('}', at));
   };
@@ -7070,28 +6150,7 @@ test('(0.6.519) a new bobine starts at 16:9, 1344 × 768, whatever the one befor
   assert.deepEqual([...size(), plans, chosen('montage-resolution')], ['16:9', 1344, 768, 0, '720p']);
 });
 
-test('(0.6.519) a take to create whose model does not make the size of the bobine says it on its card', async () => {
-  const side = { min: 256, max: 1280, multipleOf: 16 },
-    wan = { name: 'Wan 2.2', limits: { width: side, height: side } },
-    bobine = size => ({
-      schemaVersion: 1, id: id(990), name: 'Le phare', format: '16:9', ...size, fps: 24, sounds: [],
-      plans: [{ id: id(991), at: 0, kind: 'video', todo: { prompt: 'Le phare.' }, from: 0, to: 5, frame: 'fit' }],
-    }),
-    after = 'La prise sera faite à une taille qu’il fait, puis mise à la taille de la bobine.';
-  WORKFLOWS.of = (verb, asked) => (verb === 'create_video' && asked === 'wan' ? wan : null);
-  try {
-    const big = await setup({ stored: [bobine({ width: 1920, height: 1088 })], modelFor: () => 'wan' }).open();
-    assert.deepEqual(big.said('bobine-line-whole'), ['Wan 2.2 fait au plus 1280 px de côté. ' + after]);
-    assert.deepEqual(big.said('bobine-line-brief'), ['Wan 2.2 fait au plus 1280 px de côté.']);
-    // At a size it makes, nothing is said; nor with a model whose sizes are not known.
-    const fits = await setup({ stored: [bobine({ width: 1024, height: 576 })], modelFor: () => 'wan' }).open();
-    assert.deepEqual(fits.said('bobine-line-whole'), []);
-    const other = await setup({ stored: [bobine({ width: 1920, height: 1088 })], modelFor: () => 'ltx' }).open();
-    assert.deepEqual(other.said('bobine-line-whole'), []);
-  } finally {
-    WORKFLOWS.of = null;
-  }
-});
+// (0.6.600) The note of a card of « À créer » whose model does not make the size of the bobine is gone with it.
 
 test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », greyed with its reason', async () => {
   const object = take(9, 'object', {
@@ -7101,27 +6160,33 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
     f = await setup({ extra: [object] }).open(),
     tile = f.get('montage-take').find(item => item.dataset.kind === 'object');
   assert.ok(tile, 'there, not hidden');
+  // (0.6.600) Greyed for the bobine only: a click shows it on the screen of the page (the Studio shows objects in 3D).
   assert.deepEqual(
-    [tile.title, tile.attributes['aria-disabled'], tile.draggable],
-    ['Prise 9 : Un objet 3D ne va pas sur la bobine.', 'true', false],
+    [tile.title, tile.attributes['aria-disabled'], tile.attributes['aria-label'], tile.className, tile.draggable],
+    [
+      'Prise 9 : cliquez pour la voir sur l’écran. Un objet 3D ne va pas sur la bobine.',
+      undefined,
+      'Prise 9, objet 3D',
+      'montage-take is-refused',
+      false,
+    ],
   );
-  // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length.
+  // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length. (0.6.600) The icon of its
+  // kind.
   const [picture] = find(tile, 'montage-take-picture');
   assert.deepEqual(
     picture.children.map(item => item.src),
     ['/picture/9'],
   );
-  assert.deepEqual(
-    find(tile, 'montage-take-length').map(item => item.textContent),
-    ['3D'],
-  );
-  // A double click, Entrée, a drag: nothing laid; Entrée opens it as a click does.
+  assert.deepEqual(find(tile, 'montage-take-kind')[0].children.map(item => item.className), ['icon-cube']);
+  // A double click, Maj+Entrée, a drag: nothing laid; Entrée opens it at once as a click does (its click, no detail).
   tile.ondblclick();
-  tile.onkeydown({ key: 'Enter', preventDefault() {} });
+  tile.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
   let prevented = false;
   tile.ondragstart({ preventDefault: () => (prevented = true) });
   const { plans, sounds } = f.ui.state().montage;
   assert.deepEqual([f.plans().length, plans.length, sounds.length, prevented], [0, 0, 0, true]);
+  tile.onclick({ detail: 0 });
   assert.deepEqual(
     f.calls.filter(call => call.route === 'open').map(call => call.body),
     [object.id],

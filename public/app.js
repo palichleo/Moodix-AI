@@ -821,9 +821,6 @@ function savedUser(message) {
 function leaveLibrary() {
   if (state.view === 'studio') return;
   if (state.view === 'library') state.hushLibrary?.();
-  // (0.6.296) The Bobine left this way (another project chosen in the fil, a conversation opened) is left as
-  // by its tab: what it has not kept yet is kept, nothing goes on playing behind the Chat.
-  if (state.view === 'bobine') void state.studio?.bobine?.().leave();
   state.view = 'chat';
   tabLine();
 }
@@ -1226,8 +1223,8 @@ async function resumeAfterRestart() {
   renderAttachments();
   resizePrompt();
   returnBand();
-  if (kept.view === 'studio') showStudio();
-  else if (kept.view === 'bobine') showBobine();
+  // (0.6.600) A view « bobine » kept before 0.6.600: the Studio, where the bobine is now.
+  if (kept.view === 'studio' || kept.view === 'bobine') showStudio();
   else if (kept.view === 'library') showLibrary();
 }
 
@@ -1655,7 +1652,7 @@ function syncMiniature() {
     // hold the take (one asked in the Chat, a card waiting there), as if it were another conversation.
     seen =
       here &&
-      (state.view === 'chat' || state.view === 'studio' || (state.view === 'bobine' && Boolean(state.studio?.bobineWorking?.())));
+      (state.view === 'chat' || state.view === 'studio');
     // Back in its conversation once it is over: nothing more to say.
     if (here && !mini.running && state.view !== 'library') {
       mini.forget();
@@ -1679,12 +1676,13 @@ function syncMiniature() {
   // (0.6.200) On the page of the Bobine, as its pill (open in its corner, it covered the end of the timeline);
   // its chevron opens it there, the choice kept for the other pages left as it was.
   if (open) return mini.place(settings.querySelector?.('.settings-footer') ?? 'corner', { alone: seen });
-  // (0.6.478) Its list alone lies under the settings of the Studio; in the Chat, where its window would cover the end
-  // of the input (1168 px), its pill rises over it. The name of the conversation on screen is not said in its list.
-  const dock = state.view === 'studio' && seen ? (state.studio?.queueDock?.() ?? null) : null,
+  // (0.6.478) In the Chat, where its window would cover the end of the input (1168 px), its pill rises over it. The
+  // name of the conversation on screen is not said in its list. (0.6.600) In the Studio, a pill too, as on the page of
+  // the Bobine before: open in its corner, it covered the end of the bobine (the settings it lay under are gone).
+  const dock = null,
     raise = state.view === 'chat' ? raisedOver($('chat-form')) : 0;
   mini.place('corner', {
-    pill: (state.view === 'bobine' && !open) || raise > 0,
+    pill: (state.view === 'studio' && !open) || raise > 0,
     alone: seen,
     home: state.view === 'chat' || state.view === 'studio' ? state.conversationId : null,
     dock,
@@ -6196,29 +6194,17 @@ function showLibrary({ project } = {}) {
   });
 }
 /**
- * (0.6.148) The Bobine (ex-Montage), a page of its own at the level of the project (public/montage.mjs,
- * held by the Studio, which creates its takes): the takes of the project read for it, its desk drawn
- * in the page, its fil beside the project.
+ * (0.6.148) The Bobine (ex-Montage), at the level of the project (public/montage.mjs, held by the Studio, which creates
+ * its takes). (0.6.600) No page of its own any more: under the Studio, its bobine on the screen of the Studio.
  */
 function showBobine() {
   if (state.updating || state.closingApp || state.loadingHistory) return;
-  requestSettingsClose(() => {
-    const coming = state.view !== 'bobine';
-    void switchView('bobine', () => {
-      state.view = 'bobine';
-      delete document.body.dataset.chat;
-      projectUI.render();
-      updateControls();
-      if (!coming) return;
-      $('bobine-body').replaceChildren(studioUI.bobine().desk({ fil: $('bobine-fil') }));
-      // (Its takes are those the Studio reads: read now, the bobine is drawn again with them.)
-      void studioUI.open().catch(error => notice(error.message));
-    });
-  });
+  studioUI.lookAtBobine();
+  showStudio();
 }
 /**
- * (0.6.154) A bobine of the Archives opened again in the Bobine, in its project: a new conversation there
- * first when the page is in another one, as the fil does when another project is chosen.
+ * (0.6.154) A bobine of the Archives opened again in the Bobine (the Studio since 0.6.600), in its project: a new
+ * conversation there first when the page is in another one, as the fil does when another project is chosen.
  */
 async function openBobine(project, id) {
   if (state.updating || state.closingApp || state.loadingHistory) return;
@@ -6232,7 +6218,7 @@ async function openBobine(project, id) {
   showBobine();
 }
 // The line under the tab of the view, which glides to the tab chosen (moodix.css, top-line).
-const TABS = { chat: 'chat-open', studio: 'studio-open', bobine: 'bobine-open', library: 'library-open' };
+const TABS = { chat: 'chat-open', studio: 'studio-open', library: 'library-open' };
 function tabLine(kind = state.view) {
   const tab = $(TABS[kind]),
     line = $('top-line');
@@ -6256,8 +6242,8 @@ const VIEW_OUT = 120,
 function switchView(kind, apply) {
   // A sound playing in the Pellicule stops as the page changes.
   if (kind !== 'library') state.hushLibrary?.();
-  // (0.6.148) Leaving the Bobine: nothing goes on playing there, what is not kept yet is.
-  if (kind !== 'bobine' && kind !== 'open' && kind !== 'close' && state.view === 'bobine') void state.studio?.bobine?.().leave();
+  // (0.6.148) Leaving the Bobine (the Studio since 0.6.600): nothing goes on playing there, what is not kept yet is.
+  if (!['studio', 'open', 'close'].includes(kind) && state.view === 'studio') void state.studio?.bobine?.().leave();
   const folding = kind === 'open' || kind === 'close';
   if (!folding) {
     // Asked while another moves: that one is shown at once.
@@ -6350,7 +6336,10 @@ function revealStudio() {
     projectUI.render();
     updateControls();
     showLastReply();
-    if (coming) void studioUI.open().catch(error => notice(error.message));
+    if (!coming) return;
+    // (0.6.600) The bobine under the Studio, its desk drawn in the page, its fil beside the project.
+    $('bobine-body').replaceChildren(studioUI.bobine().desk({ fil: $('bobine-fil') }));
+    void studioUI.open().catch(error => notice(error.message));
   });
 }
 function showStudio() {
@@ -6460,7 +6449,6 @@ function unsendChat() {
 state.onChatSent = chatSent;
 $('chat-scrim').onclick = () => void closeChat({ refocus: true });
 $('studio-open').onclick = () => showStudio();
-$('bobine-open').onclick = () => showBobine();
 $('library-open').onclick = () => showLibrary();
 /**
  * The logo, from any view (16/11): the accueil, a new conversation in the project in hand (the one

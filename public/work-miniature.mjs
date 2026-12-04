@@ -464,8 +464,9 @@ export function setupMiniature({
   };
   // (0.6.478) Opened over the settings of the Studio, where it had no room: a click beside it, or Échap, folds it.
   const page = root.ownerDocument;
+  // (0.6.600) Its pill opened by its chevron in the Studio or over the input of the Chat, the same.
   const foldBack = () => {
-    if (!tight() || !openedHere) return;
+    if (!(tight() || pillHere) || !openedHere) return;
     openedHere = false;
     paint();
   };
@@ -594,7 +595,9 @@ export function setupMiniature({
    * chat, so high from the foot of the page. It shows while it has a take to show, or a queue.
    */
   function place(where, { pill = false, alone: only = false, home: shownHome = null, dock = null, raise = 0 } = {}) {
-    const local = pill ? 'pill' : dock && where === 'corner' ? 'dock' : '';
+    // (0.6.600) The pill over the input of the Chat is not that of the Studio: opened in one, folded in the other.
+    const raisedPill = where === 'corner' && raise > 0,
+      local = pill ? (raisedPill ? 'pill-raised' : 'pill') : dock && where === 'corner' ? 'dock' : '';
     if (local !== localMode) {
       localMode = local;
       openedHere = closedHere = false;

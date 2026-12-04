@@ -280,7 +280,9 @@ test('(0.6.257) the ball of the camera: the camera three quarters in front of th
   assert.match(part, /@keyframes camera-ball-go \{[\s\S]*?transform: translate\(var\(--dx\), var\(--dy\)\);/);
   assert.match(part, /@media \(prefers-reduced-motion: reduce\) \{\n  \.camera-ball \.camera-ball-line,[\s\S]*?animation: none !important;/);
   assert.match(part, /#studio-view \.glass-menu\.camera-menu \{[^}]*background: #121116;/);
-  const sizes = [...part.matchAll(/font(?:-size)?: (?:\d+ )?([\d.]+)px/g)].map(found => Number(found[1]));
+  // (0.6.600) Its own section, up to the next one: the sheet goes on after it.
+  const own = part.slice(0, part.indexOf('/* ------------------------------------------------------------------', 10));
+  const sizes = [...own.matchAll(/font(?:-size)?: (?:\d+ )?([\d.]+)px/g)].map(found => Number(found[1]));
   assert.ok(sizes.length > 5 && sizes.every(size => size >= 12), JSON.stringify(sizes));
   // The page is served it, and the Studio draws with it.
   assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera-ball\.mjs', \['camera-ball\.mjs',/);

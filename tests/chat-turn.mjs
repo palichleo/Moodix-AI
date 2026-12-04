@@ -3410,7 +3410,8 @@ test('the draft comes back whole after « Redémarrer »: its videos, its projec
 
 test('the Bobine left for the Chat another way than by its tab is left as by its tab (0.6.296)', () => {
   // (Another project chosen in the fil, a conversation opened from it: the view changed without a word to
-  // the Bobine, which keeps then what it has not kept yet and stops what plays.)
+  // the Bobine, which keeps then what it has not kept yet and stops what plays.) (0.6.600) The Bobine is under the
+  // Studio, which stays on screen then: its bobine with it, nothing of it is left.
   let left = 0,
     hushed = 0;
   const studio = { bobine: () => ({ leave: () => void left++ }) },
@@ -3419,11 +3420,10 @@ test('the Bobine left for the Chat another way than by its tab is left as by its
       shown.context.leaveLibrary();
       return shown.state.view;
     };
-  assert.deepEqual([leaving('bobine'), left, hushed], ['chat', 1, 0]);
-  // The Archives as before (their sound stops); the Studio on screen stays; the Chat is the Chat.
-  assert.deepEqual([leaving('library'), left, hushed], ['chat', 1, 1]);
-  assert.deepEqual([leaving('studio'), left, hushed], ['studio', 1, 1]);
-  assert.deepEqual([leaving('chat'), left, hushed], ['chat', 1, 1]);
+  // The Archives as before (their sound stops); the Studio on screen stays, its bobine too; the Chat is the Chat.
+  assert.deepEqual([leaving('library'), left, hushed], ['chat', 0, 1]);
+  assert.deepEqual([leaving('studio'), left, hushed], ['studio', 0, 1]);
+  assert.deepEqual([leaving('chat'), left, hushed], ['chat', 0, 1]);
 });
 
 test('the answer before a message left in the box is not said partial (0.6.329)', async t => {

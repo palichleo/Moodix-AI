@@ -324,8 +324,8 @@ async function studioPage(w, { runs = null } = {}) {
     notices,
     restore: () => Object.assign(globalThis, before),
     prompt: () => body.find('studio-prompt-field')[0].children[0],
-    /** Image, Vidéo or Son, by its place. */
-    mode: index => page['studio-kinds'].children[index].onclick(),
+    /** Vidéo, Image or Son, by its mode (0.6.600: Vidéo first, the places changed). */
+    mode: id => page['studio-kinds'].children.find(tab => tab.dataset.mode === id).onclick(),
     /** The line of a rare setting (« Plus de réglages »), by the name it shows: its name, its control. */
     rareLine: label =>
       body
@@ -695,7 +695,7 @@ test('a reference slot has no « Description » in the editor any more, it reach
     v = world([starting]),
     video = await studioPage(v);
   try {
-    video.mode(1);
+    video.mode('video');
     write(video, 'Un renard court dans la neige');
     assert.equal(await video.generate(), null);
     assert.deepEqual([video.tipped.at(-1), video.body.find('studio-error')], ['Ajoutez l’image de début.', []]);
@@ -770,7 +770,7 @@ test('Studio · a value typed beyond the bounds of its workflow is brought to th
     w = world([sfx]),
     page = await studioPage(w);
   try {
-    page.mode(2);
+    page.mode('audio');
     write(page, 'Une porte qui grince');
     const typed = (label, value, { leave = true } = {}) => {
       const control = page.field(label);
@@ -799,11 +799,21 @@ test('Studio · a value typed beyond the bounds of its workflow is brought to th
   }
 });
 
-/** The value the bar « Résolution » of the Studio shows, and the format chosen above it. */
+/**
+ * The size the list « Résolution » under the screen of the Studio shows (0.6.600: a named one, « 1K », says its size in
+ * its note), and the format chosen in the list beside it.
+ */
 const sizeShown = page => {
-  const line = page.body.find('studio-bar-line').find(row => row.children[0]?.textContent === 'Résolution'),
-    chip = page.body.find('studio-format').find(item => item.attributes?.['aria-checked'] === 'true');
-  return [line?.children[2]?.textContent ?? null, chip?.children[0]?.textContent ?? null];
+  const sizes = page.body.find('studio-bar-size')[0],
+    format = page.body.find('studio-bar-format')[0],
+    option = sizes?.children.find(item => item.value === sizes.value);
+  return [option?.dataset?.note || option?.textContent || null, format?.value ?? null];
+};
+/** (0.6.600) A format chosen in the list « Format » under the screen. */
+const chooseFormat = (page, id) => {
+  const format = page.body.find('studio-bar-format')[0];
+  format.value = id;
+  format.onchange();
 };
 
 test('Studio · a size « Fixe » (Krea 2) is where the bar of resolution and the formats start; the user may change it for a creation', async () => {
@@ -830,7 +840,7 @@ test('Studio · a size « Fixe » (Krea 2) is where the bar of resolution and th
     let job = await page.generate();
     assert.deepEqual([job.parameters.width, job.parameters.height], [1344, 768]);
     assert.equal(page.lastRevise(), undefined, 'as it is: nothing changed');
-    page.body.find('studio-format').find(chip => chip.children[0]?.textContent === '1:1').onclick();
+    chooseFormat(page, '1:1');
     job = await page.generate();
     // Sent as the user's own edit of the proposal (tools/revise), which may change what is fixed.
     const { width, height } = page.lastRevise().edits;
@@ -858,7 +868,7 @@ test('Studio · « Vidéo finale » fixed in LTX 2.5: the Studio starts from the
   assert.deepEqual([chat.plan.stage, chat.plan.parameters.width, chat.plan.parameters.height], ['final', 896, 1600]);
   const page = await studioPage(w);
   try {
-    page.mode(1);
+    page.mode('video');
     write(page, 'Un renard court dans la neige');
     assert.deepEqual(sizeShown(page), ['896 × 1600', '9:16']);
     const job = await page.generate();
@@ -925,7 +935,7 @@ test('Studio · of a change in Paramètres and the last take of a conversation, 
   saveIn(w, at(120), madeAt + 1000);
   const page = await studioPage(w);
   try {
-    page.mode(2);
+    page.mode('audio');
     assert.equal(page.field('Étapes').value, '120', 'changed after the take: the workflow’s value now');
     assert.equal(page.field('Guidage').value, '6', 'the rest as the take had it (16/11)');
     const job = await page.generate();
@@ -939,7 +949,7 @@ test('Studio · of a change in Paramètres and the last take of a conversation, 
   saveIn(before, at(110), Date.parse(before.saved[0].createdAt) - 60000);
   const older = await studioPage(before);
   try {
-    older.mode(2);
+    older.mode('audio');
     assert.equal(older.field('Étapes').value, '90');
   } finally {
     older.restore();
@@ -948,7 +958,7 @@ test('Studio · of a change in Paramètres and the last take of a conversation, 
   const fresh = world([at(120)]),
     blank = await studioPage(fresh);
   try {
-    blank.mode(2);
+    blank.mode('audio');
     write(blank, 'Une porte qui grince');
     assert.equal(blank.field('Étapes').value, '120');
     assert.equal((await blank.generate()).parameters.steps, 120);
@@ -972,7 +982,7 @@ test('Studio · a setting on or off (« Son » of LTX 2.5) is a switch, sent as 
   // The Studio of that conversation, opened again: it takes the settings of its last take (16/11).
   const page = await studioPage(w);
   try {
-    page.mode(1);
+    page.mode('video');
     const field = page.field('Son');
     assert.deepEqual([field.tag, field.type, field.checked], ['input', 'checkbox', false], 'a switch, off');
     write(page, 'Un renard court dans la neige');
@@ -989,7 +999,7 @@ test('Studio · a setting on or off (« Son » of LTX 2.5) is a switch, sent as 
   const v = world([variant('ltx25')]),
     fixedPage = await studioPage(v);
   try {
-    fixedPage.mode(1);
+    fixedPage.mode('video');
     write(fixedPage, 'Un renard court dans la neige');
     assert.equal(fixedPage.field('Son').checked, true);
     fixedPage.field('Son').checked = false;
@@ -1506,7 +1516,7 @@ test('(0.6.211, 0.6.521) Studio · the camera, from its ball to the engine: the 
   const w = world([variant('ltx25'), variant('wan22'), variant('minimax_h3')]),
     page = await studioPage(w);
   try {
-    page.mode(1);
+    page.mode('video');
     const { body } = page,
       model = name => {
         const pick = body.find('studio-model-pick')[0],
@@ -1597,7 +1607,7 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
   const steps = told.settings.find(setting => setting.key === 'steps');
   assert.deepEqual([steps.fixed, steps.default, steps.choices], [true, 8, [8, 20]], JSON.stringify(told.settings.map(setting => setting.key)));
   try {
-    page.mode(1);
+    page.mode('video');
     const { body } = page,
       model = name => {
         const pick = body.find('studio-model-pick')[0];

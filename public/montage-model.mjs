@@ -463,7 +463,14 @@ export function withItemChanged(montage, id, changes, { longest = null } = {}) {
       still = item.kind === 'image';
     // (0.6.142) A plan to make has no take yet: a length wanted, within what a clip can be, and its text.
     if (isTodo(item)) {
-      if (changes.to !== undefined) next.to = tenth(clamp(changes.to, TODO_LIMITS.shortest, TODO_LIMITS.longest));
+      // (0.6.600, lot 5) A sound to create: as long as a sound may be (a music), and it moves along its track.
+      const most = item.track ? MONTAGE_LIMITS.longest : TODO_LIMITS.longest;
+      if (changes.to !== undefined) next.to = tenth(clamp(changes.to, TODO_LIMITS.shortest, most));
+      if (item.track && changes.at !== undefined) next.at = round(Math.max(0, changes.at));
+      if (item.track && changes.volume !== undefined) next.volume = Math.round(clamp(changes.volume, 0, 2) * 100) / 100;
+      // (0.6.600, lot 5) The model of a sound to create: its workflow (an identifier), chosen in the panel of creation.
+      if (item.track && typeof changes.workflow === 'string' && WORKFLOW_ID.test(changes.workflow))
+        next.todo = { ...next.todo, workflow: changes.workflow };
       if (typeof changes.prompt === 'string') next.todo = { ...next.todo, prompt: changes.prompt.slice(0, TODO_LIMITS.prompt) };
       // (0.6.461, Bobine Pro, B04) The model it is made with, chosen in its card: the family of its workflow.
       if (typeof changes.model === 'string' && /^[a-z0-9_]{1,40}$/.test(changes.model)) next.todo = { ...next.todo, model: changes.model };
@@ -556,6 +563,44 @@ export function mono(seconds) {
 // (0.6.152) A take to create may be longer than its model makes at once (`longest`, a minute): it is
 // cut in equal parts, each within the model's own longest (`part` when nobody knows it). (0.6.462) Nine subjects at most,
 // what MiniMax H3 takes (its family, runner/families/minimax_h3.json).
+/**
+ * (0.6.600, Studio et Bobine réunis, lot 5) A sound to create on the track « Audio »: no file yet (`source`), but
+ * `todo: { prompt, workflow }` (its text, the model of sound it is made with), its length (`to`), its instant (`at`).
+ * Made by the
+ * panel of creation of the Studio (« ↳ Après la 97 »), it becomes the sound of the take made, at its instant.
+ */
+export const WORKFLOW_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isSoundTodo = sound => Boolean(sound?.todo) && !sound?.source && Boolean(sound?.track);
+/** `montage` with a sound to create of `seconds` laid at `at` on the track « Audio ». */
+export function withSoundTodo(montage, { id, at = 0, seconds = 5, workflow = null } = {}) {
+  if (montage.sounds.length >= MONTAGE_LIMITS.sounds) return montage;
+  const sound = {
+    id,
+    todo: { prompt: '', ...(workflow && WORKFLOW_ID.test(workflow) ? { workflow } : {}) },
+    track: 'effects',
+    at: round(Math.max(0, at)),
+    from: 0,
+    to: tenth(clamp(seconds, 1, MONTAGE_LIMITS.longest)),
+    volume: 1,
+  };
+  return { ...montage, sounds: [...montage.sounds, sound] };
+}
+/** `montage` with a sound to create become the sound of the take made for it (`record`), at its instant. */
+export function withSoundMade(montage, id, record) {
+  const sound = montage.sounds.find(item => item.id === id);
+  if (!isSoundTodo(sound)) return montage;
+  const length = takeSeconds(record) ?? sound.to - sound.from;
+  const made = {
+    id: sound.id,
+    source: sourceOf(record),
+    track: trackOf(record) === 'music' ? 'music' : 'effects',
+    at: sound.at,
+    from: 0,
+    to: Math.max(MONTAGE_LIMITS.shortest, length),
+    volume: sound.volume ?? 1,
+  };
+  return { ...montage, sounds: montage.sounds.map(item => (item.id === id ? made : item)) };
+}
 export const TODO_LIMITS = Object.freeze({ shortest: 1, longest: 60, part: 20, usual: 5, prompt: 4000, subjects: 9 });
 export const isTodo = plan => Boolean(plan?.todo);
 export const todoPlans = montage => montage.plans.filter(isTodo);
@@ -792,7 +837,7 @@ export function withTodoMade(montage, id, record, { from = 0, limits = {}, partI
     const part = { ...made, id: partId },
       // (To the millisecond, not the tenth: the take ends where it ended, part after part.) (0.6.461) With its model,
       // (0.6.462) and its subjects.
-      left = { ...todoPlan(id, TODO_LIMITS.shortest, { at: endOf(part), todo: { prompt: plan.todo.prompt, suite: true, ...(plan.todo.model ? { model: plan.todo.model } : {}), ...(plan.todo.subjects?.length ? { subjects: plan.todo.subjects } : {}) } }), to: round(Math.max(TODO_LIMITS.shortest, plan.to - plan.from - (part.to - part.from))), frame: plan.frame, volume: plan.volume, ...(plan.photos?.end ? { photos: { end: plan.photos.end } } : {}) },
+      left = { ...todoPlan(id, TODO_LIMITS.shortest, { at: endOf(part), todo: { prompt: plan.todo.prompt, suite: true, ...(plan.todo.model ? { model: plan.todo.model } : {}), ...(plan.todo.subjects?.length ? { subjects: plan.todo.subjects } : {}), ...(plan.todo.studio ? { studio: plan.todo.studio } : {}) } }), to: round(Math.max(TODO_LIMITS.shortest, plan.to - plan.from - (part.to - part.from))), frame: plan.frame, volume: plan.volume, ...(plan.photos?.end ? { photos: { end: plan.photos.end } } : {}) },
       plans = [...montage.plans];
     plans.splice(index, 1, part, left);
     // (0.6.438) What started under the take goes on with its first part, which starts where it did.

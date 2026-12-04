@@ -138,18 +138,32 @@ test('(0.6.255) in the column of the Studio (rail): the short name under each ic
     const actions = outputActions({ api: async () => Response.json({ upscale: image, animate: ['image'] }), node, onDetails: null, onAction() {}, rail: true });
     const row = actions({ id: 'still' }, 0);
     // No « Ouvrir » in the Studio; « Agrandir », not « Agrandir et affiner »; their words said all the same.
-    // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11).
-    assert.deepEqual(row.children.map(label), ['Agrandir', 'Animer', 'Objet 3D']);
+    // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11). (0.6.600)
+    // « Changer la caméra » of an image first, under the screen of the Studio only too.
+    assert.deepEqual(row.children.map(label), ['Changer la caméra', 'Agrandir', 'Animer', 'Objet 3D']);
     assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
+      'Changer la caméra : la même image, vue d’un autre angle',
       'Agrandir et affiner ce résultat',
       'Animer : une vidéo qui part de cette prise',
       'En objet 3D : un objet à tourner, fait de cette image',
     ]);
     // Nowhere else: the row of a take in the Chat, the window, the Archives.
     const elsewhere = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
-    assert.ok(!elsewhere({ id: 'still' }, 0).children.some(button => /object/.test(button.className)));
+    assert.ok(!elsewhere({ id: 'still' }, 0).children.some(button => /object|reangle/.test(button.className)));
     await new Promise(setImmediate);
-    const [upscale, animate] = row.children;
+    const [reangle, upscale, animate] = row.children;
+    // (0.6.600) No verb of the server for it: lit unless the Studio refuses it (`refuse`), its reason then.
+    assert.deepEqual([Boolean(reangle.disabled), reangle.title], [false, undefined]);
+    const why = 'Aucun modèle ne change l’angle d’une image ici.',
+      refused = outputActions({
+        api: async () => Response.json({}),
+        node,
+        onAction() {},
+        rail: true,
+        refuse: () => why,
+      });
+    const [greyed] = refused({ id: 'still' }, 0).children;
+    assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer la caméra', true, why]);
     assert.deepEqual([upscale.disabled, upscale.title], [true, 'Aucun modèle ne sait agrandir une image.']);
     assert.deepEqual([animate.disabled, animate.title], [false, undefined]);
     // A model of upscale became ready: lit, and its reason goes, with the bubble help-tips.mjs made of it.
@@ -265,7 +279,9 @@ test('(0.6.506) a model of Agrandir there, waiting only for the engine: its butt
   const rail = outputActions({ api: answer, node, onDetails: null, onAction() {}, rail: true }),
     column = rail({ id: 'still' }, 0);
   await new Promise(setImmediate);
-  assert.deepEqual([column.children[0].disabled, column.children[0].title], [false, undefined]);
+  // (0.6.600) « Changer la caméra » of an image first in the column: « Agrandir » after it.
+  const stillUpscale = column.children.find(button => label(button) === 'Agrandir');
+  assert.deepEqual([stillUpscale.disabled, stillUpscale.title], [false, undefined]);
   const film = rail({ id: 'run', mediaType: 'video' }, 0);
   await new Promise(setImmediate);
   const filmUpscale = film.children.find(button => label(button) === 'Agrandir');

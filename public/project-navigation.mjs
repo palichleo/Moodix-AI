@@ -800,15 +800,15 @@ export function setupProjectNavigation({
     );
     $('chat-open')?.setAttribute('aria-current', state.view === 'chat' ? 'page' : 'false');
     $('studio-open').setAttribute('aria-current', state.view === 'studio' ? 'page' : 'false');
-    $('bobine-open')?.setAttribute('aria-current', state.view === 'bobine' ? 'page' : 'false');
     $('library-open')?.setAttribute('aria-current', state.view === 'library' ? 'page' : 'false');
-    $('studio-view').hidden = state.view !== 'studio';
-    if ($('bobine-view')) $('bobine-view').hidden = state.view !== 'bobine';
-    // The fil, the same in the Chat, the Studio and the Pellicule: there, it heads the sheet.
-    // (0.6.148) In the Bobine, the project heads its page: « test / Le renard en hiver ».
-    const bobine = state.view === 'bobine';
+    // (0.6.600) The Studio and the Bobine are one page, « Studio » (#atelier): the creation at the left, the screen,
+    // the takes at the right, the bobine under them.
+    $('atelier').hidden = state.view !== 'studio';
+    // The fil, the same in the Chat and the Archives: there, it heads the sheet.
+    // (0.6.148) In the Studio (the Bobine before 0.6.600), the project heads the page: « test / Le renard en hiver ».
+    const bobine = state.view === 'studio';
     if (bobine) $('thread').dataset.scope = 'bobine';
-    $('thread').hidden = !['chat', 'studio', 'bobine'].includes(state.view || 'chat') && !shown;
+    $('thread').hidden = !['chat', 'studio'].includes(state.view || 'chat') && !shown;
     settle(shown ? 'library-thread' : bobine ? 'bobine-thread' : null);
     document.body.dataset.view = state.view || 'chat';
     sync();
@@ -829,7 +829,7 @@ export function setupProjectNavigation({
     // Never held by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason is said.
     const held = moving(),
       setting = Boolean(state.studio?.settingUp?.());
-    for (const control of document.querySelectorAll('#thread button,#chat-open,#studio-open,#bobine-open,#library-open')) {
+    for (const control of document.querySelectorAll('#thread button,#chat-open,#studio-open,#library-open')) {
       control.disabled = !!held;
       if (!control.dataset) continue;
       if (setting) control.dataset.heldTip ??= control.dataset.tip ?? '';

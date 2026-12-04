@@ -305,13 +305,39 @@ async function drawn(canvas, gl, host, url, { signal, fetcher }) {
   const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(draw) : null;
   watch?.observe(host);
   draw();
+  // (0.6.600) « Tourner tout seul », under the screen of the Studio: a slow turn round it, until it is pressed again
+  // (or the object is let go). The pointer, the wheel and the keys still turn it meanwhile.
+  let spinning = 0;
+  const spinOn = () => {
+    if (!spinning || closed) return;
+    view = { ...view, yaw: view.yaw + 0.006 };
+    draw();
+    spinning = globalThis.requestAnimationFrame?.(spinOn) ?? 0;
+  };
   return {
     canvas,
     view: () => ({ ...view }),
     turn,
+    /** (0.6.600) « Recentrer la vue »: as it was first shown, as a double click on it does. */
+    home() {
+      view = { ...first };
+      draw();
+    },
+    /** (0.6.600) Turning by itself (true) or still (false); whether it turns, without an argument. */
+    spin(on = null) {
+      if (on === null) return Boolean(spinning);
+      if (on && !spinning && !closed) spinning = globalThis.requestAnimationFrame?.(spinOn) ?? 0;
+      else if (!on && spinning) {
+        globalThis.cancelAnimationFrame?.(spinning);
+        spinning = 0;
+      }
+      return Boolean(spinning);
+    },
     close() {
       if (closed) return;
       closed = true;
+      if (spinning) globalThis.cancelAnimationFrame?.(spinning);
+      spinning = 0;
       watch?.disconnect();
       for (const buffer of buffers) gl.deleteBuffer(buffer);
       if (picture) gl.deleteTexture(picture);
