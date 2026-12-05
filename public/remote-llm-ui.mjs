@@ -50,6 +50,8 @@ export function setupRemoteModels({
   // server at an address (`onAddress()`, the editor already open on it).
   onAccount = () => {},
   onAddress = () => {},
+  // (0.6.790) A server at an address added (« Ajouter »): `onAdded(connection)`, its line to show in « Vos LLM ».
+  onAdded = () => {},
 }) {
   let view = { connections: [], active: null, presets: {}, chatgpt: {}, openrouter: {}, claude: {} },
     editing = null,
@@ -123,20 +125,56 @@ export function setupRemoteModels({
   function privacy() {
     keyHint();
     const where = host(fields.url.value);
+    const leaves =
+      'vos messages, les images jointes et les références montrées au modèle ' +
+      `partent chez ${where}. La clé reste sur cet ordinateur.`;
     $('api-privacy').textContent = !where
       ? ''
       : near(where)
         ? 'Ce serveur tourne sur cet ordinateur : rien ne quitte l’ordinateur.'
-        : `En l’enregistrant, vous le choisissez pour le chat : vos messages, les images jointes et les références montrées au modèle partiront chez ${where}. La clé reste sur cet ordinateur.`;
+        : editing?.id
+          ? `Choisi pour le chat, ${leaves}`
+          : `Ajouté, il est choisi pour le chat : ${leaves}`;
   }
+  /**
+   * (0.6.790) The models the server lists, in a menu of glass at the place of « Voir les modèles » (a list of the
+   * system dressed by the page, glass-menu.mjs): one chosen is written in the field. Before, they went to a list of
+   * the browser under the field, and a sentence sent the user there (« proposés dans le champ Modèle »).
+   */
+  let modelPick = null;
   function fillModels(items) {
-    $('api-models').replaceChildren(
-      ...items.map(item => {
-        const option = node('option');
-        option.value = item.id;
-        return option;
-      }),
-    );
+    modelPick?.nextElementSibling?.matches?.('button.glass-select') && modelPick.nextElementSibling.remove();
+    modelPick?.parentElement?.querySelector?.('.glass-menu')?.remove();
+    modelPick?.remove();
+    modelPick = null;
+    $('api-list').hidden = false;
+    if (!items.length) return;
+    const pick = node('select', 'api-model-pick'),
+      face = `${items.length} modèle${items.length > 1 ? 's' : ''}`;
+    pick.id = 'api-model-pick';
+    pick.setAttribute('aria-label', 'Modèles du serveur');
+    // Its first line names the list (never chosen); the button says how many it holds, whichever is chosen.
+    for (const id of ['', ...items.map(item => item.id)]) {
+      const option = node('option', '', id || face);
+      option.value = id;
+      option.disabled = !id;
+      (option.dataset ??= {}).face = face;
+      pick.append(option);
+    }
+    pick.value = items.some(item => item.id === fields.model.value) ? fields.model.value : '';
+    pick.addEventListener?.('change', () => {
+      if (!pick.value) return;
+      fields.model.value = pick.value;
+      modelChanged();
+    });
+    $('api-list').hidden = true;
+    $('api-list').after?.(pick);
+    modelPick = pick;
+  }
+  /** The menu of the models listed, opened at once: « Voir les modèles » shows them. */
+  function showModels() {
+    const face = modelPick?.nextElementSibling;
+    if (face?.matches?.('button.glass-select')) face.click();
   }
   /** The editor of « Autre service » opened on `item`, or on a new one. */
   function open(item) {
@@ -151,6 +189,10 @@ export function setupRemoteModels({
     fields.model.value = item?.model ?? '';
     fields.vision.checked = item?.vision ?? false;
     $('api-editor').open = true;
+    // (0.6.790) A new server is added by « Ajouter » (the form is one thing); one already there has no button to
+    // save it: each of its fields is saved as it changes.
+    $('api-save').textContent = 'Ajouter';
+    $('api-save').hidden = $('api-cancel').hidden = Boolean(item);
     fillModels([]);
     say('');
     privacy();
@@ -192,20 +234,20 @@ export function setupRemoteModels({
   };
 
   // « Autre service »: listing, testing, saving (which chooses it).
-  const listModels = () =>
-    act(
+  const listModels = async () => {
+    const listed = await act(
       async () => {
         const { models } = await (await api('remote/models', draft())).json();
         fillModels(models);
-        say(
-          models.length
-            ? `${models.length} modèle${models.length > 1 ? 's' : ''} proposé${models.length > 1 ? 's' : ''} dans le champ Modèle.`
-            : 'Ce service ne liste pas ses modèles : écrivez le nom exact.',
-        );
-        return true;
+        say(models.length ? '' : 'Ce service ne liste pas ses modèles : écrivez le nom exact.');
+        return models.length > 0;
       },
       { working: 'Lecture des modèles…' },
     );
+    // Its menu opens once the page has dressed it (glass-menu.mjs follows what is added to the page).
+    if (listed) setTimeout(showModels, 0);
+    return listed;
+  };
   const test = () =>
     act(
       async () => {
@@ -224,15 +266,71 @@ export function setupRemoteModels({
     const key = typedKey();
     if (key && !(await useProvider('claude', { key }))) return false;
     if (!editing) return true;
-    return act(
+    // (0.6.790) One already there: saved as it is written (its fields save themselves as they change), never chosen
+    // for that.
+    if (editing.id) return saveField();
+    let added = null;
+    const done = await act(
       async () => {
         const saved = await (await api('remote/save', draft())).json();
-        take(await (await api('remote/select', { id: saved.saved.id })).json());
+        added = saved.saved;
+        // Saved: asked again (its choice refused below), it is the same one, never a second line.
+        editing = { id: added.id };
+        take(saved, false);
+        try {
+          take(await (await api('remote/select', { id: added.id })).json());
+        } catch (error) {
+          // Added, and not chosen for the chat: said on its line of « Vos LLM », where it is shown.
+          errors['service:' + added.id] = error.message;
+        }
+        // Said before its page closes: the page shows its line in « Vos LLM » in the place of where it came from.
+        onAdded(added);
         close();
         return true;
       },
-      { working: 'Enregistrement…' },
+      { working: 'Ajout…' },
     );
+    return done;
+  }
+  /**
+   * (0.6.790) A field of a server already in the list, changed: saved at once (the settings have no « Enregistrer »
+   * to wait for), what stops it said under the fields; the key typed goes to the server and leaves its field.
+   */
+  let saving = Promise.resolve(true);
+  function saveField() {
+    if (!editing?.id) return Promise.resolve(true);
+    // What is written, read now: the page may be left while it is sent (« ‹ », the field left by that click).
+    const id = editing.id,
+      sent = draft(),
+      before = baseline;
+    if (JSON.stringify(sent) === before) return saving;
+    baseline = JSON.stringify(sent);
+    // One after the other, in the order they were written; the fields stay free meanwhile (the focus stays where
+    // it is: a field greyed while it is saved lost it).
+    saving = saving.then(async () => {
+      try {
+        take(await (await api('remote/save', sent)).json());
+        if (editing?.id === id) {
+          if (sent.key && fields.key.value === sent.key) fields.key.value = '';
+          baseline = JSON.stringify(draft());
+          privacy();
+          say('Enregistré.');
+        }
+        onChange();
+        return true;
+      } catch (error) {
+        if (editing?.id === id) {
+          baseline = before;
+          say(error.message, true);
+        }
+        return false;
+      }
+    });
+    return saving;
+  }
+  /** The model written or chosen in the menu: saved for a server already there. */
+  function modelChanged() {
+    if (editing?.id) void saveField();
   }
   async function removeKey() {
     if (!editing?.id) return;
@@ -245,8 +343,19 @@ export function setupRemoteModels({
       return true;
     });
   }
-  /** A line of « Autre service » chosen for the chat, or none (null: the local model). */
-  const select = id => act(async () => (take(await (await api('remote/select', { id })).json()), true));
+  /**
+   * A line of « Autre service » chosen for the chat, or none (null: the local model). (0.6.790) What refuses it is
+   * said on the line chosen (`where`: its name in `refused`), where the click was: before, in the editor of a
+   * server, a page that is not shown.
+   */
+  const select = (id, where = id ? 'service:' + id : 'local') => {
+    only(where);
+    return act(async () => (take(await (await api('remote/select', { id })).json()), true), { where });
+  };
+  /** A line clicked: what the other lines said of their own refusal goes (one refusal shown, the last). */
+  function only(key) {
+    for (const name of Object.keys(errors)) if (name !== key) delete errors[name];
+  }
   async function remove(id) {
     const item = view.connections.find(connection => connection.id === id);
     if (!item || !confirmFn(`Retirer « ${item.name} » de la liste ? Sa clé est effacée de cet ordinateur.`)) return;
@@ -258,8 +367,8 @@ export function setupRemoteModels({
   }
 
   // The providers: their account associated, then chosen.
-  const useProvider = (id, extra = {}) =>
-    act(
+  const useProvider = async (id, extra = {}) => {
+    const done = await act(
       async () => {
         take(await (await api('remote/provider', { provider: id, ...extra })).json());
         waiting = null;
@@ -271,6 +380,17 @@ export function setupRemoteModels({
       },
       { where: id },
     );
+    // (0.6.790) Refused: the account as the server says it now (a session that expired while it was asked), so that
+    // its line says it, with what refused it.
+    if (!done)
+      try {
+        view = await (await api('remote')).json();
+        onChange();
+      } catch {
+        // The line keeps what it said, and the refusal.
+      }
+    return done;
+  };
   async function signInChatGPT() {
     await act(
       async () => {
@@ -387,6 +507,8 @@ export function setupRemoteModels({
       // (0.6.656) The e-mail address of the account is never shown.
       if (account.connected)
         return 'Abonnement · connecté' + (account.plan ? '' : ' · usage de l’abonnement non autorisé');
+      // (0.6.790) Its session ended by itself: said, where it is connected again.
+      if (account.expired) return 'Session expirée : reconnectez-vous';
       return 'Votre abonnement Plus ou Pro, sans clé d’API';
     }
     if (id === 'claude') {
@@ -546,6 +668,7 @@ export function setupRemoteModels({
    * state, never the e-mail address of the account.
    */
   function lineOf(id) {
+    if (id === 'chatgpt' && lapsed(id)) return 'Abonnement · session expirée';
     if (id === 'chatgpt')
       return 'Abonnement · connecté' + (view.chatgpt?.plan ? '' : ' · usage de l’abonnement non autorisé');
     if (id === 'claude')
@@ -563,29 +686,53 @@ export function setupRemoteModels({
     button.onclick = onclick;
     return button;
   }
-  /** A line of « Vos LLM »: the round to choose it, its name, its badge, its mono line, its icon Réglages. */
-  function line({ name, badge, said: text, lit, busy, pick, settings, className = '' }) {
-    const row = node('div', 'llm-row is-line' + (lit ? ' is-chosen' : '') + className),
+  /**
+   * A line of « Vos LLM »: the round to choose it, its name, its badge, its mono line, its icon Réglages.
+   * (0.6.790) `refused`: what stopped its choice, said in the place of its mono line (whole in its bubble), where
+   * the click was; `greyed`: why it cannot be chosen (a session expired), the line greyed, never hidden.
+   */
+  function line({ name, badge, said: text, lit, busy, pick, settings, className = '', key = '', refused, greyed }) {
+    const state = (lit ? ' is-chosen' : '') + (refused ? ' is-refused' : '') + (greyed ? ' is-off' : ''),
+      row = node('div', 'llm-row is-line' + state + className),
       choose = node('button', 'llm-pick'),
-      head = node('span', 'llm-head');
+      head = node('span', 'llm-head'),
+      path = node('span', 'llm-path', refused || text);
+    if (key) (row.dataset ??= {}).line = key;
     choose.type = 'button';
     choose.setAttribute('role', 'radio');
     choose.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', name), node('span', 'llm-badge', badge));
-    choose.append(node('span', 'llm-radio'), head, node('span', 'llm-path', text));
+    if (refused) {
+      path.setAttribute('role', 'alert');
+      path.title = refused;
+    }
+    choose.append(node('span', 'llm-radio'), head, path);
     choose.disabled = busy || off;
-    choose.onclick = pick;
+    if (greyed) {
+      // Greyed and still reached: its reason is read in its bubble, and at the keyboard.
+      choose.setAttribute('aria-disabled', 'true');
+      choose.title = greyed;
+      path.title = greyed;
+    } else
+      choose.onclick = () => {
+        only(key);
+        pick();
+      };
     row.append(choose, settings);
     return row;
   }
+  /** (0.6.790) The session of the account ended by itself (ChatGPT): its line stays, greyed with its reason. */
+  const lapsed = id => id === 'chatgpt' && !view.chatgpt?.connected && Boolean(view.chatgpt?.expired);
   /**
    * (0.6.656) The lines of « Vos LLM » after the local ones: the services connected (CLOUD), then the servers at an
    * address (LOCAL or CLOUD by their address). A service not connected is not listed: it is offered in « Ajouter un
    * LLM › Un compte ».
    */
   function lines(busy) {
-    const linked = PROVIDER_LINES.filter(provider => associated(provider.id)).map(provider => {
-      const chosen = ofProvider(provider.id);
+    const shown = PROVIDER_LINES.filter(provider => associated(provider.id) || lapsed(provider.id));
+    const linked = shown.map(provider => {
+      const chosen = ofProvider(provider.id),
+        gone = lapsed(provider.id);
       return line({
         name: provider.name,
         badge: 'CLOUD',
@@ -595,6 +742,10 @@ export function setupRemoteModels({
         pick: () => choose(provider.id),
         settings: settingsButton(provider.name, () => onAccount(provider.id), busy),
         className: ' is-provider',
+        key: provider.id,
+        // What refused its choice; a session expired says it in its own words, greyed.
+        refused: gone ? '' : errors[provider.id] || '',
+        greyed: gone ? 'La connexion à ChatGPT a expiré : reconnectez-vous dans Paramètres › Cloud (Réglages).' : '',
       });
     });
     const servers = others().map(item =>
@@ -604,6 +755,8 @@ export function setupRemoteModels({
         said: `${host(item.baseUrl)} · ${item.model}`,
         lit: item.id === view.active,
         busy,
+        key: 'service:' + item.id,
+        refused: errors['service:' + item.id] || '',
         pick: () => void select(item.id),
         settings: settingsButton(
           item.name,
@@ -633,17 +786,27 @@ export function setupRemoteModels({
     ];
   }
 
+  // (0.6.790) What had the focus in the editor when it was greyed for an action (a field or a button greyed loses
+  // it to the page): given back once the action is over.
+  let held = null;
   function setBusy(value) {
     off = value;
-    for (const control of [
+    const controls = [
       ...Object.values(fields),
       $('api-test'),
       $('api-save'),
       $('api-cancel'),
       $('api-list'),
       $('api-remove-key'),
-    ])
-      control.disabled = value;
+    ];
+    const active = globalThis.document?.activeElement;
+    if (value) held = controls.includes(active) ? active : null;
+    for (const control of controls) control.disabled = value;
+    if (!value && held) {
+      const lost = !active || active === globalThis.document?.body;
+      if (lost && editing && !held.hidden && held.isConnected !== false) held.focus?.();
+      held = null;
+    }
   }
   /** (0.6.656) The editor of a server at an address opened on a new one (`preset`: its service, Mistral…). */
   function openAddress(preset = '') {
@@ -689,9 +852,17 @@ export function setupRemoteModels({
     former = fields.preset.value;
     fillModels([]);
     privacy();
+    void saveField();
   });
   fields.preset.addEventListener('focus', () => (former = fields.preset.value));
-  fields.url.addEventListener('input', privacy);
+  fields.url.addEventListener('input', () => {
+    // Another address: the models listed were those of the one before.
+    if (modelPick) fillModels([]);
+    privacy();
+  });
+  // (0.6.790) A server already in the list: each field saved as it changes (left, Entrée, its switch turned).
+  for (const field of [fields.url, fields.key, fields.model, fields.vision])
+    field.addEventListener('change', () => void saveField());
   $('add-api').onclick = () => {
     if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
     open(null);
@@ -699,7 +870,8 @@ export function setupRemoteModels({
     onAddress(null);
     fields.url.focus?.();
   };
-  $('api-cancel').onclick = () => cancel();
+  // (0.6.790) « Annuler » of a new server: given up as it is said, nothing asked again.
+  $('api-cancel').onclick = () => close();
   $('api-save').onclick = () => void save();
   $('api-test').onclick = () => void test();
   $('api-list').onclick = () => void listModels();
@@ -727,10 +899,23 @@ export function setupRemoteModels({
     view: () => view,
     /** Whether `id` (chatgpt, claude, openrouter) is connected: its line is in « Vos LLM ». */
     connected: id => associated(id),
+    /** (0.6.790) The accounts that bring a LLM, in their order: `{ id, name, connected }`. */
+    accounts: () => PROVIDER_LINES.map(({ id, name }) => ({ id, name, connected: associated(id) })),
     /** The editor of a server at an address is open (its sub-page shows it). */
     editing: () => Boolean(editing),
     remove: id => remove(id),
     close: () => cancel(),
+    /**
+     * (0.6.790) The page of the editor left (« ‹ », Échap, another tab): a new server not added is given up, one
+     * already there is saved as it is written; nothing waits, nothing is asked.
+     */
+    leave() {
+      if (!editing) return;
+      if (editing.id) void saveField();
+      close();
+    },
+    /** (0.6.790) What refused the choice of a line (`chatgpt`, `service:<id>`, `local:<id>`), else ''. */
+    refused: key => errors[key] || '',
     dirty,
     save,
     select,

@@ -5275,7 +5275,7 @@ try {
       await run(`Paramètres : « ${word} » trouve les quatre endroits`, () => search(word), () =>
         js(`(() => {
           const rows = ${found}, names = rows.map(row => row.querySelector('.settings-found-name').textContent);
-          return rows.length === 4 && names.sort().join('|') === ['Localiser le moteur llama.cpp', 'Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Localiser un fichier .gguf'].join('|') &&
+          return rows.length === 4 && names.sort().join('|') === ['Localiser le moteur llama.cpp', 'Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Un fichier .gguf'].join('|') &&
             document.getElementById('settings-results').textContent === '4 réglages pour « ${word} »' &&
             rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
@@ -6700,29 +6700,143 @@ try {
   await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet, le focus sur Réglages', () =>
     click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
     js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
-  await run('Moodix AI : Ajouter un LLM, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
-    js(`${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
-      ['llm-add-account', 'add-api'].every(id => document.getElementById(id)) &&
-      document.getElementById('llm-add-mine-row').hidden && !document.querySelector('#llm-accounts > .llm-row') &&
-      /LLMs\\W*$/.test(document.getElementById('llm-home').textContent)`), { within: 2500 });
-  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Ajouter un compte » leads to its page there.
-  await run('Moodix AI : « Ajouter un compte » mène à Cloud › Ajouter un compte', () => click('#llm-add-account'), () =>
+  // (0.6.790) Ajouter un LLM: three gestures, each a row clicked whole (no title that lists them, no button at the end
+  // of a row), the folder of the LLMs an icon beside the file; no page of accounts (they are lines of « Vos LLM »).
+  const addPage = `document.querySelector('#settings-panel-ai [data-settings-page="ajout"]')`;
+  await run('Moodix AI : Ajouter un LLM, trois gestes, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
+    js(`(() => {
+      const page = ${addPage}, home = document.getElementById('llm-home-open');
+      return ${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
+        [...page.querySelectorAll('button.llm-way-go')].map(way => way.id).join() === 'add-llm,llm-add-account,add-api' &&
+        [...page.querySelectorAll('.llm-way-name')].map(name => name.textContent).join('|') === 'Un fichier .gguf|Un compte|Un serveur à une adresse' &&
+        !page.querySelector('.llm-ways h3, .llm-ways .secondary') && !document.getElementById('llm-accounts') &&
+        home.getAttribute('aria-label') === 'Ouvrir le dossier des LLM' && /LLMs\\W*$/.test(home.dataset.path) &&
+        // Its bubble (the page takes the title of an element for it): where the folder is, or why it is greyed.
+        (home.dataset.tip || home.title).length > 20 &&
+        document.getElementById('llm-add-account-names').textContent === 'ChatGPT, Claude, OpenRouter' &&
+        document.getElementById('llm-add-status').hidden;
+    })()`), { within: 2500 });
+  // « Un fichier .gguf »: the window of the system is never opened by the check (what it would answer is given in
+  // its place); the rest is the real page and the real server. Nothing chosen: nothing happens. A file that is no
+  // LLM: said under the row. A LLM: in « Vos LLM » at once, its line marked, the focus on its round, never chosen
+  // for the chat by that, and no page to fill.
+  const answered = (route, status, body) => js(`(() => {
+    window.__reach ??= window.fetch;
+    window.fetch = (address, options) => new RegExp(${JSON.stringify(`/api/${route}(\\?|$)`)}).test(String(address?.url ?? address))
+      ? Promise.resolve(new Response(${JSON.stringify(JSON.stringify(body))}, { status: ${status}, headers: { 'Content-Type': 'application/json' } }))
+      : window.__reach(address, options);
+    return true;
+  })()`);
+  const reached = () => js(`(() => { if (window.__reach) window.fetch = window.__reach; return true; })()`);
+  const llmNames = `[...document.querySelectorAll('#llm-list > .llm-row .llm-name')].map(name => name.textContent).join('|')`;
+  const llmsBefore = await js(llmNames);
+  await mkdir(join(data, 'ajout'));
+  await writeFile(join(data, 'ajout', 'notes.gguf'), 'x');
+  await writeFile(join(data, 'ajout', 'Essai-Q4.gguf'), Buffer.from([71, 71, 85, 70, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  await run('Ajouter un LLM : aucun fichier choisi, rien ne change', async () => (await answered('files/choose', 200, { path: '' })) && click('#add-llm'), () =>
+    js(`${aiPage('ajout')} && document.activeElement?.id === 'add-llm' && !document.getElementById('add-llm').disabled &&
+      document.getElementById('llm-add-status').hidden && ${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 2500 });
+  await run('Ajouter un LLM : un fichier qui n’est pas un LLM, dit sous sa ligne', async () =>
+    (await answered('files/choose', 200, { path: join(data, 'ajout', 'notes.gguf') })) && click('#add-llm'), () =>
+    js(`${aiPage('ajout')} && !document.getElementById('llm-add-status').hidden &&
+      document.getElementById('llm-add-status').textContent === '« notes.gguf » n’est pas un fichier GGUF lisible.' &&
+      ${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 2500, allowed: /\/api\/models\/locate$/ });
+  await run('Ajouter un LLM : le fichier choisi est dans « Vos LLM » aussitôt, sa ligne marquée', async () =>
+    (await answered('files/choose', 200, { path: join(data, 'ajout', 'Essai-Q4.gguf') })) && click('#add-llm'), () =>
+    js(`(() => {
+      const row = [...document.querySelectorAll('#llm-list > .llm-row')].find(line => line.querySelector('.llm-name').textContent === 'Essai-Q4');
+      return ${aiPage('')} && !!row && row.dataset.line.startsWith('local:') && row.classList.contains('is-found') && !row.classList.contains('is-chosen') &&
+        document.activeElement === row.querySelector('.llm-pick') && document.getElementById('llm-add-status').hidden &&
+        !document.getElementById('settings-unsaved')?.open;
+    })()`), { within: 4000 });
+  await run('Ajouter un LLM : le même fichier encore, sa ligne montrée, rien de doublé', async () => {
+    await click('#llm-add-open');
+    return click('#add-llm');
+  }, () =>
+    js(`${aiPage('')} && [...document.querySelectorAll('#llm-list > .llm-row .llm-name')].filter(name => name.textContent === 'Essai-Q4').length === 1 &&
+      Boolean(document.querySelector('#llm-list > .llm-row.is-found'))`), { within: 4000 });
+  await reached();
+  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Un compte » leads to its page there. (0.6.790)
+  // That page then holds the accounts that bring a LLM only, and its « ‹ » is named « Ajouter un LLM » and leads back
+  // to the row clicked: never to a page of Cloud that was not passed by.
+  await run('Moodix AI : « Un compte » mène à Cloud › Ajouter un compte, « ‹ Ajouter un LLM »', async () => {
+    await click('#llm-add-open');
+    return click('#llm-add-account');
+  }, () =>
     js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'cloud' &&
       document.getElementById('settings-panel-cloud').dataset.page === 'add' &&
-      /ChatGPT/.test(document.getElementById('cloud-add').textContent) &&
-      document.activeElement?.matches('#cloud-add [data-settings-back]')`), { within: 2500 });
-  await run('Moodix AI : un serveur à une adresse, sa liste habillée', async () => {
-    await click('#settings-tab-ai');
-    await click('#llm-add-open');
-    return click('#add-api');
-  }, () => js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
+      /ChatGPT/.test(document.getElementById('cloud-add').textContent) && !/Runware|Hugging Face/.test(document.getElementById('cloud-add').textContent) &&
+      document.activeElement?.matches('#cloud-add .settings-back') && document.activeElement.textContent.trim() === 'Ajouter un LLM'`), { within: 2500 });
+  await run('Moodix AI : « ‹ Ajouter un LLM » ramène à la ligne « Un compte »', () => click('#cloud-add .settings-back'), () =>
+    js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'ai' && ${aiPage('ajout')} &&
+      document.activeElement?.id === 'llm-add-account'`), { within: 2500 });
+  await run('Moodix AI : un serveur à une adresse, sa liste habillée', () => click('#add-api'), () =>
+    js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
       Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select')) &&
       // (0.6.771) Its fields of 30 px within their lines, their text away from their edge.
       ['api-url', 'api-key', 'api-model'].every(id => {
         const field = document.getElementById(id), style = field && getComputedStyle(field);
         return style && Math.round(field.getBoundingClientRect().height) === 30 && parseFloat(style.paddingLeft) >= 8;
-      })`), { within: 2500 });
-  await run('Moodix AI : l’adresse laissée, retour à l’onglet', () => click('#api-cancel'), () => js(aiPage('')), { within: 2000 });
+      }) &&
+      // (0.6.790) A new one: « Ajouter » and « Annuler »; its « ‹ » named by the page it was opened from.
+      document.getElementById('api-back').textContent.trim() === 'Ajouter un LLM' && document.getElementById('api-save').textContent === 'Ajouter' &&
+      ['api-save', 'api-cancel', 'api-test'].every(id => document.getElementById(id).getClientRects().length) &&
+      !document.querySelector('#settings-panel-ai datalist')`), { within: 2500 });
+  await run('Moodix AI : l’adresse laissée, retour à Ajouter un LLM', () => click('#api-back'), () =>
+    js(`${aiPage('ajout')} && document.activeElement?.id === 'add-api'`), { within: 2000 });
+  // « Ajouter » adds the server at once and asks it for the chat; what refuses that choice (here, an answer given in
+  // the place of the server: the chat of the check never changes of model) is said on its line, where the eye is.
+  await run('Moodix AI : un serveur ajouté est dans « Vos LLM » aussitôt ; un choix refusé se dit sur sa ligne', async () => {
+    await answered('remote/select', 409, { error: 'Attendez la fin de l’opération en cours.' });
+    await click('#add-api');
+    await js(`(() => {
+      for (const [id, value] of [['api-url', 'http://127.0.0.1:9/v1'], ['api-model', 'essai']]) {
+        const field = document.getElementById(id);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return true;
+    })()`);
+    return click('#api-save');
+  }, () =>
+    js(`(() => {
+      const row = document.querySelector('#llm-list > .llm-row[data-line^="service:"]'), said = row?.querySelector('.llm-path');
+      return ${aiPage('')} && !!row && row.classList.contains('is-refused') && !row.classList.contains('is-chosen') &&
+        said.textContent === 'Attendez la fin de l’opération en cours.' && said.getAttribute('role') === 'alert' &&
+        !document.getElementById('settings-unsaved')?.open;
+    })()`), { within: 4000 });
+  await reached();
+  // One of the list: no button to save it, a field changed is saved as it changes; « Retirer » takes it away.
+  await run('Moodix AI : un serveur de la liste, un champ changé s’enregistre seul', async () => {
+    await click('#llm-list > .llm-row[data-line^="service:"] button.llm-settings');
+    return js(`(() => {
+      const field = document.getElementById('api-model');
+      if (!${aiPage('adresse')} || ['api-save', 'api-cancel'].some(id => document.getElementById(id).getClientRects().length)) return false;
+      field.value = 'essai-2';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+  }, () => js(`document.getElementById('api-status').textContent === 'Enregistré.' && document.getElementById('api-back').textContent.trim() === 'Moodix AI'`),
+  { within: 3000 });
+  await run('Moodix AI : le serveur retiré, « Vos LLM » comme avant lui', () =>
+    js(`(() => {
+      const confirm = window.confirm;
+      try { window.confirm = () => true; document.getElementById('api-remove').click(); } finally { window.confirm = confirm; }
+      return true;
+    })()`), () =>
+    js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
+  await run('Moodix AI : le LLM de l’essai retiré', async () => {
+    await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
+    return js(`(() => {
+      const remove = document.getElementById('remove-llm');
+      if (remove.hidden || remove.disabled) return false;
+      const confirm = window.confirm;
+      try { window.confirm = () => true; remove.click(); } finally { window.confirm = confirm; }
+      return true;
+    })()`);
+  }, () => js(`${llmNames} === ${JSON.stringify(llmsBefore)}`), { within: 4000 });
+  await js(`document.getElementById('settings-tab-ai').click()`);
   const AI_PAGES = [
     ['', ''],
     ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],

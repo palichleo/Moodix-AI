@@ -607,7 +607,8 @@ test('« Continuer avec ChatGPT »: the registration of the open-source way, the
   t.after(() => fake.close());
   let clock = Date.now();
   const account = fake.account(data, { now: () => clock });
-  assert.deepEqual(await account.status(), { connected: false, email: '', plan: false, pending: false, error: '' });
+  const never = { connected: false, expired: false, email: '', plan: false, pending: false, error: '' };
+  assert.deepEqual(await account.status(), never);
   const { url } = await account.signIn();
   assert.equal(url, fake.seen.opened, 'the page of ChatGPT opens by itself');
   const asked = fake.seen.authorize;
@@ -635,6 +636,7 @@ test('« Continuer avec ChatGPT »: the registration of the open-source way, the
   assert.match(await backed.text(), /Moodix est connecté à votre compte ChatGPT/);
   assert.deepEqual(await account.status(), {
     connected: true,
+    expired: false,
     email: 'reader@example.com',
     plan: true,
     pending: false,

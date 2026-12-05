@@ -67,7 +67,9 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
         ? 'Abonnement · connexion en cours'
         : connected
           ? `Abonnement · connecté${account.plan === false ? ' · sans Plus ni Pro' : ''}`
-          : 'Abonnement · aucun';
+          : account.expired
+            ? 'Abonnement · session expirée'
+            : 'Abonnement · aucun';
       offer = 'Avec votre abonnement ChatGPT Plus ou Pro';
     } else if (line.id === 'claude') {
       connected = Boolean(kept?.hasKey);
@@ -243,6 +245,10 @@ export function setupCloudSettings({
     keyDraft = { open: false },
     // (0.6.730) Whether the account shown was connected when its page opened (left from its page: back to the list).
     openedConnected = null,
+    // (0.6.790) The page shown was opened from another tab (Moodix AI: « Un compte », « Réglages » of a LLM):
+    // `{ name, back() }`. Its « ‹ » names that place and leads back there, never to a list of Cloud not passed by;
+    // « Ajouter un compte » then offers the accounts of Moodix AI alone.
+    origin = null,
     // (0.6.731) « Vos comptes » in pages, as « Vos LLM »: how many hold in the room, the page shown.
     homePer = Infinity,
     homeAt = 0;
@@ -423,8 +429,12 @@ export function setupCloudSettings({
   function head(title, { back = false, badge = '', end = [] } = {}) {
     const top = node('header', 'settings-page-head cloud-head');
     if (back) {
-      const leave = button('Cloud', () => go(''), 'settings-back', { label: 'Revenir à Cloud' });
-      leave.dataset.settingsBack = '';
+      const place = origin?.name ?? 'Cloud',
+        leave = button(place, () => (origin ? leaveToOrigin() : go('')), 'settings-back', {
+          label: 'Revenir à ' + place,
+        });
+      // Back to the list: the frame shows it. Back to another tab: the page does (Échap clicks this button too).
+      if (!origin) leave.dataset.settingsBack = '';
       leave.prepend(icon('chevron'));
       top.append(leave);
     }
@@ -485,16 +495,22 @@ export function setupCloudSettings({
   }
   function offersCard() {
     const { offers } = accountsOf({ cloud, remote, hf });
+    // (0.6.790) Venu de « Ajouter un LLM » : les comptes qui apportent un LLM, eux seuls (ni Runware, ni Hugging
+    // Face, ni le serveur à une adresse, qui est une ligne de la page d'où l'on vient).
+    if (origin) return card('cloud compte comptes ajouter', ...offers.filter(a => a.kind === 'provider').map(offerRow));
     const rows = offers.map(offerRow);
     // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Moodix AI.
+    const address = button('Ajouter', () => {
+      onGo('ai');
+      queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
+    });
+    // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (app.js, addressLeft).
+    address.dataset.opens = 'address';
     rows.push(
       row(
         [node('span', '', 'Mistral, OpenAI, Groq…'), ...badges([{ text: BADGE.chat, on: true }])],
         'Avec une clé, à l’adresse du service',
-        button('Ajouter', () => {
-          onGo('ai');
-          queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
-        }),
+        address,
       ),
     );
     return card(
@@ -961,7 +977,8 @@ export function setupCloudSettings({
     if (!account) return void go('');
     // Un compte connecté, déconnecté depuis sa page (ses boutons, ceux de sa fiche) : retour à la liste, comme Runware.
     openedConnected ??= account.connected;
-    if (openedConnected && !account.connected && account.kind !== 'create') return void go('');
+    if (openedConnected && !account.connected && account.kind !== 'create')
+      return void (origin ? leaveToOrigin() : go(''));
     const parts = [],
       end = [];
     let ficheRow = null;
@@ -1132,11 +1149,18 @@ export function setupCloudSettings({
     const box = page === 'account' ? pages.account : page === 'add' ? pages.add : pages.home;
     [...(box.querySelectorAll?.('button, input, a[href]') ?? [])].find(item => keyOf(item) === held)?.focus?.();
   }
-  function go(name) {
+  /** (0.6.790) Back where the page was opened from, in another tab; Cloud is left on its list. */
+  function leaveToOrigin() {
+    const from = origin;
+    go('');
+    from?.back?.();
+  }
+  function go(name, from = null) {
     if (name !== 'account') accord = null;
     // (0.6.746) What « Retrouver » said stays while the list is shown.
     if (name) found.clear();
-    const from = page;
+    origin = name === 'add' ? from : null;
+    from = page;
     page = name;
     error = '';
     keyDraft = { open: false };
@@ -1149,8 +1173,9 @@ export function setupCloudSettings({
         [...(pages.home.querySelectorAll?.('button') ?? [])].find(item => item.dataset.opens === opener)?.focus?.();
       });
   }
-  function openAccount(id, key = false) {
+  function openAccount(id, key = false, from = null) {
     current = id;
+    origin = from;
     openedConnected = null;
     said.delete(id);
     found.clear();
@@ -1208,20 +1233,23 @@ export function setupCloudSettings({
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
     fit: () => visible() && page === '' && fitHome(),
     /** La page d'un compte (« Réglages » d'un LLM cloud, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
-    async open(id, key = false) {
+    async open(id, key = false, from = null) {
       if (!cloud) await load().catch(() => null);
-      openAccount(id, key);
+      openAccount(id, key, from);
       // (0.6.730) Venu d'un autre onglet : le focus sur « ‹ Cloud », comme une sous-page ouverte ici.
-      if (!key) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
+      if (!key) pages.account?.querySelector?.('.settings-back')?.focus?.();
     },
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,
+    /** (0.6.790) Le compte dont la page est montrée ('' hors de la page d'un compte). */
+    current: () => (page === 'account' ? current : ''),
     /** L'accord en cours (pour les essais). */
     accord: () => accord,
     /** Le frame a montré une sous-page lui-même (« ‹ Cloud ») : on suit. */
     shown(name) {
       if (name === page) return;
       if (name !== 'account') accord = null;
+      if (!name) origin = null;
       page = name;
       render();
     },
