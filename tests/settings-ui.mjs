@@ -36,7 +36,15 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-async function settingsUI({ request, refresh = async () => {}, saved = () => {}, confirm = () => true, miniature = null } = {}) {
+async function settingsUI({
+  request,
+  refresh = async () => {},
+  saved = () => {},
+  confirm = () => true,
+  miniature = null,
+  // (0.6.791) A test's own pieces of the page, in place of those below (the sub-pages, the remote models).
+  pieces = {},
+} = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const nodes = new Map();
   const $ = id => {
@@ -73,6 +81,7 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
         replaceChildren(...children) {
           this.children = children;
         },
+        contains: () => false,
         focus() {},
         close() {
           this.open = false;
@@ -117,6 +126,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     AbortSignal,
     // (What the page defers while a generation runs: the button that stops, 0.6.180.)
     queueMicrotask,
+    // (0.6.790) The mark of a line just added goes after a moment: never here.
+    setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, useLibrary() {} }),
     setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
@@ -130,6 +141,11 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     setupConvWindow: () => ({ place() {}, box: () => null }),
     pillView: () => ({ state: 'rest', text: '', fraction: null }),
     lookedWords: () => '',
+    // (0.6.811) What was looked at, on the screen now or no longer: nothing is looked at here.
+    lookedBubble: () => '',
+    lookedOnScreen: () => false,
+    lookedSent: (looked, now, studioScreen = null) => ({ screen: studioScreen, before: null }),
+    sameLook: (a, b) => a === b,
     markTakes: body => body,
     dictatedText: () => '',
     takeMark: () => '',
@@ -277,6 +293,7 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       if (call.route === 'gallery/persist') return Response.json({});
       throw new Error('Unexpected route ' + call.route);
     },
+    ...pieces,
   };
   const application = source.slice(0, source.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(
@@ -284,7 +301,7 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
       ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, refreshHistory, updateControls,' +
       ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
-      ' modelEditorDirty, chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication };',
+      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -999,41 +1016,216 @@ test('LLM dropdown initially selects the current model and details remain collap
   assert.equal(ui.$('model-paths').open, false);
   assert.equal(ui.$('detected-model').children.length, 2);
 });
-test('(0.6.800) Ajouter un LLM opens a blank page; nothing is kept of it before it has a name and a file', async () => {
-  const ui = await settingsUI();
+test('(0.6.790) « Un fichier .gguf » asks for the file and adds it at once: no page to fill', async () => {
+  const profile = { id: 'new', name: 'model.Q4_K_M', modelPath: '/external/model.Q4_K_M.gguf', projectorPath: '' };
+  let picked = '',
+    located = false;
+  const ui = await settingsUI({
+    request: call => {
+      if (call.route === 'files/choose') return Response.json({ path: picked });
+      if (call.route === 'models/locate') {
+        if (/bad\.gguf$/.test(call.body.path))
+          return Response.json({ error: '« bad.gguf » n’est pas un fichier GGUF lisible.' }, { status: 400 });
+        located = true;
+        return Response.json({ profile, known: false, models: [profile] });
+      }
+      if (call.route === 'models' && located) return Response.json({ models: [profile], detected: [], errors: [] });
+    },
+  });
   await ui.open();
-  ui.addLLM();
-  assert.equal(ui.$('llm-name').value, '');
-  assert.equal(ui.$('model-path').value, '');
-  assert.equal(ui.$('projector-path').value, '');
-  assert.equal(ui.$('model-paths').open, true);
-  // A name alone, its field left: nothing to keep yet, and nothing said.
-  await ui.leave('llm-name', 'Manual name');
-  assert.equal(
-    ui.calls.some(call => call.route === 'models/add'),
-    false,
-  );
-  assert.equal(ui.$('llm-error').hidden, true);
-  assert.equal(ui.$('config-error').hidden, true);
-  // No « Enregistrer » nor « Annuler » of its own any more.
-  for (const id of ['save-llm', 'cancel-llm']) assert.equal(Boolean(ui.$(id).onclick), false, id);
+  const asked = route => ui.calls.filter(call => call.route === route);
+  // The window of the system left without a file: nothing asked of the list, no page opened, nothing said.
+  await ui.addLLM();
+  assert.deepEqual(asked('files/choose')[0].body, { kind: 'model', initialPath: '' });
+  assert.equal(asked('models/locate').length, 0);
+  assert.equal(ui.$('model-paths').open, false);
+  assert.equal(ui.$('llm-add-status').hidden, true);
+  // A file that is no GGUF: said under the row, by its name; the list as it was.
+  picked = '/external/bad.gguf';
+  await ui.addLLM();
+  assert.equal(ui.$('llm-add-status').hidden, false);
+  assert.match(ui.$('llm-add-status').textContent, /bad\.gguf/);
+  assert.equal(ui.state.detectedModels.some(item => item.id === 'new'), false);
+  // A LLM: in the list at once, its line the one shown; neither chosen for the chat, nor a draft to save.
+  picked = profile.modelPath;
+  const chosen = ui.$('detected-model').value;
+  await ui.addLLM();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(asked('models/locate').at(-1).body, { path: profile.modelPath });
+  assert.equal(ui.$('llm-add-status').hidden, true);
+  assert.equal(ui.state.detectedModels.some(item => item.id === 'new'), true);
+  assert.equal(ui.state.llmFound.key, 'local:new');
+  assert.equal(ui.$('detected-model').value, chosen);
+  assert.equal(ui.$('model-paths').open, false);
+  for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
+  // (0.6.824) Nothing waits to be kept: the settings close at once, nothing asked, nothing sent.
+  ui.$('settings-close').onclick();
+  assert.equal(ui.$('settings').open, false);
+  await ui.settingsAutosave.flush();
+  for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
 });
-test('(0.6.800) a new LLM joins the list once it has its file; it is the one of the chat only when there was none', async () => {
+test('(0.6.824) « Un fichier .gguf » asks nothing: what the page of a LLM was keeping is kept first', async () => {
+  // (0.6.790 asked « Abandonner les modifications de ce LLM ? » when a name had been changed in the page of a LLM.)
+  const active = { id: 'active', name: 'Active', modelPath: 'saved.gguf', projectorPath: '' },
+    added = { id: 'new', name: 'model', modelPath: '/external/model.gguf', projectorPath: '' };
+  let located = false,
+    asked = 0,
+    renamed = deferred();
+  const order = [];
+  const ui = await settingsUI({
+    confirm: () => (asked++, false),
+    request: async call => {
+      if (call.route === 'models')
+        return Response.json({ models: located ? [added, active] : [active], detected: [], errors: [] });
+      if (call.route === 'models/add') {
+        order.push('add:' + call.body.name);
+        await renamed.promise;
+        const profile = { ...active, name: call.body.name };
+        return Response.json({ profile, models: [profile] });
+      }
+      if (call.route === 'files/choose') return (order.push('choose'), Response.json({ path: added.modelPath }));
+      if (call.route === 'models/locate') {
+        located = true;
+        return (order.push('locate'), Response.json({ profile: added, known: false, models: [added, active] }));
+      }
+    },
+  });
+  await ui.open();
+  assert.equal(ui.openLLMPage('active'), true);
+  // Its name changed, its field left: being kept (the server has not answered) when « Un fichier .gguf » is clicked.
+  ui.$('llm-name').value = 'Renamed';
+  for (const listener of ui.$('llm-name').listeners.change || []) listener({ target: ui.$('llm-name') });
+  await tick();
+  const adding = ui.addLLM();
+  await tick();
+  assert.deepEqual(order, ['add:Renamed'], 'the window of the system waits for what is being kept');
+  renamed.resolve();
+  await adding;
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(order, ['add:Renamed', 'choose', 'locate']);
+  assert.equal(asked, 0, 'no question');
+  assert.equal(ui.state.detectedModels.some(item => item.id === 'new'), true);
+  // The LLM of the chat is the one it was: one was configured, the new one waits for its round.
+  assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
+  assert.equal(ui.$('detected-model').value, 'active');
+});
+test('(0.6.791) the page of an account is a page of Moodix AI: no gesture there leads to another tab', async () => {
+  const accounts = [
+    { id: 'chatgpt', name: 'ChatGPT', connected: false },
+    { id: 'openrouter', name: 'OpenRouter', connected: false },
+  ];
+  const shown = [],
+    tabs = [];
+  let page = '',
+    remote,
+    pages;
+  const ui = await settingsUI({
+    pieces: {
+      setupSettingsPages: options => {
+        pages = options;
+        return {
+          open(panel, name = '') {
+            shown.push([panel, name]);
+            page = name;
+          },
+          reset() {},
+          page: () => page,
+        };
+      },
+      setupSettingsTabs: () => ({
+        select: name => tabs.push(name),
+        matches() {},
+        mark() {},
+        opened() {},
+        current: () => 'ai',
+      }),
+      setupRemoteModels: options => {
+        remote = options;
+        return {
+          load: async () => ({}),
+          rows: () => [],
+          dirty: () => false,
+          save: async () => true,
+          select: async () => true,
+          lock() {},
+          accounts: () => accounts,
+          // The fiches of remote-llm-ui.mjs: those still to connect, or the one named.
+          fiches: id =>
+            accounts
+              .filter(item => (id ? item.id === id : !item.connected))
+              .map(item => ({ dataset: { account: item.id } })),
+        };
+      },
+    },
+  });
+  await ui.open();
+  ui.$('settings').dataset.tab = 'ai';
+  const cards = () => ui.$('llm-account-cards').children.map(item => item.dataset.account),
+    head = () => [ui.$('account-title').textContent, ui.$('account-back-name').textContent, ui.$('account-back').title];
+
+  // « Un compte » of Ajouter un LLM: a page of Moodix AI, the accounts still to connect, « ‹ Ajouter un LLM ».
+  ui.openAccountPage();
+  assert.deepEqual(shown.at(-1), ['ai', 'compte']);
+  assert.deepEqual(head(), ['Un compte', 'Ajouter un LLM', 'Revenir à Ajouter un LLM']);
+  assert.deepEqual(cards(), ['chatgpt', 'openrouter']);
+  // A sign-in begun, a key asked: the fiches drawn again, the page stays.
+  const before = ui.$('llm-account-cards').children[0];
+  remote.onChange();
+  assert.deepEqual([page, cards()], ['compte', ['chatgpt', 'openrouter']]);
+  assert.notEqual(ui.$('llm-account-cards').children[0], before);
+  // Connected there: back to « Vos LLM », its line the one shown.
+  accounts[1].connected = true;
+  remote.onChange();
+  assert.deepEqual(shown.at(-1), ['ai', '']);
+  assert.equal(ui.state.llmFound.key, 'openrouter');
+  assert.equal(ui.state.accountPage, null);
+
+  // « Réglages » of a LLM CLOUD of the list: its fiche alone, in Moodix AI, « ‹ Moodix AI ».
+  remote.onAccount('openrouter');
+  assert.deepEqual(shown.at(-1), ['ai', 'compte']);
+  assert.deepEqual(head(), ['OpenRouter', 'Moodix AI', 'Revenir à Moodix AI']);
+  assert.deepEqual(cards(), ['openrouter']);
+  // Another account connected meanwhile is not what was asked there: its fiche stays.
+  ui.state.llmFound = null;
+  accounts[0].connected = true;
+  remote.onChange();
+  assert.deepEqual([page, cards(), ui.state.llmFound], ['compte', ['openrouter'], null]);
+  accounts[0].connected = false;
+  // The account left from its fiche (« Se déconnecter »): its line is gone, back to the list.
+  accounts[1].connected = false;
+  remote.onChange();
+  assert.deepEqual(shown.at(-1), ['ai', '']);
+  assert.equal(ui.state.accountPage, null);
+  // A name that is no account opens nothing.
+  const count = shown.length;
+  remote.onAccount('service:s1');
+  assert.equal(shown.length, count);
+
+  // The page left for another tab: an account connected there afterwards (Paramètres › Cloud) leads nowhere.
+  ui.openAccountPage();
+  pages.onChange('cloud', '');
+  ui.state.llmFound = null;
+  accounts[0].connected = true;
+  remote.onChange();
+  assert.equal(ui.state.llmFound, null);
+  assert.deepEqual(tabs, [], 'no tab chosen by any of these gestures');
+  assert.equal(shown.every(([panel]) => panel === 'ai'), true);
+});
+test('(0.6.824) the first LLM of this computer, added by its file, is the one of the chat; with one already there, its round chooses it', async () => {
+  // (0.6.800 said it of the page « Nouveau LLM », gone since 0.6.790: the file is a LLM as soon as it is located.)
   for (const configured of [true, false]) {
-    let pair;
+    const pair = { id: 'saved', name: 'model', modelPath: '/external/Manual/model.gguf', projectorPath: '' };
+    let located = false;
     const ui = await settingsUI({
       request: call => {
         if (call.route === 'bootstrap' && !configured)
           return Response.json({ config: { ...savedConfig, modelPath: '' }, preferences: { saveHistory: true } });
-        if (call.route === 'models/add') {
-          pair = {
-            id: 'saved',
-            name: call.body.name,
-            modelPath: call.body.modelPath,
-            projectorPath: call.body.projectorPath,
-          };
-          return Response.json({ profile: pair, models: [pair] });
+        if (call.route === 'files/choose') return Response.json({ path: pair.modelPath });
+        if (call.route === 'models/locate') {
+          located = true;
+          return Response.json({ profile: pair, known: false, models: [pair] });
         }
+        if (call.route === 'models' && located) return Response.json({ models: [pair], detected: [], errors: [] });
         if (call.route === 'models/select')
           return Response.json({
             config: { ...savedConfig, modelPath: pair.modelPath, projectorPath: pair.projectorPath },
@@ -1043,24 +1235,18 @@ test('(0.6.800) a new LLM joins the list once it has its file; it is the one of 
       },
     });
     await ui.open();
+    const asked = route => ui.calls.filter(call => call.route === route).map(call => call.body);
     ui.$('global-instructions').value = 'Unrelated draft';
-    ui.addLLM();
-    ui.$('llm-name').value = 'Manual name';
-    await ui.leave('model-path', '/external/Manual/model.gguf');
-    const added = ui.calls.filter(call => call.route === 'models/add');
-    assert.deepEqual(
-      added.map(call => call.body),
-      [{ name: 'Manual name', modelPath: '/external/Manual/model.gguf', projectorPath: '' }],
-    );
+    await ui.addLLM();
+    await ui.settingsAutosave.flush();
+    assert.deepEqual(asked('models/locate'), [{ path: pair.modelPath }]);
     assert.equal(ui.$('settings').open, true);
-    assert.equal(ui.$('llm-name').value, 'Manual name');
-    // Its page is the page of a LLM of the list now: « Retirer ce modèle », its title.
-    assert.equal(ui.state.modelAdding, false);
-    assert.equal(ui.state.detectedModels[0].id, 'saved');
+    assert.equal(ui.state.detectedModels.some(item => item.id === 'saved'), true);
+    assert.equal(ui.state.llmFound.key, 'local:saved');
     // One was configured: it stays the one of the chat (chosen at once, the model would restart under the page).
-    const selected = ui.calls.filter(call => call.route === 'models/select').map(call => call.body);
-    assert.deepEqual(selected, configured ? [] : [{ id: 'saved' }]);
-    assert.equal(ui.state.config.modelPath, configured ? 'saved.gguf' : '/external/Manual/model.gguf');
+    assert.deepEqual(asked('models/select'), configured ? [] : [{ id: 'saved' }]);
+    assert.equal(ui.state.config.modelPath, configured ? 'saved.gguf' : pair.modelPath);
+    assert.equal(ui.$('detected-model').value, configured ? 'current' : 'saved');
     // What is in hand elsewhere stays there, and nothing else was sent for it.
     assert.equal(ui.$('global-instructions').value, 'Unrelated draft');
     assert.deepEqual(ui.kept(), []);
@@ -1068,14 +1254,60 @@ test('(0.6.800) a new LLM joins the list once it has its file; it is the one of 
     if (configured) {
       assert.equal(ui.chooseLLM('saved'), true);
       await ui.settingsAutosave.flush();
-      assert.deepEqual(
-        ui.calls.filter(call => call.route === 'models/select').map(call => call.body),
-        [{ id: 'saved' }],
-      );
-      assert.equal(ui.state.config.modelPath, '/external/Manual/model.gguf');
-      assert.equal(ui.calls.filter(call => call.route === 'models/add').length, 1);
+      assert.deepEqual(asked('models/select'), [{ id: 'saved' }]);
+      assert.equal(ui.state.config.modelPath, pair.modelPath);
     }
+    // Located once, never added a second time by what keeps the LLMs.
+    assert.deepEqual(asked('models/add'), []);
   }
+});
+test('(0.6.824) the page of a LLM keeps its name and its files once its field is left; what is in hand elsewhere stays', async () => {
+  // (« saving an LLM retains unrelated global drafts and uses the edited name and paths », without « Enregistrer ».)
+  let pair;
+  const ui = await settingsUI({
+    request: call => {
+      if (call.route === 'models/add') {
+        pair = {
+          id: 'saved',
+          name: call.body.name,
+          modelPath: call.body.modelPath,
+          projectorPath: call.body.projectorPath,
+        };
+        return Response.json({ profile: pair, models: [pair] });
+      }
+      if (call.route === 'models/select')
+        return Response.json({
+          config: { ...savedConfig, modelPath: pair.modelPath, projectorPath: pair.projectorPath },
+          modelName: pair.name,
+          status: { state: 'stopped', logs: [] },
+        });
+    },
+  });
+  await ui.open();
+  ui.$('global-instructions').value = 'Unrelated draft';
+  // In the page of the LLM in use (a file .gguf located is added at once, with no page to fill).
+  assert.equal(ui.openLLMPage('current'), true);
+  ui.$('llm-name').value = 'Manual name';
+  await ui.leave('model-path', '/external/Manual/model.gguf');
+  const sent = route => ui.calls.filter(call => call.route === route).map(call => call.body);
+  assert.deepEqual(sent('models/add'), [
+    { name: 'Manual name', modelPath: '/external/Manual/model.gguf', projectorPath: '' },
+  ]);
+  // It was the one of the chat: it still is, under its new files.
+  assert.deepEqual(sent('models/select'), [{ id: 'saved' }]);
+  assert.equal(ui.state.config.modelPath, '/external/Manual/model.gguf');
+  assert.equal(ui.$('settings').open, true);
+  assert.equal(ui.$('model-paths').open, true, 'its page stays open');
+  assert.equal(ui.$('llm-name').value, 'Manual name');
+  assert.equal(ui.$('llm-error').hidden, true);
+  // What is in hand elsewhere stays there, nothing sent for it; it is kept as the settings close, nothing asked.
+  assert.equal(ui.$('global-instructions').value, 'Unrelated draft');
+  assert.deepEqual(ui.kept(), []);
+  ui.page.activeElement = ui.$('global-instructions');
+  ui.$('settings-close').onclick();
+  assert.equal(ui.$('settings').open, false);
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), [{ instructions: 'Unrelated draft' }]);
 });
 test('(0.6.800) a LLM refused is said in its page, which goes back to what is kept; the active model is untouched', async () => {
   const profile = { id: 'active', name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
@@ -1090,36 +1322,39 @@ test('(0.6.800) a LLM refused is said in its page, which goes back to what is ke
   await ui.open();
   ui.$('settings').dataset.tab = 'ai';
   const path = ui.state.config.modelPath;
-  // A new one, a file that is none.
-  ui.addLLM();
+  // The one of the list, its file changed for a bad one: said in its page, which stays open, and back to its file.
+  // (A file that is none, added by « Un fichier .gguf », is said under its row: the test of 0.6.790 above.)
+  assert.equal(ui.openLLMPage('active'), true);
   ui.$('llm-name').value = 'New';
   await ui.leave('model-path', 'bad');
   assert.equal(ui.state.config.modelPath, path);
   assert.equal(ui.$('model-paths').open, true);
   assert.equal(ui.$('llm-error').hidden, false);
   assert.match(ui.$('llm-error').textContent, /Bad GGUF/);
-  assert.deepEqual([ui.$('llm-name').value, ui.$('model-path').value], ['', '']);
-  assert.equal(ui.$('detected-model').value, 'active');
-  // The one of the list, its file changed for a bad one: back to its file.
-  assert.equal(ui.openLLMPage('active'), true);
-  await ui.leave('model-path', 'bad');
-  assert.match(ui.$('llm-error').textContent, /Bad GGUF/);
   assert.deepEqual([ui.$('llm-name').value, ui.$('model-path').value], ['Active', 'saved.gguf']);
+  assert.equal(ui.$('detected-model').value, 'active');
   // Its name emptied: said, and back.
   await ui.leave('llm-name', '  ');
   assert.equal(ui.$('llm-error').textContent, 'Indiquez un nom.');
   assert.equal(ui.$('llm-name').value, 'Active');
-  assert.equal(ui.calls.filter(call => call.route === 'models/add').length, 2);
+  assert.equal(ui.calls.filter(call => call.route === 'models/add').length, 1);
 });
 
-test('(0.6.800) a new LLM kept but not started: no round, said; its round asked again only chooses it', async () => {
+test('(0.6.824) the first LLM added but not chosen (the server busy): no round, said; its round asked again only chooses it', async () => {
   let activations = 0,
+    located = false,
     ids = [];
   const profile = { id: 'new-id', name: 'Saved name', modelPath: '/new/model.gguf', projectorPath: '' };
   const ui = await settingsUI({
     request: call => {
       if (call.route === 'bootstrap')
         return Response.json({ config: { ...savedConfig, modelPath: '' }, preferences: { saveHistory: true } });
+      if (call.route === 'files/choose') return Response.json({ path: profile.modelPath });
+      if (call.route === 'models/locate') {
+        located = true;
+        return Response.json({ profile, known: false, models: [profile] });
+      }
+      if (call.route === 'models' && located) return Response.json({ models: [profile], detected: [], errors: [] });
       if (call.route === 'models/add') {
         ids.push(call.body.id);
         return Response.json({ profile, models: [profile] });
@@ -1136,18 +1371,20 @@ test('(0.6.800) a new LLM kept but not started: no round, said; its round asked 
   });
   await ui.open();
   ui.$('settings').dataset.tab = 'ai';
-  ui.addLLM();
-  ui.$('llm-name').value = profile.name;
-  await ui.leave('model-path', profile.modelPath);
+  await ui.addLLM();
+  await ui.settingsAutosave.flush();
   assert.equal(ui.state.config.modelPath, '');
-  assert.equal(ui.$('llm-error').textContent, 'Busy');
+  // Said in the notice of the settings (the list is shown, no page of a LLM).
+  assert.equal(ui.$('config-error').textContent, 'Busy');
+  assert.equal(ui.$('config-error').hidden, false);
   // In the list, chosen by no round: what the page shows is what Moodix holds.
+  assert.equal(ui.state.detectedModels.some(item => item.id === profile.id), true);
   assert.equal(ui.$('detected-model').value, '');
   assert.equal(ui.state.operation, false);
-  // (0.6.657) Saved once: its round asked again, it is only chosen, never saved a second time.
+  // (0.6.657) Located once: its round asked again, it is only chosen, never added a second time.
   assert.equal(ui.chooseLLM(profile.id), true);
   await ui.settingsAutosave.flush();
-  assert.deepEqual(ids, [undefined]);
+  assert.deepEqual(ids, []);
   assert.equal(activations, 2);
   assert.equal(ui.state.config.modelPath, profile.modelPath);
   assert.equal(ui.$('detected-model').value, profile.id);
@@ -1231,8 +1468,6 @@ test('removal is blocked while working and confirmation cancellation preserves t
     false,
   );
   assert.equal(ui.state.models.length, 1);
-  ui.addLLM();
-  assert.equal(ui.$('remove-llm').disabled, true);
 });
 
 test('a rejected removal preserves the selected profile and its edited paths', async () => {

@@ -20571,9 +20571,11 @@ body[data-view='bobine'] .chat-panel {
   flex: none;
   container: bobine-transport / inline-size;
   display: grid;
-  /* (Le milieu au milieu du panneau quand la place le permet ; plus étroit, il se décale vers le temps plutôt que
-     d'être recouvert par les outils.) */
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  /* (0.6.820, Léo le 05/12 : « ça devrait être centré ») La lecture au milieu exact de l'écran, à toute largeur :
+     deux moitiés égales autour d'elle. Avant, chaque moitié prenait au moins la largeur de ce qu'elle porte, et à
+     1270 × 675 les outils, plus larges que leur moitié, poussaient la lecture de 34 px vers le temps. Les outils se
+     resserrent par paliers à la place (plus bas). */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   height: 48px;
@@ -20582,6 +20584,8 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-times {
   justify-self: start;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
 }
 #bobine-view .montage-controls,
@@ -20592,6 +20596,8 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-tools {
   justify-self: end;
+  min-width: 0;
+  max-width: 100%;
 }
 #bobine-view :is(.montage-step, .montage-tool) {
   flex: none;
@@ -20669,8 +20675,9 @@ body[data-view='bobine'] .chat-panel {
   letter-spacing: 0.04em;
 }
 /* (À 1280 × 720 l'aperçu n'a que 576 px : « Au début » et « À la fin » s'y effacent, Origine et Fin les font
-   toujours ; le reste tient sur la ligne.) */
-@container bobine-transport (width < 600px) {
+   toujours ; le reste tient sur la ligne.) (0.6.820) Dès 704 px : avec eux, la moitié de droite était plus étroite
+   que ses outils jusque-là, et la lecture n'aurait pas tenu le milieu. */
+@container bobine-transport (width < 704px) {
   #bobine-view .montage-controls > .montage-step:is(:first-child, :last-child) {
     display: none;
   }
@@ -21012,6 +21019,17 @@ body[data-view='bobine'] .chat-panel {
 }
 .bobine-desk[data-held] {
   user-select: none;
+}
+/* (0.6.820, Léo le 05/12, capture 26) Le repère tiré dans la règle sélectionnait ses chiffres (« 0:20 », « 0:30 » en
+   bleu) : rien de la piste ne se sélectionne, sa règle, ses noms de pistes, ses prises. Un geste qui part d'elle ne
+   sélectionne rien ailleurs non plus (la sélection part d'où l'on appuie) ; un champ de texte garde la sienne. */
+.bobine-desk .montage-timeline {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bobine-desk .montage-timeline :is(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .bobine-desk[data-held='move'] * {
   cursor: grabbing !important;
@@ -26155,22 +26173,35 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
 /* (Deux listes là où il y en avait une : la ligne se resserre pour que « Plein écran » reste en vue. À 1280 × 720,
    574 px, les outils et les listes plus serrés ; à 1168 × 788, 462 px pour 459 en 1080p, les listes sans marge et sans
    leur flèche (leur fond de verre les dit encore), les boutons de 28 px.) */
-@container bobine-transport (width < 600px) {
+/* (0.6.820) La lecture au milieu exact : sous 640 px (1270 × 675 : 564 px), les listes sans marge et sans leur
+   flèche, qui ne tenaient plus dans leur moitié ; sous 530 px, plus serrées encore. La résolution, la plus longue,
+   est la seule qu'on coupe, avec sa bulle, si rien de cela ne suffit. */
+#bobine-view .montage-tools > button.glass-select {
+  flex: 0 1 auto;
+}
+/* (Leur flèche sur l'axe du texte, à la même marge du bord droit que le texte du bord gauche, comme sous l'écran
+   d'une prise : elle pendait d'un demi-pixel, avec 2 px de marge de plus.) */
+#bobine-view .montage-tools > button.glass-select::after {
+  margin: -4px 1px 0 0;
+}
+#bobine-view .montage-tools > button.montage-format.glass-select {
+  flex: none;
+}
+@container bobine-transport (width < 640px) {
   #bobine-view .montage-tools {
     gap: 2px;
   }
   #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
-    gap: 6px;
+    gap: 0;
+    margin: 0;
+  }
+  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select::after {
+    display: none;
   }
 }
 @container bobine-transport (width < 530px) {
   #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
-    gap: 0;
-    margin: 0;
-    padding: 0 7px;
-  }
-  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select::after {
-    display: none;
+    padding: 0 6px;
   }
   #bobine-view .montage-transport :is(.montage-step, .montage-tool) {
     width: 28px;
@@ -26421,11 +26452,15 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 30px;
   display: grid;
   place-items: center;
+  /* (0.6.820) Son icône au centre de son carré : la pastille « ··· » d'avant, dont il garde la classe, rangeait à
+     gauche (justify-content: flex-start), et l'icône restait collée au bord gauche, 6,5 px hors du centre. */
+  place-content: center;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text-2);
+  letter-spacing: 0;
 }
 #atelier #studio-view .studio-settings-pick svg,
 #atelier #studio-view .studio-look-back svg {
@@ -26637,6 +26672,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-tries-step svg {
   width: 12px;
   height: 12px;
+  /* (0.6.820) Au centre de son bouton, à la couleur de son bouton : la flèche de « × n ⌄ » d'avant lui laissait 2 px
+     de marge à gauche et un gris qui ne suivait ni le survol ni le grisé. */
+  margin: 0;
+  color: inherit;
 }
 #atelier #studio-view .studio-tries-step:hover:enabled {
   color: var(--ink);
@@ -26874,15 +26913,23 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: rgba(12, 11, 14, 0.82);
   pointer-events: auto;
 }
+/* (0.6.820, Léo le 05/12 : « ça devrait être centré », capture 28) La lecture au milieu exact de l'écran, quoi qu'il
+   y ait à sa gauche et à sa droite : « Reculer », la lecture, « Avancer » tiennent seuls la colonne du milieu, entre
+   deux moitiés égales. Avant, le milieu portait aussi le son (et le temps d'un son) : la lecture était à 19 px du
+   centre sous une vidéo, à 37 px sous un son. Le son reste collé à droite d'« Avancer », le temps à gauche de
+   « Reculer » ; le format, la résolution et le plein écran restent au bord droit. */
 #atelier #studio-view .studio-screen-bar {
   flex: none;
   height: 46px;
+  container: studio-bar / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 10px;
 }
 #atelier #studio-view .studio-bar-acts {
+  grid-area: 1 / 1;
+  justify-self: start;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -26935,20 +26982,26 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-bar-acts .output-action[aria-disabled='true'] {
   color: var(--text-3);
 }
+/* (0.6.820) Ses parts se rangent dans la grille de la barre, chacune à sa place. */
 #atelier #studio-view .studio-transport {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: contents;
 }
 #atelier #studio-view .studio-transport-keys {
+  grid-area: 1 / 2;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 #atelier #studio-view .studio-times {
+  grid-area: 1 / 1;
+  justify-self: end;
   font: 400 13px/1 var(--font-mono);
   color: var(--text-2);
   white-space: nowrap;
+}
+#atelier #studio-view .studio-transport > .studio-quiet {
+  grid-area: 1 / 3;
+  justify-self: start;
 }
 #atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) {
   width: 28px;
@@ -26984,16 +27037,36 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--ink);
 }
 #atelier #studio-view .studio-tools {
+  grid-area: 1 / 3;
+  justify-self: end;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
+/* (Sous une vidéo ou un son, le bouton du son tient le début de cette moitié : les listes s'arrêtent avant lui.) */
+#atelier #studio-view .studio-screen-bar:has(.studio-quiet) > .studio-tools {
+  max-width: calc(100% - 36px);
+}
+/* (0.6.820, capture 27 : « ça devrait être centré, aligné ») « 9:16 ⌄ », « 288 × 512 ⌄ » : le texte à la même marge
+   du bord gauche que la flèche du bord droit, la flèche sur l'axe du texte (elle pendait d'un demi-pixel, avec 2 px
+   de marge de plus à droite). Sous une vidéo, à 1270 × 675, « 9:16 » et « 288 × 512 » étaient coupés (« 9:… »,
+   « 288 × 5… ») : quand la place manque, la flèche passe à une seconde ligne, hors de vue (la pastille est haute d'une
+   ligne), et le texte reste entier, au milieu de sa pastille ; il n'est coupé, avec sa bulle, qu'en dernier. */
 #atelier #studio-view .studio-tools button.glass-select {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  /* (8 px entre les deux lignes : la flèche passée à la seconde est tout entière sous la pastille.) */
+  gap: 8px 6px;
   width: auto;
+  min-width: min-content;
   height: 28px;
   min-height: 0;
+  overflow: hidden;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
@@ -27002,10 +27075,47 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--text-1);
   font: 400 12.5px/1 var(--font-mono);
 }
+#atelier #studio-view .studio-tools button.glass-select > .glass-select-text {
+  max-width: 100%;
+  line-height: 28px;
+}
+#atelier #studio-view .studio-tools button.glass-select::after {
+  margin: -4px 1px 0 0;
+}
+/* (La résolution, la plus longue, est la seule qu'on coupe quand même la flèche partie ne suffit pas.) */
+#atelier #studio-view .studio-tools button.studio-bar-size.glass-select {
+  min-width: 0;
+}
 #atelier #studio-view .studio-tools button.glass-select:disabled {
   color: var(--text-3);
 }
+/* (À la taille de sa fenêtre et en dessous, la barre n'a que 572 puis 516 px : les pastilles se resserrent.) */
+@container studio-bar (width < 640px) {
+  #atelier #studio-view .studio-tools {
+    gap: 4px;
+  }
+  #atelier #studio-view .studio-tools button.glass-select {
+    padding: 0 6px;
+  }
+  #atelier #studio-view .studio-screen-bar:has(.studio-quiet) > .studio-tools {
+    max-width: calc(100% - 34px);
+  }
+}
+/* (Sous 540 px, les flèches s'en vont pour de bon et le format garde sa largeur : la résolution prend ce qui reste.) */
+@container studio-bar (width < 540px) {
+  #atelier #studio-view .studio-tools button.glass-select {
+    flex: none;
+    padding: 0 4px;
+  }
+  #atelier #studio-view .studio-tools button.studio-bar-size.glass-select {
+    flex: 0 1 auto;
+  }
+  #atelier #studio-view .studio-tools button.glass-select::after {
+    display: none;
+  }
+}
 #atelier #studio-view .studio-tools .studio-full {
+  flex: none;
   width: 28px;
   height: 28px;
   display: grid;
@@ -27048,11 +27158,35 @@ body[data-view='studio'][data-chat='open'] #atelier {
   border-radius: 50%;
   background: #eee8de;
 }
+/* (0.6.821) Tout le cadre : la bande de 40 px du lecteur d'avant (.studio-frame-sound, plus haut) gardait sa hauteur,
+   et la ligne du son, « au pied du cadre », se posait en haut, sur « PRISE n ». */
 #atelier #studio-view .studio-frame-sound {
   position: absolute;
   inset: 0;
+  height: auto;
 }
 #atelier #studio-view .studio-frame-sound > audio {
+  display: none;
+}
+/* (0.6.821, Léo le 05/12) En plein écran, la ligne de progression de l'écran, pour la bobine comme pour une prise
+   seule : le temps écoulé, le trait du lecteur d'une prise (un clic ou un glisser y va), la durée. Posée sur le pied
+   de l'image, jamais à côté : rien ne bouge quand elle s'efface (2,5 s sans mouvement de la souris, take-player.mjs)
+   ni quand elle revient. Sous le pointeur ou dans la main du clavier, elle reste. */
+#atelier .screen-progress {
+  display: none;
+}
+#atelier :fullscreen .screen-progress {
+  z-index: 6;
+  display: flex;
+  border-radius: 0;
+  transition: opacity 0.25s ease;
+}
+#atelier :fullscreen[data-idle='true'] .screen-progress:not(:hover, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* (Le trait fin d'une prise lui laisse la place.) */
+#atelier #studio-view .studio-block.is-preview:fullscreen .studio-seek {
   display: none;
 }
 
@@ -27581,6 +27715,29 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 .conv-dictate-sound {
   display: inline-flex;
+}
+/* (0.6.811, Léo le 05/12) L'image de ce qu'on a regardé en dernier, à côté du micro (la pastille, la saisie de la
+   petite fenêtre et du Chat) : en couleurs tant qu'elle est à l'écran, sous un voile gris dès qu'elle n'y est
+   plus. */
+.conv-look {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.conv-look.is-before:not(.conv-dictate-sound) {
+  background: #6f6d75;
+}
+.conv-look.is-before > .conv-dictate-picture {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+.conv-look.is-before > svg {
+  opacity: 0.45;
 }
 .conv-wave {
   display: inline-flex;
@@ -28163,20 +28320,15 @@ button.compris-take.is-choice:focus-visible {
 .compris.is-asking[data-state='declined'] {
   opacity: 0.6;
 }
-/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton). */
+/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton).
+   (0.6.811) Dans le Chat aussi ; l'image est un élément (.conv-look), avec sa bulle. */
+#chat-form #dictate.has-look,
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
   display: inline-flex;
   align-items: center;
   width: auto;
   padding: 0 4px 0 8px;
   gap: 6px;
-}
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look::after {
-  content: '';
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--looked) center / cover no-repeat;
 }
 /* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
 /* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
@@ -28208,11 +28360,16 @@ html[data-fenetre] .top-bar > .top-agent {
   max-width: calc(100% + 12px);
   margin-left: -12px;
 }
-html[data-fenetre] body[data-view='studio'] .top-bar > .top-brand {
+html[data-fenetre] body:is([data-view='studio'], [data-view='library']) .top-bar > .top-brand {
   display: none;
 }
-body:not([data-view='studio']) .top-bar > .top-agent,
+/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; jamais dans le Chat. */
+body:not([data-view='studio'], [data-view='library']) .top-bar > .top-agent,
 .top-bar > .top-agent:empty {
+  display: none;
+}
+/* La tête des Archives ne tient plus rien : sa place rendue au panneau des filtres et à la planche. */
+#library-view > .library-head:has(> #library-agent:empty) {
   display: none;
 }
 .top-agent .conv-corner {
@@ -28227,8 +28384,15 @@ body:not([data-view='studio']) .top-bar > .top-agent,
   padding: 0 14px 0 11px;
   font-size: 14px;
 }
+/* (0.6.810) Le micro seul, au milieu de son carré (il était 2 px à droite) ; avec l'image de ce qu'on regarde, le
+   micro à 11 px du bord, l'image à 7 px de l'autre. Centré par la mise en page, jamais déplacé. */
 .top-agent .conv-dictate {
+  justify-content: center;
   gap: 9px;
+  min-width: 36px;
+  padding: 0;
+}
+.top-agent .conv-dictate:has(> :nth-child(2)) {
   padding: 0 7px 0 11px;
 }
 .top-agent .conv-dictate-cancel {
@@ -28309,6 +28473,131 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #messages .message.user > .message-dictated {
   margin: 0 2px -4px;
   color: var(--text-3);
+}
+/* (0.6.812, Léo le 05/12) La petite fenêtre tient à toutes ses tailles, de 320 × 300 à la page entière : rien ne se
+   chevauche, rien n'est coupé sans bulle ni défilement dans son bloc. Elle est son propre repère (cqw, cqh) : sous
+   420 px de large, les marges du fil et de la saisie se resserrent peu à peu, sans saut (24 et 20 px à 420, 4 et 0 à
+   320) ; ce qui ne tient plus sur sa ligne passe à la suivante. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel {
+  container: conv / size;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages {
+  padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);
+}
+/* (La saisie au milieu de la fenêtre : la page Chat la décale de la moitié de sa barre de défilement, 4 px ici.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+  width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));
+  transform: none;
+}
+/* (« + » seul à gauche : la dictée, l'image regardée et l'envoi gardent leur place à 320 px ; ils sortaient.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form
+  .composer-tools {
+  --bar-left: 40px;
+}
+/* Une longue saisie laisse la conversation visible : au plus un quart de la hauteur de la fenêtre, en lignes
+   entières (trois à 300 px, six à l'ouverture, huit au plus). */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+  max-height: round(down, min(180px, 25cqh), 22px);
+}
+/* « MOODIX · RÉFLEXION · 2:12 » : la réflexion passe à la ligne plutôt que sous la durée du tour, gardée à droite. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant .message-header {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  height: auto;
+  min-height: 24px;
+  padding-left: 32px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant .message-header > .message-avatar {
+  margin-left: -32px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
+  .message-header {
+  padding-right: 52px;
+}
+/* (Le point un peu plus serré : à l'ouverture, les plus longues durées tiennent sur la ligne, 12:34 et 12:34.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .reasoning-dot {
+  margin: 0 9px 0 0;
+}
+/* Plus étroite que son ouverture : la réflexion toujours sur sa ligne, sous « MOODIX », sans son point. */
+@container conv (width < 376px) {
+  #messages .message-header > .reasoning-label {
+    flex-basis: 100%;
+  }
+  #messages .message-header > .reasoning-label > .reasoning-dot {
+    display: none;
+  }
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  :is(.compris-words, .compris-question, .compris-done, .compris-take-words, .message-note) {
+  overflow-wrap: anywhere;
+}
+/* Les mots d'un reçu passent à la ligne plutôt que d'être coupés sans bulle (« Objet 3D · TRELLIS » l'était). */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .generation-card.is-receipt :is(.card-title, .card-meta) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Le pied d'un « Compris » : « Lancer directement » sur sa ligne (il se pliait en deux), les boutons dessous. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 10px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-auto {
+  white-space: nowrap;
+}
+@container conv (width < 440px) {
+  .compris-foot > .compris-auto:not([hidden]) {
+    flex: 1 0 100%;
+  }
+}
+/* Sous 418 px, les cartes et les blocs prennent toute la largeur du fil : « Ouvrir » garde son mot. */
+@container conv (width < 418px) {
+  #messages#messages .message.assistant > .generation-grid {
+    margin-left: 0;
+  }
+}
+/* Sous 372 px, « Ouvrir » d'un reçu n'est plus que son triangle et « Libérer le GPU » que sa puce ; leur nom reste
+   dans leur bulle. La bande d'une dictée garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
+@container conv (width < 372px) {
+  #chat-form .dictation-strip > .dictation-hint {
+    display: none;
+  }
+  #chat-form .composer-recover {
+    justify-content: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 8px;
+  }
+  #chat-form .composer-recover > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
+    gap: 0 10px;
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+  #messages#messages .generation-card.is-receipt > .card-open > .card-open-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* (0.6.685) Paramètres › Cloud : les comptes, la page d'un compte, l'accord (public/cloud-settings.mjs). Le dessin
    des Paramètres (titres, cartes, lignes) est celui du cadre ; ici, ce qui n'est qu'aux comptes. Couleurs de la
@@ -28977,7 +29266,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-1);
   font: 400 13.5px/1 var(--font-ui);
 }
-#settings :is(.llm-file-row, .api-editor, .llm-add-ways) .secondary {
+#settings :is(.llm-file-row, .api-editor) .secondary {
   flex: none;
   min-height: 0;
   height: 30px;
@@ -28987,30 +29276,192 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-compute .compute-field {
   margin: 0;
 }
-/* Ajouter un LLM. */
-#settings .llm-add-ways .secondary {
-  display: inline-flex;
+/* Ajouter un LLM (0.6.790) : trois gestes, une ligne chacun, la ligne entière se clique (son icône, son nom, ce
+   qu'elle ajoute en petit, un chevron). Avant : cinq lignes de réglage, un bouton au bout de chacune. */
+#settings .llm-ways-card {
+  padding: 4px;
+}
+#settings .llm-ways-card > [data-settings-item] + [data-settings-item]:not([hidden]) {
+  border-top: 0;
+}
+#settings .llm-way {
+  display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
 }
-#settings .llm-add-ways .secondary svg {
-  width: 14px;
-  height: 14px;
-}
-#settings .llm-add-ways .settings-row-name {
+#settings .llm-way-go {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 50px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+}
+#settings .llm-way-go:hover:enabled:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+}
+#settings .llm-way-go:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .llm-way-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+#settings .llm-way-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
 }
-#settings .llm-add-ways .settings-row > :not(.settings-row-name) {
-  flex: none;
+#settings .llm-way-name {
+  font: 400 14px/1.3 var(--font-ui);
 }
-#settings .llm-home {
-  direction: rtl;
-  text-align: left;
+#settings .llm-way-sub {
   overflow: hidden;
-  font: 400 12px/1.3 var(--font-mono);
+  color: var(--text-3);
+  font: 400 12.5px/1.3 var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#settings .llm-way-end {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+/* L'icône du dossier des LLM, au bout de la ligne du fichier : son centre sous celui des chevrons. */
+#settings .llm-way-side {
+  flex: none;
+  margin-right: 2px;
+}
+#settings .llm-way-side[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+#settings .llm-way-error {
+  margin: 0 12px 8px 44px;
+}
+/* (0.6.791) La fiche d'un compte dans une page de Moodix AI (« Un compte », « Réglages » d'un LLM cloud) : son nom,
+   ce qu'il dit en petit, ses boutons au bout ; le champ de sa clé et ce qui l'a arrêté, sous la ligne. Seule dans sa
+   page, son nom est le titre : la ligne ne dit plus que son état. */
+#settings .llm-fiche {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  min-height: 50px;
+  padding: 7px 0;
+}
+#settings .llm-fiche + .llm-fiche {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .llm-fiche-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#settings .llm-fiche-name {
+  font: 400 14px/1.3 var(--font-ui);
+}
+#settings .llm-fiche-said {
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 12.5px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-account-cards.is-one .llm-fiche-name {
+  display: none;
+}
+#settings .llm-account-cards.is-one .llm-fiche-said {
+  color: var(--text-1);
+  font-size: 14px;
+}
+#settings .llm-fiche .provider-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+#settings .llm-fiche .provider-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+  text-decoration: none;
+}
+#settings .llm-fiche .provider-actions :is(button:hover:enabled, a:hover) {
+  background: var(--set-pick);
+}
+#settings .llm-fiche :is(.provider-key, .provider-error) {
+  flex: 0 0 100%;
+}
+#settings .llm-fiche .provider-key {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+#settings .llm-fiche .provider-key {
+  align-items: center;
+}
+#settings .llm-fiche .provider-key input {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font: 400 13px/1 var(--font-mono);
+}
+#settings .llm-fiche .provider-key button {
+  flex: none;
+  height: 34px;
+  min-height: 34px;
+}
+/* « Annuler » de la clé : un bouton discret des Paramètres (le rouge de .text-button est celui de ce qui retire). */
+#settings .llm-fiche .provider-key .text-button {
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .llm-fiche .provider-key .text-button:hover:enabled {
+  background: var(--set-pick);
+}
+#settings .llm-fiche .provider-error {
+  margin: 6px 0 4px;
+}
+/* (0.6.790) Une ligne de « Vos LLM » dont le choix est refusé : la raison à la place de sa ligne en mono, là où l'on a
+   cliqué (entière dans sa bulle) ; un compte dont la session a expiré reste, grisé, avec sa raison. */
+#settings .llm-row:is(.is-refused, .is-off) .llm-path {
+  color: var(--warning);
+}
+#settings .llm-row.is-refused .llm-path {
+  font-family: var(--font-ui);
+}
+#settings .llm-row.is-off .llm-pick {
+  cursor: default;
+}
+#settings .llm-row.is-off :is(.llm-name, .llm-badge, .llm-radio) {
+  opacity: 0.45;
 }
 #settings .llm-advice-card {
   padding: 14px 16px;
@@ -29137,6 +29588,17 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 #settings .api-editor .path-input input {
   text-align: left;
+}
+/* (0.6.790) Les modèles que le serveur liste : un menu à la place de « Voir les modèles », de sa taille (il prenait
+   la ligne). Sa première ligne ne sert qu'à nommer le bouton (« 3 modèles ») : elle n'est pas dans le menu. */
+#settings .api-editor .path-input > button.api-model-pick {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+}
+#settings .api-editor .path-input > .api-model-pick ~ .glass-menu > .glass-menu-item.is-off {
+  display: none;
 }
 #settings .api-editor .api-privacy:empty,
 #settings .api-editor #api-status:empty {

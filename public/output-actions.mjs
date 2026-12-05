@@ -182,14 +182,15 @@ export function outputActions({
       if (rail && greyable) greyable(button);
       button.type = 'button';
       button.setAttribute('aria-label', action.tip);
-      // (0.6.255) In the column of the Studio (`rail`), its name under its icon when the column unfolds, and no
-      // bubble: only one greyed says why in its own.
-      if (!rail) button.title = tipOf(action);
+      // (0.6.255) In the column of the Studio (`rail`), its name under its icon when the column unfolded.
+      // (0.6.820, Léo le 05/12 : « on n'a aucune indication sur ce qu'ils font ») Under the screen since 0.6.600, the
+      // column shows icons alone: each has its bubble there too, as everywhere; greyed, why under its words.
+      button.title = tipOf(action);
       button.append(icon(action.icon), node('span', '', rail ? (action.name ?? action.label) : action.label));
       const refused = action.refused?.[media] || (action.verb ? '' : refuse(action.id, record));
       if (refused) {
         button.disabled = true;
-        button.title = rail ? refused : tipOf(action, refused);
+        button.title = tipOf(action, refused);
       }
       button.onclick = () => {
         if (button.disabled) return void onGreyed?.(button);
@@ -203,10 +204,9 @@ export function outputActions({
         const waits = held(),
           engine = known?.engine?.[action.verb]?.[media];
         button.disabled = Boolean(waits) || !((known?.[action.verb] || []).includes(media) || engine);
-        if (waits) button.title = rail ? waits : tipOf(action, waits);
-        else if (known && button.disabled)
-          button.title = rail ? action.missing(media) : tipOf(action, action.missing(media));
-        else if (engine && !rail) button.title = tipOf(action, lacksEngine(engine));
+        if (waits) button.title = tipOf(action, waits);
+        else if (known && button.disabled) button.title = tipOf(action, action.missing(media));
+        else if (engine) button.title = tipOf(action, lacksEngine(engine));
         buttons.push([button, action]);
       }
       row.append(button);
@@ -218,14 +218,8 @@ export function outputActions({
             engine = verbs.engine?.[action.verb]?.[media],
             ready = !waits && ((verbs[action.verb] || []).includes(media) || Boolean(engine));
           button.disabled = !ready;
-          if (!rail)
-            button.title = tipOf(action, ready ? (engine ? lacksEngine(engine) : '') : waits || action.missing(media));
-          else if (!ready) button.title = waits || action.missing(media);
-          else {
-            // Ready again: its bubble of before goes (public/help-tips.mjs turned its title into a tip).
-            button.removeAttribute?.('title');
-            delete button.dataset?.tip;
-          }
+          // (Ready again: its bubble says its words alone, the reason of before gone.)
+          button.title = tipOf(action, ready ? (engine ? lacksEngine(engine) : '') : waits || action.missing(media));
         }
       });
     }

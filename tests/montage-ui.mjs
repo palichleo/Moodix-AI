@@ -222,6 +222,10 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(WORKFLOWS.of ? { workflowOf: WORKFLOWS.of } : {}),
     // (0.6.750) The Distribution of the project (public/distribution.mjs), as a test gives it: its members, its panel.
     ...(arguments[0]?.castPanel ? { castPanel: arguments[0].castPanel, cast: arguments[0].cast } : {}),
+    // (0.6.820) What the Studio gives for its screen: told when the time of the bobine is aimed at, asked to read the
+    // take its screen shows.
+    ...(arguments[0]?.aimed ? { aimed: arguments[0].aimed } : {}),
+    ...(arguments[0]?.playsTake ? { playsTake: arguments[0].playsTake } : {}),
     halt: () => void halted++,
     api,
     // (`canvas`: a canvas that draws, for the Flux.)
@@ -698,6 +702,52 @@ test('a sound slides along its track, and stops on a cut of the bobine when it i
   // An image has one edge to pull: its length.
   f.get('montage-take')[2].ondblclick();
   assert.deepEqual(find(f.plans()[1], 'montage-grip').map(grip => grip.className), ['montage-grip is-end']);
+});
+
+test('(0.6.820) the time of the bobine aimed at tells the Studio, a take chosen or flown over does not', async () => {
+  // (His feedback of 05/12: a take on the screen, « cliquer dans la règle ou dans la piste » brings the bobine back.)
+  let aimed = 0,
+    takes = false,
+    asked = 0;
+  const f = await setup({ width: 2000, aimed: () => void aimed++, playsTake: () => (asked++, takes) }).open();
+  for (const at of [1, 2]) f.get('montage-take')[at].ondblclick();
+  await f.later();
+  const lane = f.lanes()[1],
+    key = (name, tagName, className) => f.root.onkeydown({ key: name, target: { tagName, className }, preventDefault() {} });
+  // Laying takes, choosing one, flying over it: the screen of the Studio stays where it is.
+  f.plans()[0].onpointerenter();
+  f.plans()[0].onclick();
+  f.plans()[0].onpointerleave();
+  assert.equal(aimed, 0);
+  // The ruler pressed, its marker pulled: told once, at the press.
+  f.press(f.get('montage-ruler')[0], 100);
+  assert.deepEqual([aimed, f.ui.state().head], [1, 1]);
+  f.pointer.move(250);
+  f.pointer.up();
+  await f.later();
+  assert.deepEqual([aimed, f.ui.state().head], [1, 2.5]);
+  // The void of a track; a click that lands on a take of it tells nothing.
+  lane.onclick({ clientX: 800, target: lane });
+  assert.equal(aimed, 2);
+  lane.onclick({ clientX: 100, target: f.plans()[0] });
+  assert.equal(aimed, 2);
+  // The void of the track of the images, as the others.
+  f.photos().onclick({ clientX: 300, target: f.photos() });
+  assert.deepEqual([aimed, f.ui.state().head], [3, 3]);
+  // Origine and Fin; the space bar reads the bobine, which the screen then shows.
+  key('Home', 'DIV');
+  key('End', 'DIV');
+  assert.equal(aimed, 5);
+  key(' ', 'DIV');
+  assert.deepEqual([aimed, asked, f.ui.state().playing], [6, 1, true]);
+  key(' ', 'DIV');
+  // A take that reads on the screen of the Studio: the space bar is its own, the bobine behind it stays still.
+  takes = true;
+  key(' ', 'BUTTON', 'montage-take');
+  assert.deepEqual([aimed, asked, f.ui.state().playing], [7, 3, false]);
+  // Where a key is typed, nothing is asked.
+  key(' ', 'INPUT');
+  assert.equal(asked, 3);
 });
 
 test('the bobine is read in the preview: the head moves, each take is shown in its turn, it stops at the end (0.6.137)', async () => {
@@ -4424,6 +4474,44 @@ test('(0.6.457, Bobine Pro, B02) read, the button is a pause; the loop reads the
   assert.deepEqual([f.ui.state().playing, f.ui.state().head, play.title, play.children[0].className], [false, 8, 'Lecture (Espace)', 'icon-play']);
 });
 
+test('(0.6.821) shown whole, the bobine has its line of progress: the time gone by, the line that goes there, its length', async () => {
+  // (His feedback of 05/12: « une barre de progression qu’on peut cliquer et faire glisser ».) Six seconds of takes,
+  // twenty shown on 2000 pixels.
+  const f = await setup({ width: 2000 }).open();
+  for (const at of [1, 2]) f.get('montage-take')[at].ondblclick();
+  const [section] = f.get('montage-screen'),
+    [bar] = find(f.get('montage-frame')[0], 'screen-progress'),
+    [gone, line, whole] = bar.children;
+  // In the page it is out of sight (moodix.css): nothing is said on it.
+  f.press(f.get('montage-ruler')[0], 100);
+  f.pointer.up();
+  await f.later();
+  assert.deepEqual([f.ui.state().head, gone.textContent, whole.textContent], [1, '00.00', '00.00']);
+  let focused = 0;
+  section.focus = () => void focused++;
+  try {
+    shown.fullscreenElement = section;
+    section.onfullscreenchange();
+    assert.deepEqual([gone.textContent, whole.textContent, line.value], ['01.00', '06.00', '167']);
+    // Pulled to its middle: the bobine goes there, its clock with it; let go, the keys are the screen's again.
+    line.onpointerdown();
+    line.value = '500';
+    line.oninput();
+    assert.deepEqual([f.ui.state().head, f.said('montage-clock'), gone.textContent, focused], [3, ['03.00'], '03.00', 0]);
+    line.onchange();
+    assert.equal(focused, 1);
+    // In the hand of the keyboard: → a second on, the space bar reads the bobine.
+    line.onkeydown({ key: 'ArrowRight', preventDefault() {} });
+    assert.equal(f.ui.state().head, 4);
+    line.onkeydown({ key: ' ', preventDefault() {} });
+    assert.equal(f.ui.state().playing, true);
+    line.onkeydown({ key: ' ', preventDefault() {} });
+    assert.equal(f.ui.state().playing, false);
+  } finally {
+    delete shown.fullscreenElement;
+  }
+});
+
 test('(0.6.457, Bobine Pro, B01) « Plein écran » puts the screen and its row on the whole screen; the same button, or Échap, takes them back', async () => {
   const f = await setup().open();
   const asked = [],
@@ -4560,7 +4648,9 @@ test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14
   assert.match(rule('#bobine-view .montage-frame'), /border-radius: 0;/);
   assert.match(
     rule('#bobine-view .montage-transport'),
-    /grid-template-columns: minmax\(max-content, 1fr\) auto minmax\(max-content, 1fr\);[\s\S]*height: 48px;\n  padding: 0 16px;\n  border-top: 1px solid rgba\(238, 232, 222, 0.06\);/,
+    // (0.6.820, his feedback of 05/12: « ça devrait être centré ») Two equal halves around the reading, at any width:
+    // each took at least the width of what it holds before, and the tools pushed the reading 34 px aside at 1270 × 675.
+    /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[\s\S]*height: 48px;\n  padding: 0 16px;\n  border-top: 1px solid rgba\(238, 232, 222, 0.06\);/,
   );
   assert.match(rule('#bobine-view .montage-play'), /width: 38px;\n  height: 38px;[\s\S]*border-radius: 50%;\n  background: rgba\(238, 232, 222, 0.1\);/);
   assert.match(rule('#bobine-view .montage-clock'), /font: 400 14px\/1 var\(--font-mono\);[\s\S]*color: var\(--ink\);/);
@@ -4572,8 +4662,14 @@ test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14
   // (10,5 px, the size of the labels: nothing of the page is smaller, ux.mjs.)
   assert.match(rule('#bobine-view .montage-caption'), /background: rgba\(8, 7, 10, 0.72\);\n  font: 500 10.5px\/1 var\(--font-mono\);/);
   // At 1280 × 720, « Au début » and « À la fin » give their place (Origine and Fin do the same).
-  assert.match(css, /@container bobine-transport \(width < 600px\) \{\n  #bobine-view \.montage-controls > \.montage-step:is\(:first-child, :last-child\) \{\n    display: none;/);
+  // (0.6.820) From 704 px down: with them, the half at the right was narrower than its tools until there.
+  assert.match(css, /@container bobine-transport \(width < 704px\) \{\n  #bobine-view \.montage-controls > \.montage-step:is\(:first-child, :last-child\) \{\n    display: none;/);
+  // The lists without their margin and their arrow under 640 px: the reading stays in the middle at 1270 × 675.
+  assert.match(css, /@container bobine-transport \(width < 640px\) \{[^}]*\}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select \{\n    gap: 0;\n    margin: 0;\n  \}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select::after \{\n    display: none;/);
   assert.match(rule('#bobine-view .montage-screen:fullscreen'), /border: 0;\n  border-radius: 0;/);
+  // (0.6.820, his capture 26) A drag on the track or its ruler selects none of their words; a field there still does.
+  assert.match(rule('.bobine-desk .montage-timeline'), /user-select: none;/);
+  assert.match(rule('.bobine-desk .montage-timeline :is(input, textarea, [contenteditable])'), /user-select: text;/);
 });
 
 // (0.6.458, Bobine Pro, lot 3, B01) The takes of the project.

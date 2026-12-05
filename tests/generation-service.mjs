@@ -91,7 +91,10 @@ test('browse defaults follow the registered folders', async t => {
   for (const kind of ['directory', 'model', 'projector'])
     assert.equal((await api('files/choose', { kind })).status, 200);
   assert.equal(calls[0].initialPath, custom);
-  assert.equal(calls[1].initialPath, join(models, 'LLMs'));
+  // (0.6.790) A LLM is looked for in the folder Ajouter un LLM shows, when it is on this computer (both cases apart
+  // in tests/llm-add-ways.mjs).
+  const { folders } = await (await api('models')).json();
+  assert.equal(calls[1].initialPath, folders.there ? folders.home : join(models, 'LLMs'));
   assert.equal(calls[2].initialPath, join(models, 'vision'));
 });
 

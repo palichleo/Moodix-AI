@@ -9,7 +9,7 @@ import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
-import { playerTime, stillClip } from './take-player.mjs';
+import { playerTime, screenProgress, stillClip, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
 import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
@@ -162,6 +162,8 @@ const ADD_CHOICES = [
   { name: 'Vidéo d’entrée', kinds: ['follow'] },
 ];
 const NOT_HERE = 'Pas pour cette prise';
+// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600.
+const ADD_TIP = 'Ajouter une image, une référence ou une vidéo';
 const ADD = {
   source: 'Ajouter l’image à modifier',
   start_image: 'Ajouter l’image de début',
@@ -615,6 +617,9 @@ export function setupStudio({
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
   // what is said to Moodix AI (looking()).
   onLooked = () => {},
+  // (0.6.811) What its screen shows may have changed (a take, the bobine, a creation being made): what was looked at is
+  // on it or no longer (showsLook()).
+  onScreen = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
@@ -1156,6 +1161,14 @@ export function setupStudio({
     takeMenu: (record, anchor) => takeMenu(record, anchor),
     // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
+    // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
+    // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
+    aimed: () => {
+      if (screenOn !== 'reel') lookAtBobine();
+    },
+    // (0.6.820) The space bar with a take that plays on the screen reads it there, as its button says
+    // (« Lecture (Espace) »): it read the bobine behind the take, unseen.
+    playsTake: () => screenOn === 'media' && toggleTake(),
     // (0.6.600) The take being made by the page, first in the Prises: its number already, its picture so far.
     coming: () => comingTake(),
     // (0.6.600, lot 4) A take to create chosen on the timeline: set in the panel of creation.
@@ -2953,7 +2966,8 @@ export function setupStudio({
     if (parts.opener) {
       parts.opener.setAttribute('aria-label', WORDS.camera + ' · ' + shown.name);
       parts.opener.setAttribute('aria-expanded', String(Boolean(parts.pane)));
-      parts.opener.title = parts.held || '';
+      // (0.6.820) The small ball is an icon alone: its bubble says what it opens.
+      parts.opener.title = parts.held || 'Régler la caméra';
     }
   }
   /** The window of a block on one line opened, or closed when it was open; one thing open at a time. */
@@ -3388,11 +3402,11 @@ export function setupStudio({
         },
         'plus',
       );
-    // Its word under it says what it does: its tooltip only why it cannot be pressed.
+    // (0.6.820) « + » alone since 0.6.600: its bubble says what it does, or why it cannot be pressed.
     pick.setAttribute('aria-label', 'Ajouter');
     pick.setAttribute('aria-haspopup', 'menu');
     pick.setAttribute('aria-expanded', String(addOpen));
-    if (held) pick.title = held;
+    pick.title = held || ADD_TIP;
     pick.disabled = Boolean(held);
     word.setAttribute('aria-hidden', 'true');
     menu.setAttribute('role', 'menu');
@@ -5111,7 +5125,7 @@ export function setupStudio({
       const element = node('div', 'studio-frame-result studio-frame-sound'),
         player = node('audio');
       Object.assign(player, { preload: 'metadata', src: output.originalUrl || '' });
-      element.append(player, seekBar(player));
+      element.append(player, seekBar(player), wholeLine(player));
       return element;
     }
     const clip = media === 'video',
@@ -5146,7 +5160,7 @@ export function setupStudio({
           (layoutCaption(record.prompt) || 'Dernière vidéo créée'),
       );
       video.onclick = () => (video.paused ? video.play?.()?.catch?.(() => {}) : video.pause?.());
-      element.append(video, seekBar(video));
+      element.append(video, seekBar(video), wholeLine(video));
     } else {
       Object.assign(element, {
         alt: layoutCaption(record.prompt) || 'Dernière image créée',
@@ -5181,6 +5195,55 @@ export function setupStudio({
         bar.value = String(Math.round((player.currentTime / player.duration) * 1000));
     });
     return bar;
+  }
+  /**
+   * (0.6.821, his feedback of 05/12) The screen shown whole: over the foot of the clip or of the sound, the time gone
+   * by, the line to click or to pull, its length (take-player.mjs, screenProgress), in place of the fine line. It goes
+   * when the pointer rests, comes back when it moves; let go by the mouse, the keys are the screen's again.
+   */
+  function wholeLine(player) {
+    const length = () => (Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0),
+      progress = screenProgress({
+        node,
+        seek: time => void (player.currentTime = time),
+        home: () => globalThis.document?.querySelector?.('#studio-view .studio-block.is-preview'),
+        toggle: () => toggleTake(),
+      }),
+      say = () => progress.say(player.currentTime || 0, length());
+    for (const type of ['timeupdate', 'durationchange', 'loadedmetadata', 'seeking', 'emptied'])
+      player.addEventListener?.(type, say);
+    say();
+    watchIdle();
+    return progress.element;
+  }
+  /**
+   * (0.6.821) The keys of the take the screen reads, the screen shown whole or not: the space bar reads it or pauses
+   * it, ← and → go a second back or on, Origine and Fin to its ends. A field, a list, a button in the hand of the
+   * keyboard keep their keys.
+   */
+  function screenKeys(event) {
+    const player = shownMedia?.element?.querySelector?.('audio, video') ?? null,
+      target = event.target,
+      theirs = target !== event.currentTarget && /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(target?.tagName ?? '');
+    // (A key something on the screen took already, as the maquette does for its boxes, stays its own.)
+    if (!player || theirs || event.defaultPrevented || working || gpuBlocked()) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const length = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0,
+      now = player.currentTime || 0,
+      to = { ArrowLeft: now - STEP_SECONDS, ArrowRight: now + STEP_SECONDS, Home: 0, End: length }[event.key];
+    if (event.key === ' ') toggleTake();
+    else if (to !== undefined && length) player.currentTime = Math.max(0, Math.min(length, to));
+    else return;
+    event.preventDefault?.();
+  }
+  /** (0.6.821) Pressed with the mouse, a button under the screen gives the keys back to the screen (screenKeys). */
+  function toScreen(control) {
+    const act = control.onclick;
+    control.onclick = event => {
+      act(event);
+      if (event?.detail > 0) control.closest?.('.studio-block.is-preview')?.focus?.({ preventScroll: true });
+    };
+    return control;
   }
   /** (0.6.258, lot 6) An image made larger (SeedVR2, Real-ESRGAN): the loupe and its size are on it. */
   const enlarged = record => mediaOf(record) === 'image' && transformOf(record) === 'AGRANDIE';
@@ -5294,13 +5357,13 @@ export function setupStudio({
     return control;
   }
   function sayCompare(control) {
+    const words = comparing
+      ? 'Comparer : la loupe au survol de l’image, l’originale à gauche, l’agrandie à droite'
+      : 'Comparer : remettre la loupe au survol de l’image';
     control.setAttribute('aria-pressed', String(comparing));
-    control.setAttribute(
-      'aria-label',
-      comparing
-        ? 'Comparer : la loupe au survol de l’image, l’originale à gauche, l’agrandie à droite'
-        : 'Comparer : remettre la loupe au survol de l’image',
-    );
+    control.setAttribute('aria-label', words);
+    // (0.6.821) An icon alone under the screen, as the actions beside it: its words in its bubble too.
+    control.title = words;
   }
   /** The number of a creation in the Sortie: the first made is #1, the newest the largest. */
   function numberOf(record) {
@@ -10299,6 +10362,8 @@ export function setupStudio({
     less.disabled = Boolean(held) || count <= TRIES[0];
     more.disabled = Boolean(held) || count >= TRIES.at(-1);
     if (held) box.title = less.title = more.title = held;
+    // (0.6.820) Icons alone: their words in their bubble.
+    else [less.title, more.title] = ['Une version de moins', 'Une version de plus'];
     box.append(less, shown, more);
     return box;
   }
@@ -10362,10 +10427,10 @@ export function setupStudio({
   let regarded = null,
     // (0.6.602) The number of the take that failed last, for the pill (activity).
     failedTake = null;
+  // (0.6.811) Said at each click, the same take again too: a take opened in the Archives meanwhile was the one looked
+  // at, and this one clicked again here stayed unsaid. The page tells the same one from another (app.js, lookedNow).
   function lookAt(next) {
-    const said = JSON.stringify(next ?? null);
-    if (said === JSON.stringify(regarded)) return;
-    regarded = next ? JSON.parse(said) : null;
+    regarded = next ? JSON.parse(JSON.stringify(next)) : null;
     onLooked(regarded);
   }
   /** (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… » */
@@ -10390,7 +10455,8 @@ export function setupStudio({
       media: mediaOf(record),
       take: Number.isInteger(take) ? take : null,
       id: record.id,
-      thumb: output.thumbUrl || output.previewUrl || '',
+      // (0.6.811) An image whose thumbnail is not kept yet: the image itself (the screen shows it, already read).
+      thumb: output.thumbUrl || output.previewUrl || (mediaOf(record) === 'image' ? output.originalUrl : '') || '',
     };
   }
   /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]), and the way back of the bobine. */
@@ -10398,6 +10464,7 @@ export function setupStudio({
     const page = $('atelier');
     if (page) page.dataset.screen = screenOn;
     montage.backChanged?.();
+    onScreen();
   }
   /** (0.6.600) What plays on the screen of a take, paused: the bobine comes there. */
   function hushScreen() {
@@ -10424,6 +10491,14 @@ export function setupStudio({
    * the reading, « Avancer », its sound; the time at the left for a sound, which has no action. Bound to the player the
    * frame holds (shownMedia), which outlives the drawings: its listeners are set again, never added.
    */
+  /** (0.6.820) The clip or the sound on the screen, read or paused; false when nothing there plays. */
+  function toggleTake() {
+    const player = shownMedia?.element?.querySelector?.('audio, video') ?? null;
+    if (!player || working || gpuBlocked()) return false;
+    if (player.paused) void player.play?.()?.catch?.(() => {});
+    else player.pause?.();
+    return true;
+  }
   function mediaTransport() {
     const box = node('div', 'studio-transport'),
       element = shownMedia?.element,
@@ -10466,6 +10541,7 @@ export function setupStudio({
       player.addEventListener?.(event, () => say());
     say();
     const middle = node('div', 'studio-transport-keys');
+    for (const control of [back, play, ahead, quiet]) toScreen(control);
     middle.append(back, play, ahead);
     box.append(...(player.tagName === 'AUDIO' ? [time] : []), middle, quiet);
     return box;
@@ -10502,7 +10578,7 @@ export function setupStudio({
    */
   function screenTools(workflow) {
     const box = node('div', 'studio-tools'),
-      full = button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen');
+      full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
     full.setAttribute('aria-label', 'Plein écran');
     full.title = 'Plein écran';
     // (0.6.600, his choice 7) A take of the bobine set in the panel: those of the bobine.
@@ -10607,6 +10683,8 @@ export function setupStudio({
       render();
     };
     menu.disabled = locked();
+    // (0.6.820) Its exact size in its bubble: what « 720p » stands for, and a size the narrowest bar cuts, whole.
+    if (width) menu.title = `Résolution · ${width} × ${height}`;
     aiTarget(menu, 'size');
     return menu;
   }
@@ -10672,6 +10750,9 @@ export function setupStudio({
       settings = node('section', 'studio-block is-settings studio-settings');
     write.setAttribute('aria-label', 'Entrée');
     preview.setAttribute('aria-label', 'Aperçu et génération');
+    // (0.6.821) It takes the keys of its player when it is pressed, as the screen of the bobine does (screenKeys).
+    preview.tabIndex = -1;
+    preview.onkeydown = screenKeys;
     settings.setAttribute('aria-label', 'Réglages');
 
     // Entrée: what the user writes and hands over.
@@ -12509,15 +12590,21 @@ export function setupStudio({
     /**
      * The take on the screen (« PRISE n » at its top left), for what Moodix AI is told of it:
      * { take, media }, or null when the screen shows none (nothing made, a file of the disk, a
-     * creation being made).
+     * creation being made; (0.6.811) the bobine on the screen: its take was still said there).
      */
     screenTake: () => {
-      const record = onStage(),
+      const record = screenOn === 'media' ? onStage() : null,
         take = record?.outputs?.[0]?.take;
       return Number.isInteger(take) ? { take, media: mediaOf(record) } : null;
     },
     /** (0.6.602) What the user looks at: the last take clicked here, or the take of the bobine set in the panel. */
     looking: () => regarded,
+    /**
+     * (0.6.811) Is what was looked at here (`look`, as onLooked gave it) on the screen now: its take there (neither the
+     * bobine, nor a creation being made, nor another take), or the take of the bobine still set in the panel.
+     */
+    showsLook: look =>
+      Boolean(look) && (look.todo ? bound?.id === look.id : screenOn === 'media' && onStage()?.id === look.id),
     /**
      * (0.6.603, l'atelier, étape 3) The settings of a proposal of Moodix AI waiting here, for the block « Compris » of
      * the conversation (compris.mjs): its model, its format, its length; each with its choices. [] without proposal.

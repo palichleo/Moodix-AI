@@ -138,7 +138,7 @@ test('a row drawn before a workflow became ready enables its button when the poi
   }
 });
 
-test('(0.6.255) in the column of the Studio (rail): the short name under each icon, no bubble but the reason of one greyed, gone when it is lit again', async () => {
+test('(0.6.255) under the screen of the Studio (rail): the short name of each icon, its bubble as everywhere (0.6.820), the reason of one greyed under its words, gone when it is lit again', async () => {
   mock.timers.enable({ apis: ['Date'], now: 0 });
   try {
     let image = [];
@@ -160,7 +160,15 @@ test('(0.6.255) in the column of the Studio (rail): the short name under each ic
     await new Promise(setImmediate);
     const [reangle, upscale, animate] = row.children;
     // (0.6.600) No verb of the server for it: lit unless the Studio refuses it (`refuse`), its reason then.
-    assert.deepEqual([Boolean(reangle.disabled), reangle.title], [false, undefined]);
+    // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone under the screen: each
+    // says what it does in its bubble, as in the Chat; greyed, why under those words.
+    const tips = {
+      reangle: 'Changer la caméra : la même image, vue d’un autre angle',
+      upscale: 'Upscale : agrandir et affiner les détails',
+      animate: 'Animer : une vidéo qui part de cette prise',
+    };
+    assert.deepEqual([Boolean(reangle.disabled), reangle.title], [false, tips.reangle]);
+    assert.ok(row.children.every(button => button.title));
     const why = 'Aucun modèle ne change l’angle d’une image ici.',
       refused = outputActions({
         api: async () => Response.json({}),
@@ -170,16 +178,15 @@ test('(0.6.255) in the column of the Studio (rail): the short name under each ic
         refuse: () => why,
       });
     const [greyed] = refused({ id: 'still' }, 0).children;
-    assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer la caméra', true, why]);
-    assert.deepEqual([upscale.disabled, upscale.title], [true, 'Aucun modèle ne sait agrandir une image.']);
-    assert.deepEqual([animate.disabled, animate.title], [false, undefined]);
-    // A model of upscale became ready: lit, and its reason goes, with the bubble help-tips.mjs made of it.
-    upscale.removeAttribute = name => delete upscale[name];
-    upscale.dataset = { tip: upscale.title };
+    assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer la caméra', true, tips.reangle + '\n' + why]);
+    const none = 'Aucun modèle ne sait agrandir une image.';
+    assert.deepEqual([upscale.disabled, upscale.title], [true, tips.upscale + '\n' + none]);
+    assert.deepEqual([animate.disabled, animate.title], [false, tips.animate]);
+    // A model of upscale became ready: lit, and its reason goes (help-tips.mjs makes its bubble of the new title).
     image = ['image'];
     mock.timers.tick(6000);
     await row.listeners.pointerenter();
-    assert.deepEqual([upscale.disabled, upscale.title, upscale.dataset.tip], [false, undefined, undefined]);
+    assert.deepEqual([upscale.disabled, upscale.title], [false, tips.upscale]);
   } finally {
     mock.timers.reset();
   }
@@ -284,17 +291,19 @@ test('(0.6.506) a model of Agrandir there, waiting only for the engine: its butt
   // Drawn again from what the server said last: lit at once, the same words.
   const again = chat({ id: 'other' }, 1).children.find(button => label(button) === 'Upscale');
   assert.deepEqual([again.disabled, again.title], [false, 'Upscale : agrandir et affiner les détails\n' + lacks]);
-  // In the column of the Studio: lit, no bubble (its page says it); a video, still greyed with its reason.
+  // Under the screen of the Studio: lit, the same words (0.6.820: its bubble there as everywhere); a video, still
+  // greyed with its reason.
   const rail = outputActions({ api: answer, node, onDetails: null, onAction() {}, rail: true }),
     column = rail({ id: 'still' }, 0);
   await new Promise(setImmediate);
   // (0.6.600) « Changer la caméra » of an image first in the column: « Agrandir » after it.
-  const stillUpscale = column.children.find(button => label(button) === 'Agrandir');
-  assert.deepEqual([stillUpscale.disabled, stillUpscale.title], [false, undefined]);
+  const stillUpscale = column.children.find(button => label(button) === 'Agrandir'),
+    words = 'Upscale : agrandir et affiner les détails\n';
+  assert.deepEqual([stillUpscale.disabled, stillUpscale.title], [false, words + lacks]);
   const film = rail({ id: 'run', mediaType: 'video' }, 0);
   await new Promise(setImmediate);
   const filmUpscale = film.children.find(button => label(button) === 'Agrandir');
-  assert.deepEqual([filmUpscale.disabled, filmUpscale.title], [true, 'Aucun modèle ne sait agrandir une vidéo.']);
+  assert.deepEqual([filmUpscale.disabled, filmUpscale.title], [true, words + 'Aucun modèle ne sait agrandir une vidéo.']);
 });
 
 test('an image upscale goes to SeedVR2 before Real-ESRGAN unless the model names a workflow', async () => {

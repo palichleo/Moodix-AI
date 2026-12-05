@@ -32,6 +32,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { screenProgress, watchIdle } from './take-player.mjs';
 import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
@@ -225,6 +226,12 @@ export function setupMontage({
   // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
   // (« Revenir à l’image 183 »), or null.
   backTo: wayBack = () => null,
+  // (0.6.820, his feedback of 05/12) The time of the bobine aimed at by the hand (its ruler pressed, its marker pulled,
+  // a press in the void of a track, Origine, Fin, the space bar): `aimed()` puts the bobine back on the screen of the
+  // page, where a take was looked at. `playsTake()`: the space bar when a take that plays is on that screen, which
+  // reads it or pauses it there (true), the bobine left as it is.
+  aimed = () => {},
+  playsTake = () => false,
   // (0.6.600) The take being made by the page, first in the Prises: `coming()` gives { take, preview, kind }, or null.
   coming: comingTake = () => null,
   // (0.6.600, lot 4) The take to create chosen on the timeline, for the panel of creation of the page: `onElement(id)`,
@@ -1667,6 +1674,8 @@ export function setupMontage({
     if (live.clock && live.clock.textContent !== time) live.clock.textContent = time;
     if (live.whole && live.whole.textContent !== whole) live.whole.textContent = whole;
     if (live.head && live.head.style.left !== left) live.head.style.left = left;
+    // (0.6.821) Shown whole: the line of progress over the foot of its picture.
+    if (live.progress && fullOf() === live.tools?.section) live.progress.say(head, total());
     // (0.6.459, Bobine Pro, B01) The take to create under the head: its dashes lit (moodix.css). (0.6.460) And the
     // edge of its card in « À créer ».
     lightUnder(live.under);
@@ -2367,7 +2376,21 @@ export function setupMontage({
     // longer has them, and a click on the picture left them to the page (the space bar, Origine and Fin did nothing).
     section.tabIndex = -1;
     // (Its buttons said again when the full screen is left by Échap.)
-    section.onfullscreenchange = () => sayTools();
+    // (0.6.821, his feedback of 05/12) Shown whole, the line of progress of the bobine over the foot of its picture:
+    // the time gone by, the line to click or to pull, its length (take-player.mjs). It goes when the pointer rests,
+    // comes back when it moves, and moves nothing; let go by the mouse, the keys are the screen's again.
+    const progress = screenProgress({
+      node,
+      what: 'la bobine',
+      seek: time => seek(time),
+      home: () => section,
+      toggle: () => play(),
+    });
+    watchIdle(page?.document);
+    section.onfullscreenchange = () => {
+      sayTools();
+      sayTime();
+    };
     // The frame has the shape of the film, as large as its block lets it be (moodix.css).
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
@@ -2383,7 +2406,7 @@ export function setupMontage({
     words.hidden = true;
     words.append(text);
     // (The player of the next clip after what is said over the frame: the page puts it under, moodix.css.)
-    frame.append(blank, picture, video, caption, words, end, spare);
+    frame.append(blank, picture, video, caption, words, end, spare, progress.element);
     // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left; at the top right of the black frame,
     // always at the same place, « Revenir à l’image 183 » (the take looked at last: backTo, the Studio).
     const tag = node('span', 'montage-frame-tag', 'Bobine'),
@@ -2436,7 +2459,16 @@ export function setupMontage({
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
     media = { video, spare, players: [video, spare], warm, picture, blank, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag };
-    Object.assign(live, { clock: time, whole, play: playButton, steps, format, tools: { loop, mute, full, section }, back });
+    Object.assign(live, {
+      clock: time,
+      whole,
+      play: playButton,
+      steps,
+      format,
+      tools: { loop, mute, full, section },
+      back,
+      progress,
+    });
     sayTools();
     sayBack();
     return section;
@@ -4597,7 +4629,10 @@ export function setupMontage({
       return box?.width ? Math.max(0, ((event.clientX - box.left) / box.width) * whole) : 0;
     };
     // The head goes where the ruler is pressed, and follows the pointer while it is held.
+    // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») And the bobine comes back on the
+    // screen, at that instant, when a take was looked at there.
     ruler.onpointerdown = event => {
+      aimed();
       seek(timeAt(event, ruler));
       follow(event, ruler, { slack: 0, kind: '', move: (far, time) => seek(time) });
     };
@@ -4658,6 +4693,8 @@ export function setupMontage({
           // (0.6.190) « Image de début », no longer « Photo de début »; (0.6.198) its track is IMAGES too.
           const named = `${side === 'start' ? 'Image de début' : 'Image de fin'}, ${span}`;
           pin.setAttribute('aria-label', named + (off ? '. ' + why : empty ? ' : glissez une image ici' : ''));
+          // (0.6.820) An icon or a picture alone on the track: what it is in its bubble (why it is greyed, above).
+          if (!off) pin.title = named + (empty ? ' : glissez une image ici' : '');
           pin.setAttribute('aria-pressed', String(chosen === plan.id));
           if (picture) pin.style.backgroundImage = `url("${picture}")`;
           if (side === 'start') pin.style.left = percent(starts[index]);
@@ -4677,7 +4714,10 @@ export function setupMontage({
       if (!montage.plans.length)
         for (const side of ['start', 'end']) {
           const slot = button(`montage-photo is-${side} is-slot is-ghost`, '', null);
-          slot.setAttribute('aria-label', `${side === 'start' ? 'Image de début' : 'Image de fin'} d’une nouvelle prise : glissez une image ici`);
+          const words = `${side === 'start' ? 'Image de début' : 'Image de fin'} d’une nouvelle prise : glissez une image ici`;
+          slot.setAttribute('aria-label', words);
+          // (0.6.820) An icon alone: its words in its bubble too.
+          slot.title = words;
           if (side === 'start') slot.style.left = percent(0);
           else slot.style.right = `calc(${100 - (100 * TODO_LIMITS.usual) / whole}% + ${GAP}px)`;
           slot.append(icon('image'), node('span', 'montage-photo-side', side === 'start' ? 'Début' : 'Fin'));
@@ -4712,6 +4752,19 @@ export function setupMontage({
         const off = unsentPhoto(laid);
         if (off) return refused(off);
         change(laid.montage, { select: laid.chosen });
+      };
+      // (0.6.820) A press in its void, as in the void of the other tracks: the head goes there, the bobine back on the
+      // screen (nothing happened there before).
+      lane.onclick = event => {
+        if (event.target !== lane) return;
+        // (The click that ends a drag chooses nothing.)
+        if (slid) return void (slid = false);
+        if (chosen) {
+          chosen = null;
+          update();
+        }
+        aimed();
+        seek(timeAt(event, lane));
       };
       track.append(trackName('Images', 'image'), lane);
       lanes.append(track);
@@ -4777,6 +4830,10 @@ export function setupMontage({
         piece.dataset.id = item.id;
         piece.dataset.missing = String(!record && !todo && !soundTodo);
         if (id !== 'plans' && record?.prompt) piece.title = String(record.prompt).split('\n')[0].slice(0, 160);
+        // (0.6.820) A take of the film: its name and its length in its bubble, which a narrow piece cuts (« PRIS… »).
+        // Under the piece, as the bubble of a sound: above it stands the small bar of the one chosen.
+        if (id === 'plans' && !todo) piece.title = `${label} · ${mono(item.to - item.from)} s`;
+        piece.dataset.tipSide = 'under';
         if (id === 'plans') {
           // (0.6.153) Lit with its line and its photos; enrichable with the wand when it has a text.
           // (Its photos are drawn before it, on the track above: the take first, then them.)
@@ -5053,6 +5110,8 @@ export function setupMontage({
           chosen = null;
           update();
         }
+        // (0.6.820) The bobine back on the screen, at the instant pressed.
+        aimed();
         seek(timeAt(event, lane));
       };
       const fits = () => {
@@ -5878,11 +5937,21 @@ export function setupMontage({
           typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName) || (tagName === 'BUTTON' && !/\bmontage-(piece|take)\b/.test(className));
         // (0.6.153) Échap puts the wand down (heard by the page too, pageKeys).
         if (event.key === 'Escape' && wand) return toggleWand(false);
+        // (0.6.820) With a take on the screen of the page: the space bar reads that take when it plays (a clip, a
+        // sound) — it read the bobine behind it, unseen, its sound heard —; else the bobine comes back on the screen,
+        // as for Origine and Fin.
         if (event.key === ' ' && !typing) {
           event.preventDefault?.();
+          if (playsTake()) return;
+          aimed();
           play();
-        } else if (event.key === 'Home' && !typing) seek(0);
-        else if (event.key === 'End' && !typing) seek(total());
+        } else if (event.key === 'Home' && !typing) {
+          aimed();
+          seek(0);
+        } else if (event.key === 'End' && !typing) {
+          aimed();
+          seek(total());
+        }
         // Échap lets go of what is chosen, and closes its bar.
         else if (event.key === 'Escape' && chosen && !typing) {
           chosen = null;

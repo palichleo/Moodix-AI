@@ -67,7 +67,9 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
         ? 'Abonnement · connexion en cours'
         : connected
           ? `Abonnement · connecté${account.plan === false ? ' · sans Plus ni Pro' : ''}`
-          : 'Abonnement · aucun';
+          : account.expired
+            ? 'Abonnement · session expirée'
+            : 'Abonnement · aucun';
       offer = 'Avec votre abonnement ChatGPT Plus ou Pro';
     } else if (line.id === 'claude') {
       connected = Boolean(kept?.hasKey);
@@ -487,14 +489,17 @@ export function setupCloudSettings({
     const { offers } = accountsOf({ cloud, remote, hf });
     const rows = offers.map(offerRow);
     // Un service à une adresse (Mistral, OpenAI, Groq…) : son éditeur est dans Moodix AI.
+    const address = button('Ajouter', () => {
+      onGo('ai');
+      queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
+    });
+    // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (app.js, addressLeft).
+    address.dataset.opens = 'address';
     rows.push(
       row(
         [node('span', '', 'Mistral, OpenAI, Groq…'), ...badges([{ text: BADGE.chat, on: true }])],
         'Avec une clé, à l’adresse du service',
-        button('Ajouter', () => {
-          onGo('ai');
-          queueMicrotask(() => pages.add?.ownerDocument?.getElementById('add-api')?.click());
-        }),
+        address,
       ),
     );
     return card(
@@ -1207,7 +1212,8 @@ export function setupCloudSettings({
     },
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
     fit: () => visible() && page === '' && fitHome(),
-    /** La page d'un compte (« Réglages » d'un LLM cloud, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
+    /** La page d'un compte, ouverte d'un autre onglet (le jeton de Hugging Face, depuis Modèles ; l'éditeur d'un
+     *  serveur quitté, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
     async open(id, key = false) {
       if (!cloud) await load().catch(() => null);
       openAccount(id, key);
@@ -1216,6 +1222,9 @@ export function setupCloudSettings({
     },
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,
+    /** (0.6.790) Le compte dont la page est montrée ('' hors de la page d'un compte) : l'éditeur d'un serveur à une
+     *  adresse, ouvert d'ici (« Modifier »), y ramène (app.js, addressLeft). */
+    current: () => (page === 'account' ? current : ''),
     /** L'accord en cours (pour les essais). */
     accord: () => accord,
     /** Le frame a montré une sous-page lui-même (« ‹ Cloud ») : on suit. */

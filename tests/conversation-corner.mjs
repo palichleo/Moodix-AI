@@ -9,10 +9,14 @@ import {
   dictatedText,
   firstWindow,
   fitWindow,
+  lookedBubble,
+  lookedOnScreen,
+  lookedSent,
   lookedWords,
   markTakes,
   pillView,
   resized,
+  sameLook,
   setupConvWindow,
   setupPill,
   takeMark,
@@ -67,6 +71,52 @@ test('the words of the input follow what is looked at (planche Invites)', () => 
   assert.equal(lookedWords({ todo: true, media: 'audio', after: 97 }), 'Et le son après la 97 ?');
   assert.equal(lookedWords({ todo: true, media: 'video', after: 97 }), 'Et la prise après la 97 ?');
   assert.equal(lookedWords({ todo: true, media: 'video' }), 'Et la prise à créer ?');
+});
+
+test('(0.6.811) what was looked at last: on the screen now or no longer, its bubble, what a message says of it', () => {
+  const studio = { media: 'image', take: 186, id: 'r186', from: 'studio', thumb: '/t/186' },
+    archives = { media: 'video', take: 65, id: 'r65', from: 'library', thumb: '/t/65' },
+    shows = look => look.id === 'r186';
+  // A take of the Studio: while the Studio is the page and its screen shows it. Never in the Archives nor in the Chat.
+  assert.equal(lookedOnScreen(studio, 'studio', shows), true);
+  assert.equal(lookedOnScreen(studio, 'studio', () => false), false, 'the bobine, a creation being made, another take');
+  assert.equal(lookedOnScreen(studio, 'library', shows), false);
+  assert.equal(lookedOnScreen(studio, 'chat', shows), false);
+  assert.equal(lookedOnScreen(studio, 'studio'), false);
+  // A take opened in the Archives: while the Archives are the page.
+  assert.equal(lookedOnScreen(archives, 'library', shows), true);
+  assert.equal(lookedOnScreen(archives, 'studio', shows), false);
+  assert.equal(lookedOnScreen(archives, 'chat'), false);
+  assert.equal(lookedOnScreen(null, 'studio', () => true), false);
+  // Its bubble: few words, both states.
+  assert.equal(lookedBubble(studio, true), 'Vous regardez l’image 186');
+  assert.equal(lookedBubble(studio, false), 'Vous regardiez l’image 186');
+  assert.equal(lookedBubble(archives, false), 'Vous regardiez la vidéo 65');
+  assert.equal(lookedBubble({ media: 'audio', take: 97 }, true), 'Vous regardez le son 97');
+  assert.equal(lookedBubble({ media: 'object' }, true), 'Vous regardez l’objet');
+  assert.equal(lookedBubble({ todo: true, media: 'audio', after: 97 }, true), 'Vous regardez le son à créer');
+  assert.equal(lookedBubble({ todo: true, media: 'video', suite: 86 }, false), 'Vous regardiez la prise à créer');
+  assert.equal(lookedBubble(null, true), '');
+  // The same one clicked again is the same (its picture may have come since); from another place, another.
+  assert.equal(sameLook(studio, { ...studio, thumb: '' }), true);
+  assert.equal(sameLook(studio, { ...studio, from: 'library' }), false);
+  assert.equal(sameLook(studio, { ...studio, take: 185, id: 'r185' }), false);
+  assert.equal(sameLook(null, null), true);
+  assert.equal(sameLook(studio, null), false);
+  // What a message says of it: on the screen now, it is `screen`; no longer, `before`, and the screen is the Studio's.
+  assert.deepEqual(lookedSent(studio, true, { take: 186, media: 'image' }), { screen: { take: 186, media: 'image' }, before: null });
+  assert.deepEqual(lookedSent(studio, false, { take: 187, media: 'image' }), {
+    screen: { take: 187, media: 'image' },
+    before: { take: 186, media: 'image' },
+  });
+  assert.deepEqual(lookedSent(studio, false, null), { screen: null, before: { take: 186, media: 'image' } });
+  assert.deepEqual(lookedSent(archives, true, null), { screen: { take: 65, media: 'video' }, before: null });
+  // The Studio shows it all the same (another one was clicked in the Archives meanwhile, then this one came back): once.
+  assert.deepEqual(lookedSent(studio, false, { take: 186, media: 'image' }), { screen: { take: 186, media: 'image' }, before: null });
+  // Nothing looked at, or a take to create (no number): the screen of the Studio alone, as before.
+  assert.deepEqual(lookedSent(null, false, { take: 4, media: 'video' }), { screen: { take: 4, media: 'video' }, before: null });
+  assert.deepEqual(lookedSent({ todo: true, media: 'video', take: null }, true, null), { screen: null, before: null });
+  assert.deepEqual(lookedSent(null, false), { screen: null, before: null });
 });
 
 test('a dictation of the atelier is sent as one message: its length, each piece after the take it is about', () => {
@@ -189,7 +239,11 @@ test('the pill: its words, its ring, its « ? », its name for screen readers', 
 
 test('the small window keeps its place and its size, inside the page, never smaller than its input', () => {
   const room = { width: 1280, height: 720 };
-  assert.deepEqual(firstWindow(room, 120), { x: 24, y: 120, width: 420, height: 576 });
+  // (0.6.812, Léo le 05/12 : « un peu trop grande ») A tenth less than the plate: 378 for 420, 518 for 576.
+  assert.deepEqual(firstWindow(room, 120), { x: 24, y: 120, width: 378, height: 518 });
+  assert.deepEqual(firstWindow({ width: 1270, height: 675 }, 62), { x: 24, y: 62, width: 378, height: 530 });
+  // (Never smaller than what it holds, in a page too low for it.)
+  assert.deepEqual(firstWindow({ width: 1270, height: 380 }, 62), { x: 24, y: 62, width: 378, height: 300 });
   assert.deepEqual(fitWindow({ x: 2000, y: -50, width: 5000, height: 100 }, room), { x: 8, y: 8, width: 1264, height: 300 });
   assert.deepEqual(fitWindow({ x: 900, y: 500, width: 420, height: 560 }, room), { x: 852, y: 152, width: 420, height: 560 });
   // Its edges: the left one moves its left side, the corner its size.
@@ -224,19 +278,93 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   const { readFile } = await import('node:fs/promises');
   const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
-  // Its slot in the top bar, between the logo and Chat · Studio · Archives; the Archives keep theirs.
+  // Its slot in the top bar, between the logo and Chat · Studio · Archives. (0.6.810, Léo le 05/12) The Archives use it
+  // too: the same place, the same size, the same look as in the Studio (it was lower there, 34 px, in their head).
   assert.match(html, /<\/a><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
-  assert.match(app, /const slot = \$\(state\.view === 'library' \? 'library-agent' : 'top-agent'\);/);
-  // Shown in the Studio only; in the window of Moodix (the logo of the page hidden), at the edge of the blocks.
-  assert.match(css, /body:not\(\[data-view='studio'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/);
+  assert.match(app, /function placeCorner\(\) \{\n  const slot = \$\('top-agent'\);\n/);
+  assert.doesNotMatch(app, /\$\([^)]*'library-agent'/);
+  // Shown in the Studio and in the Archives, never in the Chat; in the window of Moodix (the logo of the page hidden),
+  // at the edge of the blocks. The head of the Archives, which holds nothing any more, takes no room.
+  assert.match(
+    css,
+    /body:not\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/,
+  );
+  assert.match(
+    css,
+    /html\[data-fenetre\] body:is\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-brand \{\n  display: none;/,
+  );
+  assert.match(css, /#library-view > \.library-head:has\(> #library-agent:empty\) \{\n  display: none;/);
   assert.match(css, /html\[data-fenetre\] \.top-bar > \.top-agent \{\n  max-width: calc\(100% \+ 12px\);\n  margin-left: -12px;/);
+  // (0.6.810) No rule gives the pill another size out of the bar: one look, wherever the page is.
+  assert.doesNotMatch(css, /\.library-head[^{]*\.conv-(pill|dictate)/);
+  // (0.6.810) The microphone alone in the middle of its button (it sat 2 px to the right: 11 px at its left, 7 at its
+  // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
+  assert.match(
+    css,
+    /\.top-agent \.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.top-agent \.conv-dictate:has\(> :nth-child\(2\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
+  );
+  assert.doesNotMatch(css, /\.conv-(dictate|pill)[^{]*svg[^{]*\{[^}]*(translate|transform)/);
   // 36 px high as the capsule at the right, the words in 14 px (the planche).
   assert.match(css, /\.top-agent :is\(\.conv-pill, \.conv-dictate, \.conv-dictate-cancel\) \{\n  height: 36px;/);
   assert.match(css, /\.top-agent \.conv-pill \{\n  gap: 10px;\n  min-width: 0;\n  padding: 0 14px 0 11px;\n  font-size: 14px;/);
   // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
-  assert.match(app, /\$\('conv-title-text'\)\.textContent = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  pill\.show\(/);
+  assert.match(app, /  sayConvTitle\(\);\n  pill\.show\(/);
+  // (0.6.812) That name whole in the bubble of the head: a narrow window cuts it by « … ».
+  assert.match(
+    app,
+    /function sayConvTitle\(\) \{\n  const name = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  \$\('conv-title-text'\)\.textContent = name;\n/,
+  );
+  assert.match(app, /\$\('conv-title'\)\.title = 'Changer de conversation · ' \+ name;/);
   assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
+});
+
+test('(0.6.811) the picture of what was looked at follows in every page: in colours on the screen, under a grey veil after', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [app, css, studio, media] = await Promise.all([read('app.js'), read('moodix.css'), read('studio.mjs'), read('media-window.mjs')]);
+  // Arriving in the Archives no longer forgets it: said again (under its veil), never set to nothing.
+  assert.doesNotMatch(app, /if \(arriving\) state\.corner\?\.looked\(null\)/);
+  assert.match(app, /delete document\.body\.dataset\.chat;\n        projectUI\.render\(\);\n(?:        \/\/[^\n]*\n)+        state\.corner\?\.screen\(\);\n        void libraryUI\.show/);
+  // Where it was clicked: the Studio says so; a take shown by the window of a media in the Archives (opened, ‹ ›).
+  assert.match(app, /onLooked: looked => state\.corner\?\.looked\(looked && \{ \.\.\.looked, from: 'studio' \}\),/);
+  assert.match(app, /onScreen: \(\) => state\.corner\?\.screen\(\),/);
+  assert.match(app, /onShown: \(record, index\) => \{\n    if \(state\.view !== 'library'\) return;/);
+  assert.match(app, /from: 'library',\n    \}\);\n  \},/);
+  assert.match(media, /shown = \{ record, index, key: entry\.key, media \};\n    onShown\(record, index\);/);
+  // The Studio: each click said (the page tells the same one from another), what its screen shows asked each time it
+  // changes, and no take said on the screen while the bobine is there.
+  assert.match(studio, /function lookAt\(next\) \{\n    regarded = next \? JSON\.parse\(JSON\.stringify\(next\)\) : null;\n    onLooked\(regarded\);\n  \}/);
+  assert.match(studio, /montage\.backChanged\?\.\(\);\n    onScreen\(\);\n  \}/);
+  assert.match(
+    studio,
+    /showsLook: look =>\n      Boolean\(look\) && \(look\.todo \? bound\?\.id === look\.id : screenOn === 'media' && onStage\(\)\?\.id === look\.id\),/,
+  );
+  assert.match(studio, /const record = screenOn === 'media' \? onStage\(\) : null,/);
+  // An image without a thumbnail kept yet: the image itself beside the microphone.
+  assert.match(studio, /thumb: output\.thumbUrl \|\| output\.previewUrl \|\| \(mediaOf\(record\) === 'image' \? output\.originalUrl : ''\) \|\| '',/);
+  // The same one clicked again writes no second chip; the context of a dictation and the words of the input are those
+  // of what is on the screen now.
+  assert.match(app, /const again = sameLook\(next \?\? null, looked\);\n  looked = next \?\? null;\n  lookedShown = lookedOn\(\);/);
+  assert.match(app, /if \(!again && document\.body\.dataset\.chat === 'open' && Number\.isInteger\(looked\?\.take\) && prompt\.value\.trim\(\)\) \{/);
+  assert.match(app, /const dictationContext = \(\) =>\n  lookedShown && Number\.isInteger\(looked\?\.take\)/);
+  assert.match(app, /windowWords = windowed \? lookedWords\(lookedShown \? looked : null, state\.view\) : null;/);
+  // One node in each microphone (the pill's, the input's, in the Chat too), its veil and its bubble with its state.
+  assert.match(app, /frame\.className = 'conv-look' \+ \(looked\.thumb \? '' : ' conv-dictate-sound'\) \+ \(lookedShown \? '' : ' is-before'\);/);
+  assert.match(app, /frame\.title = lookedBubble\(looked, lookedShown\);/);
+  assert.match(app, /picture = lookPicture\(inputLook\);\n  mic\.classList\.toggle\('has-look', Boolean\(picture\)\);/);
+  assert.match(app, /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n  atelierMic\.replaceChildren\(\.\.\.parts\);/);
+  assert.doesNotMatch(app, /--looked/);
+  assert.doesNotMatch(css, /--looked|#dictate\.has-look::after/);
+  assert.match(css, /\.conv-look \{\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  overflow: hidden;/);
+  assert.match(css, /\.conv-look\.is-before:not\(\.conv-dictate-sound\) \{\n  background: #6f6d75;\n\}/);
+  assert.match(css, /\.conv-look\.is-before > \.conv-dictate-picture \{\n  filter: grayscale\(1\);\n  opacity: 0\.42;\n\}/);
+  assert.match(css, /\n#chat-form #dictate\.has-look,\nhtml body:is\(\[data-view='studio'\], \[data-view='library'\]\)\[data-chat='open'\] #chat-panel#chat-panel #dictate\.has-look \{\n  display: inline-flex;/);
+  // What a message says of it: the screen now, and the one looked at before apart; said again when the page changes.
+  assert.match(app, /\{ screen, before: lookedBefore \} = state\.corner\?\.sent\(studioScreen\) \?\? \{ screen: studioScreen, before: null \},/);
+  assert.match(app, /\.\.\.\(screen \? \{ screen \} : \{\}\),\n            \.\.\.\(lookedBefore \? \{ lookedBefore \} : \{\}\),/);
+  assert.match(app, /sent: studioScreen => lookedSent\(looked, lookedOn\(\), studioScreen\),\n  screen: sayLook,/);
+  assert.match(app, /function sayPill\(\) \{\n  sayCompris\(\);\n(?:  \/\/[^\n]*\n)+  sayLook\(\);/);
 });
 
 test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, its input, a dictation said above its bubble', async () => {
@@ -264,4 +392,69 @@ test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, i
   // The name of a conversation begun in it: its words, not the marks of the page.
   const { conversationTitle } = await import('../public/transcript.mjs');
   assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');
+});
+
+test('(0.6.812, Léo le 05/12) the small window opens a tenth smaller and holds from 320 × 300 to the whole page', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [css, corner] = await Promise.all([read('moodix.css'), read('conversation-corner.mjs')]);
+  const { FIRST } = await import('../public/conversation-corner.mjs');
+  // Opened a tenth smaller than the plate; a size the user gave it is read first and kept (setupConvWindow, above).
+  assert.deepEqual(FIRST, { width: 378, share: 0.9 });
+  assert.match(corner, /box = kept \? fitted\(kept\) : firstWindow\(room\(\), under\);/);
+  // The smallest it takes is unchanged: 320 × 300, by its edges as by a size kept.
+  assert.match(corner, /const LEAST = \{ width: 320, height: 300 \};/);
+  assert.deepEqual(resized({ x: 24, y: 62, width: 378, height: 530 }, 'se', -900, -900), { x: 24, y: 62, width: 320, height: 300 });
+  assert.deepEqual(fitWindow({ x: 24, y: 62, width: 10, height: 10 }, { width: 1270, height: 675 }), { x: 24, y: 62, width: 320, height: 300 });
+  assert.deepEqual(fitWindow({ x: 0, y: 0, width: 9000, height: 9000 }, { width: 1270, height: 675 }), { x: 8, y: 8, width: 1254, height: 659 });
+  const window = "html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel";
+  // It is its own measure: what it holds gives way by its width and its height, not by those of the page.
+  assert.ok(css.includes(window + ' {\n  container: conv / size;\n}'));
+  // Under 420 px its margins tighten little by little, on whole pixels, without a jump; its input in its middle.
+  assert.ok(css.includes(window + ' #messages {\n  padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);\n}'));
+  assert.ok(
+    css.includes(
+      window +
+        ' .composer-region {\n  width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));\n  transform: none;\n}',
+    ),
+  );
+  // The foot of the input: « + » alone at the left, so the dictation, the picture looked at and Envoyer stay in.
+  assert.ok(css.includes(window + ' #chat-form\n  .composer-tools {\n  --bar-left: 40px;\n}'));
+  // A long text leaves the conversation in sight: a quarter of the height at most, in whole lines.
+  assert.ok(css.includes(window + ' #prompt {\n  max-height: round(down, min(180px, 25cqh), 22px);\n}'));
+  // « MOODIX · RÉFLEXION · 2:12 » goes to the line rather than under the time of the turn, which keeps its room.
+  assert.ok(
+    css.includes(
+      window +
+        ' #messages\n  .message.assistant .message-header {\n  flex-wrap: wrap;\n  gap: 0 10px;\n  height: auto;\n  min-height: 24px;\n  padding-left: 32px;\n}',
+    ),
+  );
+  assert.match(css, /:has\(> \.message-note\.is-time\):not\(:has\(> \.generation-grid\[data-takes\]\[data-time\]\)\)\n  \.message-header \{\n  padding-right: 52px;/);
+  // Narrower than it opens: the reflection always on a line of its own, under « MOODIX », without its dot (at its
+  // opening width the longest times hold on the line: nothing changes when the time of the turn comes).
+  assert.match(
+    css,
+    /@container conv \(width < 376px\) \{\n  #messages \.message-header > \.reasoning-label \{\n    flex-basis: 100%;\n  \}\n  #messages \.message-header > \.reasoning-label > \.reasoning-dot \{\n    display: none;/,
+  );
+  // The foot of a « Compris »: « Lancer directement » on a line of its own in a narrow window, never folded in two.
+  assert.ok(css.includes(window + ' .compris-foot {\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px 10px;\n}'));
+  assert.ok(css.includes(window + ' .compris-auto {\n  white-space: nowrap;\n}'));
+  assert.match(css, /@container conv \(width < 440px\) \{\n  \.compris-foot > \.compris-auto:not\(\[hidden\]\) \{\n    flex: 1 0 100%;/);
+  // The words of a receipt go to the line rather than being cut without a bubble.
+  assert.ok(
+    css.includes(window + ' #messages\n  .generation-card.is-receipt :is(.card-title, .card-meta) {\n  white-space: normal;\n  overflow-wrap: anywhere;\n}'),
+  );
+  // Narrower: the cards as wide as the conversation, then « Ouvrir » and « Libérer le GPU » as their icon alone,
+  // their word kept for a screen reader and in their bubble.
+  assert.match(css, /@container conv \(width < 418px\) \{\n  #messages#messages \.message\.assistant > \.generation-grid \{\n    margin-left: 0;/);
+  // The strip of a dictation keeps its time and its levels there, without « Échap annule » (it was cut).
+  assert.match(
+    css,
+    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
+  );
+  assert.match(css, /\.card-open > \.card-open-word \{\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset\(50%\);/);
+  // (Nothing of it moves an icon to centre it.)
+  const added = css.slice(css.indexOf('/* (0.6.812, Léo le 05/12) La petite fenêtre tient'), css.indexOf('/* (0.6.685) Paramètres › Cloud'));
+  assert.ok(added.length > 1000);
+  assert.doesNotMatch(added, /translate/);
 });

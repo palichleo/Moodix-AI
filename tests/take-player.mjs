@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { STEP, clipPlayer, playerTime, setupTakePlayer, stillClip } from '../public/take-player.mjs';
+import {
+  IDLE_MS,
+  STEP,
+  clipPlayer,
+  playerTime,
+  screenProgress,
+  setupTakePlayer,
+  stillClip,
+  watchIdle,
+} from '../public/take-player.mjs';
 
 // The player of a take opened (16/11, capture 33): none of the browser's controls.
 class Element {
@@ -257,6 +266,103 @@ test('a card reads its clip once played: its length from its record meanwhile, a
   Object.assign(video, { duration: NaN, currentTime: 0 });
   video.fire('emptied');
   assert.equal(time.textContent, '00.00 / 24.70');
+});
+
+test('(0.6.821) the line of a screen shown whole: the time gone by, the line to click or to pull, the length', () => {
+  // (His feedback of 05/12: « une barre de progression qu’on peut cliquer et faire glisser », for the bobine and for a
+  // take alone.)
+  const went = [],
+    home = { focused: 0, focus: () => void home.focused++ };
+  let toggled = 0;
+  const progress = screenProgress({
+      node,
+      what: 'la bobine',
+      seek: time => went.push(time),
+      home: () => home,
+      toggle: () => void toggled++,
+    }),
+    [gone, line, whole] = progress.element.children;
+  // The dress of the player of a take (moodix.css): its bar, its line, its time in mono.
+  assert.deepEqual(
+    [progress.element.tag, gone.tag, line.tag, line.type, line.max, line.attributes['aria-label']],
+    ['div', 'span', 'input', 'range', '1000', 'Position dans la bobine'],
+  );
+  assert.deepEqual([gone.textContent, whole.textContent], ['00.00', '00.00']);
+  progress.say(9, 36);
+  assert.deepEqual(
+    [gone.textContent, whole.textContent, line.value, line.style.values['--progress'], line.attributes['aria-valuetext']],
+    ['09.00', '36.00', '250', '25.00%', '09.00 / 36.00'],
+  );
+  // Past a minute, as the player says it; never past its end.
+  progress.say(200, 95);
+  assert.deepEqual([gone.textContent, whole.textContent, line.value], ['1:35', '1:35', '1000']);
+  progress.say(9, 36);
+  // Pulled with the mouse: the screen goes there at each move, the line stays under the hand while the time is said;
+  // let go, the keys are the screen's again (the space bar, Origine, Fin).
+  line.onpointerdown();
+  line.value = '500';
+  line.oninput();
+  progress.say(18, 36);
+  assert.deepEqual([went, line.value, gone.textContent, home.focused], [[18], '500', '18.00', 0]);
+  line.value = '750';
+  line.oninput();
+  line.onchange();
+  assert.deepEqual([went, home.focused], [[18, 27], 1]);
+  // In the hand of the keyboard: ← → a second, the space bar reads or pauses, the focus stays on the line.
+  const key = name => {
+    let prevented = false;
+    line.onkeydown({ key: name, preventDefault: () => (prevented = true) });
+    return prevented;
+  };
+  assert.deepEqual([key('ArrowRight'), key('ArrowLeft'), key(' '), key('a')], [true, true, true, false]);
+  assert.deepEqual([went.slice(2), toggled], [[18 + STEP, 18 - STEP], 1]);
+  line.value = '0';
+  line.oninput();
+  line.onchange();
+  assert.equal(home.focused, 1, 'moved by its keys, the line keeps the focus');
+  // Nothing to read yet: nowhere to go.
+  progress.say(0, 0);
+  line.oninput();
+  assert.equal(went.length, 5);
+});
+
+test('(0.6.821) the screen shown whole says when the pointer rests, and wakes when it moves', () => {
+  const heard = {},
+    waits = [],
+    page = {
+      fullscreenElement: null,
+      addEventListener: (type, listener) => void (heard[type] = listener),
+    },
+    timers = {
+      setTimeout: (work, delay) => waits.push({ work, delay }),
+      clearTimeout: at => void (waits[at - 1] &&= null),
+    },
+    screen = { dataset: {} };
+  watchIdle(page, timers);
+  watchIdle(page, timers);
+  assert.deepEqual(Object.keys(heard).sort(), ['fullscreenchange', 'keydown', 'pointerdown', 'pointermove']);
+  // In the page, nothing is said nor waited for.
+  heard.pointermove();
+  assert.deepEqual([screen.dataset, waits.length], [{}, 0]);
+  // Shown whole: awake, then at rest once the pointer has not moved for IDLE_MS.
+  page.fullscreenElement = screen;
+  heard.fullscreenchange();
+  assert.deepEqual([screen.dataset.idle, waits.at(-1).delay, IDLE_MS], ['false', 2500, 2500]);
+  heard.pointermove();
+  assert.equal(waits.filter(Boolean).length, 1, 'one wait at a time');
+  waits.at(-1).work();
+  assert.equal(screen.dataset.idle, 'true');
+  heard.pointermove();
+  assert.equal(screen.dataset.idle, 'false');
+  heard.keydown();
+  heard.pointerdown();
+  assert.equal(waits.filter(Boolean).length, 1);
+  // Back in the page: nothing left on it, a wait that ends late says nothing.
+  const late = waits.at(-1);
+  page.fullscreenElement = null;
+  heard.fullscreenchange();
+  late.work();
+  assert.deepEqual(screen.dataset, {});
 });
 
 test('no video of the page shows the browser’s controls; the sounds alone keep theirs (0.6.97)', async () => {

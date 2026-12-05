@@ -615,9 +615,17 @@ export async function createApplication({
     const existing = await remotes.provider(name);
     let model = existing?.model;
     if (name === 'chatgpt') {
-      if (!(await chatgpt.status()).connected) throw problem('Connectez-vous d’abord à ChatGPT (Continuer avec ChatGPT).', 409);
-      model ??= (await chatgpt.models())[0]?.id;
-      if (!model) throw problem('Votre compte ChatGPT ne propose aucun modèle utilisable ici.', 502);
+      const account = await chatgpt.status();
+      if (account.expired)
+        throw problem('La connexion à ChatGPT a expiré : reconnectez-vous dans Paramètres › Cloud.', 409);
+      if (!account.connected) throw problem('Connectez-vous d’abord à ChatGPT dans Paramètres › Cloud.', 409);
+      // (0.6.790) Its models asked each time it is chosen, before anything changes: an account that can no longer
+      // serve (its plan ended, its session expired, a service that refuses) says why where it was chosen. Chosen
+      // with the model kept and unasked, it was lit without a word and failed at the first message; a session
+      // expired took its line away.
+      const listed = await chatgpt.models();
+      if (!listed.length) throw problem('Votre compte ChatGPT ne propose aucun modèle utilisable ici.', 502);
+      model = listed.some(item => item.id === model) ? model : listed[0].id;
     } else if (name === 'claude') {
       const kept = typeof key === 'string' && key.trim() ? apiKey(key) : existing?.key;
       if (!kept) throw problem('Collez d’abord votre clé d’API Claude (console.anthropic.com › API Keys).', 409);
@@ -1546,7 +1554,8 @@ export async function createApplication({
       // After the references, the latest take of the conversation and the one on the user's screen
       // (`screen`, from the page): told nowhere, « la dernière prise » was read as the one before,
       // and a remark on a video just made was answered with an image (17/11).
-      const told = context + takesContext(runs, body.messages, body.screen),
+      // (0.6.811) And the one looked at before, no longer on screen (`lookedBefore`): a fact, in a line.
+      const told = context + takesContext(runs, body.messages, body.screen, body.lookedBefore),
         last = (body.messages ?? []).findLastIndex(message => message?.role === 'user' && !message.internal),
         said = payload.messages[last];
       if (told && said)
@@ -1562,7 +1571,16 @@ export async function createApplication({
     // exchange or the user's message name (lib/listed-takes.mjs), no longer every one made since the
     // conversation began. A large model is given no list: its tools are the same at every request.
     const listed = (takes = []) =>
-      wording === CAPABLE ? { runs, takes } : listedSources({ runs, takes, messages: body.messages, screen: screenOf(body.screen) });
+      wording === CAPABLE
+        ? { runs, takes }
+        : listedSources({
+            runs,
+            takes,
+            messages: body.messages,
+            screen: screenOf(body.screen),
+            // (0.6.811) The take looked at before, no longer on screen: listed as it was when it was sent as `screen`.
+            before: screenOf(body.lookedBefore),
+          });
     if (
       toolConfig.enabled &&
       body.tools !== false &&
@@ -2771,7 +2789,12 @@ export async function createApplication({
         }
         throw problem('Route introuvable.', 404);
       }
-      if (path === '/api/models/add' || path === '/api/models/select' || path === '/api/models/remove') {
+      if (
+        path === '/api/models/add' ||
+        path === '/api/models/locate' ||
+        path === '/api/models/select' ||
+        path === '/api/models/remove'
+      ) {
         if (
           savingSettings ||
           saving ||
@@ -2793,6 +2816,12 @@ export async function createApplication({
           if (path === '/api/models/add') {
             const profile = await models.add(body);
             return send(200, { profile, models: await models.list() });
+          }
+          // (0.6.790) « Un fichier .gguf » (Ajouter un LLM): the file located is a LLM of the list at once (its
+          // projector found beside it, its name from its file), or the one already there (`known`).
+          if (path === '/api/models/locate') {
+            const located = await models.locate(body?.path);
+            return send(200, { ...located, models: await models.list() });
           }
           if (path === '/api/models/remove') {
             const candidate =
@@ -2992,10 +3021,14 @@ export async function createApplication({
         const controller = new AbortController();
         const abort = () => controller.abort();
         res.once('close', abort);
+        // (0.6.790) A LLM is looked for in the folder « Vos LLM » is searched in first, the one of the folder of the
+        // models of the user when it is there (the one Ajouter un LLM opens): before, always in `<Moodix>\models\LLMs`.
+        const home = join(generation.modelsDir(), 'LLMs'),
+          llms = (await stat(home).catch(() => null))?.isDirectory() ? home : join(modelsDir, 'LLMs');
         const initialPath =
           body.initialPath ||
           {
-            model: join(modelsDir, 'LLMs'),
+            model: llms,
             projector: join(modelsDir, 'vision'),
             generation: generation.folders().model,
             directory: generation.folders().model,

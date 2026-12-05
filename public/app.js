@@ -45,6 +45,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
@@ -1655,13 +1656,8 @@ function updateControls() {
   $('llm-fields').disabled = $('add-llm').disabled || ['loading', 'stopping'].includes(s.state);
   $('remove-llm').disabled =
     $('detected-model').disabled ||
-    state.modelAdding ||
     !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
-  if (
-    state.llmListKey &&
-    state.llmListKey !== [$('detected-model').disabled, !!state.modelAdding, $('detected-model').value, (state.detectedModels || []).length].join('|')
-  )
-    renderLLMList();
+  if (state.llmListKey && state.llmListKey !== llmListKey()) renderLLMList();
   // While a work goes on (0.6.81): the Paramètres say what they lock, the takes that failed elsewhere
   // wait to be made again, and the miniature shows the work wherever it is not seen.
   const working = Boolean(state.work || state.generating || toolBusy);
@@ -2328,7 +2324,6 @@ async function refreshStatus() {
 function modelDraft() {
   return {
     id: state.modelEditId || '',
-    adding: !!state.modelAdding,
     page: state.llmPageId || '',
     name: $('llm-name').value,
     modelPath: $('model-path').value,
@@ -2338,10 +2333,9 @@ function modelDraft() {
 function modelEditorDirty() {
   return state.modelDraftBaseline !== undefined && JSON.stringify(modelDraft()) !== state.modelDraftBaseline;
 }
-function loadModelDraft(item, { adding = false } = {}) {
-  state.modelAdding = adding;
-  state.llmPageId = adding ? '' : item?.id || '';
-  state.modelEditId = !adding && state.models.some(saved => saved.id === item?.id) ? item.id : '';
+function loadModelDraft(item) {
+  state.llmPageId = item?.id || '';
+  state.modelEditId = state.models.some(saved => saved.id === item?.id) ? item.id : '';
   $('llm-name').value = item?.name || '';
   $('model-path').value = item?.modelPath || '';
   $('projector-path').value = item?.projectorPath || '';
@@ -2368,7 +2362,6 @@ function llmValues(item) {
 }
 /** The page of a LLM shows the one config.json runs (its memory is locked while it runs). */
 function llmPageIsActive() {
-  if (state.modelAdding) return false;
   const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
   return (
     Boolean(item) &&
@@ -2384,7 +2377,6 @@ function applyModelLibrary(library) {
   state.llmActiveId = library.active || '';
   state.llmFolders = library.folders || null;
   state.llmDrafts = {};
-  state.llmNewValues = null;
   state.detectedModels = [
     ...state.models,
     ...(library.detected || []).filter(item => !state.models.some(saved => saved.id === item.id)),
@@ -2423,19 +2415,16 @@ function applyModelLibrary(library) {
   $('model-paths').open = false;
   $('models-status').textContent = (library.errors || []).map(item => item.name + ' : ' + item.error).join('\n');
   $('models-status').hidden = !$('models-status').textContent;
-  // Cut from its start when it is too long (its end, LLMs, is what matters): written left to right in a line that
-  // runs right to left (moodix.css, .llm-home).
-  if ($('llm-home')) {
-    $('llm-home').textContent = state.llmFolders?.home ? '‎' + state.llmFolders.home + '‎' : '';
-    $('llm-home').title = state.llmFolders?.home || '';
-  }
-  // (0.6.730) « Ouvrir » it in the explorer (POST /api/files/open); greyed with its reason while it is not there.
+  // (0.6.730) The folder of the LLMs opened in the explorer (POST /api/files/open); greyed with its reason while it is
+  // not there. (0.6.790) An icon beside « Un fichier .gguf », its path in its bubble: it was a line of its own.
   if ($('llm-home-open')) {
-    const there = Boolean(state.llmFolders?.home && state.llmFolders.there);
+    const home = state.llmFolders?.home || '',
+      there = Boolean(home && state.llmFolders.there);
+    $('llm-home-open').dataset.path = home;
     $('llm-home-open').setAttribute('aria-disabled', String(!there));
     $('llm-home-open').title = there
-      ? 'Ouvrir ce dossier dans l’explorateur'
-      : 'Ce dossier n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
+      ? 'Ouvrir le dossier des LLM : ' + home
+      : 'Le dossier des LLM n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
   }
   state.llmFollowChosen = true;
   renderLLMList();
@@ -2447,11 +2436,15 @@ function applyModelLibrary(library) {
  * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
  * scrolls.
  */
+/** What the lines of « Vos LLM » are drawn from: drawn anew when it changes (updateControls). */
+function llmListKey() {
+  return [$('detected-model').disabled, $('detected-model').value, (state.detectedModels || []).length].join('|');
+}
 function renderLLMList() {
   const list = $('llm-list'),
     chosen = $('detected-model').value,
     off = $('detected-model').disabled;
-  state.llmListKey = [off, !!state.modelAdding, chosen, (state.detectedModels || []).length].join('|');
+  state.llmListKey = llmListKey();
   const rows = (state.detectedModels || []).map(item => {
     // A remote model in use: its own line is lit, not the local one kept in the configuration.
     const lit = item.id === chosen && !state.status?.remote,
@@ -2464,12 +2457,23 @@ function renderLLMList() {
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', name), node('span', 'llm-badge', 'LOCAL'));
-    const said = localLine(item, state.llmFacts?.[llmServerId(item)]);
-    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', said));
+    // (0.6.790) What refused its choice (the chat taken back from a remote model), in the place of its mono line.
+    const key = 'local:' + item.id,
+      refused = state.remoteUI?.refused?.(key) || '',
+      said = node('span', 'llm-path', refused || localLine(item, state.llmFacts?.[llmServerId(item)]));
+    (row.dataset ??= {}).line = key;
+    if (refused) {
+      row.classList.add('is-refused');
+      said.setAttribute('role', 'alert');
+      said.title = refused;
+    }
+    pick.append(node('span', 'llm-radio'), head, said);
     pick.disabled = off;
     // Chosen while a remote model answers: the chat comes back to the local model at once.
     pick.onclick = () =>
-      state.status?.remote ? void state.remoteUI?.select(null).then(done => done && chooseLLM(item.id)) : chooseLLM(item.id);
+      state.status?.remote
+        ? void state.remoteUI?.select(null, key).then(done => done && chooseLLM(item.id))
+        : chooseLLM(item.id);
     settings.append(icon('sliders'));
     settings.title = 'Réglages de ' + name;
     settings.setAttribute('aria-label', 'Réglages de ' + name);
@@ -2479,26 +2483,40 @@ function renderLLMList() {
   });
   const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
   state.llmLines = lines;
-  renderLLMAccounts(off);
+  paintAccountWay();
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
     if ($('llm-pages')) $('llm-pages').hidden = true;
     return;
   }
-  // The page of the line lit, when the list is drawn anew.
-  const per = Math.max(1, state.llmPerPage || lines.length);
-  if (state.llmFollowChosen) {
+  // The page of the line lit, when the list is drawn anew; (0.6.790) of the line just added, marked a moment.
+  const per = Math.max(1, state.llmPerPage || lines.length),
+    found = state.llmFound && Date.now() < state.llmFound.until ? state.llmFound.key : '',
+    foundAt = found ? lines.findIndex(line => line.dataset?.line === found) : -1;
+  if (foundAt >= 0) {
+    lines[foundAt].classList.add('is-found');
+    state.llmFollowChosen = false;
+    state.llmListPage = Math.floor(foundAt / per);
+  } else if (state.llmFollowChosen) {
     const at = lines.findIndex(line => line.classList?.contains?.('is-chosen'));
     state.llmListPage = at > 0 ? Math.floor(at / per) : 0;
   }
   const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
   state.llmListPage = page;
   // (0.6.732) Drawn anew with the focus in it (back from the page of a LLM, a fit to the room): the focus stays on the
-  // control of the same name.
+  // control of the same name; (0.6.790) on the round of the same line (a round clicked, its line drawn anew).
   const active = document.activeElement,
-    held = active && list.contains?.(active) ? active.getAttribute?.('aria-label') : null;
+    inside = Boolean(active && list.contains?.(active)),
+    held = inside ? active.getAttribute?.('aria-label') : null,
+    heldLine = inside && !held ? active.closest?.('[data-line]')?.dataset.line : null;
   list.replaceChildren(...lines.slice(from, to));
   if (held) [...list.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === held)?.focus();
+  else if (heldLine) roundOfLine(heldLine)?.focus({ preventScroll: true });
+  // (0.6.790) The line just added takes the focus once, as soon as its round can (greyed while the page works).
+  if (foundAt >= 0 && state.llmFound.focus && !roundOfLine(found)?.disabled) {
+    roundOfLine(found)?.focus({ preventScroll: true });
+    state.llmFound.focus = false;
+  }
   if ($('llm-pages')) {
     $('llm-pages').hidden = pages < 2;
     $('llm-page-count').textContent = `${page + 1} / ${pages}`;
@@ -2507,20 +2525,41 @@ function renderLLMList() {
   }
   scheduleLLMFit();
 }
+/** The round of the line `key` of « Vos LLM » (`local:<id>`, `chatgpt`, `service:<id>`), when its page shows it. */
+const roundOfLine = key =>
+  [...($('llm-list').querySelectorAll?.('[data-line]') ?? [])]
+    .find(line => line.dataset.line === key)
+    ?.querySelector('.llm-pick');
 /**
- * (0.6.730) « Vos comptes » (Ajouter un LLM): the accounts connected only, their round to choose them for the chat and
- * their icon Réglages (their page in Paramètres › Cloud). An account is connected, left or given another key in
- * Paramètres › Cloud alone: no key is typed here. Their row in « Ajouter un LLM » names them, and is there only when
- * there is one; « Ajouter un compte » leads to Cloud.
+ * (0.6.790) « Un compte » (Ajouter un LLM) names the accounts still to connect (those connected are lines of « Vos
+ * LLM » already: the page « Vos comptes » that listed them a second time is gone). All three connected: greyed, with
+ * its reason.
  */
-function renderLLMAccounts(off) {
-  const mine = (state.remoteUI?.lines?.(off) ?? []).filter(line => line.classList?.contains?.('is-provider'));
-  $('llm-accounts')?.replaceChildren(...mine);
-  if (!$('llm-add-mine-row')) return;
-  $('llm-add-mine-row').hidden = !mine.length;
-  $('llm-add-mine-names').textContent = mine.map(line => line.querySelector?.('.llm-name')?.textContent).join(', ');
-  // Left meanwhile (from Cloud): « Vos comptes » has nothing more to show.
-  if (!mine.length && settingsPages?.page?.('ai') === 'compte') settingsPages.open('ai', 'ajout');
+function paintAccountWay() {
+  const go = $('llm-add-account');
+  if (!go || !state.remoteUI?.accounts) return;
+  const left = state.remoteUI
+    .accounts()
+    .filter(account => !account.connected)
+    .map(account => account.name);
+  $('llm-add-account-names').textContent = left.length ? left.join(', ') : 'Déjà dans vos LLM';
+  go.setAttribute('aria-disabled', String(!left.length));
+  go.title = left.length ? '' : 'ChatGPT, Claude et OpenRouter sont déjà connectés : ils sont dans « Vos LLM ».';
+}
+/**
+ * (0.6.790) A line of « Vos LLM » shown where an addition ends (a file located, a server added, an account connected):
+ * the tab on its list, the page of the list that holds it, the line marked a moment, the focus on its round.
+ */
+function showLLMLine(key) {
+  if ($('settings').dataset.tab !== 'ai') settingsTabs.select('ai');
+  if (settingsPages.page('ai')) settingsPages.open('ai', '');
+  state.llmFound = { key, until: Date.now() + 1600, focus: true };
+  renderLLMList();
+  setTimeout(() => {
+    if (state.llmFound?.key !== key) return;
+    state.llmFound = null;
+    for (const line of $('llm-list').querySelectorAll?.('.is-found') ?? []) line.classList.remove('is-found');
+  }, 1600);
 }
 /** Another page of « Vos LLM » (`step`: -1 or 1). */
 function turnLLMPage(step) {
@@ -2579,11 +2618,10 @@ function chooseDetectedModel() {
 }
 /** What the page of a LLM shows: its name, its files, its memory and its computing, what can be done there. */
 function paintLLMPage() {
-  const item = state.modelAdding ? null : (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
-    facts = state.modelAdding ? null : state.llmFacts?.[llmServerId(item)];
-  const title = state.modelAdding ? $('llm-name').value.trim() || 'Nouveau LLM' : item?.name || '';
-  if ($('llm-page-title')) $('llm-page-title').textContent = title;
-  const values = state.modelAdding ? (state.llmNewValues ?? memoryOf(state.config)) : llmValues(item);
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
+    facts = state.llmFacts?.[llmServerId(item)];
+  if ($('llm-page-title')) $('llm-page-title').textContent = item?.name || '';
+  const values = llmValues(item);
   try {
     tokenControls.setValues(values);
     computeControls.setValues(values);
@@ -2596,7 +2634,7 @@ function paintLLMPage() {
   const names = computeNames(Boolean(facts?.automatic));
   for (const choice of $('compute-segments')?.children ?? [])
     if (names[choice.dataset.value]) choice.textContent = names[choice.dataset.value];
-  $('remove-llm').hidden = state.modelAdding || !item || item.id === 'current';
+  $('remove-llm').hidden = !item || item.id === 'current';
   updateControls();
 }
 /** The page of the LLM `id` opened (its line's icon Réglages). */
@@ -2604,7 +2642,7 @@ function openLLMPage(id) {
   const item = (state.detectedModels || []).find(entry => entry.id === id);
   if (!item) return false;
   // (A field of the page left meanwhile is kept by its own part, before this one shows: nothing to ask.)
-  if (state.llmPageId !== id || state.modelAdding) loadModelDraft(item);
+  if (state.llmPageId !== id) loadModelDraft(item);
   paintLLMPage();
   $('model-paths').open = true;
   settingsPages?.open?.('ai', 'llm', { focus: true });
@@ -2627,7 +2665,6 @@ function rememberLLMValues() {
     // Said once the field is left (a number of layers that is none).
     return error;
   }
-  if (state.modelAdding) return void (state.llmNewValues = values);
   const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
     id = llmServerId(item);
   if (!id) return;
@@ -2635,25 +2672,74 @@ function rememberLLMValues() {
   if (sameMemory(values, state.llmValues?.[id] ?? memoryOf(state.config))) delete state.llmDrafts[id];
   else state.llmDrafts[id] = values;
 }
-/** « Localiser un fichier .gguf » (Ajouter un LLM): the page of a new LLM, the file asked at once. */
-function addLLM() {
-  if ($('add-llm').disabled) return;
-  settingsSearch.reset();
-  loadModelDraft(null, { adding: true });
-  state.llmNewValues = null;
-  paintLLMPage();
-  $('model-paths').open = true;
-  settingsPages?.open?.('ai', 'llm', { focus: true });
-  $('llm-name').focus();
+/**
+ * (0.6.790) « Un fichier .gguf » (Ajouter un LLM): the window of the system at once, on the folder of the LLMs. The
+ * file chosen is a LLM of the list as soon as it is chosen (POST /api/models/locate: its projector found beside it,
+ * its name from its file), shown in « Vos LLM », its line marked; already there, its line is shown and nothing
+ * changes; nothing chosen, nothing happens. What refuses the file is said under the row. Before, the click opened a
+ * page « Nouveau LLM » to fill, and the LLM was in the list only after « Enregistrer ».
+ *
+ * (0.6.824) Nothing is asked (it asked « Abandonner les modifications de ce LLM ? »): what the settings were keeping
+ * is kept first (the name of a LLM just left), as before a LLM is taken off the list. The first LLM of this computer
+ * becomes the one of the chat (nothing runs yet: nothing starts); with one already there, its round chooses it.
+ */
+async function addLLM() {
+  const held = () => $('add-llm').disabled || state.operation || !$('settings').open;
+  if (held() || state.llmLocating) return;
+  state.llmLocating = true;
+  // What was being kept first: the server takes one change at a time.
+  await settingsAutosave.flush().finally(() => (state.llmLocating = false));
+  if (held()) return;
+  const session = state.settingsSession,
+    controller = new AbortController(),
+    said = $('llm-add-status'),
+    here = () => !controller.signal.aborted && session === state.settingsSession && $('settings').open;
+  filePickerController = controller;
+  state.operation = true;
+  said.hidden = true;
   updateControls();
-  renderLLMList();
-  // The file first: the rest of the page fills from it (its name from its folder).
-  $('model-pick')?.click?.();
+  let shown = '',
+    first = false;
+  try {
+    const signal = controller.signal,
+      chosen = await (await api('files/choose', { kind: 'model', initialPath: '' }, { signal })).json();
+    if (!here() || !chosen.path) return;
+    const located = await (await api('models/locate', { path: chosen.path })).json();
+    state.models = located.models;
+    const library = await (await api('models')).json();
+    if (!here()) return;
+    // What was set for the others and not saved yet stays, and the round chosen.
+    const kept = state.llmDrafts,
+      round = $('detected-model').value;
+    applyModelLibrary(library);
+    state.llmDrafts = kept || {};
+    if (round && state.detectedModels.some(item => item.id === round)) $('detected-model').value = round;
+    // (0.6.824) No LLM was configured: this one is the one of the chat, kept as its round would keep it.
+    if (!state.config.modelPath && state.detectedModels.some(item => item.id === located.profile.id)) {
+      $('detected-model').value = located.profile.id;
+      first = true;
+    }
+    settingsSearch.refresh();
+    shown = 'local:' + located.profile.id;
+  } catch (error) {
+    if (here()) {
+      said.textContent = error.message;
+      said.hidden = false;
+    }
+  } finally {
+    if (filePickerController === controller) filePickerController = null;
+    state.operation = false;
+    updateControls();
+    if (shown) showLLMLine(shown);
+    if (first) void keepSetting('llm');
+    // Greyed while the window of the system was open, the row lost the focus: given back.
+    else if (here() && settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
+  }
 }
 /** Takes a LLM off the list (`id`: the LLM of the page open, else that line); its files stay. */
 async function removeLLM(id = state.llmPageId) {
   if (typeof id !== 'string') id = state.llmPageId;
-  if ($('remove-llm').disabled || state.operation || state.modelAdding || !id || id === 'current') return;
+  if ($('remove-llm').disabled || state.operation || !id || id === 'current') return;
   const item = state.detectedModels.find(item => item.id === id);
   if (!item) return;
   if (
@@ -2705,23 +2791,15 @@ function llmChoiceChanged() {
     (chosen.modelPath !== (state.config.modelPath || '') || chosen.projectorPath !== (state.config.projectorPath || ''))
   );
 }
-/** What the page of a LLM holds is to keep: a name or a file edited; a new LLM, once it has a name and a file. */
-function llmPageChanged() {
-  return state.modelAdding
-    ? Boolean($('llm-name').value.trim() && $('model-path').value.trim())
-    : modelEditorDirty();
-}
 /**
  * (0.6.800) The LLMs keep themselves (the part « llm » of the settings): the name and the files edited in the page of
- * a LLM (or of a new one), then the LLM chosen by its round made the one of the chat. Throws what stops it. A new LLM
- * joins the list, and becomes the one of the chat only when there was none: its round chooses it otherwise (chosen as
- * soon as its file is picked, it would have restarted the model before its page was filled).
+ * a LLM, then the LLM chosen by its round made the one of the chat. Throws what stops it. (0.6.824) A LLM is added by
+ * its file alone (addLLM, POST /api/models/locate): the page « Nouveau LLM » that this kept is gone.
  */
 async function saveLLM() {
   const session = state.settingsSession,
     draft = modelDraft(),
-    adding = state.modelAdding,
-    edited = llmPageChanged();
+    edited = modelEditorDirty();
   if (edited && !draft.name.trim()) throw Error('Indiquez un nom.');
   $('llm-error').hidden = true;
   let chosenId = $('detected-model').value,
@@ -2737,7 +2815,7 @@ async function saveLLM() {
     ).json();
     profile = result.profile;
     state.models = result.models;
-    const before = adding ? '' : draft.page,
+    const before = draft.page,
       beforeId = before ? llmServerId({ id: before }) : '';
     // Its own memory follows it under its new id (its files changed).
     state.llmDrafts ??= {};
@@ -2745,8 +2823,7 @@ async function saveLLM() {
       state.llmDrafts[profile.id] = state.llmDrafts[beforeId];
       delete state.llmDrafts[beforeId];
     }
-    if (adding && state.llmNewValues) state.llmDrafts[profile.id] = state.llmNewValues;
-    if ((adding && !state.config.modelPath) || (before && before === chosenId)) chosenId = profile.id;
+    if (before && before === chosenId) chosenId = profile.id;
     if (session === state.settingsSession && $('settings').open) {
       state.detectedModels = [
         profile,
@@ -2763,7 +2840,7 @@ async function saveLLM() {
       // Its page (unless another one was opened meanwhile) holds what is kept now; what was typed in it since
       // stays in hand.
       const now = modelDraft();
-      if (now.id === draft.id && now.adding === draft.adding && now.page === draft.page) {
+      if (now.id === draft.id && now.page === draft.page) {
         loadModelDraft(profile);
         for (const [id, key] of [
           ['llm-name', 'name'],
@@ -2810,12 +2887,12 @@ async function saveLLM() {
   if (session === state.settingsSession && $('settings').open) {
     $('models-status').hidden = true;
     renderLLMList();
-    // The page of a LLM just added: its name in its title, « Retirer ce modèle ».
+    // The page of a LLM just renamed: its name in its title.
     if (profile) paintLLMPage();
     settingsSearch.refresh();
   }
   contextMeter.schedule();
-  // The memory set in the page of a new LLM, kept under its name now.
+  // Its memory in hand, which followed it under its new id, kept under it now.
   if (Object.keys(state.llmDrafts || {}).length) void settingsAutosave.schedule('llm-memory');
 }
 /** A LLM refused: the round back on the one config.json runs, the page of a LLM as its name and files are kept. */
@@ -2826,11 +2903,8 @@ function showKeptLLM() {
   );
   // (None runs: no round.)
   $('detected-model').value = kept ? kept.id : '';
-  if (state.modelAdding) loadModelDraft(null, { adding: true });
-  else {
-    const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
-    if (item) loadModelDraft(item);
-  }
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
+  if (item) loadModelDraft(item);
   if (!$('settings').open) return;
   if (settingsPages?.page?.('ai') === 'llm') {
     paintLLMPage();
@@ -4612,9 +4686,10 @@ async function sendMessage(event) {
   // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
   // it (server.mjs, a capable one) reads « celle-ci » as that take. The same at every request of the turn.
   // (0.6.602) What the user looked at last (a take clicked in the Prises, on the bobine, in the Archives), else the
-  // take on the screen of the Studio.
-  const seen = state.corner?.lookedTake() ?? null,
-    screen = seen ?? (state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null),
+  // take on the screen of the Studio. (0.6.811) Only while it is on the screen: once it no longer is (its picture
+  // under a grey veil beside the dictation), it is said apart (`lookedBefore`) and the screen is the Studio's.
+  const studioScreen = state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null,
+    { screen, before: lookedBefore } = state.corner?.sent(studioScreen) ?? { screen: studioScreen, before: null },
     // Asked from the Studio: its creations are made with the LoRAs the Studio shows, the whole turn,
     // wherever the user goes meanwhile.
     fromStudio = state.view === 'studio';
@@ -4825,6 +4900,7 @@ async function sendMessage(event) {
             // (0.6.557) Nor the request asked again after a reflection stopped by the limit of the output.
             ...(silent || briefing || quietNow ? { thinking: false } : {}),
             ...(screen ? { screen } : {}),
+            ...(lookedBefore ? { lookedBefore } : {}),
             // A creation asked from the Studio is made with the LoRAs the Studio shows; from the Chat, with those saved for its model.
             ...(fromStudio ? { inStudio: true } : {}),
             conversationId: talkId,
@@ -6125,6 +6201,13 @@ const settingsPages = setupSettingsPages({
     if (panel === 'cloud') state.cloudUI?.shown(page);
     // (0.6.656) « Vos LLM » shown: as many lines as its room holds.
     if (panel === 'ai' && !page) scheduleLLMFit();
+    // (0.6.790) The page of a server at an address left (another page, another tab): a new one not added is given
+    // up, one of the list is saved as it is written. Nothing stays open out of sight.
+    if (panel === 'ai' && page !== 'adresse' && state.remoteUI?.editing?.()) state.remoteUI.leave();
+    if (panel === 'ai' && page !== 'ajout' && $('llm-add-status')) $('llm-add-status').hidden = true;
+    // (0.6.791) The page of an account left (another page, another tab): an account connected elsewhere afterwards
+    // (Paramètres › Cloud) leads nowhere.
+    if (panel !== 'ai' || page !== 'compte') state.accountPage = null;
     // (0.6.683) « Ajouter un modèle » drawn in sight (its chips measured), the table back from a page.
     // (Before workflowsUI exists, while the page starts, there is nothing of it to draw.)
     if (panel === 'workflows' && workflowsReady) workflowsUI.pageShown(page);
@@ -6248,6 +6331,20 @@ const assetsUI = setupAssets({
   notice,
   onChange: () => contextMeter.schedule(),
   onBusy: () => updateControls(),
+  // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Moodix AI.
+  // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
+  onShown: (record, index) => {
+    if (state.view !== 'library') return;
+    const output = record?.outputs?.[index ?? 0] ?? {},
+      media = ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image';
+    state.corner?.looked({
+      media,
+      take: Number.isInteger(output.take) ? output.take : null,
+      id: record?.id ?? '',
+      thumb: output.thumbUrl || output.previewUrl || (media === 'image' ? output.originalUrl : '') || '',
+      from: 'library',
+    });
+  },
   // A take opened (capture 33): where it was made, « test / Renard en pull bleu », which opens it.
   describe: record => {
     if (!record.conversationId || record.legacy || record.unsaved) return null;
@@ -6285,17 +6382,8 @@ const libraryUI = setupLibrary({
   icon,
   api,
   // `around`: the takes shown, which ‹ › of the take opened go through.
-  viewOutput: (record, index, blob, around) => {
-    // (0.6.602) Opened there, it is what the user looks at: the context of what is said to Moodix AI.
-    const output = record?.outputs?.[index ?? 0] ?? {};
-    state.corner?.looked({
-      media: ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image',
-      take: Number.isInteger(output.take) ? output.take : null,
-      id: record?.id ?? '',
-      thumb: output.thumbUrl || output.previewUrl || '',
-    });
-    return assetsUI.viewOutput(record, index, blob, around);
-  },
+  // (0.6.811) Opened there, it is what the user looks at: said by the window itself (assetsUI, onShown).
+  viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
   openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
@@ -6573,7 +6661,9 @@ const studioUI = setupStudio({
   // place of « Moodix AI »; a take made, said there; what the user looks at, the context of what is said.
   placeAgent: () => state.corner?.place(),
   onMade: record => state.corner?.made(record),
-  onLooked: looked => state.corner?.looked(looked),
+  onLooked: looked => state.corner?.looked(looked && { ...looked, from: 'studio' }),
+  // (0.6.811) Its screen changed: what was looked at is on it, or no longer (its picture under a grey veil).
+  onScreen: () => state.corner?.screen(),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
   // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
@@ -6811,7 +6901,7 @@ settingsAutosave.part('generation', {
   },
 });
 settingsAutosave.part('llm', {
-  dirty: () => llmChoiceChanged() || llmPageChanged(),
+  dirty: () => llmChoiceChanged() || modelEditorDirty(),
   save: saveLLM,
   revert: showKeptLLM,
   say: llmRefused,
@@ -6869,18 +6959,135 @@ state.remoteUI = setupRemoteModels({
     renderLLMList();
     // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud; (0.6.730) its accounts follow.
     state.cloudUI?.changed?.();
-    // The editor of a server at an address saved or left: back to the tab.
-    if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) settingsPages.open('ai', '');
+    // The editor of a server at an address added, given up or left: back where it was opened from.
+    if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
+    // (0.6.791) The page of an account of Moodix AI follows: its fiche drawn again, or left once it is connected.
+    accountPageChanged();
   },
-  // The icon Réglages of a service in « Vos LLM »: the page of its account in Paramètres › Cloud (0.6.730) ; of a
-  // server at an address: its editor, in its sub-page.
-  onAccount: id => openCloudAccount(id),
+  // The icon Réglages of a service in « Vos LLM »: its fiche, in a sub-page of Moodix AI (0.6.791; before, the page
+  // of its account in Paramètres › Cloud, another tab) ; of a server at an address: its editor, in its sub-page.
+  onAccount: id => openAccountPage(id),
   onAddress: item => {
     $('api-remove').hidden = !item;
     state.addressItem = item;
-    settingsPages?.open?.('ai', 'adresse', { focus: true });
+    // (0.6.790) Where its page is opened from: « ‹ » names that place and leads back there (Ajouter un LLM, a page
+    // of Cloud), never to a page not passed by.
+    if (settingsPages?.page?.('ai') !== 'adresse') {
+      const from = state.fromCloud || (settingsPages?.page?.('ai') === 'ajout' ? 'ajout' : ''),
+        place = from?.cloud ? 'Cloud' : from === 'ajout' ? 'Ajouter un LLM' : 'Moodix AI';
+      state.addressFrom = from;
+      $('api-back-name').textContent = place;
+      $('api-back').title = 'Revenir à ' + place;
+      $('api-back').setAttribute('aria-label', 'Revenir à ' + place);
+    }
+    state.fromCloud = null;
+    settingsPages?.open?.('ai', 'adresse');
+    // Its « ‹ » has the focus, as in every sub-page (a new server: its address, remote-llm-ui.mjs).
+    $('api-back').focus({ preventScroll: true });
   },
+  // Added: kept until its page closes (addressLeft), which shows its line.
+  onAdded: item => (state.addressAdded = item.id),
 });
+/**
+ * (0.6.790) The page of a server at an address closed. Added: « Vos LLM », its line marked. Else back where it was
+ * opened from: Ajouter un LLM (the focus on its row), a page of Cloud, or the list (the focus on its icon Réglages).
+ */
+function addressLeft() {
+  const from = state.addressFrom,
+    added = state.addressAdded;
+  state.addressFrom = state.addressAdded = '';
+  if (added) return showLLMLine('service:' + added);
+  if (from?.cloud) {
+    settingsTabs.select('cloud', { focus: true });
+    if (from.cloud === 'add') {
+      state.cloudUI?.go('add');
+      const opener = [...$('cloud-add').querySelectorAll('button')].find(item => item.dataset.opens === 'address');
+      opener?.focus({ preventScroll: true });
+    } else if (from.account) void state.cloudUI?.open(from.account);
+    return;
+  }
+  settingsPages.open('ai', from === 'ajout' ? 'ajout' : '', { focus: true });
+  if (from === 'ajout') $('add-api').focus({ preventScroll: true });
+}
+$('api-back').onclick = () => (state.remoteUI.editing() ? state.remoteUI.leave() : addressLeft());
+/**
+ * (0.6.791) The page of an account, a sub-page of Moodix AI (before, a page of Paramètres › Cloud: the bar at the left
+ * went to another tab). Without `id`: « Un compte » of Ajouter un LLM, the fiches of the accounts still to connect,
+ * « ‹ Ajouter un LLM ». With one: « Réglages » of a LLM CLOUD of « Vos LLM », its fiche alone, « ‹ Moodix AI ». The
+ * fiches are those of remote-llm-ui.mjs, whose pieces Paramètres › Cloud takes too: the same account on both sides.
+ */
+function openAccountPage(id = '') {
+  if (!state.remoteUI?.fiches) return;
+  const account = id && state.remoteUI.accounts().find(item => item.id === id),
+    place = id ? 'Moodix AI' : 'Ajouter un LLM';
+  if (id && !account) return;
+  state.accountPage = { id, was: connectedAccounts() };
+  $('account-title').textContent = account ? account.name : 'Un compte';
+  $('account-back-name').textContent = place;
+  $('account-back').title = 'Revenir à ' + place;
+  $('account-back').setAttribute('aria-label', 'Revenir à ' + place);
+  settingsPages.open('ai', 'compte');
+  paintAccountPage();
+  $('account-back').focus({ preventScroll: true });
+}
+function paintAccountPage() {
+  const shown = state.accountPage;
+  // (The settings closed while a sign-in waits in the browser: nothing of the page is in sight any more.)
+  if (!shown || !$('settings').open || settingsPages?.page?.('ai') !== 'compte') return false;
+  const cards = $('llm-account-cards'),
+    held = cards.contains(document.activeElement) ? document.activeElement : null,
+    of = held?.closest('.llm-fiche')?.dataset.account;
+  cards.replaceChildren(...state.remoteUI.fiches(shown.id));
+  // Alone in its page, its name is the title: its line says its state only (moodix.css).
+  cards.classList.toggle('is-one', Boolean(shown.id));
+  // The fiches are drawn anew: the focus stays in the one in hand (the field of a key is kept, a button of the same
+  // name, else its first control), never nowhere.
+  if (held && document.activeElement !== held) {
+    const fiche = [...cards.children].find(item => item.dataset.account === of),
+      controls = [...(fiche?.querySelectorAll('button, a, input') ?? [])];
+    (
+      (held.isConnected && held) ||
+      controls.find(item => item.textContent === held.textContent) ||
+      controls[0] ||
+      $('account-back')
+    ).focus({ preventScroll: true });
+  }
+  return true;
+}
+/** « ‹ » of the page of an account (Échap too): where it was opened from, the focus on what had opened it. */
+function accountPageLeft() {
+  const shown = state.accountPage;
+  state.accountPage = null;
+  settingsPages.open('ai', shown?.id ? '' : 'ajout', { focus: true });
+  if (!shown?.id) return $('llm-add-account').focus({ preventScroll: true });
+  // Its line gone meanwhile (the account left from its fiche): the button of the list. What had the focus may still
+  // be a button of the page just hidden.
+  const active = document.activeElement;
+  if (!$('settings-panel-ai').contains(active) || active.closest('[hidden]'))
+    $('llm-add-open').focus({ preventScroll: true });
+}
+$('account-back').onclick = accountPageLeft;
+/**
+ * (0.6.791) The accounts changed while the page of an account is shown. One connected there: what was asked is done,
+ * back to « Vos LLM », its line marked, as a file or a server added. The account of the fiche left (« Se
+ * déconnecter »): its line is gone, back to the list. Else its fiche drawn again (a sign-in begun, a key asked).
+ */
+function accountPageChanged() {
+  const shown = state.accountPage;
+  if (!shown || !paintAccountPage()) return;
+  const now = connectedAccounts(),
+    // (Of the fiche shown alone, its own account only: another one connected meanwhile is not what was asked here.)
+    fresh = [...now].find(id => !shown.was.has(id) && (!shown.id || id === shown.id));
+  if (fresh) {
+    state.accountPage = null;
+    return showLLMLine(fresh);
+  }
+  if (shown.id && shown.was.has(shown.id) && !now.has(shown.id)) accountPageLeft();
+}
+const connectedAccounts = () =>
+  new Set(
+    (state.remoteUI?.accounts?.() ?? []).filter(account => account.connected).map(account => account.id),
+  );
 /**
  * (0.6.685) Paramètres › Cloud (cloud-settings.mjs): the accounts, the page of each, the agreement of the first
  * activation, the spending of the month; its amount at the right of « Cloud ». The cards of Moodix AI are taken
@@ -6909,7 +7116,14 @@ state.cloudUI = setupCloudSettings({
     // (0.6.746) The CLOUD creations lost from view, as the server says them now (lostCloud).
     if (summary) state.cloudLost = Promise.resolve(summary.lostCalls ?? {});
   },
-  onGo: name => settingsTabs.select(name, { focus: true }),
+  onGo: name => {
+    // (0.6.790) Left for the editor of a server at an address (« Modifier » of its account, « Mistral, OpenAI,
+    // Groq… » of Ajouter un compte): its « ‹ » leads back to the page of Cloud it was opened from.
+    const page = state.cloudUI?.page?.() || 'home';
+    state.fromCloud = name === 'ai' ? { cloud: page, account: state.cloudUI?.current?.() } : null;
+    setTimeout(() => (state.fromCloud = null));
+    settingsTabs.select(name, { focus: true });
+  },
   onToken: hasToken => tokenSaved(hasToken),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
@@ -6919,8 +7133,9 @@ state.llmAdd = setupLlmAdd({
   api,
   node,
   icon,
-  // (0.6.730) « Ajouter un compte »: Paramètres › Cloud, the one place where an account is connected.
-  onAddAccount: () => openCloudAdd(),
+  // (0.6.791) « Un compte »: a sub-page of Moodix AI, the fiches of the accounts still to connect (before, Paramètres ›
+  // Cloud › Ajouter un compte, another tab). All connected already: greyed, its reason in its bubble (paintAccountWay).
+  onAddAccount: () => $('llm-add-account').getAttribute('aria-disabled') !== 'true' && openAccountPage(),
   // Downloaded: « Vos LLM » finds it.
   onDone: () =>
     void api('models')
@@ -6929,20 +7144,27 @@ state.llmAdd = setupLlmAdd({
       .catch(() => {}),
 });
 // (0.6.730) « Ouvrir » the folder of the LLMs (Ajouter un LLM) in the explorer: the server opens that one alone.
+// (0.6.790) What stops it is said under its row (it went to a notice of the chat, behind the settings).
 $('llm-home-open').onclick = async () => {
   if ($('llm-home-open').getAttribute('aria-disabled') === 'true' || !state.llmFolders?.home) return;
+  $('llm-add-status').hidden = true;
   try {
     await api('files/open', { path: state.llmFolders.home });
   } catch (error) {
-    notice(error.message);
+    $('llm-add-status').textContent = error.message;
+    $('llm-add-status').hidden = false;
   }
 };
-/** (0.6.730) The page of an account in Paramètres › Cloud (« Réglages » of a LLM CLOUD), the focus on « ‹ Cloud ». */
+/**
+ * (0.6.730) The page of an account in Paramètres › Cloud, the focus on « ‹ Cloud »: the token of Hugging Face, from
+ * Modèles. (0.6.791) No gesture of Moodix AI leads there any more: « Réglages » of a LLM CLOUD and « Un compte » open
+ * a sub-page of Moodix AI (openAccountPage).
+ */
 function openCloudAccount(id, key = false) {
   settingsTabs.select('cloud');
   void state.cloudUI?.open(id, key);
 }
-/** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud ». */
+/** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud » (from Modèles). */
 function openCloudAdd() {
   settingsTabs.select('cloud');
   state.cloudUI?.go('add');
@@ -7030,11 +7252,6 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       ).json();
       if (!controller.signal.aborted && $('settings').open && result.path) {
         $(id).value = result.path;
-        // (0.6.659) A new LLM takes the name of the folder of its file, as the list names those it finds.
-        if (kind === 'model' && state.modelAdding && !$('llm-name').value.trim()) {
-          $('llm-name').value = result.path.split(/[\\/]/).slice(-2, -1)[0] || '';
-          $('llm-page-title').textContent = $('llm-name').value || 'Nouveau LLM';
-        }
         showPathEnds();
         // (0.6.800) A file chosen is kept at once (once this choice is over, further down).
         void keepSetting(kind === 'engine' ? 'engine' : 'llm');
@@ -7232,14 +7449,14 @@ function showLibrary({ project } = {}) {
       const held = state.status?.toolJob && (!state.historyDirty || state.work?.conversationId === state.conversationId);
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
-        const arriving = state.view !== 'library';
         state.view = 'library';
         state.libraryProject = project ?? state.libraryProject ?? 'all';
         delete document.body.dataset.chat;
         projectUI.render();
-        // (0.6.620) Nothing is clicked in the Archives as one arrives: the dictation is the microphone alone (the take
-        // looked at in the Studio is no longer on screen). A take opened here becomes the one looked at, as before.
-        if (arriving) state.corner?.looked(null);
+        // (0.6.620) Nothing is clicked in the Archives as one arrives (the take looked at in the Studio is no longer on
+        // screen). (0.6.811, Léo le 05/12) Its picture follows all the same, under a grey veil: it was the microphone
+        // alone, the take forgotten (app.js, sayLook). A take opened here becomes the one looked at, as before.
+        state.corner?.screen();
         void libraryUI.show({ project });
       });
     } catch (error) {
@@ -7761,21 +7978,35 @@ let done = null,
 /**
  * (0.6.602) The pill and the dictation in the corner of the page shown: the Studio, the Archives. (0.6.711, planche
  * ConvPastille, Léo le 05/12) In the Studio, at the top left, in the row of Chat · Studio · Archives (#top-agent).
+ * (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the Archives too: the same place.
  */
 function placeCorner() {
-  const slot = $(state.view === 'library' ? 'library-agent' : 'top-agent');
+  const slot = $('top-agent');
   if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
+}
+/**
+ * The name of the conversation at the head of the small window. (0.6.812) Whole in its bubble: a narrow window cuts
+ * it by « … ».
+ */
+function sayConvTitle() {
+  const name = $('conversation-title')?.textContent || 'Nouvelle conversation';
+  $('conv-title-text').textContent = name;
+  if (name === state.convTitleSaid) return;
+  state.convTitleSaid = name;
+  $('conv-title').title = 'Changer de conversation · ' + name;
 }
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
+  // (0.6.811) The page changed, perhaps: what was looked at is on the screen or no longer, in the Chat too.
+  sayLook();
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   if (state.view === 'chat') return;
   placeCorner();
   // (0.6.711) The head of the small window says the same name as the pill, at once.
-  $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
+  sayConvTitle();
   pill.show(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -7814,12 +8045,21 @@ function madeNow(record) {
   setTimeout(sayPill, DONE_MS + 30);
 }
 // (0.6.602) What the user looks at last: a take clicked in the Studio (its Prises, its bobine), or in the Archives.
-let looked = null;
+// (0.6.811, Léo le 05/12) `from`: where it was clicked; `lookedShown`: it is on the screen now (lookedOnScreen, in
+// conversation-corner.mjs). Its picture beside the dictation follows in every page (the Archives forgot it as one arrived, the
+// Chat never had it): in colours while it is on the screen, under a grey veil once it no longer is. Only the one on the
+// screen is the context of what is said: the words of the input, the chip of a dictation, `screen` of a message.
+let looked = null,
+  lookedShown = false;
+const lookedOn = () => lookedOnScreen(looked, state.view, look => state.studio?.showsLook?.(look));
 function lookedNow(next) {
+  // (The same one clicked again: its picture may have come since; its chip is not written twice.)
+  const again = sameLook(next ?? null, looked);
   looked = next ?? null;
+  lookedShown = lookedOn();
   // Clicked while a message is being written in the small window: its chip at the place of the cursor.
   const prompt = $('prompt');
-  if (document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
+  if (!again && document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
     const at = typeof prompt.selectionStart === 'number' ? prompt.selectionStart : prompt.value.length,
       before = prompt.value.slice(0, at),
       mark = (before && !/\s$/.test(before) ? ' ' : '') + takeMark(looked.take) + ' ';
@@ -7832,18 +8072,45 @@ function lookedNow(next) {
   sayInput();
   sayAtelierMic();
 }
+/** (0.6.811) The page shown or the screen of the Studio changed: what was looked at is on the screen, or no longer. */
+function sayLook() {
+  const now = lookedOn();
+  if (now === lookedShown) return;
+  lookedShown = now;
+  state.dictation?.atelier?.context?.(dictationContext());
+  sayInput();
+  sayAtelierMic();
+}
+/**
+ * (0.6.811) The picture of what was looked at last, in a button of the dictation (`frame`: the pill's, the input's, one
+ * node each, kept from one drawing to the next): in colours while it is on the screen, under a grey veil once it no
+ * longer is (moodix.css, .conv-look.is-before); its bubble says which. Null when there is none to show.
+ */
+function lookPicture(frame) {
+  if (!looked?.thumb && looked?.media !== 'audio') return null;
+  const key = [looked.thumb, looked.media, looked.take, lookedShown].join('|');
+  if (frame.dataset.look === key) return frame;
+  frame.dataset.look = key;
+  frame.className = 'conv-look' + (looked.thumb ? '' : ' conv-dictate-sound') + (lookedShown ? '' : ' is-before');
+  if (looked.thumb) {
+    const picture = node('img', 'conv-dictate-picture');
+    picture.src = looked.thumb;
+    picture.alt = '';
+    frame.replaceChildren(picture);
+  } else frame.replaceChildren(icon('wave'));
+  frame.title = lookedBubble(looked, lookedShown);
+  return frame;
+}
+const pillLook = node('span', 'conv-look'),
+  inputLook = node('span', 'conv-look');
 /** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
 function sayAttach(windowed) {
   $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
   // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
   $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
 }
-/** The take looked at, as the server reads it (« celle-ci »): { take, media }, or null. */
-function lookedTake() {
-  return Number.isInteger(looked?.take) ? { take: looked.take, media: looked.media } : null;
-}
 const dictationContext = () =>
-  Number.isInteger(looked?.take)
+  lookedShown && Number.isInteger(looked?.take)
     ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
     : null;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
@@ -7855,15 +8122,17 @@ function sayInput() {
     windowed = document.body.dataset.chat === 'open';
   chatPlaceholder ??= prompt.placeholder;
   if (state.dictation?.busy?.('chat')) return;
-  windowWords = windowed ? lookedWords(looked, state.view) : null;
+  // (0.6.811) The words of what is on the screen now; under its veil, the words of the page.
+  windowWords = windowed ? lookedWords(lookedShown ? looked : null, state.view) : null;
   prompt.placeholder = windowWords ?? chatPlaceholder;
-  // The picture of what is looked at, stuck to the microphone of the input (moodix.css); none in the page Chat.
+  // The picture of what is looked at, stuck to the microphone of the input (moodix.css). (0.6.811) In the page Chat
+  // too (it had none there), under its veil; a node of its own, for its bubble.
   const mic = $('dictate'),
-    picture = windowed && looked?.thumb ? looked.thumb : '';
+    picture = lookPicture(inputLook);
   mic.classList.toggle('has-look', Boolean(picture));
-  if (picture) mic.style.setProperty('--looked', `url("${picture.replace(/"/g, '%22')}")`);
-  else mic.style.removeProperty('--looked');
-  $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
+  if (!picture) inputLook.remove();
+  else if (picture.parentNode !== mic) mic.append(picture);
+  sayConvTitle();
 }
 /**
  * (0.6.602) The dictation of the atelier: one button, the microphone and the picture of what is looked at (the
@@ -7886,16 +8155,9 @@ function sayAtelierMic() {
     }
     parts.push(wave);
   } else parts.push(icon('mic'));
-  if (looked?.thumb) {
-    const picture = node('img', 'conv-dictate-picture');
-    picture.src = looked.thumb;
-    picture.alt = '';
-    parts.push(picture);
-  } else if (looked?.media === 'audio') {
-    const sound = node('span', 'conv-dictate-sound');
-    sound.append(icon('wave'));
-    parts.push(sound);
-  }
+  // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
+  const picture = lookPicture(pillLook);
+  if (picture) parts.push(picture);
   atelierMic.replaceChildren(...parts);
   // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
   const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
@@ -8192,7 +8454,9 @@ state.corner = {
   place: placeCorner,
   made: madeNow,
   looked: lookedNow,
-  lookedTake,
+  // (0.6.811) What a message says of it (`screen`, `before`); the page or the screen of the Studio changed.
+  sent: studioScreen => lookedSent(looked, lookedOn(), studioScreen),
+  screen: sayLook,
   mark: body => markTakes(body, node, icon),
   opened: windowOpened,
   say: sayPill,

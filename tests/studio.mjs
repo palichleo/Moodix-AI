@@ -1826,6 +1826,27 @@ test('« Ouvrir » on a card puts the creation on the screen of its mode', async
     body.find('studio-transport')[0].find('studio-play')[0].onclick();
     assert.equal(played, 2, 'and from the bar under the screen');
     assert.ok(!shown.controls);
+    // (0.6.821, his feedback of 05/12) Shown whole, its line of progress over its foot, the time gone by and its length
+    // at its sides (take-player.mjs, screenProgress). The screen takes the keys of its player when it is pressed: the
+    // space bar, ← →, Origine and Fin; a button in the hand of the keyboard keeps its own.
+    assert.deepEqual(
+      box.find('screen-progress').map(line => line.children.map(child => child.tag)),
+      [['span', 'input', 'span']],
+    );
+    const [preview] = body.find('is-preview'),
+      key = (name, target = preview) => {
+        let taken = false;
+        preview.onkeydown({ key: name, target, currentTarget: preview, preventDefault: () => (taken = true) });
+        return taken;
+      };
+    assert.equal(preview.tabIndex, -1);
+    Object.assign(shown, { duration: 6, currentTime: 2 });
+    assert.deepEqual([key(' '), played], [true, 3]);
+    assert.deepEqual([key('ArrowRight'), shown.currentTime], [true, 3]);
+    assert.deepEqual([key('End'), shown.currentTime], [true, 6]);
+    assert.deepEqual([key('ArrowLeft'), shown.currentTime], [true, 5]);
+    assert.deepEqual([key('Home'), shown.currentTime], [true, 0]);
+    assert.deepEqual([key(' ', { tagName: 'BUTTON' }), key('a'), played], [false, false, 3]);
     // « Ouvrir » (« Voir en grand » of the player before): the take in its window, from the menu of its take.
     takeMenuOf(page, 'c').entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['c']);
@@ -2616,7 +2637,8 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
     assert.deepEqual(add().children.map(part => part.className), ['studio-add-pick', 'studio-add-word sr-only', 'glass-menu studio-add-menu']);
     assert.deepEqual(
       [pick().attributes['aria-label'], pick().attributes['aria-haspopup'], pick().attributes['aria-expanded'], pick().disabled, pick().title],
-      ['Ajouter', 'menu', 'false', false, undefined],
+      // (0.6.820) Its « + » alone on the screen: what it adds, in its bubble.
+      ['Ajouter', 'menu', 'false', false, 'Ajouter une image, une référence ou une vidéo'],
     );
     assert.deepEqual([add().children[1].textContent, add().children[1].attributes['aria-hidden']], ['Ajouter', 'true']);
     assert.deepEqual([menu().hidden, menu().attributes.role, menu().attributes['aria-label']], [true, 'menu', 'Ajouter']);
@@ -3193,7 +3215,8 @@ test('(0.6.203) « Ajouter » in a continuation for what its model takes besides
     assert.deepEqual([pick.disabled, pick.title], [true, 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.']);
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.deepEqual([page.body.find('studio-add-pick')[0].disabled, page.body.find('studio-add-pick')[0].title], [false, undefined]);
+    const [free] = page.body.find('studio-add-pick');
+    assert.deepEqual([free.disabled, free.title], [false, 'Ajouter une image, une référence ou une vidéo']);
   } finally {
     page.restore();
   }
@@ -4917,7 +4940,7 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
   }
 });
 
-test('(0.6.255) the actions of the take stand at the left of the bar under the screen (0.6.600); no bubble but the reason of one greyed; held while a take is made; none for a sound or a clip continued', async () => {
+test('(0.6.255) the actions of the take stand at the left of the bar under the screen (0.6.600); each has its bubble (0.6.820), the reason of one greyed under its words; held while a take is made; none for a sound or a clip continued', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     sound = { id: 's', name: 'Bruitages', roles: {}, settings: [] };
   const held = [];
@@ -4952,13 +4975,21 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
     assert.equal(body.dataset.mode, 'image');
     assert.equal(rail().length, 1);
     assert.deepEqual(body.find('studio-go-group')[0].find('output-action'), []);
-    const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
+    // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone there: each says what it
+    // does in its bubble, the words of the same action in the Chat; greyed, why under them.
+    const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
+      words = [
+        'Changer la caméra : la même image, vue d’un autre angle',
+        'Upscale : agrandir et affiner les détails',
+        'Animer : une vidéo qui part de cette prise',
+        'En objet 3D : un objet à tourner, fait de cette image',
+      ];
     assert.deepEqual(named(), [
-      ['output-action-reangle', 'Changer la caméra', true, reangle],
-      ['output-action-upscale', 'Agrandir', false, undefined],
-      ['output-action-animate', 'Animer', true, 'Aucun modèle vidéo ne part d’une image.'],
+      ['output-action-reangle', 'Changer la caméra', true, words[0] + '\n' + reangle],
+      ['output-action-upscale', 'Agrandir', false, words[1]],
+      ['output-action-animate', 'Animer', true, words[2] + '\nAucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
-      ['output-action-object', 'Objet 3D', true, 'Aucun modèle ne fait d’objet 3D ici.'],
+      ['output-action-object', 'Objet 3D', true, words[3] + '\nAucun modèle ne fait d’objet 3D ici.'],
     ]);
     // Its words are still said to a screen reader.
     assert.equal(buttons()[1].attributes['aria-label'], 'Upscale : agrandir et affiner les détails');
@@ -4967,7 +4998,7 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
     assert.deepEqual([buttons()[2].attributes['aria-disabled'], buttons()[1].attributes['aria-disabled']], ['true', undefined]);
     buttons()[2].onclick();
     await settle();
-    assert.deepEqual([page.said, body.dataset.mode], [['Aucun modèle vidéo ne part d’une image.'], 'image']);
+    assert.deepEqual([page.said, body.dataset.mode], [[words[2] + '\nAucun modèle vidéo ne part d’une image.'], 'image']);
     // Greyed while a take is made, why in its bubble (0.6.466, D7: the form is free, they wait), lit again at its end.
     page.prompt().value = 'un phare';
     page.prompt().oninput();
@@ -4975,7 +5006,9 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
     await settle();
     const waits = 'Attendez la fin de la génération en cours.';
     // (0.6.555) « Objet 3D » too, and (0.6.600) « Changer la caméra » of an image.
-    assert.deepEqual(held, [[false, 'output-actions', [true, waits], [true, waits], [true, waits], [true, waits]]]);
+    assert.deepEqual(held, [[false, 'output-actions', ...words.map(said => [true, said + '\n' + waits])]]);
+    // Lit again: the words alone.
+    assert.equal(named()[1][3], words[1]);
     assert.equal(rail()[0].inert, false);
     assert.deepEqual(
       named().map(([, , greyed]) => greyed),
@@ -5676,6 +5709,8 @@ test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one 
     pick().children[2].onclick();
     pick().children[2].onclick();
     assert.equal(pick().find('studio-tries-count')[0].textContent, '3');
+    // (0.6.820) « − » and « + » are icons alone: their words in their bubble.
+    assert.deepEqual([pick().children[0].title, pick().children[2].title], ['Une version de moins', 'Une version de plus']);
     const answer = proposed.studio.propose(request, new AbortController().signal);
     await settle();
     assert.deepEqual(
@@ -11181,6 +11216,19 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
       [studio.page.atelier.dataset.screen, studio.studio.screenTake()],
       ['media', { take: 10, media: 'video' }],
     );
+    // (0.6.820, his feedback of 05/12) That take on the screen: the space bar reads it there (it read the bobine
+    // hidden behind it); the ruler of the bobine pressed brings the bobine back on the screen.
+    const shown = screenOf(studio.body.find('studio-frame-result')[0]),
+      key = name => desk.onkeydown({ key: name, target: { tagName: 'DIV' }, preventDefault() {} });
+    let played = 0;
+    Object.assign(shown, { paused: true, play: () => (played++, Promise.resolve()) });
+    key(' ');
+    assert.deepEqual(
+      [played, studio.studio.bobine().state().playing, studio.page.atelier.dataset.screen],
+      [1, false, 'media'],
+    );
+    desk.find('montage-ruler')[0].onpointerdown({ clientX: 10, button: 0, stopPropagation() {} });
+    assert.equal(studio.page.atelier.dataset.screen, 'reel');
   } finally {
     studio.restore();
   }
