@@ -205,7 +205,8 @@ export function accordPoints(lines, account) {
 
 /**
  * La page Cloud dans les Paramètres. `pages` : les trois boîtes `home`, `account`, `add` (une sous-page chacune) ;
- * `show(name)` : la sous-page montrée ('' : la liste) ; `onAmount(label)` : le montant à droite de « Cloud » ;
+ * `show(name)` : la sous-page montrée ('' : la liste) ; `onAmount(label, summary)` : le montant à droite de « Cloud »,
+ * et ce que le serveur dit des comptes (GET /api/cloud ; null s'il ne répond pas) ;
  * `onGo(tab)` : vers un autre onglet ; `remoteUI` : les fiches de Moodix AI (remote-llm-ui.mjs) ; `api(route, body)`.
  */
 export function setupCloudSettings({
@@ -217,6 +218,8 @@ export function setupCloudSettings({
   show = () => {},
   onAmount = () => {},
   onGo = () => {},
+  // (0.6.730) The token of Hugging Face saved or taken off here, its one field: said to the rest of the page.
+  onToken = () => {},
   confirmFn = text => confirm(text),
   visible = () => true,
 }) {
@@ -229,7 +232,9 @@ export function setupCloudSettings({
     error = '',
     accord = null,
     said = new Map(),
-    keyDraft = { open: false };
+    keyDraft = { open: false },
+    // (0.6.730) Whether the account shown was connected when its page opened (left from its page: back to the list).
+    openedConnected = null;
   const field = { key: null, token: null };
 
   // ------------------------------------------------------------------ lecture
@@ -247,7 +252,7 @@ export function setupCloudSettings({
     cloud = given;
     remote = connections ?? remote;
     if (downloads) hf = Boolean(downloads.hasToken);
-    onAmount(amountOf(cloud));
+    onAmount(amountOf(cloud), cloud);
     render();
     return cloud;
   }
@@ -255,9 +260,9 @@ export function setupCloudSettings({
   async function amount() {
     try {
       cloud = await json('cloud');
-      onAmount(amountOf(cloud));
+      onAmount(amountOf(cloud), cloud);
     } catch {
-      onAmount(money(0));
+      onAmount(money(0), null);
     }
     return amountOf(cloud);
   }
@@ -398,20 +403,14 @@ export function setupCloudSettings({
     return box;
   }
 
-  /** La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. */
-  function fiche(id) {
-    const rows = remoteUI?.rows?.(working) ?? [],
-      index = PROVIDER_LINES.findIndex(line => line.id === id);
-    return index >= 0 ? rows[index] ?? null : null;
-  }
-  /** La fiche d'un service à une adresse : sa ligne dans les « Autres services » de Moodix AI. */
-  function serviceFiche(service) {
-    const rows = remoteUI?.rows?.(working) ?? [],
-      others = (remote?.connections ?? []).filter(item => !PROVIDER_LINES.some(line => line.id === item.preset)),
-      index = others.findIndex(item => item.id === service.id);
-    // Les trois fournisseurs, puis le titre « Autres services », puis leurs lignes dans le même ordre.
-    return index >= 0 ? rows[PROVIDER_LINES.length + 1 + index] ?? null : null;
-  }
+  /**
+   * La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. Trouvée
+   * par son nom (`data-account` : chatgpt, claude, openrouter), jamais par son rang (0.6.730).
+   */
+  const ficheNamed = name => (remoteUI?.rows?.(working) ?? []).find(row => row?.dataset?.account === name) ?? null;
+  const fiche = id => ficheNamed(id);
+  /** La fiche d'un service à une adresse : sa ligne des « Autres services » de Moodix AI (`service:<id>`). */
+  const serviceFiche = service => ficheNamed('service:' + service.id);
   /** Ce qu'une fiche fait faire, hors de son rond : ses boutons, le champ de la clé, ce qui l'a arrêtée. */
   const ficheActions = row => (row ? [...row.children].filter(child => !child.classList?.contains('llm-pick')) : []);
   const chosen = account => {
@@ -832,6 +831,7 @@ export function setupCloudSettings({
     act(async () => {
       const answer = await json('downloads/token', { token });
       hf = Boolean(answer?.hasToken);
+      onToken(hf);
       await load();
     });
   function disconnect(account) {
@@ -851,6 +851,9 @@ export function setupCloudSettings({
   function renderAccount() {
     const account = [...Object.values(accountsOf({ cloud, remote, hf })).flat()].find(item => item.id === current);
     if (!account) return void go('');
+    // Un compte connecté, déconnecté depuis sa page (ses boutons, ceux de sa fiche) : retour à la liste, comme Runware.
+    openedConnected ??= account.connected;
+    if (openedConnected && !account.connected && account.kind !== 'create') return void go('');
     const parts = [],
       end = [];
     let ficheRow = null;
@@ -863,15 +866,16 @@ export function setupCloudSettings({
       ficheRow = serviceFiche(account.service);
       const edit = ficheRow?.querySelector?.('.llm-edit'),
         remove = ficheRow?.querySelector?.('.llm-remove');
+      // (0.6.730) Son éditeur, dans sa sous-page de Moodix AI (avant : l'onglet seul, l'éditeur ouvert hors de vue).
       if (edit)
         end.push(
           button('Modifier', () => {
-            edit.click();
             onGo('ai');
+            if (!remoteUI?.openService?.(account.service.id)) edit.click();
           }, 'settings-head-button'),
         );
       if (remove) end.push(button('Retirer', () => remove.click(), 'settings-head-button'));
-    } else if (account.connected) end.push(button('Déconnecter', () => disconnect(account), 'settings-head-button'));
+    } else if (account.connected) end.push(button('Se déconnecter', () => disconnect(account), 'settings-head-button'));
     parts.push(head(account.name, { back: true, badge: 'COMPTE', end }), problem());
     if (accord && accord.account === account.cloud?.id) {
       parts.push(accordCard(account));
@@ -983,6 +987,7 @@ export function setupCloudSettings({
   }
   function openAccount(id, key = false) {
     current = id;
+    openedConnected = null;
     said.delete(id);
     accord = null;
     page = 'account';
@@ -992,15 +997,30 @@ export function setupCloudSettings({
     render();
   }
 
+  /**
+   * (0.6.730) A connection of Moodix AI changed (a key kept, an account left, another LLM chosen, from here or from
+   * Moodix AI): its accounts drawn again from what it holds now, then the accounts of the server read again (an
+   * account that also creates follows its key), while the tab is shown.
+   */
+  function changed() {
+    if (!visible()) return;
+    remote = remoteUI?.view?.() ?? remote;
+    render();
+    void load().catch(() => {});
+  }
+
   return {
     load,
     amount,
     render,
+    changed,
     go,
     /** La page d'un compte (« Réglages » d'un LLM cloud, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
     async open(id, key = false) {
       if (!cloud) await load().catch(() => null);
       openAccount(id, key);
+      // (0.6.730) Venu d'un autre onglet : le focus sur « ‹ Cloud », comme une sous-page ouverte ici.
+      if (!key) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
     },
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,

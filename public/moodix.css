@@ -28897,6 +28897,24 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   align-items: center;
   gap: 8px;
 }
+/* (0.6.730) The buttons of the card of an account, at the head of its page: those of every head of a sub-page. */
+#settings .cloud-head .provider-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+  text-decoration: none;
+}
+#settings .cloud-head .provider-actions :is(button:hover:enabled, a:hover) {
+  background: var(--set-pick);
+}
 #settings .cloud-icon-button {
   display: inline-grid;
   place-items: center;
@@ -29512,10 +29530,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   width: 14px;
   height: 14px;
 }
-#settings .llm-add-accounts {
-  display: flex;
-  gap: 8px;
-}
 #settings .llm-add-ways .settings-row-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -29628,13 +29642,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-advice-error {
   margin: 10px 0 0;
 }
-/* Les comptes et le serveur à une adresse. */
-#settings .llm-accounts-list .llm-row.is-provider {
-  padding: 0;
-}
-#settings .llm-accounts-list .llm-row + .llm-row {
-  border-top: 1px solid var(--set-rule);
-}
+/* Le serveur à une adresse. */
 #settings .api-editor fieldset {
   min-width: 0;
   margin: 0;

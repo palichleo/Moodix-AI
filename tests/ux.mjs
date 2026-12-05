@@ -630,12 +630,14 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     assert.ok(at > 0 && block.index > before.lastIndexOf(`id="${panel}"`), id);
     return { tab, path: `Paramètres › ${name} › ${sub || block[1]}` };
   };
-  const token = placeOf('hf-token'),
-    engine = placeOf('engine-path');
-  assert.deepEqual([token.path, engine.path], [
-    'Paramètres › Modèles › Ajouter un modèle',
-    'Paramètres › Application › Ordinateur et moteurs',
-  ]);
+  // (0.6.730) The token of Hugging Face is typed in one place: the page of its account in Paramètres › Cloud, drawn by
+  // cloud-settings.mjs (its field « Jeton Hugging Face »); no field of it in the page itself.
+  const token = { path: 'Paramètres › Cloud › Hugging Face' },
+    engine = placeOf('engine-path'),
+    cloud = await read('public/cloud-settings.mjs');
+  assert.equal(engine.path, 'Paramètres › Application › Ordinateur et moteurs');
+  assert.ok(cloud.includes("name: 'Hugging Face',") && cloud.includes("'Jeton Hugging Face'"));
+  assert.doesNotMatch(html, /<input id="hf-token"/);
   // (0.6.650) llama.cpp to install: the engine of the chat and the dictation send there, where its line is.
   for (const name of ['lib/llm-profiles.mjs', 'lib/dictation.mjs']) assert.ok((await read(name)).includes(engine.path), name);
   // The Hugging Face token: the Bobine, the card of a missing file in the Chat, the server's refusal, the README.
@@ -656,23 +658,24 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     assert.doesNotMatch(await read('public/' + name), /Moodix Agent/, name);
 });
 
-test('(0.6.509) a token saved from the line of a model is said to the field of « Fichiers » and to the cards', async () => {
+test('(0.6.509) a token saved is said to « Ajouter un modèle » and to the cards', async () => {
   // (27/11, a new installation) « Télécharger » of a model behind a Hugging Face account opened « Mise à jour »
   // since 0.5.15, then the field at the foot of « Modèles » (0.6.479): the friend was never asked for an account.
-  // It is asked for under the line of the model (maquette A, 28/11, native-workflow-ui.mjs); here, what the page
-  // does with the token saved there.
+  // It is asked for under the line of the model (maquette A, 28/11, native-workflow-ui.mjs). (0.6.730) The token is
+  // typed in Paramètres › Cloud › Hugging Face alone; here, what the page does with the token saved there.
   const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const html = await read('public/index.html'),
     app = await read('public/app.js'),
-    before = html.slice(0, html.indexOf('id="hf-token"')),
+    before = html.slice(0, html.indexOf('id="hf-token-state"')),
     [, panel] = [...before.matchAll(/role="tabpanel" id="[^"]+" [^>]*data-settings-panel="([^"]+)"/g)].at(-1),
-    start = app.indexOf('onToken:'),
-    shown = app.slice(start, app.indexOf('onHelpChange:', start));
-  // The field stays in « Modèles › Fichiers », to change or remove the token.
+    start = app.indexOf('function tokenSaved('),
+    shown = app.slice(start, app.indexOf('\n}', start));
+  // Its state stays in « Modèles › Ajouter un modèle », leading to its field (« Coller un jeton », « Ouvrir »).
   assert.equal(panel, 'workflows');
   assert.ok(start > 0);
   assert.ok(shown.includes('renderToken(hasToken);'), shown);
   assert.ok(shown.includes("document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));"), shown);
+  assert.ok(app.includes('onToken: hasToken => tokenSaved(hasToken),'));
   assert.doesNotMatch(app, /showTokenField/);
   // Its state (« Jeton enregistré », « Retirer ») read as the settings open: it was only when « Mise à jour » showed.
   const from = app.indexOf('function openSettings() {'),

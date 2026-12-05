@@ -338,8 +338,11 @@ test('every static control used during settings initialization exists in the shi
   assert.doesNotMatch(page.slice(0, page.indexOf('data-settings-page="localiser"')), /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
   // (0.6.683) The token of Hugging Face, in « Ajouter un modèle »: where one downloads.
   assert.match(page, /data-settings-section="Hugging Face"><h3>Hugging Face<\/h3>/);
-  assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Changer<\/button>/);
-  assert.match(page, /<label for="hf-token">Jeton Hugging Face<\/label>.*<button id="hf-token-remove"[^>]*>Retirer<\/button>/);
+  assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Localiser<\/button>/);
+  // (0.6.730) Its state, and « Coller un jeton » leading to its one field, in Paramètres › Cloud.
+  assert.match(page, /<small id="hf-token-state">Jeton · aucun<\/small><\/span>/);
+  assert.match(page, /<button id="hf-token-open"[^>]*>Coller un jeton<\//);
+  assert.doesNotMatch(page, /<input id="hf-token"/);
   assert.match(html, /<symbol id="i-sliders"/);
   assert.doesNotMatch(
     html,
@@ -459,6 +462,8 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
     notice() {},
     onShowPage: page => f.pages.push(page),
     onGoAccounts: () => f.accounts++,
+    // (0.6.730) The token is pasted in Paramètres › Cloud › Hugging Face; here, saved there as the server would.
+    onGoToken: () => f.tokens.push('cloud'),
   });
   await f.ui.refresh();
   f.chip = (usageId, name) =>
@@ -996,21 +1001,21 @@ test('a model behind a Hugging Face account: three steps, the token at the first
     ['2', 'Accepter les conditions de LTX 2.5', 'waiting'],
     ['3', 'Télécharger', 'waiting'],
   ]);
-  // Step 1: no connection in one click (it asks for an application of its own): a link to make a token, its field.
+  // Step 1: no connection in one click (it asks for an application of its own): a link to make a token, and
+  // (0.6.730) « Coller un jeton », which leads to its one field, in Paramètres › Cloud › Hugging Face.
   const make = under(steps()[0]).find(item => item.tagName === 'A');
   assert.deepEqual([make.href, make.target, words(make).join('')], ['https://huggingface.co/settings/tokens', '_blank', 'Créer un jeton']);
-  const field = f.$('model-hf-token'),
-    keep = f.button(steps()[0], 'Enregistrer');
-  assert.deepEqual([field.type, keep.disabled, keep.title], ['password', true, 'Collez d’abord votre jeton.']);
+  const paste = f.button(steps()[0], 'Coller un jeton');
+  assert.ok(paste && !under(steps()[0]).some(item => item.tagName === 'INPUT'), 'no field of the token here');
   // Its download greyed until then, and why.
   assert.deepEqual([find(f.body(), 'model-download')[0].disabled, find(f.body(), 'model-download')[0].title], [true, 'Votre jeton Hugging Face d’abord (étape 1).']);
   // Step 2: the page of the model, to accept its conditions.
   assert.equal(under(steps()[1]).find(item => item.tagName === 'A').href, 'https://huggingface.co/Lightricks/LTX-2.5');
-  field.value = 'hf_abcdefghij';
-  field.oninput();
-  assert.equal(keep.disabled, false);
-  await keep.onclick();
-  assert.deepEqual(f.tokens, [{ token: 'hf_abcdefghij' }]);
+  paste.onclick();
+  assert.deepEqual(f.tokens, ['cloud']);
+  // Saved there (cloud-settings.mjs): the page of the model, read again, says it done.
+  await f.api('downloads/token', { token: 'hf_abcdefghij' });
+  await f.ui.refresh({ settings: false });
   assert.deepEqual(steps().map(step => step.dataset.state), ['done', '', '']);
   assert.deepEqual(words(find(steps()[0], 'mx-done')[0]), ['Fait']);
   await find(f.body(), 'model-download')[0].onclick();
@@ -2034,7 +2039,7 @@ test('« Dossiers à part »: a folder a line (its name, the folder, « Localise
   const f = await setup(t);
   // The page: seven lines in sight, no folded block, no framed button. (0.6.650) In Modèles › Localiser mes modèles,
   // their button says « Localiser ».
-  const block = html.slice(html.indexOf('data-settings-section="Dossiers à part"'), html.indexOf('id="settings-panel-cloud"'));
+  const block = html.slice(html.indexOf('data-settings-section="Dossiers à part"'), html.indexOf('id="model-page"'));
   assert.doesNotMatch(block, /<details|native-folders-apart|Parcourir…|class="secondary"/);
   const lines = [
     ...block.matchAll(

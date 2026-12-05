@@ -6136,13 +6136,17 @@ try {
     js(aiPage('')), { within: 2000 });
   await run('Moodix AI : Ajouter un LLM, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
     js(`${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
-      ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral', 'add-api'].every(id => document.getElementById(id)) &&
+      ['llm-add-account', 'add-api'].every(id => document.getElementById(id)) &&
+      document.getElementById('llm-add-mine-row').hidden && !document.querySelector('#llm-accounts > .llm-row') &&
       /LLMs\\W*$/.test(document.getElementById('llm-home').textContent)`), { within: 2500 });
-  await run('Moodix AI : un compte, ses fiches de connexion', () => click('#llm-add-claude'), () =>
-    js(`${aiPage('compte')} && document.querySelectorAll('#llm-accounts > .llm-row').length === 3 &&
-      !/@/.test(document.getElementById('llm-accounts').textContent)`), { within: 2500 });
+  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Ajouter un compte » leads to its page there.
+  await run('Moodix AI : « Ajouter un compte » mène à Cloud › Ajouter un compte', () => click('#llm-add-account'), () =>
+    js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'cloud' &&
+      document.getElementById('settings-panel-cloud').dataset.page === 'add' &&
+      /ChatGPT/.test(document.getElementById('cloud-add').textContent) &&
+      document.activeElement?.matches('#cloud-add [data-settings-back]')`), { within: 2500 });
   await run('Moodix AI : un serveur à une adresse, sa liste habillée', async () => {
-    await click('#settings-panel-ai [data-settings-page="compte"] [data-settings-back]');
+    await click('#settings-tab-ai');
     await click('#llm-add-open');
     return click('#add-api');
   }, () => js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
@@ -6152,7 +6156,6 @@ try {
     ['', ''],
     ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],
     ['ajout', `document.getElementById('llm-add-open').click();`],
-    ['compte', `document.getElementById('llm-add-open').click(); document.getElementById('llm-add-chatgpt').click();`],
     ['adresse', `document.getElementById('llm-add-open').click(); document.getElementById('add-api').click();`],
     ['dictee', `document.getElementById('dictation-open').click();`],
   ];
@@ -6334,7 +6337,9 @@ try {
         field = document.getElementById('model-hf-token'), get = body.querySelector('.model-download'),
         small = [...body.querySelectorAll('.mx-name, .mx-sub, button, a, input')].filter(item => parseFloat(getComputedStyle(item).fontSize) < 12);
       return document.getElementById('model-page-title').textContent === 'LTX 2.5' && steps.length === 3 &&
-        steps.map(step => step.dataset.state).join('|') === '|waiting|waiting' && field?.type === 'password' &&
+        steps.map(step => step.dataset.state).join('|') === '|waiting|waiting' &&
+        field?.tagName === 'BUTTON' && field.textContent === 'Coller un jeton' &&
+        !body.querySelector('input[type="password"]') &&
         Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && get.disabled &&
         Boolean(steps[1].querySelector('a[target="_blank"]')) && !small.length && ${fits};
     })()`), { within: 2500 });

@@ -432,6 +432,21 @@ test('a whole request of the chat reaches llama.cpp as it did in 0.6.39', { time
   assert.deepEqual(request, (await snapshot()).request);
 });
 
+test('(0.6.730) adaptive, end to end: a default chosen in Modèles is what Moodix AI reads next', async t => {
+  // « Faut que ça soit adaptatif » (Léo): POST /api/capabilities/default, as the page sends it, then the request of
+  // the chat as llama.cpp receives it; the default given back, the tools are those of before, to the character.
+  const { api } = await localMoodix(t);
+  const tool = async () =>
+    (await sentBy(api, { turnId: randomUUID() })).tools.find(item => item.function.name === 'create_image');
+  const before = await tool();
+  assert.doesNotMatch(before.function.description, /Default for/);
+  await api('capabilities/default', { usage: 'image', model: 'rails-image' });
+  const chosen = await tool();
+  assert.match(chosen.function.description, /\nDefault for a new image from a description: Image locale; it takes /);
+  await api('capabilities/default', { usage: 'image', model: null });
+  assert.deepEqual(await tool(), before);
+});
+
 test('the line of the local model is the one the page sends, and only ChatGPT, Claude and OpenRouter get the other wording', async () => {
   const app = await readFile(fileURLToPath(new URL('../public/app.js', import.meta.url)), 'utf8');
   assert.ok(app.includes(`'${LOCAL_LINE}'`), 'public/app.js sends LOCAL_LINE');

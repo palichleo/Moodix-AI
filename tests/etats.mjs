@@ -259,7 +259,7 @@ test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token,
     find(host, 'missing-note')[0].textContent,
     'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
       'compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans ' +
-      'Paramètres › Modèles › Ajouter un modèle. Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, ' +
+      'Paramètres › Cloud › Hugging Face. Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, ' +
       'une seule fois pour tous les modèles.',
   );
   assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 22,1 Go');
@@ -273,7 +273,7 @@ test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubbl
     account =
       'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
       'compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans ' +
-      'Paramètres › Modèles › Ajouter un modèle.',
+      'Paramètres › Cloud › Hugging Face.',
     request = () => ({
       requestId: 'r',
       tool: 'create_video',
@@ -308,7 +308,7 @@ test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubbl
     assert.deepEqual([go().disabled, go().title, find(host, 'missing-note')[0].textContent], [true, account, account]);
     await card.start();
     assert.equal(asked.includes('downloads/start'), false);
-    // Saved in Paramètres › Modèles › Ajouter un modèle (app.js): « Télécharger » again, the note of a download.
+    // Saved in Paramètres › Cloud › Hugging Face (app.js): « Télécharger » again, the note of a download.
     events.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken: true } }));
     assert.deepEqual([go().disabled, go().title], [undefined, undefined]);
     assert.match(find(host, 'missing-note')[0].textContent, /^Il va dans votre dossier des modèles/);

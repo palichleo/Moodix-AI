@@ -8885,7 +8885,7 @@ export function setupStudio({
       return (
         `${name} demande un compte Hugging Face : acceptez sa licence${missing.page ? ' sur ' + missing.page : ''} ` +
         'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-        'puis enregistrez votre jeton dans Paramètres › Modèles › Ajouter un modèle.'
+        'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.'
       );
     // (0.6.479) Its files all here: the engine of a new installation is what it lacks.
     if (engineOnly(missing)) return engineText(missing);
@@ -9144,7 +9144,7 @@ export function setupStudio({
         line = node(
           'p',
           'studio-absent-line',
-          held ? go.title : `${name} demande un compte Hugging Face : Paramètres › Modèles › Ajouter un modèle.`,
+          held ? go.title : `${name} demande un compte Hugging Face : Paramètres › Cloud › Hugging Face.`,
         );
         line.title = go.title;
       } else watchFetch(workflow);

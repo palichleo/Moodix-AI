@@ -189,7 +189,7 @@ const find = (root, text, tag = 'BUTTON') =>
   root.all.find(item => item.tagName === tag && (item.text === text || item.attributes['aria-label'] === text));
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
-function page({ cloud, remote = emptyRemote(), hf = false }) {
+function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo = () => {} }) {
   const calls = [],
     amounts = [],
     pages = { home: new Element(), account: new Element(), add: new Element() };
@@ -199,6 +199,8 @@ function page({ cloud, remote = emptyRemote(), hf = false }) {
     node: (tag, className, text) => new Element(tag, className, text),
     icon: name => new Element('svg', 'icon-' + name),
     onAmount: label => amounts.push(label),
+    remoteUI,
+    onGo,
     confirmFn: () => true,
     api: async (route, body) => {
       calls.push({ route, body });
@@ -315,6 +317,57 @@ test('la page d’OpenRouter : ses dépenses, ce que dit OpenRouter à part, « 
   assert.equal(calls.filter(call => call.route === 'cloud/spent').length, 1, 'lu une fois');
   const refuse = find(pages.account, 'Refuser que les fabricants apprennent de vos images');
   assert.equal(refuse.attributes['aria-checked'], 'true', 'refusé par défaut');
+});
+
+test('la page d’un compte prend la fiche de Moodix AI par son nom, jamais par son rang (0.6.730)', async () => {
+  const said = [],
+    gone = [];
+  // Les fiches de remote-llm-ui.mjs, dans un autre ordre qu'avant : un service d'abord, un titre au milieu.
+  const fiche = (name, label) => {
+    const row = new Element('div', 'llm-row'),
+      pick = new Element('button', 'llm-pick'),
+      actions = new Element('div', 'provider-actions'),
+      leave = new Element('button', 'text-button', label);
+    row.dataset.account = name;
+    pick.onclick = () => said.push('choisi ' + name);
+    leave.onclick = () => said.push(label + ' ' + name);
+    actions.append(leave);
+    row.append(pick, actions);
+    return row;
+  };
+  const service = () => {
+    const row = new Element('div', 'llm-row is-api');
+    row.dataset.account = 'service:s1';
+    for (const name of ['llm-pick', 'llm-edit', 'llm-remove']) row.append(new Element('button', name));
+    return row;
+  };
+  const remoteUI = {
+    rows: () => [
+      service(),
+      new Element('p', 'llm-group', 'Autres services'),
+      fiche('openrouter', 'Se déconnecter'),
+      fiche('claude', 'Changer la clé'),
+      fiche('chatgpt', 'Se déconnecter'),
+    ],
+    openService: id => (said.push('éditeur ' + id), true),
+  };
+  const remote = {
+    ...emptyRemote(),
+    connections: [
+      { id: 'c1', preset: 'claude', name: 'Claude', baseUrl: 'https://api.anthropic.com/v1', hasKey: true },
+      { id: 's1', preset: 'mistral', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'm', hasKey: true },
+    ],
+  };
+  const { ui, pages } = page({ cloud: emptyCloud(), remote, remoteUI, onGo: tab => gone.push(tab) });
+  await ui.load();
+  await ui.open('claude');
+  find(pages.account, 'Changer la clé').click();
+  find(pages.account, 'Choisir').click();
+  assert.deepEqual(said, ['Changer la clé claude', 'choisi claude']);
+  await ui.open('service:s1');
+  find(pages.account, 'Modifier').click();
+  assert.deepEqual(gone, ['ai'], 'vers Moodix AI…');
+  assert.equal(said.at(-1), 'éditeur s1', '…l’éditeur de ce service ouvert dans sa sous-page');
 });
 
 test('le serveur dit quels réglages de « Vos données » chaque compte connaît', async () => {
