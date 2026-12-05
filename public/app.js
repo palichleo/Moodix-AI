@@ -5944,9 +5944,13 @@ function openFound({ item, line, panel }) {
   place.scrollIntoView?.({ block: 'center' });
   place.classList.add('is-found');
   setTimeout(() => place.classList.remove('is-found'), 1600);
+  // (0.6.770, relecture de l'interface) A setting made of buttons (Watermark, Grain, a choice in segments): the one
+  // chosen gets the focus, as a field does. It went to the tab before, many Tab away from the place found.
   const control = target.matches?.('input, select, textarea, button')
     ? target
-    : target.querySelector?.('input:not([type="hidden"]):not(:disabled), select, textarea');
+    : target.querySelector?.('input:not([type="hidden"]):not(:disabled), select, textarea') ||
+      target.querySelector?.('[role="radio"][aria-checked="true"], [aria-pressed="true"]') ||
+      target.querySelector?.('button:not(:disabled)');
   (control || $('settings-tab-' + tab))?.focus?.({ preventScroll: true });
 }
 dismissSettingsOnOutsideClick($('settings'), () => requestSettingsClose());

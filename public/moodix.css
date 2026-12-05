@@ -2487,13 +2487,10 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   justify-content: space-between;
 }
 
-/* Generation: the toggles as a tight list, the limit on one row. */
+/* Generation: the toggles as a tight list, the limit on one row. (0.6.770) Without a margin of their own: the lines of
+   a card follow one another as in every other card (7 and 10 px under two of them made their cards uneven). */
 #settings .native-settings .history-toggle {
-  margin-bottom: 7px;
   font-size: var(--size-1);
-}
-#settings .generation-auto-label {
-  margin-bottom: 10px !important;
 }
 
 #settings #generation-status {
@@ -23368,6 +23365,8 @@ body[data-view='bobine'] .chat-panel {
   color: var(--text-4);
   font: 400 12px/1.4 var(--font-mono);
   letter-spacing: 0.12em;
+  /* (0.6.773) On one line: in 9:16 (LTX 2.5 opens at 288 × 512 since 0.6.767) it went on two. */
+  white-space: nowrap;
 }
 /* ------------------------------------------------------------------ (0.6.254) The tries, « × 1 » to « × 4 » */
 /* Under the left part of the glass of « Générer » (A09, « Les essais, ouverts »): opaque, the count in Jost (without
@@ -28919,6 +28918,18 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-2);
   font: 400 12px/1 var(--font-mono);
 }
+/* (0.6.770, relecture de l'interface) The fields of 38 px of every page of Paramètres (`#settings :is(input…)`) won
+   over the lines above: fields of 38 px in lines of 36, their text against their edge. The form named, they keep the
+   30 px and the fine edge of the maquette, with room for their text. */
+#settings #settings-form :is(.llm-file-row, .api-editor) input:not([type='checkbox']) {
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+}
 #settings :is(.llm-file-row, .api-editor) .path-input input {
   flex: 1 1 auto;
   text-align: right;
@@ -29475,7 +29486,8 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-width: 0;
   margin-left: 4px;
   color: var(--text-3);
-  font: 400 var(--size-label) / 1 var(--font-mono);
+  /* (0.6.770) 1.4: at 1, the accents of « CRÉER UNE VIDÉO » were cut by its own box. */
+  font: 400 var(--size-label) / 1.4 var(--font-mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;

@@ -1552,7 +1552,7 @@ test('a text to write comes after the figures; a model without a setting says so
   assert.match(html, /<p id="native-workflow-empty" class="set-empty" hidden>Aucun réglage : tout se choisit à chaque création\.<\/p>/);
 });
 
-test('a file is one line: its name, the file, « Parcourir », « Détecter », « ? »; found by itself or standing in for one that is gone, it is named', async t => {
+test('a file is one line: its name, the file, « Localiser », « Détecter », « ? »; found by itself or standing in for one that is gone, it is named', async t => {
   const f = await setup(t),
     record = {
       ...structuredClone(f.template),
@@ -1566,7 +1566,7 @@ test('a file is one line: its name, the file, « Parcourir », « Détecter », 
     part = (role, at) => field(role).parent.children[at];
   assert.deepEqual(
     field('model').parent.children.slice(0, 5).map(child => [child.tagName, child.textContent || child.className]),
-    [['LABEL', 'Modèle'], ['INPUT', ''], ['BUTTON', 'Parcourir'], ['BUTTON', 'Détecter'], ['SPAN', '?']],
+    [['LABEL', 'Modèle'], ['INPUT', ''], ['BUTTON', 'Localiser'], ['BUTTON', 'Détecter'], ['SPAN', '?']],
   );
   assert.equal(field('model').parent.className, 'set-line set-file');
   // A file chosen: its name on the line, where it is in its « ? ».
@@ -1605,7 +1605,7 @@ test('a file that is nowhere on this computer says so in the place of its name, 
   assert.deepEqual([vae.value, vae.dataset.missing, gone.$('native-component-model-file').dataset.missing], ['Introuvable', 'true', 'false']);
   assert.equal(
     vae.parent.children[4].dataset.help,
-    'Ce fichier n’est pas sur cet ordinateur : téléchargez le modèle, ou choisissez-le avec « Parcourir ».',
+    'Ce fichier n’est pas sur cet ordinateur : téléchargez le modèle, ou choisissez-le avec « Localiser ».',
   );
   assert.equal(gone.ui.editorDirty(), false);
   gone.$('native-workflow-description').value = 'Autres portraits';
@@ -1628,7 +1628,7 @@ test('a model folder cannot be told from another: « Détecter » is greyed and 
     detect = field.parent.children[3];
   assert.match(field.placeholder, /^Choisir un dossier/);
   assert.deepEqual([detect.disabled, detect.dataset.unavailable], [true, 'true']);
-  assert.equal(detect.title, 'Ce fichier ne se reconnaît pas seul : choisissez-le avec « Parcourir ».');
+  assert.equal(detect.title, 'Ce fichier ne se reconnaît pas seul : choisissez-le avec « Localiser ».');
   assert.equal(await f.ui.saveEditor(), false);
   assert.match(f.$('native-workflow-error').textContent, /Choisissez un fichier pour « Modèle de musique/);
 });
@@ -1679,7 +1679,7 @@ test('a file field takes a listed file or a pasted path, and never saves text it
   );
 });
 
-test('« Parcourir » opens where the file is, else in the folder of its kind, the one typed in the settings before « Enregistrer » included', async t => {
+test('« Localiser » opens where the file is, else in the folder of its kind, the one typed in the settings before « Enregistrer » included', async t => {
   const f = await setup(t);
   // The folder shown is the default one; only one the user types is kept.
   assert.equal(f.$('native-convert-root').value, 'C:/atelier/models/checkpoints');
