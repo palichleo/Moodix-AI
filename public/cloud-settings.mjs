@@ -1,4 +1,5 @@
 import { PROVIDER_LINES } from './remote-llm-ui.mjs';
+import { linesThatHold, listPage } from './llm-lines.mjs';
 
 /**
  * (0.6.685) Paramètres › Cloud, les comptes (parametres-prompt-claude-code.md, étapes 7 et 8 ; maquette « Cloud · vos
@@ -232,9 +233,14 @@ export function setupCloudSettings({
     error = '',
     accord = null,
     said = new Map(),
+    // A page of « Vos comptes » turned by hand: kept; else the page of the account last opened.
+    homeTurned = false,
     keyDraft = { open: false },
     // (0.6.730) Whether the account shown was connected when its page opened (left from its page: back to the list).
-    openedConnected = null;
+    openedConnected = null,
+    // (0.6.731) « Vos comptes » in pages, as « Vos LLM »: how many hold in the room, the page shown.
+    homePer = Infinity,
+    homeAt = 0;
   const field = { key: null, token: null };
 
   // ------------------------------------------------------------------ lecture
@@ -345,11 +351,13 @@ export function setupCloudSettings({
     }
     return block;
   }
-  /** Sa carte, qu'on peut chercher (mécanisme des Paramètres : `data-settings-item`, ses mots). */
+  /**
+   * Sa carte. (0.6.731) La recherche trouve les endroits de Cloud par des lignes fixes de la page (index.html,
+   * `data-settings-cloud`), qu'elles soient dessinées ou non : ses cartes ne sont plus des réglages à elles.
+   */
   function card(words, ...rows) {
     const box = node('div', 'settings-card cloud-card'),
       item = node('div', '');
-    item.dataset.settingsItem = '';
     item.dataset.settingsKeywords = words;
     item.append(...rows);
     box.append(item);
@@ -498,7 +506,12 @@ export function setupCloudSettings({
       empty.append(cloudMark(), text);
       parts.push(empty, section('Ce qu’un compte apporte'), offersCard());
     } else {
-      const rows = mine.map(account => {
+      // (0.6.731) More accounts than the room holds: in pages (« 1 / 2 », two arrows), as « Vos LLM »; never scrolled.
+      const at = mine.findIndex(account => account.id === current),
+        wanted = at >= 0 && !homeTurned ? Math.floor(at / homePer) : homeAt,
+        { page: shown, pages: count, from, to } = listPage(mine.length, homePer, wanted);
+      homeAt = shown;
+      const rows = mine.slice(from, to).map(account => {
         const open = iconButton('sliders', `Réglages de ${account.name}`, () => openAccount(account.id));
         open.dataset.settingsOpen = 'account';
         open.dataset.opens = account.id;
@@ -507,6 +520,7 @@ export function setupCloudSettings({
         line.dataset.account = account.id;
         return line;
       });
+      if (count > 1) rows.push(pager(shown, count));
       parts.push(
         section(
           'Vos comptes',
@@ -953,6 +967,48 @@ export function setupCloudSettings({
     fill(pages.account, parts);
   }
 
+  /** The line of the pages of « Vos comptes » (the one of « Vos LLM »): « 1 / 2 », Page précédente, Page suivante. */
+  function pager(shown, count) {
+    const line = node('div', 'llm-pages cloud-pages'),
+      turn = (step, label) => {
+        const go = button('', () => {
+          homeAt = shown + step;
+          homeTurned = true;
+          render();
+        }, 'llm-page-turn' + (step > 0 ? ' is-next' : ''), { label, title: label });
+        go.append(icon('chevron'));
+        go.disabled = working || shown + step < 0 || shown + step >= count;
+        return go;
+      };
+    const said = node('span', 'llm-page-count', `${shown + 1} / ${count}`);
+    said.setAttribute('aria-live', 'polite');
+    line.append(turn(-1, 'Page précédente'), said, turn(1, 'Page suivante'));
+    return line;
+  }
+  /**
+   * (0.6.731) As many accounts as the room of the page holds, measured once drawn (as « Vos LLM », app.js fitLLMList);
+   * drawn again only when that number changes. Nothing to measure out of sight, nor in a page without layout (tests).
+   */
+  function fitHome(again = false) {
+    const body = pages.home?.closest?.('.settings-body'),
+      rows = [...(pages.home?.querySelectorAll?.('.cloud-row[data-account]') ?? [])];
+    if (!body || !rows.length || !pages.home.getClientRects?.().length) return;
+    if (typeof getComputedStyle !== 'function') return;
+    const style = getComputedStyle(body),
+      inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+      foot = pages.home.querySelector('.cloud-pages'),
+      footHeight = foot ? foot.offsetHeight : 0,
+      line = rows[0].offsetHeight,
+      room = rows.reduce((sum, item) => sum + item.offsetHeight, 0) + footHeight + inner - pages.home.offsetHeight,
+      total = accountsOf({ cloud, remote, hf }).mine.length,
+      per = linesThatHold(total, room, line, footHeight || 36);
+    if (per === homePer || (per >= total && homePer >= total)) return;
+    homePer = per >= total ? Infinity : per;
+    renderHome();
+    // Measured once more with the line of the pages in place (its height, the room it leaves).
+    if (!again) fitHome(true);
+  }
+
   // ------------------------------------------------------------------ navigation
   /** Ce qui reconnaît un contrôle d'un dessin à l'autre : son nom (le focus du clavier y reste). */
   const keyOf = element => {
@@ -965,7 +1021,10 @@ export function setupCloudSettings({
       held = active && Object.values(pages).some(box => box?.contains?.(active)) ? keyOf(active) : '';
     if (page === 'account') renderAccount();
     else if (page === 'add') renderAdd();
-    else renderHome();
+    else {
+      renderHome();
+      fitHome();
+    }
     if (!held) return;
     const box = page === 'account' ? pages.account : page === 'add' ? pages.add : pages.home;
     [...(box.querySelectorAll?.('button, input, a[href]') ?? [])].find(item => keyOf(item) === held)?.focus?.();
@@ -1015,6 +1074,33 @@ export function setupCloudSettings({
     render,
     changed,
     go,
+    /**
+     * (0.6.731) A place found by the search of the settings: 'home', 'add', 'spending' (the first account that
+     * spends), 'creations' (the first that creates), 'token' (Hugging Face), 'data' (the first with « Vos données »).
+     * None connected for it: the list, or « Ajouter un compte ». The focus on « ‹ Cloud » or in the list.
+     */
+    async reveal(kind) {
+      if (!cloud) await load().catch(() => null);
+      const { mine } = accountsOf({ cloud, remote, hf }),
+        first = test => mine.find(account => account.cloud && test(account.cloud));
+      const account =
+        kind === 'token'
+          ? { id: 'huggingface' }
+          : kind === 'spending'
+            ? first(() => true)
+            : kind === 'creations'
+              ? first(() => true)
+              : kind === 'data'
+                ? first(given => (given.privacy ?? []).length)
+                : null;
+      if (account) {
+        openAccount(account.id, kind === 'token' && !hf);
+        if (!(kind === 'token' && !hf)) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
+      } else go(kind === 'add' || (kind !== 'home' && !mine.length) ? 'add' : '');
+      return page;
+    },
+    /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
+    fit: () => visible() && page === '' && fitHome(),
     /** La page d'un compte (« Réglages » d'un LLM cloud, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
     async open(id, key = false) {
       if (!cloud) await load().catch(() => null);

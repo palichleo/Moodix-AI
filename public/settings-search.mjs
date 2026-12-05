@@ -39,7 +39,7 @@ const wordsOf = text => new Set(normalized(text).split(/[^a-z0-9.]+/).filter(Boo
  * A block without them is one setting.
  */
 const UNITS =
-  '.field-group, .model-line, .models-file-row, .llm-row, .history-toggle, .settings-row, .component-row, .set-line';
+  '.field-group, .models-file-row, .llm-row, .history-toggle, .settings-row, .component-row, .set-line';
 /** The lines of a block that hold no other line. */
 function linesOf(item) {
   const all = [...(item.querySelectorAll?.(UNITS) ?? [])].filter(unit => unit?.classList);
@@ -64,7 +64,7 @@ const ownText = element =>
 /** The name of a line as the results say it. */
 function nameOf(line) {
   if (line.dataset?.settingsName) return line.dataset.settingsName;
-  const named = line.querySelector?.('.settings-row-name, .set-name, .model-name, .component-name strong, .llm-name, label');
+  const named = line.querySelector?.('.settings-row-name, .set-name, .component-name strong, .llm-name, label');
   if (named) return ownText(named);
   return ownText(line).slice(0, 80);
 }

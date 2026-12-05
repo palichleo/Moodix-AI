@@ -33,6 +33,26 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     show(panel, control.dataset.settingsOpen ?? control.dataset.settingsBack ?? '', { focus: true });
   });
 
+  // (0.6.731) Échap in a sub-page: back, as its « ‹ » (the focus on the button that had opened it). The bubble first
+  // (help-tips.mjs takes that Échap), then the sub-page, then the settings themselves (settings-guard.mjs). The editor
+  // of a model (« Modifier ») answers Échap itself.
+  // Heard on the page (the focus may be nowhere in the settings, a control hidden meanwhile), before the settings.
+  const dialog = root.closest?.('dialog');
+  (root.ownerDocument ?? root).addEventListener?.('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    if (dialog && !dialog.open) return;
+    // Another window over the settings (a question, the history to delete): the key is its own.
+    const over = [...(root.ownerDocument?.querySelectorAll?.('dialog[open]') ?? [])].some(other => other !== dialog);
+    if (over || root.querySelector?.('#workflow-editor:not([hidden])')) return;
+    const panel = [...(root.querySelectorAll?.('[data-settings-panel]') ?? [])].find(item => !item.hidden),
+      name = panel?.dataset.page;
+    if (!name) return;
+    const back = panel.querySelector(`[data-settings-page="${name}"] .settings-back`);
+    if (!back || back.disabled) return;
+    event.preventDefault();
+    back.click();
+  });
+
   return {
     /** A page of a tab shown ('' : the tab itself). */
     open: (panelName, page = '', options = {}) => show(panelNamed(panelName), page, options),

@@ -5900,6 +5900,12 @@ const settingsSearch = setupSettingsSearch({
  */
 function openFound({ item, line, panel }) {
   settingsSearch.reset();
+  // (0.6.731) A place of Paramètres › Cloud, whose pages are drawn from its accounts: shown by it (cloud-settings.mjs).
+  if (item.dataset.settingsCloud) {
+    settingsTabs.select('cloud');
+    void state.cloudUI?.reveal(item.dataset.settingsCloud);
+    return;
+  }
   const tab = panel?.dataset.settingsPanel,
     page = item.closest?.('[data-settings-page]')?.dataset.settingsPage || '';
   if (tab) settingsTabs.select(tab);
@@ -6727,7 +6733,11 @@ $('llm-list').addEventListener('keydown', event => {
     $('llm-list').querySelector('button')?.focus();
   }
 });
-globalThis.addEventListener?.('resize', () => scheduleLLMFit());
+globalThis.addEventListener?.('resize', () => {
+  scheduleLLMFit();
+  // (0.6.731) « Vos comptes » of Paramètres › Cloud, in pages as « Vos LLM ».
+  state.cloudUI?.fit?.();
+});
 // (0.6.657) The memory and the computing of the LLM whose page is open, kept for it as they change.
 for (const id of ['context-size', 'output-tokens', 'gpu-layers'])
   $(id).addEventListener('input', () => rememberLLMValues());

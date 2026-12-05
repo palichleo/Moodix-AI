@@ -4809,6 +4809,9 @@ try {
    */
   const FRAME_PAGES = [
     ['generation', ''],
+    // (0.6.731) Every page there is without an account (Moodix AI has its own step).
+    ['workflows', ''],
+    ['workflows', 'ajouter'],
     ['workflows', 'localiser'],
     ['cloud', ''],
     ['interface', ''],
@@ -4845,6 +4848,16 @@ try {
             rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
         })()`), { within: 1500 });
+    // (0.6.731) The places of Cloud are found without any account, its pages not drawn yet (index.html,
+    // data-settings-cloud): « plafond » finds its spending, « jeton » the token of Hugging Face there too.
+    await run('Paramètres : « plafond » et « jeton » trouvent Cloud sans compte', async () => {
+      await search('plafond');
+      const spending = await js(`${found}.map(row => row.querySelector('.settings-found-path').textContent).join('|')`);
+      await search('jeton');
+      return spending === 'Cloud › Un compte › Dépenses';
+    }, () =>
+      js(`${found}.map(row => row.querySelector('.settings-found-path').textContent).includes('Cloud › Hugging Face')`),
+      { within: 1500 });
     await run('Paramètres : « Ouvrir » mène au moteur llama.cpp, dans Application › Ordinateur et moteurs', async () => {
       // Its field takes the focus once the settings are read (locked while they load, as the engine's settings).
       await until(() => js(`document.getElementById('engine-fields').disabled === false`), 8000);
@@ -4997,6 +5010,18 @@ try {
     }, () =>
       js(`document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
         document.activeElement?.dataset.settingsOpen === 'journaux' && document.activeElement.closest('[data-settings-page="systeme"]')`), { within: 1500 });
+    // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
+    // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
+    await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
+      await key('Escape', 'Escape', 27);
+      await wait(100);
+      if (await js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`))
+        await key('Escape', 'Escape', 27);
+      return true;
+    }, () =>
+      js(`document.getElementById('settings').open &&
+        document.getElementById('settings-panel-application').dataset.page === '' &&
+        document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
   }
   /**
    * (0.6.664) Génération, the groups of the maquette with the words and bubbles of the application; the two settings
