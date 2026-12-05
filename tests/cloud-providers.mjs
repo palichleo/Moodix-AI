@@ -54,7 +54,8 @@ test('OpenRouter : le catalogue relu dit ce que chaque modèle prend, et son pri
   const hailuo = openrouter.estimate(of('minimax/hailuo-3'), { seconds: 5, inputs: {} });
   assert.ok(near(hailuo.usd, 0.65), hailuo.usd);
   const seedream = openrouter.estimate(of('bytedance-seed/seedream-5-5'), { inputs: { source: 1 } });
-  assert.ok(near(seedream.usd, 0.028), seedream.usd); // 0,02 $ + 0,008 $ par image donnée
+  // 0,035 $ (la variante « high_resolution », la plus chère : relecture 2, R2-9) + 0,008 $ par image donnée
+  assert.ok(near(seedream.usd, 0.043), seedream.usd);
   // Prix inconnu avant : jamais proposé (null).
   assert.equal(openrouter.estimate(of('krea/k3-edit'), { inputs: {} }), null);
   const audio = openrouter.estimate(of('bytedance-seed/seed-audio-1-5'), {});

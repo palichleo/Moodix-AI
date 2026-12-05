@@ -266,17 +266,22 @@ export function cloudTake(record) {
   const cloud = record?.parameters?.cloud;
   if (!cloud || typeof cloud !== 'object') return null;
   const paid = Number.isFinite(cloud.cost) ? cloud.cost : Number.isFinite(cloud.price) ? cloud.price : null,
-    amount = paid === null ? '' : (Number.isFinite(cloud.cost) ? '' : '≈ ') + dollars(paid),
+    // (Relecture 2, R2-10) Facturée plus que l'accord : dit à côté du coût, jamais en silence.
+    over = cloud.over === true && Number.isFinite(cloud.cost) && Number.isFinite(cloud.price),
+    agreed = over ? ` (accordé ${dollars(cloud.price)})` : '',
+    amount = paid === null ? '' : (Number.isFinite(cloud.cost) ? '' : '≈ ') + dollars(paid) + agreed,
     account = String(cloud.accountName || cloud.account || '');
   return {
     account,
     amount,
+    ...(over ? { over: true } : {}),
     // « OpenRouter · 0,37 $ » ; sa bulle : par quel compte, et le prix accordé quand le coût réel est connu.
     value: [account, amount].filter(Boolean).join(' · '),
     title:
       `Créée chez ${account || 'un service CLOUD'}` +
       (Number.isFinite(cloud.price) ? ` · prix accordé ${dollars(cloud.price)}` : '') +
-      (Number.isFinite(cloud.cost) ? ` · coût ${dollars(cloud.cost)}` : ''),
+      (Number.isFinite(cloud.cost) ? ` · coût ${dollars(cloud.cost)}` : '') +
+      (over ? ' · facturée plus que le prix accordé : la dépense réelle est comptée' : ''),
   };
 }
 

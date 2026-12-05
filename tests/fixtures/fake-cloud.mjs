@@ -9,8 +9,10 @@ import { readFileSync } from 'node:fs';
  *
  * Le prompt décide du scénario : « CREDIT » (402), « PERSON » (vraie personne refusée), « BOOM » (panne à l'envoi),
  * « FAIL » (la tâche échoue chez le fournisseur), « HANG » (la connexion coupée après l'envoi), « SLOW » (aucune
- * réponse), « HTML » (une page à la place du fichier), « REJECT » (Runware : refus dans `errors`).
- * `fake.delay` : le catalogue répond après tant de millisecondes.
+ * réponse), « HTML » (une page à la place du fichier), « REJECT » (Runware : refus dans `errors`), « GONE » (la
+ * création est faite, son fichier ne se récupère plus : 410 chez OpenRouter, 404 chez Runware).
+ * `fake.delay` : le catalogue répond après tant de millisecondes ; `fake.catalog` (OpenRouter) : le catalogue servi,
+ * à changer pendant un test.
  */
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -88,10 +90,11 @@ export async function fakeOpenRouter({ polls = 1 } = {}) {
     if (req.method === 'POST' && /SLOW/.test(prompt)) return;
     if (req.method === 'POST' && path === '/api/v1/videos') {
       const id = `gen-vid-${jobs.size + 1}`;
-      jobs.set(id, { polls: 0, fail: /FAIL/.test(prompt), html: /HTML/.test(prompt) });
+      jobs.set(id, { polls: 0, fail: /FAIL/.test(prompt), html: /HTML/.test(prompt), gone: /GONE/.test(prompt) });
       return json(res, 202, { id, polling_url: `${origin}/api/v1/videos/${id}`, status: 'pending' });
     }
     const content = /^\/api\/v1\/videos\/([^/]+)\/content$/.exec(path);
+    if (content && jobs.get(content[1])?.gone) return json(res, 410, { error: { code: 410, message: 'Gone' } });
     if (content)
       return jobs.get(content[1])?.html
         ? bytes(res, 'text/html', Buffer.from('<html>oops</html>'))
@@ -135,7 +138,7 @@ export async function fakeOpenRouter({ polls = 1 } = {}) {
   };
   const server = await listen(handler);
   origin = server.origin;
-  return Object.assign(state, { ...server, base: `${origin}/api/v1`, log, jobs });
+  return Object.assign(state, { ...server, base: `${origin}/api/v1`, log, jobs, catalog });
 }
 
 /** Un faux Runware : `/v1` (tâches, clé `rw-test`), `/docs/models/...` (catalogue public), `/files/...` (sorties). */
@@ -152,6 +155,7 @@ export async function fakeRunware({ polls = 1 } = {}) {
     if (path === '/docs/models/index.json') return json(res, 200, catalog.index);
     const schema = /^\/docs\/models\/([^/]+)\/schema\.json$/.exec(path);
     if (schema) return catalog.schemas[schema[1]] ? json(res, 200, catalog.schemas[schema[1]]) : json(res, 404, {});
+    if (path === '/files/gone.mp4') return json(res, 404, {});
     if (path.startsWith('/files/'))
       return path.endsWith('.mp4') ? bytes(res, 'video/mp4', MP4) : bytes(res, 'image/png', PNG);
     if (path !== '/v1' || req.method !== 'POST') return json(res, 404, {});
@@ -168,7 +172,12 @@ export async function fakeRunware({ polls = 1 } = {}) {
             data: [],
             errors: [{ taskUUID: task.taskUUID, code: 'invalidPrompt', message: 'Refused' }],
           });
-        tasks.set(task.taskUUID, { polls: 0, fail: /FAIL/.test(prompt), reject: /REJECT/.test(prompt) });
+        tasks.set(task.taskUUID, {
+          polls: 0,
+          fail: /FAIL/.test(prompt),
+          reject: /REJECT/.test(prompt),
+          gone: /GONE/.test(prompt),
+        });
         answers.push({ taskType: 'videoInference', taskUUID: task.taskUUID, status: 'processing' });
       } else if (task.taskType === 'getResponse') {
         const kept = tasks.get(task.taskUUID);
@@ -193,7 +202,7 @@ export async function fakeRunware({ polls = 1 } = {}) {
             taskUUID: task.taskUUID,
             status: 'success',
             videoUUID: '00000000-0000-4000-8000-000000000000',
-            videoURL: `${origin}/files/video.mp4`,
+            videoURL: `${origin}/files/${kept.gone ? 'gone' : 'video'}.mp4`,
             cost: 0.41,
           });
       } else if (task.taskType === 'imageInference')
