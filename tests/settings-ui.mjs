@@ -103,6 +103,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     AbortSignal,
     // (What the page defers while a generation runs: the button that stops, 0.6.180.)
     queueMicrotask,
+    // (0.6.790) The mark of a line just added goes after a moment: never here.
+    setTimeout: () => 0,
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, useLibrary() {} }),
     setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
@@ -737,26 +739,49 @@ test('LLM dropdown initially selects the current model and details remain collap
   assert.equal(ui.$('model-paths').open, false);
   assert.equal(ui.$('detected-model').children.length, 2);
 });
-test('Ajouter un LLM opens a blank editor and does not save before its local Enregistrer', async () => {
-  const ui = await settingsUI();
+test('(0.6.790) « Un fichier .gguf » asks for the file and adds it at once: no page to fill', async () => {
+  const profile = { id: 'new', name: 'model.Q4_K_M', modelPath: '/external/model.Q4_K_M.gguf', projectorPath: '' };
+  let picked = '',
+    located = false;
+  const ui = await settingsUI({
+    request: call => {
+      if (call.route === 'files/choose') return Response.json({ path: picked });
+      if (call.route === 'models/locate') {
+        if (/bad\.gguf$/.test(call.body.path))
+          return Response.json({ error: '« bad.gguf » n’est pas un fichier GGUF lisible.' }, { status: 400 });
+        located = true;
+        return Response.json({ profile, known: false, models: [profile] });
+      }
+      if (call.route === 'models' && located) return Response.json({ models: [profile], detected: [], errors: [] });
+    },
+  });
   await ui.open();
-  ui.addLLM();
-  assert.equal(ui.$('llm-name').value, '');
-  assert.equal(ui.$('model-path').value, '');
-  assert.equal(ui.$('projector-path').value, '');
-  assert.equal(ui.$('model-paths').open, true);
-  assert.equal(
-    ui.calls.some(call => call.route === 'models/add'),
-    false,
-  );
-  assert.equal(await ui.saveLLM(), false);
-  assert.equal(ui.$('llm-error').hidden, false);
-  assert.equal(
-    ui.calls.some(call => call.route === 'models/add'),
-    false,
-  );
-  ui.cancelLLM();
+  const asked = route => ui.calls.filter(call => call.route === route);
+  // The window of the system left without a file: nothing asked of the list, no page opened, nothing said.
+  await ui.addLLM();
+  assert.deepEqual(asked('files/choose')[0].body, { kind: 'model', initialPath: '' });
+  assert.equal(asked('models/locate').length, 0);
   assert.equal(ui.$('model-paths').open, false);
+  assert.equal(ui.$('llm-add-status').hidden, true);
+  // A file that is no GGUF: said under the row, by its name; the list as it was.
+  picked = '/external/bad.gguf';
+  await ui.addLLM();
+  assert.equal(ui.$('llm-add-status').hidden, false);
+  assert.match(ui.$('llm-add-status').textContent, /bad\.gguf/);
+  assert.equal(ui.state.detectedModels.some(item => item.id === 'new'), false);
+  // A LLM: in the list at once, its line the one shown; neither chosen for the chat, nor a draft to save.
+  picked = profile.modelPath;
+  const chosen = ui.$('detected-model').value;
+  await ui.addLLM();
+  assert.deepEqual(asked('models/locate').at(-1).body, { path: profile.modelPath });
+  assert.equal(ui.$('llm-add-status').hidden, true);
+  assert.equal(ui.state.detectedModels.some(item => item.id === 'new'), true);
+  assert.equal(ui.state.llmFound.key, 'local:new');
+  assert.equal(ui.$('detected-model').value, chosen);
+  assert.equal(ui.$('model-paths').open, false);
+  for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
+  ui.$('settings-close').onclick();
+  assert.equal(ui.$('settings-unsaved').open, false, 'nothing waits for « Enregistrer »');
 });
 test('saving an LLM retains unrelated global drafts and uses the edited name and paths', async () => {
   let pair;
@@ -782,7 +807,8 @@ test('saving an LLM retains unrelated global drafts and uses the edited name and
   await ui.open();
   ui.$('generation-auto').checked = true;
   ui.$('global-instructions').value = 'Unrelated draft';
-  ui.addLLM();
+  // (0.6.790) In the page of a LLM (a file .gguf located is added at once, with no page to fill).
+  assert.equal(ui.openLLMPage('current'), true);
   ui.$('llm-name').value = 'Manual name';
   ui.$('model-path').value = '/external/Manual/model.gguf';
   assert.equal(await ui.saveLLM(), true);
@@ -799,7 +825,7 @@ test('a failed local LLM save keeps the editor and does not overwrite the active
   });
   await ui.open();
   const path = ui.state.config.modelPath;
-  ui.addLLM();
+  assert.equal(ui.openLLMPage('current'), true);
   ui.$('llm-name').value = 'New';
   ui.$('model-path').value = 'bad';
   assert.equal(await ui.saveLLM(), false);
@@ -829,7 +855,7 @@ test('a saved profile can be retried if activation fails after its identity chan
     },
   });
   await ui.open();
-  ui.addLLM();
+  assert.equal(ui.openLLMPage('current'), true);
   ui.$('llm-name').value = profile.name;
   ui.$('model-path').value = profile.modelPath;
   assert.equal(await ui.saveLLM(), false);
@@ -915,8 +941,6 @@ test('removal is blocked while working and confirmation cancellation preserves t
     false,
   );
   assert.equal(ui.state.models.length, 1);
-  ui.addLLM();
-  assert.equal(ui.$('remove-llm').disabled, true);
 });
 
 test('a rejected removal preserves the selected profile and its edited paths', async () => {

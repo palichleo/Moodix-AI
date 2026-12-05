@@ -2215,19 +2215,16 @@ function applyModelLibrary(library) {
   $('model-paths').open = false;
   $('models-status').textContent = (library.errors || []).map(item => item.name + ' : ' + item.error).join('\n');
   $('models-status').hidden = !$('models-status').textContent;
-  // Cut from its start when it is too long (its end, LLMs, is what matters): written left to right in a line that
-  // runs right to left (moodix.css, .llm-home).
-  if ($('llm-home')) {
-    $('llm-home').textContent = state.llmFolders?.home ? '‎' + state.llmFolders.home + '‎' : '';
-    $('llm-home').title = state.llmFolders?.home || '';
-  }
-  // (0.6.730) « Ouvrir » it in the explorer (POST /api/files/open); greyed with its reason while it is not there.
+  // (0.6.730) The folder of the LLMs opened in the explorer (POST /api/files/open); greyed with its reason while it is
+  // not there. (0.6.790) An icon beside « Un fichier .gguf », its path in its bubble: it was a line of its own.
   if ($('llm-home-open')) {
-    const there = Boolean(state.llmFolders?.home && state.llmFolders.there);
+    const home = state.llmFolders?.home || '',
+      there = Boolean(home && state.llmFolders.there);
+    $('llm-home-open').dataset.path = home;
     $('llm-home-open').setAttribute('aria-disabled', String(!there));
     $('llm-home-open').title = there
-      ? 'Ouvrir ce dossier dans l’explorateur'
-      : 'Ce dossier n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
+      ? 'Ouvrir le dossier des LLM : ' + home
+      : 'Le dossier des LLM n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
   }
   state.llmFollowChosen = true;
   renderLLMList();
@@ -2256,12 +2253,23 @@ function renderLLMList() {
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', name), node('span', 'llm-badge', 'LOCAL'));
-    const said = localLine(item, state.llmFacts?.[llmServerId(item)]);
-    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', said));
+    // (0.6.790) What refused its choice (the chat taken back from a remote model), in the place of its mono line.
+    const key = 'local:' + item.id,
+      refused = state.remoteUI?.refused?.(key) || '',
+      said = node('span', 'llm-path', refused || localLine(item, state.llmFacts?.[llmServerId(item)]));
+    (row.dataset ??= {}).line = key;
+    if (refused) {
+      row.classList.add('is-refused');
+      said.setAttribute('role', 'alert');
+      said.title = refused;
+    }
+    pick.append(node('span', 'llm-radio'), head, said);
     pick.disabled = off;
     // Chosen while a remote model answers: the chat comes back to the local model at once.
     pick.onclick = () =>
-      state.status?.remote ? void state.remoteUI?.select(null).then(done => done && chooseLLM(item.id)) : chooseLLM(item.id);
+      state.status?.remote
+        ? void state.remoteUI?.select(null, key).then(done => done && chooseLLM(item.id))
+        : chooseLLM(item.id);
     settings.append(icon('sliders'));
     settings.title = 'Réglages de ' + name;
     settings.setAttribute('aria-label', 'Réglages de ' + name);
@@ -2271,26 +2279,40 @@ function renderLLMList() {
   });
   const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
   state.llmLines = lines;
-  renderLLMAccounts(off);
+  paintAccountWay();
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
     if ($('llm-pages')) $('llm-pages').hidden = true;
     return;
   }
-  // The page of the line lit, when the list is drawn anew.
-  const per = Math.max(1, state.llmPerPage || lines.length);
-  if (state.llmFollowChosen) {
+  // The page of the line lit, when the list is drawn anew; (0.6.790) of the line just added, marked a moment.
+  const per = Math.max(1, state.llmPerPage || lines.length),
+    found = state.llmFound && Date.now() < state.llmFound.until ? state.llmFound.key : '',
+    foundAt = found ? lines.findIndex(line => line.dataset?.line === found) : -1;
+  if (foundAt >= 0) {
+    lines[foundAt].classList.add('is-found');
+    state.llmFollowChosen = false;
+    state.llmListPage = Math.floor(foundAt / per);
+  } else if (state.llmFollowChosen) {
     const at = lines.findIndex(line => line.classList?.contains?.('is-chosen'));
     state.llmListPage = at > 0 ? Math.floor(at / per) : 0;
   }
   const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
   state.llmListPage = page;
   // (0.6.732) Drawn anew with the focus in it (back from the page of a LLM, a fit to the room): the focus stays on the
-  // control of the same name.
+  // control of the same name; (0.6.790) on the round of the same line (a round clicked, its line drawn anew).
   const active = document.activeElement,
-    held = active && list.contains?.(active) ? active.getAttribute?.('aria-label') : null;
+    inside = Boolean(active && list.contains?.(active)),
+    held = inside ? active.getAttribute?.('aria-label') : null,
+    heldLine = inside && !held ? active.closest?.('[data-line]')?.dataset.line : null;
   list.replaceChildren(...lines.slice(from, to));
   if (held) [...list.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === held)?.focus();
+  else if (heldLine) roundOfLine(heldLine)?.focus({ preventScroll: true });
+  // (0.6.790) The line just added takes the focus once, as soon as its round can (greyed while the page works).
+  if (foundAt >= 0 && state.llmFound.focus && !roundOfLine(found)?.disabled) {
+    roundOfLine(found)?.focus({ preventScroll: true });
+    state.llmFound.focus = false;
+  }
   if ($('llm-pages')) {
     $('llm-pages').hidden = pages < 2;
     $('llm-page-count').textContent = `${page + 1} / ${pages}`;
@@ -2299,20 +2321,41 @@ function renderLLMList() {
   }
   scheduleLLMFit();
 }
+/** The round of the line `key` of « Vos LLM » (`local:<id>`, `chatgpt`, `service:<id>`), when its page shows it. */
+const roundOfLine = key =>
+  [...($('llm-list').querySelectorAll?.('[data-line]') ?? [])]
+    .find(line => line.dataset.line === key)
+    ?.querySelector('.llm-pick');
 /**
- * (0.6.730) « Vos comptes » (Ajouter un LLM): the accounts connected only, their round to choose them for the chat and
- * their icon Réglages (their page in Paramètres › Cloud). An account is connected, left or given another key in
- * Paramètres › Cloud alone: no key is typed here. Their row in « Ajouter un LLM » names them, and is there only when
- * there is one; « Ajouter un compte » leads to Cloud.
+ * (0.6.790) « Un compte » (Ajouter un LLM) names the accounts still to connect (those connected are lines of « Vos
+ * LLM » already: the page « Vos comptes » that listed them a second time is gone). All three connected: greyed, with
+ * its reason.
  */
-function renderLLMAccounts(off) {
-  const mine = (state.remoteUI?.lines?.(off) ?? []).filter(line => line.classList?.contains?.('is-provider'));
-  $('llm-accounts')?.replaceChildren(...mine);
-  if (!$('llm-add-mine-row')) return;
-  $('llm-add-mine-row').hidden = !mine.length;
-  $('llm-add-mine-names').textContent = mine.map(line => line.querySelector?.('.llm-name')?.textContent).join(', ');
-  // Left meanwhile (from Cloud): « Vos comptes » has nothing more to show.
-  if (!mine.length && settingsPages?.page?.('ai') === 'compte') settingsPages.open('ai', 'ajout');
+function paintAccountWay() {
+  const go = $('llm-add-account');
+  if (!go || !state.remoteUI?.accounts) return;
+  const left = state.remoteUI
+    .accounts()
+    .filter(account => !account.connected)
+    .map(account => account.name);
+  $('llm-add-account-names').textContent = left.length ? left.join(', ') : 'Déjà dans vos LLM';
+  go.setAttribute('aria-disabled', String(!left.length));
+  go.title = left.length ? '' : 'ChatGPT, Claude et OpenRouter sont déjà connectés : ils sont dans « Vos LLM ».';
+}
+/**
+ * (0.6.790) A line of « Vos LLM » shown where an addition ends (a file located, a server added, an account connected):
+ * the tab on its list, the page of the list that holds it, the line marked a moment, the focus on its round.
+ */
+function showLLMLine(key) {
+  if ($('settings').dataset.tab !== 'ai') settingsTabs.select('ai');
+  if (settingsPages.page('ai')) settingsPages.open('ai', '');
+  state.llmFound = { key, until: Date.now() + 1600, focus: true };
+  renderLLMList();
+  setTimeout(() => {
+    if (state.llmFound?.key !== key) return;
+    state.llmFound = null;
+    for (const line of $('llm-list').querySelectorAll?.('.is-found') ?? []) line.classList.remove('is-found');
+  }, 1600);
 }
 /** Another page of « Vos LLM » (`step`: -1 or 1). */
 function turnLLMPage(step) {
@@ -2428,21 +2471,54 @@ function rememberLLMValues() {
   if (sameMemory(values, state.llmValues?.[id] ?? memoryOf(state.config))) delete state.llmDrafts[id];
   else state.llmDrafts[id] = values;
 }
-/** « Localiser un fichier .gguf » (Ajouter un LLM): the page of a new LLM, the file asked at once. */
-function addLLM() {
-  if ($('add-llm').disabled) return;
+/**
+ * (0.6.790) « Un fichier .gguf » (Ajouter un LLM): the window of the system at once, on the folder of the LLMs. The
+ * file chosen is a LLM of the list as soon as it is chosen (POST /api/models/locate: its projector found beside it,
+ * its name from its file), shown in « Vos LLM », its line marked; already there, its line is shown and nothing
+ * changes; nothing chosen, nothing happens. What refuses the file is said under the row. Before, the click opened a
+ * page « Nouveau LLM » to fill, and the LLM was in the list only after « Enregistrer ».
+ */
+async function addLLM() {
+  if ($('add-llm').disabled || state.operation || !$('settings').open) return;
   if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
-  settingsSearch.reset();
-  loadModelDraft(null, { adding: true });
-  state.llmNewValues = null;
-  paintLLMPage();
-  $('model-paths').open = true;
-  settingsPages?.open?.('ai', 'llm', { focus: true });
-  $('llm-name').focus();
+  const session = state.settingsSession,
+    controller = new AbortController(),
+    said = $('llm-add-status'),
+    here = () => !controller.signal.aborted && session === state.settingsSession && $('settings').open;
+  filePickerController = controller;
+  state.operation = true;
+  said.hidden = true;
   updateControls();
-  renderLLMList();
-  // The file first: the rest of the page fills from it (its name from its folder).
-  $('model-pick')?.click?.();
+  let shown = '';
+  try {
+    const signal = controller.signal,
+      chosen = await (await api('files/choose', { kind: 'model', initialPath: '' }, { signal })).json();
+    if (!here() || !chosen.path) return;
+    const located = await (await api('models/locate', { path: chosen.path })).json();
+    state.models = located.models;
+    const library = await (await api('models')).json();
+    if (!here()) return;
+    // What was set for the others and not saved yet stays, and the round chosen.
+    const kept = state.llmDrafts,
+      round = $('detected-model').value;
+    applyModelLibrary(library);
+    state.llmDrafts = kept || {};
+    if (round && state.detectedModels.some(item => item.id === round)) $('detected-model').value = round;
+    settingsSearch.refresh();
+    shown = 'local:' + located.profile.id;
+  } catch (error) {
+    if (here()) {
+      said.textContent = error.message;
+      said.hidden = false;
+    }
+  } finally {
+    if (filePickerController === controller) filePickerController = null;
+    state.operation = false;
+    updateControls();
+    if (shown) showLLMLine(shown);
+    // Greyed while the window of the system was open, the row lost the focus: given back.
+    else if (here() && settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
+  }
 }
 function cancelLLM() {
   if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
@@ -5887,6 +5963,10 @@ const settingsPages = setupSettingsPages({
     if (panel === 'cloud') state.cloudUI?.shown(page);
     // (0.6.656) « Vos LLM » shown: as many lines as its room holds.
     if (panel === 'ai' && !page) scheduleLLMFit();
+    // (0.6.790) The page of a server at an address left (another page, another tab): a new one not added is given
+    // up, one of the list is saved as it is written. Nothing stays open out of sight.
+    if (panel === 'ai' && page !== 'adresse' && state.remoteUI?.editing?.()) state.remoteUI.leave();
+    if (panel === 'ai' && page !== 'ajout' && $('llm-add-status')) $('llm-add-status').hidden = true;
     // (0.6.683) « Ajouter un modèle » drawn in sight (its chips measured), the table back from a page.
     // (Before workflowsUI exists, while the page starts, there is nothing of it to draw.)
     if (panel === 'workflows' && workflowsReady) workflowsUI.pageShown(page);
@@ -6573,18 +6653,86 @@ state.remoteUI = setupRemoteModels({
     renderLLMList();
     // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud; (0.6.730) its accounts follow.
     state.cloudUI?.changed?.();
-    // The editor of a server at an address saved or left: back to the tab.
-    if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) settingsPages.open('ai', '');
+    // The editor of a server at an address added, given up or left: back where it was opened from.
+    if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
+    // (0.6.790) An account connected in Paramètres › Cloud, opened from Moodix AI: its line in « Vos LLM ».
+    accountConnected();
   },
   // The icon Réglages of a service in « Vos LLM »: the page of its account in Paramètres › Cloud (0.6.730) ; of a
   // server at an address: its editor, in its sub-page.
-  onAccount: id => openCloudAccount(id),
+  onAccount: id => openCloudAccount(id, false, true),
   onAddress: item => {
     $('api-remove').hidden = !item;
     state.addressItem = item;
-    settingsPages?.open?.('ai', 'adresse', { focus: true });
+    // (0.6.790) Where its page is opened from: « ‹ » names that place and leads back there (Ajouter un LLM, a page
+    // of Cloud), never to a page not passed by.
+    if (settingsPages?.page?.('ai') !== 'adresse') {
+      const from = state.fromCloud || (settingsPages?.page?.('ai') === 'ajout' ? 'ajout' : ''),
+        place = from?.cloud ? 'Cloud' : from === 'ajout' ? 'Ajouter un LLM' : 'Moodix AI';
+      state.addressFrom = from;
+      $('api-back-name').textContent = place;
+      $('api-back').title = 'Revenir à ' + place;
+      $('api-back').setAttribute('aria-label', 'Revenir à ' + place);
+    }
+    state.fromCloud = null;
+    settingsPages?.open?.('ai', 'adresse');
+    // Its « ‹ » has the focus, as in every sub-page (a new server: its address, remote-llm-ui.mjs).
+    $('api-back').focus({ preventScroll: true });
   },
+  // Added: kept until its page closes (addressLeft), which shows its line.
+  onAdded: item => (state.addressAdded = item.id),
 });
+/**
+ * (0.6.790) The page of a server at an address closed. Added: « Vos LLM », its line marked. Else back where it was
+ * opened from: Ajouter un LLM (the focus on its row), a page of Cloud, or the list (the focus on its icon Réglages).
+ */
+function addressLeft() {
+  const from = state.addressFrom,
+    added = state.addressAdded;
+  state.addressFrom = state.addressAdded = '';
+  if (added) return showLLMLine('service:' + added);
+  if (from?.cloud) {
+    settingsTabs.select('cloud', { focus: true });
+    if (from.cloud === 'add') {
+      state.cloudUI?.go('add');
+      const opener = [...$('cloud-add').querySelectorAll('button')].find(item => item.dataset.opens === 'address');
+      opener?.focus({ preventScroll: true });
+    } else if (from.account) void state.cloudUI?.open(from.account);
+    return;
+  }
+  settingsPages.open('ai', from === 'ajout' ? 'ajout' : '', { focus: true });
+  if (from === 'ajout') $('add-api').focus({ preventScroll: true });
+}
+$('api-back').onclick = () => (state.remoteUI.editing() ? state.remoteUI.leave() : addressLeft());
+/** (0.6.790) Opened from Moodix AI, a page of Cloud leads back there: `page` '' (the list) or 'ajout'. */
+function cloudOrigin(page, focus) {
+  return {
+    name: page === 'ajout' ? 'Ajouter un LLM' : 'Moodix AI',
+    back() {
+      state.accountWatch = null;
+      settingsTabs.select('ai');
+      settingsPages.open('ai', page, { focus: true });
+      focus()?.focus?.({ preventScroll: true });
+    },
+  };
+}
+/**
+ * (0.6.790) An account connected in a page of Cloud opened from Moodix AI (« Un compte », « Réglages » of a line whose
+ * session expired): what was asked is done, back to « Vos LLM », its line marked, as a file or a server added.
+ */
+function accountConnected() {
+  const before = state.accountWatch;
+  if (!before || !state.remoteUI) return;
+  if (!$('settings').open || $('settings').dataset.tab !== 'cloud') return void (state.accountWatch = null);
+  const fresh = [...connectedAccounts()].find(id => !before.has(id));
+  if (!fresh) return;
+  state.accountWatch = null;
+  showLLMLine(fresh);
+}
+const connectedAccounts = () =>
+  new Set(
+    (state.remoteUI?.accounts?.() ?? []).filter(account => account.connected).map(account => account.id),
+  );
 /**
  * (0.6.685) Paramètres › Cloud (cloud-settings.mjs): the accounts, the page of each, the agreement of the first
  * activation, the spending of the month; its amount at the right of « Cloud ». The cards of Moodix AI are taken
@@ -6612,7 +6760,14 @@ state.cloudUI = setupCloudSettings({
     // (0.6.746) The CLOUD creations lost from view, as the server says them now (lostCloud).
     if (summary) state.cloudLost = Promise.resolve(summary.lostCalls ?? {});
   },
-  onGo: name => settingsTabs.select(name, { focus: true }),
+  onGo: name => {
+    // (0.6.790) Left for the editor of a server at an address (« Modifier » of its account, « Mistral, OpenAI,
+    // Groq… » of Ajouter un compte): its « ‹ » leads back to the page of Cloud it was opened from.
+    const page = state.cloudUI?.page?.() || 'home';
+    state.fromCloud = name === 'ai' ? { cloud: page, account: state.cloudUI?.current?.() } : null;
+    setTimeout(() => (state.fromCloud = null));
+    settingsTabs.select(name, { focus: true });
+  },
   onToken: hasToken => tokenSaved(hasToken),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
@@ -6622,8 +6777,9 @@ state.llmAdd = setupLlmAdd({
   api,
   node,
   icon,
-  // (0.6.730) « Ajouter un compte »: Paramètres › Cloud, the one place where an account is connected.
-  onAddAccount: () => openCloudAdd(),
+  // (0.6.730) « Un compte »: Paramètres › Cloud, the one place where an account is connected; (0.6.790) opened from
+  // here, it leads back here. All connected already: greyed, its reason in its bubble (paintAccountWay).
+  onAddAccount: () => $('llm-add-account').getAttribute('aria-disabled') !== 'true' && openCloudAdd(true),
   // Downloaded: « Vos LLM » finds it.
   onDone: () =>
     void api('models')
@@ -6632,24 +6788,39 @@ state.llmAdd = setupLlmAdd({
       .catch(() => {}),
 });
 // (0.6.730) « Ouvrir » the folder of the LLMs (Ajouter un LLM) in the explorer: the server opens that one alone.
+// (0.6.790) What stops it is said under its row (it went to a notice of the chat, behind the settings).
 $('llm-home-open').onclick = async () => {
   if ($('llm-home-open').getAttribute('aria-disabled') === 'true' || !state.llmFolders?.home) return;
+  $('llm-add-status').hidden = true;
   try {
     await api('files/open', { path: state.llmFolders.home });
   } catch (error) {
-    notice(error.message);
+    $('llm-add-status').textContent = error.message;
+    $('llm-add-status').hidden = false;
   }
 };
-/** (0.6.730) The page of an account in Paramètres › Cloud (« Réglages » of a LLM CLOUD), the focus on « ‹ Cloud ». */
-function openCloudAccount(id, key = false) {
+/**
+ * (0.6.730) The page of an account in Paramètres › Cloud (« Réglages » of a LLM CLOUD), the focus on its « ‹ ».
+ * (0.6.790) `fromAI`: opened from « Vos LLM », its « ‹ » reads « Moodix AI » and leads back to the list, the focus
+ * on the icon Réglages of its line.
+ */
+function openCloudAccount(id, key = false, fromAI = false) {
+  const origin = fromAI
+    ? cloudOrigin('', () => roundOfLine(id)?.closest('[data-line]')?.querySelector('.llm-settings'))
+    : null;
   settingsTabs.select('cloud');
-  void state.cloudUI?.open(id, key);
+  state.accountWatch = fromAI ? connectedAccounts() : null;
+  void state.cloudUI?.open(id, key, origin);
 }
-/** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud ». */
-function openCloudAdd() {
+/**
+ * (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on its « ‹ ». (0.6.790) `fromAI`: opened from Ajouter
+ * un LLM, it offers the accounts that bring a LLM alone, and its « ‹ » reads « Ajouter un LLM » and leads back there.
+ */
+function openCloudAdd(fromAI = false) {
   settingsTabs.select('cloud');
-  state.cloudUI?.go('add');
-  $('cloud-add')?.querySelector?.('[data-settings-back]')?.focus?.();
+  state.accountWatch = fromAI ? connectedAccounts() : null;
+  state.cloudUI?.go('add', fromAI ? cloudOrigin('ajout', () => $('llm-add-account')) : null);
+  $('cloud-add')?.querySelector?.('.settings-back')?.focus?.();
 }
 const contextMeter = setupContextMeter({
   $,
