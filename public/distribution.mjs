@@ -37,6 +37,8 @@ export function setupDistribution({
   changed = () => {},
   // (0.6.723) La conversation où une réplique dite par un personnage est gardée (public/cast-voice.mjs).
   conversation = async () => null,
+  // (0.6.766) Une réplique dite gardée comme prise : les Prises la montrent (lues à nouveau).
+  taken = async () => {},
   page = globalThis.window,
   timers = { set: (work, delay) => setTimeout(work, delay), clear: id => clearTimeout(id) },
   // (0.6.695, « Amener la bobine ») Ce que la fiche fait faire au Studio :
@@ -576,7 +578,7 @@ export function setupDistribution({
     // lieu n’en a pas.
     if (member.kind === 'character') {
       const choose = voice => edit(member.id, { voice }) && void flush(member.id);
-      fields.append(voiceLine({ api, node, notice, member, choose, conversation, project }));
+      fields.append(voiceLine({ api, node, notice, member, choose, conversation, project, taken }));
     }
     // (0.6.695) Sans image : à sa place, les trois chemins qui lui en donnent une.
     const big = referenceOf(member) ? pictureEl(referenceOf(member), 'cast-sheet-picture') : waysOf(member);

@@ -75,19 +75,29 @@ export function mentions(text, members) {
   return found;
 }
 const mentioned = new WeakMap();
+/** Un accent décomposé : ce que `folded` retire. */
+const MARK = /^[̀-ͯ]$/u;
 function mentionsOf(text, members) {
+  // On cherche dans une copie repliée lettre par lettre ; chaque lettre de la copie garde sa place dans le texte
+  // (`from`, `to`), pour le soulignement. (0.6.768, relecture A1) Un accent décomposé (NFD, un texte collé depuis un
+  // Mac) est sauté dans la copie et compté avec sa lettre : le texte se compare comme en NFC (« Léon » n'y était pas).
   const source = String(text ?? ''),
-    flat = folded(source),
-    // (Le texte replié garde la longueur du texte tant qu'il n'a ni accent décomposé ni espaces doubles : on cherche
-    // donc dans une copie repliée lettre par lettre, de même longueur.)
-    same = [...source]
-      .map(letter => {
-        const one = folded(letter);
-        return one.length === 1 ? one : letter.length === 1 ? (one[0] ?? letter) : letter;
-      })
-      .join(''),
-    haystack = same.length === source.length ? same : flat,
-    found = [];
+    from = [],
+    to = [];
+  let haystack = '';
+  for (let at = 0; at < source.length; ) {
+    const letter = String.fromCodePoint(source.codePointAt(at)),
+      next = at + letter.length;
+    if (MARK.test(letter) && to.length) to[to.length - 1] = next;
+    else {
+      const one = folded(letter),
+        kept = one.length === 1 ? one : letter.length === 1 ? (one[0] ?? letter) : letter;
+      for (let unit = 0; unit < kept.length; unit++) from.push(at), to.push(next);
+      haystack += kept;
+    }
+    at = next;
+  }
+  const found = [];
   for (const member of members ?? [])
     for (const word of namesOf(member)) {
       const needle = folded(word);
@@ -95,7 +105,7 @@ function mentionsOf(text, members) {
       const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])(${escaped(needle)})(?=$|[^\\p{L}\\p{N}])`, 'gu');
       for (const match of haystack.matchAll(pattern)) {
         const start = match.index + match[1].length;
-        found.push({ start, end: start + match[2].length, id: member.id });
+        found.push({ start: from[start], end: to[start + match[2].length - 1], id: member.id });
       }
     }
   found.sort((a, b) => a.start - b.start || b.end - a.end);

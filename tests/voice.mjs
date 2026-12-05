@@ -428,3 +428,32 @@ test('(0.6.723) a reply said by a character of the Distribution takes the voice 
   const gone = voiceAction({ voice, ...call, body: { ...body, member: 'm9' }, memberVoice });
   await assert.rejects(gone, error => error.status === 404);
 });
+
+test('(0.6.766) a voice of the model speaks its own language; a recording, or no voice, French as before', async t => {
+  const { voice, gallery } = await setup(t);
+  const speak = async body => {
+    const call = exchange('POST', '/api/voice/speak');
+    await voiceAction({ voice, ...call, body: { conversationId: CONVERSATION, ...body } });
+    return said(voice, 'Reçu').at(-1).lang;
+  };
+  // Imogen, British English, an English line (essais réels of 05/12: sent « fr »).
+  const imogen = { builtin: 'Imogen_en-British_F_1' };
+  assert.equal(await speak({ text: 'This one was my grandmother’s favourite book.', voice: imogen }), 'en');
+  assert.equal(gallery.kept.at(-1).record.parameters.language, 'en');
+  assert.equal(await speak({ text: 'Hallo.', voice: { builtin: 'Liesel_de_F_1' } }), 'de');
+  assert.equal(await speak({ text: '你好。', voice: { builtin: 'Meilin_zh-energetic_F_1' } }), 'zh');
+  // Asked by the page: its language.
+  assert.equal(await speak({ text: 'Bonjour.', voice: imogen, language: 'fr' }), 'fr');
+  // No voice (Gaspard), a recording: French.
+  assert.equal(await speak({ text: 'Bonjour.' }), 'fr');
+  const sample = await voice.addSample(wav(6), { name: 'Estelle', consent: true });
+  assert.equal(await speak({ text: 'Bonjour.', voice: { sample: sample.id } }), 'fr');
+  // A character of the Distribution: the language of the voice of its sheet.
+  const memberVoice = async () => ({ name: 'Nora', voice: imogen });
+  const call = exchange('POST', '/api/voice/speak');
+  const body = { text: 'Hello.', conversationId: CONVERSATION, project: 'p1', member: 'm1' };
+  await voiceAction({ voice, ...call, body, memberVoice });
+  assert.equal(said(voice, 'Reçu').at(-1).lang, 'en');
+  // Every voice of the table says its language, one the model speaks.
+  for (const item of MODEL.voices) assert.ok(MODEL.languages.includes(item.language), item.id);
+});

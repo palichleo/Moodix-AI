@@ -47,14 +47,41 @@ export function playBlob(blob) {
   return sound.play();
 }
 
-/** Une phrase d'essai, dite avec la voix choisie : son nom. */
-export const trialLine = name => `Bonjour, je m’appelle ${String(name ?? '').trim() || 'Personne'}.`;
+/**
+ * Une phrase d'essai, dite avec la voix choisie : son nom. (0.6.766) Dans la langue de la voix intégrée, qu'elle parle
+ * maintenant (lib/voice-routes.mjs) : une phrase française dite « en anglais » par Imogen sonnait faux.
+ */
+const TRIALS = {
+  fr: name => `Bonjour, je m’appelle ${name}.`,
+  en: name => `Hello, my name is ${name}.`,
+  de: name => `Hallo, ich heiße ${name}.`,
+  es: name => `Hola, me llamo ${name}.`,
+  it: name => `Ciao, mi chiamo ${name}.`,
+  pt: name => `Olá, o meu nome é ${name}.`,
+  hi: name => `नमस्ते, मेरा नाम ${name} है।`,
+  te: name => `నమస్తే, నా పేరు ${name}.`,
+  zh: name => `你好，我叫${name}。`,
+  ko: name => `안녕하세요, 저는 ${name}입니다.`,
+};
+export const trialLine = (name, language = 'fr') =>
+  (TRIALS[language] ?? TRIALS.fr)(String(name ?? '').trim() || 'Personne');
 
 /**
  * La ligne « Voix » de `member` : `choose(voice)` garde la voix choisie dans sa fiche ; `conversation()` donne la
- * conversation où la réplique dite est gardée ; `project()`, son projet ; `play(blob)`, ce qui fait entendre un son.
+ * conversation où la réplique dite est gardée ; `project()`, son projet ; `play(blob)`, ce qui fait entendre un son ;
+ * (0.6.766) `taken(record)`, la réplique gardée : les Prises la montrent sans attendre un rechargement de la page.
  */
-export function voiceLine({ api, node, notice = () => {}, member, choose, conversation, project, play = playBlob }) {
+export function voiceLine({
+  api,
+  node,
+  notice = () => {},
+  member,
+  choose,
+  conversation,
+  project,
+  play = playBlob,
+  taken = async () => {},
+}) {
   const box = node('div', 'cast-field cast-voice'),
     row = node('div', 'cast-voice-row'),
     pick = node('select', 'cast-field-input cast-voice-pick'),
@@ -78,7 +105,8 @@ export function voiceLine({ api, node, notice = () => {}, member, choose, conver
   // Asked only when a recording is chosen: the box of the consent, then the file.
   adding.append(consent, record);
   adding.hidden = true;
-  line.placeholder = 'Une réplique qu’il dit';
+  // (0.6.766) Un mot qui va à un personnage féminin comme masculin.
+  line.placeholder = 'Une réplique à dire';
   line.maxLength = 600;
   row.append(pick, listen);
   say.append(line, tell);
@@ -167,7 +195,9 @@ export function voiceLine({ api, node, notice = () => {}, member, choose, conver
     busy = true;
     settle();
     try {
-      await hear(line.value.trim() || trialLine(member.name));
+      const builtin = current()?.builtin,
+        language = state?.voices?.find(voice => voice.id === builtin)?.language;
+      await hear(line.value.trim() || trialLine(member.name, language));
     } catch (error) {
       notice('Voix : ' + error.message);
     } finally {
@@ -182,7 +212,11 @@ export function voiceLine({ api, node, notice = () => {}, member, choose, conver
     settle();
     try {
       const conversationId = await conversation();
-      await (await api('voice/speak', { member: member.id, project: project(), text, conversationId })).json();
+      const { record } = await (
+        await api('voice/speak', { member: member.id, project: project(), text, conversationId })
+      ).json();
+      // (0.6.766) Dans les Prises avant que le message le dise (elle n'y était qu'après un rechargement, le 05/12).
+      await Promise.resolve(taken(record)).catch(() => {});
       notice(`Réplique de ${member.name} gardée dans les Prises : glissez-la dans la case « Réplique ».`);
     } catch (error) {
       notice('Voix : ' + error.message);

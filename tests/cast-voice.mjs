@@ -83,6 +83,8 @@ function page(state = STATE, member = { id: 'm1', name: 'Estelle', voice: null }
     conversation: async () => 'c1',
     project: () => 'p1',
     play: async blob => played.push(blob),
+    // (0.6.766) The take kept: the Prises read again before the message says it is there.
+    taken: async record => notices.push('taken ' + record.id),
   });
   const [pick] = box.find('cast-voice-pick'),
     buttons = box.find('cast-voice-button'),
@@ -161,6 +163,34 @@ test('« Dire »: the reply is said by the character, with the voice of its shee
   const [, body] = view.asked.find(([route]) => route === 'voice/speak');
   assert.deepEqual(body, { member: 'm1', project: 'p1', text: 'Tu entends ce silence ?', conversationId: 'c1' });
   assert.match(view.notices.at(-1), /^Réplique de Estelle gardée dans les Prises/);
+  // (0.6.766) The Prises have it before the message says so (it was there only after a reload, 05/12).
+  assert.equal(view.notices.at(-2), 'taken r1');
+  // A word that suits a woman as a man.
+  assert.equal(view.line.placeholder, 'Une réplique à dire');
+  // The sheet hands it on, and the Studio reads its takes again (as for an image imported).
+  const { readFile } = await import('node:fs/promises');
+  const sheet = await readFile(new URL('../public/distribution.mjs', import.meta.url), 'utf8'),
+    studio = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
+  assert.match(sheet, /voiceLine\(\{ api, node, notice, member, choose, conversation, project, taken \}\)/);
+  assert.match(studio, /taken: \(\) => refresh\(\)\.catch\(\(\) => \{\}\),/);
+});
+
+test('(0.6.766) « Écouter »: the trial line in the language of the voice of the model', async () => {
+  const state = {
+    ...STATE,
+    voices: [...STATE.voices, { id: 'Imogen_en-British_F_1', name: 'Imogen', language: 'en', said: 'Imogen' }],
+  };
+  const view = page(state, { id: 'm1', name: 'Nora', voice: { builtin: 'Imogen_en-British_F_1' } });
+  await settle();
+  await view.listen.onclick();
+  assert.equal(view.asked.find(([route]) => route === 'voice/speak')[1].text, 'Hello, my name is Nora.');
+  assert.equal(trialLine('Nora', 'de'), 'Hallo, ich heiße Nora.');
+  assert.equal(trialLine('Nora', 'xx'), 'Bonjour, je m’appelle Nora.');
+  // A recording: French, as before.
+  const own = page(STATE, { id: 'm1', name: 'Nora', voice: { sample: 's1', name: 'Estelle' } });
+  await settle();
+  await own.listen.onclick();
+  assert.equal(own.asked.find(([route]) => route === 'voice/speak')[1].text, 'Bonjour, je m’appelle Nora.');
 });
 
 test('without its model the line is greyed, the reason in its bubble', async () => {
