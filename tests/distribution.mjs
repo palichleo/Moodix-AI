@@ -289,15 +289,12 @@ test('(0.6.695) a member described in its sheet, and the reference sheet of a ch
   assert.ok(!/three-quarter/.test(SHEET_PROMPT));
 });
 
-test('(0.6.696) the planche is made at the format of its image: Qwen-Image-Edit takes no width nor height, and could not hide them', async () => {
+test('(0.6.697) the planche is made at 2048 × 848, an optional input of Qwen-Image-Edit that no ordinary creation gives', async () => {
   const { readFile } = await import('node:fs/promises');
-  const { standIn, validateNativeWorkflow, workflowSchema } = await import('../lib/native-workflows.mjs');
+  const { SHEET_SIZE } = await import('../public/distribution-model.mjs');
   const shipped = JSON.parse(await readFile(new URL('../runner/workflows/a7601a5d-e43b-4f4e-8871-2d9dc7138bd9.json', import.meta.url), 'utf8'));
-  // Today: no width, no height; the image made has the format of the image to modify.
+  assert.deepEqual(SHEET_SIZE, { width: 2048, height: 848 });
+  // Apart from its parameters (the Studio, the tools of Moodix AI, the page Modèles read those): tests/tool-proposals.mjs.
   assert.deepEqual(['width', 'height'].filter(key => key in shipped.parameters), []);
-  // Given them « left to the model » without a default, a creation that does not name them has nothing to stand in
-  // (refused: « Largeur : aucune valeur donnée… »), and Moodix AI would have to give them: they cannot be hidden.
-  const changed = validateNativeWorkflow({ ...shipped, parameters: { ...shipped.parameters, width: { policy: 'model', type: 'integer' }, height: { policy: 'model', type: 'integer' } } });
-  assert.equal(standIn(changed.parameters.width, { type: 'integer', min: 256, max: 2048, multipleOf: 16 }, undefined), undefined);
-  assert.ok(workflowSchema(changed).required.includes('width'));
+  assert.deepEqual(Object.keys(shipped.optional), ['width', 'height']);
 });

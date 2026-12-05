@@ -52,6 +52,16 @@
       "value": 1
     }
   },
+  "optional": {
+    "width": {
+      "type": "integer",
+      "description": "Donnée à la main seulement (la planche d’un personnage, 2048 × 848). Sans elle, l’image faite a le format de l’image à modifier."
+    },
+    "height": {
+      "type": "integer",
+      "description": "Avec la largeur, à la main seulement."
+    }
+  },
   "loras": [],
   "references": [
     {
