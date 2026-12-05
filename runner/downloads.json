@@ -789,6 +789,28 @@
       "url": "https://spdx.org/licenses/Apache-2.0.html"
     }
   },
+  "ZONOS3-Mini-Q8_0.gguf": {
+    "repo": "ggml-org/ZONOS3-Mini-GGUF",
+    "revision": "932e429e3c75b5eda8325bf9c21f6c3d2b3059e2",
+    "path": "ZONOS3-Mini-Q8_0.gguf",
+    "size": 854726208,
+    "sha256": "60568efc88e2f9231f4f5c061e246421f575986642d72ab9ae68f77d6cf76be4",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    }
+  },
+  "mmproj-ZONOS3-Mini-F32.gguf": {
+    "repo": "ggml-org/ZONOS3-Mini-GGUF",
+    "revision": "932e429e3c75b5eda8325bf9c21f6c3d2b3059e2",
+    "path": "mmproj-ZONOS3-Mini-F32.gguf",
+    "size": 1142502880,
+    "sha256": "aeeb92325b4b6927bef656390b78e1246148065f947d8b59c2663557a809414d",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://spdx.org/licenses/Apache-2.0.html"
+    }
+  },
   "TRELLIS-image-large": {
     "repo": "microsoft/TRELLIS-image-large",
     "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",

@@ -79,6 +79,8 @@ import { ReelExports, cpuEncoder, enginePython, galleryTakes } from './lib/reel-
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
 import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
+import { Voice } from './lib/voice.mjs';
+import { voiceAction, voiceRequest } from './lib/voice-routes.mjs';
 import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
 import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 
@@ -380,6 +382,8 @@ export async function createApplication({
   llamaBuilds: givenLlamaBuilds = null,
   // (0.6.451) The dictation (lib/dictation.mjs); tests pass their own.
   dictation: givenDictation = null,
+  // (0.6.720) The voice (lib/voice.mjs); tests pass their own.
+  voice: givenVoice = null,
   // (0.6.459) What reads the film of a take for the timeline of the Bobine (lib/take-film.mjs); tests pass their own.
   takeFilm: givenTakeFilm = null,
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
@@ -800,7 +804,7 @@ export async function createApplication({
     extractStill: (path, at) => generation.videoStill(path, at),
     // (0.6.451) The dictation leaves the card to a generation (`dictation` is made below, with the builds of
     // llama.cpp; nothing is generated before).
-    releaseCard: () => dictation.release(),
+    releaseCard: () => Promise.all([dictation.release(), voice.release()]),
     projectOf: conversationId => projectFor(conversationId),
     // The LoRAs kept for a model with « Enregistrer », those whose file is still listed (one gone
     // would fail the creation): a creation asked in the Chat is made with them. Those gone are
@@ -1215,6 +1219,22 @@ export async function createApplication({
         ...(await generation.styles()),
       ],
       cardBusy: () => runtime.active,
+    }).load());
+  // (0.6.720) La voix (lib/voice.mjs): a reply said with a voice, by a llama-server of its own, kept as a take.
+  const voice =
+    givenVoice ??
+    (await new Voice({
+      dataDir,
+      modelsDir: () => generation.modelsDir(),
+      catalogPath: dictation.downloads?.catalogPath ?? join(dataDir, 'no-downloads'),
+      chatBuilds: llamaBuilds,
+      dictationBuilds: dictation.builds,
+      outputDir,
+      gallery,
+      stamp: record => stampRecord(outputDir, record, { version: applicationVersion }),
+      persist: () => preferences.saveHistory,
+      cardBusy: () => runtime.active,
+      spawnProcess,
     }).load());
   const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
   let llamaInstalling = null;
@@ -1840,6 +1860,9 @@ export async function createApplication({
         res.once('close', () => left.abort());
         return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal }));
       }
+      // (0.6.720) La voix: its state, a recording kept (its sound, one sent as it is) (lib/voice-routes.mjs).
+      const busyNow = () => applyingUpdate || closing || relaunching;
+      if (await voiceRequest({ voice, path, req, res, url: requestURL, send, busy: busyNow })) return;
       // (0.6.548) The maquette of a video (lib/maquette.mjs): what the cube lacks, the depths of a scene for the page.
       if (req.method === 'GET' && path === '/api/studio/maquette') return send(200, await maquette.status());
       const sceneRead = req.method === 'GET' && path.match(/^\/api\/studio\/scene\/([0-9a-f]{64})$/);
@@ -2255,6 +2278,7 @@ export async function createApplication({
         chat.busy ||
         // (0.6.454) A dictation being written: what was said is kept nowhere, and was lost.
         dictation.busy ||
+        voice.busy ||
         saving ||
         savingSettings ||
         savingGeneration ||
@@ -2366,6 +2390,9 @@ export async function createApplication({
         dictation.warm();
         return send(202, {});
       }
+      // (0.6.720) La voix: a reply said, a recording let go, its download and its settings.
+      const nameProject = (conversation, project) => namedProjects.set(conversation, projectOf(project));
+      if (await voiceAction({ voice, path, body, res, send, nameProject })) return;
       // The chat models reached by an address (Paramètres › Moodix AI) and the accounts of the user.
       // Keys and tokens stay here: the page only learns whether one is kept.
       if (path.startsWith('/api/remote/')) {
@@ -3586,6 +3613,7 @@ export async function createApplication({
         // (0.6.454) And the engine of the dictation (3 GB on the processor, 3.6 GB on the card), started again at
         // the next click on the microphone.
         await dictation.unload().catch(error => console.error('Arrêt de la dictée :', error.message));
+        await voice.unload().catch(error => console.error('Arrêt de la voix :', error.message));
         return send(200, status());
       }
       if (path === '/api/context') {
@@ -4173,6 +4201,7 @@ export async function createApplication({
         () => runtime.close(),
         () => generation.close(),
         () => dictation.close(),
+        () => voice.close(),
         () => chatgpt.close?.(),
         () => openrouter.close(),
         () => chat.stop(),
@@ -4209,6 +4238,7 @@ export async function createApplication({
     installController.abort();
     llamaBuilds.cancel();
     dictation.cancel();
+    voice.cancel();
     await installTask;
     await llamaInstalling;
     return closeApplication();
