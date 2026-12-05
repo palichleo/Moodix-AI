@@ -20,6 +20,8 @@ export function setupAssets({
   describe = () => null,
   // (0.6.612) What the actions of the bar of the window do (media-window.mjs, `actions`).
   actions = null,
+  // (0.6.811) A take shown in the window (media-window.mjs, `onShown`).
+  onShown = () => {},
 }) {
   let items = [],
     working = 0,
@@ -86,7 +88,7 @@ export function setupAssets({
   // (0.6.611) The window of a take, wherever a take is opened.
   // (0.6.613) Its references by their id: « #ref3 » in « Vient de ».
   const resourceOf = id => items.find(item => item.id === id) ?? null;
-  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf });
+  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown });
   sync();
   ready = true;
   return {

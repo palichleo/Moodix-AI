@@ -253,6 +253,9 @@ export function setupMediaWindow({
   actions = null,
   // (0.6.613) A reference of the project by its id ({ label, reference, previewUrl }), or null: « #ref3 » there.
   resourceOf = () => null,
+  // (0.6.811) A take shown here (opened, or reached by ‹ ›): `onShown(record, index)`. In the Archives it is the one
+  // the user looks at (app.js); ‹ › left it the first one opened.
+  onShown = () => {},
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -945,6 +948,7 @@ export function setupMediaWindow({
       parameters = record.parameters ?? {};
     viewController = new AbortController();
     shown = { record, index, key: entry.key, media };
+    onShown(record, index);
     if (!dialog.open) {
       dialog.showModal();
       openedAt = globalThis.performance?.now?.() ?? 0;

@@ -615,6 +615,9 @@ export function setupStudio({
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
   // what is said to Moodix AI (looking()).
   onLooked = () => {},
+  // (0.6.811) What its screen shows may have changed (a take, the bobine, a creation being made): what was looked at is
+  // on it or no longer (showsLook()).
+  onScreen = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
@@ -10362,10 +10365,10 @@ export function setupStudio({
   let regarded = null,
     // (0.6.602) The number of the take that failed last, for the pill (activity).
     failedTake = null;
+  // (0.6.811) Said at each click, the same take again too: a take opened in the Archives meanwhile was the one looked
+  // at, and this one clicked again here stayed unsaid. The page tells the same one from another (app.js, lookedNow).
   function lookAt(next) {
-    const said = JSON.stringify(next ?? null);
-    if (said === JSON.stringify(regarded)) return;
-    regarded = next ? JSON.parse(said) : null;
+    regarded = next ? JSON.parse(JSON.stringify(next)) : null;
     onLooked(regarded);
   }
   /** (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… » */
@@ -10390,7 +10393,8 @@ export function setupStudio({
       media: mediaOf(record),
       take: Number.isInteger(take) ? take : null,
       id: record.id,
-      thumb: output.thumbUrl || output.previewUrl || '',
+      // (0.6.811) An image whose thumbnail is not kept yet: the image itself (the screen shows it, already read).
+      thumb: output.thumbUrl || output.previewUrl || (mediaOf(record) === 'image' ? output.originalUrl : '') || '',
     };
   }
   /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]), and the way back of the bobine. */
@@ -10398,6 +10402,7 @@ export function setupStudio({
     const page = $('atelier');
     if (page) page.dataset.screen = screenOn;
     montage.backChanged?.();
+    onScreen();
   }
   /** (0.6.600) What plays on the screen of a take, paused: the bobine comes there. */
   function hushScreen() {
@@ -12509,15 +12514,21 @@ export function setupStudio({
     /**
      * The take on the screen (« PRISE n » at its top left), for what Moodix AI is told of it:
      * { take, media }, or null when the screen shows none (nothing made, a file of the disk, a
-     * creation being made).
+     * creation being made; (0.6.811) the bobine on the screen: its take was still said there).
      */
     screenTake: () => {
-      const record = onStage(),
+      const record = screenOn === 'media' ? onStage() : null,
         take = record?.outputs?.[0]?.take;
       return Number.isInteger(take) ? { take, media: mediaOf(record) } : null;
     },
     /** (0.6.602) What the user looks at: the last take clicked here, or the take of the bobine set in the panel. */
     looking: () => regarded,
+    /**
+     * (0.6.811) Is what was looked at here (`look`, as onLooked gave it) on the screen now: its take there (neither the
+     * bobine, nor a creation being made, nor another take), or the take of the bobine still set in the panel.
+     */
+    showsLook: look =>
+      Boolean(look) && (look.todo ? bound?.id === look.id : screenOn === 'media' && onStage()?.id === look.id),
     /**
      * (0.6.603, l'atelier, étape 3) The settings of a proposal of Moodix AI waiting here, for the block « Compris » of
      * the conversation (compris.mjs): its model, its format, its length; each with its choices. [] without proposal.

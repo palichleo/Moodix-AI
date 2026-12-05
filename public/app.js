@@ -44,6 +44,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
@@ -4374,9 +4375,10 @@ async function sendMessage(event) {
   // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
   // it (server.mjs, a capable one) reads « celle-ci » as that take. The same at every request of the turn.
   // (0.6.602) What the user looked at last (a take clicked in the Prises, on the bobine, in the Archives), else the
-  // take on the screen of the Studio.
-  const seen = state.corner?.lookedTake() ?? null,
-    screen = seen ?? (state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null),
+  // take on the screen of the Studio. (0.6.811) Only while it is on the screen: once it no longer is (its picture
+  // under a grey veil beside the dictation), it is said apart (`lookedBefore`) and the screen is the Studio's.
+  const studioScreen = state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null,
+    { screen, before: lookedBefore } = state.corner?.sent(studioScreen) ?? { screen: studioScreen, before: null },
     // Asked from the Studio: its creations are made with the LoRAs the Studio shows, the whole turn,
     // wherever the user goes meanwhile.
     fromStudio = state.view === 'studio';
@@ -4587,6 +4589,7 @@ async function sendMessage(event) {
             // (0.6.557) Nor the request asked again after a reflection stopped by the limit of the output.
             ...(silent || briefing || quietNow ? { thinking: false } : {}),
             ...(screen ? { screen } : {}),
+            ...(lookedBefore ? { lookedBefore } : {}),
             // A creation asked from the Studio is made with the LoRAs the Studio shows; from the Chat, with those saved for its model.
             ...(fromStudio ? { inStudio: true } : {}),
             conversationId: talkId,
@@ -6002,6 +6005,20 @@ const assetsUI = setupAssets({
   notice,
   onChange: () => contextMeter.schedule(),
   onBusy: () => updateControls(),
+  // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Moodix AI.
+  // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
+  onShown: (record, index) => {
+    if (state.view !== 'library') return;
+    const output = record?.outputs?.[index ?? 0] ?? {},
+      media = ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image';
+    state.corner?.looked({
+      media,
+      take: Number.isInteger(output.take) ? output.take : null,
+      id: record?.id ?? '',
+      thumb: output.thumbUrl || output.previewUrl || (media === 'image' ? output.originalUrl : '') || '',
+      from: 'library',
+    });
+  },
   // A take opened (capture 33): where it was made, « test / Renard en pull bleu », which opens it.
   describe: record => {
     if (!record.conversationId || record.legacy || record.unsaved) return null;
@@ -6039,17 +6056,8 @@ const libraryUI = setupLibrary({
   icon,
   api,
   // `around`: the takes shown, which ‹ › of the take opened go through.
-  viewOutput: (record, index, blob, around) => {
-    // (0.6.602) Opened there, it is what the user looks at: the context of what is said to Moodix AI.
-    const output = record?.outputs?.[index ?? 0] ?? {};
-    state.corner?.looked({
-      media: ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image',
-      take: Number.isInteger(output.take) ? output.take : null,
-      id: record?.id ?? '',
-      thumb: output.thumbUrl || output.previewUrl || '',
-    });
-    return assetsUI.viewOutput(record, index, blob, around);
-  },
+  // (0.6.811) Opened there, it is what the user looks at: said by the window itself (assetsUI, onShown).
+  viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
   openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
@@ -6331,7 +6339,9 @@ const studioUI = setupStudio({
   // place of « Moodix AI »; a take made, said there; what the user looks at, the context of what is said.
   placeAgent: () => state.corner?.place(),
   onMade: record => state.corner?.made(record),
-  onLooked: looked => state.corner?.looked(looked),
+  onLooked: looked => state.corner?.looked(looked && { ...looked, from: 'studio' }),
+  // (0.6.811) Its screen changed: what was looked at is on it, or no longer (its picture under a grey veil).
+  onScreen: () => state.corner?.screen(),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
   // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
@@ -6922,14 +6932,14 @@ function showLibrary({ project } = {}) {
       const held = state.status?.toolJob && (!state.historyDirty || state.work?.conversationId === state.conversationId);
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
-        const arriving = state.view !== 'library';
         state.view = 'library';
         state.libraryProject = project ?? state.libraryProject ?? 'all';
         delete document.body.dataset.chat;
         projectUI.render();
-        // (0.6.620) Nothing is clicked in the Archives as one arrives: the dictation is the microphone alone (the take
-        // looked at in the Studio is no longer on screen). A take opened here becomes the one looked at, as before.
-        if (arriving) state.corner?.looked(null);
+        // (0.6.620) Nothing is clicked in the Archives as one arrives (the take looked at in the Studio is no longer on
+        // screen). (0.6.811, Léo le 05/12) Its picture follows all the same, under a grey veil: it was the microphone
+        // alone, the take forgotten (app.js, sayLook). A take opened here becomes the one looked at, as before.
+        state.corner?.screen();
         void libraryUI.show({ project });
       });
     } catch (error) {
@@ -7461,6 +7471,8 @@ function placeCorner() {
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
+  // (0.6.811) The page changed, perhaps: what was looked at is on the screen or no longer, in the Chat too.
+  sayLook();
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
@@ -7506,12 +7518,21 @@ function madeNow(record) {
   setTimeout(sayPill, DONE_MS + 30);
 }
 // (0.6.602) What the user looks at last: a take clicked in the Studio (its Prises, its bobine), or in the Archives.
-let looked = null;
+// (0.6.811, Léo le 05/12) `from`: where it was clicked; `lookedShown`: it is on the screen now (lookedOnScreen, in
+// conversation-corner.mjs). Its picture beside the dictation follows in every page (the Archives forgot it as one arrived, the
+// Chat never had it): in colours while it is on the screen, under a grey veil once it no longer is. Only the one on the
+// screen is the context of what is said: the words of the input, the chip of a dictation, `screen` of a message.
+let looked = null,
+  lookedShown = false;
+const lookedOn = () => lookedOnScreen(looked, state.view, look => state.studio?.showsLook?.(look));
 function lookedNow(next) {
+  // (The same one clicked again: its picture may have come since; its chip is not written twice.)
+  const again = sameLook(next ?? null, looked);
   looked = next ?? null;
+  lookedShown = lookedOn();
   // Clicked while a message is being written in the small window: its chip at the place of the cursor.
   const prompt = $('prompt');
-  if (document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
+  if (!again && document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
     const at = typeof prompt.selectionStart === 'number' ? prompt.selectionStart : prompt.value.length,
       before = prompt.value.slice(0, at),
       mark = (before && !/\s$/.test(before) ? ' ' : '') + takeMark(looked.take) + ' ';
@@ -7524,18 +7545,45 @@ function lookedNow(next) {
   sayInput();
   sayAtelierMic();
 }
+/** (0.6.811) The page shown or the screen of the Studio changed: what was looked at is on the screen, or no longer. */
+function sayLook() {
+  const now = lookedOn();
+  if (now === lookedShown) return;
+  lookedShown = now;
+  state.dictation?.atelier?.context?.(dictationContext());
+  sayInput();
+  sayAtelierMic();
+}
+/**
+ * (0.6.811) The picture of what was looked at last, in a button of the dictation (`frame`: the pill's, the input's, one
+ * node each, kept from one drawing to the next): in colours while it is on the screen, under a grey veil once it no
+ * longer is (moodix.css, .conv-look.is-before); its bubble says which. Null when there is none to show.
+ */
+function lookPicture(frame) {
+  if (!looked?.thumb && looked?.media !== 'audio') return null;
+  const key = [looked.thumb, looked.media, looked.take, lookedShown].join('|');
+  if (frame.dataset.look === key) return frame;
+  frame.dataset.look = key;
+  frame.className = 'conv-look' + (looked.thumb ? '' : ' conv-dictate-sound') + (lookedShown ? '' : ' is-before');
+  if (looked.thumb) {
+    const picture = node('img', 'conv-dictate-picture');
+    picture.src = looked.thumb;
+    picture.alt = '';
+    frame.replaceChildren(picture);
+  } else frame.replaceChildren(icon('wave'));
+  frame.title = lookedBubble(looked, lookedShown);
+  return frame;
+}
+const pillLook = node('span', 'conv-look'),
+  inputLook = node('span', 'conv-look');
 /** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
 function sayAttach(windowed) {
   $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
   // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
   $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
 }
-/** The take looked at, as the server reads it (« celle-ci »): { take, media }, or null. */
-function lookedTake() {
-  return Number.isInteger(looked?.take) ? { take: looked.take, media: looked.media } : null;
-}
 const dictationContext = () =>
-  Number.isInteger(looked?.take)
+  lookedShown && Number.isInteger(looked?.take)
     ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
     : null;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
@@ -7547,14 +7595,16 @@ function sayInput() {
     windowed = document.body.dataset.chat === 'open';
   chatPlaceholder ??= prompt.placeholder;
   if (state.dictation?.busy?.('chat')) return;
-  windowWords = windowed ? lookedWords(looked, state.view) : null;
+  // (0.6.811) The words of what is on the screen now; under its veil, the words of the page.
+  windowWords = windowed ? lookedWords(lookedShown ? looked : null, state.view) : null;
   prompt.placeholder = windowWords ?? chatPlaceholder;
-  // The picture of what is looked at, stuck to the microphone of the input (moodix.css); none in the page Chat.
+  // The picture of what is looked at, stuck to the microphone of the input (moodix.css). (0.6.811) In the page Chat
+  // too (it had none there), under its veil; a node of its own, for its bubble.
   const mic = $('dictate'),
-    picture = windowed && looked?.thumb ? looked.thumb : '';
+    picture = lookPicture(inputLook);
   mic.classList.toggle('has-look', Boolean(picture));
-  if (picture) mic.style.setProperty('--looked', `url("${picture.replace(/"/g, '%22')}")`);
-  else mic.style.removeProperty('--looked');
+  if (!picture) inputLook.remove();
+  else if (picture.parentNode !== mic) mic.append(picture);
   $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
 }
 /**
@@ -7578,16 +7628,9 @@ function sayAtelierMic() {
     }
     parts.push(wave);
   } else parts.push(icon('mic'));
-  if (looked?.thumb) {
-    const picture = node('img', 'conv-dictate-picture');
-    picture.src = looked.thumb;
-    picture.alt = '';
-    parts.push(picture);
-  } else if (looked?.media === 'audio') {
-    const sound = node('span', 'conv-dictate-sound');
-    sound.append(icon('wave'));
-    parts.push(sound);
-  }
+  // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
+  const picture = lookPicture(pillLook);
+  if (picture) parts.push(picture);
   atelierMic.replaceChildren(...parts);
   // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
   const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
@@ -7884,7 +7927,9 @@ state.corner = {
   place: placeCorner,
   made: madeNow,
   looked: lookedNow,
-  lookedTake,
+  // (0.6.811) What a message says of it (`screen`, `before`); the page or the screen of the Studio changed.
+  sent: studioScreen => lookedSent(looked, lookedOn(), studioScreen),
+  screen: sayLook,
   mark: body => markTakes(body, node, icon),
   opened: windowOpened,
   say: sayPill,

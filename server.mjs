@@ -1502,7 +1502,8 @@ export async function createApplication({
       // After the references, the latest take of the conversation and the one on the user's screen
       // (`screen`, from the page): told nowhere, « la dernière prise » was read as the one before,
       // and a remark on a video just made was answered with an image (17/11).
-      const told = context + takesContext(runs, body.messages, body.screen),
+      // (0.6.811) And the one looked at before, no longer on screen (`lookedBefore`): a fact, in a line.
+      const told = context + takesContext(runs, body.messages, body.screen, body.lookedBefore),
         last = (body.messages ?? []).findLastIndex(message => message?.role === 'user' && !message.internal),
         said = payload.messages[last];
       if (told && said)
@@ -1518,7 +1519,16 @@ export async function createApplication({
     // exchange or the user's message name (lib/listed-takes.mjs), no longer every one made since the
     // conversation began. A large model is given no list: its tools are the same at every request.
     const listed = (takes = []) =>
-      wording === CAPABLE ? { runs, takes } : listedSources({ runs, takes, messages: body.messages, screen: screenOf(body.screen) });
+      wording === CAPABLE
+        ? { runs, takes }
+        : listedSources({
+            runs,
+            takes,
+            messages: body.messages,
+            screen: screenOf(body.screen),
+            // (0.6.811) The take looked at before, no longer on screen: listed as it was when it was sent as `screen`.
+            before: screenOf(body.lookedBefore),
+          });
     if (
       toolConfig.enabled &&
       body.tools !== false &&

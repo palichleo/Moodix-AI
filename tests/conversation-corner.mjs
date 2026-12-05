@@ -9,10 +9,14 @@ import {
   dictatedText,
   firstWindow,
   fitWindow,
+  lookedBubble,
+  lookedOnScreen,
+  lookedSent,
   lookedWords,
   markTakes,
   pillView,
   resized,
+  sameLook,
   setupConvWindow,
   setupPill,
   takeMark,
@@ -67,6 +71,52 @@ test('the words of the input follow what is looked at (planche Invites)', () => 
   assert.equal(lookedWords({ todo: true, media: 'audio', after: 97 }), 'Et le son après la 97 ?');
   assert.equal(lookedWords({ todo: true, media: 'video', after: 97 }), 'Et la prise après la 97 ?');
   assert.equal(lookedWords({ todo: true, media: 'video' }), 'Et la prise à créer ?');
+});
+
+test('(0.6.811) what was looked at last: on the screen now or no longer, its bubble, what a message says of it', () => {
+  const studio = { media: 'image', take: 186, id: 'r186', from: 'studio', thumb: '/t/186' },
+    archives = { media: 'video', take: 65, id: 'r65', from: 'library', thumb: '/t/65' },
+    shows = look => look.id === 'r186';
+  // A take of the Studio: while the Studio is the page and its screen shows it. Never in the Archives nor in the Chat.
+  assert.equal(lookedOnScreen(studio, 'studio', shows), true);
+  assert.equal(lookedOnScreen(studio, 'studio', () => false), false, 'the bobine, a creation being made, another take');
+  assert.equal(lookedOnScreen(studio, 'library', shows), false);
+  assert.equal(lookedOnScreen(studio, 'chat', shows), false);
+  assert.equal(lookedOnScreen(studio, 'studio'), false);
+  // A take opened in the Archives: while the Archives are the page.
+  assert.equal(lookedOnScreen(archives, 'library', shows), true);
+  assert.equal(lookedOnScreen(archives, 'studio', shows), false);
+  assert.equal(lookedOnScreen(archives, 'chat'), false);
+  assert.equal(lookedOnScreen(null, 'studio', () => true), false);
+  // Its bubble: few words, both states.
+  assert.equal(lookedBubble(studio, true), 'Vous regardez l’image 186');
+  assert.equal(lookedBubble(studio, false), 'Vous regardiez l’image 186');
+  assert.equal(lookedBubble(archives, false), 'Vous regardiez la vidéo 65');
+  assert.equal(lookedBubble({ media: 'audio', take: 97 }, true), 'Vous regardez le son 97');
+  assert.equal(lookedBubble({ media: 'object' }, true), 'Vous regardez l’objet');
+  assert.equal(lookedBubble({ todo: true, media: 'audio', after: 97 }, true), 'Vous regardez le son à créer');
+  assert.equal(lookedBubble({ todo: true, media: 'video', suite: 86 }, false), 'Vous regardiez la prise à créer');
+  assert.equal(lookedBubble(null, true), '');
+  // The same one clicked again is the same (its picture may have come since); from another place, another.
+  assert.equal(sameLook(studio, { ...studio, thumb: '' }), true);
+  assert.equal(sameLook(studio, { ...studio, from: 'library' }), false);
+  assert.equal(sameLook(studio, { ...studio, take: 185, id: 'r185' }), false);
+  assert.equal(sameLook(null, null), true);
+  assert.equal(sameLook(studio, null), false);
+  // What a message says of it: on the screen now, it is `screen`; no longer, `before`, and the screen is the Studio's.
+  assert.deepEqual(lookedSent(studio, true, { take: 186, media: 'image' }), { screen: { take: 186, media: 'image' }, before: null });
+  assert.deepEqual(lookedSent(studio, false, { take: 187, media: 'image' }), {
+    screen: { take: 187, media: 'image' },
+    before: { take: 186, media: 'image' },
+  });
+  assert.deepEqual(lookedSent(studio, false, null), { screen: null, before: { take: 186, media: 'image' } });
+  assert.deepEqual(lookedSent(archives, true, null), { screen: { take: 65, media: 'video' }, before: null });
+  // The Studio shows it all the same (another one was clicked in the Archives meanwhile, then this one came back): once.
+  assert.deepEqual(lookedSent(studio, false, { take: 186, media: 'image' }), { screen: { take: 186, media: 'image' }, before: null });
+  // Nothing looked at, or a take to create (no number): the screen of the Studio alone, as before.
+  assert.deepEqual(lookedSent(null, false, { take: 4, media: 'video' }), { screen: { take: 4, media: 'video' }, before: null });
+  assert.deepEqual(lookedSent({ todo: true, media: 'video', take: null }, true, null), { screen: null, before: null });
+  assert.deepEqual(lookedSent(null, false), { screen: null, before: null });
 });
 
 test('a dictation of the atelier is sent as one message: its length, each piece after the take it is about', () => {
@@ -257,6 +307,54 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
   assert.match(app, /\$\('conv-title-text'\)\.textContent = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  pill\.show\(/);
   assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
+});
+
+test('(0.6.811) the picture of what was looked at follows in every page: in colours on the screen, under a grey veil after', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [app, css, studio, media] = await Promise.all([read('app.js'), read('moodix.css'), read('studio.mjs'), read('media-window.mjs')]);
+  // Arriving in the Archives no longer forgets it: said again (under its veil), never set to nothing.
+  assert.doesNotMatch(app, /if \(arriving\) state\.corner\?\.looked\(null\)/);
+  assert.match(app, /delete document\.body\.dataset\.chat;\n        projectUI\.render\(\);\n(?:        \/\/[^\n]*\n)+        state\.corner\?\.screen\(\);\n        void libraryUI\.show/);
+  // Where it was clicked: the Studio says so; a take shown by the window of a media in the Archives (opened, ‹ ›).
+  assert.match(app, /onLooked: looked => state\.corner\?\.looked\(looked && \{ \.\.\.looked, from: 'studio' \}\),/);
+  assert.match(app, /onScreen: \(\) => state\.corner\?\.screen\(\),/);
+  assert.match(app, /onShown: \(record, index\) => \{\n    if \(state\.view !== 'library'\) return;/);
+  assert.match(app, /from: 'library',\n    \}\);\n  \},/);
+  assert.match(media, /shown = \{ record, index, key: entry\.key, media \};\n    onShown\(record, index\);/);
+  // The Studio: each click said (the page tells the same one from another), what its screen shows asked each time it
+  // changes, and no take said on the screen while the bobine is there.
+  assert.match(studio, /function lookAt\(next\) \{\n    regarded = next \? JSON\.parse\(JSON\.stringify\(next\)\) : null;\n    onLooked\(regarded\);\n  \}/);
+  assert.match(studio, /montage\.backChanged\?\.\(\);\n    onScreen\(\);\n  \}/);
+  assert.match(
+    studio,
+    /showsLook: look =>\n      Boolean\(look\) && \(look\.todo \? bound\?\.id === look\.id : screenOn === 'media' && onStage\(\)\?\.id === look\.id\),/,
+  );
+  assert.match(studio, /const record = screenOn === 'media' \? onStage\(\) : null,/);
+  // An image without a thumbnail kept yet: the image itself beside the microphone.
+  assert.match(studio, /thumb: output\.thumbUrl \|\| output\.previewUrl \|\| \(mediaOf\(record\) === 'image' \? output\.originalUrl : ''\) \|\| '',/);
+  // The same one clicked again writes no second chip; the context of a dictation and the words of the input are those
+  // of what is on the screen now.
+  assert.match(app, /const again = sameLook\(next \?\? null, looked\);\n  looked = next \?\? null;\n  lookedShown = lookedOn\(\);/);
+  assert.match(app, /if \(!again && document\.body\.dataset\.chat === 'open' && Number\.isInteger\(looked\?\.take\) && prompt\.value\.trim\(\)\) \{/);
+  assert.match(app, /const dictationContext = \(\) =>\n  lookedShown && Number\.isInteger\(looked\?\.take\)/);
+  assert.match(app, /windowWords = windowed \? lookedWords\(lookedShown \? looked : null, state\.view\) : null;/);
+  // One node in each microphone (the pill's, the input's, in the Chat too), its veil and its bubble with its state.
+  assert.match(app, /frame\.className = 'conv-look' \+ \(looked\.thumb \? '' : ' conv-dictate-sound'\) \+ \(lookedShown \? '' : ' is-before'\);/);
+  assert.match(app, /frame\.title = lookedBubble\(looked, lookedShown\);/);
+  assert.match(app, /picture = lookPicture\(inputLook\);\n  mic\.classList\.toggle\('has-look', Boolean\(picture\)\);/);
+  assert.match(app, /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n  atelierMic\.replaceChildren\(\.\.\.parts\);/);
+  assert.doesNotMatch(app, /--looked/);
+  assert.doesNotMatch(css, /--looked|#dictate\.has-look::after/);
+  assert.match(css, /\.conv-look \{\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  overflow: hidden;/);
+  assert.match(css, /\.conv-look\.is-before:not\(\.conv-dictate-sound\) \{\n  background: #6f6d75;\n\}/);
+  assert.match(css, /\.conv-look\.is-before > \.conv-dictate-picture \{\n  filter: grayscale\(1\);\n  opacity: 0\.42;\n\}/);
+  assert.match(css, /\n#chat-form #dictate\.has-look,\nhtml body:is\(\[data-view='studio'\], \[data-view='library'\]\)\[data-chat='open'\] #chat-panel#chat-panel #dictate\.has-look \{\n  display: inline-flex;/);
+  // What a message says of it: the screen now, and the one looked at before apart; said again when the page changes.
+  assert.match(app, /\{ screen, before: lookedBefore \} = state\.corner\?\.sent\(studioScreen\) \?\? \{ screen: studioScreen, before: null \},/);
+  assert.match(app, /\.\.\.\(screen \? \{ screen \} : \{\}\),\n            \.\.\.\(lookedBefore \? \{ lookedBefore \} : \{\}\),/);
+  assert.match(app, /sent: studioScreen => lookedSent\(looked, lookedOn\(\), studioScreen\),\n  screen: sayLook,/);
+  assert.match(app, /function sayPill\(\) \{\n  sayCompris\(\);\n(?:  \/\/[^\n]*\n)+  sayLook\(\);/);
 });
 
 test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, its input, a dictation said above its bubble', async () => {

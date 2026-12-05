@@ -3859,10 +3859,31 @@ try {
           tile?.click();
           return Boolean(tile);
         })()`),
-      // (A take of this copy may have no number: « Et l’image ? »; nor a thumbnail kept, its tile drawing its own: the
-      // picture beside the microphone is checked by tests/conversation-corner.mjs.)
-      () => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`),
-      { within: 1500 },
+      // (A take of this copy may have no number: « Et l’image ? ».) (0.6.811) Its picture beside both microphones (the
+      // pill's, the input's) even without a thumbnail kept (the image itself then), in colours, its bubble « Vous
+      // regardez l’image n »; the pill and the dictation where they were, the microphone at 11 px of its edge.
+      async () => {
+        if (!(await until(() => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`), 1500)))
+          return false;
+        const said = await js(`(() => {
+          const wrong = [];
+          for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+            const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+            if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : pas d’image à côté du micro'); continue; }
+            const box = frame.getBoundingClientRect(), style = getComputedStyle(picture);
+            if (frame.classList.contains('is-before') || style.filter !== 'none' || style.opacity !== '1') wrong.push(name + ' : l’image n’est pas en couleurs');
+            if (Math.round(box.width) !== 22 || Math.round(box.height) !== 22) wrong.push(name + ' : l’image ne fait pas 22 px');
+            if (!/^Vous regardez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
+            const mic = document.querySelector(host).getBoundingClientRect();
+            if (box.left < mic.left || box.right > mic.right + 0.5 || box.top < mic.top || box.bottom > mic.bottom) wrong.push(name + ' : l’image sort de son bouton');
+          }
+          return wrong;
+        })()`);
+        const corner = await js(CORNER);
+        if (corner.wrong || !corner.look) said.push('pastille : ' + (corner.wrong || 'sans image'));
+        for (const what of said) problems.push([step, 'état', what]);
+        return said.length === 0;
+      },
     );
     await run(
       'Conversation : Échap replie la petite fenêtre, le focus sur la pastille',
@@ -3884,30 +3905,59 @@ try {
       { within: 1500 },
     );
     // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
-    // says so (« Que voulez-vous faire ? »), the dictation is the microphone alone. The room has neither the light of
-    // the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its neutral halo at the top,
-    // its grain.
+    // says so (« Que voulez-vous faire ? »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
+    // microphones, under its grey veil, its bubble « Vous regardiez l’image n » (the dictation was the microphone
+    // alone, the take forgotten); the pill and the dictation at the same place as in the Studio with it. The room has
+    // neither the light of the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its
+    // neutral halo at the top, its grain.
+    const VEILED = `(() => {
+      const wrong = [];
+      for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+        if (!document.querySelector(host)?.getClientRects().length) continue;
+        const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+        if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : l’image de la prise regardée n’a pas suivi'); continue; }
+        const style = getComputedStyle(picture);
+        if (!frame.classList.contains('is-before') || !/grayscale\\(1\\)/.test(style.filter) || !(Number(style.opacity) < 0.6) ||
+          getComputedStyle(frame).backgroundColor === 'rgba(0, 0, 0, 0)')
+          wrong.push(name + ' : l’image n’est pas sous son voile gris');
+        if (!/^Vous regardiez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
+      }
+      return wrong;
+    })()`;
+    let studioCorner = null;
     await run(
-      'Archives : rien de cliqué en arrivant, le micro seul, la lumière neutre',
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Que voulez-vous faire ? », la lumière neutre',
       async () => {
+        studioCorner = await js(CORNER);
         if (!(await click('#library-open'))) return false;
-        await wait(600);
+        await arrived('library');
         return click('#agent-open');
       },
-      () =>
-        js(`(() => {
-          const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
-            root = document.documentElement,
-            before = root.dataset.lighting;
-          root.dataset.lighting = 'irisee';
-          const iris = shown('.room-iris');
-          root.dataset.lighting = before;
-          return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
-            && !document.querySelector('#top-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
-            && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
-            && !iris && shown('.room-archives') && shown('.room-grain');
-        })()`),
-      { within: 1500 },
+      async () => {
+        const light = await until(
+          () =>
+            js(`(() => {
+              const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
+                root = document.documentElement,
+                before = root.dataset.lighting;
+              root.dataset.lighting = 'irisee';
+              const iris = shown('.room-iris');
+              root.dataset.lighting = before;
+              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
+                && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
+                && !iris && shown('.room-archives') && shown('.room-grain');
+            })()`),
+          1500,
+        );
+        const said = await js(VEILED),
+          corner = await js(CORNER);
+        if (corner.wrong || !corner.look) said.push('pastille : ' + (corner.wrong || 'sans image'));
+        // (Their place and their size: the pill is lit while its window is open, its colours are not compared here.)
+        else if (studioCorner?.look && studioCorner.at.split(' · ')[0] !== corner.at.split(' · ')[0])
+          said.push(`la pastille et la dictée changent du Studio (${studioCorner.at}) aux Archives (${corner.at}), l’image à côté du micro`);
+        for (const what of said) problems.push([step, 'état', what]);
+        return Boolean(light) && said.length === 0;
+      },
     );
     await run(
       'Archives : Échap replie la petite fenêtre',
@@ -3920,6 +3970,42 @@ try {
       },
       () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
       { within: 1500 },
+    );
+    // (0.6.811) What was looked at follows in the Chat too: in the microphone of its input, under its veil (the Chat
+    // has no pill), the foot of the input whole; back in the Studio, whose screen still shows it, in colours again.
+    // Then the Archives, as the steps after this one find them.
+    await run(
+      'Média regardé : sous son voile dans le Chat, en couleurs au retour dans le Studio',
+      async () => {
+        await click('#chat-open');
+        return arrived('chat');
+      },
+      async () => {
+        await wait(200);
+        const wrong = await js(VEILED);
+        wrong.push(...(await js(`(() => {
+          const mic = document.getElementById('dictate'), frame = mic.querySelector(':scope > .conv-look'),
+            form = document.getElementById('chat-form').getBoundingClientRect(), send = document.getElementById('send').getBoundingClientRect();
+          if (!frame?.getClientRects().length) return ['Chat : pas d’image dans le micro de la saisie'];
+          const box = mic.getBoundingClientRect(), look = frame.getBoundingClientRect(), found = [];
+          if (box.left < form.left || box.right > send.left + 0.5 || box.bottom > form.bottom) found.push('Chat : le micro et son image sortent du pied de la saisie');
+          if (look.left < box.left || look.right > box.right + 0.5 || Math.abs(look.top + look.height / 2 - (box.top + box.height / 2)) > 0.6)
+            found.push('Chat : l’image n’est pas dans son bouton, à mi-hauteur');
+          return found;
+        })()`)));
+        await click('#studio-open');
+        await arrived('studio');
+        await wait(300);
+        const back = await js(`(() => {
+          const frame = document.querySelector('#top-agent .conv-dictate > .conv-look'), said = frame?.dataset.tip || frame?.title || '';
+          return !frame ? 'absente' : frame.classList.contains('is-before') ? 'encore sous son voile' : /^Vous regardez /.test(said) ? '' : 'en couleurs, sa bulle « ' + said + ' »';
+        })()`);
+        if (back) wrong.push('Studio, au retour : l’image ' + back);
+        await click('#library-open');
+        await arrived('library');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
     );
   }
   /**

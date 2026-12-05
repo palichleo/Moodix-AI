@@ -27601,6 +27601,29 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-dictate-sound {
   display: inline-flex;
 }
+/* (0.6.811, Léo le 05/12) L'image de ce qu'on a regardé en dernier, à côté du micro (la pastille, la saisie de la
+   petite fenêtre et du Chat) : en couleurs tant qu'elle est à l'écran, sous un voile gris dès qu'elle n'y est
+   plus. */
+.conv-look {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.conv-look.is-before:not(.conv-dictate-sound) {
+  background: #6f6d75;
+}
+.conv-look.is-before > .conv-dictate-picture {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+.conv-look.is-before > svg {
+  opacity: 0.45;
+}
 .conv-wave {
   display: inline-flex;
   align-items: center;
@@ -28182,20 +28205,15 @@ button.compris-take.is-choice:focus-visible {
 .compris.is-asking[data-state='declined'] {
   opacity: 0.6;
 }
-/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton). */
+/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton).
+   (0.6.811) Dans le Chat aussi ; l'image est un élément (.conv-look), avec sa bulle. */
+#chat-form #dictate.has-look,
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
   display: inline-flex;
   align-items: center;
   width: auto;
   padding: 0 4px 0 8px;
   gap: 6px;
-}
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look::after {
-  content: '';
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--looked) center / cover no-repeat;
 }
 /* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
 /* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
