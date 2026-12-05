@@ -14,6 +14,8 @@ import { voiceLine } from './cast-voice.mjs';
 /** Une prise que la Distribution prend pour image : une image (pas une vidéo, un son ni un objet 3D). */
 const isPicture = record => Boolean(record) && (record.mediaType ?? 'image') === 'image' && !record.bobineTodo;
 const SAVE_DELAY = 600;
+// (0.6.741) Le temps d'un double clic : « Retirer ? » n'est confirmé qu'au-delà.
+const CONFIRM_DELAY = 400;
 const SECTIONS = [
   ['character', 'Personnages', 'Ajouter un personnage'],
   ['place', 'Lieux', 'Ajouter un lieu'],
@@ -73,8 +75,11 @@ export function setupDistribution({
   // « Personnage » ou « Lieu » (id → leur premier nom), retirés si la fiche se ferme sans qu'on y ait rien mis ; la
   // fiche où l'on décrit le membre.
   const making = new Map(),
-    fresh = new Map();
-  let describing = null;
+    fresh = new Map(),
+    // (0.6.741) Les noms demandés au serveur et pas encore gardés ; un membre sans image en train d'être ajouté.
+    claimed = new Set();
+  let describing = null,
+    adding = false;
 
   const button = (className, text, onclick, glyph, tip = '') => {
     const control = node('button', className);
@@ -193,7 +198,7 @@ export function setupDistribution({
   }
   /** Le premier nom libre : « Personnage 1 », « Lieu 2 ». */
   function freeName(kind) {
-    const taken = new Set((members ?? []).flatMap(item => [item.name, ...item.aliases].map(folded)));
+    const taken = new Set([...(members ?? []).flatMap(item => [item.name, ...item.aliases].map(folded)), ...claimed]);
     for (let n = 1; ; n++) {
       const name = `${KIND_WORDS[kind]} ${n}`;
       if (!taken.has(folded(name))) return name;
@@ -204,11 +209,27 @@ export function setupDistribution({
    * section) ; sans prise, sans image. Sa fiche s'ouvre, son nom choisi pour être tapé.
    */
   async function fromTake(record, kind = 'character') {
+    // (0.6.741, relecture) Un double clic sur « + » : un seul membre (le second clic demandait le même
+    // « Personnage 1 », refusé par le serveur, et le disait).
+    if (!record && adding) return;
+    if (!record) adding = true;
+    try {
+      await made(record, kind);
+    } finally {
+      if (!record) adding = false;
+    }
+  }
+  async function made(record, kind) {
     if (members === null) await load();
     if ((members ?? []).length >= CAST_LIMITS.members)
       return void notice(`La distribution d’un projet prend ${CAST_LIMITS.members} personnages et lieux au plus.`);
     if (record && !isPicture(record)) return void notice('Seule une image peut faire un personnage ou un lieu.');
-    const kept = await save({ kind, name: freeName(kind), ...(record ? { pictures: [sourceOf(record)] } : {}) });
+    // (0.6.741) Deux images glissées coup sur coup : deux noms libres, pas deux fois le même.
+    const name = freeName(kind);
+    claimed.add(folded(name));
+    const kept = await save({ kind, name, ...(record ? { pictures: [sourceOf(record)] } : {}) }).finally(() =>
+      claimed.delete(folded(name)),
+    );
     if (!kept) return;
     if (!record) fresh.set(kept.id, kept.name);
     redraw();
@@ -381,6 +402,12 @@ export function setupDistribution({
     page?.addEventListener?.('keydown', keys, true);
     // (0.6.695) La fenêtre redimensionnée : la fiche reste contre sa carte.
     page?.addEventListener?.('resize', placeSheet);
+    // (0.6.741, relecture) Et quand elle grandit après avoir été placée (sa ligne « Voix » lue un moment plus tard,
+    // « La décrire », une erreur) : en 675 px de haut, son bas sortait de la fenêtre.
+    if (typeof page?.ResizeObserver === 'function') {
+      sheet.watch = new page.ResizeObserver(() => placeSheet());
+      sheet.watch.observe(pane);
+    }
     redrawCards();
   }
   function placeSheet() {
@@ -391,6 +418,7 @@ export function setupDistribution({
   function closeSheet({ refocus = false } = {}) {
     if (!sheet) return;
     const { id, pane } = sheet;
+    sheet.watch?.disconnect?.();
     // (0.6.695) Un membre créé vide, laissé tel quel (ni image, ni ligne, ni autre nom, pas d'image en train d'être faite) :
     // il n'est pas gardé.
     const left = draftOf(id),
@@ -416,8 +444,16 @@ export function setupDistribution({
     page?.removeEventListener?.('keydown', keys, true);
     page?.removeEventListener?.('resize', placeSheet);
     redrawCards();
-    if (unused) return void remove(left);
+    // (0.6.741, relecture) Sa carte n'existe plus : le focus revient au « + » de sa section (il restait sur la page).
+    if (unused) return void remove(left).then(() => refocus && focusAdd(left.kind));
     if (refocus) cardEl(id)?.focus?.();
+  }
+  /** Le « + » d'où vient un membre de ce genre : celui de sa section, ou celui de la Distribution vide. */
+  function focusAdd(kind) {
+    const add =
+      shown?.querySelector?.(`.cast-section[data-kind="${kind}"] .cast-add`) ??
+      shown?.querySelectorAll?.('.cast-empty-add')?.[kind === 'place' ? 1 : 0];
+    add?.focus?.();
   }
   const outside = event => {
     if (!sheet) return;
@@ -482,8 +518,14 @@ export function setupDistribution({
     let asking = false;
     const trash = button('cast-sheet-tool cast-sheet-remove', '', () => {
       // Deux fois : « Retirer ? », puis retiré. Ses prises gardent leur texte.
+      // (0.6.741, relecture) Le second clic compte un moment après le premier : un double clic retirait le membre, sans
+      // retour possible.
+      if (asking === 'soon') return;
       if (!asking) {
-        asking = true;
+        asking = 'soon';
+        timers.set(() => {
+          if (asking === 'soon') asking = true;
+        }, CONFIRM_DELAY);
         trash.classList.add('is-asking');
         trash.replaceChildren(node('span', '', 'Retirer ?'));
         trash.title = `Retirer ${member.name} de la distribution : ses prises gardent leur texte`;

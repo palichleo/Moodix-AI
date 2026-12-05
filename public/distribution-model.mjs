@@ -60,6 +60,22 @@ export function namesOf(member) {
  * deux se chevauchent.
  */
 export function mentions(text, members) {
+  // (0.6.744, relecture) Gardées pour la même liste de membres (la page en fait une nouvelle à chaque changement de la
+  // Distribution) : la bobine relit le texte de chaque prise à chaque changement, 50 ms pour 200 prises et 50 membres.
+  const list = Array.isArray(members) ? members : null,
+    key = String(text ?? ''),
+    kept = list && mentioned.get(list);
+  if (kept?.has(key)) return kept.get(key);
+  const found = Object.freeze(mentionsOf(key, members));
+  if (list) {
+    const known = kept ?? new Map();
+    if (known.size >= 2000) known.clear();
+    mentioned.set(list, known.set(key, found));
+  }
+  return found;
+}
+const mentioned = new WeakMap();
+function mentionsOf(text, members) {
   const source = String(text ?? ''),
     flat = folded(source),
     // (Le texte replié garde la longueur du texte tant qu'il n'a ni accent décomposé ni espaces doubles : on cherche
