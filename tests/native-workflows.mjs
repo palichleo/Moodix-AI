@@ -654,9 +654,12 @@ test('LTX 2.5: a setting read with an input only is a setting of the takes that 
   const here = { resolve: async id => ({ path: join(tmpdir(), id) }) };
   const slot = role => shipped.references.find(item => item.role === role).id,
     given = (...roles) => roles.map((role, image) => ({ input: slot(role), image }));
-  const conditional = ['start_strength', 'end_strength', 'image_compression', 'overlap_frames'];
+  // (0.6.721) « Suivre le son », read with a reply only (runner/video/dialogue.py).
+  const conditional = ['start_strength', 'end_strength', 'image_compression', 'overlap_frames', 'follow_sound'];
   const cases = [
     [[], []],
+    [['dialogue'], ['follow_sound']],
+    [['start_image', 'dialogue'], ['start_strength', 'image_compression', 'follow_sound']],
     [['start_image'], ['start_strength', 'image_compression']],
     [['end_image'], ['end_strength', 'image_compression']],
     [['start_image', 'end_image'], ['start_strength', 'end_strength', 'image_compression']],
@@ -688,7 +691,8 @@ test('LTX 2.5: a setting read with an input only is a setting of the takes that 
   assert.equal('end_strength' in parameters, false);
   assert.equal('overlap_frames' in parameters, false);
   // What says why is said in the editor of the workflow and under the setting in a proposal.
-  for (const key of conditional) assert.match(family('ltx25').parameters[key].help, /^.*Sans (image|vidéo)[^.]*, ce réglage n’est pas lu\.$/);
+  for (const key of conditional)
+    assert.match(family('ltx25').parameters[key].help, /^.*Sans (image|vidéo|réplique)[^.]*, ce réglage n’est pas lu\.$/);
   assert.deepEqual(family('minimax_h3').parameters.overlap_frames.onlyWith, { role: 'source_video' });
 });
 

@@ -133,6 +133,10 @@
     "overlap_frames": {
       "policy": "fixed",
       "value": 9
+    },
+    "follow_sound": {
+      "policy": "fixed",
+      "value": 3
     }
   },
   "loras": [
@@ -181,6 +185,12 @@
       "role": "msr_image",
       "required": false,
       "name": "Sujet 2"
+    },
+    {
+      "id": "dialogue",
+      "role": "dialogue",
+      "required": false,
+      "name": "Réplique"
     }
   ],
   "profiles": {

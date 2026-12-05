@@ -203,6 +203,13 @@
       "onlyWith": { "role": "source_video" },
       "help": "Images de la vidéo source reprises au début de la suite, pour la raccorder. Sans vidéo à prolonger, ce réglage n’est pas lu."
     },
+    "follow_sound": {
+      "type": "number",
+      "min": 1,
+      "max": 5,
+      "onlyWith": { "role": "dialogue" },
+      "help": "À quel point l’image suit la réplique : 1, comme une vidéo ordinaire ; 3, ce que conseille Lightricks (un peu plus long). Sans réplique, ce réglage n’est pas lu."
+    },
     "msr_frames": {
       "type": "integer",
       "choices": [25, 33]
@@ -252,6 +259,13 @@
       "max": 2,
       "label": "Vidéo de référence",
       "note": "Lue par un IC-LoRA (CrossView-Warp : le rendu déformé, puis la vidéo filmée), dans cet ordre. Aucun verbe ne la propose encore."
+    },
+    "dialogue": {
+      "as": "dialogue",
+      "media": "audio",
+      "max": 1,
+      "label": "Réplique",
+      "note": "(0.6.721) Un son que la vidéo dit : tenu en entier pendant le calcul, l’image dessinée sur lui (runner/video/dialogue.py). La vidéo dure ce que dure le son ; son fichier garde ce son-là. Pas avec une vidéo à prolonger."
     }
   },
   "loras": {
@@ -357,6 +371,10 @@
       "image_compression": {
         "policy": "fixed",
         "value": 18
+      },
+      "follow_sound": {
+        "policy": "fixed",
+        "value": 3
       }
     },
     "profiles": {
@@ -422,9 +440,15 @@
         "role": "reference_video",
         "required": false,
         "name": "Vidéo de référence 2"
+      },
+      {
+        "id": "dialogue",
+        "role": "dialogue",
+        "required": false,
+        "name": "Réplique"
       }
     ]
   },
-  "exclusive": [["source"], ["reference"]],
+  "exclusive": [["source"], ["reference", "dialogue"]],
   "chatFirst": ["create_video", "extend_video"]
 }
