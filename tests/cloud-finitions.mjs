@@ -8,6 +8,8 @@ import { createApplication } from '../server.mjs';
 import { fakeOpenRouter, fakeRunware } from './fixtures/fake-cloud.mjs';
 import { CloudCreations, lostSaid } from '../lib/cloud/creations.mjs';
 import { RemoteModels } from '../lib/remote-models.mjs';
+import { ModelChoices } from '../lib/model-choices.mjs';
+import { ModelDirector } from '../lib/model-director.mjs';
 import { cloudBilled } from '../public/studio-cloud.mjs';
 
 /**
@@ -315,6 +317,41 @@ test('(C-1) par le serveur : la connexion de chat d’OpenRouter changée de cl�
   const saved = await api('/api/remote/save', { ...OPENROUTER, key: 'sk-or-autre' });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal((await api('/api/cloud')).body.creating, false);
+});
+
+test('(S5) un modèle CLOUD dont le prix ne se lit pas est grisé avec sa raison, jamais « prêt »', async t => {
+  const seedance = {
+    account: 'openrouter',
+    providerModel: 'bytedance/seedance-2.0-mini',
+    name: 'ByteDance: Seedance 2.0 Mini',
+    media: 'video',
+    description: 'A video model.',
+    uses: {
+      create_video: {
+        roles: {},
+        media: {},
+        apart: [],
+        needs: [],
+        fromComputer: { video: false, audio: false },
+        durations: { min: 4, max: 15 },
+        formats: ['16:9'],
+      },
+    },
+  };
+  const choices = new ModelChoices(await folder(t)),
+    cloud = {
+      creating: async () => true,
+      models: async () => [seedance],
+      priceAll: async () => {
+        throw Error('catalogue illisible');
+      },
+    },
+    director = new ModelDirector({ workflows: { list: async () => [] }, choices, cloud });
+  await choices.setAdded('cloud:seedance-2-0-mini', true);
+  const entry = (await director.state()).entries.find(item => item.id === 'cloud:seedance-2-0-mini');
+  assert.equal(entry.ready, false);
+  assert.equal(entry.reason, 'Prix inconnu avant la création : jamais proposé');
+  assert.equal(entry.priceFrom, null);
 });
 
 test('(R2-10) la fin d’une création du Studio facturée plus que l’accord le dit sous l’écran', () => {

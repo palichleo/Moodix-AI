@@ -7,7 +7,7 @@
  *    ligne » (ChatGPT, Claude, OpenRouter, « Autre service (adresse) »), with the flows of Paramètres › Moodix AI
  *    (remote-llm-ui.mjs) shown here. Where the model runs (GPU, CPU) is not asked: its default, changed in the
  *    settings.
- * 2. « Où ranger les modèles ? »: the folder of the models, the free room of its disk, « Changer ».
+ * 2. « Où ranger les modèles ? »: the folder of the models, the free room of its disk, « Localiser ».
  * 3. « Installation »: a line each (the engine of the chat for a model of this computer, the dictation, Python and its
  *    libraries where they can be prepared) and a bar for the whole. « Continuer » stays active: the installation goes
  *    on, and « Installation n % » stays at the top right of the next screens.
@@ -296,7 +296,8 @@ export function setupFirstLaunch({
           'file',
           model ? baseName(model.path) : 'Aucun fichier choisi',
           model ? 'GGUF' + (model.size ? ' · ' + sizeText(model.size) : '') : 'un fichier GGUF de cet ordinateur',
-          button('fl-act', model ? 'Changer' : 'Parcourir…', () => void pick('model'), { disabled: picking }),
+          // (0.6.749) « Localiser » for a file or a folder, « Changer » for a choice (the rule of 5/12).
+          button('fl-act', model ? 'Localiser' : 'Parcourir…', () => void pick('model'), { disabled: picking }),
         ),
         row(
           'eye',
@@ -346,7 +347,7 @@ export function setupFirstLaunch({
           'folder',
           folder.path || '…',
           'images, vidéos, sons et dictée',
-          button('fl-act', 'Changer', () => void chooseFolder(), { disabled: Boolean(busy) }),
+          button('fl-act', 'Localiser', () => void chooseFolder(), { disabled: Boolean(busy) }),
         ),
       );
       if (folder.total > 0) {
