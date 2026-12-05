@@ -74,6 +74,9 @@ class Fake {
       add: (...more) => (this.className = [...new Set([...names(), ...more])].join(' ')),
       remove: (...less) => (this.className = names().filter(name => !less.includes(name)).join(' ')),
       contains: name => names().includes(name),
+      // (0.6.841) As the tile of a take sets its looks (take-tile.mjs).
+      toggle: (name, on = !names().includes(name)) =>
+        void (this.className = (on ? [...new Set([...names(), name])] : names().filter(one => one !== name)).join(' ')),
     };
   }
 }
@@ -174,6 +177,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     // (0.6.604, l'atelier, étape 4) The files of a bobine made again by the server after each change kept, in the
     // background (lib/reel-export.mjs): asked, never waited for.
     if (route === 'montages/autoexport') return { json: async () => ({ state: 'waiting' }) };
+    // (0.6.841) A mark of a take kept by the server (POST /api/gallery/mark), as for the Archives.
+    if (route === 'gallery/mark') return { json: async () => ({}) };
     if (route === 'montages/export') return { json: async () => ({ id: id(500), outputs: [{ take: 18 }] }) };
     // (0.6.154) « Un fichier par prise »: the takes made, in their folder of BOBINES.
     if (route === 'montages/export-takes') {
@@ -241,6 +246,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     refresh: async () => void refreshed++,
     ensureConversation: async () => C,
     showTake: record => calls.push({ route: 'open', body: record.id }),
+    // (0.6.841) A take opened in the window of a take (a click on its tile of the Prises).
+    openTake: record => calls.push({ route: 'window', body: record.id }),
     newId: () => id(made++),
     thumbnail,
     timers: { set: work => queue.push(work), clear: at => (queue[at - 1] = null) },
@@ -347,14 +354,24 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
     'studio-block is-preview montage-screen',
     'studio-block is-output montage-timeline',
   ]);
-  assert.deepEqual(f.said('montage-take-number'), ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']);
+  assert.deepEqual(f.said('library-number-text'), ['1', '2', '3', '4']);
   // (0.6.458, Bobine Pro, B01) An image says what it is by its sign, not by « Image » on black. (0.6.600) Every take by
-  // the icon of its kind, without its length; its kind said to a screen reader.
+  // the icon of its kind, without its length; its kind said to a screen reader. (0.6.841) The tile of the Archives: ▶
+  // in the middle of a clip, nothing for an image, the wave of a sound.
   assert.deepEqual(
-    f.get('montage-take-kind').map(kind => kind.children.map(child => child.className)),
-    [['icon-video'], ['icon-video'], ['icon-image'], ['icon-wave']],
+    f.get('montage-take').map(tile => [
+      tile.dataset.media,
+      find(tile, 'library-sign').flatMap(sign => sign.children.map(child => child.className)),
+      find(tile, 'library-sound').length,
+    ]),
+    [
+      ['video', ['icon-play'], 0],
+      ['video', ['icon-play'], 0],
+      ['image', [], 0],
+      ['audio', [], 1],
+    ],
   );
-  assert.deepEqual(f.get('montage-take').map(tile => tile.attributes['aria-label']), [
+  assert.deepEqual(f.get('montage-take').map(tile => find(tile, 'library-pick')[0].attributes['aria-label']), [
     'Prise 1, vidéo',
     'Prise 2, vidéo',
     'Prise 3, image',
@@ -408,10 +425,10 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
     ['true', false],
   );
   f.get('montage-filter')[3].onclick();
-  assert.deepEqual([f.said('montage-take-number'), f.said('montage-count')], [['Prise 4'], ['4']]);
+  assert.deepEqual([f.said('library-number-text'), f.said('montage-count')], [['4'], ['4']]);
   // (0.6.194) « Images » second, as in the Archives.
   f.get('montage-filter')[1].onclick();
-  assert.deepEqual(f.said('montage-take-number'), ['Prise 3']);
+  assert.deepEqual(f.said('library-number-text'), ['3']);
 });
 
 test('takes laid by a double click or Enter go on their tracks, kept a moment later, once (0.6.137, 0.6.148)', async () => {
@@ -426,7 +443,7 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   assert.deepEqual([f.names(), f.lengths()], [['Prise 1', 'Prise 3'], ['05.00 s', '03.00 s']]);
   // The music on « Audio » (0.6.516; « Piste audio 1 » before), at 60 % (its small bar says it). (0.6.459, Bobine Pro,
   // B01) « PRISE 4 », its wave, its length; its text in its title.
-  const sounds = find(f.root, 'is-sound');
+  const sounds = soundPieces(f);
   assert.deepEqual(sounds.map(piece => [piece.children.map(part => part.textContent), piece.title]), [[['Prise 4', '', '30.00 s'], 'Prise 4']]);
   assert.deepEqual([f.lanes().length, f.lanes()[1].children], [2, sounds]);
   // Placed at the scale of the timeline: ten seconds at least, here the thirty of the music.
@@ -624,7 +641,7 @@ test('the volume of a sound stays in the hand while it is slid; let go, the time
   assert.deepEqual([f.get('montage-timeline')[0], f.pop(), f.slider('Volume')], [timeline, bar, volume]);
   // What it says follows: its figure. (0.6.459, Bobine Pro, B01) The sound on its track says its length, no longer its
   // volume.
-  assert.deepEqual([sound().volume, f.said('montage-pop-figure'), find(find(f.root, 'is-sound')[0], 'montage-piece-length')[0].textContent, volume.style['--fill']], [0.4, ['40 %'], '30.00 s', '0.2']);
+  assert.deepEqual([sound().volume, f.said('montage-pop-figure'), find(soundPieces(f)[0], 'montage-piece-length')[0].textContent, volume.style['--fill']], [0.4, ['40 %'], '30.00 s', '0.2']);
   // Let go: drawn as it now is, the same bar keeps the keys.
   volume.focus();
   volume.onchange();
@@ -682,7 +699,7 @@ test('a sound slides along its track, and stops on a cut of the bobine when it i
   f.get('montage-take')[0].ondblclick();
   f.get('montage-take')[3].ondblclick();
   const sound = () => f.ui.state().montage.sounds[0],
-    piece = () => find(f.root, 'is-sound')[0];
+    piece = () => soundPieces(f)[0];
   // Thirty seconds of music on a lane of 1000: a hundred pixels are three seconds.
   f.press(piece(), 10);
   f.pointer.move(110);
@@ -1006,6 +1023,7 @@ const fromComputer = (clientX, ...files) => ({
   ...event(clientX),
   dataTransfer: { types: ['Files'], files, dropEffect: '' },
 });
+// The sounds laid on the track « Audio » ((0.6.841) the tile of a sound of the Prises is « is-sound » too).
 const soundPieces = f => find(f.root, 'montage-piece').filter(piece => piece.className.includes('is-sound'));
 
 test('a file of the computer dropped on the track « Audio » is sent, said while read, laid (0.6.517)', async () => {
@@ -1052,7 +1070,7 @@ test('a file of the computer dropped on the track « Audio » is sent, said whil
     ['pluie d’été.mp3', 'false', true],
   );
   // « Prises » as before: it is not a take of the project.
-  assert.deepEqual(f.said('montage-take-number'), ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']);
+  assert.deepEqual(f.said('library-number-text'), ['1', '2', '3', '4']);
   // Chosen: its volume and « Retirer »; « Ouvrir » greyed, with why.
   assert.equal(f.ui.state().chosen, sounds()[0].id);
   const why = 'Son venu de l’ordinateur : ce n’est pas une prise, il n’y a rien à ouvrir.',
@@ -2317,7 +2335,7 @@ test('a take created is a step: undone it is to create again, the take made stay
   assert.deepEqual([f.names()[0], f.ui.state().montage.plans[1].todo?.prompt], ['Prise 50', 'Il regarde la mer, au loin.']);
   f.ui.undo();
   assert.equal(f.ui.state().montage.plans[0].todo?.prompt, 'Il lève les yeux.');
-  assert.ok(f.said('montage-take-number').includes('Prise 50'), 'the take made stays in « Prises »');
+  assert.ok(f.said('library-number-text').includes('50'), 'the take made stays in « Prises »');
   f.ui.redo();
   f.ui.redo();
   assert.deepEqual(f.names(), ['Prise 50', 'Prise 51']);
@@ -3118,16 +3136,22 @@ test('(0.6.710) a request asked while a work holds the bobine waits, then goes; 
 test('a click on a take of « Prises » opens it once the time of a double click is past; a double click lays it, unopened (0.6.169)', async () => {
   // (His words of 21/11: « un click simple dans un média à gauche dans bobine doit l'ouvrir en grand. Le
   // double click doit le mettre dans la timeline. ») (0.6.600) Opened on the screen of the page (showTake).
+  // (0.6.841, his words of 05/12: « on s'attend à ce qu'il s'ouvre en grand ») Opened in the window of a take
+  // (openTake), as in the Archives; never on the screen of the page by a click any more (showTake).
   const f = await setup().open();
   const tile = () => f.get('montage-take')[0],
-    opened = () => f.calls.filter(call => call.route === 'open').map(call => call.body);
-  tile().onclick({ detail: 1 });
+    picture = () => find(tile(), 'library-pick')[0],
+    opened = () => f.calls.filter(call => call.route === 'window').map(call => call.body),
+    onScreen = () => f.calls.filter(call => call.route === 'open').length;
+  // The tile is no button any more (it holds its star and its opinions): its picture is the one pressed.
+  assert.deepEqual([tile().tagName, tile().onclick, picture().tagName], ['ARTICLE', undefined, 'BUTTON']);
+  picture().onclick({ detail: 1 });
   assert.deepEqual([opened(), f.plans().length], [[], 0]);
   await f.later();
   assert.deepEqual([opened(), f.plans().length], [[id(1)], 0]);
   // The two clicks of a double click, then the double click: laid at the end, not opened.
-  tile().onclick({ detail: 1 });
-  tile().onclick({ detail: 2 });
+  picture().onclick({ detail: 1 });
+  picture().onclick({ detail: 2 });
   tile().ondblclick();
   await f.later();
   assert.deepEqual([opened(), f.plans().length], [[id(1)], 1]);
@@ -3137,16 +3161,73 @@ test('a click on a take of « Prises » opens it once the time of a double click
   tile().onkeydown({ key: 'Enter', shiftKey: true, preventDefault: () => (taken = true) });
   await f.later();
   assert.deepEqual([opened(), f.plans().length, taken], [[id(1)], 2, true]);
+  // (0.6.841) Maj+Entrée on its star or on an opinion is theirs: nothing is laid.
+  tile().onkeydown({ key: 'Enter', shiftKey: true, target: find(tile(), 'library-star')[0], preventDefault() {} });
+  assert.equal(f.plans().length, 2);
   taken = false;
   tile().onkeydown({ key: 'Enter', preventDefault: () => (taken = true) });
-  tile().onclick({ detail: 0 });
+  picture().onclick({ detail: 0 });
   assert.deepEqual([opened(), f.plans().length, taken], [[id(1), id(1)], 2, false]);
   // A drag begun meanwhile opens nothing.
-  tile().onclick({ detail: 1 });
+  picture().onclick({ detail: 1 });
   tile().ondragstart({ dataTransfer: { setData() {} } });
   tile().ondragend();
   await f.later();
   assert.deepEqual(opened(), [id(1), id(1)]);
+  // Its number opens it as its picture does; nothing of this showed it on the screen of the page.
+  find(tile(), 'library-number')[0].onclick({ detail: 0 });
+  assert.deepEqual([opened().length, onScreen()], [3, 0]);
+  // Its picture and the tile are both carried: the picture is a button of its own in it.
+  assert.deepEqual([tile().draggable, picture().draggable], [true, true]);
+});
+
+test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by the same route, heard from elsewhere', async () => {
+  const { keepMark } = await import('../public/take-tile.mjs');
+  const f = await setup().open();
+  const tile = n => f.get('montage-take')[n],
+    part = (n, name) => find(tile(n), 'library-' + name)[0],
+    pressed = n => ['star', 'like', 'dislike'].map(name => part(n, name).attributes['aria-pressed']),
+    sent = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => call.body);
+  // The pieces of the tile of the Archives, in its order: picture, number, star, ▶ of a clip, foot with the opinions.
+  assert.deepEqual(
+    [tile(0).className, tile(0).children.map(child => child.className)],
+    ['library-tile montage-take', ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions']],
+  );
+  assert.deepEqual(
+    [part(0, 'star').attributes['aria-label'], part(0, 'star').dataset.tip, part(0, 'like').dataset.tip],
+    ['Mettre en favori', 'Mettre en favori', 'J’aime'],
+  );
+  assert.deepEqual(part(0, 'dislike').attributes['aria-label'], 'Je n’aime pas');
+  // The star: shown at once, sent to the route of the Archives; a press on it is not a press on the take.
+  let stopped = 0;
+  part(0, 'star').onclick({ stopPropagation: () => stopped++ });
+  assert.deepEqual([pressed(0), tile(0).className, stopped], [['true', 'false', 'false'], 'library-tile montage-take is-favorite', 1]);
+  await settle();
+  assert.deepEqual(sent(), [{ conversationId: C, id: id(1), index: 0, favorite: true }]);
+  assert.equal(f.runs[0].outputs[0].favorite, true);
+  // One opinion at most; given again, taken back.
+  part(0, 'like').onclick({});
+  part(0, 'dislike').onclick({});
+  assert.deepEqual([pressed(0), f.runs[0].outputs[0].opinion], [['true', 'false', 'true'], 'dislike']);
+  assert.ok(tile(0).className.includes('is-disliked'));
+  part(0, 'dislike').onclick({});
+  await settle();
+  assert.deepEqual([pressed(0), f.runs[0].outputs[0].opinion], [['true', 'false', 'false'], undefined]);
+  assert.deepEqual(sent().slice(1).map(body => body.opinion), ['like', 'dislike', null]);
+  // A mark given elsewhere on another copy of the same take (the Archives, the window of a take): on its tile here
+  // at once, nothing read again.
+  const copy = structuredClone(f.runs[1]),
+    asked = [];
+  await keepMark(async (route, body) => void asked.push([route, body.id, body.opinion]), copy, 0, { opinion: 'like' });
+  assert.deepEqual([asked, pressed(1), f.runs[1].outputs[0].opinion], [[['gallery/mark', id(2), 'like']], ['false', 'true', 'false'], 'like']);
+  // Refused by the server: put back as it was, here too, the refusal said.
+  const refused = [];
+  await keepMark(async () => Promise.reject(new Error('Refusé.')), copy, 0, { favorite: true }, text => refused.push(text));
+  assert.deepEqual([pressed(1), f.runs[1].outputs[0].favorite, refused], [['false', 'true', 'false'], undefined, ['Refusé.']]);
+  // A double click on a mark lays nothing.
+  let kept = 0;
+  part(2, 'star').ondblclick({ stopPropagation: () => kept++ });
+  assert.deepEqual([kept, f.plans().length], [1, 0]);
 });
 
 test('a take carried over the timeline is drawn where it would go, the takes it pushes making room; nothing changes until it is dropped (0.6.169)', async () => {
@@ -3163,7 +3244,7 @@ test('a take carried over the timeline is drawn where it would go, the takes it 
   // its place; the desk says what is carried, for the tracks that take it to light up.
   tile.ondragstart({ dataTransfer: transfer });
   assert.deepEqual(ghosts.map(given => given.slice(1)), [[transfer, 'image', 3, { width: 85, height: 48 }]]);
-  assert.deepEqual([ghosts[0][0], tile.className, f.root.dataset.carrying], [tile, 'montage-take is-carried', 'image']);
+  assert.deepEqual([ghosts[0][0], tile.className, f.root.dataset.carrying], [tile, 'library-tile montage-take is-carried', 'image']);
   // Over the first half of the first take: its shadow before it, the two others pushed later; the bobine as it was.
   f.lanes()[0].ondragover(event(100));
   assert.deepEqual(shadows().map(shadow => [shadow.className, shadow.style.left, shadow.style.width, shadow.textContent]), [['bobine-drop', '0%', 'calc(15% - 2px)', 'Prise 3']]);
@@ -3178,7 +3259,7 @@ test('a take carried over the timeline is drawn where it would go, the takes it 
   f.lanes()[0].ondrop(event(100));
   assert.deepEqual([f.names(), starts(), shadows().length], [['Prise 3', 'Prise 1', 'Prise 2'], [0, 3, 8], 0]);
   tile.ondragend();
-  assert.deepEqual([tile.className, f.root.dataset.carrying], ['montage-take', undefined]);
+  assert.deepEqual([tile.className, f.root.dataset.carrying], ['library-tile montage-take', undefined]);
   // A sound over a track of sounds: a strip there; the takes do not move.
   const sound = f.get('montage-take')[3];
   sound.ondragstart({ dataTransfer: transfer });
@@ -3336,8 +3417,8 @@ test('the styles of his returns of 21/11: the row under the preview as high as w
   assert.match(rule("#bobine-view .montage-frame-words[data-more='true'] > .montage-frame-text"), /\bmask-image: linear-gradient\(#000, #000\), linear-gradient\(to left, transparent, #000 96px\);/);
   // (Its own rule, not the one of the motion reduced that names it too.)
   assert.match(css, /\n\.bobine-drop \{\n  position: absolute;[^}]*pointer-events: none;/);
-  // (0.6.458) The picture of a tile is in its frame.
-  assert.match(rule('#bobine-view .montage-take.is-carried .montage-take-picture > :is(img, video)'), /opacity: 0.35;/);
+  // (0.6.458) The picture of a tile is in its frame. (0.6.841) In the button of its picture, as in the Archives.
+  assert.match(rule('#bobine-view .montage-take.is-carried .library-pick > :is(img, video)'), /opacity: 0.35;/);
   // (The bar of the take chosen stayed at its place while the takes slid, and took the drop for itself.)
   assert.match(rule('.bobine-desk[data-carrying] :is(.montage-pop, .bobine-edge-hint)'), /opacity: 0;\n  pointer-events: none;/);
 });
@@ -3528,7 +3609,7 @@ test('only what is its own, and still wanted: a take made before the bobine was 
   const f = await setup({ stored: [waiting()], extra: [before, elsewhere, gone] }).open();
   await f.later();
   assert.deepEqual([f.names(), f.todos().length, f.saves().length, f.ui.state().past], [[''], 1, 0, 0]);
-  for (const n of [50, 51, 52]) assert.ok(f.said('montage-take-number').includes('Prise ' + n));
+  for (const n of [50, 51, 52]) assert.ok(f.said('library-number-text').includes(String(n)));
 });
 
 test('its take found being made after a reload says « En cours » on its take and in its line, then is laid at its place (0.6.181)', async () => {
@@ -3777,10 +3858,10 @@ test('the kinds of takes of the Bobine are in the order of the Archives: Tout, I
     ...KINDS.filter(kind => kind.id !== 'bobine').map(kind => kind.label),
   ]);
   // Each shows what it says; the button says the kind shown.
-  const shown = at => (f.get('montage-filter')[at].onclick(), f.said('montage-take-number'));
+  const shown = at => (f.get('montage-filter')[at].onclick(), f.said('library-number-text'));
   assert.deepEqual(
     [shown(1), shown(2), shown(3), shown(4), shown(0)],
-    [['Prise 3'], ['Prise 1', 'Prise 2'], ['Prise 4'], [], ['Prise 1', 'Prise 2', 'Prise 3', 'Prise 4']],
+    [['3'], ['1', '2'], ['4'], [], ['1', '2', '3', '4']],
   );
   shown(2);
   assert.deepEqual(
@@ -4187,7 +4268,7 @@ test('a sound stays with its take while an edge is pulled to and fro (0.6.438)',
   f.pointer.move(300);
   f.pointer.up();
   assert.deepEqual(heard(), [3, [2.5, 3]]);
-  assert.deepEqual(find(f.root, 'is-sound').map(piece => piece.style.left), [pc(2.5, 20), pc(3, 20)]);
+  assert.deepEqual(soundPieces(f).map(piece => piece.style.left), [pc(2.5, 20), pc(3, 20)]);
   await f.later();
   assert.deepEqual(f.saves()[0].body.montage.sounds.map(item => item.at), [2.5, 3]);
 });
@@ -4208,7 +4289,7 @@ test('(0.6.516) a second row of « Audio » while sounds cover one another, held
     shown = () => [f.said('montage-track-name').slice(2), f.root.dataset.audio];
   assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(15)], [id(14)]]]);
   // The effect dragged to 6 s: its row held while the hand drags it (the timeline does not shrink under it), then one.
-  f.press(find(f.root, 'is-sound').find(piece => piece.dataset.id === id(14)), 200);
+  f.press(soundPieces(f).find(piece => piece.dataset.id === id(14)), 200);
   f.pointer.move(600);
   assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(15)], [id(14)]]]);
   f.pointer.up();
@@ -4217,7 +4298,7 @@ test('(0.6.516) a second row of « Audio » while sounds cover one another, held
   f.get('montage-take')[3].ondblclick();
   const laid = f.ui.state().montage.sounds.at(-1).id;
   assert.deepEqual([shown(), rows()], [[['Audio 1', 'Audio 2'], '2'], [[id(13), id(14), id(15)], [laid]]]);
-  find(f.root, 'is-sound').find(piece => piece.dataset.id === laid).onkeydown({ key: 'Delete' });
+  soundPieces(f).find(piece => piece.dataset.id === laid).onkeydown({ key: 'Delete' });
   assert.deepEqual([shown(), rows()], [[['Audio'], '1'], [[id(13), id(14), id(15)]]]);
   // Nothing of its file changed but where the hand put the effect: its tracks as they were kept.
   await f.later();
@@ -4275,7 +4356,7 @@ test('above 100 %, a sound or the sound of a take is heard so in the preview (0.
   // It waited for a gesture: the one that reads the film lets it go.
   assert.deepEqual([hearing.state, hearing.resumed], ['running', 1]);
   // The sound slid to 180 %, then to 50 %: its gain follows, nothing is tied again.
-  find(f.root, 'is-sound')[0].onclick();
+  soundPieces(f)[0].onclick();
   Object.assign(f.slider('Volume'), { value: '180' }).oninput();
   await f.later({ ms: 50 });
   assert.deepEqual(ties(hearing)[1], ['AUDIO', 1, 1.8]);
@@ -4689,26 +4770,45 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   assert.equal(f.button('Chercher une prise').attributes['aria-expanded'], 'false');
   // (The kinds stay in the order of the Archives, 0.6.194: the maquette drew « Tout · Vidéos · Images · Sons ».)
   assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons', '3D']);
-  const tiles = f.get('montage-take');
+  // (0.6.841, « il faut vraiment qu'on garde le même format partout ») The tile of the Archives (take-tile.mjs): its
+  // picture, its number at its top left, its star, ▶ in the middle of a clip, its foot with « J'aime » and « Je n'aime
+  // pas »; a sound, its name and its wave in place of a picture, the wave and its length in its foot.
+  const tiles = f.get('montage-take'),
+    clip = ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions'];
   assert.deepEqual(
     tiles.map(tile => [tile.children.map(child => child.className), tile.children[0].children.map(child => child.tagName + '.' + child.className)]),
     [
-      [['montage-take-picture', 'montage-take-foot'], ['IMG.']],
-      [['montage-take-picture', 'montage-take-foot'], ['IMG.']],
-      [['montage-take-picture', 'montage-take-foot'], ['IMG.']],
-      [['montage-take-picture', 'montage-take-foot'], ['SPAN.montage-wave']],
+      [clip, ['IMG.']],
+      [clip, ['IMG.']],
+      [clip.filter(name => name !== 'library-sign'), ['IMG.']],
+      [['library-pick', 'library-number', 'library-star', 'library-sound', 'library-foot has-opinions'], []],
     ],
+  );
+  // Its number alone, as there (« 1 », not « Prise 1 »): whole in its bubble when a narrow tile cuts it.
+  assert.deepEqual(
+    tiles.map(tile => [find(tile, 'library-number-text')[0].textContent, find(tile, 'library-number')[0].dataset.tip]),
+    [
+      ['1', 'Prise 1'],
+      ['2', 'Prise 2'],
+      ['3', 'Prise 3'],
+      ['4', 'Prise 4'],
+    ],
+  );
+  // Its number is a label here (no take is chosen by it, as in the Archives): no box to tick.
+  assert.deepEqual([find(tiles[0], 'library-number')[0].tagName, f.get('library-box').length], ['SPAN', 0]);
+  const [sound] = find(tiles[3], 'library-sound');
+  assert.deepEqual(
+    [sound.children.map(child => child.className), find(sound, 'library-wave')[0].children.length],
+    [['library-sound-name', 'library-wave'], 40],
   );
   assert.deepEqual(
-    tiles.map(tile => tile.children[1].children.map(child => [child.className, child.textContent])),
+    find(tiles[3], 'library-foot')[0].children.map(child => [child.className, child.textContent]),
     [
-      [['montage-take-number', 'Prise 1'], ['montage-take-kind', '']],
-      [['montage-take-number', 'Prise 2'], ['montage-take-kind', '']],
-      [['montage-take-number', 'Prise 3'], ['montage-take-kind', '']],
-      [['montage-take-number', 'Prise 4'], ['montage-take-kind', '']],
+      ['library-type', '30.00 S'],
+      ['library-opinions', ''],
     ],
   );
-  assert.deepEqual(find(tiles[2], 'montage-take-kind')[0].children.map(child => child.className), ['icon-image']);
+  assert.deepEqual(f.get('montage-take-kind').length + f.get('montage-take-foot').length, 0);
   // Its text is for the list alone. (0.6.600) Nor there.
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length], ['grid', 0]);
 });
@@ -4744,18 +4844,18 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
   const type = words => {
     field.value = words;
     field.oninput();
-    return f.said('montage-take-number').filter(Boolean);
+    return f.said('library-number-text').filter(Boolean);
   };
-  const all = f.said('montage-take-number');
-  assert.deepEqual(all.slice().sort(), ['Prise 1', 'Prise 12', 'Prise 120', 'Prise 2', 'Prise 3', 'Prise 4']);
+  const all = f.said('library-number-text');
+  assert.deepEqual(all.slice().sort(), ['1', '12', '120', '2', '3', '4']);
   const order = words => all.filter(name => words.includes(name));
-  assert.deepEqual(type('1'), order(['Prise 1', 'Prise 12', 'Prise 120']));
-  assert.deepEqual(type('12'), order(['Prise 12', 'Prise 120']));
-  assert.deepEqual(type('FUSEE'), ['Prise 12']);
-  assert.deepEqual(type('fusée aube'), ['Prise 12']);
-  assert.deepEqual(type('ltx'), ['Prise 12']);
-  assert.deepEqual(type('moon'), ['Prise 120']);
-  assert.deepEqual(type('prise 2'), ['Prise 2']);
+  assert.deepEqual(type('1'), order(['1', '12', '120']));
+  assert.deepEqual(type('12'), order(['12', '120']));
+  assert.deepEqual(type('FUSEE'), ['12']);
+  assert.deepEqual(type('fusée aube'), ['12']);
+  assert.deepEqual(type('ltx'), ['12']);
+  assert.deepEqual(type('moon'), ['120']);
+  assert.deepEqual(type('prise 2'), ['2']);
   assert.deepEqual([type('lune'), f.said('montage-none')], [[], ['Aucune prise ne correspond à « lune ».']]);
   // Only the takes shown were drawn again: the field keeps the hand, the screen and « À créer » are those they were.
   assert.deepEqual(
@@ -4766,11 +4866,11 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
   type('1');
   f.get('montage-filter')[1].onclick();
   const [again] = f.get('montage-search-words');
-  assert.deepEqual([again.value, f.said('montage-take-number')], ['1', ['Prise 120']]);
+  assert.deepEqual([again.value, f.said('library-number-text')], ['1', ['120']]);
   // Échap: emptied (the takes of the kind back), then closed (the loupe has the hand).
   const escape = () => again.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
   escape();
-  assert.deepEqual([again.value, f.said('montage-take-number').sort()], ['', ['Prise 120', 'Prise 3']]);
+  assert.deepEqual([again.value, f.said('library-number-text').sort()], ['', ['120', '3']]);
   escape();
   assert.deepEqual(
     [f.get('montage-search').length, f.focused(), f.button('Chercher une prise').attributes['aria-expanded']],
@@ -4792,10 +4892,11 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.focused(), f.button('En grille').children[0].className], ['list', f.button('En grille'), 'icon-list']);
   // Its text, cut to 240 letters (the line ends it with « … »); without one, its model. (0.6.600, his rule of 04/12) In
   // a
-  // list as in a grid, three things and nothing else: its picture, « Prise n », the icon of its kind.
+  // list as in a grid, three things and nothing else: its picture, « Prise n », the icon of its kind. (0.6.841) The
+  // pieces of the tile of the Archives, in a list as in a grid (laid in a row by moodix.css).
   assert.deepEqual(
     f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
-    ['montage-take-picture', 'montage-take-foot'],
+    ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions'],
   );
   assert.equal(f.get('montage-take-text').length, 0);
   assert.equal(f.get('montage-screen')[0], screen);
@@ -4807,24 +4908,52 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   assert.equal(f.get('montage-grid')[0].dataset.layout, 'list');
 });
 
-test('(0.6.458, Bobine Pro, B01) the styles of « Prises »: tiles at 5:3 in rows as high as them, corners of 6, a gradient at their foot, the picture growing 4 % under the pointer, the edge at 42 %', async () => {
-  const { rule } = await proCss();
+test('(0.6.841) the styles of « Prises »: the tile of the Archives by the same rules, at 4:3 in rows as high as them; in a list, its pieces in a row', async () => {
+  // (0.6.458, Bobine Pro, B01: tiles at 5:3, a gradient at their foot, « PRISE n » and the sign of their kind on it.)
+  const { css, rule } = await proCss();
   assert.match(rule('#bobine-view .montage-grid'), /grid-auto-rows: min-content;/);
-  assert.match(rule('#bobine-view .montage-take'), /border: 1px solid rgba\(238, 232, 222, 0.1\);\n  border-radius: 6px;/);
-  assert.match(rule('#bobine-view .montage-take:is(:hover, :focus-visible)'), /border-color: rgba\(238, 232, 222, 0.42\);/);
-  assert.match(rule('#bobine-view .montage-take-picture'), /position: relative;[\s\S]*aspect-ratio: 5 \/ 3;\n  overflow: hidden;/);
-  assert.match(rule('#bobine-view .montage-take:hover .montage-take-picture > :is(img, video)'), /transform: scale\(1.04\);/);
-  assert.match(rule("#bobine-view .montage-take:is([data-kind='video'], [data-kind='image'])::after"), /background: linear-gradient\(0deg, rgba\(6, 5, 8, 0.82\), rgba\(6, 5, 8, 0\)\);/);
-  assert.match(
-    rule('#bobine-view .montage-take-foot'),
-    /bottom: 8px;[\s\S]*font: 300 10.5px\/1 var\(--font-mono\);\n  letter-spacing: 0.08em;\n  text-transform: uppercase;[\s\S]*color: rgba\(238, 232, 222, 0.92\);/,
-  );
-  // No more labels on black.
-  assert.doesNotMatch(rule('#bobine-view :is(.montage-take-number, .montage-take-length)'), /background/);
+  // One CSS for the two pages: what draws a tile names them both, and nothing draws one for the Archives alone.
+  const both = ':is(#library-view, #bobine-view) ',
+    grids = ':is(#library-view #library-grid, #bobine-view .montage-grid) ';
+  assert.match(rule(both + '.library-tile::after'), /box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0.16\);/);
+  assert.match(rule(both + '.library-number'), /top: 6px;\n  left: 6px;[\s\S]*background: rgba\(7, 6, 9, 0.74\);/);
+  assert.match(rule(both + '.library-number-text'), /overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;/);
+  assert.match(rule(both + '.library-star'), /position: absolute;\n  top: 2px;\n  right: 2px;/);
+  assert.match(rule(both + '.library-opinions'), /margin-left: auto;/);
+  assert.match(rule(both + '.library-sign'), /grid-row: 2;[\s\S]*justify-self: center;[\s\S]*pointer-events: none;/);
+  assert.match(rule(grids + '.library-tile'), /--mark: 28px;[\s\S]*grid-template: var\(--head\) minmax\(0, 1fr\) auto \/ minmax\(0, 1fr\);/);
+  assert.match(rule(grids + '.library-tile.is-narrow'), /--mark: 22px;/);
+  // (But what is of the Archives alone: while takes are chosen, a narrow tile gives the room of its star to its box;
+  // the card of a bobine says « Bobine » where a sound says its length.)
+  for (const piece of ['star', 'like', 'dislike', 'opinions', 'sign', 'foot', 'sound', 'wave', 'type', 'number-text'])
+    assert.doesNotMatch(
+      css,
+      new RegExp(
+        '\\n#library-view (?!#library-grid\\.is-choosing )[^{\\n]*\\.library-' + piece + '\\b(?!\\.is-reel)[^{\\n]* \\{',
+      ),
+      piece,
+    );
+  // Here: tiles of one size, at 4:3 (at 5:3, ▶ had no room between the number and the opinions); the picture is what
+  // is pressed and carried.
+  assert.match(rule('#bobine-view .montage-take'), /height: auto;\n  aspect-ratio: 4 \/ 3;\n  overflow: visible;\n  border: 0;/);
+  assert.match(rule('#bobine-view .montage-take .library-pick'), /cursor: grab;/);
+  // Nothing of the tile of before: its gradient, its foot, « PRISE n » and the sign of its kind.
+  assert.doesNotMatch(css, /\.montage-take-(picture|foot|number|kind|length|text)\b|\.montage-wave\b/);
+  assert.doesNotMatch(css, /\.montage-take:is\(\[data-kind='video'\], \[data-kind='image'\]\)::after/);
   assert.match(rule("#bobine-view .montage-filter[aria-pressed='true']"), /border-color: rgba\(238, 232, 222, 0.1\);\n  background: rgba\(238, 232, 222, 0.06\);/);
-  assert.match(rule("#bobine-view .montage-grid[data-layout='list']"), /grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(rule("#bobine-view .montage-grid[data-layout='list'] .montage-take-picture"), /width: 80px;\n  height: 48px;/);
-  assert.match(rule('#bobine-view .montage-take-text'), /white-space: nowrap;\n  text-overflow: ellipsis;/);
+  // In a list: a row of 60 px, its picture of 80 × 48, its number, its star, its opinions; nothing laid over another.
+  const list = "#atelier #bobine-view .montage-grid[data-layout='list']";
+  assert.match(rule(list), /grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(rule(list + ' > .montage-take'), /height: 60px;\n  aspect-ratio: auto;[\s\S]*grid-template: minmax\(0, 1fr\) \/ 80px minmax\(0, 1fr\) auto auto;/);
+  assert.match(rule(list + ' > .montage-take > .library-pick'), /position: relative;[\s\S]*grid-area: 1 \/ 1;\n  width: 80px;\n  height: 48px;/);
+  assert.match(rule(list + ' > .montage-take > .library-number'), /position: static;\n  grid-area: 1 \/ 2;/);
+  assert.match(rule(list + ' > .montage-take > .library-star'), /position: static;\n  grid-area: 1 \/ 3;/);
+  assert.match(rule(list + ' > .montage-take > .library-foot'), /grid-area: 1 \/ 4;/);
+  // No icon is centred by a translation.
+  const rules = css.match(/\n[^\n{}]*\.montage-take[^{]*\{[^}]*\}/g).join('\n');
+  assert.doesNotMatch(rules, /translate/);
+  // The screen of the bobine takes a take carried: its frame says it.
+  assert.match(rule('#bobine-view .montage-stage.is-target .montage-frame'), /outline: 1.5px solid var\(--text-1\);/);
 });
 
 test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and the wave of their sound, each film read once, two at once', async () => {
@@ -4856,7 +4985,7 @@ test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and th
   await settle();
   // (18 s of takes, thirty shown on 1000 px.) Two asked at once; the third waits for one of them.
   assert.deepEqual(asked, ['/media/films/31?key=k31', '/media/films/32?key=k32']);
-  const piece = n => [...f.plans(), ...find(f.root, 'is-sound')].find(item => item.dataset.id === f.ui.state().montage[n === 33 ? 'sounds' : 'plans'].find(laid => laid.source.runId === id(n)).id),
+  const piece = n => [...f.plans(), ...soundPieces(f)].find(item => item.dataset.id === f.ui.state().montage[n === 33 ? 'sounds' : 'plans'].find(laid => laid.source.runId === id(n)).id),
     cells = n => find(piece(n), 'montage-piece-frame').map(cell => [cell.style.backgroundImage, cell.style.backgroundPosition ?? null]),
     wave = n => {
       const [shown] = find(piece(n), 'montage-piece-wave');
@@ -5752,7 +5881,7 @@ test('(0.6.519) an empty bobine nobody sized takes the format and the size of it
       outputs: [{ take: 20, originalUrl: '/media/20', thumbUrl: '/thumb/20', width: 288, height: 512 }],
     }),
     f = await setup({ extra: [upright] }).open(),
-    numbered = (item, n) => find(item, 'montage-take-number')[0]?.textContent === 'Prise ' + n,
+    numbered = (item, n) => find(item, 'library-number-text')[0]?.textContent === String(n),
     tileOf = n => f.get('montage-take').find(item => numbered(item, n)),
     tile = () => tileOf(20),
     size = () => [f.ui.state().montage.format, f.ui.state().montage.width, f.ui.state().montage.height];
@@ -5803,24 +5932,25 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
     tile = f.get('montage-take').find(item => item.dataset.kind === 'object');
   assert.ok(tile, 'there, not hidden');
   // (0.6.600) Greyed for the bobine only: a click shows it on the screen of the page (the Studio shows objects in 3D).
+  // (0.6.841) A click opens it in the window of a take, as every take of the Prises.
+  const [picture] = find(tile, 'library-pick');
   assert.deepEqual(
-    [tile.title, tile.attributes['aria-disabled'], tile.attributes['aria-label'], tile.className, tile.draggable],
+    [picture.title, tile.attributes['aria-disabled'], picture.attributes['aria-label'], tile.className, tile.draggable],
     [
-      'Prise 9 : cliquez pour la voir sur l’écran. Un objet 3D ne va pas sur la bobine.',
+      'Prise 9. Un objet 3D ne va pas sur la bobine.',
       undefined,
       'Prise 9, objet 3D',
-      'montage-take is-refused',
+      'library-tile montage-take is-refused',
       false,
     ],
   );
   // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length. (0.6.600) The icon of its
-  // kind.
-  const [picture] = find(tile, 'montage-take-picture');
+  // kind. (0.6.841) The cube in its middle, as in the Archives.
   assert.deepEqual(
     picture.children.map(item => item.src),
     ['/picture/9'],
   );
-  assert.deepEqual(find(tile, 'montage-take-kind')[0].children.map(item => item.className), ['icon-cube']);
+  assert.deepEqual(find(tile, 'library-sign')[0].children.map(item => item.className), ['icon-cube']);
   // A double click, Maj+Entrée, a drag: nothing laid; Entrée opens it at once as a click does (its click, no detail).
   tile.ondblclick();
   tile.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
@@ -5828,9 +5958,9 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
   tile.ondragstart({ preventDefault: () => (prevented = true) });
   const { plans, sounds } = f.ui.state().montage;
   assert.deepEqual([f.plans().length, plans.length, sounds.length, prevented], [0, 0, 0, true]);
-  tile.onclick({ detail: 0 });
+  picture.onclick({ detail: 0 });
   assert.deepEqual(
-    f.calls.filter(call => call.route === 'open').map(call => call.body),
+    f.calls.filter(call => call.route === 'window').map(call => call.body),
     [object.id],
   );
 });

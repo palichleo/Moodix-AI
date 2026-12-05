@@ -950,6 +950,48 @@ test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take
   assert.equal(like.attributes['aria-pressed'], 'false');
 });
 
+test('(0.6.841) a mark given elsewhere (the Studio, the window of a take) is on the tile of the Archives at once', async () => {
+  // (His words of 05/12: « il faut vraiment qu'on garde le même format partout ».) The Studio holds its own copy of the
+  // take: its star pressed there (take-tile.mjs, keepMark) is said to the Archives, which read nothing again.
+  const { keepMark } = await import('../public/take-tile.mjs');
+  const runs = [{ ...RUNS[0], outputs: [output('c1', 'r1', { thumbUrl: '/media/thumbnail/r1', take: 7 })] }],
+    asked = [],
+    f = fixture({
+      runs,
+      api: async route => {
+        asked.push(route);
+        return Response.json({ runs });
+      },
+    });
+  await f.library.show();
+  const tile = card(f, 'r1'),
+    read = asked.length,
+    state = () => [
+      find(tile, 'library-star').attributes['aria-pressed'],
+      find(tile, 'library-like')?.attributes['aria-pressed'] ?? null,
+      tile.marks.has('is-favorite'),
+      number(f, 'opinions', 'favorite'),
+    ];
+  assert.deepEqual(state(), ['false', null, false, '0']);
+  // The copy the Studio holds: another object, the same take.
+  const copy = { id: 'r1', conversationId: 'c1', outputs: [{ take: 7 }] },
+    sent = [];
+  await keepMark(async (route, body) => void sent.push([route, body]), copy, 0, { favorite: true });
+  assert.deepEqual(sent, [['gallery/mark', { conversationId: 'c1', id: 'r1', index: 0, favorite: true }]]);
+  assert.deepEqual(state(), ['true', null, true, '1']);
+  // An opinion: its buttons are made for it (they come with the pointer otherwise), « J'aime » lit.
+  await keepMark(async () => {}, copy, 0, { opinion: 'like' });
+  assert.deepEqual(state(), ['true', 'true', true, '1']);
+  // Refused by the server over there: put back here too.
+  await keepMark(async () => Promise.reject(new Error('Refusé.')), copy, 0, { favorite: false });
+  assert.deepEqual(state(), ['true', 'true', true, '1']);
+  // Another take, or the same number in another conversation: nothing changes.
+  await keepMark(async () => {}, { id: 'r1', conversationId: 'c9', outputs: [{}] }, 0, { opinion: 'dislike' });
+  assert.deepEqual(state(), ['true', 'true', true, '1']);
+  // Nothing was read again for any of it.
+  assert.equal(asked.length, read);
+});
+
 test('(0.6.622) the fiche of a take: half a second under the pointer, under its tile, where and when it was made', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const runs = [

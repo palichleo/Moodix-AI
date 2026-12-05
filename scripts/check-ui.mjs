@@ -1548,6 +1548,7 @@ try {
       })()`);
     }, view('chat'));
     // Its picture where a take is small, the cube of its kind at its corner (0.6.600: « 3D » before); its GLB in no image.
+    // (0.6.841) In the Prises the cube is in its middle, as on its tile of the Archives.
     const small = (tile, mark) => `(() => {
       const tile = document.querySelector(${JSON.stringify(tile)}), shown = tile?.querySelector('img');
       return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/pictures\\//.test(shown.src)
@@ -1557,7 +1558,7 @@ try {
     // (0.6.600, Studio et Bobine réunis) The takes of the project are in the Prises, at the right of the page.
     const sortie = `#bobine-view .montage-take[data-kind="object"]`;
     await run('Studio : un objet 3D dans les Prises, son image et son cube', () => click('#studio-open'), () =>
-      js(small(sortie, '.montage-take-kind use[href="#i-cube"]')), { within: 5000 });
+      js(small(sortie, '.library-sign use[href="#i-cube"]')), { within: 5000 });
     // (0.6.690, maquette « Distribution ») L'onglet à côté des Prises : la Distribution du projet, vide ici (D5), une
     // image s'y glisse ; puis les Prises de nouveau.
     await run(
@@ -3841,17 +3842,26 @@ try {
       // (The clip and the sound of the bobine ask for their film, which no engine reads here: their pieces keep
       // their thumbnail.)
       FILMS = { allowed: /\/media\/films\// },
+      // (0.6.841) Its name is on the button of its picture (the tile of the Archives, take-tile.mjs).
       tile = take =>
-        `[...document.querySelectorAll('#bobine-view .montage-take')]` +
-        `.find(item => (item.getAttribute('aria-label') || '').startsWith('Prise ${take},'))`,
+        `[...document.querySelectorAll('#bobine-view .montage-take')].find(item => (item.querySelector(` +
+        `'.library-pick')?.getAttribute('aria-label') || '').startsWith('Prise ${take},'))`,
       // What a step found, each said; the step holds when it found nothing.
       none = found => {
         for (const what of found) problems.push([step, 'état', what]);
         return found.length === 0;
       },
-      // A take of the Prises on the screen (a click on its tile), the bobine (« Retour à la bobine »).
+      // A take of the Prises on the screen, the bobine (« Retour à la bobine »). (0.6.841) Dragged from its tile to
+      // the screen of the bobine: a click opens it in the window of a media, as in the Archives.
       show = async take => {
-        await js(`${tile(take)}?.click()`);
+        await js(`(() => {
+          const tile = ${tile(take)}, stage = document.querySelector('#bobine-view .montage-stage');
+          if (!tile || !stage) return;
+          const data = new DataTransfer();
+          tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+          stage.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+          tile.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+        })()`);
         return until(() => js(`document.getElementById('atelier').dataset.screen === 'media' &&
           Boolean(document.querySelector('#studio-view .studio-screen-bar'))`), 3000);
       },
@@ -5051,13 +5061,71 @@ try {
         return said.length === 0 && (await inRooms([CAPSULE_GLASS]));
       },
     );
+    // (0.6.841, Léo le 05/12) A take of the Prises clicked opens in the window of a media, as in the Archives, and
+    // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
+    // small window stays over it, where it was, of the same size, and takes what is written; the window of the media
+    // closed, it is still there, the take under its veil (« Vous regardiez… »).
+    const IMAGE_TILE = `[...document.querySelectorAll('#bobine-view .montage-take')].find(item =>
+      /, image$/.test(item.querySelector('.library-pick')?.getAttribute('aria-label') || ''))`,
+      CONV_BOX = `JSON.stringify((box => [box.left, box.top, box.width, box.height].map(Math.round))(
+        document.getElementById('chat-panel').getBoundingClientRect()))`;
+    let convBox = '';
     await run(
-      'Conversation : une prise cliquée, « Et l’image n ? » et son image à côté du micro',
+      'Conversation : une prise cliquée s’ouvre en grand, la petite fenêtre reste par-dessus, à sa place (0.6.841)',
+      async () => {
+        // (The bobine on the screen first: the take opened in the window must not come there.)
+        await js(`document.querySelector('#studio-view .studio-to-reel')?.click()`);
+        await until(() => js(`document.getElementById('atelier').dataset.screen === 'reel'`), 3000);
+        convBox = await js(CONV_BOX);
+        return js(`(() => {
+          const pick = ${IMAGE_TILE}?.querySelector('.library-pick');
+          pick?.click();
+          return Boolean(pick);
+        })()`);
+      },
+      async () => {
+        const wrong = [];
+        if (!(await until(() => js(`document.getElementById('original-dialog').open &&
+          /^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`), 3000)))
+          return false;
+        wrong.push(...(await js(`(() => {
+          const wrong = [], panel = document.getElementById('chat-panel'), prompt = document.getElementById('prompt'),
+            box = prompt.getBoundingClientRect(), frame = document.querySelector('#chat-form #dictate > .conv-look');
+          if (panel.parentNode.id !== 'original-dialog') wrong.push('la petite fenêtre est restée derrière le média');
+          if (${CONV_BOX} !== ${JSON.stringify(convBox)}) wrong.push('la petite fenêtre a bougé : ' + ${CONV_BOX});
+          if (document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== prompt)
+            wrong.push('sa saisie est recouverte');
+          prompt.focus();
+          if (document.activeElement !== prompt) wrong.push('sa saisie ne prend pas le clavier');
+          if (getComputedStyle(panel).filter !== 'none' || getComputedStyle(panel).opacity !== '1')
+            wrong.push('la petite fenêtre est floue');
+          if (!frame?.querySelector('img') || frame.classList.contains('is-before'))
+            wrong.push('la prise ouverte en grand ne compte pas comme regardée');
+          if (document.getElementById('atelier').dataset.screen !== 'reel')
+            wrong.push('le clic a aussi mis la prise à l’écran du Studio');
+          return wrong;
+        })()`)));
+        await js(`document.getElementById('original-dialog').close()`);
+        const back = await until(() => js(`document.getElementById('chat-panel').parentNode === document.body &&
+          document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before')`), 2000);
+        if (!back) wrong.push('le média fermé : la fenêtre n’est pas revenue, ou la prise n’est pas sous son voile');
+        if ((await js(CONV_BOX)) !== convBox) wrong.push('le média fermé : la petite fenêtre a bougé');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
+    );
+    await run(
+      'Conversation : une prise glissée à l’écran, « Et l’image n ? » et son image à côté du micro',
       () =>
         js(`(() => {
-          const tile = [...document.querySelectorAll('#bobine-view .montage-take')].find(item => /, image$/.test(item.getAttribute('aria-label')));
-          tile?.click();
-          return Boolean(tile);
+          const tile = ${IMAGE_TILE}, stage = document.querySelector('#bobine-view .montage-stage');
+          if (!tile || !stage) return false;
+          const data = new DataTransfer();
+          tile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+          stage.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+          tile.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+          return true;
         })()`),
       // (A take of this copy may have no number: « Et l’image ? ».) (0.6.811) Its picture beside both microphones (the
       // pill's, the input's) even without a thumbnail kept (the image itself then), in colours, its bubble « Vous

@@ -554,6 +554,26 @@ export function proposedValues(request, offered = []) {
   };
 }
 
+/**
+ * (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… ». Its
+ * number is the one of the take its words end by (« ↳ Suite de la 86 », « ↳ Après la 97 »: montage.mjs, elementOf),
+ * null when they name none (« ↳ Début de la bobine », « ↳ Après la prise à créer »).
+ * (0.6.841) Its expression had lost its backslashes since 0.6.602 (`/(d+)s*$/`): it found no number, and the words
+ * of the input said « Et la prise à créer ? » for every one. Written again for the number of a take only: the
+ * instant of a sound (« ↳ À 0:12 ») and the name of a file brought (« ↳ Après IMG_2031 ») end by figures too.
+ */
+export function lookOfElement(element) {
+  const number = Number(/(?:^|\s)la (\d+)\s*$/.exec(element?.words ?? '')?.[1]) || null;
+  return {
+    todo: true,
+    media: element?.sound ? 'audio' : 'video',
+    take: null,
+    suite: element?.suite ? number : null,
+    after: element?.suite ? null : number,
+    id: element?.id ?? '',
+    thumb: '',
+  };
+}
 export function setupStudio({
   api,
   node,
@@ -620,6 +640,8 @@ export function setupStudio({
   // (0.6.811) What its screen shows may have changed (a take, the bobine, a creation being made): what was looked at is
   // on it or no longer (showsLook()).
   onScreen = () => {},
+  // (0.6.841) A take deleted (its record): what looked at it lets it go (its picture beside the dictation).
+  onRemoved = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
@@ -1155,10 +1177,12 @@ export function setupStudio({
     refresh: () => refresh(),
     ensureConversation: () => ensureConversation(),
     // (0.6.600) A click on a take of the Prises or of the bobine: on the screen of the page (watchTake), « Ouvrir » in
-    // its menu (takeMenu, a right click).
+    // its menu (takeMenu, a right click). (0.6.841, « on s'attend à ce qu'il s'ouvre en grand ») A take of the Prises
+    // clicked opens in the window of a take (openTake), as in the Archives; it comes on the screen of the page by
+    // being dropped there (showTake still, and for a click on a take of the bobine).
     showTake: record => watchTake(record),
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
-    takeMenu: (record, anchor) => takeMenu(record, anchor),
+    takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
@@ -8237,6 +8261,7 @@ export function setupStudio({
     const where = record.conversationId ?? conversation(), index = record.outputIndex;
     // A creation of another conversation of the project leaves that conversation.
     await api('studio/delete', { id: record.id, conversationId: where, ...(index !== undefined ? { outputIndex: index } : {}) });
+    onRemoved(record);
     try {
       // A later reply of the chat that names it no longer draws it from what was read before.
       forgetCitedTakes();
@@ -8492,12 +8517,12 @@ export function setupStudio({
    * closes it.
    */
   let takePopup = null;
-  function takeMenu(record, anchor) {
+  function takeMenu(record, anchor, focus = anchor) {
     closeTakeMenu();
+    // (0.6.841) Its tile is no button any more: the focus goes back to the button of its picture (`focus`).
     const menu = node('div', 'glass-menu studio-take-menu'),
       take = record.outputs?.[0]?.take,
-      name = Number.isInteger(take) ? 'Prise ' + take : 'Création',
-      focus = anchor;
+      name = Number.isInteger(take) ? 'Prise ' + take : 'Création';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Actions · ' + name);
     const back = () => {
@@ -10432,19 +10457,6 @@ export function setupStudio({
   function lookAt(next) {
     regarded = next ? JSON.parse(JSON.stringify(next)) : null;
     onLooked(regarded);
-  }
-  /** (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… » */
-  function lookOfElement(element) {
-    const number = Number(/(d+)s*$/.exec(element?.words ?? '')?.[1]) || null;
-    return {
-      todo: true,
-      media: element?.sound ? 'audio' : 'video',
-      take: null,
-      suite: element?.suite ? number : null,
-      after: element?.suite ? null : number,
-      id: element?.id ?? '',
-      thumb: '',
-    };
   }
   /** (0.6.602) A take as the context of what is said: its kind, its number, its picture. */
   function lookOf(record) {

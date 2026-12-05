@@ -6334,16 +6334,18 @@ const assetsUI = setupAssets({
   onBusy: () => updateControls(),
   // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Moodix AI.
   // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
+  // (0.6.841) Opened from the Studio (a click on a take of its Prises) or from the Chat (the card of a creation)
+  // too: it did not count as looked at there. `from`: the page it was opened over; `shown`, while its window shows it.
   onShown: (record, index) => {
-    if (state.view !== 'library') return;
     const output = record?.outputs?.[index ?? 0] ?? {},
       media = ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image';
     state.corner?.looked({
       media,
       take: Number.isInteger(output.take) ? output.take : null,
       id: record?.id ?? '',
+      index: index ?? 0,
       thumb: output.thumbUrl || output.previewUrl || (media === 'image' ? output.originalUrl : '') || '',
-      from: 'library',
+      from: ['library', 'studio'].includes(state.view) ? state.view : 'chat',
     });
   },
   // A take opened (capture 33): where it was made, « test / Renard en pull bleu », which opens it.
@@ -6665,6 +6667,8 @@ const studioUI = setupStudio({
   onLooked: looked => state.corner?.looked(looked && { ...looked, from: 'studio' }),
   // (0.6.811) Its screen changed: what was looked at is on it, or no longer (its picture under a grey veil).
   onScreen: () => state.corner?.screen(),
+  // (0.6.841) A take deleted (the Prises, the Archives, its window): no longer the one looked at.
+  onRemoved: record => state.corner?.removed(record),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
   // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
@@ -7446,14 +7450,18 @@ function showLibrary({ project } = {}) {
       const held = state.status?.toolJob && (!state.historyDirty || state.work?.conversationId === state.conversationId);
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
+        // (0.6.841, Léo le 05/12) The small window open over the Studio stays open over the Archives, where it was
+        // (hostChat): it was folded on the way. From the Chat, there is none.
+        if (!['studio', 'library'].includes(state.view)) delete document.body.dataset.chat;
         state.view = 'library';
         state.libraryProject = project ?? state.libraryProject ?? 'all';
-        delete document.body.dataset.chat;
         projectUI.render();
         // (0.6.620) Nothing is clicked in the Archives as one arrives (the take looked at in the Studio is no longer on
         // screen). (0.6.811, Léo le 05/12) Its picture follows all the same, under a grey veil: it was the microphone
         // alone, the take forgotten (app.js, sayLook). A take opened here becomes the one looked at, as before.
         state.corner?.screen();
+        // (The words of the small window, kept open, are those of this page.)
+        sayInput();
         void libraryUI.show({ project });
       });
     } catch (error) {
@@ -7623,6 +7631,8 @@ function revealStudio() {
     projectUI.render();
     updateControls();
     showLastReply();
+    // (0.6.841) The words of the small window, kept open from the Archives, are those of the Studio.
+    if (coming) sayInput();
     if (!coming) return;
     // (0.6.600) The bobine under the Studio, its desk drawn in the page, its fil beside the project.
     $('bobine-body').replaceChildren(studioUI.bobine().desk({ fil: $('bobine-fil') }));
@@ -8048,7 +8058,21 @@ function madeNow(record) {
 // screen is the context of what is said: the words of the input, the chip of a dictation, `screen` of a message.
 let looked = null,
   lookedShown = false;
-const lookedOn = () => lookedOnScreen(looked, state.view, look => state.studio?.showsLook?.(look));
+// (0.6.841) The window of a media shows it: on the screen wherever it was opened (the Studio, the Chat).
+const windowShows = look => !look.todo && Boolean(look.id) && assetsUI.shownTake()?.record?.id === look.id;
+const lookedOn = () =>
+  lookedOnScreen(looked, state.view, look => state.studio?.showsLook?.(look), windowShows);
+/**
+ * (0.6.841) A take deleted (`record`): no longer the one looked at. Its picture stayed beside the dictation, broken
+ * once drawn again (its file is gone).
+ */
+function lookedGone(record) {
+  if (!looked || looked.todo || looked.id !== record?.id) return;
+  // (Another output of the same creation stays the one looked at.)
+  const take = record.outputs?.[record.outputIndex ?? 0]?.take;
+  if (Number.isInteger(take) && Number.isInteger(looked.take) && take !== looked.take) return;
+  lookedNow(null);
+}
 function lookedNow(next) {
   // (The same one clicked again: its picture may have come since; its chip is not written twice.)
   const again = sameLook(next ?? null, looked);
@@ -8084,13 +8108,24 @@ function sayLook() {
  * longer is (moodix.css, .conv-look.is-before); its bubble says which. Null when there is none to show.
  */
 function lookPicture(frame) {
-  if (!looked?.thumb && looked?.media !== 'audio') return null;
-  const key = [looked.thumb, looked.media, looked.take, lookedShown].join('|');
+  if (!looked?.thumb && looked?.media !== 'audio') {
+    delete frame.dataset.look;
+    return null;
+  }
+  const key =[looked.thumb, looked.media, looked.take, lookedShown].join('|');
   if (frame.dataset.look === key) return frame;
   frame.dataset.look = key;
   frame.className = 'conv-look' + (looked.thumb ? '' : ' conv-dictate-sound') + (lookedShown ? '' : ' is-before');
   if (looked.thumb) {
     const picture = node('img', 'conv-dictate-picture');
+    // (0.6.841) A picture that cannot be read (its take deleted elsewhere, its file gone): none, never a broken one.
+    const of = looked;
+    picture.onerror = () => {
+      if (looked !== of) return;
+      looked = { ...of, thumb: '' };
+      sayInput();
+      sayAtelierMic();
+    };
     picture.src = looked.thumb;
     picture.alt = '';
     frame.replaceChildren(picture);
@@ -8229,12 +8264,63 @@ function showAtelierTip() {
 sayAtelierMic();
 // The head of the small window: its name (the menu of the conversations), « Ouvrir dans Chat », « Réduire ».
 $('conv-title').onclick = () => projectUI.openConversations?.($('conv-title'));
-$('conv-to-chat').onclick = () => void closeChat().then(() => showChat());
+// (0.6.841) « Ouvrir dans Chat » over the window of a media: that window closes first, the Chat is the page.
+$('conv-to-chat').onclick = () => {
+  assetsUI.closeWindow();
+  void closeChat().then(() => showChat());
+};
 $('conv-fold').onclick = () => void closeChat({ refocus: true });
+/**
+ * (0.6.841, Léo le 05/12) The small window follows everywhere: from the Studio to the Archives, and over the window
+ * of a media. That window is a modal dialog: the page behind it is out of focus and takes no press, the small window
+ * with it. While both are open, the small window is held by the dialog itself (the same node, moved: its place, its
+ * size, its lines and what is being written stay; `moveBefore` keeps its scroll and its focus too), and goes back
+ * beside the page as the dialog closes, into the page as it folds. Heard by the attribute `open` of the dialog, in
+ * the same turn: no picture is ever drawn without it.
+ */
+const mediaDialog = $('original-dialog'),
+  chatHome = $('chat-panel').parentNode;
+// Where its lines were scrolled to: a dialog that closes forgets it (it is drawn no more) before the window is back.
+let chatTop = 0;
+$('chat-area').addEventListener('scroll', () => (chatTop = $('chat-area').scrollTop), { passive: true });
+function hostChat() {
+  const panel = $('chat-panel'),
+    open = document.body.dataset.chat === 'open',
+    // Open, it is held by the body, beside the page: from the Studio to the Archives the page fades and comes back
+    // (switchView), the window stays as it is.
+    host = !open ? chatHome : mediaDialog.open ? mediaDialog : document.body;
+  if (panel.parentNode === host) return;
+  const before = host === chatHome ? $('chat-scrim') : null,
+    area = $('chat-area'),
+    top = panel.parentNode === mediaDialog ? chatTop : area.scrollTop,
+    held = panel.contains(document.activeElement) ? document.activeElement : null;
+  let moved = false;
+  if (typeof host.moveBefore === 'function') {
+    try {
+      host.moveBefore(panel, before);
+      moved = true;
+    } catch {
+      // (Refused: moved as below.)
+    }
+  }
+  if (!moved) host.insertBefore(panel, before);
+  if (area.scrollTop !== top) area.scrollTop = top;
+  if (held && document.activeElement !== held) held.focus?.({ preventScroll: true });
+}
+if (typeof MutationObserver === 'function') {
+  new MutationObserver(() => {
+    hostChat();
+    // (What is looked at is on the screen while its window shows it, and no longer once it closes.)
+    sayLook();
+  }).observe(mediaDialog, { attributes: true, attributeFilter: ['open'] });
+  // (The Chat made the page, the small window folded by any way: back in the page.)
+  new MutationObserver(hostChat).observe(document.body, { attributes: true, attributeFilter: ['data-chat'] });
+}
 /** (0.6.602) The small window opened (or folded): its head, its « + », its words, its failure seen. */
 function windowOpened(open) {
   $('conv-head').hidden = !open;
   sayAttach(open);
+  hostChat();
   if (open) {
     // (0.6.711, planche ConvPastille) 8 px under the pill.
     convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 54) + 8));
@@ -8451,6 +8537,7 @@ state.corner = {
   place: placeCorner,
   made: madeNow,
   looked: lookedNow,
+  removed: lookedGone,
   // (0.6.811) What a message says of it (`screen`, `before`); the page or the screen of the Studio changed.
   sent: studioScreen => lookedSent(looked, lookedOn(), studioScreen),
   screen: sayLook,

@@ -1644,6 +1644,10 @@ const screenOf = shown =>
  */
 const prises = page => page.studio.bobine().desk().find('montage-take');
 const priseOf = (page, id) => prises(page).find(tile => tile.dataset.id === id);
+// (0.6.841) A tile of the Prises is the tile of the Archives (public/take-tile.mjs): the button of its picture, which
+// says its name; its number alone at its top left.
+const pictureOf = tile => tile.find('library-pick')[0];
+const numberOf = tile => tile.find('library-number-text')[0]?.textContent;
 /**
  * (0.6.600) The menu of a take of the Prises, opened by a right click on its tile (studio.mjs takeMenu): every action
  * of the Sortie of before. Its entries, their words, and the one of a word.
@@ -1950,13 +1954,13 @@ test('in the Prises a clip and a sound are tiles of their kind, named by the num
       prises(page).map(tile => [
         tile.dataset.id,
         tile.dataset.kind,
-        tile.attributes['aria-label'],
-        tile.find('montage-take-number')[0].textContent,
+        pictureOf(tile).attributes['aria-label'],
+        numberOf(tile),
       ]);
     assert.deepEqual(shown(), [
-      ['song', 'music', 'Prise 9, son', 'Prise 9'],
+      ['song', 'music', 'Prise 9, son', '9'],
       ['rain', 'effects', 'Création, son', ''],
-      ['clip', 'video', 'Prise 7, vidéo', 'Prise 7'],
+      ['clip', 'video', 'Prise 7, vidéo', '7'],
     ]);
     page.mode('audio');
     assert.equal(shown().length, 3);
@@ -2159,7 +2163,8 @@ test('the menu of a take closes on a press beside it, at Tab and at Échap, the 
     // Échap: closed, the focus back on its take.
     let focused = 0;
     ({ tile, menu } = takeMenuOf(page, 'p1'));
-    tile.focus = () => focused++;
+    // (0.6.841) On the button of its picture: its tile is no button any more.
+    pictureOf(tile).focus = () => focused++;
     menu.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
     assert.deepEqual([menu.hidden, focused], [true, 1]);
   } finally {
@@ -2201,7 +2206,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
   const { restore } = page;
   try {
     assert.deepEqual(
-      ['c1', 'c2', 'p1'].map(id => priseOf(page, id).attributes['aria-label']),
+      ['c1', 'c2', 'p1'].map(id => pictureOf(priseOf(page, id)).attributes['aria-label']),
       ['Prise 4, vidéo', 'Prise 9, vidéo', 'Prise 8, image'],
     );
     // Its menu: « Ouvrir », with the words of the bar of a take, opens its page.
@@ -5056,7 +5061,7 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
         // Prises.
         const frame = page.body.find('studio-frame')[0];
         seen.push([frame.className.includes('is-finishing'), frame.find('studio-finish-band').length, screenOf(page.body.find('studio-frame-result')[0])?.src]);
-        seen.push(prises(page).map(tile => [tile.className, tile.find('montage-take-number')[0]?.textContent]));
+        seen.push(prises(page).map(tile => [tile.className, numberOf(tile)]));
         const record = {
           id: 'u',
           conversationId: 'c1',
@@ -5140,8 +5145,8 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     assert.deepEqual(seen, [
       [true, 1, '/a.png'],
       [
-        ['montage-take is-coming', 'Prise 2'],
-        ['montage-take', 'Prise 1'],
+        ['library-tile montage-take is-coming', '2'],
+        ['library-tile montage-take', '1'],
       ],
     ]);
     // Its page left, the take agrandie on the screen, (0.6.600) first in the Prises.
@@ -11211,7 +11216,12 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     choose();
     await go().onclick();
     await until(() => desk.find('montage-piece')[0].children[0].textContent === 'Prise 10');
-    priseOf(studio, 'v10').onclick();
+    // (0.6.841) Carried from the Prises to the screen of the bobine and dropped there (a click opens it in the window of
+    // a take now).
+    const carried = priseOf(studio, 'v10');
+    carried.ondragstart({ dataTransfer: { setData() {} } });
+    desk.find('montage-stage')[0].ondrop({ preventDefault() {} });
+    carried.ondragend();
     assert.deepEqual(
       [studio.page.atelier.dataset.screen, studio.studio.screenTake()],
       ['media', { take: 10, media: 'video' }],
@@ -11572,14 +11582,14 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
     assert.equal(asked.filter(([route, body]) => route === 'tools/action' && !body.estimate).length, 0);
     // (0.6.148) A take made or removed elsewhere while the Bobine is shown: the Studio reads the takes
     // of the project again, and the Bobine shows them as they are now.
-    assert.equal(desk.find('montage-take-number').length, 1);
+    assert.equal(desk.find('library-number-text').length, 1);
     // (0.6.600) The bobine is under the Studio now.
     globalThis.document.body.dataset = { view: 'studio' };
     studio.runs.push({ id: 'p2', conversationId: 'c0', mediaType: 'image', prompt: 'La mer', parameters: {}, outputs: [{ take: 4, originalUrl: '/media/p2', thumbUrl: '/thumb/p2' }] });
     studio.studio.invalidate();
     await studio.studio.open();
-    await until(() => desk.find('montage-take-number').length === 2);
-    assert.deepEqual(desk.find('montage-take-number').map(tile => tile.textContent), ['Prise 3', 'Prise 4']);
+    await until(() => desk.find('library-number-text').length === 2);
+    assert.deepEqual(desk.find('library-number-text').map(tile => tile.textContent), ['3', '4']);
   } finally {
     studio.restore();
   }
@@ -15438,11 +15448,12 @@ test('(0.6.527) an object in the Prises: its picture, never its GLB; the icon of
   const { restore } = page;
   try {
     const tile = priseOf(page, 'o');
-    assert.deepEqual([tile.dataset.kind, tile.attributes['aria-label']], ['object', 'Prise 4, objet 3D']);
-    const [shown] = tile.find('montage-take-picture')[0].children;
+    assert.deepEqual([tile.dataset.kind, pictureOf(tile).attributes['aria-label']], ['object', 'Prise 4, objet 3D']);
+    const [shown] = pictureOf(tile).children;
     assert.deepEqual([shown.tag, shown.src], ['img', '/objet.png']);
-    assert.deepEqual(tile.find('montage-take-number').map(item => item.textContent), ['Prise 4']);
-    assert.deepEqual(tile.find('montage-take-kind')[0].children.map(item => item.glyph), ['cube']);
+    // (0.6.841) Its number alone, the cube in its middle, as in the Archives.
+    assert.deepEqual(numberOf(tile), '4');
+    assert.deepEqual(tile.find('library-sign')[0].children.map(item => item.glyph), ['cube']);
     // Neither « Animer » nor « Prolonger » in its menu. « Ouvrir » opens its window.
     const menu = takeMenuOf(page, 'o');
     assert.deepEqual(menu.words(), ['Ouvrir', 'Supprimer']);
@@ -15749,4 +15760,34 @@ test('(0.6.742, relecture) the case « Réplique » of a take of the bobine is g
   } finally {
     restore();
   }
+});
+
+test('(0.6.841) a take to create of the bobine set in the panel: the number of the take its words name, and no other', async () => {
+  const { lookOfElement } = await import('../public/studio.mjs');
+  const look = (words, more = {}) => lookOfElement({ id: 'p1', words, ...more });
+  // What montage.mjs writes (elementOf): « ↳ Suite de la 86 », « ↳ Après la 97 », and for a sound « ↳ Après la 97 ».
+  assert.deepEqual(look('↳ Suite de la 86', { suite: true }), {
+    todo: true,
+    media: 'video',
+    take: null,
+    suite: 86,
+    after: null,
+    id: 'p1',
+    thumb: '',
+  });
+  assert.deepEqual(look('↳ Après la 97'), { todo: true, media: 'video', take: null, suite: null, after: 97, id: 'p1', thumb: '' });
+  assert.equal(look('↳ Après la 97', { sound: true }).after, 97);
+  assert.equal(look('↳ Après la 97', { sound: true }).media, 'audio');
+  assert.equal(look('↳ Après la 1203  ').after, 1203, 'spaces after it');
+  // Its words name no take: none (« Et la prise à créer ? »).
+  for (const words of ['↳ Début de la bobine', '↳ Après la prise à créer', '↳ Suite de sa vidéo', '↳ Après le son à créer', ''])
+    assert.deepEqual([look(words).after, look(words, { suite: true }).suite], [null, null], words);
+  // Figures that are not the number of a take: the instant of a sound, the name of a file brought, a date.
+  for (const words of ['↳ À 0:12', '↳ À 1:05.50', '↳ Après IMG_2031', '↳ Après phare 2', '↳ Suite de plage-2024'])
+    assert.deepEqual([look(words).after, look(words, { suite: true }).suite], [null, null], words);
+  assert.deepEqual(lookOfElement(null), { todo: true, media: 'video', take: null, suite: null, after: null, id: '', thumb: '' });
+  // The expression of 0.6.602 to 0.6.840 had lost its backslashes: it looked for the letters « d » and « s ».
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /Number\(\/\(d\+\)s\*\$\/\.exec/);
 });

@@ -23,6 +23,8 @@ import { FORMATS } from './formats.mjs';
 import { sizeName, sizeRefusal } from './formats.mjs';
 import { montageResolution, montageResolutions, montageShapeOf, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
+import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
+import { sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -221,7 +223,8 @@ export function setupMontage({
   showTake = () => {},
   // (0.6.600) « Ouvrir »: the take whole, with its details (the window of the Studio), from its menu.
   openTake = () => {},
-  // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile)` (the Studio's actions).
+  // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile, pick)` (the actions of the
+  // Studio).
   takeMenu = null,
   // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
   // (« Revenir à l’image 183 »), or null.
@@ -1940,6 +1943,9 @@ export function setupMontage({
     }
     Object.assign(live, { grid, seekTool: seek, shapeTool: shape, sortTool: sort });
     fillTakes(grid, all);
+    // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
+    takesSized?.disconnect();
+    takesSized?.observe(grid);
     body.append(headRow, ...(sought === null ? [] : [seekField()]), filters, grid);
     return section;
   }
@@ -2132,7 +2138,10 @@ export function setupMontage({
       words = (sought ?? '').trim(),
       // (0.6.600) The take being made, first, with its name already (« PRISE 184 ») and the picture of the Flux.
       coming = comingTake() ?? null;
+    // (0.6.841) The tiles shown, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
+    live.tiles = new Map();
     grid.replaceChildren(...(coming && !words ? [comingTile(coming)] : []), ...shown.map(tileOf));
+    sizeTakes();
     if (!shown.length && !coming)
       grid.append(
         node('p', 'montage-none', !all.length ? 'Aucune prise dans ce projet.' : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
@@ -2143,25 +2152,34 @@ export function setupMontage({
    * has one). It is no button: nothing is done with it before it exists.
    */
   function comingTile({ take, preview, kind }) {
-    const tile = node('div', 'montage-take is-coming'),
-      picture = node('span', 'montage-take-picture'),
-      foot = node('span', 'montage-take-foot');
+    // (0.6.841) The tile of a take (take-tile.mjs), without what is pressed: its picture so far and its number.
+    const kept = takeTile({ node, icon, media: 'image', still: true, named: 'montage-take is-coming' }),
+      { card: tile, pick } = kept;
     tile.dataset.kind = kind ?? 'video';
     tile.setAttribute('role', 'img');
     tile.setAttribute('aria-label', (Number.isInteger(take) ? 'Prise ' + take : 'Prise') + ', en cours de création');
-    if (preview) picture.append(Object.assign(node('img'), { src: preview, alt: '', draggable: false }));
-    else picture.append(node('span', 'montage-take-flux'));
-    foot.append(
-      node('span', 'montage-take-number', Number.isInteger(take) ? 'Prise ' + take : ''),
-      node('span', 'montage-take-kind'),
-    );
-    foot.lastChild.append(icon(kindIcon(kind)));
-    tile.append(picture, foot);
+    if (preview) pick.append(Object.assign(node('img'), { src: preview, alt: '', draggable: false }));
+    else pick.append(node('span', 'montage-take-flux'));
+    kept.numberText.textContent = Number.isInteger(take) ? String(take) : '';
+    kept.number.hidden = !Number.isInteger(take);
+    tile.append(pick, kept.number);
     return tile;
   }
-  /** (0.6.600) The icon of the kind of a take, at the right of its number: image, vidéo, son, objet 3D. */
-  const KIND_ICONS = { video: 'video', music: 'wave', effects: 'wave', audio: 'wave', object: 'cube' },
-    kindIcon = kind => KIND_ICONS[kind] ?? 'image';
+  /**
+   * (0.6.841) The tiles of the Prises drawn for their size (take-tile.mjs, sizeTile): their marks smaller on a narrow
+   * or a low one, as in the Archives. They all have the size of the first in the grid; in a list, each is a row.
+   */
+  function sizeTakes() {
+    const tiles = [...(live.tiles?.values() ?? [])],
+      box = layout === 'grid' ? tiles[0]?.card.getBoundingClientRect?.() : null;
+    for (const kept of tiles) {
+      if (layout !== 'grid') sizeTile(kept, NARROW, SHORT);
+      else if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
+      if (kept.media === 'audio') kept.card.classList.toggle('is-small', layout !== 'grid' || box?.width < SMALL);
+    }
+  }
+  const Observer = page?.ResizeObserver ?? null,
+    takesSized = Observer ? new Observer(() => sizeTakes()) : null;
   /**
    * (0.6.458, Bobine Pro, B01) The field of « Chercher une prise », under the head: the takes shown follow each
    * letter, the rest of the page untouched. Échap empties it, then closes it.
@@ -2209,32 +2227,51 @@ export function setupMontage({
     if (focused && old.contains?.(focused)) refocus(focused, next);
   }
   /**
-   * A take of « Prises »: (0.6.600, his rule of 04/12) three things and nothing else, in a grid as in a list: its
-   * picture
-   * (a sound, a neutral ground and its wave), « PRISE 112 », the icon of its kind. A click shows it on the screen of
-   * the page, a double click lays it at the end of the bobine, a right click opens its menu (Ouvrir, Supprimer…).
+   * A take of « Prises »: (0.6.841, his words of 05/12: « il faut vraiment qu'on garde le même format partout ») the
+   * tile of the Archives (take-tile.mjs), in a grid as in a list: its picture (a sound, its wave), its number at its
+   * top left, the star at its top right, « J'aime » and « Je n'aime pas » at its bottom right, ▶ in the middle of a
+   * clip and the cube in the middle of an object. (« on s'attend à ce qu'il s'ouvre en grand ») A click opens it in the
+   * window of a take, as in the Archives; it goes to the Studio (its screen, a case of the panel, the bobine) by being
+   * carried there. A double click lays it at the end of the bobine, a right click opens its menu.
    */
   function tileOf(record) {
-    const output = record.outputs?.[0] ?? {},
+    const index = record.outputIndex ?? 0,
+      output = record.outputs?.[0] ?? {},
+      marks = () => record.outputs?.[index] ?? {},
       track = trackOf(record),
+      sounds = track === 'music' || track === 'effects',
       name = Number.isInteger(output.take) ? 'Prise ' + output.take : 'Création',
-      tile = button('montage-take', '', null),
-      picture = node('span', 'montage-take-picture');
+      // (0.6.528) An object in 3D: there, greyed for the bobine with its reason (« griser, pas cacher »); it is
+      // opened, it is never laid.
+      refused = track === 'object' ? OBJECT_REFUSED.bobine : '',
+      kept = takeTile({
+        node,
+        icon,
+        media: sounds ? 'audio' : track,
+        sound: sounds ? soundOf(record) : null,
+        named: 'montage-take' + (refused ? ' is-refused' : ''),
+      }),
+      { card: tile, pick } = kept;
     tile.dataset.kind = track;
     tile.dataset.id = record.id;
-    tile.title =
-      name + ' : cliquez pour la voir sur l’écran, double-cliquez pour la poser à la fin de la bobine, ou glissez-la';
+    live.tiles?.set(record.id, kept);
+    // (Its click does what is expected of it, « on s'attend à ce qu'il s'ouvre en grand »: only the rest is said.) The
+    // name of a sound, cut on its tile, whole here.
+    const whole = sounds ? `${name} · ${soundOf(record).name}` : name;
+    pick.title = whole + ' : double-cliquez pour la poser à la fin de la bobine, ou glissez-la';
     const kindName = { video: 'vidéo', image: 'image', object: 'objet 3D' }[track] ?? 'son';
-    tile.setAttribute('aria-label', name + ', ' + kindName);
-    // (0.6.528) An object in 3D: there, greyed for the bobine with its reason (« griser, pas cacher »); it is shown on
-    // the screen, it is never laid.
-    const refused = track === 'object' ? OBJECT_REFUSED.bobine : '';
-    if (refused) {
-      tile.title = `${name} : cliquez pour la voir sur l’écran. ${refused}`;
-      tile.classList?.add?.('is-refused');
-    }
+    pick.setAttribute('aria-label', name + ', ' + kindName);
+    // Its number alone, as in the Archives; cut by « … » on a narrow tile, whole in its bubble.
+    kept.numberText.textContent = Number.isInteger(output.take) ? String(output.take) : '';
+    kept.number.hidden = !Number.isInteger(output.take);
+    kept.number.dataset.tip = name;
+    if (refused) pick.title = `${name}. ${refused}`;
     const small = pictureOf(record);
-    if (small) picture.append(Object.assign(node('img'), { src: small, alt: '', loading: 'lazy', draggable: false }));
+    if (sounds) {
+      // Its wave, read by the server from its file, the same for every tile of it (waveLevels).
+      if (output.waveUrl) void waveLevels(output.waveUrl).then(levels => paintWave(kept, levels));
+    } else if (small)
+      pick.append(Object.assign(node('img'), { src: small, alt: '', loading: 'lazy', draggable: false }));
     else if (track === 'video' && output.originalUrl) {
       // Its first picture, of which a small one is made for the next time (and for the timeline).
       const first = Object.assign(node('video'), { muted: true, preload: 'metadata', playsInline: true, draggable: false });
@@ -2246,25 +2283,34 @@ export function setupMontage({
             if (pictureOf(record) && montage?.plans.some(plan => plan.source?.runId === record.id)) update({ panel: false });
           })
           .catch(() => {});
-      picture.append(first);
-    } else picture.append(node('span', track === 'video' ? 'montage-take-blank' : 'montage-wave'));
-    // « PRISE 112 » at the left, the icon of its kind at the right: in the grid over the foot of its picture, in the
-    // list beside it.
-    const foot = node('span', 'montage-take-foot'),
-      kind = node('span', 'montage-take-kind');
-    kind.append(icon(kindIcon(track)));
-    foot.append(node('span', 'montage-take-number', Number.isInteger(output.take) ? 'Prise ' + output.take : ''), kind);
-    tile.append(picture, foot);
+      pick.append(first);
+    } else pick.append(node('span', 'montage-take-blank'));
+    // The star, « J'aime » and « Je n'aime pas »: kept with the take as the Archives keep them (keepMark), drawn again
+    // by what hears them (watchMarks, below). A press on one is not a press on the take.
+    const press = (event, change) => {
+      event?.stopPropagation?.();
+      void keepMark(api, record, index, change, notice);
+    };
+    kept.star.onclick = event => press(event, { favorite: marks().favorite !== true });
+    opinionsOf(kept, {
+      node,
+      icon,
+      given: marks().opinion,
+      press: (opinion, event) => press(event, { opinion: marks().opinion === opinion ? null : opinion }),
+    });
+    for (const button of [kept.star, kept.like, kept.dislike]) button.ondblclick = event => event?.stopPropagation?.();
+    paintMarks(kept, marks());
+    tile.append(...tileParts(kept));
     // (0.6.169, his words of 21/11) « Le double click doit le mettre dans la timeline. » The click waits the time of a
-    // double click: the second one lays it, the take not shown. (0.6.600) The click shows it on the screen of the page.
-    tile.onclick = event => {
+    // double click: the second one lays it, the take not opened. (0.6.841) The click opens it in the window of a take.
+    pick.onclick = kept.number.onclick = event => {
       if ((event?.detail ?? 1) > 1) return;
       if (opening) timers.clear(opening);
       // (Entrée, or the space bar: at once.)
-      if (!event?.detail) return void showTake(record);
+      if (!event?.detail) return void openTake(record);
       opening = timers.set(() => {
         opening = null;
-        showTake(record);
+        openTake(record);
       }, DOUBLE_CLICK);
     };
     tile.ondblclick = () => {
@@ -2274,8 +2320,8 @@ export function setupMontage({
       lay(record);
     };
     tile.onkeydown = event => {
-      // (0.6.600) Maj + Entrée lays it at the end of the bobine (Entrée alone shows it, as the click).
-      if (event.key !== 'Enter' || !event.shiftKey) return;
+      // (0.6.600) Maj + Entrée on its picture lays it at the end of the bobine (Entrée alone opens it, as the click).
+      if (event.key !== 'Enter' || !event.shiftKey || (event.target && event.target !== pick)) return;
       event.preventDefault?.();
       if (!refused) lay(record);
     };
@@ -2285,15 +2331,16 @@ export function setupMontage({
       event.preventDefault?.();
       if (opening) timers.clear(opening);
       opening = null;
-      takeMenu(record, tile);
+      takeMenu(record, tile, pick);
     };
     let holding = null;
     tile.onpointerdown = event => {
       if (event.pointerType !== 'touch' || !takeMenu) return;
-      holding = timers.set(() => takeMenu(record, tile), 550);
+      holding = timers.set(() => takeMenu(record, tile, pick), 550);
     };
     tile.onpointerup = tile.onpointercancel = tile.onpointerleave = () => holding && timers.clear(holding);
-    tile.draggable = !refused;
+    // (Its picture is what is carried: a button of its own in the tile, which is carried whole.)
+    tile.draggable = pick.draggable = !refused;
     tile.ondragstart = event => {
       if (refused) return void event.preventDefault?.();
       if (opening) timers.clear(opening);
@@ -2305,10 +2352,10 @@ export function setupMontage({
       // tilted, as the Studio carries its takes; the tile stays where it was, dimmed; the tracks it can
       // go on light up (moodix.css), and the timeline shows where it would go (carry). (0.6.600) The cases of the
       // panel of creation take it too (carryInto: the Studio).
-      dragImage?.(tile, event.dataTransfer, track === 'music' || track === 'effects' ? 'audio' : track, output.take, carriedSize(record));
+      dragImage?.(tile, event.dataTransfer, sounds ? 'audio' : track, output.take, carriedSize(record));
       carryInto?.(record);
-      tile.classList?.add?.('is-carried');
-      if (root) root.dataset.carrying = track === 'music' || track === 'effects' ? 'sound' : track;
+      tile.classList.add('is-carried');
+      if (root) root.dataset.carrying = sounds ? 'sound' : track;
       // (0.6.152) A photo carried lights up the places where it can go: the timeline is drawn with them.
       if (track === 'image') update({ panel: false });
     };
@@ -2316,13 +2363,26 @@ export function setupMontage({
       const was = carried;
       carried = null;
       carryInto?.(null);
-      tile.classList?.remove?.('is-carried');
+      tile.classList.remove('is-carried');
       if (root) delete root.dataset.carrying;
       uncarry();
       if (was && track === 'image') update({ panel: false });
     };
     return tile;
   }
+  /**
+   * (0.6.841) A mark given or taken back, here or elsewhere (the Archives, the window of a take): the take of the
+   * project that is the same one says it, its tile drawn again at once.
+   */
+  watchMarks(told => {
+    for (const record of runs() ?? []) {
+      if (!sameTake(record, told)) continue;
+      const output = record.outputs?.[told.index];
+      if (output && output !== told.output) marked(output, told.change);
+      const kept = live.tiles?.get(record.id);
+      if (kept && output) paintMarks(kept, output);
+    }
+  });
   /**
    * (0.6.169) The size a take carried from « Prises » is drawn at under the pointer: that of a take on
    * the track of the takes, at its own format; a sound, a strip of a sound.
@@ -2414,6 +2474,21 @@ export function setupMontage({
       back = button('montage-back', '', () => wayBack()?.go?.(), 'image');
     corner.append(back);
     stage.append(tag, corner);
+    // (0.6.841) A take of the Prises carried to the screen and dropped there: shown on it (showTake, what a click on
+    // its tile did before: the click opens it in the window of a take now).
+    stage.ondragover = event => {
+      if (!carried) return;
+      event.preventDefault?.();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      stage.classList.add('is-target');
+    };
+    stage.ondragleave = () => stage.classList.remove('is-target');
+    stage.ondrop = event => {
+      if (!carried) return;
+      event.preventDefault?.();
+      stage.classList.remove('is-target');
+      showTake(carried);
+    };
     // (0.6.148, capture 82) The format of the bobine, under the preview at the right of the time: it
     // decides the size of all that will be created; the takes laid follow their own frame setting.
     format.setAttribute('aria-label', 'Format de la bobine');
