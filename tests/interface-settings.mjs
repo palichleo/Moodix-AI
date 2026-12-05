@@ -51,12 +51,14 @@ function fixture(t) {
       root,
     });
   ui.load({});
-  const chosen = id => $(id).children.find(item => item.attributes['aria-checked'] === 'true')?.textContent;
-  return { ui, $, root, chosen, sent };
+  // (0.6.653) A choice says its name in its own words (a scene or a small screen, the name under it).
+  const named = item => item.textContent || item.children.map(named).join(''),
+    chosen = id => named($(id).children.find(item => item.attributes['aria-checked'] === 'true') ?? { children: [] });
+  return { ui, $, root, chosen, named, sent };
 }
 
 test('Éclairage: « Lumière » is « Dernière prise » unless the user chooses « Irisée »; with it, « Sources » fades and cannot be used', async t => {
-  const { ui, $, root, chosen, sent } = fixture(t);
+  const { ui, $, root, chosen, named, sent } = fixture(t);
   // Nothing saved (a first launch, or preferences of before 0.6.81): the light of the last take.
   assert.equal(chosen('room-lighting'), 'Dernière prise');
   assert.equal(root.dataset.lighting, 'prise');
@@ -64,7 +66,7 @@ test('Éclairage: « Lumière » is « Dernière prise » unless the user choose
   assert.equal($('room-sources').marks.has('is-faded'), false);
   assert.equal($('room-light').children.some(item => item.disabled), false);
   assert.deepEqual(
-    $('room-lighting').children.map(item => [item.textContent, item.title]),
+    $('room-lighting').children.map(item => [named(item), item.title]),
     [
       ['Dernière prise', 'La dernière prise éclaire la pièce et change avec elle'],
       ['Irisée', 'Une lumière irisée, comme le reflet d’un disque. Elle ne change pas avec les prises'],

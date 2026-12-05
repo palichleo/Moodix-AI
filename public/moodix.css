@@ -7574,7 +7574,10 @@ button.message-cited-item:focus-visible {
 }
 
 /* Une salle : son fond, son verre (r, g, b), son menu opaque (entre les deux), son accent et l'encre
-   posée dessus, ses trois gris (secondaire, tertiaire, discret). Le texte principal reste l'ivoire. */
+   posée dessus, ses trois gris (secondaire, tertiaire, discret). Le texte principal reste l'ivoire.
+   (0.6.653) Les mêmes règles colorent le petit écran de chaque salle dans Interface et au premier lancement
+   (`.room-sample`, room-pieces.mjs) : ses couleurs sont celles de la salle, jamais recopiées. */
+.room-sample[data-room='salle'],
 :root:not([data-theme='light']) {
   --ivory: #eee8de;
   /* The mark (logo.md), in ivory. */
@@ -7588,6 +7591,7 @@ button.message-cited-item:focus-visible {
   --grey-2: #8b8891;
   --grey-3: #615e67;
 }
+.room-sample[data-room='ecran'],
 :root[data-room='ecran']:not([data-theme='light']) {
   --room-bg: #16151a;
   --room-glass: 32, 30, 38;
@@ -7598,6 +7602,7 @@ button.message-cited-item:focus-visible {
   --grey-2: #8a898f;
   --grey-3: #605f65;
 }
+.room-sample[data-room='nuit'],
 :root[data-room='nuit']:not([data-theme='light']) {
   --room-bg: #0a0d14;
   --room-glass: 18, 22, 32;
@@ -7608,6 +7613,7 @@ button.message-cited-item:focus-visible {
   --grey-2: #838996;
   --grey-3: #59606b;
 }
+.room-sample[data-room='velours'],
 :root[data-room='velours']:not([data-theme='light']) {
   --room-bg: #130b10;
   --room-glass: 30, 19, 26;
@@ -7618,6 +7624,7 @@ button.message-cited-item:focus-visible {
   --grey-2: #93858c;
   --grey-3: #695b62;
 }
+.room-sample[data-room='tirage'],
 :root[data-room='tirage']:not([data-theme='light']) {
   --room-bg: #0f0d0b;
   --room-glass: 27, 24, 21;
@@ -7628,6 +7635,7 @@ button.message-cited-item:focus-visible {
   --grey-2: #958d84;
   --grey-3: #6a635a;
 }
+.room-sample[data-room='lavande'],
 :root[data-room='lavande']:not([data-theme='light']) {
   --room-bg: #110f18;
   --room-glass: 28, 25, 38;
@@ -13821,7 +13829,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 /* À droite de « Cloud », le montant du mois, toujours (Léo, 05/12) ; le nombre trouvé pendant une recherche. */
 #settings :is(.settings-tab-amount, .settings-tab-count) {
   margin-left: auto;
-  font: 400 11px/1 var(--font-mono);
+  font: 400 12px/1 var(--font-mono);
 }
 #settings .settings-tab-amount {
   color: var(--text-3);
@@ -14260,52 +14268,677 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   background: rgba(238, 232, 222, 0.1);
   color: var(--text-1);
 }
-/* The six rooms: their colour, their name under it. */
-.room-choices {
+/* (0.6.661-0.6.663) Application et « Ordinateur et moteurs » (planches « Application », « Systeme ») : une ligne
+   pour les moteurs, « Tout fonctionne » ou ce qui ne va pas ; dans la sous-page, l'ordinateur en direct (quatre cases,
+   trois courbes, la bande de qui tenait la carte), puis ce qui fait tourner Moodix. */
+#settings .settings-row-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
 }
-.room-choice {
+#settings .settings-row-name {
+  min-width: 0;
+}
+#settings button.settings-small-accent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 13px/1 var(--font-ui);
+}
+#settings button.settings-small-accent svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .settings-card button.secondary.is-danger {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
+}
+#settings .settings-card button.secondary svg {
+  width: 15px;
+  height: 15px;
+}
+#settings .settings-card button.secondary:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+/* « ● Tout fonctionne » : le point vert ; ambre quand quelque chose ne va pas. */
+#settings .engines-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .engines-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+#settings .engines-state[data-state='problem'] i {
+  background: var(--warning);
+}
+#settings .settings-badge {
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
+  color: var(--text-2);
+  font: 400 9.5px/1.2 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+/* La corbeille : sa liste dans sa carte. */
+#settings .history-trash .history-trash-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--text-3);
+  font: 400 13px/1.4 var(--font-ui);
+}
+/* Votre ordinateur, en direct. */
+#settings .live-settings > .live-mark {
+  flex: none;
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: var(--set-group) 4px 6px auto;
+  color: var(--text-3);
+  font: 400 10px/22px var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .live-mark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+#settings .live-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 14px 0 12px;
+}
+#settings .live-tile {
+  min-width: 0;
+  padding: 0 14px;
+  border-left: 1px solid var(--set-rule);
+}
+#settings .live-tile:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+#settings .live-tile p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .live-tile-name {
+  margin-bottom: 5px !important;
+  color: var(--text-3);
+  font: 400 9.5px/1.2 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .live-tile-value {
+  color: var(--text-1);
+  font: 400 16px/1.3 var(--font-ui);
+}
+#settings .live-tile-sub {
+  color: var(--text-3);
+  font: 400 12px/1.5 var(--font-mono);
+}
+#settings .live-graphs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--set-rule);
+}
+/* Sans carte NVIDIA : la mémoire de l'ordinateur seule, rien d'inventé pour la carte. */
+#settings .live-graphs[data-card='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings .live-graphs[data-card='false'] > .live-graph:not(:last-child) {
+  display: none;
+}
+#settings .live-graph-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font: 400 12.5px/1.2 var(--font-ui);
+}
+#settings .live-graph-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings .live-graph-value {
+  color: var(--text-1);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .live-graph-frame {
+  height: 104px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--set-field);
+}
+#settings .live-graph-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#settings .live-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+#settings .live-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+#settings .live-limit {
+  stroke: color-mix(in srgb, var(--ivory) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+#settings .live-band {
+  position: relative;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+#settings .live-band-piece,
+#settings .live-keys i {
+  background: var(--text-3);
+}
+#settings .live-band-piece {
+  position: absolute;
+  top: 0;
+  height: 3px;
+  opacity: 0.85;
+}
+#settings :is(.live-band-piece, .live-keys i)[data-who='ai'] {
+  background: var(--accent);
+}
+#settings :is(.live-band-piece, .live-keys i)[data-who='creation'] {
+  background: var(--ivory);
+}
+#settings .live-graph-foot {
+  display: flex;
+  justify-content: space-between;
+  margin: 5px 0 0;
+  color: var(--text-4);
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#settings .live-keys {
+  display: flex;
+  gap: 18px;
+  margin: 0;
+  padding: 0 0 10px;
+  color: var(--text-3);
+  font: 400 12px/1.2 var(--font-ui);
+}
+#settings .live-keys span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#settings .live-keys i {
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+/* Ce qui fait tourner Moodix : une ligne par moteur, sa version en mono, « À jour » ou son bouton. */
+#settings .engine-line {
+  min-height: 46px;
+}
+#settings .engine-line .settings-row-name small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .engine-version {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+#settings .engine-version:not(:empty) + span:not(:empty)::before {
+  content: ' · ';
+}
+#settings .engine-status:empty {
+  display: none;
+}
+#settings .engine-name .runtime-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-ui);
+}
+#settings .engine-name .runtime-status .dot {
+  width: 6px;
+  height: 6px;
+}
+#settings input#engine-path {
+  width: 100%;
+  min-height: 0;
+  height: 20px;
+  margin-top: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font: 400 12px/20px var(--font-mono);
+}
+#settings input#engine-path:focus-visible {
+  padding: 0 6px;
+  background: var(--set-field);
+  color: var(--text-1);
+}
+#settings .engine-ok {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font: 400 12.5px/1 var(--font-ui);
+}
+#settings .engine-ok:empty {
+  display: none;
+}
+#settings .engine-ok[data-state='ok']::before {
+  content: '✓';
+  color: var(--success);
+}
+#settings .engine-ok[data-state='problem'] {
+  color: var(--warning);
+}
+/* Les journaux : le texte du moteur défile en lui-même, dans sa carte. */
+#settings .engine-logs {
+  max-height: min(440px, calc(100dvh - 330px));
+  margin: 12px 0;
+  overflow: auto;
+  color: var(--text-2);
+  font: 400 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+}
+@media (max-height: 760px) {
+  #settings .live-tiles {
+    padding: 6px 0 4px;
+  }
+  #settings .live-tile-name {
+    margin-bottom: 2px !important;
+  }
+  #settings .live-graph-head {
+    margin-bottom: 3px;
+  }
+  #settings .live-settings > .live-mark,
+  #settings .live-settings > h3 {
+    margin-bottom: 2px;
+  }
+  #settings .live-tile-value {
+    font-size: 14.5px;
+  }
+  #settings .live-graphs {
+    padding: 8px 0 4px;
+  }
+  #settings .live-graph-frame {
+    height: 56px;
+  }
+  #settings .live-graph-foot {
+    margin-top: 3px;
+  }
+  #settings .live-keys {
+    padding-bottom: 4px;
+  }
+  #settings .engine-line {
+    min-height: 38px;
+  }
+}
+/* (0.6.653) Les pièces de la salle (room-pieces.mjs), les mêmes dans Paramètres › Interface et au premier
+   lancement. FOND : chaque salle est un petit écran de Moodix dans ses couleurs, celles de la salle elle-même
+   (`.room-sample`, avec les règles de la page) ; celle choisie cernée d'ivoire. */
+.room-screens {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 0 10px;
+}
+.room-screen,
+.light-choice {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
   min-height: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font: 400 13px/1.2 var(--font-ui);
+  font: 400 12.5px/1.2 var(--font-ui);
+  text-align: left;
 }
-.room-swatch {
-  width: 92px;
-  height: 50px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 10px;
-  background: #0c0b0e;
-}
-.room-choice[data-room='ecran'] .room-swatch {
-  background: #16151a;
-}
-.room-choice[data-room='nuit'] .room-swatch {
-  background: #0a0d14;
-}
-.room-choice[data-room='velours'] .room-swatch {
-  background: #130b10;
-}
-.room-choice[data-room='tirage'] .room-swatch {
-  background: #0f0d0b;
-}
-.room-choice[data-room='lavande'] .room-swatch {
-  background: #110f18;
-}
-.room-choice[aria-checked='true'] {
+.room-screen[aria-checked='true'],
+.light-choice[aria-checked='true'] {
   color: var(--text-1);
 }
-.room-choice[aria-checked='true'] .room-swatch {
-  outline: 2px solid var(--text-1);
-  outline-offset: 2px;
+.room-piece-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.room-mini {
+  position: relative;
+  display: block;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--room-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+}
+.room-screen[aria-checked='true'] .room-mini {
+  box-shadow: inset 0 0 0 2px var(--ivory);
+}
+.room-mini i,
+.light-scene i,
+.grain-preview i {
+  position: absolute;
+  display: block;
+}
+.room-mini-bar {
+  top: 7px;
+  right: 38%;
+  left: 38%;
+  height: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ivory) 35%, transparent);
+}
+.room-mini-bubble {
+  top: 17px;
+  right: 14px;
+  width: 40%;
+  height: 9px;
+  border-radius: 3px;
+  background: rgba(var(--room-glass), 0.9);
+}
+.room-mini-box {
+  right: 14px;
+  bottom: 8px;
+  left: 14px;
+  height: 13px;
+  border-radius: 3px;
+  background: rgba(var(--room-glass), 0.9);
+}
+.room-mini-box b {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+/* ÉCLAIRAGE : la même petite scène, éclairée de chaque façon ; les sources estompées avec l'irisée. */
+.light-choices {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 12px 0;
+}
+.light-group-name {
+  margin: 0 0 8px;
+  color: var(--text-2);
+  font: 400 12.5px/1.2 var(--font-ui);
+}
+.light-group-scenes {
+  display: flex;
+  gap: 10px;
+}
+.light-group-rule {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  background: var(--set-split, color-mix(in srgb, var(--ivory) 7%, transparent));
+}
+.light-group.is-faded {
+  opacity: 0.38;
+}
+.light-scene,
+.grain-preview {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--room-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  isolation: isolate;
+}
+.light-scene {
+  width: 128px;
+  height: 72px;
+}
+.light-choice[aria-checked='true'] .light-scene {
+  box-shadow: 0 0 0 2px var(--ivory);
+}
+.light-scene-take {
+  position: absolute;
+  top: -30%;
+  left: -20%;
+  width: 140%;
+  height: 160%;
+  object-fit: cover;
+  filter: blur(14px) saturate(1.3);
+  mix-blend-mode: screen;
+  opacity: calc(0.62 * var(--scene-strength, 1));
+}
+.light-scene-halo {
+  top: -40%;
+  left: -25%;
+  width: 70%;
+  height: 110%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--accent) 28%, transparent),
+    color-mix(in srgb, var(--accent) 10%, transparent) 50%,
+    transparent
+  );
+  mix-blend-mode: screen;
+  opacity: var(--scene-strength, 1);
+}
+.light-scene-beam {
+  top: -10%;
+  left: 20%;
+  width: 26%;
+  height: 120%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent);
+  transform: skewX(-18deg);
+  mix-blend-mode: screen;
+  opacity: var(--scene-strength, 1);
+}
+.light-scene-vignette {
+  inset: 0;
+  background: radial-gradient(ellipse 75% 75% at 50% 45%, transparent 45%, rgba(0, 0, 0, 0.9) 100%);
+  opacity: var(--scene-vignette, 0.55);
+}
+/* Les forces de room.mjs (STRENGTH) : plusieurs 1 et 0,55, une 0,7 et 0,32, discret 0,4 et 0,18. */
+.light-scene[data-light='une'] {
+  --scene-strength: 0.7;
+  --scene-vignette: 0.32;
+}
+.light-scene[data-light='discret'] {
+  --scene-strength: 0.4;
+  --scene-vignette: 0.18;
+}
+.light-scene-iris {
+  inset: -10%;
+  /* Le spectre de la lumière irisée de la page (.room-iris), à l'échelle de la scène. */
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    rgba(120, 26, 22, 0.55) 15%,
+    rgba(60, 40, 22, 0.25) 22%,
+    rgba(38, 150, 40, 0.9) 31%,
+    rgba(110, 140, 30, 0.7) 39%,
+    rgba(165, 140, 34, 0.75) 45%,
+    rgba(70, 60, 70, 0.3) 51%,
+    rgba(40, 48, 200, 0.9) 57%,
+    rgba(86, 34, 196, 0.85) 64%,
+    rgba(70, 24, 110, 0.35) 70%,
+    rgba(170, 34, 170, 0.75) 77%,
+    rgba(130, 22, 48, 0.5) 86%,
+    transparent 95%
+  );
+  filter: blur(8px);
+  mix-blend-mode: screen;
+  opacity: 0.5;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, transparent 92%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, transparent 92%);
+}
+.light-scene-bubble {
+  top: 30%;
+  right: 12%;
+  width: 34%;
+  height: 12%;
+  border-radius: 4px;
+  background: rgba(var(--room-glass), 0.55);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+}
+.light-scene-box {
+  right: 12%;
+  bottom: 12%;
+  left: 12%;
+  height: 20%;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--room-shade) 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+}
+.light-scene-box b {
+  position: absolute;
+  top: 24%;
+  right: 4%;
+  width: 9%;
+  height: 52%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ivory) 14%, transparent);
+}
+/* GRAIN ET FILTRES : l'aperçu vivant (300 × 172, 220 × 126 sous 760 px de haut) ; la lumière de la page (celle de
+   la prise, ou l'irisée), puis le calque de grain de la page, qui suit Grain, Dose, Mouvement et Filtres. */
+.grain-settings {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 12px 0;
+}
+.grain-preview {
+  flex: none;
+  width: 300px;
+  height: 172px;
+}
+.grain-preview-light {
+  inset: 0;
+  background: radial-gradient(
+      ellipse 55% 70% at 30% 35%,
+      color-mix(in srgb, var(--accent) 22%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(ellipse 50% 60% at 80% 85%, color-mix(in srgb, var(--ivory) 10%, transparent), transparent 70%);
+}
+.grain-preview .light-scene-iris {
+  display: none;
+  filter: blur(16px);
+}
+:root[data-lighting='irisee'] .grain-preview .light-scene-iris {
+  display: block;
+}
+:root[data-lighting='irisee'] .grain-preview-light {
+  display: none;
+}
+.grain-preview-grain {
+  inset: -160px;
+  background-image: var(--grain-image);
+  background-size: 256px 256px;
+  opacity: var(--grain-opacity, 0.2);
+  mix-blend-mode: var(--grain-blend, overlay);
+  animation: room-grain 0.4167s steps(1, end) infinite;
+  pointer-events: none;
+}
+:root[data-grain='aucun'] .grain-preview-grain {
+  display: none;
+}
+:root[data-motion='fige'] .grain-preview-grain {
+  animation: none;
+}
+:root[data-filters~='centre'] .grain-preview-grain {
+  -webkit-mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
+  mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .grain-preview-grain {
+    animation: none;
+  }
+}
+.grain-settings-rows {
+  flex: 1;
+  min-width: 0;
+}
+.grain-preview-slot {
+  display: contents;
+}
+/* L'aperçu s'arrête quand la page s'arrête : onglet caché, génération en cours. */
+:root[data-page-hidden='true'] .grain-preview-grain,
+:root[data-generating='true'] .grain-preview-grain {
+  animation-play-state: paused;
+}
+/* Interface : la dose et les choix à droite de leur ligne. */
+#settings .grain-settings-rows .settings-row {
+  min-height: 43px;
+}
+#settings .room-dose {
+  justify-content: flex-end;
+  width: min(330px, 62%);
+}
+@media (max-height: 760px) {
+  .room-screens {
+    padding: 8px 0 6px;
+  }
+  .room-mini {
+    height: 44px;
+  }
+  .light-choices {
+    padding: 8px 0;
+  }
+  .light-scene {
+    width: 104px;
+    height: 58px;
+  }
+  .grain-settings {
+    padding: 8px 0;
+  }
+  .grain-preview {
+    width: 220px;
+    height: 126px;
+  }
 }
 /* (0.6.187) The watermark of the exports (watermark-maquette.md, capture 93): three pictures, each with
    its watermark laid as the engine lays it (S, the short side: 7.5 % for L'Éclipse, the name at 4.5 %,
@@ -16212,11 +16845,88 @@ body[data-setup='open'] :is(#top, .workspace) {
   font: 400 13px/1.4 var(--font-mono);
 }
 /* « Choisissez votre salle »: two columns in one panel, the controls of Paramètres › Interface. */
+/* (0.6.655) Le dessin de Paramètres › Interface, avec ses pièces (room-pieces.mjs) : FOND, ÉCLAIRAGE, GRAIN ET
+   FILTRES, puis le Watermark en images, sous eux. */
 .fl-panel.is-room {
   display: flex;
-  gap: 32px;
+  flex-direction: column;
+  gap: 0;
   width: 980px;
-  padding: 22px 24px;
+  padding: 18px 24px 20px;
+}
+.fl-panel.is-room > .fl-label {
+  margin: 14px 0 0;
+}
+.fl-panel.is-room > .fl-label:first-child {
+  margin-top: 0;
+}
+.fl-panel.is-room .settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+}
+.fl-panel.is-room .settings-row + .settings-row {
+  border-top: 1px solid color-mix(in srgb, var(--ivory) 6%, transparent);
+}
+.fl-panel.is-room .settings-row-name {
+  color: var(--text-1);
+  font: 400 14px/1.3 var(--font-ui);
+}
+.fl-panel.is-room .settings-row.is-faded {
+  opacity: 0.4;
+}
+.fl-panel.is-room .fl-marks {
+  grid-template-columns: repeat(3, 200px);
+  margin-top: 10px;
+}
+@media (max-height: 760px) {
+  .fl-panel.is-room {
+    padding: 12px 24px 14px;
+  }
+  .fl-panel.is-room > .fl-label {
+    margin-top: 8px;
+  }
+  .fl-panel.is-room .settings-row {
+    min-height: 32px;
+  }
+  .fl-panel.is-room .fl-marks {
+    grid-template-columns: repeat(3, 150px);
+    margin-top: 6px;
+  }
+  .fl-panel.is-room .watermark-frame {
+    --s: 32px;
+  }
+  .fl-panel.is-room > .fl-label {
+    margin-top: 5px;
+  }
+  .fl-panel.is-room .room-screens {
+    padding: 6px 0 4px;
+  }
+  .fl-panel.is-room .room-mini {
+    height: 34px;
+  }
+  .fl-panel.is-room .light-choices {
+    padding: 6px 0 4px;
+  }
+  .fl-panel.is-room .light-group-name {
+    margin-bottom: 4px;
+  }
+  .fl-panel.is-room .light-scene {
+    width: 84px;
+    height: 46px;
+  }
+  .fl-panel.is-room .grain-settings {
+    padding: 6px 0 4px;
+  }
+  .fl-panel.is-room .grain-preview {
+    width: 184px;
+    height: 106px;
+  }
+  .fl-panel.is-room .settings-row {
+    min-height: 28px;
+  }
 }
 .fl-panel.is-room > * + * {
   border-top: 0;

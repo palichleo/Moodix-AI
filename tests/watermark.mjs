@@ -39,7 +39,7 @@ class Element {
   }
 }
 
-function settings(t) {
+function settings(t, { watermarks = 'segments' } = {}) {
   const previous = globalThis.document,
     nodes = new Map(),
     $ = id => {
@@ -56,14 +56,31 @@ function settings(t) {
       node: (...args) => new Element(...args),
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
       root: { dataset: {}, style: { setProperty() {} } },
+      watermarks,
     });
   const choices = () => $('watermark-choices').children,
     chosen = () => choices().filter(item => item.attributes['aria-checked'] === 'true').map(item => item.dataset.watermark);
   return { ui, $, sent, choices, chosen };
 }
 
-test('Paramètres › Interface, « Watermark »: each choice on its picture, its name under it; L’Éclipse chosen when none is kept', t => {
-  const { ui, choices, chosen } = settings(t);
+test('Paramètres › Génération, « Ce qui sort de Moodix » (0.6.653): the three watermarks in a row of choices; L’Éclipse when none is kept', t => {
+  const { ui, $, choices, chosen } = settings(t);
+  ui.load({});
+  assert.deepEqual(chosen(), ['eclipse']);
+  assert.deepEqual(
+    choices().map(item => [item.dataset.watermark, item.attributes.role, item.className, item.textContent]),
+    [
+      ['aucun', 'radio', 'settings-segment', 'Aucun'],
+      ['eclipse', 'radio', 'settings-segment', 'L’Éclipse'],
+      ['eclipse-nom', 'radio', 'settings-segment', 'L’Éclipse et le nom'],
+    ],
+  );
+  assert.equal($('watermark-choices').attributes['aria-disabled'], 'false');
+  assert.equal(ui.dirty(), false);
+});
+
+test('the first launch keeps them on their pictures, each its name under it; L’Éclipse chosen when none is kept', t => {
+  const { ui, choices, chosen } = settings(t, { watermarks: 'pictures' });
   ui.load({});
   assert.deepEqual(chosen(), ['eclipse']);
   assert.deepEqual(
@@ -99,16 +116,16 @@ test('the watermark chosen is kept with « Enregistrer », alone if the room is 
   assert.equal(ui.dirty(), false);
 });
 
-test('« Rétablir les réglages par défaut » puts L’Éclipse back with the room', t => {
+test('« Rétablir les réglages par défaut » of Interface puts the room back, not the watermark of Génération (0.6.653)', t => {
   const { ui, $, chosen } = settings(t);
   ui.load({ room: 'nuit' }, 'aucun');
   $('room-reset').onclick();
-  assert.deepEqual(chosen(), ['eclipse']);
-  assert.equal(ui.dirty(), true);
+  assert.deepEqual(chosen(), ['aucun']);
+  assert.equal(ui.dirty(), true, 'the room changed');
 });
 
 test('a choice made on the keyboard keeps the focus on the picture drawn in its place', t => {
-  const { ui, choices } = settings(t);
+  const { ui, choices } = settings(t, { watermarks: 'pictures' });
   ui.load({});
   const last = choices()[2];
   last.focus();

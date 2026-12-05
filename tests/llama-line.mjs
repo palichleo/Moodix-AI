@@ -4,14 +4,14 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
 /**
- * The line under llama.cpp in Paramètres › Mise à jour › Composants, as the page follows an installation:
+ * The line of llama.cpp in Paramètres › Application › Ordinateur et moteurs, as the page follows an installation:
  * `installLlama` and `followLlama` cut out of public/app.js and run on what the server answers (`jobs`, one
  * answer of GET /api/llama after the other, the last one again once they are all given).
  */
 async function line(jobs) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     from = source.indexOf('async function installLlama() {'),
-    to = source.indexOf('/** The versions of the programs Atelier runs on');
+    to = source.lastIndexOf('/**', source.indexOf('async function checkComponents('));
   assert.ok(from > 0 && to > from, 'installLlama and followLlama are where the test cuts them');
   const text = { textContent: '' },
     go = { hidden: true, textContent: '', onclick: null },

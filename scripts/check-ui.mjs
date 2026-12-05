@@ -4811,7 +4811,11 @@ try {
     ['generation', ''],
     ['workflows', 'localiser'],
     ['cloud', ''],
+    ['interface', ''],
     ['application', ''],
+    ['application', 'corbeille'],
+    ['application', 'systeme'],
+    ['application', 'journaux'],
   ];
   async function settingsFrame() {
     await run('Paramètres : six onglets, « Cloud · 0,00 $ », la mise à jour de Moodix seule en bas à gauche', async () => true, () =>
@@ -4875,6 +4879,8 @@ try {
         return true;
       });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await settingsInterface();
+    await settingsApplication();
     await js(`document.getElementById('settings-tab-ai').click()`);
   }
   /**
@@ -4961,6 +4967,109 @@ try {
     await rm(join(data, 'cloud-keys.json'), { force: true });
     await rm(join(data, 'cloud-spending.json'), { force: true });
     await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
+   * (0.6.661-0.6.663) Application: Conversations, Démarrage, one line for the engines (« Tout fonctionne » or what
+   * does not), L'application. « Ordinateur et moteurs »: the computer live (four boxes, the curves filled by the
+   * server's measures), then what runs Moodix; its « Journaux » a page of its own, whose « ‹ » comes back to it.
+   */
+  async function settingsApplication() {
+    await run('Application : quatre groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
+      js(`(() => {
+        const titles = [...document.querySelectorAll('#settings-panel-application [data-settings-page=""] .settings-block > h3')].map(h => h.textContent);
+        return titles.join('|') === 'Conversations|Démarrage|Ordinateur et moteurs|L’application' &&
+          document.getElementById('engines-said').textContent.length > 0 && Boolean(document.getElementById('generation-warm').closest('#settings-panel-application')) &&
+          document.getElementById('history-trash-count').textContent.length > 0;
+      })()`), { within: 2500 });
+    await run('Ordinateur et moteurs : les quatre cases, les courbes en direct, ce qui fait tourner Moodix', () =>
+      click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]'), () =>
+      js(`(() => {
+        const values = [...document.querySelectorAll('#settings-panel-application .live-tile-value')].map(tile => tile.textContent);
+        return values.length === 4 && values.every(value => value && value !== '—' || value === 'Aucune carte NVIDIA') &&
+          Boolean(document.querySelector('#live-ramline svg polyline')) &&
+          document.querySelectorAll('#settings-panel-application [data-settings-page="systeme"] .engine-line').length === 4 &&
+          document.getElementById('moodix-versions').textContent.includes('Node.js') && !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
+      })()`), { within: 25000 });
+    await run('Ordinateur et moteurs : « Journaux », puis « ‹ Ordinateur et moteurs »', async () => {
+      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-open="journaux"]'))) return false;
+      return click('#settings-panel-application [data-settings-page="journaux"] [data-settings-back]');
+    }, () =>
+      js(`document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
+        document.activeElement?.dataset.settingsOpen === 'journaux' && document.activeElement.closest('[data-settings-page="systeme"]')`), { within: 1500 });
+  }
+  /**
+   * (0.6.664) Génération, the groups of the maquette with the words and bubbles of the application; the two settings
+   * that left (« Activer la génération locale », « Demander avant de remplacer un personnage ») gone. Each setting
+   * keeps its value: one changed and saved is read back as it was saved, then put back.
+   */
+  async function settingsGeneration() {
+    await run('Génération : les groupes de la maquette, une bulle par réglage, le Watermark', () =>
+      click('#settings-tab-generation'), () =>
+      js(`(() => {
+        const titles = [...document.querySelectorAll('#settings-panel-generation .settings-block > h3')].map(h => h.textContent),
+          toggles = [...document.querySelectorAll('#settings-panel-generation .history-toggle')],
+          marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
+        return titles.join('|') === 'Ce que Moodix AI lance seul|Les prompts|Après chaque création|Ce qui sort de Moodix' &&
+          toggles.length === 5 && toggles.every(toggle => toggle.dataset.tip || toggle.title) &&
+          !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
+          marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
+      })()`), { within: 2500 });
+    const field = `document.getElementById('generation-review-images')`;
+    let before = null;
+    await run('Génération : un réglage changé et enregistré garde sa valeur', async () => {
+      before = await js(`${field}.checked`);
+      await js(`(() => { ${field}.click(); return true; })()`);
+      if (!(await click('#save-config'))) return false;
+      await until(noDialog, 5000);
+      if (!(await click('#settings-open'))) return false;
+      await until(dialog('settings'), 2000);
+      return click('#settings-tab-generation');
+    }, () => js(`${field}.checked === ${!before} && document.getElementById('generation-auto-video').checked === true`), { within: 4000 });
+    await run('Génération : remis comme avant', async () => {
+      await js(`(() => { ${field}.click(); return true; })()`);
+      if (!(await click('#save-config'))) return false;
+      await until(noDialog, 5000);
+      if (!(await click('#settings-open'))) return false;
+      await until(dialog('settings'), 2000);
+      return click('#settings-tab-generation');
+    }, () => js(`${field}.checked === ${before}`), { within: 4000 });
+  }
+  /**
+   * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
+   * colours; the scenes of the light, the sources faded with Irisée and out of reach; the live preview of the grain,
+   * with the grain layer of the page on it; « Rétablir les réglages par défaut » beside the title. The colours of the
+   * settings follow the room (Lavande and Salle). What was changed is let go (closed without « Enregistrer »).
+   */
+  async function settingsInterface() {
+    await run('Interface : les salles en petits écrans, l’éclairage en scènes, l’aperçu du grain', () =>
+      click('#settings-tab-interface'), () =>
+      js(`(() => {
+        const screens = [...document.querySelectorAll('#room-choices > .room-screen[role="radio"]')],
+          colours = new Set(screens.map(screen => getComputedStyle(screen.querySelector('.room-mini')).backgroundColor)),
+          scenes = document.querySelectorAll('#room-lighting > .light-choice .light-scene, #room-light > .light-choice .light-scene'),
+          grain = document.querySelector('#settings-panel-interface .grain-preview .grain-preview-grain'),
+          reset = document.getElementById('room-reset');
+        return screens.length === 6 && colours.size === 6 && screens.filter(screen => screen.getAttribute('aria-checked') === 'true').length === 1 &&
+          scenes.length === 5 && Boolean(grain) && getComputedStyle(grain).backgroundImage !== 'none' &&
+          reset.closest('.settings-page-head') && !document.getElementById('watermark-choices').closest('#settings-panel-interface');
+      })()`), { within: 2500 });
+    await run('Interface : Irisée estompe les sources, hors d’atteinte', () =>
+      js(`(() => { document.querySelectorAll('#room-lighting > .light-choice')[1].click(); return true; })()`), () =>
+      js(`document.documentElement.dataset.lighting === 'irisee' && document.getElementById('room-sources').classList.contains('is-faded') &&
+        [...document.querySelectorAll('#room-light > button')].every(button => button.disabled)`), { within: 1500 });
+    const card = `getComputedStyle(document.querySelector('#settings-panel-interface .settings-card')).backgroundColor`;
+    let salle = '';
+    await run('Interface : Lavande, et les Paramètres prennent ses couleurs', async () => {
+      salle = await js(card);
+      return js(`(() => { document.querySelector('#room-choices > [data-room="lavande"]').click(); return true; })()`);
+    }, async () =>
+      (await js(`document.documentElement.dataset.room === 'lavande' &&
+        document.querySelector('#room-choices > [data-room="lavande"]').getAttribute('aria-checked') === 'true'`)) &&
+      (await js(card)) !== salle, { within: 1500 });
+    await run('Interface : « Rétablir les réglages par défaut », la Salle et la dernière prise', () =>
+      click('#room-reset'), () =>
+      js(`document.documentElement.dataset.room === 'salle' && document.documentElement.dataset.lighting === 'prise' &&
+        !document.getElementById('room-sources').classList.contains('is-faded')`), { within: 1500 });
   }
   /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,

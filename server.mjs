@@ -67,6 +67,7 @@ import { CLAUDE_DEFAULT, ClaudeAccess } from './lib/claude.mjs';
 import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
 import { setupView } from './lib/first-launch.mjs';
+import { SystemLive } from './lib/system-live.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
 import { waveLevels } from './lib/wave-levels.mjs';
 import { ZIP_FILES, ZIP_LIMIT, writeZip, zipLength, zipNames } from './lib/takes-zip.mjs';
@@ -139,6 +140,8 @@ const staticFiles = new Map([
   // (0.6.656, 0.6.659) Paramètres › Moodix AI: the lines of « Vos LLM », Ajouter un LLM.
   ['/llm-lines.mjs', ['llm-lines.mjs', 'text/javascript; charset=utf-8']],
   ['/llm-add.mjs', ['llm-add.mjs', 'text/javascript; charset=utf-8']],
+  ['/room-pieces.mjs', ['room-pieces.mjs', 'text/javascript; charset=utf-8']],
+  ['/computer-live.mjs', ['computer-live.mjs', 'text/javascript; charset=utf-8']],
   ['/watermark.mjs', ['watermark.mjs', 'text/javascript; charset=utf-8']],
   ['/help-tips.mjs', ['help-tips.mjs', 'text/javascript; charset=utf-8']],
   ['/generation-ui.mjs', ['generation-ui.mjs', 'text/javascript; charset=utf-8']],
@@ -1313,6 +1316,19 @@ export async function createApplication({
       hardware: async () => ({ card: (await cardState())?.total ?? null, ram: memoryState().total }),
       engineBuild: engineBuildInUse,
     });
+  /**
+   * (0.6.663) L'ordinateur en direct (Paramètres › Application › Ordinateur et moteurs): measured only while the page
+   * asks, stopped fifteen seconds after its last question (lib/system-live.mjs). Who held the card: a creation, Moodix
+   * AI on the card (its model loaded with layers there), or the dictation on the card.
+   */
+  const systemLive = new SystemLive({
+    modelsDir: () => generation.modelsDir(),
+    who: () => {
+      if (runtime.active) return 'creation';
+      if (['loading', 'ready'].includes(engine.state) && !chat.status().remote && config.gpuLayers !== 0) return 'ai';
+      return dictation.running?.place === 'gpu' ? 'dictation' : '';
+    },
+  });
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -1844,6 +1860,35 @@ export async function createApplication({
       }
       if (path === '/api/llama' && req.method === 'GET')
         return send(200, { ...llamaBuilds.status(), ours: llamaBuilds.owns(config.enginePath) });
+      // (0.6.662) Whether a llama.cpp more recent than the one in use is out: the newest official version (GitHub asked
+      // at most once an hour), and the one of the build Moodix installed (its folder says it). A refusal of GitHub is
+      // said in `error`, never as a failure of the page.
+      if (path === '/api/llama/news' && req.method === 'GET') {
+        const ours = llamaBuilds.owns(config.enginePath);
+        let offer = null,
+          error = '';
+        try {
+          offer = await llamaBuilds.check();
+        } catch (failure) {
+          error = failure.message;
+        }
+        return send(200, {
+          engine: Boolean(config.enginePath),
+          ours,
+          installed: ours ? (/[\\/](b\d+)-[^\\/]+[\\/]/i.exec(config.enginePath)?.[1] ?? '') : '',
+          latest: offer?.tag ?? '',
+          label: offer?.candidates[0]?.label ?? '',
+          size: offer?.candidates[0]?.size ?? 0,
+          error,
+        });
+      }
+      // (0.6.663) What this computer is (`brief`: without the disk of the models), and its measures since `since`.
+      if (path === '/api/system' && req.method === 'GET') {
+        const info = await systemLive.info({ disk: requestURL.searchParams.get('brief') !== '1' });
+        return send(200, info ?? {});
+      }
+      if (path === '/api/system/live' && req.method === 'GET')
+        return send(200, systemLive.live(Number(requestURL.searchParams.get('since')) || 0));
       // (0.6.451) La dictée: whether its model is here, its download, its engine and its settings.
       if (path === '/api/dictation' && req.method === 'GET') return send(200, await dictation.status());
       // (0.6.570) The shortcut on the Desktop: whether it can be offered here, whether it is there already.
@@ -4320,6 +4365,7 @@ export async function createApplication({
         () => modelChoices.pending,
         () => generation.close(),
         () => dictation.close(),
+        () => systemLive.stop(),
         () => chatgpt.close?.(),
         () => openrouter.close(),
         () => chat.stop(),
@@ -4357,6 +4403,7 @@ export async function createApplication({
     llamaBuilds.cancel();
     dictation.cancel();
     llmAdvice.cancel();
+    systemLive.stop();
     await installTask;
     await llamaInstalling;
     return closeApplication();

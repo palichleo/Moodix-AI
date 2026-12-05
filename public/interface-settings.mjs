@@ -8,18 +8,22 @@
  * (0.6.187) Watermark (watermark-maquette.md, capture 93): the one of the videos that go out of Moodix,
  * Aucun · L'Éclipse · L'Éclipse et le nom, each shown on a picture with its watermark laid; L'Éclipse by
  * default. Set here only (decision of 21/11), kept with the room.
+ * (0.6.653-0.6.655, parametres-refonte-maquette.md, 05/12) The rooms are small screens of Moodix, the lights small
+ * scenes, the grain a live preview: the pieces of room-pieces.mjs, the same on « Choisissez votre salle ». The
+ * watermark goes to Paramètres › Génération, « Ce qui sort de Moodix » (decision of 05/12, the same key), in a row
+ * of three choices; the first launch keeps its three pictures (`watermarks: 'pictures'`). « Rétablir les réglages
+ * par défaut » of Interface puts the room back, not the watermark, which is no longer in that tab.
  */
 import { DEFAULTS, FILTERS, GRAINS, LIGHTINGS, LIGHTS, ROOMS, applyRoom, roomSettings } from './room.mjs';
 import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_NAMES, watermarkSetting } from './watermark.mjs';
+import { LIGHTING_NAMES, ROOM_NAMES, grainPreview, lightingScenes, roomScreen, sourceScenes } from './room-pieces.mjs';
 
-export const ROOM_NAMES = { salle: 'Salle', ecran: 'Écran éteint', nuit: 'Nuit américaine', velours: 'Velours', tirage: 'Tirage', lavande: 'Lavande' };
-export const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
+export { LIGHTING_NAMES, ROOM_NAMES };
 // Under the pointer (lumiere-irisee-maquette.md).
 const LIGHTING_TIPS = {
   prise: 'La dernière prise éclaire la pièce et change avec elle',
   irisee: 'Une lumière irisée, comme le reflet d’un disque. Elle ne change pas avec les prises',
 };
-const LIGHT_NAMES = { plusieurs: 'Plusieurs sources', une: 'Une source', discret: 'Discret' };
 // (0.6.591) « Grain : Oui / Non » in place of « Texture »: Poudre is the only grain kept (decision of 2/12).
 const GRAIN_NAMES = { poudre: 'Oui', aucun: 'Non' };
 // Under the pointer of Dose, Mouvement and Filtres while there is no grain.
@@ -37,6 +41,7 @@ export function setupInterfaceSettings({
   api,
   root = globalThis.document?.documentElement,
   panel = () => $('settings-panel-interface'),
+  watermarks = 'segments',
 }) {
   let saved = roomSettings(),
     current = roomSettings(),
@@ -64,26 +69,26 @@ export function setupInterfaceSettings({
     box.setAttribute('aria-disabled', String(off));
   }
   function paint() {
-    // The six rooms, each its own colour, its name under it.
+    // FOND: the six rooms, each a small screen of Moodix in its colours, its name under it.
     $('room-choices').replaceChildren(
       ...ROOMS.map(id => {
-        const choice = node('button', 'room-choice');
-        choice.type = 'button';
-        choice.dataset.room = id;
-        choice.setAttribute('role', 'radio');
-        choice.setAttribute('aria-checked', String(current.room === id));
-        choice.append(node('span', 'room-swatch'), node('span', 'room-name', ROOM_NAMES[id]));
+        const choice = roomScreen(node, id, current.room === id);
         choice.onclick = () => change({ room: id });
         return choice;
       }),
     );
-    segments($('room-lighting'), LIGHTING_NAMES, LIGHTINGS, current.lighting, lighting => change({ lighting }), {
-      tips: LIGHTING_TIPS,
-    });
+    // ÉCLAIRAGE: the same small scene lit each way.
+    $('room-lighting').replaceChildren(
+      ...lightingScenes(node, LIGHTINGS, current.lighting, lighting => change({ lighting }), LIGHTING_TIPS),
+    );
     // The sources are those of the light of the last take: with Irisée, they fade and cannot be chosen.
     const iridescent = current.lighting === 'irisee';
-    segments($('room-light'), LIGHT_NAMES, LIGHTS, current.light, light => change({ light }), { off: iridescent });
+    $('room-light').replaceChildren(...sourceScenes(node, LIGHTS, current.light, light => change({ light }), iridescent));
+    $('room-light').setAttribute('aria-disabled', String(iridescent));
     $('room-sources')?.classList?.toggle('is-faded', iridescent);
+    // GRAIN ET FILTRES: the live preview, made once in its place (the page's grain lies on it).
+    const slot = $('room-grain-preview');
+    if (slot && !slot.children?.length) slot.append(grainPreview(node));
     segments($('room-grain'), GRAIN_NAMES, GRAINS, current.grain, grain => change({ grain }));
     // No grain: its dose, its motion and its filters fade and cannot be changed, the reason under the pointer.
     const none = current.grain === 'aucun';
@@ -108,7 +113,15 @@ export function setupInterfaceSettings({
       if (none) row.dataset.tip = NO_GRAIN;
       else delete row.dataset.tip;
     }
-    // (0.6.187) The three watermarks, each on its picture, its name under it (moodix.css, .watermark-choice).
+    // (0.6.653) In Paramètres › Génération, the three watermarks in a row of choices.
+    if (watermarks === 'segments') {
+      const box = $('watermark-choices');
+      segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
+      [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
+      return;
+    }
+    // (0.6.187) On the first launch, the three watermarks, each on its picture, its name under it (moodix.css,
+    // .watermark-choice).
     $('watermark-choices').replaceChildren(
       ...WATERMARKS.map(id => {
         const choice = node('button', 'watermark-choice'),
@@ -154,8 +167,9 @@ export function setupInterfaceSettings({
     back?.();
   }
   $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) });
-  // (The first launch has no « Rétablir les réglages par défaut ».)
-  if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] }, WATERMARK_DEFAULT);
+  // (The first launch has no « Rétablir les réglages par défaut ».) (0.6.653) The room only: the watermark is in
+  // Paramètres › Génération now, and a button of Interface does not change what another tab shows.
+  if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] });
 
   return {
     /** The room and the watermark kept (the preferences), put on the page. */
