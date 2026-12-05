@@ -6374,6 +6374,7 @@ const assetsUI = setupAssets({
     act: (record, index, id) => {
       $('original-dialog').close();
       if (id === 'turn') turnInStudio(record, index);
+      else if (CAST_KINDS[id]) castInStudio(record, index, CAST_KINDS[id]);
       else actOnTake(record, index, id);
     },
     held: kind => windowMakeHeld(kind),
@@ -6409,6 +6410,8 @@ const libraryUI = setupLibrary({
   openBobine: ({ project, id }) => void openBobine(project, id),
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
   toBobine: records => void bobineFromArchives(records),
+  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image.
+  cast: (record, kind) => castInStudio(record, record.outputIndex ?? 0, kind),
 });
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
@@ -6431,6 +6434,7 @@ $('original-dialog').addEventListener('close', () => {
  * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).
  */
 function actOnOutput(record, index, action) {
+  if (CAST_KINDS[action]) return castInStudio(record, index, CAST_KINDS[action]);
   if (action !== 'upscale' && action !== 'interpolate') return runOutputAction(record, index, action);
   // (0.6.260) The Studio making a take: said where the button was pressed, and the page stays (it went to the
   // Studio, where nothing happened and nothing said why).
@@ -6491,6 +6495,26 @@ function turnInStudio(record, index) {
     closeChat()
       .then(() => revealStudio())
       .then(() => studioUI.turn(record));
+  if (!record.conversationId || record.conversationId === state.conversationId) return void go();
+  requestSettingsClose(async () => {
+    await loadConversation(record.conversationId);
+    if (state.conversationId === record.conversationId) await go();
+  });
+}
+/** (0.6.843) What « Personnage » and « Lieu » of an image make of it in the Distribution of its project. */
+const CAST_KINDS = { person: 'character', place: 'place' };
+/**
+ * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image, asked from its
+ * window, its tile of the Archives or its card of the Chat: in the Studio of its conversation (opened first, as for
+ * « Changer la caméra »), the Distribution of its project beside the Prises, the sheet of the new one open
+ * (studioUI.cast).
+ */
+function castInStudio(record, index, kind) {
+  if (index > 0 && record.outputIndex !== index) record = { ...record, outputIndex: index };
+  const go = () =>
+    closeChat()
+      .then(() => revealStudio())
+      .then(() => studioUI.cast(record, kind));
   if (!record.conversationId || record.conversationId === state.conversationId) return void go();
   requestSettingsClose(async () => {
     await loadConversation(record.conversationId);

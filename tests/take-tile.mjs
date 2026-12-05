@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
+  CAST_MARKS,
+  TIGHT,
+  TIGHT_NARROW,
+  castOf,
   keepMark,
   lengthText,
   marked,
@@ -137,12 +141,83 @@ test('what is written over a tile follows its size, by one rule for the two page
     ['', '', '', 'narrow', 'narrow', 'narrow', 'narrow', 'slim', 'slim'],
   );
   const kept = takeTile({ node, icon, media: 'image' });
+  // (0.6.843) Under 120 px wide, no room at the left of its foot for « En faire un personnage » and « En faire un lieu »
+  // beside its opinions: `is-tight`. Under 96 px on a tile drawn narrow (by its height: 115 × 86 in the Prises at
+  // 1158 px), whose marks are of 22 px.
   sizeTile(kept, 115, 86);
   assert.equal(kept.card.className, 'library-tile is-narrow');
+  sizeTile(kept, 95, 86);
+  assert.equal(kept.card.className, 'library-tile is-narrow is-tight');
   sizeTile(kept, 40, 40);
-  assert.equal(kept.card.className, 'library-tile is-slim');
+  assert.equal(kept.card.className, 'library-tile is-tight is-slim');
   sizeTile(kept, 129, 97);
   assert.equal(kept.card.className, 'library-tile');
+  sizeTile(kept, 119.5, 97);
+  assert.equal(kept.card.className, 'library-tile is-tight');
+  sizeTile(kept, 120, 97);
+  assert.equal(kept.card.className, 'library-tile');
+  assert.deepEqual([TIGHT, TIGHT_NARROW], [120, 96]);
+});
+
+test('(0.6.843) the tile of an image: « En faire un personnage » and « En faire un lieu » at the left of its foot', async () => {
+  const kept = takeTile({ node, icon, media: 'image' }),
+    pressed = [];
+  castOf(kept, { node, icon, press: (kind, event) => pressed.push([kind, event]) });
+  castOf(kept, { node, icon, press: () => assert.fail('made once') });
+  opinionsOf(kept, { node, icon, press() {} });
+  // Before its opinions in its foot: at its left, they at its right (moodix.css).
+  assert.deepEqual(shape(kept.foot), ['div', 'library-foot has-opinions', ['library-cast', 'library-opinions']]);
+  assert.deepEqual([kept.foot.children[0].attributes.role, kept.foot.children[0].attributes['aria-label']], ['group', 'Distribution']);
+  assert.deepEqual(
+    kept.castMarks.map(button => [
+      button.className,
+      button.type,
+      button.dataset.kind,
+      button.attributes['aria-label'],
+      button.dataset.tip,
+      button.children[0].className,
+    ]),
+    [
+      ['library-cast-mark', 'button', 'character', 'En faire un personnage', 'En faire un personnage', 'icon-person'],
+      ['library-cast-mark', 'button', 'place', 'En faire un lieu', 'En faire un lieu', 'icon-place'],
+    ],
+  );
+  assert.deepEqual(CAST_MARKS.map(([kind]) => kind), ['character', 'place']);
+  kept.castMarks[1].onclick('pressed');
+  kept.castMarks[0].onclick('again');
+  assert.deepEqual(pressed, [
+    ['place', 'pressed'],
+    ['character', 'again'],
+  ]);
+  // An image only: a clip, a sound, an object become no character.
+  for (const media of ['video', 'audio', 'object']) {
+    const other = takeTile({ node, icon, media, sound: media === 'audio' ? { name: 'Vagues', length: '' } : null });
+    castOf(other, { node, icon, press() {} });
+    assert.equal(other.castMarks, undefined, media);
+    assert.ok(!other.foot.children.some(child => child.className === 'library-cast'), media);
+  }
+  // Drawn as its opinions (under the pointer or the keyboard), in the two pages; out of sight on a tile too narrow
+  // and on a pile, never laid over its number nor its opinions (the foot is a row: they are beside them).
+  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    all = ':is(.library-star, .library-like, .library-dislike, .library-cast-mark)';
+  assert.ok(css.includes(`:is(#library-view, #bobine-view) ${all} {\n  flex: none;\n  width: var(--mark);\n  height: var(--mark);`));
+  assert.ok(
+    css.includes(
+      `:is(#library-view, #bobine-view)\n  .library-tile:is(:hover, :has(:focus-visible))\n  ${all},\n` +
+        `:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {\n  opacity: 1;\n}`,
+    ),
+  );
+  assert.ok(
+    css.includes(
+      ':is(#library-view, #bobine-view) .library-cast {\n  flex: none;\n  margin-left: -4px;\n  display: flex;\n  pointer-events: auto;\n}',
+    ),
+  );
+  assert.ok(
+    css.includes(':is(#library-view, #bobine-view) .library-tile:is(.is-tight, .is-pile) .library-cast {\n  display: none;\n}'),
+  );
+  const rules = css.slice(css.indexOf('/* (0.6.843, « Pas assez mis en valeur ») « En faire un personnage »'), css.indexOf('/* « J\'aime » and « Je n\'aime pas » are made'));
+  assert.ok(rules.length > 300);
+  assert.doesNotMatch(rules, /translate|position: absolute/);
 });
 
 test('the marks of a tile: its star, « J’aime » and « Je n’aime pas » once they can be seen', () => {

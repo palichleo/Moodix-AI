@@ -2643,12 +2643,20 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
     assert.deepEqual(
       [pick().attributes['aria-label'], pick().attributes['aria-haspopup'], pick().attributes['aria-expanded'], pick().disabled, pick().title],
       // (0.6.820) Its « + » alone on the screen: what it adds, in its bubble.
-      ['Ajouter', 'menu', 'false', false, 'Ajouter une image, une référence ou une vidéo'],
+      ['Ajouter', 'menu', 'false', false, 'Ajouter une image, une référence, une vidéo, un personnage ou un lieu'],
     );
     assert.deepEqual([add().children[1].textContent, add().children[1].attributes['aria-hidden']], ['Ajouter', 'true']);
     assert.deepEqual([menu().hidden, menu().attributes.role, menu().attributes['aria-label']], [true, 'menu', 'Ajouter']);
-    // The four, greyed: MOSS Image takes none of them (capture 100).
-    assert.deepEqual(list(), [none('Image de début'), none('Image de fin'), none('Référence'), none('Vidéo d’entrée')]);
+    // The four, greyed: MOSS Image takes none of them (capture 100). (0.6.843, « Pas assez mis en valeur ») Under a
+    // rule, « Nouveau personnage » and « Nouveau lieu », whatever the model: the Distribution of the project.
+    const CAST = ['—', [false, 'Nouveau personnage', ''], [false, 'Nouveau lieu', '']];
+    assert.deepEqual(list(), [
+      none('Image de début'),
+      none('Image de fin'),
+      none('Référence'),
+      none('Vidéo d’entrée'),
+      ...CAST,
+    ]);
     const [greyed] = menu().children;
     assert.deepEqual(
       [greyed.attributes.role, greyed.attributes['aria-disabled'], greyed.dataset.tipSide, greyed.children.length],
@@ -2686,6 +2694,7 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       none('Image de fin'),
       none('Référence'),
       none('Vidéo d’entrée'),
+      ...CAST,
     ]);
     pick().onclick();
     choose('Image de début');
@@ -2707,6 +2716,7 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       [false, 'Image de fin', ''],
       [false, 'Référence', ''],
       none('Vidéo d’entrée'),
+      ...CAST,
     ]);
     // « Image de fin » opens the files for the end; « Référence », for the next subject free, until the three are
     // given.
@@ -2730,6 +2740,7 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       none('Image de fin'),
       none('Référence'),
       [false, 'Vidéo d’entrée', ''],
+      ...CAST,
     ]);
     choose('Vidéo d’entrée');
     assert.equal(picker.accept, 'video/mp4,video/webm');
@@ -2837,12 +2848,14 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       };
     assert.equal(body.find('studio-model-pick')[0].value, 'm');
     assert.deepEqual(row(), ['Boîtes', 'Ajouter', false, undefined]);
-    assert.deepEqual(list().map(([off, name]) => [off, name]), [
+    // (0.6.843) Then, under a rule, « Nouveau personnage » and « Nouveau lieu ».
+    assert.deepEqual(list().slice(0, 4).map(([off, name]) => [off, name]), [
       [true, 'Image de début'],
       [true, 'Image de fin'],
       [true, 'Référence'],
       [true, 'Vidéo d’entrée'],
     ]);
+    assert.deepEqual(list().slice(4).map(line => (line === '—' ? line : line[1])), ['—', 'Nouveau personnage', 'Nouveau lieu']);
     assert.deepEqual([piece(), layers()], [undefined, []]);
     // Chosen (B20): its piece, its count, its window open; the empty frame says what to do, ready to be drawn in.
     putBoxes();
@@ -3192,7 +3205,10 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
 const continuedChoices = page =>
   page.body
     .find('studio-add')[0]
-    .children[2].children.map(item => [item.children[0].textContent, /is-off/.test(item.className)]);
+    .children[2].children.filter(item => item.className !== 'glass-menu-rule')
+    .map(item => [item.children[0].textContent, /is-off/.test(item.className)])
+    // (0.6.843) Without « Nouveau personnage » and « Nouveau lieu », the same whatever the model (tested above).
+    .slice(0, 4);
 test('(0.6.203) « Ajouter » in a continuation for what its model takes besides its clip; under a proposal of Moodix AI it is greyed, the images are its own', async () => {
   const { tools, runs } = continuing();
   tools.extend_video[0].roles = { ...tools.extend_video[0].roles, end_image: { count: 1, media: ['image'] } };
@@ -3221,7 +3237,7 @@ test('(0.6.203) « Ajouter » in a continuation for what its model takes besides
     page.studio.decline();
     assert.equal(await answer, 'deny');
     const [free] = page.body.find('studio-add-pick');
-    assert.deepEqual([free.disabled, free.title], [false, 'Ajouter une image, une référence ou une vidéo']);
+    assert.deepEqual([free.disabled, free.title], [false, 'Ajouter une image, une référence, une vidéo, un personnage ou un lieu']);
   } finally {
     page.restore();
   }

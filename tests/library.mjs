@@ -2549,3 +2549,42 @@ test('(0.6.624) a pile unfolded over two rows: a line under each part, « Replie
   folds()[1].children[1].onclick();
   assert.deepEqual([tiles(grid), folds().length], [['a', 't2', 'b', 'c'], 0]);
 });
+
+test('(0.6.843) the tile of an image of the Archives: « En faire un personnage » and « En faire un lieu », made with its opinions', async () => {
+  // (His words of 05/12: « Pas assez mis en valeur ».) The same marks as in the Prises (take-tile.mjs, castOf): they
+  // hand the take to the page (`cast`), which opens the Distribution of its project in the Studio.
+  const runs = [
+      { ...RUNS[0], id: 'r1', conversationId: 'c1', outputs: [output('c1', 'r1', { thumbUrl: '/media/thumbnail/r1', take: 7, opinion: 'like' })] },
+      { ...RUNS[0], id: 'r2', conversationId: 'c1', mediaType: 'video', outputs: [output('c1', 'r2', { thumbUrl: '/media/thumbnail/r2', take: 8, opinion: 'like' })] },
+    ],
+    asked = [],
+    f = fixture({ runs, cast: (record, kind) => asked.push([record.id, kind]) });
+  await f.library.show();
+  const marks = tile => walk(tile).filter(item => item.className === 'library-cast-mark'),
+    image = card(f, 'r1');
+  assert.deepEqual(
+    marks(image).map(mark => [mark.dataset.kind, mark.attributes['aria-label'], mark.dataset.tip]),
+    [
+      ['character', 'En faire un personnage', 'En faire un personnage'],
+      ['place', 'En faire un lieu', 'En faire un lieu'],
+    ],
+  );
+  // Before its opinions in its foot: at its left.
+  const foot = walk(image).find(item => String(item.className).split(' ').includes('library-foot'));
+  assert.deepEqual(
+    foot.children.map(child => child.className).filter(name => /cast|opinions/.test(name)),
+    ['library-cast', 'library-opinions'],
+  );
+  marks(image)[0].onclick();
+  marks(image)[1].onclick();
+  assert.deepEqual(asked, [
+    ['r1', 'character'],
+    ['r1', 'place'],
+  ]);
+  // A clip becomes no character.
+  assert.equal(marks(card(f, 'r2')).length, 0);
+  // Without the gesture of the page: none.
+  const bare = fixture({ runs });
+  await bare.library.show();
+  assert.equal(marks(card(bare, 'r1')).length, 0);
+});

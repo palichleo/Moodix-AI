@@ -51,8 +51,31 @@ test('the same actions on a take everywhere: icons only, their name and help und
     'Upscale',
     'Afficher dans le Studio',
   ]);
-  // Image: Ouvrir · Upscale · Animer · Afficher dans le Studio; a sound: Ouvrir and the Studio.
-  assert.deepEqual(imageRow.children.map(label), ['Ouvrir', 'Upscale', 'Animer', 'Afficher dans le Studio']);
+  // Image: Ouvrir · Upscale · Animer · (0.6.843, « Pas assez mis en valeur ») En faire un personnage · En faire un lieu
+  // · Afficher dans le Studio; a sound: Ouvrir and the Studio.
+  assert.deepEqual(imageRow.children.map(label), [
+    'Ouvrir',
+    'Upscale',
+    'Animer',
+    'En faire un personnage',
+    'En faire un lieu',
+    'Afficher dans le Studio',
+  ]);
+  assert.deepEqual(
+    imageRow.children.slice(3, 5).map(button => [button.className, button.title, button.disabled]),
+    [
+      [
+        'output-action output-action-person',
+        'En faire un personnage : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
+        undefined,
+      ],
+      [
+        'output-action output-action-place',
+        'En faire un lieu : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
+        undefined,
+      ],
+    ],
+  );
   assert.deepEqual(actions(sound, 0).children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
   // Icons only (claude_design/icones-actions): their words under the pointer are their name too.
   assert.deepEqual(videoRow.children.map(button => button.attributes['aria-label']), [
@@ -63,7 +86,7 @@ test('the same actions on a take everywhere: icons only, their name and help und
     'Upscale : agrandir et affiner les détails',
     'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
   ]);
-  assert.equal(imageRow.children[3].title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
+  assert.equal(imageRow.children[5].title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
   assert.ok(
     videoRow.children.slice(1, 5).every(button => button.disabled),
     'disabled until the server answers',
@@ -84,16 +107,29 @@ test('the same actions on a take everywhere: icons only, their name and help und
   studio.onclick();
   refilm.onclick();
   imageRow.children[2].onclick();
+  imageRow.children[3].onclick();
+  imageRow.children[4].onclick();
   assert.deepEqual(calls, [
     ['details', video, 0],
     [0, 'interpolate'],
     ['studio', video, 0],
     [0, 'refilm'],
     [0, 'animate'],
+    [0, 'person'],
+    [0, 'place'],
   ]);
   // Without a way to show it in the Studio (in the Studio itself), that action is not offered.
   const plain = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
-  assert.deepEqual(plain(image, 0).children.map(label), ['Ouvrir', 'Upscale', 'Animer']);
+  assert.deepEqual(plain(image, 0).children.map(label), [
+    'Ouvrir',
+    'Upscale',
+    'Animer',
+    'En faire un personnage',
+    'En faire un lieu',
+  ]);
+  // (0.6.843) Never under the screen of the Studio (`rail`): the tile of the image and its menu have them there.
+  const rail = outputActions({ api: async () => Response.json({}), node, onDetails: null, onAction() {}, rail: true });
+  assert.ok(!rail(image, 0).children.some(button => /person|place/.test(button.className)));
 });
 
 test('(0.6.198) a greyed action says why in the words of the application: « modèle », « agrandir », never « workflow » nor « upscale »', async () => {
@@ -353,4 +389,49 @@ test('an image upscale proposal drops the intention a video would show', async (
     { mediaOf: async () => 'image' },
   );
   assert.equal(routed.args.intention, undefined);
+});
+
+test('(0.6.843) a character, a place: on an image opened, on its receipt of the Chat, by one gesture of the page', async () => {
+  // (His words of 05/12: « Pas assez mis en valeur ».) In the bar of the window of an image, after its actions and
+  // before « Refaire »: neither a verb of the server (never greyed for a model) nor made from the window (they open
+  // the Distribution of its project in the Studio).
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const { TAKE_ACTIONS, ACTION_ROWS } = await import('../public/media-window.mjs');
+  assert.deepEqual(ACTION_ROWS, {
+    image: ['turn', 'upscale', 'animate', 'person', 'place'],
+    video: ['extend', 'refilm', 'interpolate', 'upscale'],
+    audio: [],
+    object: [],
+  });
+  assert.deepEqual(
+    ['person', 'place'].map(id => [TAKE_ACTIONS[id].name, TAKE_ACTIONS[id].tip, TAKE_ACTIONS[id].glyph, TAKE_ACTIONS[id].verb, TAKE_ACTIONS[id].made]),
+    [
+      ['Personnage', 'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image', 'person', undefined, undefined],
+      ['Lieu', 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image', 'place', undefined, undefined],
+    ],
+  );
+  const [app, studio, media, css] = await Promise.all(['app.js', 'studio.mjs', 'media-window.mjs', 'moodix.css'].map(read));
+  // Their drawings, those of the Distribution.
+  assert.match(media, /    person: \[\n      \['circle', \{ cx: 12, cy: 8, r: 3\.6 \}\],/);
+  assert.match(media, /    place: \[\n      \['path', \{ d: 'M3 18\.5 9 10l4 5\.2 2\.6-3\.2L21 18\.5z' \}\],/);
+  // One gesture of the page for the window, the tile of the Archives and the receipt of the Chat: the Studio of the
+  // conversation of the take (opened first), then the Distribution (studioUI.cast).
+  assert.ok(app.includes("const CAST_KINDS = { person: 'character', place: 'place' };"));
+  assert.ok(app.includes("      if (id === 'turn') turnInStudio(record, index);\n      else if (CAST_KINDS[id]) castInStudio(record, index, CAST_KINDS[id]);"));
+  assert.ok(app.includes('  if (CAST_KINDS[action]) return castInStudio(record, index, CAST_KINDS[action]);'));
+  assert.ok(app.includes('  cast: (record, kind) => castInStudio(record, record.outputIndex ?? 0, kind),'));
+  const gesture = app.slice(app.indexOf('function castInStudio('), app.indexOf('/** (0.6.612) Whether the chat model sees images'));
+  assert.match(gesture, /closeChat\(\)\n      \.then\(\(\) => revealStudio\(\)\)\n      \.then\(\(\) => studioUI\.cast\(record, kind\)\);/);
+  assert.match(gesture, /await loadConversation\(record\.conversationId\);\n    if \(state\.conversationId === record\.conversationId\) await go\(\);/);
+  // In the Studio: the tile of the Prises, its menu, « + » and the page asked from afar, by one function.
+  assert.ok(studio.includes('    castTake: (record, kind) => castFromTake(record, kind),'));
+  assert.ok(studio.includes('    cast: (record, kind) => castFromAfar(record, kind),'));
+  assert.ok(studio.includes("  function castFromTake(record, kind) {\n    montage.showSide('cast');\n    void distribution.fromTake(record, kind);\n  }"));
+  assert.ok(studio.includes("      { name: 'Nouveau personnage', run: () => castFromTake(null, 'character') },\n      { name: 'Nouveau lieu', run: () => castFromTake(null, 'place') },"));
+  // The receipt of an image, in the Chat: the two alone of its actions, in the room of its state, « Ouvrir » where it
+  // was; not in the small window (the tile of the image has them there).
+  const receipt = "body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >\n  .output-actions";
+  assert.ok(css.includes(receipt + ':has(> .output-action-person) {\n  grid-area: status;\n  position: static;\n  display: flex;'));
+  assert.ok(css.includes(receipt + ' > .output-action:not(.output-action-person, .output-action-place) {\n  display: none;\n}'));
 });

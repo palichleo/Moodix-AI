@@ -5548,6 +5548,34 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 #messages .generation-grid > .generation-card.is-compact.is-receipt > :is(.generation-caption, .output-actions) {
   display: none;
 }
+/* (0.6.843, « Pas assez mis en valeur ») The receipt of an image made, in the Chat: of its actions, « En faire un
+   personnage » and « En faire un lieu » alone (the others are in the Studio), two icons at the left of « Ouvrir », in
+   the room of what it waited for (said no more once made), each its bubble. Not in the small window, over the Studio
+   or the Archives: the tile of the image has them there. */
+body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
+  .output-actions:has(> .output-action-person) {
+  grid-area: status;
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 0;
+  background: none;
+  opacity: 1;
+}
+body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
+  .output-actions > .output-action {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
+  .output-actions > .output-action:not(.output-action-person, .output-action-place) {
+  display: none;
+}
 #messages .generation-grid > .generation-card.is-compact.is-receipt > :is(audio, .generation-failure-actions) {
   grid-column: 1 / -1;
   margin-top: 12px;
@@ -11715,7 +11743,7 @@ body[data-view='library'] .library-view {
    at its top right, « J'aime » and « Je n'aime pas » at the right of its foot, as in the window of a take: icons
    without a background, under the pointer or the keyboard; each stays in sight once given, full (the star in lilac,
    as there), with a small shadow to be read on any picture. */
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike) {
+:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
   flex: none;
   width: var(--mark);
   height: var(--mark);
@@ -11737,18 +11765,21 @@ body[data-view='library'] .library-view {
   right: 2px;
   z-index: 2;
 }
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike) svg {
+:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) svg {
   width: var(--mark-icon);
   height: var(--mark-icon);
 }
 /* (Under the keyboard, not after a click: a mark given with the mouse, the pointer gone, the two others go too.) */
 :is(#library-view, #bobine-view)
-  .library-tile:is(:hover, :has(:focus-visible)) :is(.library-star, .library-like, .library-dislike),
+  .library-tile:is(:hover, :has(:focus-visible))
+  :is(.library-star, .library-like, .library-dislike, .library-cast-mark),
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {
   opacity: 1;
 }
 :is(#library-view, #bobine-view)
-  .library-tile:is(:hover, :has(:focus-visible)) :is(.library-star, .library-like, .library-dislike) svg,
+  .library-tile:is(:hover, :has(:focus-visible))
+  :is(.library-star, .library-like, .library-dislike, .library-cast-mark)
+  svg,
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
 }
@@ -11758,15 +11789,15 @@ body[data-view='library'] .library-view {
 :is(#library-view, #bobine-view) .library-star[aria-pressed='true'] {
   color: #d0cadd;
 }
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike):hover {
+:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
   color: #ffffff;
 }
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike):focus-visible {
+:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
 }
 @media (hover: none) {
-  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike) {
+  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
     opacity: 1;
   }
 }
@@ -11793,6 +11824,22 @@ body[data-view='library'] .library-view {
   margin-left: auto;
   display: flex;
   pointer-events: auto;
+}
+/* (0.6.843, « Pas assez mis en valeur ») « En faire un personnage » and « En faire un lieu » of an image, at the left
+   of its foot (2 px from its edge, as its opinions at its right), drawn as them. A tile under 120 px wide (96 px when
+   its marks are small) has no room for them beside its opinions (`is-tight`, take-tile.mjs), nor a pile (« ▣ 3 » is
+   there): they are then on the image opened, and in its menu in the Studio. */
+:is(#library-view, #bobine-view) .library-cast {
+  flex: none;
+  margin-left: -4px;
+  display: flex;
+  pointer-events: auto;
+}
+:is(#library-view, #bobine-view) .library-tile.is-narrow .library-cast {
+  margin-left: -2px;
+}
+:is(#library-view, #bobine-view) .library-tile:is(.is-tight, .is-pile) .library-cast {
+  display: none;
 }
 /* « J'aime » and « Je n'aime pas » are made when they can be seen (library.mjs, opinionsOf): until then the foot keeps
    their room, and nothing in the tile moves when they come. */
@@ -11923,7 +11970,7 @@ body[data-view='library'] .library-view {
 }
 @media (prefers-reduced-motion: reduce) {
   :is(#library-view, #bobine-view) .library-tile::after,
-  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike) {
+  :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
     transition: none;
   }
 }

@@ -109,7 +109,11 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.doesNotMatch(css.match(/:is\(#library-view, #bobine-view\) \.library-(sign|sound)[^{]*\{[^}]*\}/g).join('\n'), /container-type/);
   assert.match(css, /:is\(#library-view, #bobine-view\) \.library-foot:not\(\.has-opinions\)::after \{[^}]*width: calc\(2 \* var\(--mark\)\);/);
   // (0.6.830) The marks of a tile: under the pointer or the keyboard, never left in sight by a click of the mouse.
-  assert.match(css, /\.library-tile:is\(:hover, :has\(:focus-visible\)\) :is\(\.library-star, \.library-like, \.library-dislike\),/);
+  // (0.6.843) « En faire un personnage » and « En faire un lieu » of an image come with them.
+  assert.match(
+    css,
+    /\.library-tile:is\(:hover, :has\(:focus-visible\)\)\s+:is\(\.library-star, \.library-like, \.library-dislike, \.library-cast-mark\),/,
+  );
   assert.doesNotMatch(css, /\.library-tile:is\(:hover, :focus-within\)/);
   assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
   // (0.6.625) « FILTRES », « Tout remettre » hidden until a filter is on, then the search (« Prompt, numéro… »).

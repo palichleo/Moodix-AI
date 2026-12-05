@@ -7,7 +7,7 @@
  * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `count()`, `carried()` (la carte
  * qu'on glisse), `body()` (le panneau), `fromTake(record, kind)` (« En faire un personnage », « En faire un lieu »).
  */
-import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, isSheet, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
@@ -351,7 +351,8 @@ export function setupDistribution({
   }
   /** (D1) La carte d'un membre : son image, son nom, en coin le nombre de prises de la bobine où il figure. */
   function cardOf(member, count) {
-    const card = node('button', 'cast-card' + (sheet?.id === member.id ? ' is-open' : '')),
+    const cell = node('span', 'cast-cell'),
+      card = node('button', 'cast-card' + (sheet?.id === member.id ? ' is-open' : '')),
       kind = KIND_WORDS[member.kind].toLowerCase();
     card.type = 'button';
     card.dataset.id = member.id;
@@ -378,7 +379,17 @@ export function setupDistribution({
     };
     // Une prise glissée sur la carte : une image de plus pour lui.
     takesDrops(card, record => withPicture(member, record));
-    return card;
+    cell.append(card);
+    // (0.6.843, « Pas assez mis en valeur ») Un personnage sans planche : « Planche » sur sa carte, le geste de sa
+    // fiche ; grisé avec sa raison quand elle ne peut pas être faite.
+    if (member.kind !== 'place' && !hasSheet(member)) {
+      const plate = sheetOf(member),
+        make = button('cast-card-sheet' + (plate.why ? ' is-off' : ''), 'Planche', plate.run, 'grid');
+      make.title = plate.tip;
+      if (plate.why) make.setAttribute('aria-disabled', 'true');
+      cell.append(make);
+    }
+    return cell;
   }
 
   // La fiche ---------------------------------------------------------------------------------------------------------
@@ -721,33 +732,51 @@ export function setupDistribution({
    * Sous ses images : « Planche » pour un personnage (quatre vues en pied par Qwen-Image-Edit, grisé avec sa raison),
    * « Dans la prise réglée » quand une prise à créer est réglée à gauche (l'équivalent au clic de glisser sa carte).
    */
+  /** (0.6.843) Un personnage a sa planche : une de ses images est une prise du projet faite par « Planche ». */
+  const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));
+  /**
+   * (0.6.843) La planche d'un personnage, pour sa fiche et pour sa carte : pourquoi elle ne peut pas être faite
+   * maintenant (`why`, '' sinon), ce que dit sa bulle (`tip`) et son geste (`run`).
+   */
+  function sheetOf(member) {
+    const reference = referenceOf(member),
+      tool = composer(),
+      why =
+        making.get(member.id) ||
+        (!reference ? 'Donnez-lui d’abord une image.' : !recordOf(reference) ? 'Son image n’est plus dans le projet.' : '') ||
+        (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
+        busyWith() ||
+        (create ? '' : 'La création d’images n’est pas disponible ici.');
+    return {
+      why,
+      tip: why || `Sa planche : face, profils et dos en pied, par ${tool.name}, ajoutée à ses images`,
+      run: () => {
+        if (why) return notice(why);
+        // (0.6.760) Au format de son image de départ, sans largeur ni hauteur (sheetArgs : la mesure du 05/12 y est dite).
+        void makePicture(member.id, {
+          verb: 'create_image',
+          args: sheetArgs({
+            name: member.name,
+            always: draftOf(member.id)?.always,
+            tool: tool.id,
+            source: inputOf(recordOf(reference)),
+          }),
+        }, 'Création de sa planche…');
+      },
+    };
+  }
   function actionsOf(member) {
     const row = node('div', 'cast-sheet-actions'),
-      reference = referenceOf(member),
       here = bound();
     if (member.kind !== 'place') {
-      const tool = composer(),
-        why =
-          making.get(member.id) ||
-          (!reference ? 'Donnez-lui d’abord une image.' : !recordOf(reference) ? 'Son image n’est plus dans le projet.' : '') ||
-          (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
-          busyWith() ||
-          (create ? '' : 'La création d’images n’est pas disponible ici.'),
-        // (0.6.760) Au format de son image de départ, sans largeur ni hauteur (sheetArgs : la mesure du 05/12 y est dite).
-        sheetButton = button('cast-sheet-action' + (why ? ' is-off' : ''), 'Planche', () => {
-          if (why) return notice(why);
-          void makePicture(member.id, {
-            verb: 'create_image',
-            args: sheetArgs({
-              name: member.name,
-              always: draftOf(member.id)?.always,
-              tool: tool.id,
-              source: inputOf(recordOf(reference)),
-            }),
-          }, 'Création de sa planche…');
-        }, 'grid');
-      sheetButton.title = why || `Sa planche : face, profils et dos en pied, par ${tool.name}, ajoutée à ses images`;
-      if (why) sheetButton.setAttribute('aria-disabled', 'true');
+      // (0.6.843, « Pas assez mis en valeur ») Sans planche encore : « Faire sa planche », le bouton principal de sa
+      // fiche.
+      const plate = sheetOf(member),
+        first = !hasSheet(member),
+        named = 'cast-sheet-action' + (first ? ' is-main' : '') + (plate.why ? ' is-off' : ''),
+        sheetButton = button(named, first ? 'Faire sa planche' : 'Planche', plate.run, 'grid');
+      sheetButton.title = plate.tip;
+      if (plate.why) sheetButton.setAttribute('aria-disabled', 'true');
       row.append(sheetButton);
     }
     if (here) {

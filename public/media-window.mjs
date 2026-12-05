@@ -221,6 +221,18 @@ export const TAKE_ACTIONS = {
     busy: 'Animation en cours',
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
+  // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project: its sheet opens in the Studio.
+  person: {
+    name: 'Personnage',
+    tip:
+      'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    glyph: 'person',
+  },
+  place: {
+    name: 'Lieu',
+    tip: 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    glyph: 'place',
+  },
   remake: {
     name: 'Refaire',
     tip: 'Refaire avec les mêmes réglages et une nouvelle seed',
@@ -231,7 +243,7 @@ export const TAKE_ACTIONS = {
 };
 /** The actions of each kind of take, in their order; Refaire at the right of each one. */
 export const ACTION_ROWS = {
-  image: ['turn', 'upscale', 'animate'],
+  image: ['turn', 'upscale', 'animate', 'person', 'place'],
   video: ['extend', 'refilm', 'interpolate', 'upscale'],
   audio: [],
   object: [],
@@ -1468,6 +1480,15 @@ export function setupMediaWindow({
     animate: [
       ['rect', { x: 3.5, y: 5, width: 12, height: 14, rx: 2 }],
       ['path', { d: 'M18 8.5l3-1.5v10l-3-1.5M8 10l4 2-4 2z' }],
+    ],
+    // (0.6.843) A person, a place: the drawings of the Distribution (#i-person, #i-place).
+    person: [
+      ['circle', { cx: 12, cy: 8, r: 3.6 }],
+      ['path', { d: 'M4.5 20.5c1.2-4 4.1-6 7.5-6s6.3 2 7.5 6' }],
+    ],
+    place: [
+      ['path', { d: 'M3 18.5 9 10l4 5.2 2.6-3.2L21 18.5z' }],
+      ['circle', { cx: 16.5, cy: 6.5, r: 1.8 }],
     ],
     remake: [
       ['path', { d: 'M4 12a8 8 0 1 0 2.3-5.6' }],

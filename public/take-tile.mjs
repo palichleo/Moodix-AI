@@ -22,6 +22,13 @@ export const SHORT = 96;
 export const SLIM = 50;
 export const FLAT = 60;
 export const SMALL = 140;
+/**
+ * (0.6.843) Under this width the tile of an image has no room at the left of its foot for « En faire un personnage »
+ * and « En faire un lieu » beside its opinions (four marks of 28 px, 4 px between the two pairs, 2 px at each edge;
+ * marks of 22 px on a tile drawn `is-narrow`): `is-tight`, they stay on the image opened and in its menu.
+ */
+export const TIGHT = 120;
+export const TIGHT_NARROW = 96;
 /** What a tile says of its kind in its middle: ▶ for a clip, the cube for an object in 3D. */
 export const SIGNS = { video: 'play', object: 'cube' };
 
@@ -32,7 +39,12 @@ export function tileLook(width, height) {
 }
 /** The tile `kept` drawn for its size, when it changed. */
 export function sizeTile(kept, width, height) {
-  const look = tileLook(width, height);
+  const look = tileLook(width, height),
+    tight = width < (look === 'narrow' ? TIGHT_NARROW : TIGHT);
+  if (kept.tight !== tight) {
+    kept.tight = tight;
+    kept.card.classList.toggle('is-tight', tight);
+  }
   if (kept.look === look) return;
   kept.look = look;
   kept.card.classList.toggle('is-narrow', look === 'narrow');
@@ -220,6 +232,37 @@ export function opinionsOf(kept, { node, icon, given = null, press }) {
   }
   kept.foot.append(opinions);
   kept.foot.classList.add('has-opinions');
+}
+
+/** (0.6.843) What an image becomes in the Distribution of its project: its kind there, its words, its drawing. */
+export const CAST_MARKS = [
+  ['character', 'En faire un personnage', 'person'],
+  ['place', 'En faire un lieu', 'place'],
+];
+/**
+ * (0.6.843, his words of 05/12: « Pas assez mis en valeur ») « En faire un personnage » and « En faire un lieu » of the
+ * tile of an image, at the left of its foot, drawn as its opinions (under the pointer or the keyboard, nothing at
+ * rest) and made with them. Out of sight on a tile too narrow to hold them beside its opinions (`is-tight`,
+ * sizeTile) and on a pile (« ▣ 3 » is there): they are then on the image opened, and in its menu in the Studio.
+ * `press(kind, event)` at a press on one. Made before its opinions (opinionsOf): the foot holds them in that order.
+ */
+export function castOf(kept, { node, icon, press }) {
+  if (kept.castMarks || !kept.foot || kept.media !== 'image') return;
+  const cast = node('div', 'library-cast');
+  cast.setAttribute('role', 'group');
+  cast.setAttribute('aria-label', 'Distribution');
+  kept.castMarks = CAST_MARKS.map(([kind, words, drawing]) => {
+    const button = node('button', 'library-cast-mark');
+    button.type = 'button';
+    button.dataset.kind = kind;
+    button.append(icon(drawing));
+    button.setAttribute('aria-label', words);
+    button.dataset.tip = words;
+    button.onclick = event => press(kind, event);
+    cast.append(button);
+    return button;
+  });
+  kept.foot.append(cast);
 }
 
 /**

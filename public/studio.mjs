@@ -162,8 +162,9 @@ const ADD_CHOICES = [
   { name: 'Vidéo d’entrée', kinds: ['follow'] },
 ];
 const NOT_HERE = 'Pas pour cette prise';
-// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600.
-const ADD_TIP = 'Ajouter une image, une référence ou une vidéo';
+// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600. (0.6.843) A character and a place
+// too.
+const ADD_TIP = 'Ajouter une image, une référence, une vidéo, un personnage ou un lieu';
 const ADD = {
   source: 'Ajouter l’image à modifier',
   start_image: 'Ajouter l’image de début',
@@ -1183,6 +1184,8 @@ export function setupStudio({
     showTake: record => watchTake(record),
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
+    // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
+    castTake: (record, kind) => castFromTake(record, kind),
     // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
@@ -3372,6 +3375,13 @@ export function setupStudio({
     // Réglages.
     const draft = drafts[mode],
       own = kindsOf(workflow);
+    // (0.6.843, « Pas assez mis en valeur ») Under a rule, « Nouveau personnage » and « Nouveau lieu »: the
+    // Distribution of the project, the sheet of the new one open.
+    const cast = [
+      null,
+      { name: 'Nouveau personnage', run: () => castFromTake(null, 'character') },
+      { name: 'Nouveau lieu', run: () => castFromTake(null, 'place') },
+    ];
     return ADD_CHOICES.map(({ name, kinds }) => {
       const pieces = own.filter(piece => kinds.includes(piece.kind));
       // (A continuation goes on from its own clip: no other video, as one dropped is refused.)
@@ -3383,7 +3393,7 @@ export function setupStudio({
         if (free !== undefined) return { name, run: () => openPicker(piece.role, free, piece.media) };
       }
       return { name, off: cloudStudio.cloudAddOff(workflow, name) || NOT_HERE };
-    });
+    }).concat(cast);
   }
   /**
    * (0.6.203, captures 93 and 94) « Ajouter », the last piece of the plateau: a case with its « + », which opens
@@ -8517,6 +8527,26 @@ export function setupStudio({
    * closes it.
    */
   let takePopup = null;
+  /**
+   * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image (its tile, its
+   * menu), « Nouveau personnage », « Nouveau lieu » of « + » (no `record`): the Distribution beside the Prises, the
+   * sheet of the new one open (distribution.fromTake).
+   */
+  function castFromTake(record, kind) {
+    montage.showSide('cast');
+    void distribution.fromTake(record, kind);
+  }
+  /** (0.6.843) The same, asked from the window of an image, the Archives or the Chat: the takes read first. */
+  async function castFromAfar(record, kind) {
+    try {
+      if (!info) await load();
+      if (runsStale || runsFor !== where()) await refresh();
+    } catch {
+      // Its takes unread, the gesture is made all the same.
+    }
+    if (project()) distribution.projectChanged();
+    castFromTake(record, kind);
+  }
   function takeMenu(record, anchor, focus = anchor) {
     closeTakeMenu();
     // (0.6.841) Its tile is no button any more: the focus goes back to the button of its picture (`focus`).
@@ -8539,8 +8569,7 @@ export function setupStudio({
         ]) {
           const entry = button('glass-menu-item studio-take-cast', label, () => {
             closeTakeMenu();
-            montage.showSide('cast');
-            void distribution.fromTake(record, kind);
+            castFromTake(record, kind);
           });
           entry.setAttribute('role', 'menuitem');
           entry.dataset.tip = 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image';
@@ -12508,6 +12537,9 @@ export function setupStudio({
     // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
     // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
     turn: record => actFromAfar(record, 'reangle'),
+    // (0.6.843) « En faire un personnage », « En faire un lieu » of an image, asked from its window, the Archives or
+    // the Chat.
+    cast: (record, kind) => castFromAfar(record, kind),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

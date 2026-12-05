@@ -24,7 +24,7 @@ import { sizeName, sizeRefusal } from './formats.mjs';
 import { montageResolution, montageResolutions, montageShapeOf, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { castOf as tileCast, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -226,6 +226,8 @@ export function setupMontage({
   // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile, pick)` (the actions of the
   // Studio).
   takeMenu = null,
+  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `castTake(record, kind)`.
+  castTake = null,
   // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
   // (« Revenir à l’image 183 »), or null.
   backTo: wayBack = () => null,
@@ -2292,13 +2294,25 @@ export function setupMontage({
       void keepMark(api, record, index, change, notice);
     };
     kept.star.onclick = event => press(event, { favorite: marks().favorite !== true });
+    // (0.6.843) An image: « En faire un personnage », « En faire un lieu » at the left of its foot, before its
+    // opinions.
+    if (castTake)
+      tileCast(kept, {
+        node,
+        icon,
+        press: (kind, event) => {
+          event?.stopPropagation?.();
+          castTake(record, kind);
+        },
+      });
     opinionsOf(kept, {
       node,
       icon,
       given: marks().opinion,
       press: (opinion, event) => press(event, { opinion: marks().opinion === opinion ? null : opinion }),
     });
-    for (const button of [kept.star, kept.like, kept.dislike]) button.ondblclick = event => event?.stopPropagation?.();
+    for (const button of [kept.star, kept.like, kept.dislike, ...(kept.castMarks ?? [])])
+      button.ondblclick = event => event?.stopPropagation?.();
     paintMarks(kept, marks());
     tile.append(...tileParts(kept));
     // (0.6.169, his words of 21/11) « Le double click doit le mettre dans la timeline. » The click waits the time of a

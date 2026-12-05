@@ -116,7 +116,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
+function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -204,6 +204,7 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     page,
     onElement: element => told.push(element),
     ...(create ? { create } : {}),
+    ...(castTake ? { castTake } : {}),
     ...(busyWith ? { busyWith } : {}),
     ...(followed ? { followed } : {}),
     ...(estimate ? { estimate } : {}),
@@ -3228,6 +3229,38 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
   let kept = 0;
   part(2, 'star').ondblclick({ stopPropagation: () => kept++ });
   assert.deepEqual([kept, f.plans().length], [1, 0]);
+});
+
+test('(0.6.843) the tile of an image of « Prises »: « En faire un personnage » and « En faire un lieu » at the left of its foot', async () => {
+  // (His words of 05/12: « Pas assez mis en valeur ».) The marks of the tile of the Archives (take-tile.mjs, castOf),
+  // which hand the take to the Studio (`castTake`): the Distribution of the project, the sheet of the new one open.
+  const asked = [];
+  const f = await setup({ castTake: (record, kind) => asked.push([record.id, kind]) }).open();
+  const tiles = f.get('montage-take'),
+    image = tiles.find(tile => tile.dataset.kind === 'image'),
+    others = tiles.filter(tile => tile.dataset.kind !== 'image'),
+    marks = find(image, 'library-cast-mark');
+  assert.ok(image && others.length, 'an image and takes of other kinds in the Prises');
+  // Before its opinions, in its foot.
+  assert.deepEqual(find(image, 'library-foot')[0].children.map(child => child.className), ['library-cast', 'library-opinions']);
+  assert.deepEqual(
+    marks.map(mark => [mark.dataset.kind, mark.attributes['aria-label'], mark.dataset.tip]),
+    [
+      ['character', 'En faire un personnage', 'En faire un personnage'],
+      ['place', 'En faire un lieu', 'En faire un lieu'],
+    ],
+  );
+  // A press on one is not a press on the take; a double click on one lays nothing.
+  let stopped = 0;
+  marks[0].onclick({ stopPropagation: () => stopped++ });
+  marks[1].onclick({ stopPropagation: () => stopped++ });
+  marks[1].ondblclick({ stopPropagation: () => stopped++ });
+  assert.deepEqual([asked, stopped, f.plans().length], [[[image.dataset.id, 'character'], [image.dataset.id, 'place']], 3, 0]);
+  // A clip, a sound, an object: none.
+  for (const tile of others) assert.equal(find(tile, 'library-cast').length, 0, tile.dataset.kind);
+  // Without the gesture of the Studio (another page): none.
+  const bare = await setup().open();
+  for (const tile of bare.get('montage-take')) assert.equal(find(tile, 'library-cast').length, 0);
 });
 
 test('a take carried over the timeline is drawn where it would go, the takes it pushes making room; nothing changes until it is dropped (0.6.169)', async () => {

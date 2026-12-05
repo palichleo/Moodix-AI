@@ -38,6 +38,7 @@ import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
 import {
+  castOf as tileCast,
   keepMark,
   lengthText,
   marked,
@@ -430,6 +431,8 @@ export function setupLibrary({
   // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
   // bobine »).
   toBobine = null,
+  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `cast(record, kind)`.
+  cast = null,
   // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
   // or null).
   thumbnail = missingThumbnail,
@@ -729,6 +732,8 @@ export function setupLibrary({
    * of the takes that scroll by. Until then the foot keeps their room (moodix.css): nothing moves when they come.
    */
   function opinionsOf(kept) {
+    // (0.6.843) With them, on an image: « En faire un personnage », « En faire un lieu », at the left of its foot.
+    if (cast) tileCast(kept, { node, icon, press: kind => cast(kept.record, kind) });
     // (0.6.841) The same buttons as on a take of the Studio (take-tile.mjs).
     tileOpinions(kept, {
       node,

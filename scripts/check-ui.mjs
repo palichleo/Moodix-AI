@@ -205,7 +205,7 @@ const STUDIO_LAYOUT = `(async () => {
           names = [...(menu?.querySelectorAll('.glass-menu-item') ?? [])].map(item => item.firstElementChild?.textContent ?? '');
         if (!menu || menu.hidden || !box.height) found.push(name + ' : la liste « Ajouter » ne s’ouvre pas');
         else if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(name + ' : la liste « Ajouter » sort de la fenêtre');
-        else if (names.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée') found.push(name + ' : la liste « Ajouter » a ' + names.join(', '));
+        else if (names.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée|Nouveau personnage|Nouveau lieu') found.push(name + ' : la liste « Ajouter » a ' + names.join(', '));
         else if (box.bottom > add.getBoundingClientRect().top + 1) found.push(name + ' : la liste « Ajouter » passe sur les pièces');
         add.click();
         if (document.querySelector('#studio-view .studio-add-menu:not([hidden])')) found.push(name + ' : la liste « Ajouter » reste ouverte');
@@ -1573,6 +1573,148 @@ try {
       () => js(`Boolean(document.querySelector('#bobine-view .bobine-side-tab[data-side="takes"].is-on') && document.querySelector(${JSON.stringify(sortie)}))`),
       { within: 4000 },
     );
+    // (0.6.843, Léo le 05/12 : « Pas assez mis en valeur ») A character, a place, the planche where they are looked
+    // for. On the tile of an image of the Prises, at the left of its foot: « En faire un personnage » and « En faire un
+    // lieu », beside its opinions, over nothing (out of sight on a tile too narrow for them; none on an object). In
+    // « + » of the panel of creation: « Nouveau personnage », « Nouveau lieu ». Pressed, the Distribution beside the
+    // Prises, the sheet of the new one open, its name in hand: « Faire sa planche » its main button, « Planche » on its
+    // card, in the card. Then the same from the window of the image (« Lieu »), and the Distribution emptied again.
+    const CAST_TILE = `document.querySelector('#bobine-view .montage-take[data-kind="image"]')`,
+      castOff = async () => {
+        // « Retirer » twice (the second counts a moment after the first), for each member made here.
+        for (let left = 0; left < 4; left++) {
+          const card = await js(`(() => {
+            const card = document.querySelector('#bobine-view .cast-card');
+            if (card && !document.querySelector('.cast-sheet')) card.click();
+            return Boolean(card);
+          })()`);
+          if (!card) break;
+          await until(() => js(`Boolean(document.querySelector('.cast-sheet .cast-sheet-remove'))`), 2000);
+          await js(`document.querySelector('.cast-sheet .cast-sheet-remove')?.click()`);
+          await wait(600);
+          await js(`document.querySelector('.cast-sheet .cast-sheet-remove')?.click()`);
+          await until(() => js(`!document.querySelector('.cast-sheet')`), 3000);
+          await wait(200);
+        }
+        const empty = await until(() => js(`!document.querySelector('#bobine-view .cast-card')`), 3000);
+        await js(`document.querySelector('#bobine-view .bobine-side-tab[data-side="takes"]')?.click()`);
+        const back = await until(() => js(`Boolean(${CAST_TILE})`), 3000);
+        return empty && back;
+      };
+    await run(
+      'Studio : « En faire un personnage » sur la vignette d’une image, sa fiche, « Faire sa planche » (0.6.843)',
+      async () => {
+        const wrong = await js(`(() => {
+          const wrong = [], tile = ${CAST_TILE}, box = item => item.getBoundingClientRect();
+          if (!tile) return ['pas d’image dans les Prises'];
+          const cast = tile.querySelector('.library-cast'), marks = [...tile.querySelectorAll('.library-cast-mark')],
+            said = marks.map(mark => mark.getAttribute('aria-label') + ' | ' + mark.dataset.tip).join(' ; ');
+          if (said !== 'En faire un personnage | En faire un personnage ; En faire un lieu | En faire un lieu')
+            wrong.push('les marques de la vignette : ' + said);
+          if (!cast) return wrong;
+          const at = box(tile), narrow = tile.classList.contains('is-narrow'), shown = getComputedStyle(cast).display !== 'none';
+          if (shown !== (at.width >= (narrow ? 96 : 120)))
+            wrong.push('une vignette de ' + Math.round(at.width) + ' px ' + (shown ? 'montre' : 'cache') + ' ses marques');
+          if (shown) {
+            const mine = box(cast), touches = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5
+              && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+            for (const name of ['library-opinions', 'library-number', 'library-star']) {
+              const other = tile.querySelector('.' + name);
+              if (other && touches(mine, box(other))) wrong.push('les marques sont sur ' + name);
+            }
+            if (mine.left < at.left || mine.right > at.right || mine.bottom > at.bottom + 0.5) wrong.push('les marques sortent');
+            if (marks.some(mark => getComputedStyle(mark).transform !== 'none')) wrong.push('une marque déplacée');
+          }
+          if (document.querySelector('#bobine-view .montage-take[data-kind="object"] .library-cast'))
+            wrong.push('un objet 3D a les marques d’une image');
+          const lines = [...document.querySelectorAll('#studio-view .studio-add-menu > *')]
+            .map(line => (line.classList.contains('glass-menu-rule') ? '—' : line.textContent.trim()));
+          if (lines.slice(-3).join(' | ') !== '— | Nouveau personnage | Nouveau lieu') wrong.push('« + » : ' + lines.join(' | '));
+          marks[0]?.click();
+          return wrong;
+        })()`);
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      async () => {
+        if (!(await until(() => js(`Boolean(document.querySelector('.cast-sheet') &&
+          document.querySelector('#bobine-view .cast-cell > .cast-card'))`), 4000))) return false;
+        await wait(300);
+        const wrong = await js(`(() => {
+          const wrong = [], box = item => item.getBoundingClientRect(),
+            sheet = document.querySelector('.cast-sheet'), cell = document.querySelector('#bobine-view .cast-cell'),
+            card = cell.querySelector('.cast-card'), pill = cell.querySelector('.cast-card-sheet'),
+            main = sheet.querySelector('.cast-sheet-action');
+          if (!document.querySelector('#bobine-view .bobine-side-tab[data-side="cast"].is-on')) wrong.push('la Distribution n’est pas montrée');
+          if (!document.activeElement?.classList.contains('cast-field-input')) wrong.push('le nom du personnage n’est pas en main');
+          if (main?.textContent.trim() !== 'Faire sa planche' || !main.classList.contains('is-main'))
+            wrong.push('le bouton de sa fiche : ' + main?.textContent + ' (' + main?.className + ')');
+          else if (!(main.dataset.tip || main.title)) wrong.push('« Faire sa planche » sans bulle');
+          else if (main.classList.contains('is-off') !== (main.getAttribute('aria-disabled') === 'true')) wrong.push('« Faire sa planche » mal grisé');
+          if (!pill || pill.textContent.trim() !== 'Planche') wrong.push('pas de « Planche » sur sa carte');
+          else {
+            const a = box(pill), b = box(card), name = box(card.querySelector('.cast-card-name'));
+            if (!(pill.dataset.tip || pill.title)) wrong.push('« Planche » sans bulle');
+            if (a.left < b.left || a.right > b.right || a.top < b.top || a.bottom > b.bottom) wrong.push('« Planche » sort de sa carte');
+            if (a.bottom > name.top) wrong.push('« Planche » est sur le nom de sa carte');
+            if (pill.scrollWidth > pill.clientWidth + 1) wrong.push('« Planche » est coupé');
+          }
+          const s = box(sheet);
+          if (s.left < 0 || s.top < 0 || s.right > innerWidth || s.bottom > innerHeight) wrong.push('sa fiche sort de la fenêtre');
+          if (document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth) wrong.push('la page défile');
+          return wrong;
+        })()`);
+        await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await wait(300);
+        if (!(await castOff())) wrong.push('la Distribution n’a pas pu être vidée');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
+    );
+    await run(
+      'Fenêtre d’une image : « Personnage » et « Lieu » dans sa barre, « Lieu » ouvre sa fiche dans le Studio (0.6.843)',
+      async () => {
+        await js(`${CAST_TILE}?.querySelector('.library-pick')?.click()`);
+        return until(() => js(`document.getElementById('original-dialog').open &&
+          document.querySelectorAll('#media-take-actions .media-action').length >= 6`), 4000);
+      },
+      async () => {
+        const wrong = await js(`(() => {
+          const wrong = [], bar = document.getElementById('media-take-actions'), at = bar.getBoundingClientRect(),
+            buttons = [...bar.querySelectorAll('.media-action')],
+            names = buttons.map(button => button.dataset.action + ':' + button.textContent.trim()).join(' ');
+          if (names !== 'turn:Changer la caméra upscale:Upscale animate:Animer person:Personnage place:Lieu remake:Refaire')
+            wrong.push('la barre : ' + names);
+          buttons.forEach((button, index) => {
+            const box = button.getBoundingClientRect(), next = buttons[index + 1]?.getBoundingClientRect();
+            if (box.left < at.left || box.right > at.right + 0.5) wrong.push(button.dataset.action + ' sort de la barre');
+            if (next && box.right > next.left + 0.5) wrong.push(button.dataset.action + ' touche son voisin');
+            const word = button.querySelector('.media-action-name');
+            if (word && word.scrollWidth > word.clientWidth + 1) wrong.push(button.dataset.action + ' est coupé');
+          });
+          for (const id of ['person', 'place']) {
+            const button = bar.querySelector('[data-action="' + id + '"]'), tip = button?.dataset.tip || button?.title || '';
+            if (!/^(Personnage : en faire un personnage|Lieu : en faire un lieu), /.test(tip))
+              wrong.push('la bulle de ' + id + ' : ' + tip);
+            if (button?.getAttribute('aria-disabled') === 'true') wrong.push(id + ' est grisé');
+          }
+          bar.querySelector('[data-action="place"]')?.click();
+          return wrong;
+        })()`);
+        const made = await until(() => js(`!document.getElementById('original-dialog').open && document.body.dataset.view === 'studio' &&
+          Boolean(document.querySelector('.cast-sheet .cast-sheet-kind.is-on')) &&
+          document.querySelector('.cast-sheet .cast-sheet-kind.is-on').textContent.trim() === 'Lieu' &&
+          !document.querySelector('#bobine-view .cast-card-sheet')`), 5000);
+        if (!made) wrong.push('« Lieu » n’a pas ouvert la fiche d’un lieu dans le Studio (ou un lieu a une « Planche »)');
+        await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await wait(300);
+        if (!(await castOff())) wrong.push('la Distribution n’a pas pu être vidée');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
+    );
     // (0.6.555, maquette objets-3d-30-11, proposition A) The page « Objet 3D », its last take on its screen: the
     // viewer drawn there (or its picture), the prompt greyed with its reason, one case « Image », « Finesse » in
     // three chips, « Normale » chosen; no word under 12 px but small capitals of 10.5; the page not scrolling and
@@ -2011,9 +2153,16 @@ try {
       'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
       async () => {
         await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
-        // Its picture, its number, its star, (0.6.830) « J'aime », « Je n'aime pas »; then the next take.
-        for (let n = 0; n < 5; n++) await key('Tab', 'Tab', 9);
-        return true;
+        // Its picture, its number, its star, (0.6.843) « En faire un personnage » and « En faire un lieu » of an
+        // image, (0.6.830) « J'aime », « Je n'aime pas »; then the next take: five stops, seven on an image.
+        for (let n = 0; n < 7; n++) {
+          await key('Tab', 'Tab', 9);
+          await wait(40);
+          const out = await js(`document.activeElement?.closest('.library-tile') !==
+            document.querySelector('#library-grid .library-tile')`);
+          if (out) return n >= 4;
+        }
+        return false;
       },
       async () => {
         const seen = JSON.parse(
@@ -3296,7 +3445,7 @@ try {
         wanted = [];
       const rows = [
         'Prolonger · Changer la caméra · Interpoler · Upscale · Refaire',
-        'Changer la caméra · Upscale · Animer · Refaire',
+        'Changer la caméra · Upscale · Animer · Personnage · Lieu · Refaire',
       ];
       if (!rows.includes(names)) wanted.push('les actions : ' + names);
       if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
@@ -3469,7 +3618,7 @@ try {
     await writeFile(join(data, 'output', 'image', 'verification-large.png'), Buffer.from(pictures.wide, 'base64'));
     await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
     // The newest first. `frame`: the size of the take in its zone of 680 × 608 at 1440 × 900; `actions`: its bar.
-    const image = ['Changer la caméra', 'Upscale', 'Animer', 'Refaire'];
+    const image = ['Changer la caméra', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire'];
     const kinds = [
       {
         name: 'image carrée',
@@ -5815,6 +5964,9 @@ try {
             ['Image de fin', '', false],
             ['Référence', 'Seedance 2.0 Mini ne prend pas de référence.', true],
             ['Vidéo d’entrée', 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service CLOUD.', true],
+            // (0.6.843) Of the project, not of the model.
+            ['Nouveau personnage', '', false],
+            ['Nouveau lieu', '', false],
           ],
           tries: ['En CLOUD, une création à la fois : un prix et un accord pour chacune.', true],
           size: ['720p', true, 'Seedance 2.0 Mini crée en 720p : son prix est compté ainsi.'],
@@ -7989,7 +8141,7 @@ try {
       if (seen.link !== '↳ Début de la bobine') wanted.push('son lien : ' + seen.link);
       if (seen.screen !== 'reel' || seen.mode !== 'video') wanted.push(`l’écran ${seen.screen}, le type ${seen.mode}`);
       if (!seen.open || !seen.inside) wanted.push('la liste « + » n’est pas ouverte entière au-dessus des pièces');
-      if (seen.items.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée (grisé)') wanted.push('ses choix : ' + seen.items.join(', '));
+      if (seen.items.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée (grisé)|Nouveau personnage|Nouveau lieu') wanted.push('ses choix : ' + seen.items.join(', '));
       if (seen.scrolls) wanted.push('le panneau ou la page défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;

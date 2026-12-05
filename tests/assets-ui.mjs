@@ -1140,9 +1140,10 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
     bar = $('media-take-actions');
   await ui.viewOutput(native('image'), 0, blob());
   await tick();
-  // An image: Changer la caméra · Upscale · Animer, then Refaire at the right, a little lighter.
+  // An image: Changer la caméra · Upscale · Animer, (0.6.843) Personnage · Lieu, then Refaire at the right, a little
+  // lighter.
   let buttons = actionsOf(bar);
-  assert.deepEqual(buttons.map(nameOf), ['Changer la caméra', 'Upscale', 'Animer', 'Refaire']);
+  assert.deepEqual(buttons.map(nameOf), ['Changer la caméra', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire']);
   assert.deepEqual(bar.children.map(item => item.className), ['media-actions', 'media-action is-again']);
   assert.deepEqual(
     buttons.map(button => button.title),
@@ -1151,13 +1152,15 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
         'Aucun modèle ne sait montrer une image sous un autre angle.',
       'Upscale : agrandir et affiner les détails',
       'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
+      'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
+      'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
       'Refaire avec les mêmes réglages et une nouvelle seed',
     ],
   );
   // Greyed, not hidden: still a button the keys reach, which says why when pressed.
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['true', 'false', 'false', 'false'],
+    ['true', 'false', 'false', 'false', 'false', 'false'],
   );
   assert.equal(buttons[0].marks.has('is-off'), true);
   buttons[0].onclick();
@@ -1212,13 +1215,14 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
   );
   remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true } }));
   assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.');
-  // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before.
+  // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before
+  // ((0.6.843) Personnage and Lieu among them: the sheet of the Distribution, in the Studio).
   held = 'Moodix AI répond : attendez la fin de sa réponse.';
   await ui.viewOutput(native('image'), 0, blob());
   buttons = actionsOf(bar);
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['true', 'false', 'true', 'true'],
+    ['true', 'false', 'true', 'false', 'false', 'true'],
   );
   assert.equal(buttons[2].title.split('\n')[1], 'Moodix AI répond : attendez la fin de sa réponse.');
   $('original-dialog').close();

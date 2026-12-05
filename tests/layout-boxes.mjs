@@ -607,6 +607,8 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     ['media-details.mjs', "label: 'Prompt des boîtes (lu par le modèle)', text: String(record.prompt)"],
     // (0.6.611) Whether a take has a prompt at all (an object in 3D, an upscale have none): never shown from here.
     ['media-details.mjs', "Boolean(String(record?.prompt ?? '').trim())"],
+    // (0.6.843) Whether a take is the planche of a character (its prompt begins as one): never shown from here.
+    ['distribution-model.mjs', "String(record?.prompt ?? '').startsWith(SHEET_PROMPT)"],
     // takeContent: the take is told by its caption on the line before (layoutRecord).
     ['generation-runtime.mjs', 'prompt: record.prompt,'],
     // Sounds: never made with boxes.
