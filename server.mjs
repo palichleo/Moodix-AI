@@ -1947,10 +1947,11 @@ export async function createApplication({
       if (path === '/api/downloads' && req.method === 'GET')
         return send(200, { job: generation.downloads.status(), hasToken: await generation.downloads.hasToken() });
       // (0.6.681) The licence of each model, its files here or not: the line « Licence » of its page in the settings.
+      // (0.6.751) From the workflows as written: their files are not checked for it (definitions).
       if (path === '/api/model-licenses' && req.method === 'GET')
         return send(
           200,
-          licensesByWorkflow(await generation.catalog.list(), await generation.downloads.catalog()),
+          licensesByWorkflow(await generation.catalog.definitions(), await generation.downloads.catalog()),
         );
       if (path === '/api/models' && req.method === 'GET') return send(200, await libraryView());
       // (0.6.660) « Conseillé pour votre carte »: null when nothing is advised here (the block is not shown).
