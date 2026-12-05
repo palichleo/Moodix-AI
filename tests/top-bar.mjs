@@ -66,15 +66,25 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
     app = await read('app.js'),
     navigation = await read('project-navigation.mjs'),
     css = await read('moodix.css');
-  const page = html.match(/<section id="library-view"[^]*?<\/section><\/section>/)?.[0] ?? '';
+  // (0.6.621) Its line of the page, whole: the month of the sheet is its last element.
+  const page = html.match(/<section id="library-view"[^\r\n]*/)?.[0] ?? '';
   // Its name for a screen reader only: no title, no pills any more (pellicule-fil-maquette.md).
   assert.match(page, /^<section id="library-view" class="library-view" aria-labelledby="library-heading"><h1 id="library-heading" class="sr-only">Archives<\/h1><header class="library-head">/);
-  // One line: the place of the fil, the number of takes, the kinds; then the sheet.
-  const order = ['id="library-thread"', 'id="library-total"', 'id="library-search"', 'id="library-kinds"', 'id="library-grid"', 'id="library-empty"'].map(mark =>
-    page.indexOf(mark),
-  );
+  // One line: the place of the fil, the kinds; (0.6.621) then the line above the sheet (the projects shown, the number
+  // of takes), the sheet, and the month that follows the handle of its bar.
+  const order = [
+    'id="library-thread"',
+    'id="library-search"',
+    'id="library-kinds"',
+    'id="library-shown"',
+    'id="library-total"',
+    'id="library-grid"',
+    'id="library-empty"',
+    'id="library-when"',
+  ].map(mark => page.indexOf(mark));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
-  assert.match(page, /<span id="library-total" class="library-total" role="status">0 prise<\/span>/);
+  assert.match(page, /<div class="library-line"><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><\/div>/);
+  assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
   assert.match(page, /<div id="library-kinds" class="library-kinds" role="radiogroup" aria-label="Type de création">/);
   assert.doesNotMatch(page, /<select|library-pill|library-projects|library-conversations|library-title/, 'no more pills nor title');
   // The fil is one element, put there by its module; in it, what the Pellicule shows of the conversations.
@@ -118,11 +128,10 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
-  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 10px;/);
   assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 6px;[^}]*outline: 1px solid rgba\(238, 232, 222, 0\.1\);/);
-  // (0.6.281) The rule that sizes them: 204 px times their ratio as a start (0.6.567: 232 px, a little taller than
-  // 196 px; 0.6.585: a little smaller again), at their format (the width and the height written before it never acted).
-  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(204px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.621) Each take at the place the sheet gives it (library.mjs, justify): no row of the page sizes them any more.
+  assert.doesNotMatch(css, /\.library-row|\.library-day|flex: var\(--ratio, 1\) 1 calc\(/);
+  assert.match(css, /#library-view #library-grid \.library-tile \{[^}]*position: absolute;[^}]*width: var\(--tile-w, 160px\);/);
   // (0.6.566) No action on a take of the Archives: its bin alone, the rest once it is opened.
   assert.doesNotMatch(css, /#library-view \.library-tile \.output-actions|@container library-tile/);
   assert.doesNotMatch(css, /\.library-pill|\.library-project-more|\.library-title|\.library-doors/);

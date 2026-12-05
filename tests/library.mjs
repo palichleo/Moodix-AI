@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { filtered, layoutSheet, lengthText, mediaOf, setupLibrary } from '../public/library.mjs';
+import { WHEN_MS, filtered, justify, layoutSheet, lengthText, mediaOf, monthOf, setupLibrary } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { setupProjectNavigation } from '../public/project-navigation.mjs';
 import { createApplication } from '../server.mjs';
@@ -246,13 +246,11 @@ test('every project: each creation with its project and its conversation; a clic
   assert.equal(f.$('library-empty').hidden, true);
   // The numbers the menus of the fil say: every project, each project (« Sans projet » too).
   assert.deepEqual([f.library.count(), f.library.count({ project: 'p1' }), f.library.count({ project: 'inbox' })], [4, 2, 2]);
-  // The sheet by day: the line of a day, then its takes; those without a date together.
-  assert.deepEqual(
-    grid.children.map(day => find(day, 'library-day-count').textContent),
-    ['1', '3'],
-  );
-  assert.ok(find(grid.children[0], 'library-day-label').textContent.endsWith(november14));
-  assert.equal(find(grid.children[1], 'library-day-label').textContent, 'Sans date');
+  // (0.6.621) One sheet by date: its takes in the sheet itself, no title of a day nor of a project between them.
+  assert.ok(grid.children.every(item => item.className.startsWith('library-tile')));
+  assert.equal(walk(grid).some(item => /library-day/.test(item.className ?? '')), false);
+  // Every project shown: no name on the line above the sheet.
+  assert.equal(f.$('library-shown').hidden, true);
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
   // The picture alone (0.5.126); over its foot, under the pointer or the focus: its prompt (for the
   // eyes: the label of the picture says it all), where it was made and when.
@@ -308,7 +306,6 @@ test('archives show, count, open and confirm deletion of the selected output of 
   const grid = f.$('library-grid');
   assert.equal(f.$('library-total').textContent, '2 prises');
   assert.equal(f.library.count({ project: 'p1', media: 'image' }), 2);
-  assert.equal(find(grid, 'library-day-count').textContent, '2');
   const picks = walk(grid).filter(item => item.className === 'library-pick');
   assert.deepEqual(picks.map(pick => [pick.children[0].src, pick.getAttribute('aria-label').split(' · ')[0]]),
     [['/first.jpg', 'Prise 7'], ['/second.jpg', 'Prise 8']]);
@@ -552,12 +549,11 @@ test('returning to Archives restores the project, conversation and kind; removed
   assert.deepEqual(f.library.filter(), { project: 'all', conversation: 'all', media: 'image' });
 });
 
-test('an older year appears on the day heading and the take', async () => {
+test('an older year appears on the take', async () => {
   const year = new Date().getFullYear() - 1;
   const f = fixture({ runs: [{ ...RUNS[0], createdAt: new Date(year, 10, 14, 12).toISOString() }] });
   await f.library.show();
-  for (const selector of ['library-day-label', 'library-date'])
-    assert.equal(find(f.$('library-grid'), selector).textContent, '14 nov. ' + year);
+  assert.equal(find(f.$('library-grid'), 'library-date').textContent, '14 nov. ' + year);
 });
 
 test('the kind and the conversation narrow the creations; ← → move between the kinds; a project keeps the kind', async () => {
@@ -1066,8 +1062,8 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   const f = fixture({ api: async () => Response.json({ runs: RUNS, bobines }), openBobine: asked => wanted.push(asked) });
   await f.library.show();
   const grid = f.$('library-grid');
-  // At the date they were put there, the newest first; not counted as takes.
-  assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1', 'r1', 'r2', 'r3', 'r4'], '4 prises · 2 bobines']);
+  // At the date they were put there, the newest first; not counted as takes (0.6.621: the takes alone are counted).
+  assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1', 'r1', 'r2', 'r3', 'r4'], '4 prises']);
   assert.equal(f.library.count({ project: 'p1' }), 3);
   const reel = card(f, 'b1');
   assert.deepEqual([reel.className, reel.dataset.media], ['library-tile is-bobine', 'bobine']);
@@ -1225,32 +1221,56 @@ test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge
 });
 
 // (0.6.598) The sheet laid out by the page, as the rows of moodix.css placed the takes.
-test('(0.6.598) the sheet is laid out as moodix.css laid its rows: 204 px, 10 px apart, filled to the edge', () => {
-  const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at + '-' + ratio, ratio }));
-  // 1 180 px: five squares of 204 px fit (1 060 px), not six; the first row grows to the right edge, all at one height.
-  const laid = layoutSheet([{ key: 'd', items: items(1, 1, 1, 1, 1, 1, 16 / 9) }], 1180),
-    [day] = laid.days;
-  assert.deepEqual(day.lines.map(line => [line.top, line.height, line.cells.length]), [[0, 228, 5], [238, 204, 2]]);
+test('(0.6.621) the sheet: rows from one edge to the other at 160 px give or take 15 %, 6 px apart, the last in the middle', () => {
+  const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at, ratio }));
+  // Seven squares in 1 000 px: six in a row from one edge to the other (162 px), the seventh alone at 160 px, in the
+  // middle; 12 px between the rows. Each edge rounded on its own: 6 px exactly between two takes.
+  const seven = justify(items(1, 1, 1, 1, 1, 1, 1), 1000);
+  assert.deepEqual(seven.lines.map(line => [line.top, line.height, line.cells.length]), [[0, 162, 6], [174, 160, 1]]);
   assert.deepEqual(
-    day.lines[0].cells.map(cell => [cell.x, cell.w]),
-    [0, 238, 476, 714, 952].map(x => [x, 228]),
+    seven.lines[0].cells.map(cell => [cell.x, cell.w]),
+    [[0, 162], [168, 161], [335, 162], [503, 162], [671, 161], [838, 162]],
   );
-  // The last row of a day keeps its height, each take as wide as its format.
-  assert.deepEqual(day.lines[1].cells.map(cell => [cell.x, Math.round(cell.w * 100) / 100]), [[0, 204], [214, 362.67]]);
-  // Its head (24 px), its rows and the 10 px between them.
-  assert.deepEqual([day.top, day.height, laid.height, laid.size], [0, 24 + 238 + 204, 466, 7]);
-  // Another day 26 px under it; each take its place among them all (for a screen reader).
-  const two = layoutSheet([{ key: 'a', items: items(1) }, { key: 'b', items: items(1, 1) }], 1180);
-  assert.deepEqual(two.days.map(item => [item.top, item.height]), [[0, 228], [254, 228]]);
-  assert.deepEqual(two.days[1].items.map(item => item.position), [2, 3]);
-  assert.equal(two.byKey.get(two.days[1].items[1].key).cell.x, 214);
-  // No room left for the gap of the `::after` of the row: the last row grows too, an empty row under it.
-  const full = layoutSheet([{ key: 'd', items: items(1, 1, 1, 1, 1) }], 1065);
-  assert.deepEqual([full.days[0].lines[0].height, full.days[0].height], [205, 24 + 205 + 10]);
-  // A take wider than the sheet: as wide as it, lower.
-  assert.equal(layoutSheet([{ key: 'd', items: items(16 / 9) }], 320).days[0].lines[0].height, 180);
-  // In a narrow window, rows of 164 px.
-  assert.equal(layoutSheet([{ key: 'd', items: items(1, 1) }], 600, 164).days[0].lines[0].height, 164);
+  assert.deepEqual(seven.lines[1].cells.map(cell => [cell.x, cell.w]), [[420, 160]]);
+  assert.equal(seven.height, 334);
+  // A take wider than the sheet: alone, as wide as it, lower. Nothing: no row.
+  assert.deepEqual(justify(items(7), 500).lines.map(line => [line.height, line.cells[0].x, line.cells[0].w]), [[71, 0, 500]]);
+  assert.deepEqual(justify([], 1000), { lines: [], height: 0 });
+  // 2 000 takes of every format at three widths: each full row from one edge to the other, 6 px exactly between two
+  // takes, about 160 px high; 12 px between two rows; the last at 160 px, in the middle; the order kept.
+  const ratios = [16 / 9, 9 / 16, 1, 4 / 3, 3 / 4, 3 / 2, 2 / 3, 21 / 9];
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const width of [944, 1252, 1576]) {
+    const many = Array.from({ length: 2000 }, (_, at) => ({ key: at, ratio: ratios[Math.floor(random() * ratios.length)] })),
+      { lines, height } = justify(many, width),
+      wrong = [];
+    assert.deepEqual(lines.flatMap(line => line.cells.map(cell => cell.item.key)), many.map(item => item.key));
+    lines.forEach((line, at) => {
+      const last = at === lines.length - 1,
+        end = line.cells.at(-1);
+      line.cells.slice(1).forEach((cell, n) => {
+        if (cell.x - (line.cells[n].x + line.cells[n].w) !== 6) wrong.push('écart dans la rangée ' + at);
+      });
+      if (!last && (line.cells[0].x !== 0 || end.x + end.w !== width)) wrong.push('bords de la rangée ' + at);
+      if (!last && (line.height < 128 || line.height > 192)) wrong.push('rangée de ' + line.height + ' px');
+      if (last && (line.height !== 160 || Math.abs(line.cells[0].x - (width - end.x - end.w)) > 1)) wrong.push('dernière');
+      if (at && line.top !== lines[at - 1].top + lines[at - 1].height + 12) wrong.push('entre les rangées ' + at);
+    });
+    assert.deepEqual(wrong, [], String(width));
+    const near = lines.slice(0, -1).filter(line => Math.abs(line.height - 160) <= 24).length;
+    assert.ok(near >= (lines.length - 1) * 0.97, `${near} rangées sur ${lines.length - 1} à 15 % de 160 px`);
+    assert.equal(height, lines.at(-1).top + 160);
+  }
+  // 10 000 takes in a few milliseconds (less than 150 here, on a machine under load).
+  const lots = Array.from({ length: 10000 }, () => ({ ratio: ratios[Math.floor(random() * ratios.length)] })),
+    started = performance.now();
+  justify(lots, 1576);
+  assert.ok(performance.now() - started < 150);
+  // Each take its place among them all (for a screen reader), and where it is.
+  const sheet = layoutSheet(items(1, 1, 1, 1, 1, 1, 1), 1000),
+    found = sheet.byKey.get('k6');
+  assert.deepEqual([sheet.size, found.cell.x, found.line.index, found.cell.item.position], [7, 420, 1, 7]);
 });
 
 const squares = (count, extra = () => ({})) =>
@@ -1269,23 +1289,25 @@ test('(0.6.598) only the rows within two screens of the one shown are in the pag
     grid = f.$('library-grid'),
     shown = () => walk(grid).filter(item => item.className === 'library-tile');
   await f.library.show();
-  // 300 squares, five a row of 228 px: 60 rows, the last at 204 px. The bar of the page as long as all of them.
-  assert.equal(grid.style['--sheet-height'], 24 + 59 * 238 + 204 + 'px');
+  // (0.6.621) 300 squares, seven a row from one edge to the other (163 px high, 175 px with the 12 px under it), the
+  // last six at 160 px: 43 rows. The bar of the page as long as all of them.
+  assert.equal(grid.style['--sheet-height'], 42 * 175 + 160 + 'px');
   assert.equal(f.$('library-total').textContent, '300 prises');
-  // The screen (700 px) and two more under it: nine rows, 45 takes. Each at its place, its place among the 300.
-  assert.equal(shown().length, 45);
+  // The screen (700 px) and two more under it: 13 rows, 91 takes. Each at its place, its place among the 300.
+  assert.equal(shown().length, 91);
   const first = card(f, 'm0');
   const at = tile => ['--tile-x', '--tile-y', '--tile-w', '--tile-h'].map(name => tile.style[name]);
-  assert.deepEqual(at(first), ['0px', '0px', '228px', '228px']);
-  assert.deepEqual(['--tile-x', '--tile-y'].map(name => card(f, 'm7').style[name]), ['476px', '238px']);
+  assert.deepEqual(at(first), ['0px', '0px', '163px', '163px']);
+  assert.deepEqual(at(card(f, 'm1')), ['169px', '0px', '164px', '163px']);
+  assert.deepEqual(['--tile-x', '--tile-y'].map(name => card(f, 'm7').style[name]), ['0px', '175px']);
   assert.deepEqual([first.attributes['aria-posinset'], first.attributes['aria-setsize']], ['1', '300']);
-  const day = grid.children[0];
-  assert.deepEqual([day.style['--day-top'], find(day, 'library-day-count').textContent], ['0px', '300']);
-  // Scrolled to 5 000 px: the rows from two screens above it to two under it (15 to 29), no others.
+  // The tiles in the sheet itself, in its order.
+  assert.deepEqual(grid.children.slice(0, 3).map(item => item.dataset.id), ['m0', 'm1', 'm2']);
+  // Scrolled to 5 000 px: the rows from two screens above it to two under it (20 to 40), no others.
   f.scroller.scrollTop = 5000;
   f.scroller.listeners.scroll();
   const places = () => [shown().length, ...[shown()[0], shown().at(-1)].map(item => item.attributes['aria-posinset'])];
-  assert.deepEqual(places(), [75, '76', '150']);
+  assert.deepEqual(places(), [147, '141', '287']);
   assert.equal(card(f, 'm0'), undefined);
   // A little further: more than a screen still in the page around it, nothing changes.
   const before = shown();
@@ -1308,12 +1330,64 @@ test('(0.6.598) only the rows within two screens of the one shown are in the pag
   f.scroller.scrollTop = 3000;
   f.scroller.listeners.scroll();
   assert.equal(card(f, 'm0'), undefined);
-  // The window narrower: laid out again, the take at the top of the screen kept there. At 3 000 px, the row of m60
-  // (the 13th, at 2 880 px) began 120 px above it; four a row of 226.25 px now, m60 heads the 16th: the screen follows.
+  // The window narrower: laid out again, the take at the top of the screen kept there. At 3 000 px, the row of m119
+  // (the 18th, at 2 975 px) began 25 px above it; six a row of 151 px now, m119 is in the 20th, at 3 097 px: the screen
+  // follows it.
   grid.clientWidth = 935;
   f.library.render();
-  assert.deepEqual(['--tile-y', '--tile-w'].map(name => card(f, 'm60').style[name]), [15 * 236.25 + 'px', '226.25px']);
-  assert.equal(f.scroller.scrollTop, 24 + 15 * 236.25 + 120);
+  assert.deepEqual(['--tile-x', '--tile-y', '--tile-w'].map(name => card(f, 'm119').style[name]), ['784px', '3097px', '151px']);
+  assert.equal(f.scroller.scrollTop, 3097 + 25);
+});
+
+test('(0.6.621) the month of the first row in sight follows the handle of the bar while the sheet scrolls, then fades', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-05T12:00:00Z') });
+  // Seventy takes a month, from November 2026 back.
+  const runs = squares(300).map((run, at) => ({
+    ...run,
+    createdAt: new Date(Date.UTC(2026, 10 - Math.floor(at / 70), 15, 12)).toISOString(),
+  }));
+  assert.deepEqual(
+    [monthOf(runs[0].createdAt), monthOf(runs[299].createdAt), monthOf('pas une date')],
+    ['NOV. 2026', 'JUIL. 2026', ''],
+  );
+  const f = fixture({ runs, sheet: { width: 1180, height: 700 } }),
+    when = f.$('library-when');
+  Object.assign(f.scroller, { scrollHeight: 7510, offsetTop: 120, offsetWidth: 1192, clientWidth: 1180 });
+  await f.library.show();
+  assert.equal(when.marks.has('is-shown'), false, 'not before it scrolls');
+  // At 2 975 px, row 17 is the first in sight: its takes (m119…) are of October.
+  f.scroller.scrollTop = 2975;
+  f.scroller.listeners.scroll();
+  assert.deepEqual([when.textContent, when.marks.has('is-shown')], ['OCT. 2026', true]);
+  // Beside the middle of the handle of the bar (65 px long for 700 px of 7 510), at the left of the bar (12 px).
+  const handle = (700 * 700) / 7510,
+    middle = 120 + (2975 / (7510 - 700)) * (700 - handle) + handle / 2;
+  assert.equal(when.style['--when-y'], Math.round(middle * 100) / 100 + 'px');
+  assert.equal(when.style['--when-bar'], '12px');
+  // Still there while it scrolls; gone 0.8 s after it stops.
+  t.mock.timers.tick(700);
+  f.scroller.scrollTop = 3100;
+  f.scroller.listeners.scroll();
+  t.mock.timers.tick(700);
+  assert.equal(when.marks.has('is-shown'), true);
+  t.mock.timers.tick(WHEN_MS);
+  assert.equal(when.marks.has('is-shown'), false);
+  // Laid out again by the page (the window narrower), the sheet moved by it: not said.
+  f.scroller.scrollTop = 3000;
+  f.$('library-grid').clientWidth = 935;
+  f.library.render();
+  f.scroller.listeners.scroll();
+  assert.equal(when.marks.has('is-shown'), false);
+});
+
+test('(0.6.621) the line above the sheet: the project shown as it was typed, the number of takes', async () => {
+  const f = fixture();
+  await f.library.show({ project: 'p1' });
+  const shownNames = f.$('library-shown');
+  assert.deepEqual([shownNames.hidden, shownNames.textContent, shownNames.dataset.tip], [false, 'Voyage', 'Voyage']);
+  assert.equal(f.$('library-total').textContent, '2 prises');
+  f.library.choose({ project: 'all' });
+  assert.deepEqual([shownNames.hidden, shownNames.textContent, shownNames.dataset.tip], [true, '', undefined]);
 });
 
 test('(0.6.598) while the takes are read: empty tiles; « Aucune création » once read, and none', async () => {
@@ -1324,7 +1398,10 @@ test('(0.6.598) while the takes are read: empty tiles; « Aucune création » on
   const waiting = walk(grid).filter(item => item.className === 'library-tile is-waiting');
   assert.ok(waiting.length >= 10, String(waiting.length));
   assert.ok(waiting.every(item => item.children[0].tag === 'span' && item.children[0].className === 'library-pick'));
-  assert.deepEqual([grid.attributes['aria-busy'], grid.children[0].attributes['aria-hidden']], ['true', 'true']);
+  // (0.6.621) In the sheet itself, as the takes will be; kept from a screen reader.
+  assert.deepEqual(grid.children, waiting);
+  assert.ok(waiting.every(item => item.attributes['aria-hidden'] === 'true'));
+  assert.equal(grid.attributes['aria-busy'], 'true');
   assert.deepEqual([f.$('library-empty').hidden, f.$('library-total').textContent], [true, '']);
   answer(Response.json({ runs: [] }));
   await opening;
@@ -1468,9 +1545,9 @@ test('(0.6.598) a tile takes the colors of its take; unknown, read and sent once
   assert.equal(sent.length, 1, 'once');
 });
 
-test('(0.6.598) a take without a date, or with one that is not, is said « Sans date »', async () => {
+test('(0.6.598) a take without a date, or with one that is not, is shown all the same, without a date', async () => {
   const f = fixture({ runs: [{ ...RUNS[0], createdAt: 'pas une date' }] });
   await f.library.show();
-  assert.equal(find(f.$('library-grid'), 'library-day-label').textContent, 'Sans date');
+  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
   assert.equal(find(f.$('library-grid'), 'library-date').textContent, '');
 });

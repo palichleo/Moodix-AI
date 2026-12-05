@@ -1547,29 +1547,35 @@ try {
         rows.get(top).push({ left: box.left - origin.left, right: box.right - origin.left, top: box.top - origin.top,
           bottom: box.bottom - origin.top, height: box.height });
       }
+      // (0.6.621) Justified rows: from one edge to the other at about 160 px (± 20 % here), 6 px exactly between two
+      // takes, 12 px between two rows; the last row of the sheet at 160 px, in the middle.
       const lines = [...rows.values()].sort((a, b) => a[0].top - b[0].top);
       lines.forEach((row, at) => {
         row.sort((a, b) => a.left - b.left);
-        const top = Math.round(row[0].top), high = row[0].height;
-        if (Math.abs(row[0].left) > 1) wrong.push('la rangée à ' + top + ' px commence à ' + row[0].left.toFixed(1));
+        const top = Math.round(row[0].top), high = row[0].height, end = row.at(-1).right,
+          last = Math.abs(row[0].bottom - origin.height) < 1;
         row.slice(1).forEach((tile, n) => {
           const gap = tile.left - row[n].right;
-          if (Math.abs(gap - 10) > 1) wrong.push('écart de ' + gap.toFixed(1) + ' px à ' + top);
+          if (Math.abs(gap - 6) > 0.5) wrong.push('écart de ' + gap.toFixed(1) + ' px à ' + top);
         });
-        if (row.some(tile => Math.abs(tile.height - high) > 1)) wrong.push('hauteurs différentes à ' + top);
-        if (high < 203.5) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
-        const end = row.at(-1).right;
-        if (end > width + 1) wrong.push('la rangée à ' + top + ' dépasse : ' + end.toFixed(1));
-        if (high > 204.5 && Math.abs(end - width) > 1)
-          wrong.push('la rangée à ' + top + ' finit à ' + end.toFixed(1) + ' sur ' + width);
+        if (row.some(tile => Math.abs(tile.height - high) > 0.5)) wrong.push('hauteurs différentes à ' + top);
+        if (last) {
+          if (Math.abs(high - 160) > 0.5) wrong.push('dernière rangée de ' + high.toFixed(1) + ' px');
+          if (Math.abs(row[0].left - (width - end)) > 1) wrong.push('dernière rangée hors du milieu');
+        } else {
+          if (Math.abs(row[0].left) > 0.5) wrong.push('la rangée à ' + top + ' px commence à ' + row[0].left.toFixed(1));
+          if (Math.abs(end - width) > 0.5) wrong.push('la rangée à ' + top + ' finit à ' + end.toFixed(1) + ' sur ' + width);
+          if (high < 128 || high > 192) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
+        }
         const next = lines[at + 1];
-        if (next && next[0].top - Math.max(...row.map(tile => tile.bottom)) < 9)
-          wrong.push('rangées l’une sur l’autre à ' + top);
+        if (next && Math.abs(next[0].top - Math.max(...row.map(tile => tile.bottom)) - 12) > 0.5)
+          wrong.push('entre les rangées à ' + top + ' : ' + (next[0].top - row[0].bottom).toFixed(1) + ' px');
       });
       return wrong.slice(0, 6);
     })()`;
     for (const [width, height] of [
       [1280, 720],
+      [1295, 733],
       [1912, 948],
     ])
       await run(
@@ -1605,6 +1611,34 @@ try {
             && document.querySelectorAll('#library-grid .library-tile').length < 200;
         })()`),
       { within: 2000 },
+    );
+    // (0.6.621) While it scrolls, the month of its first row in sight beside the handle of its bar, at the right, over the
+    // page (it takes neither room nor the pointer); gone once it stops.
+    const month = `(() => {
+      const label = document.getElementById('library-when'), box = label.getBoundingClientRect(),
+        view = ${sheet}.getBoundingClientRect(), look = getComputedStyle(label);
+      return JSON.stringify({ text: label.textContent, shown: label.classList.contains('is-shown'),
+        opacity: Number(look.opacity), right: view.right - box.right, middle: box.top + box.height / 2 - view.top,
+        room: view.height, position: look.position, pointer: look.pointerEvents, font: look.fontFamily });
+    })()`;
+    await run(
+      'Archives : pendant le défilement, le mois près de la poignée, puis il s’efface',
+      () => js(`(async () => { const sheet = ${sheet}; sheet.scrollTop += 400; await ${frames}; return true; })()`),
+      async () => {
+        const seen = JSON.parse(await js(month)),
+          wanted = [];
+        if (!/^[A-ZÀ-Ü]{3,5}\.? \d{4}$/.test(seen.text)) wanted.push('le mois : « ' + seen.text + ' »');
+        if (!seen.shown || seen.opacity < 0.99) wanted.push('l’étiquette ne se voit pas pendant le défilement');
+        if (!(seen.right > 0 && seen.right < 40)) wanted.push(`pas contre la barre : ${seen.right.toFixed(1)} px du bord`);
+        if (!(seen.middle > 0 && seen.middle < seen.room)) wanted.push('hors de la planche en hauteur');
+        if (seen.position !== 'absolute' || seen.pointer !== 'none') wanted.push('elle prend de la place ou le pointeur');
+        if (!/JetBrains Mono/.test(seen.font)) wanted.push('pas en mono');
+        await wait(1400);
+        const after = JSON.parse(await js(month));
+        if (after.shown || after.opacity > 0.01) wanted.push('toujours là 1,4 s après l’arrêt');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
     );
     await run(
       'Archives : les miniatures des prises à l’écran faites par la page, ni clip ni original dans une tuile',

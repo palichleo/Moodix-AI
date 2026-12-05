@@ -14,11 +14,14 @@
  * (0.6.154, capture 92) The bobines « Enregistrer » put there take their place in the days too, at the
  * date they were put there, each a card of its own (a strip of film); « Bobines » among the kinds. A
  * click opens one again in the Bobine. They are not takes: « 32 PRISES » does not count them.
- * (0.6.598) The sheet is laid out here, as moodix.css drew its rows (204 px high, each take as wide as its format,
- * 10 px apart, each row filled to the right edge but the last of a day): its whole height is known, and only the rows
- * within two screens of the one shown are in the page. The tiles that leave it are kept for a while, then made again.
- * No clip is ever played in a tile: a take without its thumbnail shows a gradient of its colors (or of its kind) under
- * the grain of the room, while the thumbnails of the takes on screen are made from their file, two at a time.
+ * (0.6.598) The sheet is laid out here: its whole height is known, and only the rows within two screens of the one shown
+ * are in the page. The tiles that leave it are kept for a while, then made again. No clip is ever played in a tile: a
+ * take without its thumbnail shows a gradient of its colors (or of its kind) under the grain of the room, while the
+ * thumbnails of the takes on screen are made from their file, two at a time.
+ * (0.6.621, claude_design/archives-plan.md) One sheet by date, the newest at the top left, without a title of a day nor
+ * of a project: rows justified from one edge to the other (justify), 160 px high give or take 15 %, 6 px between two
+ * takes and 12 px between two rows, the last one at 160 px in the middle. While it scrolls, the month and the year of
+ * its first row in sight follow the handle of its bar. Above it, one line: the projects shown, the number of takes.
  */
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
@@ -37,18 +40,18 @@ export const KINDS = [
 ];
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
-/** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
-const ROW = 204;
 /**
- * (0.6.598) The sheet as moodix.css drew it: 10 px between two takes and two rows, 26 px between two days, 24 px for
- * the head of a day (its line, 12 px, then 12 px); rows of 164 px in a window of 720 px at most; a sound as wide as
- * `.library-tile.is-sound` says.
+ * (0.6.621) The height of a row of the sheet, the room between two takes of a row and between two rows; how far a row
+ * that goes from one edge to the other may be from ROW (± 15 %). A take is as wide as its format makes it.
  */
-const GAP = 10,
-  DAY_GAP = 26,
-  HEAD = 24,
-  NARROW_ROW = 164,
-  SOUND = 1.6939;
+export const ROW = 160,
+  GAP = 6,
+  LINE_GAP = 12,
+  SLACK = 0.15;
+/** A sound, as wide as `.library-tile.is-sound` says. */
+const SOUND = 1.6939;
+/** (0.6.621) How long the month of the sheet stays beside the handle of its bar once it stops scrolling. */
+export const WHEN_MS = 800;
 /** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
 const AROUND = 2;
 /** (0.6.598) The tiles kept out of the page, the last seen, for them not to be made again when they come back. */
@@ -132,66 +135,99 @@ function shortDate(value, now = new Date()) {
   if (!date) return '';
   return (date.getFullYear() === now.getFullYear() ? DAY_MONTH : DAY_MONTH_YEAR).format(date);
 }
-/** The day of a creation, as the sheet groups them (local time), and its words. */
-function dayOf(value, now = new Date()) {
+// (0.6.621) « NOV. 2026 »: the month of the first row in sight, beside the handle of the bar while the sheet scrolls.
+const MONTH_YEAR = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: 'numeric' });
+export function monthOf(value) {
   const date = dateOf(value);
-  if (!date) return { key: 'unknown', label: 'Sans date' };
-  const key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate(),
-    short = shortDate(date, now),
-    today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-    that = new Date(date.getFullYear(), date.getMonth(), date.getDate()),
-    days = Math.round((today - that) / 86400000);
-  return { key, label: days === 0 ? 'Aujourd’hui · ' + short : days === 1 ? 'Hier · ' + short : short };
+  return date ? MONTH_YEAR.format(date).toUpperCase() : '';
 }
 
 /**
- * (0.6.598) The days of the sheet laid out at `width`, rows of `row` px: each day at its height (`top`, `height`), its
- * lines (`top` under its head, `height`) and, in each, its takes (`x`, `w`), as the flexible rows of moodix.css placed
- * them: a take is `row` × its format wide; a row takes the takes that fit, then grows to the right edge, all of its
- * takes at one height; the last row of a day keeps its height (the `::after` of `.library-row` takes what is left),
- * unless the gap before that `::after` does not fit: then it grows too, and an empty row follows it.
+ * (0.6.621, « des rangées justifiées, comme Flickr ou Google Photos ») `items` ({ ratio }, width over height) laid out in
+ * rows `width` px wide, in their order: each keeps its format, the takes of a row at one height, `gap` px between two,
+ * `lineGap` px between two rows. The breaks are chosen over the whole sheet, as the lines of a paragraph are: every row
+ * but the last goes from one edge to the other at the height closest to `row` it can (the square of the difference,
+ * ten times dearer beyond ± SLACK); the last row keeps `row` and stands in the middle. Each edge of a take is rounded
+ * on its own, so that the gap stays `gap` px exactly and a full row ends on the right edge. Known from the formats
+ * alone, without the pictures: 10 000 takes in a few milliseconds. Returns { lines: [{ index, top, height, cells:
+ * [{ item, x, w }] }], height }.
  */
-export function layoutSheet(days, width, row = ROW) {
-  const byKey = new Map();
-  let y = 0,
-    position = 0;
-  days.forEach((day, at) => {
-    if (at) y += DAY_GAP;
-    day.top = y;
-    day.lines = [];
-    let line = [],
-      used = 0,
-      below = 0;
-    const close = full => {
-      const sum = line.reduce((total, cell) => total + cell.item.ratio, 0),
-        height = full ? (width - (line.length - 1) * GAP) / sum : row;
-      let x = 0;
-      for (const cell of line) {
-        cell.x = x;
-        cell.w = cell.item.ratio * height;
-        x += cell.w + GAP;
-      }
-      day.lines.push({ top: below, height, cells: line });
-      below += height + GAP;
-      line = [];
-      used = 0;
+export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP } = {}) {
+  const count = items.length,
+    lines = [];
+  if (!count || !(width > 0)) return { lines, height: 0 };
+  const sums = new Float64Array(count + 1);
+  for (let at = 0; at < count; at++) sums[at + 1] = sums[at] + Math.max(0.05, Number(items[at].ratio) || 1);
+  const best = new Float64Array(count + 1).fill(Infinity),
+    from = new Int32Array(count + 1).fill(0),
+    lowest = row * 0.4,
+    cost = height => {
+      const off = Math.abs(height - row) / row;
+      return off * off + (off > SLACK ? 10 * (off - SLACK) * (off - SLACK) : 0);
     };
-    for (const item of day.items) {
-      const basis = row * item.ratio;
-      if (line.length && used + GAP + basis > width) close(true);
-      used += (line.length ? GAP : 0) + basis;
-      const cell = { item };
-      line.push(cell);
-      item.position = ++position;
-      byKey.set(item.key, { day, line: null, cell });
+  best[0] = 0;
+  for (let end = 1; end <= count; end++)
+    for (let start = end - 1; start >= 0; start--) {
+      const many = end - start,
+        height = (width - (many - 1) * gap) / (sums[end] - sums[start]);
+      // More takes only make the row lower: none of them is worth it past this one (a take alone always is).
+      if (many > 1 && height < lowest) break;
+      const total = best[start] + cost(height);
+      if (total < best[end]) {
+        best[end] = total;
+        from[end] = start;
+      }
     }
-    const wrapped = line.length > 0 && used + GAP > width;
-    if (line.length) close(wrapped);
-    day.height = HEAD + Math.max(0, wrapped ? below : below - GAP);
-    for (const line of day.lines) for (const cell of line.cells) byKey.get(cell.item.key).line = line;
-    y += day.height;
+  // The last row: the takes that fit at `row` px, after the best rows for those before them.
+  let last = count - 1,
+    least = Infinity;
+  for (let start = count - 1; start >= 0; start--) {
+    const natural = (sums[count] - sums[start]) * row + (count - start - 1) * gap;
+    if (start < count - 1 && natural > width + 0.01) break;
+    if (best[start] <= least) {
+      least = best[start];
+      last = start;
+    }
+  }
+  const starts = [];
+  for (let at = last; at > 0; at = from[at]) starts.push(from[at]);
+  starts.reverse().push(last);
+  let top = 0;
+  starts.forEach((start, at) => {
+    const end = at + 1 < starts.length ? starts[at + 1] : count,
+      many = end - start,
+      ratio = sums[end] - sums[start],
+      full = end < count,
+      exact = Math.min(full ? Infinity : row, (width - (many - 1) * gap) / ratio),
+      height = Math.max(1, Math.round(exact)),
+      cells = [];
+    let x = full ? 0 : (width - ratio * exact - (many - 1) * gap) / 2;
+    for (let n = start; n < end; n++) {
+      const wide = (sums[n + 1] - sums[n]) * exact,
+        left = Math.round(x);
+      cells.push({ item: items[n], x: left, w: Math.max(1, Math.round(x + wide) - left) });
+      x += wide + gap;
+    }
+    lines.push({ index: lines.length, top, height, cells });
+    top += height + lineGap;
   });
-  return { days, height: y, width, row, byKey, size: position };
+  return { lines, height: top - lineGap };
+}
+
+/**
+ * (0.6.621) The sheet at `width`: its rows (justify), the place of each take among them all (`position`, for a screen
+ * reader), and where each one is (`byKey`: its row and its cell).
+ */
+export function layoutSheet(items, width, row = ROW) {
+  const { lines, height } = justify(items, width, { row }),
+    byKey = new Map();
+  let position = 0;
+  for (const line of lines)
+    for (const cell of line.cells) {
+      cell.item.position = ++position;
+      byKey.set(cell.item.key, { line, cell });
+    }
+  return { lines, height, width, row, byKey, size: position };
 }
 
 export function setupLibrary({
@@ -292,11 +328,24 @@ export function setupLibrary({
     };
     return gone;
   }
+  /**
+   * (0.6.621) The line above the sheet: the projects shown, as they were typed (none when every project is), and the
+   * number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the bobines only when none is a take.
+   */
   function paintTotal(takes, reels) {
-    const parts = [];
-    if (takes || (!reels && filter.media !== 'bobine')) parts.push(takes + (takes > 1 ? ' prises' : ' prise'));
-    if (reels || filter.media === 'bobine') parts.push(reels + (reels > 1 ? ' bobines' : ' bobine'));
-    $('library-total').textContent = parts.join(' · ');
+    const bobines = filter.media === 'bobine' || (!takes && reels > 0);
+    $('library-total').textContent = bobines
+      ? reels + (reels > 1 ? ' bobines' : ' bobine')
+      : takes + (takes > 1 ? ' prises' : ' prise');
+    const named = filter.project === 'all' ? '' : projectName(filter.project),
+      shownNames = $('library-shown');
+    shownNames.hidden = !named;
+    if (shownNames.textContent !== named) {
+      shownNames.textContent = named;
+      // Cut by « … » past its room: whole under the pointer.
+      if (named) shownNames.dataset.tip = named;
+      else delete shownNames.dataset.tip;
+    }
   }
   /** A sound plays in its card; another one stops it. */
   function play(record, button) {
@@ -696,16 +745,26 @@ export function setupLibrary({
   const scroller = () => grid.parentElement ?? null;
   // The tiles of the cards (card → kept), for the focus and the thumbnails to find their take.
   const owners = new WeakMap();
-  let model = [], // the days of the sheet, each with its creations (`items`)
+  let model = [], // (0.6.621) the creations of the sheet in their order (`items`: { key, ratio, date, record | bobine })
     sheet = layoutSheet([], WIDTH),
     band = null, // { from, to }: the part of the sheet in the page, in its pixels
     drawn = 0, // the drawing of the sheet: what a tile says follows it
     focused = null, // the key of the tile that has the focus: never taken out of the page
     waiting = null; // the sheet that waits for the creations
-  const inPage = new Map(), // key → kept: the tiles in the page
-    sections = new Map(); // key of a day → its section in the page
-  const rowOf = () => (globalThis.matchMedia?.('(max-width: 720px)').matches ? NARROW_ROW : ROW);
+  const inPage = new Map(); // key → kept: the tiles in the page
   const widthOf = () => grid.clientWidth || sheet.width || WIDTH;
+  /** (0.6.621) The first row of the sheet whose foot is at `y` or under it (its rows are in their order, top down). */
+  function rowAt(y) {
+    const { lines } = sheet;
+    let low = 0,
+      high = lines.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (lines[middle].top + lines[middle].height < y) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
   /** Where the screen is on the sheet, and how high it is. */
   function screenOf() {
     const box = scroller();
@@ -728,34 +787,6 @@ export function setupLibrary({
       if (element === next) next = next.nextElementSibling;
       else parent.insertBefore(element, next);
     }
-  }
-  /** The section of a day in the page: its head (its words, its line, its number), its row. */
-  function section(day) {
-    let kept = sections.get(day.key);
-    if (!kept) {
-      const element = node('section', 'library-day'),
-        head = node('div', 'library-day-head'),
-        label = node('span', 'library-day-label', ''),
-        count = node('span', 'library-day-count', ''),
-        row = node('div', 'library-row');
-      head.append(label, node('span', 'library-day-rule'), count);
-      head.setAttribute('aria-hidden', 'true');
-      element.append(head, row);
-      sections.set(day.key, (kept = { element, label, count, row }));
-    }
-    if (kept.label.textContent !== day.label) {
-      kept.label.textContent = day.label;
-      kept.element.setAttribute('aria-label', day.label);
-    }
-    const count = String(day.items.length);
-    if (kept.count.textContent !== count) kept.count.textContent = count;
-    if (kept.top !== day.top || kept.height !== day.height) {
-      kept.top = day.top;
-      kept.height = day.height;
-      setVar(kept.element, '--day-top', px(day.top));
-      setVar(kept.element, '--day-height', px(day.height));
-    }
-    return kept;
   }
   /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
   function place(kept, cell, line) {
@@ -784,32 +815,22 @@ export function setupLibrary({
     if (!force && above && under) return;
     band = { from: top - AROUND * height, to: top + (AROUND + 1) * height };
     const pinned = [focused, asking && keyOf(asking.kept.record)],
-      pins = new Set(pinned.map(key => key && sheet.byKey.get(key)?.line).filter(Boolean)),
+      rows = new Set(pinned.map(key => key && sheet.byKey.get(key)?.line.index).filter(Number.isInteger)),
       now = new Map(),
-      shownDays = [];
-    for (const day of sheet.days) {
-      const near = day.top + day.height >= band.from && day.top <= band.to;
-      if (!near && !day.lines.some(line => pins.has(line))) continue;
-      const lines = day.lines.filter(line => {
-        const from = day.top + HEAD + line.top;
-        return (near && from + line.height >= band.from && from <= band.to) || pins.has(line);
-      });
-      if (!lines.length) continue;
-      const shownDay = section(day),
-        tiles = [];
-      for (const line of lines)
-        for (const cell of line.cells) {
-          const { item } = cell,
-            kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
-          place(kept, cell, line);
-          now.set(item.key, kept);
-          tiles.push(kept.card);
-        }
-      put(shownDay.row, tiles);
-      shownDays.push(shownDay);
+      tiles = [];
+    for (let at = rowAt(band.from); at < sheet.lines.length && sheet.lines[at].top <= band.to; at++) rows.add(at);
+    // (0.6.621) The tiles in the order of the sheet (that of the keyboard), each row whole.
+    for (const at of [...rows].sort((a, b) => a - b)) {
+      const line = sheet.lines[at];
+      for (const cell of line.cells) {
+        const { item } = cell,
+          kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
+        place(kept, cell, line);
+        now.set(item.key, kept);
+        tiles.push(kept.card);
+      }
     }
-    put(grid, shownDays.map(kept => kept.element));
-    for (const key of sections.keys()) if (!shownDays.includes(sections.get(key))) sections.delete(key);
+    put(grid, tiles);
     for (const [key, kept] of inPage) if (now.get(key) !== kept) leave(kept);
     for (const [key, kept] of now) {
       if (!inPage.has(key) && kept.lacks) watcher()?.observe(kept.card);
@@ -841,19 +862,18 @@ export function setupLibrary({
     const box = scroller();
     let anchor = null;
     if (keep && box?.scrollTop > 0) {
-      const { top } = screenOf();
-      for (const day of sheet.days) {
-        const line = day.lines.find(line => day.top + HEAD + line.top + line.height > top);
-        if (line) {
-          anchor = { key: line.cells[0].item.key, offset: day.top + HEAD + line.top - top };
-          break;
-        }
-      }
+      const { top } = screenOf(),
+        line = sheet.lines[rowAt(top + 0.5)];
+      if (line) anchor = { key: line.cells[0].item.key, offset: line.top - top };
     }
-    sheet = layoutSheet(model, widthOf(), rowOf());
+    sheet = layoutSheet(model, widthOf());
     setVar(grid, '--sheet-height', px(sheet.height));
     const found = anchor && sheet.byKey.get(anchor.key);
-    if (found) box.scrollTop = found.day.top + HEAD + found.line.top - anchor.offset + (grid.offsetTop || 0);
+    if (found) {
+      // (0.6.621) Moved by the page, not by the user: the month of the sheet is not said for it.
+      quietUntil = Date.now() + 150;
+      box.scrollTop = found.line.top - anchor.offset + (grid.offsetTop || 0);
+    }
     paintWindow(true);
   }
   /**
@@ -863,11 +883,48 @@ export function setupLibrary({
   function resized() {
     if (!loaded) return paintWaiting();
     const width = grid.clientWidth;
-    if ((width && Math.abs(width - sheet.width) > 0.5) || rowOf() !== sheet.row) relayout(true);
+    if (width && Math.abs(width - sheet.width) > 0.5) relayout(true);
     else paintWindow();
   }
-  // Scrolled: the rows in the page follow (a scroll is said once a frame, before it is drawn).
-  scroller()?.addEventListener?.('scroll', () => paintWindow(), { passive: true });
+  // (0.6.621) ----------------------------------------------------- the month beside the handle of the bar
+  // While the sheet scrolls (the wheel, the keys, the handle of its bar dragged), a small label follows the handle at
+  // the right: the month and the year of the first row in sight (« NOV. 2026 »), in mono on a little glass. It fades
+  // WHEN_MS after the sheet stops (moodix.css), and never takes room in the page.
+  const when = $('library-when');
+  let whenTimer = 0,
+    quietUntil = 0;
+  function sayWhen() {
+    const box = scroller();
+    if (!loaded || !box || !sheet.lines.length || !(box.scrollHeight > box.clientHeight + 1)) return hideWhen();
+    const { top } = screenOf(),
+      first = sheet.lines[rowAt(top + 0.5)],
+      words = monthOf(first?.cells[0]?.item.date);
+    if (!words) return hideWhen();
+    if (when.textContent !== words) when.textContent = words;
+    // The middle of the handle: as long against the bar as the screen is against the sheet (24 px at least).
+    const room = box.clientHeight,
+      whole = box.scrollHeight,
+      handle = Math.max(24, (room * room) / whole),
+      along = (Math.min(box.scrollTop, whole - room) / Math.max(1, whole - room)) * (room - handle) + handle / 2;
+    setVar(when, '--when-y', px((box.offsetTop || 0) + along));
+    setVar(when, '--when-bar', px(Math.max(0, (box.offsetWidth || 0) - (box.clientWidth || 0))));
+    when.classList.add('is-shown');
+    clearTimeout(whenTimer);
+    whenTimer = setTimeout(hideWhen, WHEN_MS);
+  }
+  function hideWhen() {
+    clearTimeout(whenTimer);
+    when.classList.remove('is-shown');
+  }
+  // Scrolled: the rows in the page follow (a scroll is said once a frame, before it is drawn), and the month.
+  scroller()?.addEventListener?.(
+    'scroll',
+    () => {
+      paintWindow();
+      if (Date.now() >= quietUntil) sayWhen();
+    },
+    { passive: true },
+  );
   if (globalThis.ResizeObserver) {
     const sizes = new ResizeObserver(resized);
     sizes.observe(grid);
@@ -887,30 +944,23 @@ export function setupLibrary({
       { height } = screenOf();
     if (!waiting || waiting.width !== width) {
       const items = WAITING.concat(WAITING, WAITING, WAITING).map((ratio, at) => ({ key: 'waiting-' + at, ratio })),
-        laid = layoutSheet([{ key: 'waiting', label: '', items }], width, rowOf()),
-        [day] = laid.days,
-        element = node('section', 'library-day is-waiting'),
-        head = node('div', 'library-day-head'),
-        row = node('div', 'library-row'),
-        lines = day.lines.filter(line => HEAD + line.top < Math.max(height, HEIGHT));
-      head.append(node('span', 'library-day-rule'));
-      element.setAttribute('aria-hidden', 'true');
+        lines = justify(items, width).lines.filter(line => line.top < Math.max(height, HEIGHT)),
+        tiles = [];
+      // (0.6.621) Its tiles in the sheet itself, as the takes will be, kept from the eyes of a screen reader.
       for (const line of lines)
         for (const cell of line.cells) {
           const card = node('article', 'library-tile is-waiting');
+          card.setAttribute('aria-hidden', 'true');
           card.append(node('span', 'library-pick'));
           [cell.x, line.top, cell.w, line.height].forEach((value, n) => setVar(card, TILE[n], px(value)));
-          row.append(card);
+          tiles.push(card);
         }
-      element.append(head, row);
       const last = lines.at(-1);
-      waiting = { width, element, height: last ? HEAD + last.top + last.height : 0 };
-      setVar(element, '--day-top', '0px');
-      setVar(element, '--day-height', px(waiting.height));
+      waiting = { width, tiles, height: last ? last.top + last.height : 0 };
     }
     grid.setAttribute('aria-busy', 'true');
     setVar(grid, '--sheet-height', px(waiting.height));
-    put(grid, [waiting.element]);
+    put(grid, waiting.tiles);
   }
 
   // (0.6.598) --------------------------------------------------- the thumbnails the sheet lacks
@@ -978,20 +1028,23 @@ export function setupLibrary({
     for (const kept of inPage.values()) if (kept.near && kept.lacks) want(kept, 'make');
   });
 
-  /** The contact sheet: a section a day, its line and its number, its takes in a row that wraps. */
+  /**
+   * The contact sheet: (0.6.621) one sheet by date, the newest at the top left, the bobines among the takes at the date
+   * they were put there; no title of a day, of a project nor of a conversation.
+   */
   function paintGrid({ keep = false } = {}) {
     drawn++;
     const empty = $('library-empty');
     if (!loaded) {
       // (0.6.598) Nothing is said until the creations are there: they may be many.
       $('library-total').textContent = '';
+      $('library-shown').hidden = true;
       empty.hidden = true;
       empty.replaceChildren();
       return paintWaiting();
     }
     grid.setAttribute('aria-busy', 'false');
-    const words = search.value.trim(),
-      now = new Date();
+    const words = search.value.trim();
     shown = filtered(runs, filter);
     if (words) shown = shown.filter(record => takeFound(record, words));
     // The card of the sound that plays leaves the sheet (another kind chosen, another project): it
@@ -1001,18 +1054,11 @@ export function setupLibrary({
     const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
       dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    const days = [];
-    for (const { at, record, bobine } of dated) {
-      const day = dayOf(at, now),
-        media = record && mediaOf(record);
-      if (days.at(-1)?.key !== day.key) days.push({ ...day, items: [] });
-      days.at(-1).items.push(
-        bobine
-          ? { key: reelKey(bobine), bobine, ratio: reelRatio(bobine) }
-          : { key: keyOf(record), record, ratio: media === 'audio' ? SOUND : ratioOf(record, media) },
-      );
-    }
-    model = days;
+    model = dated.map(({ at, record, bobine }) => {
+      if (bobine) return { key: reelKey(bobine), bobine, date: at, ratio: reelRatio(bobine) };
+      const media = mediaOf(record);
+      return { key: keyOf(record), record, date: at, ratio: media === 'audio' ? SOUND : ratioOf(record, media) };
+    });
     relayout(keep);
     paintTotal(shown.length, reels.length);
     empty.hidden = dated.length > 0;

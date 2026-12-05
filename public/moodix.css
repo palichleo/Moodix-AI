@@ -11470,13 +11470,78 @@ body[data-view='library'] .library-view {
   color: var(--text-1);
   font-weight: 500;
 }
+/* (0.6.621) The line above the sheet (maquette D1): the projects shown, as they were typed, cut by « … » past 460 px
+   (whole under the pointer); the number of takes in mono capitals. Nothing else on it. */
+.library-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  margin: 0 36px 16px;
+}
+.library-shown {
+  min-width: 0;
+  max-width: 460px;
+  overflow: hidden;
+  color: var(--text-1);
+  font: 500 15px/1.2 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-shown[hidden] {
+  display: none;
+}
 .library-total {
   flex: none;
-  align-self: center;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.24em;
+  color: #aaa7af;
+  font: 400 11px/1 var(--font-mono);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+/* (0.6.621) The month of the first row in sight, beside the handle of the bar while the sheet scrolls: mono 11 px on a
+   little glass, at the height library.mjs gives it; it comes at once and fades 0.8 s after the sheet stops. Over the
+   page, it never takes room in it nor the pointer. */
+#library-view {
+  position: relative;
+}
+.library-when {
+  position: absolute;
+  top: var(--when-y, 0px);
+  right: calc(var(--when-bar, 0px) + 6px);
+  z-index: 4;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  background: rgba(22, 20, 28, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+  font: 400 11px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  opacity: 0;
+  translate: 0 -50%;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+.library-when.is-shown {
+  opacity: 1;
+  transition: none;
+}
+.library-when:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-when {
+    transition: none;
+  }
 }
 /* Tout · Images · Vidéos · Sons: the same small group as Image · Vidéo · Son in the Studio. */
 #library-view .library-kinds {
@@ -11516,40 +11581,7 @@ body[data-view='library'] .library-view {
 #library-view .library-kind[aria-checked='true'] .library-kind-name {
   display: inline;
 }
-/* The sheet: a day, its line with its rule and its number, its takes. */
-.library-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-}
-.library-day-head {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0 0 12px;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-.library-day-rule {
-  flex: 1 1 auto;
-  height: 1px;
-  background: rgba(238, 232, 222, 0.08);
-}
-.library-day-count {
-  font-family: var(--font-mono);
-  letter-spacing: 0.06em;
-}
-/* (0.6.567, his word of 2/12: « je veux vraiment que tu reviennes à comment c'était avant […] décollée, arrondie,
-   mais un peu plus grande ») As before the 0.6.566 (the takes against one another, square, 340 px: taken back): a
-   space between the takes, their corners rounded, their line at rest; a little taller only, 232 px for 196. */
-.library-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-/* Each take in its format, 232 px high: upright ones narrow, square ones square, wide ones wide. */
+/* Each take in its format: upright ones narrow, square ones square, wide ones wide. */
 #library-view .library-tile {
   position: relative;
   border-radius: 6px;
@@ -13078,6 +13110,9 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   #library-view > .library-head {
     margin: 0 16px 16px;
   }
+  #library-view > .library-line {
+    margin: 0 16px 16px;
+  }
   #library-view > .library-creations {
     padding: 0 16px 32px;
   }
@@ -14385,38 +14420,11 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   padding-left: 12px;
 }
 
-/* The sheet of the Pellicule (16/11): its rows go to the right edge, their height growing so that
-   the takes fill the line, each at its format; the last row of a day keeps 232 px (0.6.567; 196 px before:
-   what is left of it is taken by nothing). (0.6.585, his word of 2/12: « réduis la taille un petit peu, mais tu la
-   réduis quand même ») 204 px. */
-#library-view .library-row::after {
-  content: '';
-  flex: 1000000 1 0;
-}
-#library-view .library-tile,
-#library-view .library-tile.is-sound {
-  flex: var(--ratio, 1) 1 calc(204px * var(--ratio, 1));
-  width: auto;
-  max-width: none;
-  height: auto;
-  aspect-ratio: var(--ratio, 1);
-}
-#library-view .library-tile.is-sound {
-  --ratio: 1.6939;
-}
-@media (max-width: 720px) {
-  #library-view .library-tile,
-  #library-view .library-tile.is-sound {
-    flex-basis: calc(164px * var(--ratio, 1));
-    width: auto;
-    height: auto;
-  }
-}
-/* (0.6.598) The sheet laid out by library.mjs (layoutSheet), by the rules above: 204 px (164 px in a narrow window),
-   each take as wide as its format, 10 px apart, each row but the last of a day filled to the right edge. Only the rows
-   near the screen are in the page, each take at its place; the sheet as high as all of them, for the bar of the page
-   to say it. The page keeps the take at the top of the screen where it is when the sheet is laid out again (not the
-   browser as well), and a bar of the page that comes or goes does not change the width of the sheet. */
+/* (0.6.598) The sheet laid out by library.mjs: only the rows near the screen are in the page, each take at its place;
+   the sheet as high as all of them, for the bar of the page to say it. The page keeps the take at the top of the screen
+   where it is when the sheet is laid out again (not the browser as well), and a bar of the page that comes or goes does
+   not change the width of the sheet. (0.6.621) One sheet by date, its rows justified (justify): the takes in the sheet
+   itself, without a day around them. */
 #library-view > .library-creations {
   position: relative;
   overflow-anchor: none;
@@ -14427,35 +14435,13 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   display: block;
   height: var(--sheet-height, 0px);
 }
-#library-grid > .library-day {
-  position: absolute;
-  top: var(--day-top, 0px);
-  right: 0;
-  left: 0;
-  height: var(--day-height, 0px);
-}
-#library-grid .library-day-head {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 12px;
-  margin: 0;
-}
-#library-view #library-grid .library-row {
-  position: absolute;
-  inset: 24px 0 0;
-  display: block;
-}
-#library-view #library-grid .library-row::after {
-  content: none;
-}
 #library-view #library-grid .library-tile {
   position: absolute;
   top: var(--tile-y, 0px);
   left: var(--tile-x, 0px);
-  width: var(--tile-w, 204px);
-  height: var(--tile-h, 204px);
+  width: var(--tile-w, 160px);
+  height: var(--tile-h, 160px);
+  max-width: none;
   aspect-ratio: auto;
 }
 /* (0.6.598) A take while its picture comes, or whose thumbnail is still to be made: a gradient of its own colors, from
