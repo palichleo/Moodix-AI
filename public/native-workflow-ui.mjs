@@ -248,7 +248,8 @@ export function setupNativeWorkflows(options) {
             // (0.6.589) « Enrichissement intelligent »: the wand only, nothing of the engine.
             'generation-smart-enrich',
             'generation-review',
-            'generation-test',
+            // (0.6.826) « Vérifier l'environnement » is not locked here any more (it was greyed without a word):
+            // the page greys it with its reason (app.js, engineControls), and a click then asks nothing.
             'native-convert-root',
             'native-convert-root-browse',
             'generation-vae-root',
@@ -2005,6 +2006,7 @@ export function setupNativeWorkflows(options) {
     modelsUI.reset();
   }
   $('generation-test').onclick = async () => {
+    if (busy || $('generation-test').getAttribute?.('aria-disabled') === 'true') return;
     try {
       await run(async signal => {
         const result = await (await api('generation/test', values(), { signal })).json();

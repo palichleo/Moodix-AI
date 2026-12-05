@@ -34,6 +34,7 @@ import { ANY_CALL_WRITTEN, BOBINE_NOTE, CALL_WRITTEN, STUDIO_LINE, STUDIO_NOTE, 
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
 import { setupSettingsGuard } from './settings-guard.mjs';
+import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
 import { installFromButton, compactSession } from './update-ui.mjs';
 import { readSSE } from './stream.mjs';
@@ -874,7 +875,6 @@ async function loadConversation(id) {
     $('prompt').focus();
     return;
   }
-  if (settingsGuard.isDirty()) return requestSettingsClose(() => loadConversation(id));
   if (state.projectWorking || state.preparing || state.loadingHistory) return;
   state.loadingHistory = true;
   updateControls();
@@ -1274,15 +1274,15 @@ async function resumeAfterRestart() {
 }
 
 async function installUpdate({ confirmed = false } = {}) {
-  // Unsaved settings are saved or let go first; then the update goes on, never dropped in silence.
-  if (settingsGuard.isDirty()) return requestSettingsClose(() => installUpdate({ confirmed: true }));
   if (state.updating || state.closingApp || (!confirmed && $('settings-update-install').disabled)) return;
   state.updating = true;
   updateControls();
-  $('settings').close();
+  // (0.6.800) The settings save themselves: the field in hand first, and what was being kept before Moodix restarts.
+  const kept = leaveSettings();
   updatePanel('download');
   if (!$('update-dialog').open) $('update-dialog').showModal();
   try {
+    await kept;
     if (!(await persistConversation()))
       throw new Error('La sauvegarde de la conversation a échoué. La mise à jour n’a pas commencé.');
     await historyWrite;
@@ -1435,15 +1435,12 @@ function updateControls() {
     state.operation ||
     state.generating ||
     !state.connected;
-  // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not; the engine of
-  // llama.cpp (Application › Ordinateur et moteurs), the same for every LLM, while one runs.
+  // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not.
   $('config-fields').disabled = settingsLocked || (running && llmPageIsActive());
-  if ($('llm-stop')) {
-    $('llm-stop').hidden = !(running && llmPageIsActive());
-    $('llm-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
-  }
-  // (0.6.650) The engine of the chat, in Application › Ordinateur et moteurs: locked as the rest of its settings.
-  $('engine-fields').disabled = settingsLocked || running;
+  if ($('llm-stop')) $('llm-stop').hidden = !(running && llmPageIsActive());
+  // (0.6.802) The engine of the chat, in Application › Ordinateur et moteurs: its group is no longer locked as a
+  // whole (« Arrêter » was in it, and could never be pressed); each button is greyed for its own reason, said in
+  // its bubble (engineControls, below).
   $('shutdown-app').disabled =
     state.projectWorking ||
     state.resourceWorking ||
@@ -1458,19 +1455,10 @@ function updateControls() {
     state.generationSettingsWorking ||
     !state.connected;
   $('restart-app').disabled = $('shutdown-app').disabled;
-  $('save-config').disabled =
-    state.settingsReady === false ||
-    state.generationSettingsWorking ||
-    s.busy ||
-    state.settingsLoading ||
-    toolBusy ||
-    state.operation ||
-    state.generating ||
-    !state.connected;
   $('settings-stop').hidden = !running;
   // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
   if ($('settings').open) showEngines();
-  $('settings-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
+  engineControls({ running });
   $('toggle-engine').disabled =
     state.generationSettingsWorking ||
     toolBusy ||
@@ -1635,8 +1623,16 @@ function updateControls() {
   if (goTo) stateLine.dataset.tip = `Aller à « ${titleOf(goTo.conversationId) || 'Nouvelle conversation'} »`;
   else if (held && !away) stateLine.dataset.tip = HELD_WORDS;
   else delete stateLine.dataset.tip;
-  workflowsUI.setBusy(
-    s.busy || toolBusy || state.generating || state.operation || state.settingsLoading || !state.connected,
+  const generationHeld =
+    s.busy || toolBusy || state.generating || state.operation || state.settingsLoading || !state.connected;
+  workflowsUI.setBusy(generationHeld);
+  holdGenerationSettings(
+    generationHeld,
+    toolBusy
+      ? 'Attendez la fin de la création en cours.'
+      : s.busy || state.generating
+        ? 'Attendez la fin de la réponse en cours.'
+        : '',
   );
   const logs = s.logs?.join('\n') || 'Les journaux apparaîtront au démarrage.';
   if ($('engine-logs').textContent !== logs) $('engine-logs').textContent = logs;
@@ -1659,16 +1655,10 @@ function updateControls() {
   state.remoteUI?.lock($('add-llm').disabled);
   $('detected-model').disabled = $('add-llm').disabled || ['loading', 'stopping'].includes(s.state);
   $('llm-fields').disabled = $('add-llm').disabled || ['loading', 'stopping'].includes(s.state);
-  $('save-llm').disabled = $('llm-fields').disabled;
   $('remove-llm').disabled =
     $('detected-model').disabled ||
-    state.modelAdding ||
     !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
-  if (
-    state.llmListKey &&
-    state.llmListKey !== [$('detected-model').disabled, !!state.modelAdding, $('detected-model').value, (state.detectedModels || []).length].join('|')
-  )
-    renderLLMList();
+  if (state.llmListKey && state.llmListKey !== llmListKey()) renderLLMList();
   // While a work goes on (0.6.81): the Paramètres say what they lock, the takes that failed elsewhere
   // wait to be made again, and the miniature shows the work wherever it is not seen.
   const working = Boolean(state.work || state.generating || toolBusy);
@@ -1686,11 +1676,63 @@ function updateControls() {
     syncMiniature();
   }
 }
+// What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its switches, kept as they
+// change, and its folders, kept once their field is left (0.6.800).
+const GENERATION_SWITCHES = [
+  'generation-auto',
+  'generation-auto-video',
+  'generation-review-images',
+  'generation-smart-enrich',
+  'generation-review',
+  'generation-warm',
+];
+const GENERATION_FOLDERS = [
+  'generation-models-dir',
+  'native-convert-root',
+  'generation-vae-root',
+  'generation-lora-root',
+  'generation-text-encoder-root',
+  'generation-tokenizer-root',
+  'generation-upscale-root',
+  'generation-latent-upscale-root',
+];
+/**
+ * (0.6.800) The settings save themselves, and the server keeps nothing of the generation during a creation or an
+ * answer (POST /api/settings): the page of the models greys most of them then (native-workflow-ui.mjs, setBusy), the
+ * others were let free and refused at « Enregistrer ». Greyed here too, and each line says why under the pointer
+ * (`reason`; its own bubble comes back after).
+ */
+function holdGenerationSettings(busy, reason) {
+  const others = [
+    'generation-warm',
+    'generation-models-dir',
+    'generation-text-encoder-root',
+    'generation-tokenizer-root',
+    'generation-upscale-root',
+    'generation-latent-upscale-root',
+  ];
+  for (const id of others.flatMap(id => (id === 'generation-warm' ? [id] : [id, id + '-browse']))) {
+    const control = $(id);
+    if (control) control.disabled = Boolean(busy);
+  }
+  for (const id of [...GENERATION_SWITCHES, ...GENERATION_FOLDERS]) {
+    const line = $(id)?.closest?.('.history-toggle, .set-line, .models-file-row');
+    if (!line?.dataset) continue;
+    if (reason) {
+      line.dataset.idleTip ??= line.dataset.tip || '';
+      line.dataset.tip = reason;
+    } else if (line.dataset.idleTip !== undefined) {
+      if (line.dataset.idleTip) line.dataset.tip = line.dataset.idleTip;
+      else delete line.dataset.tip;
+      delete line.dataset.idleTip;
+    }
+  }
+}
 
 /**
  * Where the miniature of the chat shows (0.6.81): wherever the work in hand, or the one that ended
  * while the user was away, is not seen (another conversation, the Pellicule, the Paramètres, as a pill
- * in their foot); nowhere once the user is back in its conversation after its end.
+ * in their left column); nowhere once the user is back in its conversation after its end.
  */
 function syncMiniature() {
   const mini = state.miniature;
@@ -1734,7 +1776,9 @@ function syncMiniature() {
   if (seen && !parts.length) return mini.place(null);
   // (0.6.200) On the page of the Bobine, as its pill (open in its corner, it covered the end of the timeline);
   // its chevron opens it there, the choice kept for the other pages left as it was.
-  if (open) return mini.place(settings.querySelector?.('.settings-footer') ?? 'corner', { alone: seen });
+  // (0.6.800) In the Paramètres, as its pill at the bottom of their left column, over the update of Moodix (their
+  // foot went with « Enregistrer »).
+  if (open) return mini.place(settings.querySelector?.('.settings-work') ?? 'corner', { alone: seen });
   // (0.6.478) In the Chat, where its window would cover the end of the input (1168 px), its pill rises over it. The
   // name of the conversation on screen is not said in its list. (0.6.600) In the Studio, a pill too, as on the page of
   // the Bobine before: open in its corner, it covered the end of the bobine (the settings it lay under are gone).
@@ -1789,9 +1833,16 @@ async function showCloudAmount() {
  */
 async function checkUpdates({ refresh = false } = {}) {
   const box = $('settings-update');
+  // (0.6.803) Its second row is one line, whatever it says: a few words, the whole sentence in its bubble.
+  const say = (words, whole = '') => {
+    const line = $('settings-update-checked');
+    line.textContent = words;
+    if (whole && line.dataset) line.dataset.tip = whole;
+    else if (line.dataset) delete line.dataset.tip;
+  };
   if (refresh) {
     box.dataset.state = 'checking';
-    $('settings-update-checked').textContent = 'Recherche d’une mise à jour…';
+    say('Recherche…', 'Recherche d’une mise à jour de Moodix…');
     $('settings-update-check').disabled = true;
   }
   try {
@@ -1802,7 +1853,7 @@ async function checkUpdates({ refresh = false } = {}) {
     state.updateVersion = state.updateAvailable ? update.version : '';
     const at = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    $('settings-update-checked').textContent = state.updateAvailable ? '' : 'À jour · vérifié à ' + at;
+    say(state.updateAvailable ? '' : 'À jour · vérifié à ' + at);
     $('settings-update-status').textContent = state.updateAvailable ? ' est disponible' : '';
     $('settings-version').textContent = state.updateAvailable ? update.version : state.version || '';
     $('settings-update-offer').hidden = !state.updateAvailable;
@@ -1820,7 +1871,7 @@ async function checkUpdates({ refresh = false } = {}) {
   } catch {
     // Offline: said under the version, quietly (nothing else changes).
     box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    $('settings-update-checked').textContent = 'Vérification impossible (hors ligne ?)';
+    say('Vérification impossible', 'Vérification impossible (hors ligne ?)');
   } finally {
     $('settings-update-check').disabled = false;
   }
@@ -1885,31 +1936,33 @@ async function showLlama() {
   try {
     const job = await (await api('llama')).json();
     if (LLAMA_WORKING.includes(job.state)) return void followLlama();
-    // Just installed (followLlama): what was done stays said, in place of « À jour ».
+    // Just installed (followLlama): what was done stays said on the line, until the settings are opened again.
     const done = state.llamaDone;
     state.llamaDone = '';
     await checkLlamaNews();
     const news = state.llamaNews;
     go.hidden = true;
+    // (0.6.802) On the line, only what was just done: « À jour » is its word, the rest is in the bubble of its name.
+    text.textContent = done || '';
+    state.llamaFresh = false;
     if (!news?.latest) {
-      text.textContent = done || (news?.error ? 'Versions officielles indisponibles pour l’instant' : '');
+      state.llamaWords = news?.error ? 'Versions officielles indisponibles pour l’instant.' : '';
       return;
     }
-    text.textContent =
-      done ||
-      (news.newer
-        ? `la version ${news.latest} est disponible`
-        : news.missing
-          ? `version officielle pour cet ordinateur : ${news.latest}`
-          : buildNumber(news.installed) >= buildNumber(news.latest)
-            ? 'à jour'
-            : '');
+    state.llamaWords = news.newer
+      ? `La version ${news.latest} est disponible.`
+      : news.missing
+        ? `Version officielle pour cet ordinateur : ${news.latest}.`
+        : '';
+    state.llamaFresh = !news.newer && !news.missing && buildNumber(news.installed) >= buildNumber(news.latest);
     go.textContent = job.ours || news.newer ? 'Mettre à jour' : 'Installer';
     go.title = news.label ? `${news.latest} · ${news.label}${news.size ? ' (' + megabytes(news.size) + ')' : ''}` : '';
     go.hidden = !(news.newer || news.missing);
     go.onclick = () => void installLlama();
   } catch (error) {
-    text.textContent = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
+    state.llamaWords = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
+  } finally {
+    llamaSaid();
   }
 }
 /**
@@ -1937,6 +1990,168 @@ function showEngines() {
   ]
     .filter(Boolean)
     .join(' · ');
+}
+/**
+ * (0.6.802) A line of « Ce qui fait tourner Moodix » says its name, its version and its state in one word (Léo,
+ * 05/12, on 0.6.780: « trop de texte »); the rest is in the bubble of its name, a line a thing (`look`: « mono » for
+ * a path or versions, « warn » for what is wrong). `id`: the name of the line.
+ */
+function engineSaid(id, lines) {
+  const name = $(id);
+  if (!name?.dataset) return;
+  const said = lines.filter(([text]) => text);
+  if (said.length) {
+    name.dataset.tip = said.map(([text]) => text).join('\n');
+    name.dataset.tipLines = said.map(([, look]) => look || 'plain').join(' ');
+  } else {
+    delete name.dataset.tip;
+    delete name.dataset.tipLines;
+  }
+}
+/** The state of a line in one word (`kind`: ok, problem, news, off), or none. */
+function engineWord(id, word, kind = 'ok') {
+  const state = $(id);
+  if (!state) return;
+  state.textContent = word || '';
+  if (state.dataset) state.dataset.state = kind;
+}
+/**
+ * The line of the llama.cpp of Moodix AI: « À jour » when it is, « Manquant » or « Problème »; in its bubble,
+ * whether its model runs (« Prêt à discuter » left the line), where its file is, and what is newer.
+ */
+function llamaSaid() {
+  const s = state.status ?? {},
+    row = state.components?.llama,
+    wrong = ['missing', 'error'].includes(row?.state);
+  engineSaid('llama-said', [
+    [state.connected ? labels[s.state] || '' : 'Connexion interrompue'],
+    [state.config?.enginePath || 'Aucun moteur choisi', 'mono'],
+    [wrong && (row.detail || COMPONENT_STATES[row.state]), 'warn'],
+    [state.llamaWords || ''],
+  ]);
+  if (wrong) engineWord('llama-state', COMPONENT_STATES[row.state], 'problem');
+  else engineWord('llama-state', state.llamaFresh ? 'À jour' : '');
+}
+/**
+ * The line of the generation engine: Python on it; its libraries and what its environment says (« Environnement de
+ * génération : Prêt », kept for screen readers in #generation-status) in its bubble. Its word: « À jour », what is
+ * wrong, or, once « Vérifier l'environnement » was pressed, what the environment answered.
+ */
+function pythonSaid() {
+  const rows = state.components ?? {},
+    engineRows = [rows.python, rows.torch, rows.diffusers, rows.transformers].filter(Boolean),
+    wrong = engineRows.find(row => ['missing', 'error'].includes(row.state)),
+    libraries = [
+      rows.torch?.version && 'PyTorch ' + rows.torch.version,
+      /^CUDA /.test(rows.torch?.detail || '') && rows.torch.detail,
+      rows.diffusers?.version && 'Diffusers ' + rows.diffusers.version,
+      rows.transformers?.version && 'Transformers ' + rows.transformers.version,
+    ].filter(Boolean),
+    environment = ($('generation-status')?.textContent || '').trim(),
+    answer = /^Environnement de génération : ([^·]+?)(?: ·|$)/.exec(environment)?.[1] || '';
+  $('python-versions').textContent = rows.python?.version ? 'Python ' + rows.python.version : '';
+  engineSaid('python-said', [
+    [libraries.join(' · '), 'mono'],
+    // (What is wrong is said once: by its own line, in the look of a warning.)
+    [!wrong && !rows.python?.version && rows.python?.detail],
+    [wrong && `${wrong.name} : ${wrong.detail || COMPONENT_STATES[wrong.state]}`, 'warn'],
+    [environment],
+  ]);
+  const word = (said, kind) => engineWord('python-state', said, kind);
+  if (wrong) return word(COMPONENT_STATES[wrong.state] || 'Problème', 'problem');
+  if (answer === 'Indisponible' || (environment && !answer)) return word('Indisponible', 'problem');
+  if (state.environmentAsked && state.generationSettingsWorking) return word('Vérification…', 'off');
+  if (state.environmentAsked && answer) return word(answer.split(' ')[0], answer === 'Prêt' ? 'ok' : 'off');
+  word(engineRows.length ? 'À jour' : '');
+}
+/**
+ * (0.6.802) A button greyed says why in its bubble (Léo, 05/12: « grisé = raison dite, jamais muet »): it stays
+ * within reach of the pointer and of the keyboard (`aria-disabled`), and does nothing. '' : in reach, its own bubble
+ * back.
+ */
+function greyed(button, reason) {
+  if (!button?.dataset) return;
+  button.setAttribute?.('aria-disabled', String(Boolean(reason)));
+  if (reason) {
+    button.dataset.idleTip ??= button.dataset.tip || button.getAttribute?.('title') || '';
+    button.removeAttribute?.('title');
+    button.dataset.tip = reason;
+  } else if (button.dataset.idleTip !== undefined) {
+    if (button.dataset.idleTip) button.dataset.tip = button.dataset.idleTip;
+    else delete button.dataset.tip;
+    delete button.dataset.idleTip;
+  }
+}
+const isGreyed = button => button?.getAttribute?.('aria-disabled') === 'true';
+/**
+ * (0.6.802) The buttons of « Ordinateur et moteurs ». Before, the whole group was locked as soon as the LLM ran:
+ * « Arrêter », which shows only then, could never be pressed, and « Localiser le mien » was greyed without a word.
+ * Each is greyed for what really holds it, and says it.
+ */
+function engineControls({ running }) {
+  const s = state.status ?? {},
+    work = !state.connected
+      ? 'Connexion interrompue.'
+      : s.toolJob
+        ? 'Attendez la fin de la création en cours.'
+        : s.busy || state.generating
+          ? 'Attendez la fin de la réponse en cours.'
+          : state.freeingMemory
+            ? 'Moodix rend la mémoire.'
+            : s.state === 'stopping'
+              ? 'Le modèle s’arrête.'
+              : state.operation || state.generationSettingsWorking
+                ? 'Une autre opération est en cours. Attendez un instant.'
+                : '';
+  greyed($('settings-stop'), work);
+  // (« Arrêter le LLM », in the page of a LLM of Moodix AI: the same button, the same reasons.)
+  greyed($('llm-stop'), work);
+  // The engine of a LLM that runs does not change under it (the server refuses it): stopped first.
+  greyed(
+    $('engine-locate'),
+    work ||
+      (running
+        ? 'Arrêtez d’abord le LLM : son moteur ne change pas pendant qu’il tourne.'
+        : state.settingsLoading || state.settingsReady === false
+          ? 'Les réglages se chargent.'
+          : ''),
+  );
+  greyed($('memory-free'), work || (s.state === 'loading' ? 'Le modèle se charge. Attendez un instant.' : ''));
+  // (0.6.826) « Vérifier l'environnement » was greyed without a word under a creation, an answer or another
+  // operation (the lock of native-workflow-ui.mjs): its reason, as its neighbours.
+  greyed(
+    $('generation-test'),
+    state.environmentAsked && state.generationSettingsWorking
+      ? 'Vérification en cours.'
+      : work || (state.settingsLoading ? 'Les réglages se chargent.' : ''),
+  );
+  if ($('settings')?.open) {
+    llamaSaid();
+    pythonSaid();
+  }
+}
+/**
+ * (0.6.802) « Libérer la mémoire » (Application › Ordinateur et moteurs): everything Moodix holds in memory and on
+ * the card is given back, by what « Arrêter » already did (POST /api/memory/free): the local LLM stops, the image and
+ * video models, the dictation and the voice are unloaded. Never under a work: greyed then, with its reason. Nothing is
+ * written on the page: the curves just under show it.
+ */
+async function freeMemory() {
+  const button = $('memory-free');
+  if (isGreyed(button) || state.freeingMemory || state.operation) return;
+  state.freeingMemory = state.operation = true;
+  $('config-error').hidden = true;
+  updateControls();
+  try {
+    // (Its answer is the status, with what left: read again just below.)
+    state.status = await (await api('memory/free', {})).json();
+    $('live-status').textContent = 'Mémoire libérée.';
+  } catch (error) {
+    settingsRefused(error);
+  } finally {
+    state.freeingMemory = state.operation = false;
+    await refreshStatus();
+  }
 }
 async function installLlama() {
   const parts = llamaLine();
@@ -1976,12 +2191,9 @@ async function followLlama() {
         state.llamaDone = text.textContent =
           `llama.cpp ${result.tag} (${result.label}) installé${job.used ? ' et utilisé par le modèle' : ''}.` +
           (result.devices[0] ? ' Il voit : ' + result.devices[0] + '.' : '');
-        // The setting changed on the server: the field says so. A form without other changes
-        // stays saved; one with changes of the user keeps them to save (the new path with them).
-        const clean = !settingsGuard.isDirty();
+        // The setting changed on the server: the field says so.
         state.config.enginePath = result.enginePath;
         $('engine-path').value = result.enginePath;
-        if (clean) settingsGuard.markSaved();
         await checkComponents({ again: true });
         return;
       } else text.textContent = job.step || 'Installation…';
@@ -2009,31 +2221,19 @@ async function checkComponents({ again = false } = {}) {
     const result = await (await api('components')).json(),
       rows = (state.components = Object.fromEntries(result.components.map(row => [row.id, row])));
     if (!state.updateAvailable) $('settings-version').textContent = result.version;
-    const said = row => COMPONENT_STATES[row?.state] || '';
-    // llama.cpp: its version (or what is wrong with it); « Localiser le mien » and « Mettre à jour » on its line.
+    // (0.6.802) A line: its name, its version, its state in one word; the rest in the bubble of its name.
+    // llama.cpp: « Localiser le mien » and « Mettre à jour » on its line.
     $('llama-version').textContent = rows.llama?.version || '';
-    $('llama-note').textContent = rows.llama?.version ? '' : rows.llama?.detail || '';
-    // The generation engine: Python and its libraries in one line, which follow the version of Moodix.
-    const python = rows.python,
-      versions = [
-        python?.version && 'Python ' + python.version,
-        rows.torch?.version && 'PyTorch ' + rows.torch.version,
-        /^CUDA /.test(rows.torch?.detail || '') && rows.torch.detail,
-        rows.diffusers?.version && 'Diffusers ' + rows.diffusers.version,
-        rows.transformers?.version && 'Transformers ' + rows.transformers.version,
-      ].filter(Boolean);
-    $('python-versions').textContent = versions.length ? versions.join(' · ') : python?.detail || '';
-    const engineRows = [python, rows.torch, rows.diffusers, rows.transformers].filter(Boolean),
-      wrong = engineRows.find(row => ['missing', 'error'].includes(row.state));
-    $('python-state').textContent = wrong ? said(wrong) : engineRows.length ? 'À jour' : '';
-    $('python-state').dataset.state = wrong ? 'problem' : 'ok';
-    if (wrong && versions.length) $('python-state').title = `${wrong.name} : ${wrong.detail || said(wrong)}`;
-    // Moodix: its version, Node.js; its update is at the bottom left.
-    $('moodix-versions').textContent = [result.version, rows.node?.version && 'Node.js ' + rows.node.version]
-      .filter(Boolean)
-      .join(' · ');
-    $('moodix-state').textContent = state.updateAvailable ? 'Mise à jour en bas à gauche' : 'À jour';
-    $('moodix-state').dataset.state = state.updateAvailable ? 'news' : 'ok';
+    llamaSaid();
+    // The generation engine: Python on its line, its libraries and its environment in its bubble.
+    pythonSaid();
+    // Moodix: its version; Node.js in its bubble; its update is at the bottom left.
+    $('moodix-versions').textContent = result.version || '';
+    engineSaid('moodix-said', [
+      [rows.node?.version && 'Node.js ' + rows.node.version, 'mono'],
+      [state.updateAvailable && `La version ${state.updateVersion} est disponible : en bas à gauche des Paramètres.`],
+    ]);
+    engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'ok');
     void showDictationEngine();
     showEngines();
     void showLlama();
@@ -2049,12 +2249,22 @@ async function showDictationEngine() {
   try {
     const said = await (await api('dictation')).json(),
       place = { cpu: 'processeur', gpu: 'carte graphique' }[said.engine?.place] || '';
-    $('dictation-engine').textContent = said.installed
-      ? [said.engine?.build, said.model?.name, place ? 'en marche sur le ' + place : 'arrêté'].filter(Boolean).join(' · ')
-      : 'Pas encore installé : Paramètres › Moodix AI › Dictée';
-    $('dictation-engine-state').textContent = said.engine?.error ? 'Problème' : said.installed ? 'À jour' : '';
-    $('dictation-engine-state').dataset.state = said.engine?.error ? 'problem' : 'ok';
-    if (said.engine?.error) $('dictation-engine-state').title = said.engine.error;
+    $('dictation-engine').textContent = said.installed ? said.engine?.build || '' : '';
+    engineSaid(
+      'dictation-said',
+      said.installed
+        ? [
+            [said.model?.name, 'mono'],
+            [place ? 'En marche sur le ' + place : 'Arrêté : il démarre au clic sur le micro'],
+            [said.engine?.error, 'warn'],
+          ]
+        : [['Pas encore installé : Paramètres › Moodix AI › Dictée']],
+    );
+    engineWord(
+      'dictation-engine-state',
+      said.engine?.error ? 'Problème' : said.installed ? 'À jour' : 'Non installé',
+      said.engine?.error ? 'problem' : said.installed ? 'ok' : 'off',
+    );
   } catch {
     /* Said again at the next opening. */
   }
@@ -2102,14 +2312,14 @@ async function refreshStatus() {
 }
 
 /**
- * (0.6.657) The page of a LLM (Paramètres › Moodix AI › ⚙ of its line): its name and its files (`modelDraft`, what
- * « Enregistrer » would save of them), its memory and its computing (its own, `state.llmDrafts`). The round of a line
- * chooses the LLM of the chat (the hidden select keeps the choice): opening the page of another changes nothing of it.
+ * (0.6.657) The page of a LLM (Paramètres › Moodix AI › ⚙ of its line): its name and its files (`modelDraft`, what is
+ * in hand of them), its memory and its computing (its own, `state.llmDrafts`). The round of a line chooses the LLM of
+ * the chat (the hidden select keeps the choice): opening the page of another changes nothing of it. (0.6.800) All of
+ * it keeps itself (the parts « llm » and « llm-memory » of the settings): a round at once, a field once it is left.
  */
 function modelDraft() {
   return {
     id: state.modelEditId || '',
-    adding: !!state.modelAdding,
     page: state.llmPageId || '',
     name: $('llm-name').value,
     modelPath: $('model-path').value,
@@ -2119,10 +2329,9 @@ function modelDraft() {
 function modelEditorDirty() {
   return state.modelDraftBaseline !== undefined && JSON.stringify(modelDraft()) !== state.modelDraftBaseline;
 }
-function loadModelDraft(item, { adding = false } = {}) {
-  state.modelAdding = adding;
-  state.llmPageId = adding ? '' : item?.id || '';
-  state.modelEditId = !adding && state.models.some(saved => saved.id === item?.id) ? item.id : '';
+function loadModelDraft(item) {
+  state.llmPageId = item?.id || '';
+  state.modelEditId = state.models.some(saved => saved.id === item?.id) ? item.id : '';
   $('llm-name').value = item?.name || '';
   $('model-path').value = item?.modelPath || '';
   $('projector-path').value = item?.projectorPath || '';
@@ -2149,7 +2358,6 @@ function llmValues(item) {
 }
 /** The page of a LLM shows the one config.json runs (its memory is locked while it runs). */
 function llmPageIsActive() {
-  if (state.modelAdding) return false;
   const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
   return (
     Boolean(item) &&
@@ -2165,7 +2373,6 @@ function applyModelLibrary(library) {
   state.llmActiveId = library.active || '';
   state.llmFolders = library.folders || null;
   state.llmDrafts = {};
-  state.llmNewValues = null;
   state.detectedModels = [
     ...state.models,
     ...(library.detected || []).filter(item => !state.models.some(saved => saved.id === item.id)),
@@ -2225,11 +2432,15 @@ function applyModelLibrary(library) {
  * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
  * scrolls.
  */
+/** What the lines of « Vos LLM » are drawn from: drawn anew when it changes (updateControls). */
+function llmListKey() {
+  return [$('detected-model').disabled, $('detected-model').value, (state.detectedModels || []).length].join('|');
+}
 function renderLLMList() {
   const list = $('llm-list'),
     chosen = $('detected-model').value,
     off = $('detected-model').disabled;
-  state.llmListKey = [off, !!state.modelAdding, chosen, (state.detectedModels || []).length].join('|');
+  state.llmListKey = llmListKey();
   const rows = (state.detectedModels || []).map(item => {
     // A remote model in use: its own line is lit, not the local one kept in the configuration.
     const lit = item.id === chosen && !state.status?.remote,
@@ -2387,12 +2598,13 @@ function fitLLMList() {
   state.llmPerPage = per;
   renderLLMList();
 }
-/** A line of « Vos LLM » chosen: the LLM of the chat from « Enregistrer » (true once it is the one chosen). */
+/** A line of « Vos LLM » chosen: the LLM of the chat, kept at once (true once it is the one chosen). */
 function chooseLLM(id) {
   if ($('detected-model').value !== id) {
     $('detected-model').value = id;
     chooseDetectedModel();
   }
+  void keepSetting('llm');
   return $('detected-model').value === id;
 }
 function chooseDetectedModel() {
@@ -2402,11 +2614,10 @@ function chooseDetectedModel() {
 }
 /** What the page of a LLM shows: its name, its files, its memory and its computing, what can be done there. */
 function paintLLMPage() {
-  const item = state.modelAdding ? null : (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
-    facts = state.modelAdding ? null : state.llmFacts?.[llmServerId(item)];
-  const title = state.modelAdding ? $('llm-name').value.trim() || 'Nouveau LLM' : item?.name || '';
-  if ($('llm-page-title')) $('llm-page-title').textContent = title;
-  const values = state.modelAdding ? (state.llmNewValues ?? memoryOf(state.config)) : llmValues(item);
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
+    facts = state.llmFacts?.[llmServerId(item)];
+  if ($('llm-page-title')) $('llm-page-title').textContent = item?.name || '';
+  const values = llmValues(item);
   try {
     tokenControls.setValues(values);
     computeControls.setValues(values);
@@ -2419,17 +2630,15 @@ function paintLLMPage() {
   const names = computeNames(Boolean(facts?.automatic));
   for (const choice of $('compute-segments')?.children ?? [])
     if (names[choice.dataset.value]) choice.textContent = names[choice.dataset.value];
-  $('remove-llm').hidden = state.modelAdding || !item || item.id === 'current';
+  $('remove-llm').hidden = !item || item.id === 'current';
   updateControls();
 }
 /** The page of the LLM `id` opened (its line's icon Réglages). */
 function openLLMPage(id) {
   const item = (state.detectedModels || []).find(entry => entry.id === id);
   if (!item) return false;
-  if (state.llmPageId !== id || state.modelAdding) {
-    if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return false;
-    loadModelDraft(item);
-  }
+  // (A field of the page left meanwhile is kept by its own part, before this one shows: nothing to ask.)
+  if (state.llmPageId !== id) loadModelDraft(item);
   paintLLMPage();
   $('model-paths').open = true;
   settingsPages?.open?.('ai', 'llm', { focus: true });
@@ -2443,16 +2652,15 @@ function showPathEnds() {
     if (field && typeof field.scrollWidth === 'number') field.scrollLeft = field.scrollWidth;
   }
 }
-/** Its memory or its computing changed in the page: kept for that LLM until « Enregistrer ». */
+/** Its memory or its computing changed in the page: in hand for that LLM, until it is kept (keepLLMMemory). */
 function rememberLLMValues() {
   let values;
   try {
     values = { ...tokenControls.values(), ...computeControls.values() };
   } catch (error) {
-    // Said by « Enregistrer » (a number of layers that is none).
+    // Said once the field is left (a number of layers that is none).
     return error;
   }
-  if (state.modelAdding) return void (state.llmNewValues = values);
   const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
     id = llmServerId(item);
   if (!id) return;
@@ -2466,10 +2674,18 @@ function rememberLLMValues() {
  * its name from its file), shown in « Vos LLM », its line marked; already there, its line is shown and nothing
  * changes; nothing chosen, nothing happens. What refuses the file is said under the row. Before, the click opened a
  * page « Nouveau LLM » to fill, and the LLM was in the list only after « Enregistrer ».
+ *
+ * (0.6.824) Nothing is asked (it asked « Abandonner les modifications de ce LLM ? »): what the settings were keeping
+ * is kept first (the name of a LLM just left), as before a LLM is taken off the list. The first LLM of this computer
+ * becomes the one of the chat (nothing runs yet: nothing starts); with one already there, its round chooses it.
  */
 async function addLLM() {
-  if ($('add-llm').disabled || state.operation || !$('settings').open) return;
-  if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
+  const held = () => $('add-llm').disabled || state.operation || !$('settings').open;
+  if (held() || state.llmLocating) return;
+  state.llmLocating = true;
+  // What was being kept first: the server takes one change at a time.
+  await settingsAutosave.flush().finally(() => (state.llmLocating = false));
+  if (held()) return;
   const session = state.settingsSession,
     controller = new AbortController(),
     said = $('llm-add-status'),
@@ -2478,7 +2694,8 @@ async function addLLM() {
   state.operation = true;
   said.hidden = true;
   updateControls();
-  let shown = '';
+  let shown = '',
+    first = false;
   try {
     const signal = controller.signal,
       chosen = await (await api('files/choose', { kind: 'model', initialPath: '' }, { signal })).json();
@@ -2493,6 +2710,11 @@ async function addLLM() {
     applyModelLibrary(library);
     state.llmDrafts = kept || {};
     if (round && state.detectedModels.some(item => item.id === round)) $('detected-model').value = round;
+    // (0.6.824) No LLM was configured: this one is the one of the chat, kept as its round would keep it.
+    if (!state.config.modelPath && state.detectedModels.some(item => item.id === located.profile.id)) {
+      $('detected-model').value = located.profile.id;
+      first = true;
+    }
     settingsSearch.refresh();
     shown = 'local:' + located.profile.id;
   } catch (error) {
@@ -2505,27 +2727,15 @@ async function addLLM() {
     state.operation = false;
     updateControls();
     if (shown) showLLMLine(shown);
+    if (first) void keepSetting('llm');
     // Greyed while the window of the system was open, the row lost the focus: given back.
     else if (here() && settingsPages.page('ai') === 'ajout') $('add-llm').focus({ preventScroll: true });
   }
 }
-function cancelLLM() {
-  if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
-  const current =
-    activeModel() ||
-    state.detectedModels.find(
-      item => item.modelPath === state.config.modelPath && item.projectorPath === (state.config.projectorPath || ''),
-    );
-  loadModelDraft(current || state.detectedModels[0]);
-  $('model-paths').open = false;
-  settingsPages?.open?.('ai', '');
-  updateControls();
-  renderLLMList();
-}
 /** Takes a LLM off the list (`id`: the LLM of the page open, else that line); its files stay. */
 async function removeLLM(id = state.llmPageId) {
   if (typeof id !== 'string') id = state.llmPageId;
-  if ($('remove-llm').disabled || state.operation || state.modelAdding || !id || id === 'current') return;
+  if ($('remove-llm').disabled || state.operation || !id || id === 'current') return;
   const item = state.detectedModels.find(item => item.id === id);
   if (!item) return;
   if (
@@ -2533,11 +2743,12 @@ async function removeLLM(id = state.llmPageId) {
       'Retirer « ' +
         item.name +
         ' » de la liste ? Les fichiers sont conservés.' +
-        (item.modelPath === state.config.modelPath ? ' Le modèle actif sera arrêté.' : '') +
-        (modelEditorDirty() ? ' Les modifications de ce LLM seront abandonnées.' : ''),
+        (item.modelPath === state.config.modelPath ? ' Le modèle actif sera arrêté.' : ''),
     )
   )
     return;
+  // What was being kept first: the server takes one change at a time.
+  await settingsAutosave.flush();
   const session = state.settingsSession;
   state.operation = true;
   updateControls();
@@ -2548,8 +2759,6 @@ async function removeLLM(id = state.llmPageId) {
     state.status = result.status;
     state.models = result.models;
     if (session === state.settingsSession && $('settings').open) {
-      // What was set for the others and not saved yet stays.
-      const kept = state.llmDrafts;
       // The list as the server says it now; what each LLM holds of its own, as it was.
       applyModelLibrary({
         ...result,
@@ -2558,8 +2767,6 @@ async function removeLLM(id = state.llmPageId) {
         folders: state.llmFolders,
         active: result.config?.modelPath ? state.llmActiveId : '',
       });
-      state.llmDrafts = kept || {};
-      settingsGuard.markPartSaved('llm');
       settingsSearch.refresh();
       settingsPages?.open?.('ai', '', { focus: true });
     }
@@ -2571,73 +2778,85 @@ async function removeLLM(id = state.llmPageId) {
     await refreshStatus();
   }
 }
+/** The round of « Vos LLM » is on another LLM than the one config.json runs. */
+function llmChoiceChanged() {
+  const chosen = (state.detectedModels || []).find(item => item.id === $('detected-model').value);
+  return (
+    Boolean(chosen) &&
+    chosen.id !== 'current' &&
+    (chosen.modelPath !== (state.config.modelPath || '') || chosen.projectorPath !== (state.config.projectorPath || ''))
+  );
+}
 /**
- * « Enregistrer », for the LLMs: the name and the files edited in the page of a LLM (or of a new one) saved, then the
- * LLM chosen by its round made the one of the chat. False when something stops it: the page says what.
+ * (0.6.800) The LLMs keep themselves (the part « llm » of the settings): the name and the files edited in the page of
+ * a LLM, then the LLM chosen by its round made the one of the chat. Throws what stops it. (0.6.824) A LLM is added by
+ * its file alone (addLLM, POST /api/models/locate): the page « Nouveau LLM » that this kept is gone.
  */
-async function saveLLM({ withinSettingsSave = false } = {}) {
-  if (!withinSettingsSave && ($('save-llm').disabled || state.operation)) return false;
+async function saveLLM() {
   const session = state.settingsSession,
     draft = modelDraft(),
-    edited = state.modelAdding || modelEditorDirty();
-  if (edited && !draft.name.trim()) {
-    $('model-paths').open = true;
-    settingsPages?.open?.('ai', 'llm');
-    $('llm-error').textContent = 'Indiquez un nom.';
-    $('llm-error').hidden = false;
-    $('llm-name').focus();
-    return false;
-  }
-  if (!withinSettingsSave) {
-    state.operation = true;
-    updateControls();
-  }
+    edited = modelEditorDirty();
+  if (edited && !draft.name.trim()) throw Error('Indiquez un nom.');
   $('llm-error').hidden = true;
-  let chosenId = $('detected-model').value;
-  try {
-    if (edited) {
-      const result = await (
-        await api('models/add', {
-          ...(draft.id ? { id: draft.id } : {}),
-          name: draft.name,
-          modelPath: draft.modelPath,
-          projectorPath: draft.projectorPath,
-        })
-      ).json();
-      state.models = result.models;
-      const before = state.modelAdding ? '' : draft.page,
-        beforeId = before ? llmServerId({ id: before }) : '';
-      // Its own memory follows it under its new id (its files changed).
-      state.llmDrafts ??= {};
-      if (beforeId && beforeId !== result.profile.id && state.llmDrafts[beforeId]) {
-        state.llmDrafts[result.profile.id] = state.llmDrafts[beforeId];
-        delete state.llmDrafts[beforeId];
+  let chosenId = $('detected-model').value,
+    profile = null;
+  if (edited) {
+    const result = await (
+      await api('models/add', {
+        ...(draft.id ? { id: draft.id } : {}),
+        name: draft.name,
+        modelPath: draft.modelPath,
+        projectorPath: draft.projectorPath,
+      })
+    ).json();
+    profile = result.profile;
+    state.models = result.models;
+    const before = draft.page,
+      beforeId = before ? llmServerId({ id: before }) : '';
+    // Its own memory follows it under its new id (its files changed).
+    state.llmDrafts ??= {};
+    if (beforeId && beforeId !== profile.id && state.llmDrafts[beforeId]) {
+      state.llmDrafts[profile.id] = state.llmDrafts[beforeId];
+      delete state.llmDrafts[beforeId];
+    }
+    if (before && before === chosenId) chosenId = profile.id;
+    if (session === state.settingsSession && $('settings').open) {
+      state.detectedModels = [
+        profile,
+        ...state.detectedModels.filter(item => item.id !== before && item.id !== profile.id),
+      ];
+      const select = $('detected-model');
+      select.replaceChildren();
+      for (const item of state.detectedModels) {
+        const option = node('option', '', item.name);
+        option.value = item.id;
+        select.append(option);
       }
-      if (state.modelAdding && state.llmNewValues) state.llmDrafts[result.profile.id] = state.llmNewValues;
-      if (state.modelAdding || before === chosenId) chosenId = result.profile.id;
-      if (session === state.settingsSession && $('settings').open) {
-        state.modelEditId = result.profile.id;
-        state.detectedModels = [
-          result.profile,
-          ...state.detectedModels.filter(item => item.id !== before && item.id !== result.profile.id),
-        ];
-        const select = $('detected-model');
-        select.replaceChildren();
-        for (const item of state.detectedModels) {
-          const option = node('option', '', item.name);
-          option.value = item.id;
-          select.append(option);
-        }
-        select.value = chosenId;
-        loadModelDraft(result.profile);
+      select.value = chosenId;
+      // Its page (unless another one was opened meanwhile) holds what is kept now; what was typed in it since
+      // stays in hand.
+      const now = modelDraft();
+      if (now.id === draft.id && now.page === draft.page) {
+        loadModelDraft(profile);
+        for (const [id, key] of [
+          ['llm-name', 'name'],
+          ['model-path', 'modelPath'],
+          ['projector-path', 'projectorPath'],
+        ])
+          if (now[key] !== draft[key]) $(id).value = now[key];
       }
     }
-    const chosen = (state.detectedModels || []).find(item => item.id === chosenId),
-      differs =
-        chosen &&
-        (chosen.modelPath !== (state.config.modelPath || '') ||
-          chosen.projectorPath !== (state.config.projectorPath || ''));
-    if (chosen && chosen.id !== 'current' && (differs || (edited && chosen.id === state.modelEditId))) {
+  }
+  const chosen = (state.detectedModels || []).find(item => item.id === chosenId),
+    differs =
+      chosen &&
+      (chosen.modelPath !== (state.config.modelPath || '') ||
+        chosen.projectorPath !== (state.config.projectorPath || ''));
+  if (chosen && chosen.id !== 'current' && differs) {
+    // The model may stop and start again: the settings wait for it, as for « Démarrer ».
+    state.operation = true;
+    updateControls();
+    try {
       // A LLM found in a folder is saved first, as its round chose it.
       if (!state.models.some(item => item.id === chosen.id))
         state.models = (
@@ -2656,30 +2875,120 @@ async function saveLLM({ withinSettingsSave = false } = {}) {
       state.llmActiveId = chosen.id;
       if (selected.warning || selected.status?.state === 'error')
         throw Error(selected.warning || selected.status.error || 'Le modèle n’a pas démarré.');
-    }
-    if (session === state.settingsSession && $('settings').open) {
-      settingsGuard.markPartSaved('llm');
-      $('model-paths').open = false;
-      $('models-status').hidden = true;
-      renderLLMList();
-    }
-    contextMeter.schedule();
-    return true;
-  } catch (error) {
-    if (session === state.settingsSession && $('settings').open) {
-      $('model-paths').open = true;
-      settingsPages?.open?.('ai', 'llm');
-      $('llm-error').textContent = error.message;
-      $('llm-error').hidden = false;
-    }
-    return false;
-  } finally {
-    if (!withinSettingsSave) {
+    } finally {
       state.operation = false;
       await refreshStatus();
     }
+  } else if (profile && chosen?.id === profile.id) state.modelName = profile.name;
+  if (session === state.settingsSession && $('settings').open) {
+    $('models-status').hidden = true;
+    renderLLMList();
+    // The page of a LLM just renamed: its name in its title.
+    if (profile) paintLLMPage();
+    settingsSearch.refresh();
   }
+  contextMeter.schedule();
+  // Its memory in hand, which followed it under its new id, kept under it now.
+  if (Object.keys(state.llmDrafts || {}).length) void settingsAutosave.schedule('llm-memory');
 }
+/** A LLM refused: the round back on the one config.json runs, the page of a LLM as its name and files are kept. */
+function showKeptLLM() {
+  const kept = (state.detectedModels || []).find(
+    item =>
+      item.modelPath === (state.config.modelPath || '') && item.projectorPath === (state.config.projectorPath || ''),
+  );
+  // (None runs: no round.)
+  $('detected-model').value = kept ? kept.id : '';
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
+  if (item) loadModelDraft(item);
+  if (!$('settings').open) return;
+  if (settingsPages?.page?.('ai') === 'llm') {
+    paintLLMPage();
+    showPathEnds();
+  } else updateControls();
+  renderLLMList();
+}
+/**
+ * (0.6.800) The memory and the computing set in the page of a LLM, kept (the part « llm-memory »): a slider let go, a
+ * choice of « Où il tourne », a number of layers once its field is left. One that is no number is said, and the page
+ * shows what is kept again.
+ */
+function keepLLMMemory() {
+  const invalid = rememberLLMValues();
+  if (!invalid) return void keepSetting('llm-memory');
+  paintLLMPage();
+  settingsRefused(invalid);
+}
+async function saveLLMMemory() {
+  const llms = { ...(state.llmDrafts || {}) };
+  // Those of the LLM in use go to its engine as well (the server puts them in config.json).
+  await keepSettings({ llms });
+  state.llmValues = { ...(state.llmValues || {}), ...llms };
+  // What changed again while it was being kept stays in hand.
+  for (const id of Object.keys(llms)) if (sameMemory(state.llmDrafts?.[id], llms[id])) delete state.llmDrafts[id];
+}
+/** The memory refused: what each LLM keeps, on its page again. */
+function showKeptLLMMemory() {
+  state.llmDrafts = {};
+  if ($('settings').open && settingsPages?.page?.('ai') === 'llm') paintLLMPage();
+}
+/**
+ * (0.6.800) One part of what POST /api/settings keeps (`config`, `instructions`, `generation`, `llms`): the server
+ * leaves the rest as it is. What it keeps now is what the page holds.
+ */
+async function keepSettings(part) {
+  const saved = await (await api('settings', part)).json();
+  state.config = saved.config;
+  state.generation = saved.generation;
+  if (typeof saved.instructions === 'string') state.globalInstructions = saved.instructions;
+  state.modelName = activeModel()?.name || state.modelName || '';
+  contextMeter.schedule();
+  return saved;
+}
+/** The part `name` of the settings kept now (settings-autosave.mjs). Before they are read, nothing is in hand. */
+function keepSetting(name) {
+  return state.settingsReady ? settingsAutosave.schedule(name) : Promise.resolve(false);
+}
+/**
+ * A setting refused (out of its bounds, a path that is none, the server busy): said in the notice of the settings,
+ * which lie over the one of the page; in the one of the page once they are closed. Its part is back to what is kept.
+ */
+function settingsRefused(error) {
+  const message = error?.message || String(error);
+  if (!$('settings').open) return void notice(message);
+  $('config-error').textContent = message;
+  $('config-error').hidden = false;
+  $('config-error').scrollIntoView?.({ block: 'nearest' });
+}
+/** The same for a LLM, in its page when it is the one shown. */
+function llmRefused(error) {
+  if (!$('settings').open || settingsPages?.page?.('ai') !== 'llm' || $('settings').dataset.tab !== 'ai')
+    return settingsRefused(error);
+  $('llm-error').textContent = error?.message || String(error);
+  $('llm-error').hidden = false;
+}
+/** The field in hand, kept: no `change` comes from a field that goes with its window. */
+function keepFieldInHand() {
+  const name = settingsFields.focused();
+  if (name === 'llm-memory') keepLLMMemory();
+  else if (name) void keepSetting(name);
+}
+/** What the settings hold in hand, kept, then what waited to be: before a restart, an update, Moodix closed. */
+function settingsKept() {
+  if ($('settings').open) keepFieldInHand();
+  return settingsAutosave.flush();
+}
+/** The settings left: closed at once (nothing asked), and what they held in hand kept. */
+function leaveSettings() {
+  const kept = settingsKept();
+  if ($('settings').open) $('settings').close();
+  return kept;
+}
+/**
+ * (0.6.800) The settings closed (Échap, a click beside them, a conversation opened from them): at once, nothing
+ * asked, the field in hand kept. `after` runs once they are closed. (0.6.826) The window of a model saves what it
+ * holds first, and says once what it cannot keep (native-workflow-ui.mjs, requestBack): no question there either.
+ */
 function requestSettingsClose(after) {
   if (workflowsUI.isEditing?.()) return workflowsUI.requestBack(() => settingsGuard.requestClose(after));
   return settingsGuard.requestClose(after);
@@ -2763,6 +3072,7 @@ function openSettings() {
   const session = (state.settingsSession = (state.settingsSession || 0) + 1);
   state.settingsLoading = true;
   state.settingsReady = false;
+  state.environmentAsked = false;
   $('config-error').hidden = true;
   settingsSearch.reset();
   $('settings').showModal();
@@ -2779,13 +3089,16 @@ function openSettings() {
   // The bin of the history, read each time (0.6.103).
   void refreshTrash();
   // (0.6.452) The dictation: its model, a download under way, its settings.
-  void dictationUI.load();
+  // (0.6.800) What the settings were still keeping when they closed is kept first: read before, they would show
+  // what it was about to replace.
+  const kept = settingsAutosave.flush();
+  void kept.then(() => dictationUI.load());
   // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
   void state.llmAdd?.load();
   Promise.all([
-    api('bootstrap').then(response => response.json()),
-    workflowsUI.refresh(),
-    api('models').then(response => response.json()),
+    kept.then(() => api('bootstrap')).then(response => response.json()),
+    kept.then(() => workflowsUI.refresh()),
+    kept.then(() => api('models')).then(response => response.json()),
     // The APIs and the ChatGPT account: a failure leaves the rest of the settings.
     state.remoteUI?.load().catch(() => null),
   ])
@@ -2804,8 +3117,9 @@ function openSettings() {
       $('engine-path').value = state.config.enginePath || '';
       tokenControls.setValues(state.config);
       computeControls.setValues(state.config);
+      // What the fields of the generation hold now is what is kept (the part « generation » compares to it).
+      state.generationKept = JSON.stringify(workflowsUI.values());
       state.settingsReady = true;
-      settingsGuard.markSaved();
       settingsSearch.refresh();
     })
     .catch(error => {
@@ -2821,83 +3135,10 @@ function openSettings() {
     });
 }
 
-async function saveConfiguration() {
-  if (
-    state.operation ||
-    state.settingsLoading ||
-    state.generationSettingsWorking ||
-    !state.settingsReady ||
-    !$('settings').open
-  )
-    return;
-  const session = state.settingsSession;
-  state.operation = true;
-  $('config-error').hidden = true;
-  updateControls();
-  try {
-    // An API being written is saved (and chosen) first, as a local LLM being written is.
-    if (state.remoteUI?.dirty() && !(await state.remoteUI.save())) return false;
-    // (0.6.657) The LLM chosen by its round, the files of the one whose page was edited.
-    const chosen = (state.detectedModels || []).find(item => item.id === $('detected-model').value),
-      selectionChanged =
-        Boolean(chosen) &&
-        chosen.id !== 'current' &&
-        (chosen.modelPath !== (state.config.modelPath || '') ||
-          chosen.projectorPath !== (state.config.projectorPath || ''));
-    if ((state.modelAdding || modelEditorDirty() || selectionChanged) && !(await saveLLM({ withinSettingsSave: true })))
-      return false;
-    // (0.6.657) The memory and the computing of each LLM, set in its page: those of the LLM the chat runs go to its
-    // engine as well.
-    const invalid = rememberLLMValues();
-    if (invalid) throw invalid;
-    const llms = { ...(state.llmDrafts || {}) },
-      config = {
-        enginePath: $('engine-path').value,
-        modelPath: state.config.modelPath,
-        projectorPath: state.config.projectorPath,
-        ...memoryOf(llms[state.llmActiveId] ?? state.llmValues?.[state.llmActiveId] ?? state.config),
-      };
-    const saved = await (
-      await api('settings', {
-        config,
-        instructions: $('global-instructions').value,
-        generation: workflowsUI.values(),
-        ...(Object.keys(llms).length ? { llms } : {}),
-      })
-    ).json();
-    state.llmValues = { ...(state.llmValues || {}), ...llms };
-    state.llmDrafts = {};
-    // The room (Interface) goes with the other preferences.
-    await interfaceUI.save();
-    // (0.6.452) The language, the place and the words of the dictation; its microphone, in this browser.
-    await dictationUI.save();
-    state.config = saved.config;
-    state.generation = saved.generation;
-    state.globalInstructions = saved.instructions ?? $('global-instructions').value;
-    state.modelName = activeModel()?.name || '';
-    const current = session === state.settingsSession && $('settings').open;
-    if (current) {
-      workflowsUI.saved(saved);
-      settingsGuard.markSaved();
-      $('settings').close();
-    }
-    contextMeter.schedule();
-    return current;
-  } catch (error) {
-    if (session === state.settingsSession && $('settings').open) {
-      $('config-error').textContent = error.message;
-      $('config-error').hidden = false;
-    }
-  } finally {
-    state.operation = false;
-    await refreshStatus();
-  }
-}
-
 async function shutdownApplication({ confirmed = false } = {}) {
   if (state.closingApp || (!confirmed && $('shutdown-app').disabled)) return;
-  // After the question about unsaved settings it goes on: the server says if it cannot.
-  if (settingsGuard.isDirty()) return requestSettingsClose(() => shutdownApplication({ confirmed: true }));
+  // (0.6.800) The settings save themselves: what they hold in hand is kept before the server stops.
+  const kept = settingsKept();
   const controls = [...document.querySelectorAll('button,input,textarea,select')].map(control => [
     control,
     control.disabled,
@@ -2905,6 +3146,7 @@ async function shutdownApplication({ confirmed = false } = {}) {
   state.closingApp = true;
   updateControls();
   try {
+    await kept;
     if (!(await persistConversation()))
       throw Error('La conversation n’a pas été sauvegardée. L’application reste ouverte.');
     await historyWrite;
@@ -2931,12 +3173,13 @@ async function shutdownApplication({ confirmed = false } = {}) {
  */
 async function restartApplication({ confirmed = false } = {}) {
   if (state.closingApp || (!confirmed && $('restart-app').disabled)) return;
-  // After the question about unsaved settings it goes on: the server says if it cannot.
-  if (settingsGuard.isDirty()) return requestSettingsClose(() => restartApplication({ confirmed: true }));
+  // (0.6.800) The settings save themselves: what they hold in hand is kept before the server restarts.
+  const kept = settingsKept();
   const token = state.token;
   state.closingApp = true;
   updateControls();
   try {
+    await kept;
     if (!(await persistConversation()))
       throw Error('La conversation n’a pas été sauvegardée. L’application reste ouverte.');
     await historyWrite;
@@ -6036,11 +6279,19 @@ function openFound({ item, line, panel }) {
   (control || $('settings-tab-' + tab))?.focus?.({ preventScroll: true });
 }
 dismissSettingsOnOutsideClick($('settings'), () => requestSettingsClose());
-// Fond, éclairage, grain (the Interface tab): applied at once, kept with « Enregistrer ».
-const interfaceUI = setupInterfaceSettings({ $, node, api });
-// Closed without « Enregistrer » (Annuler, Échap, a click beside it): the room as it was kept.
-$('settings').addEventListener('close', () => interfaceUI.revert());
-// Closed during a work (0.6.81): the miniature leaves their foot for its corner at once.
+/**
+ * (0.6.800) The settings save themselves (settings-autosave.mjs; their parts are given further down, once what they
+ * keep is set up). A save refused is said in their notice, which a save begun again clears.
+ */
+const settingsAutosave = setupSettingsAutosave({
+  say: error => settingsRefused(error),
+  started: () => {
+    $('config-error').hidden = true;
+  },
+});
+// Fond, éclairage, grain (the Interface tab): applied at once, and kept at once.
+const interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void settingsAutosave.schedule('room') });
+// Closed during a work (0.6.81): the miniature leaves the settings for its corner at once.
 $('settings').addEventListener('close', () => state.miniature && syncMiniature());
 // (0.6.663) Closed: the computer is no longer measured.
 $('settings').addEventListener('close', () => computerLive.close());
@@ -6337,19 +6588,15 @@ state.dictation = setupDictation({ api, icon, notice });
 // are said rather than written in its draft.
 state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '' });
 state.dictation.watch(() => updateControls());
-// Paramètres › Moodix AI › Dictée: its model at once, its settings with « Enregistrer » (public/dictation-settings.mjs).
+// Paramètres › Moodix AI › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
 const dictationUI = setupDictationSettings({
   $,
   node,
   api,
   dictation: state.dictation,
-  // Read after the rest of the settings: what it holds is what is kept, not a change to ask about.
-  onLoaded: () => settingsGuard.markPartSaved('dictation'),
+  onChange: () => void settingsAutosave.schedule('dictation'),
 });
-$('settings').addEventListener('close', () => {
-  dictationUI.revert();
-  dictationUI.close();
-});
+$('settings').addEventListener('close', () => dictationUI.close());
 const studioUI = setupStudio({
   api,
   node,
@@ -6519,13 +6766,16 @@ const workflowsUI = setupNativeWorkflows({
   onSettingsBusyChange: busy => {
     state.generationSettingsWorking = busy;
     updateControls();
+    // (0.6.800) A folder just chosen by « Localiser » (it writes its field itself): kept at once.
+    if (!busy) void keepSetting('generation');
   },
   // (0.6.784) « Télécharger » of a model behind a Hugging Face account, no token kept (and « Coller un jeton », its
   // step 1): the tab Cloud, its list, Hugging Face lit. Never a sub-page of Cloud one did not go through.
   onGoToken: why => openCloudLit('huggingface', why),
   onHelpChange: target => helpTips.refresh(target),
   // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Modèles cloud ».
-  onShowPage: page => settingsPages.open('workflows', page),
+  // (0.6.802) Its pages lead their own way back (« ‹ Modèles », « ‹ Krea 2 »): no way kept for them by the frame.
+  onShowPage: page => settingsPages.open('workflows', page, { way: false }),
   // (0.6.784) « Modèles cloud » with no account that creates: the tab Cloud, its list, what adds an account lit.
   onGoAccounts: why => openCloudLit('add', why),
 });
@@ -6599,48 +6849,99 @@ window.addEventListener('pagehide', () => {
     }).catch(() => {});
 });
 
+// (0.6.800) The settings close at once, nothing asked (settings-guard.mjs): the field in hand is kept first.
 const settingsGuard = setupSettingsGuard({
   dialog: $('settings'),
-  confirmation: $('settings-unsaved'),
-  keep: $('settings-keep'),
-  discard: $('settings-discard'),
-  saveButton: $('settings-save-close'),
-  save: saveConfiguration,
-  readDraft: () => ({
-    // (0.6.657) The LLM chosen, and the files of the page of a LLM once edited (opening the page of another changes
-    // nothing); the memory and the computing set for each LLM.
-    llm: {
-      selection: $('detected-model').value,
-      adding: !!state.modelAdding,
-      edited: modelEditorDirty() ? modelDraft() : null,
-    },
-    llms: JSON.stringify(state.llmDrafts || {}),
-    // An API being written, a key of Claude typed (remote-llm-ui.mjs): closing asks before they are
-    // lost. Whether something changed, not what the editor holds: opened and left as it was, nothing is.
-    api: state.remoteUI?.dirty() ?? false,
-    fields: [
-      'global-instructions',
-      'engine-path',
-      'generation-auto',
-      'generation-auto-video',
-      'generation-review-images',
-      'generation-smart-enrich',
-      'generation-review',
-      'generation-warm',
-      'generation-models-dir',
-      'native-convert-root',
-      'generation-vae-root',
-      'generation-lora-root',
-      'generation-text-encoder-root',
-      'generation-tokenizer-root',
-      'generation-upscale-root',
-      'generation-latent-upscale-root',
-    ].map(id => [id, $(id).value, $(id).checked]),
-    room: interfaceUI.dirty(),
-    dictation: dictationUI.draft(),
-    editor: workflowsUI.editorDirty?.() || false,
-  }),
+  close: () => {
+    keepFieldInHand();
+    $('settings').close();
+  },
 });
+/**
+ * (0.6.800) What the settings keep, part by part (settings-autosave.mjs), each by the route that kept it at
+ * « Enregistrer ». The server refuses as before what cannot change now (a creation or an answer under way, the model
+ * running), and the page greys it before (updateControls): refused all the same, a part goes back to what is kept.
+ */
+settingsAutosave.part('instructions', {
+  dirty: () => $('global-instructions').value !== (state.globalInstructions || ''),
+  async save() {
+    const sent = $('global-instructions').value;
+    await keepSettings({ instructions: sent });
+    // As the server keeps them, unless more was typed meanwhile.
+    if ($('global-instructions').value === sent) $('global-instructions').value = state.globalInstructions || '';
+  },
+  revert() {
+    $('global-instructions').value = state.globalInstructions || '';
+  },
+});
+settingsAutosave.part('engine', {
+  dirty: () => $('engine-path').value.trim() !== (state.config.enginePath || ''),
+  async save() {
+    const sent = $('engine-path').value;
+    await keepSettings({ config: { ...state.config, enginePath: sent } });
+    if ($('engine-path').value === sent) $('engine-path').value = state.config.enginePath || '';
+  },
+  revert() {
+    $('engine-path').value = state.config.enginePath || '';
+  },
+});
+settingsAutosave.part('generation', {
+  dirty: () => JSON.stringify(workflowsUI.values()) !== state.generationKept,
+  async save() {
+    const sent = JSON.stringify(workflowsUI.values()),
+      saved = await keepSettings({ generation: JSON.parse(sent) });
+    state.generationKept = sent;
+    // Its fields as the server keeps them (a path without its quotes), unless one changed meanwhile.
+    if (!$('settings').open || JSON.stringify(workflowsUI.values()) !== sent) return;
+    workflowsUI.saved(saved);
+    state.generationKept = JSON.stringify(workflowsUI.values());
+  },
+  revert() {
+    workflowsUI.saved({ generation: state.generation });
+    state.generationKept = JSON.stringify(workflowsUI.values());
+  },
+});
+settingsAutosave.part('llm', {
+  dirty: () => llmChoiceChanged() || modelEditorDirty(),
+  save: saveLLM,
+  revert: showKeptLLM,
+  say: llmRefused,
+});
+settingsAutosave.part('llm-memory', {
+  dirty: () => Object.keys(state.llmDrafts || {}).length > 0,
+  save: saveLLMMemory,
+  revert: showKeptLLMMemory,
+});
+// The room and the watermark (Interface, Génération), with the other preferences.
+settingsAutosave.part('room', {
+  dirty: () => interfaceUI.dirty(),
+  save: () => interfaceUI.save(),
+  revert: () => interfaceUI.revert(),
+});
+// (0.6.452) The language, the place and the words of the dictation; its microphone, in this browser.
+settingsAutosave.part('dictation', {
+  dirty: () => dictationUI.dirty(),
+  save: () => dictationUI.save(),
+  revert: () => dictationUI.revert(),
+});
+// The fields kept when they are left and at Entrée; the field in hand when the settings close. (The switches and the
+// folders of the generation: GENERATION_SWITCHES and GENERATION_FOLDERS, beside updateControls.)
+const settingsFields = watchSettingsFields(
+  [
+    [$('global-instructions'), 'instructions'],
+    ...GENERATION_FOLDERS.map(id => [$(id), 'generation']),
+    [$('llm-name'), 'llm'],
+    [$('model-path'), 'llm'],
+    [$('projector-path'), 'llm'],
+    [$('gpu-layers'), 'llm-memory'],
+  ],
+  name => (name === 'llm-memory' ? keepLLMMemory() : void keepSetting(name)),
+  { page: document },
+);
+for (const id of GENERATION_SWITCHES) $(id)?.addEventListener?.('change', () => void keepSetting('generation'));
+// « Détecter » writes its field itself: kept once it did.
+for (const id of GENERATION_FOLDERS)
+  $(id + '-detect')?.addEventListener?.('click', () => queueMicrotask(() => void keepSetting('generation')));
 // The APIs of Paramètres › Moodix AI, beside the local LLMs (remote-llm-ui.mjs).
 state.remoteUI = setupRemoteModels({
   $,
@@ -6799,7 +7100,8 @@ state.cloudUI = setupCloudSettings({
   node,
   icon,
   remoteUI: state.remoteUI,
-  show: name => settingsPages.open('cloud', name),
+  // (0.6.802) Its pages lead their own way back (« ‹ Cloud », cloud-settings.mjs): no way kept for them by the frame.
+  show: name => settingsPages.open('cloud', name, { way: false }),
   onAmount: (label, summary) => {
     $('settings-cloud-amount').textContent = label;
     // (0.6.730) Génération: « Une création cloud · Jamais sans votre accord », only while an account creates.
@@ -6930,7 +7232,7 @@ $('settings').addEventListener('close', () => {
 });
 for (const button of document.querySelectorAll('[data-file-kind]'))
   button.onclick = async () => {
-    if (state.operation || button.disabled || !$('settings').open) return;
+    if (state.operation || button.disabled || isGreyed(button) || !$('settings').open) return;
     const kind = button.dataset.fileKind,
       id = kind === 'engine' ? 'engine-path' : kind === 'model' ? 'model-path' : 'projector-path';
     const controller = new AbortController();
@@ -6944,12 +7246,9 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       ).json();
       if (!controller.signal.aborted && $('settings').open && result.path) {
         $(id).value = result.path;
-        // (0.6.659) A new LLM takes the name of the folder of its file, as the list names those it finds.
-        if (kind === 'model' && state.modelAdding && !$('llm-name').value.trim()) {
-          $('llm-name').value = result.path.split(/[\\/]/).slice(-2, -1)[0] || '';
-          $('llm-page-title').textContent = $('llm-name').value || 'Nouveau LLM';
-        }
         showPathEnds();
+        // (0.6.800) A file chosen is kept at once (once this choice is over, further down).
+        void keepSetting(kind === 'engine' ? 'engine' : 'llm');
       }
     } catch (error) {
       if (!controller.signal.aborted && $('settings').open) {
@@ -6967,8 +7266,6 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
 $('settings-open').onclick = openSettings;
 $('detected-model').onchange = chooseDetectedModel;
 $('add-llm').onclick = addLLM;
-$('save-llm').onclick = () => saveLLM();
-$('cancel-llm').onclick = cancelLLM;
 $('remove-llm').onclick = removeLLM;
 // (0.6.656) « Vos LLM » by pages: the two arrows, and Page précédente / suivante in the list.
 $('llm-page-prev').onclick = () => turnLLMPage(-1);
@@ -6985,14 +7282,17 @@ globalThis.addEventListener?.('resize', () => {
   // (0.6.731) « Vos comptes » of Paramètres › Cloud, in pages as « Vos LLM ».
   state.cloudUI?.fit?.();
 });
-// (0.6.657) The memory and the computing of the LLM whose page is open, kept for it as they change.
+// (0.6.657) The memory and the computing of the LLM whose page is open, in hand for it as they change. (0.6.800) Kept
+// once a slider is let go, at a choice of « Où il tourne »; the number of layers, once its field is left
+// (settingsFields).
 for (const id of ['context-size', 'output-tokens', 'gpu-layers'])
   $(id).addEventListener('input', () => rememberLLMValues());
-$('compute-segments').addEventListener('click', () => queueMicrotask(() => rememberLLMValues()));
+for (const id of ['context-size', 'output-tokens']) $(id).addEventListener('change', () => keepLLMMemory());
+$('compute-segments').addEventListener('click', () => queueMicrotask(() => keepLLMMemory()));
 $('llm-name').addEventListener('input', () => {
   if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';
 });
-$('llm-stop').onclick = () => toggleEngine(true);
+$('llm-stop').onclick = () => (isGreyed($('llm-stop')) ? undefined : toggleEngine(true));
 $('api-remove').onclick = async () => {
   const item = state.addressItem;
   if (!item || (await state.remoteUI?.remove(item.id)) === false) return;
@@ -7024,14 +7324,31 @@ $('update-retry').onclick = () => void installUpdate({ confirmed: true });
 $('shutdown-app').onclick = shutdownApplication;
 $('restart-app').onclick = restartApplication;
 $('settings-close').onclick = () => requestSettingsClose();
-// « Annuler » at the foot: closed as by Échap (unsaved changes are asked about).
-$('settings-cancel').onclick = () => requestSettingsClose();
-$('settings-form').onsubmit = event => {
-  event.preventDefault();
-  saveConfiguration();
-};
+// (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
+$('settings-form').onsubmit = event => event.preventDefault();
 $('toggle-engine').onclick = () => toggleEngine();
-$('settings-stop').onclick = () => toggleEngine(true);
+// (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
+$('settings-stop').onclick = () => (isGreyed($('settings-stop')) ? undefined : toggleEngine(true));
+$('memory-free').onclick = () => freeMemory();
+// « Vérifier l'environnement » (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
+// its line says it in one word, its bubble in full.
+// (0.6.826) Greyed, it only says why (its bubble). Heard before its own click (capture), which greys it as the
+// check starts.
+$('generation-test').addEventListener(
+  'click',
+  () => {
+    if (isGreyed($('generation-test'))) return;
+    state.environmentAsked = true;
+    pythonSaid();
+  },
+  true,
+);
+if (typeof MutationObserver === 'function')
+  new MutationObserver(() => pythonSaid()).observe($('generation-status'), {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
 // (0.6.662) « Mettre à jour llama.cpp » on the line of the engines: on the line of llama.cpp, where it goes on.
 $('engines-llama').onclick = () => {
   settingsPages.open('application', 'systeme');
@@ -7610,7 +7927,6 @@ window.addEventListener('beforeunload', event => {
   if (
     assetsUI.hasDraft() ||
     state.resourceWorking ||
-    settingsGuard.isDirty() ||
     state.generating ||
     // Not for a creation alone (of the Studio, or followed again): reloaded, the page follows it again
     // (0.6.82). Moodix writing, a card waiting for the user, a series still to make would be lost.

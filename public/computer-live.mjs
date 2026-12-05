@@ -3,6 +3,8 @@
  * maquette.md, planche « Systeme »): four boxes (the card, the memory, the processor, the disk of the models), three
  * curves on the last five minutes (the memory of the card with its limit, its load with its watts and temperature,
  * the memory), and under the first a band that says who held the card: Moodix AI, a creation or the dictation.
+ * (0.6.802) The legend under the curves left (Léo, 05/12): what the colours of the band mean is said by the bubble
+ * of that curve, a line a holder with its colour (help-tips.mjs, data-tip-lines « who-ai », « who-creation »…).
  *
  * Asked only while the sub-page is open (`open`, `close`): the server measures while it is asked (lib/system-live.mjs)
  * and stops fifteen seconds after the last question. What it cannot read is not shown: without a card NVIDIA, the
@@ -145,10 +147,15 @@ export function setupComputerLive({ $, node, api, every = 2000 }) {
         return span;
       }),
     );
-    // The legend says the holders seen in these five minutes; Moodix AI and a creation always.
-    const seen = new Set(pieces.map(piece => piece.who));
-    for (const who of Object.keys(HOLDERS))
-      $('live-key-' + who).hidden = who === 'dictation' ? !seen.has(who) : false;
+    // (0.6.802) The bubble of the curve says the holders: Moodix AI and a creation always, the dictation when it
+    // was seen in these five minutes.
+    const seen = new Set(pieces.map(piece => piece.who)),
+      holders = Object.keys(HOLDERS).filter(who => who !== 'dictation' || seen.has(who)),
+      graph = $('live-card');
+    if (graph?.dataset) {
+      graph.dataset.tip = ['Sous la courbe, qui tenait la carte', ...holders.map(who => HOLDERS[who])].join('\n');
+      graph.dataset.tipLines = ['plain', ...holders.map(who => 'who-' + who)].join(' ');
+    }
   }
   async function ask() {
     if (!open) return;

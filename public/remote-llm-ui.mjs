@@ -208,8 +208,16 @@ export function setupRemoteModels({
     say('');
     onChange();
   }
+  /**
+   * (0.6.824) Another editor asked, or this one closed, while something is written here: nothing is asked (it asked
+   * « Abandonner les modifications de ce service ? »). A server of the list is saved as it is written, as when its
+   * page is left; a new one not added is given up; a key of Claude typed stays in its field, with its own button.
+   */
+  function settle() {
+    if (editing?.id) void saveField();
+  }
   function cancel() {
-    if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return false;
+    settle();
     close();
     return true;
   }
@@ -678,7 +686,7 @@ export function setupRemoteModels({
     edit.title = 'Modifier';
     edit.setAttribute('aria-label', 'Modifier ' + item.name);
     edit.onclick = () => {
-      if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
+      settle();
       open(item);
     };
     removing.append(icon('trash'));
@@ -788,7 +796,7 @@ export function setupRemoteModels({
           item.name,
           () => {
             if (editing?.id !== item.id) {
-              if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
+              settle();
               open(item);
             }
             onAddress(item);
@@ -836,7 +844,7 @@ export function setupRemoteModels({
   }
   /** (0.6.656) The editor of a server at an address opened on a new one (`preset`: its service, Mistral…). */
   function openAddress(preset = '') {
-    if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return false;
+    settle();
     open(null);
     if (preset && view.presets[preset]) {
       fields.preset.value = preset;
@@ -890,7 +898,7 @@ export function setupRemoteModels({
   for (const field of [fields.url, fields.key, fields.model, fields.vision])
     field.addEventListener('change', () => void saveField());
   $('add-api').onclick = () => {
-    if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
+    settle();
     open(null);
     former = fields.preset.value;
     onAddress(null);
@@ -908,7 +916,7 @@ export function setupRemoteModels({
     const item = view.connections.find(connection => connection.id === id);
     if (!item) return false;
     if (editing?.id !== id) {
-      if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return false;
+      settle();
       open(item);
     }
     onAddress(item);

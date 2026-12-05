@@ -967,7 +967,10 @@ function settingsOn({
     node = (tag, className = '', text = '') => Object.assign(new Element(document, tag, { className }), { textContent: text });
   // The microphone this browser keeps (`mic`).
   page.localStorage.getItem = () => mic;
+  // (0.6.800) What the settings are told to keep, as it changes.
+  const told = [];
   const ui = setupDictationSettings({
+    onChange: () => told.push(JSON.stringify(ui.draft())),
     $: id => elements[id] ?? null,
     node,
     api,
@@ -975,7 +978,7 @@ function settingsOn({
     confirmFn: question => (asked.push(question), confirm),
     page,
   });
-  return { ui, elements, calls, asked, said, fake };
+  return { ui, elements, calls, asked, said, fake, told };
 }
 const STATUS = {
   installed: false,
@@ -987,7 +990,7 @@ const STATUS = {
   maxSeconds: 120,
 };
 
-test('Paramètres › Dictée: its model with its licence, « Carte graphique » greyed with why, kept at « Enregistrer »', async t => {
+test('Paramètres › Dictée: its model with its licence, « Carte graphique » greyed with why, each setting told as it changes', async t => {
   const previous = globalThis.Option;
   globalThis.Option = class extends Element {
     constructor(text, value) {
@@ -996,7 +999,7 @@ test('Paramètres › Dictée: its model with its licence, « Carte graphique »
     }
   };
   t.after(() => (globalThis.Option = previous));
-  const { ui, elements, calls } = settingsOn({ status: STATUS });
+  const { ui, elements, calls, told } = settingsOn({ status: STATUS });
   await ui.load();
   assert.equal(elements['dictation-model'].textContent, 'Qwen3-ASR 1.7B, d’Alibaba · 2,6 Go à télécharger · Apache 2.0');
   assert.equal(elements['dictation-get'].textContent, 'Télécharger');
@@ -1021,10 +1024,16 @@ test('Paramètres › Dictée: its model with its licence, « Carte graphique »
       ['Micro USB', 'usb'],
     ],
   );
-  // Nothing kept until « Enregistrer »; « Annuler » goes back.
+  // (0.6.800) No « Enregistrer »: a choice is told at once (the settings keep it then), the words once their field
+  // is left, never at each key; a save refused goes back (revert).
+  assert.deepEqual(told, []);
   english.onclick();
+  assert.equal(told.length, 1);
   elements['dictation-words'].value = 'Moodix, Krea';
   elements['dictation-words'].oninput();
+  assert.equal(told.length, 1);
+  elements['dictation-words'].onchange();
+  assert.deepEqual(told.map(draft => JSON.parse(draft).words), ['', 'Moodix, Krea']);
   assert.equal(ui.dirty(), true);
   assert.deepEqual(ui.draft(), { language: 'en', place: 'cpu', words: 'Moodix, Krea', mic: '' });
   ui.revert();

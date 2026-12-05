@@ -311,9 +311,9 @@ test('1 · a key of Claude typed, then « Enregistrer » of the settings: it is 
   remote.rows(false)[1].children[0].onclick();
   const keyField = () => remote.rows(false)[1].children[2]?.children[0];
   keyField().value = 'sk-ant-typed-key-0123';
-  // Something not saved: closing the settings asks first (settings-guard reads dirty()).
+  // Something not saved: opening another service asks first (dirty()).
   assert.equal(remote.dirty(), true);
-  // « Enregistrer » of the settings saves what is written here first (app.js, saveConfiguration).
+  // Its own « Enregistrer » (or Entrée) keeps it. (0.6.800) The settings have no « Enregistrer » of their own left.
   assert.equal(await remote.save(), true);
   assert.deepEqual(calls.find(([path]) => path === 'remote/provider')?.[1], {
     provider: 'claude',
@@ -390,12 +390,13 @@ test('7 · « Autre service »: another service chosen takes its own address; op
     openrouter: { pending: false, error: '' },
     claude: { library: 'ready', error: '' },
   };
+  const sent = [];
   const remote = setupRemoteModels({
     $,
-    api: async () => Response.json(server),
+    api: async (path, body) => (sent.push([path, body?.baseUrl]), Response.json(server)),
     node,
     icon,
-    confirmFn: () => true,
+    confirmFn: () => assert.fail('nothing is asked'),
   });
   await remote.load();
   // Its pencil: the editor opens on Groq, with nothing changed yet.
@@ -406,9 +407,14 @@ test('7 · « Autre service »: another service chosen takes its own address; op
   $('api-preset').value = 'mistral';
   $('api-preset').listeners.change();
   assert.equal($('api-url').value, 'https://api.mistral.ai/v1', 'not a « Groq » that talks to Mistral');
-  // The guard of the settings asks whether something changed, not whether the editor is open.
+  // (0.6.824) A service of the list: what changed is saved as it changes (0.6.790), with its own address; nothing
+  // waits to be saved, and nothing is asked about it (before, « Annuler » and another service asked).
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(sent.at(-1), ['remote/save', 'https://api.mistral.ai/v1']);
+  assert.equal(remote.dirty(), false);
+  // (0.6.800) The settings ask nothing when they close: they read it no more.
   const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /api: state\.remoteUI\?\.dirty\(\)/);
+  assert.doesNotMatch(app, /remoteUI\?\.dirty\(\)/);
 });
 
 // ——— À l'écran : le menu du modèle ———

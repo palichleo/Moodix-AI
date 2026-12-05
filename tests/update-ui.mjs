@@ -152,7 +152,10 @@ test('download failure keeps configuration, file selection and composer controls
     // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
     tuneFilms() {},
     assetsUI: { setBusy() {} },
-    settingsGuard: { isDirty: () => false },
+    // (0.6.800) The settings close and keep what they hold in hand before an update: nothing here.
+    leaveSettings: async () => {},
+    // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
+    engineControls() {},
     compactSession: module.compactSession,
     state,
     $: get,
@@ -258,4 +261,85 @@ test('what an update or « Redémarrer » keeps of the page: the revision read, 
   reloading.keepForReload();
   const tab = JSON.parse(stored.get('reprise'));
   assert.deepEqual([tab.projectId, tab.videos, tab.images], ['voyage-2', [video], [image]]);
+});
+
+test('(0.6.803) the block of the update: two fixed rows in every state, a few words on one line', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
+  const [source, html, css] = await Promise.all([read('app.js'), read('index.html'), read('moodix.css')]);
+  // The page: the name on its row, then one row that holds the line of the state and the offer, in the same cell.
+  const at = html.indexOf('<section id="settings-update"'),
+    block = html.slice(at, html.indexOf('</section>', at));
+  assert.match(block, /^<section[^>]*><p class="settings-update-name">.*<\/p><div class="settings-update-row">/);
+  const row = block.slice(block.indexOf('<div class="settings-update-row">'));
+  assert.ok(row.indexOf('class="settings-update-line"') < row.indexOf('id="settings-update-offer"'));
+  assert.match(row, /id="settings-update-checked"[\s\S]*id="settings-update-check"[\s\S]*id="settings-update-install"/);
+  const rule = selector => {
+    const at = css.indexOf(selector + ' {');
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('#settings .settings-update-row'), /grid-template: 32px \/ minmax\(0, 1fr\)/);
+  assert.match(rule('#settings .settings-update-row > *'), /grid-area: 1 \/ 1/);
+  assert.match(rule('#settings .settings-update-name'), /height: 17px[\s\S]*white-space: nowrap/);
+  assert.match(rule('#settings .settings-update-line small'), /white-space: nowrap[\s\S]*text-overflow: ellipsis/);
+  // What is not shown keeps its place: the dot of an update, the line under « Mettre à jour Moodix ».
+  assert.match(rule('#settings .settings-update-dot'), /visibility: hidden/);
+  assert.match(
+    rule('#settings .settings-update:has(#settings-update-offer:not([hidden])) .settings-update-line'),
+    /visibility: hidden/,
+  );
+  // The words (app.js): short, the whole sentence in the bubble.
+  const nodes = new Map();
+  const get = id => {
+    if (!nodes.has(id))
+      nodes.set(id, {
+        textContent: '',
+        hidden: false,
+        disabled: false,
+        dataset: {},
+        title: '',
+        classList: { toggle() {} },
+        setAttribute() {},
+      });
+    return nodes.get(id);
+  };
+  let answer = () => Response.json({ available: false });
+  const state = { version: '0.6.803' },
+    context = { $: get, state, api: async () => answer(), Date };
+  const from = source.indexOf('function newerThanInstalled('),
+    start = source.indexOf('async function checkUpdates(');
+  runInNewContext(
+    source.slice(from, source.indexOf('\n}', from) + 2) +
+      source.slice(start, source.indexOf('\n}', start) + 2) +
+      ';this.checkUpdates = checkUpdates;',
+    context,
+  );
+  const line = get('settings-update-checked'),
+    said = () => [get('settings-update').dataset.state, line.textContent, line.dataset.tip];
+  // Looking: said at once, and the button held.
+  let reached;
+  answer = () => new Promise(resolve => (reached = resolve));
+  const looking = context.checkUpdates({ refresh: true });
+  assert.deepEqual(said(), ['checking', 'Recherche…', 'Recherche d’une mise à jour de Moodix…']);
+  assert.equal(get('settings-update-check').disabled, true);
+  reached(Response.json({ available: false }));
+  await looking;
+  assert.deepEqual([said()[0], said()[2], get('settings-update-check').disabled], ['current', undefined, false]);
+  assert.match(line.textContent, /^À jour · vérifié à \d\d:\d\d$/);
+  assert.equal(get('settings-update-offer').hidden, true);
+  // A look that failed.
+  answer = () => Promise.reject(new TypeError('offline'));
+  await context.checkUpdates({ refresh: true });
+  assert.deepEqual(said(), ['current', 'Vérification impossible', 'Vérification impossible (hors ligne ?)']);
+  // An update: the offer in the place of the line, which says nothing.
+  answer = () => Response.json({ available: true, version: '0.6.999' });
+  await context.checkUpdates({ refresh: true });
+  assert.deepEqual(said(), ['available', '', undefined]);
+  const text = id => get(id).textContent;
+  assert.deepEqual(
+    [get('settings-update-offer').hidden, text('settings-version'), text('settings-update-status')],
+    [false, '0.6.999', ' est disponible'],
+  );
 });

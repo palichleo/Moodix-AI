@@ -1251,47 +1251,6 @@ dialog::backdrop {
   --update-light: #91c9f2;
 }
 
-#settings-unsaved {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: 440px;
-  max-width: calc(100% - 32px);
-  height: fit-content;
-  min-height: 0;
-  max-height: calc(100dvh - 32px);
-  padding: 25px;
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  box-shadow: 0 20px 70px var(--shadow);
-}
-#settings-unsaved h2 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 550;
-  letter-spacing: -0.4px;
-}
-#settings-unsaved p {
-  font-size: var(--size-1);
-  line-height: 1.7;
-  color: var(--muted);
-  margin: 15px 0 21px;
-}
-.unsaved-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.unsaved-actions button {
-  font-size: var(--size-1);
-  min-height: 36px;
-  padding: 8px 10px;
-}
-.unsaved-actions #settings-discard {
-  color: var(--danger);
-}
-
 /* The scrollable transcript and the composer share their width and horizontal gutters. */
 :root {
   --chat-fade: 18px;
@@ -2609,10 +2568,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   padding: 18px 22px;
   scrollbar-width: thin;
 }
-#settings-form .settings-footer {
-  position: static;
-  padding: 11px 18px 12px 22px;
-}
 .settings-panel:focus {
   outline: none;
 }
@@ -2780,9 +2735,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   }
   #settings-form .settings-body {
     padding: 12px;
-  }
-  #settings-form .settings-footer {
-    padding: 10px 14px;
   }
   .components-list {
     grid-template-columns: minmax(0, 1fr);
@@ -13785,7 +13737,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   --set-head: 52px;
   --set-group: 16px;
   --set-pad: 26px 44px 20px;
-  --set-foot: 72px;
   width: min(1180px, calc(100% - 32px));
   height: min(796px, calc(100dvh - 32px));
   padding: 0;
@@ -13802,11 +13753,10 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 #settings #settings-form:not([hidden]) {
   display: grid;
+  /* (0.6.800) No foot: the settings save themselves, the page has their whole height. */
   grid-template-columns: 252px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) var(--set-foot);
-  grid-template-areas:
-    'side body'
-    'side foot';
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'side body';
   height: 100%;
 }
 /* La colonne de gauche. */
@@ -13938,48 +13888,83 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 /* En bas à gauche : Moodix, sa version et « À jour · vérifié à 06:40 » avec le bouton rond pour chercher ; ou un
    point d'accent, « Moodix 0.6.660 est disponible » et « Mettre à jour Moodix » de toute la largeur. */
-#settings .settings-update {
+/* (0.6.800) Au-dessus, la pastille d'un travail en cours (work-miniature.mjs) : elle prend sur le vide de la
+   colonne, et ne déplace ni les onglets ni la mise à jour. */
+#settings .settings-work {
+  display: flex;
+  flex-direction: column;
   margin-top: auto;
+  min-height: 0;
+}
+#settings .settings-work > .work-mini.is-foot {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 8px 0 0;
+}
+/* (0.6.803) Le bloc garde sa taille et sa place dans tous ses états (Léo, 05/12 : « rien autour ne bouge ») : deux
+   rangées fixes. La première, « Moodix 0.6.803 » sur une ligne (et « est disponible », son point d'accent à la
+   suite). La seconde, 32 px : « À jour · vérifié à 06:40 » et le bouton rond, ou « Mettre à jour Moodix » à leur
+   place, dans la même case. Avant : 58 px à jour, 74 px pendant la recherche (son texte passait à la ligne), 83 px
+   quand une mise à jour était disponible. Un texte trop long est coupé d'une ellipse, entier dans sa bulle. */
+#settings .settings-update {
+  margin-top: 10px;
   padding: 12px;
   border-radius: 11px;
   background: var(--set-field);
   box-shadow: inset 0 0 0 1px var(--set-pick);
 }
-#settings .settings-update-line {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    'dot name check'
-    'dot when check';
-  align-items: center;
-  column-gap: 8px;
-}
-#settings .settings-update-dot {
-  grid-area: dot;
-  display: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 #settings .settings-update-name {
-  grid-area: name;
+  height: 17px;
   margin: 0;
+  overflow: hidden;
   color: var(--text-1);
-  font: 400 13px/1.3 var(--font-ui);
+  font: 400 13px/17px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 #settings .settings-update-version {
   font: 400 12px/1 var(--font-mono);
 }
+#settings .settings-update-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  visibility: hidden;
+}
+#settings .settings-update[data-state='available'] .settings-update-dot {
+  visibility: visible;
+}
+#settings .settings-update-row {
+  display: grid;
+  grid-template: 32px / minmax(0, 1fr);
+  margin-top: 10px;
+}
+#settings .settings-update-row > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+#settings .settings-update-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 #settings .settings-update-line small {
-  grid-area: when;
-  margin-top: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-3);
   font: 400 12px/1.3 var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 #settings .settings-update-check {
-  grid-area: check;
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -14006,14 +13991,9 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
     transform: rotate(360deg);
   }
 }
-#settings .settings-update[data-state='available'] .settings-update-line {
-  grid-template-areas: 'dot name name';
-}
-#settings .settings-update[data-state='available'] .settings-update-dot {
-  display: block;
-}
-#settings .settings-update[data-state='available'] :is(.settings-update-line small, .settings-update-check) {
-  display: none;
+/* « Mettre à jour Moodix » prend la place de la seconde rangée, qui reste là sans se voir. */
+#settings .settings-update:has(#settings-update-offer:not([hidden])) .settings-update-line {
+  visibility: hidden;
 }
 #settings .settings-update-install {
   display: flex;
@@ -14023,7 +14003,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 100%;
   height: 32px;
   min-height: 0;
-  margin-top: 10px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
@@ -14521,8 +14500,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   overflow: hidden;
   border-radius: 2px;
 }
-#settings .live-band-piece,
-#settings .live-keys i {
+#settings .live-band-piece {
   background: var(--text-3);
 }
 #settings .live-band-piece {
@@ -14531,10 +14509,28 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 3px;
   opacity: 0.85;
 }
-#settings :is(.live-band-piece, .live-keys i)[data-who='ai'] {
+#settings .live-band-piece[data-who='ai'] {
   background: var(--accent);
 }
-#settings :is(.live-band-piece, .live-keys i)[data-who='creation'] {
+#settings .live-band-piece[data-who='creation'] {
+  background: var(--ivory);
+}
+/* (0.6.802) La légende sous les courbes est partie : la bulle de la courbe dit qui tenait la carte, une ligne par
+   couleur de la bande (help-tips.mjs, data-tip-lines). */
+.help-line[class*='is-who-']::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: var(--text-3);
+  vertical-align: middle;
+}
+.help-line.is-who-ai::before {
+  background: var(--accent);
+}
+.help-line.is-who-creation::before {
   background: var(--ivory);
 }
 #settings .live-graph-foot {
@@ -14546,72 +14542,44 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-#settings .live-keys {
-  display: flex;
-  gap: 18px;
-  margin: 0;
-  padding: 0 0 10px;
-  color: var(--text-3);
-  font: 400 12px/1.2 var(--font-ui);
-}
-#settings .live-keys span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-#settings .live-keys i {
-  width: 10px;
-  height: 3px;
-  border-radius: 2px;
-}
-/* Ce qui fait tourner Moodix : une ligne par moteur, sa version en mono, « À jour » ou son bouton. */
+/* Ce qui fait tourner Moodix : une ligne par moteur. (0.6.802) Son nom, sa version en mono à la suite, son état en
+   un mot à droite ; le reste (chemin, bibliothèques, état de l'environnement) dans la bulle du nom. */
 #settings .engine-line {
   min-height: 46px;
 }
+#settings .engine-name {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  border-radius: 4px;
+}
+#settings .engine-version {
+  margin-left: 10px;
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .engine-version:empty {
+  display: none;
+}
+/* Le rond du LLM (prêt, arrêté, en charge) : un signe, son mot dans la bulle. */
+#settings .engine-name .runtime-status {
+  display: inline-flex;
+  align-self: center;
+  margin-left: 10px;
+}
+#settings .engine-name .runtime-status .dot {
+  width: 6px;
+  height: 6px;
+}
+/* Ce que llama.cpp fait en ce moment (une installation, ce qu'elle a donné) : sous son nom, sur une ligne. */
 #settings .engine-line .settings-row-name small {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#settings .engine-version {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-#settings .engine-version:not(:empty) + span:not(:empty)::before {
-  content: ' · ';
-}
-#settings .engine-status:empty {
+#settings .engine-line .settings-row-name small:empty {
   display: none;
-}
-#settings .engine-name .runtime-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 10px;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-}
-#settings .engine-name .runtime-status .dot {
-  width: 6px;
-  height: 6px;
-}
-#settings input#engine-path {
-  width: 100%;
-  min-height: 0;
-  height: 20px;
-  margin-top: 1px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-3);
-  font: 400 12px/20px var(--font-mono);
-}
-#settings input#engine-path:focus-visible {
-  padding: 0 6px;
-  background: var(--set-field);
-  color: var(--text-1);
 }
 #settings .engine-ok {
   display: inline-flex;
@@ -14630,6 +14598,20 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 #settings .engine-ok[data-state='problem'] {
   color: var(--warning);
+}
+#settings .engine-ok[data-state='off'] {
+  color: var(--text-3);
+}
+#settings .engine-ok[data-state='news'] {
+  color: var(--accent);
+}
+/* (0.6.802) Grisé avec sa raison (app.js, greyed) : le bouton reste sous le pointeur et au clavier, pour sa bulle. */
+#settings :is(.settings-row-actions, .settings-head-actions) > button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .settings-head-button[aria-disabled='true']:hover {
+  color: var(--text-2);
 }
 /* Les journaux : le texte du moteur défile en lui-même, dans sa carte. */
 #settings .engine-logs {
@@ -14665,9 +14647,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   }
   #settings .live-graph-foot {
     margin-top: 3px;
-  }
-  #settings .live-keys {
-    padding-bottom: 4px;
   }
   #settings .engine-line {
     min-height: 38px;
@@ -15057,6 +15036,52 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+/* (0.6.801) Sous la ligne du Watermark de Paramètres › Génération, ses trois exemples (Léo, 05/12) : la même image,
+   le watermark posé comme le moteur le pose, celui choisi cerné de l'accent ; un clic sur un exemple le choisit.
+   Aucun mot dessous : la ligne au-dessus les dit, dans le même ordre, et ils sont alignés sous elle. Fenêtre
+   basse : l'image plus petite, et plus encore quand les Paramètres disent deux choses au-dessus de la page (une
+   création en cours et un refus), pour que la page ne défile jamais. */
+#settings .watermark-examples {
+  --example: 112px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 2px 0 14px;
+}
+#settings .watermark-example {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  line-height: 0;
+}
+#settings .watermark-example .watermark-frame {
+  --s: var(--example);
+  width: calc(var(--s) * 16 / 9);
+}
+#settings .watermark-example[data-watermark='eclipse-nom'] .watermark-mark {
+  right: calc(var(--s) * 0.04);
+  bottom: calc(var(--s) * 0.035);
+  width: calc(var(--s) * 0.21);
+}
+#settings .watermark-example:hover .watermark-frame {
+  border-color: rgba(238, 232, 222, 0.34);
+}
+#settings .watermark-example[aria-pressed='true'] .watermark-frame {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+@media (max-height: 760px) {
+  #settings .watermark-examples {
+    --example: 92px;
+    padding-bottom: 12px;
+  }
+  #settings-body:has(> #config-error:not([hidden])):has(> #settings-held:not([hidden])) .watermark-examples {
+    --example: 60px;
+  }
+}
 .room-dose {
   display: flex;
   align-items: center;
@@ -15081,9 +15106,9 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   display: flex;
   justify-content: flex-start;
 }
-/* The foot: « Rétablir les réglages par défaut » on the Interface tab, Annuler, Enregistrer. */
+/* The foot of the page of a model (« Remettre les valeurs de base », « Enregistrer »). (0.6.800) The settings have
+   none any more: they save themselves. */
 #settings .settings-footer {
-  grid-area: foot;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -15108,32 +15133,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 14px;
   height: 14px;
 }
-.settings-cancel {
-  min-height: 0;
-  padding: 10px 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 15px/1 var(--font-ui);
-}
-.settings-cancel:hover {
-  color: var(--text-1);
-}
-#settings #save-config {
-  height: 40px;
-  min-height: 0;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--on-accent, #171320);
-  font: 500 15px/1 var(--font-ui);
-}
 @media (max-width: 760px) {
   #settings #settings-form:not([hidden]) {
     grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-    grid-template-areas: 'title' 'search' 'tabs' 'body' 'foot';
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas: 'title' 'search' 'tabs' 'body';
     background: none;
   }
   #settings .settings-tabs {
@@ -15210,28 +15214,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border: 0;
   background: var(--set-pick);
 }
-/* Le pied : Annuler, Enregistrer. */
-#settings #settings-form > .settings-footer {
-  grid-area: foot;
-  position: static;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-  margin: 0;
-  padding: 0 28px 0 44px;
-  border-top: 1px solid var(--set-split);
-  background: transparent;
-}
-#settings #settings-form .settings-cancel {
-  padding: 8px 6px;
-  font: 400 13px/1 var(--font-ui);
-}
-#settings #save-config {
-  height: 38px;
-  padding: 0 18px;
-  font: 500 14px/1 var(--font-ui);
-}
 /* (0.6.652) La recherche (planche « La recherche ») : « 4 réglages pour « localiser » », une carte, une ligne par
    endroit : son chemin en mono, son nom et le mot souligné de l'accent, ce qu'il fait, « Ouvrir ». */
 #settings.is-searching .settings-panel {
@@ -15304,7 +15286,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
     --set-head: 40px;
     --set-group: 8px;
     --set-pad: 16px 36px 12px;
-    --set-foot: 60px;
   }
   #settings .settings-side {
     padding: 18px 12px 12px;
@@ -15329,8 +15310,8 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 @media (max-width: 760px) {
   #settings #settings-form:not([hidden]) {
     grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'side' 'body' 'foot';
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'side' 'body';
   }
   #settings .settings-tabs {
     flex-direction: row;

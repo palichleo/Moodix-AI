@@ -29,13 +29,19 @@ async function pickerUI() {
     return nodes.get(id);
   };
   const buttons = ['engine', 'model', 'projector'].map(kind => ({ dataset: { fileKind: kind }, disabled: false }));
-  const requests = [];
+  const requests = [],
+    kept = [];
   const state = { operation: false, config: { modelPath: 'saved.gguf' }, status: {} };
   const context = {
     ...sessionCopies,
     $,
     state,
-    settingsGuard: { markSaved() {} },
+    // (0.6.800) The settings save themselves: nothing waits here, and a file chosen is kept at once.
+    settingsAutosave: { flush: () => Promise.resolve() },
+    keepSetting: name => kept.push(name),
+    // (0.6.802) A button greyed with its reason (« Localiser le mien » while the LLM runs) opens nothing.
+    isGreyed: button => button.greyed === true,
+    showPathEnds() {},
     applyModelLibrary() {
       $('model-path').value = state.config.modelPath;
     },
@@ -43,7 +49,7 @@ async function pickerUI() {
     settingsTabs: { opened() {} },
     AbortController,
     tokenControls: { setValues() {} },
-    workflowsUI: { refresh: async () => {}, cancelSettings() {} },
+    workflowsUI: { refresh: async () => {}, cancelSettings() {}, values: () => ({}) },
     computeControls: { setValues() {} },
     notice() {},
     updateControls() {},
@@ -71,14 +77,14 @@ async function pickerUI() {
   };
   const open = source.slice(
     source.indexOf('function openSettings()'),
-    source.indexOf('async function saveConfiguration()'),
+    source.indexOf('async function shutdownApplication('),
   );
   const start = source.indexOf('let filePickerController = null;');
   const handlers = source.slice(start, source.indexOf("$('settings-open').onclick"));
   runInNewContext(open + '\n' + handlers + '\nthis.openSettings=openSettings;', context);
   context.openSettings();
   await new Promise(setImmediate);
-  return { $, state, context, buttons, requests };
+  return { $, state, context, buttons, requests, kept };
 }
 
 test('closing settings cancels browsing and an old result cannot overwrite reopened settings', async () => {
@@ -104,18 +110,21 @@ test('late errors after closing settings stay out of the new dialog', async () =
 });
 
 test('cancellation preserves a typed path; successful browse changes only the chosen field', async () => {
-  const { $, buttons, requests } = await pickerUI();
+  const { $, buttons, requests, kept } = await pickerUI();
   $('model-path').value = 'unsaved.gguf';
   $('engine-path').value = 'engine.exe';
   const canceled = buttons[1].onclick();
   requests[0].resolve(null);
   await canceled;
   assert.equal($('model-path').value, 'unsaved.gguf');
+  // (0.6.800) Nothing chosen, nothing to keep; a file chosen is kept at once, by the part of its field.
+  assert.deepEqual(kept, []);
   const selected = buttons[2].onclick();
   requests[1].resolve('vision.gguf');
   await selected;
   assert.equal($('projector-path').value, 'vision.gguf');
   assert.equal($('engine-path').value, 'engine.exe');
+  assert.deepEqual(kept, ['llm']);
 });
 
 test('opening already visible settings preserves unsaved paths and duplicate browse clicks do nothing', async () => {
@@ -128,6 +137,15 @@ test('opening already visible settings preserves unsaved paths and duplicate bro
   assert.equal(requests.length, 1);
   requests[0].resolve(null);
   await pending;
+  // (0.6.802) Greyed with its reason (the LLM runs), « Localiser le mien » opens no picker; in reach again, it does.
+  buttons[0].greyed = true;
+  await buttons[0].onclick();
+  assert.equal(requests.length, 1);
+  buttons[0].greyed = false;
+  const again = buttons[0].onclick();
+  assert.equal(requests.length, 2);
+  requests[1].resolve(null);
+  await again;
 });
 
 test('a delayed close event from the old dialog cannot cancel a new file selection', async () => {

@@ -1355,9 +1355,10 @@ test('the page of a model has no « Fixe » nor « Assistant » to press and say
   assert.doesNotMatch(ui, /'-policy-'|'-min-'|'-max-'|'-use-default-'/);
 });
 
-test('Paramètres closed without « Enregistrer »: every field of Génération it saves is watched, a change of one alone is asked about', () => {
-  // (0.6.94) Six were not: « Demander avant de remplacer un personnage » and five folders.
-  // What « Enregistrer » sends of Génération (native-workflow-ui.mjs, values() and folderControls).
+test('(0.6.800) the settings save themselves: every field of Génération the server keeps is kept as it changes', () => {
+  // (0.6.94) Six were not watched by the question of the settings: « Demander avant de remplacer un personnage » and
+  // five folders. (0.6.800) No question any more: each is kept at its change (a switch) or once left (a folder).
+  // What is sent of Génération (native-workflow-ui.mjs, values() and folderControls).
   // (0.6.664) « Activer la génération locale » and « Demander avant de remplacer un personnage » left the settings.
   const saved = [
     'generation-auto',
@@ -1381,14 +1382,20 @@ test('Paramètres closed without « Enregistrer »: every field of Génération 
     assert.match(html, new RegExp(`id="${id}"`), id);
     assert.match(ui, new RegExp(`'${id}'`), `${id} is read by values()`);
   }
-  // What the guard of the settings compares before closing them (app.js, setupSettingsGuard).
+  // What the page keeps as it changes (app.js: the switches at their change, the folders once their field is left).
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'),
-    list = app.match(/const settingsGuard = setupSettingsGuard\(\{[\s\S]*?fields: \[([\s\S]*?)\]\.map/)[1],
-    watched = [...list.matchAll(/'([a-z-]+)'/g)].map(match => match[1]);
-  assert.deepEqual(
-    saved.filter(id => !watched.includes(id)),
-    [],
+    listed = name =>
+      [...app.match(new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\];'))[1].matchAll(/'([a-z-]+)'/g)].map(
+        match => match[1],
+      );
+  assert.deepEqual([...listed('GENERATION_SWITCHES'), ...listed('GENERATION_FOLDERS')], saved);
+  assert.ok(
+    app.includes(
+      'for (const id of GENERATION_SWITCHES) ' +
+        "$(id)?.addEventListener?.('change', () => void keepSetting('generation'));",
+    ),
   );
+  assert.ok(app.includes("...GENERATION_FOLDERS.map(id => [$(id), 'generation']),"));
   // The folders of values() are all there, and nothing else is saved of Génération.
   const folders = [...ui.match(/const folderControls = \{([\s\S]*?)\};/)[1].matchAll(/\['([a-z-]+)'/g)].map(match => match[1]);
   assert.equal(folders.length, 8);

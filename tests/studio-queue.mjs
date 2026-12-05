@@ -284,6 +284,8 @@ async function chatOfPage() {
     DICTATING,
     // (0.6.657) No page of a LLM open here (Paramètres › Moodix AI).
     llmPageIsActive: () => false,
+    // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
+    engineControls() {},
   };
   runInNewContext(
     [

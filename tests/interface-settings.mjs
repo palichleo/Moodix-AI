@@ -43,8 +43,11 @@ function fixture(t) {
     globalThis.document = previous;
   });
   const sent = [],
+    // (0.6.800) What the settings are told to keep: each choice at once, the dose once its slider is let go.
+    told = [],
     root = { dataset: {}, style: { setProperty: (name, value) => applied.push([name, value]) } },
     ui = setupInterfaceSettings({
+      onChange: () => told.push(root.dataset.room + ' ' + $('room-dose').value),
       $,
       node: (...args) => new Element(...args),
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
@@ -54,7 +57,7 @@ function fixture(t) {
   // (0.6.653) A choice says its name in its own words (a scene or a small screen, the name under it).
   const named = item => item.textContent || item.children.map(named).join(''),
     chosen = id => named($(id).children.find(item => item.attributes['aria-checked'] === 'true') ?? { children: [] });
-  return { ui, $, root, chosen, named, sent };
+  return { ui, $, root, chosen, named, sent, told };
 }
 
 test('Éclairage: « Lumière » is « Dernière prise » unless the user chooses « Irisée »; with it, « Sources » fades and cannot be used', async t => {
@@ -89,9 +92,34 @@ test('Éclairage: « Lumière » is « Dernière prise » unless the user choose
   $('room-reset').onclick();
   assert.equal(root.dataset.lighting, 'prise');
   assert.equal($('room-sources').marks.has('is-faded'), false);
-  // Closed without « Enregistrer »: what was kept.
+  // Its save refused (0.6.800: no « Enregistrer », the settings take it back): what was kept.
   ui.revert();
   assert.equal(root.dataset.lighting, 'irisee');
+});
+
+test('(0.6.800) each choice of the room is told at once; the dose of the grain follows its slider and is told once let go', t => {
+  const { ui, $, root, told } = fixture(t);
+  $('room-choices').children[1].onclick();
+  const room = root.dataset.room;
+  assert.deepEqual(told, [room + ' 40']);
+  // The slider moves: the page follows it, nothing is told yet.
+  for (const dose of ['45', '52', '60']) {
+    $('room-dose').value = dose;
+    $('room-dose').oninput();
+  }
+  assert.equal($('room-dose-value').textContent, '60 %');
+  assert.equal(told.length, 1);
+  assert.equal(ui.dirty(), true);
+  // Let go: told once, with where it stopped.
+  $('room-dose').onchange();
+  assert.deepEqual(told, [room + ' 40', room + ' 60']);
+  // « Rétablir les réglages par défaut »: a choice as another.
+  $('room-reset').onclick();
+  assert.equal(told.length, 3);
+  // Read again from the server, or taken back after a refusal: nothing to keep, nothing told.
+  ui.revert();
+  ui.load({});
+  assert.equal(told.length, 3);
 });
 
 test('the server keeps « Irisée » when it is chosen, and the light of the last take otherwise', async t => {

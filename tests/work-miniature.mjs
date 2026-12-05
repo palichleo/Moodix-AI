@@ -232,7 +232,7 @@ test('the miniature says a failure, a cancellation, and an answer made of words 
   assert.equal(mini.phase, 'answered');
 });
 
-test('the miniature folds into a pill the browser keeps; in the foot of the Paramètres it is that pill, then back in its corner', () => {
+test('the miniature folds into a pill the browser keeps; in the Paramètres it is that pill, then back in its corner', () => {
   const kept = new Map(),
     storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
   const { mini, page, drawn, part } = miniature({ storage });
@@ -245,12 +245,13 @@ test('the miniature folds into a pill the browser keeps; in the foot of the Para
   assert.equal(part('work-mini-fold').getAttribute('aria-label'), 'Agrandir la miniature');
   // The next page opens it folded, as it was left.
   assert.equal(miniature({ storage }).mini.folded, true);
-  // In the foot of the Paramètres (a window above the page), then back in the page.
-  const foot = node('footer', 'settings-footer');
+  // In the Paramètres (a window above the page; since 0.6.800 at the bottom of their left column, their foot gone
+  // with « Enregistrer »), then back in the page.
+  const foot = node('div', 'settings-work');
   mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
   mini.place(foot);
   assert.equal(mini.element.parentNode, foot);
-  assert.equal(foot.children[0], mini.element, 'at the left of « Annuler » and « Enregistrer »');
+  assert.equal(foot.children[0], mini.element, 'the first thing of its place');
   assert.equal(mini.element.classList.contains('is-foot'), true);
   mini.place('corner');
   assert.equal(mini.element.parentNode, page);
@@ -351,8 +352,8 @@ function appPart(from, to) {
 // (0.6.478) `studio`: more of the Studio (its queue); `elements`: more of the page, by their id; `page`: its document.
 function shownPage({ studio = {}, elements = {}, page = { body: { dataset: {} } } } = {}) {
   const { mini, part } = miniature(),
-    foot = node('footer', 'settings-footer'),
-    settings = { open: false, querySelector: selector => (selector === '.settings-footer' ? foot : null) },
+    foot = node('div', 'settings-work'),
+    settings = { open: false, querySelector: selector => (selector === '.settings-work' ? foot : null) },
     watched = [],
     // A proposal of Moodix AI waiting in the Studio of the work's conversation.
     held = { waiting: false };
@@ -418,7 +419,7 @@ test('in the conversation of its work, its Chat as its Studio, the miniature nev
     assert.equal(mini.element.hidden, false, 'in the ' + view + ' of another');
     assert.equal(part('work-mini-said').textContent, 'Génération · 3/8');
   }
-  // The Paramètres, over its conversation: the pill in their foot.
+  // The Paramètres, over its conversation: the pill in their left column.
   state.conversationId = WORK.conversationId;
   settings.open = true;
   sync();
@@ -597,7 +598,7 @@ test('(0.6.478) under the take, what waits in its order: a line each, its cross;
   part('work-mini-fold').onclick();
   assert.deepEqual([kind.textContent, kind.classList.contains('is-count')], ['Image · Krea 2', false]);
   // In the foot of the Paramètres it is the pill too (the maquette's 6d): it says so there, its corner left open.
-  mini.place(node('footer', 'settings-footer'));
+  mini.place(node('div', 'settings-work'));
   assert.deepEqual([kind.textContent, mini.element.classList.contains('has-count')], ['2 en attente', true]);
   mini.place('corner');
   assert.deepEqual([kind.textContent, mini.folded], ['Image · Krea 2', false]);

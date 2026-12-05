@@ -1,8 +1,8 @@
 /**
  * The Interface tab of the settings (parametres-maquette.md; captures 45 and 46): the room and its
- * light and grain, applied at once on the page (room.mjs, applyRoom); « Enregistrer » keeps them
- * with the other preferences, « Annuler » or closing goes back to what was kept, « Rétablir les
- * réglages par défaut » puts the defaults in hand. Grain « Non » fades Dose, Mouvement, Filtres.
+ * light and grain, applied at once on the page (room.mjs, applyRoom) and, since 0.6.800, kept at
+ * once with the other preferences (`onChange`: the settings save themselves); « Rétablir les
+ * réglages par défaut » puts the defaults back. Grain « Non » fades Dose, Mouvement, Filtres.
  * Éclairage (18/11, lumiere-irisee-maquette.md): « Lumière », Dernière prise (the default) or
  * Irisée; « Sources », those of the light of the last take, faded and out of reach with Irisée.
  * (0.6.187) Watermark (watermark-maquette.md, capture 93): the one of the videos that go out of Moodix,
@@ -42,6 +42,9 @@ export function setupInterfaceSettings({
   root = globalThis.document?.documentElement,
   panel = () => $('settings-panel-interface'),
   watermarks = 'segments',
+  // (0.6.800) Told at each choice made (the dose of the grain: once its slider is let go): in Paramètres, where the
+  // settings save themselves, it is kept at once. The first launch keeps it at « Continuer », and gives none.
+  onChange = () => {},
 }) {
   let saved = roomSettings(),
     current = roomSettings(),
@@ -67,6 +70,18 @@ export function setupInterfaceSettings({
       }),
     );
     box.setAttribute('aria-disabled', String(off));
+  }
+  /** The picture of a watermark: the same dusk, the watermark laid on it as the engine lays it (none on « Aucun »). */
+  function picture(id) {
+    const frame = node('span', 'watermark-frame');
+    if (id !== 'aucun') {
+      const laid = node('img', 'watermark-mark');
+      laid.src = `/assets/watermark-${id}.svg`;
+      laid.alt = '';
+      laid.draggable = false;
+      frame.append(laid);
+    }
+    return frame;
   }
   function paint() {
     // FOND: the six rooms, each a small screen of Moodix in its colours, its name under it.
@@ -118,6 +133,22 @@ export function setupInterfaceSettings({
       const box = $('watermark-choices');
       segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
       [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
+      // (0.6.801) Under that line, its three examples (Léo, 05/12, on 0.6.780: « remets les trois exemples »): the
+      // picture of each, in the order of the words above. A click on one chooses it, as its word does; pressed or
+      // not, never a second group of choices for a screen reader.
+      $('watermark-examples')?.replaceChildren(
+        ...WATERMARKS.map(id => {
+          const example = node('button', 'watermark-example');
+          example.type = 'button';
+          example.dataset.watermark = id;
+          example.setAttribute('aria-label', 'Exemple : ' + WATERMARK_NAMES[id]);
+          example.setAttribute('aria-pressed', String(mark === id));
+          example.title = WATERMARK_NAMES[id];
+          example.append(picture(id));
+          example.onclick = () => change({}, id);
+          return example;
+        }),
+      );
       return;
     }
     // (0.6.187) On the first launch, the three watermarks, each on its picture, its name under it (moodix.css,
@@ -125,18 +156,11 @@ export function setupInterfaceSettings({
     $('watermark-choices').replaceChildren(
       ...WATERMARKS.map(id => {
         const choice = node('button', 'watermark-choice'),
-          frame = node('span', 'watermark-frame');
+          frame = picture(id);
         choice.type = 'button';
         choice.dataset.watermark = id;
         choice.setAttribute('role', 'radio');
         choice.setAttribute('aria-checked', String(mark === id));
-        if (id !== 'aucun') {
-          const laid = node('img', 'watermark-mark');
-          laid.src = `/assets/watermark-${id}.svg`;
-          laid.alt = '';
-          laid.draggable = false;
-          frame.append(laid);
-        }
         choice.append(frame, node('span', 'watermark-name', WATERMARK_NAMES[id]));
         choice.onclick = () => change({}, id);
         return choice;
@@ -150,13 +174,14 @@ export function setupInterfaceSettings({
    */
   function held() {
     const active = globalThis.document?.activeElement;
-    for (const id of ['room-choices', 'room-lighting', 'room-light', 'room-grain', 'room-motion', 'room-filters', 'watermark-choices']) {
-      const at = active ? [...($(id).children ?? [])].indexOf(active) : -1;
+    const groups = ['room-choices', 'room-lighting', 'room-light', 'room-grain', 'room-motion', 'room-filters'];
+    for (const id of [...groups, 'watermark-choices', 'watermark-examples']) {
+      const at = active ? [...($(id)?.children ?? [])].indexOf(active) : -1;
       if (at >= 0) return () => $(id).children[at]?.focus?.();
     }
     return null;
   }
-  function change(patch, watermark = mark) {
+  function change(patch, watermark = mark, { moving = false } = {}) {
     current = roomSettings({ ...current, ...patch });
     mark = watermarkSetting(watermark);
     if (root) applyRoom(current, root);
@@ -165,8 +190,11 @@ export function setupInterfaceSettings({
     const back = held();
     paint();
     back?.();
+    if (!moving) onChange();
   }
-  $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) });
+  // Seen on the page as the slider moves, a choice made once it is let go.
+  $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) }, mark, { moving: true });
+  $('room-dose').onchange = () => onChange();
   // (The first launch has no « Rétablir les réglages par défaut ».) (0.6.653) The room only: the watermark is in
   // Paramètres › Génération now, and a button of Interface does not change what another tab shows.
   if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] });
@@ -194,7 +222,7 @@ export function setupInterfaceSettings({
       // (0.6.591) What the server keeps now: the first launch hands it to Paramètres › Interface.
       return preferences;
     },
-    /** Closed without « Enregistrer »: the page as it was. */
+    /** What is kept, on the page again (a save refused). */
     revert() {
       current = roomSettings(saved);
       mark = savedMark;

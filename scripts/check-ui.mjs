@@ -6923,7 +6923,7 @@ try {
     }, () =>
       js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' &&
         document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
-        document.activeElement === document.getElementById('engine-path') && document.getElementById('settings-search').value === ''`), { within: 1500 });
+        document.activeElement === document.getElementById('engine-locate') && document.getElementById('settings-search').value === ''`), { within: 1500 });
     await run('Paramètres : « ‹ Application » ramène à l’onglet, le focus sur « Ouvrir »', () =>
       click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'), () =>
       js(`document.getElementById('settings-panel-application').dataset.page === '' &&
@@ -6956,7 +6956,79 @@ try {
         }
         return true;
       });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    // (0.6.803) The block of the update keeps its size and its place in every state (Léo, 05/12: « rien autour ne
+    // bouge »): up to date, looking, available, installing (its button greyed), a look that failed. Measured: the
+    // block, its two rows and the last tab above it, to the pixel. `/api/updates` answered by the page for each state.
+    {
+      const measure = `(() => {
+          const box = document.getElementById('settings-update'), at = box.getBoundingClientRect(),
+            tab = document.getElementById('settings-tab-application').getBoundingClientRect(),
+            name = box.querySelector('.settings-update-name').getBoundingClientRect(),
+            seen = [...box.querySelectorAll('small, button')].filter(item => item.getClientRects().length && getComputedStyle(item).visibility !== 'hidden'),
+            inside = seen.every(item => { const r = item.getBoundingClientRect();
+              return r.left >= at.left - 0.5 && r.right <= at.right + 0.5 && r.top >= at.top - 0.5 && r.bottom <= at.bottom + 0.5; }),
+            side = document.querySelector('#settings .settings-side');
+          return { state: box.dataset.state, box: [at.left, at.top, at.width, at.height].map(Math.round).join(' '),
+            tab: Math.round(tab.bottom), name: Math.round(name.top), inside, lines: Math.round(name.height),
+            still: side.scrollHeight <= side.clientHeight + 1, said: document.getElementById('settings-update-checked').textContent,
+            shown: seen.map(item => item.id).join(' ') };
+        })()`,
+        answer = body => js(`(() => {
+          window.__updatesReach ??= window.fetch;
+          const reach = window.__updatesReach, body = ${JSON.stringify(body)};
+          window.fetch = (address, options) => !/\\/api\\/updates(\\?|$)/.test(String(address?.url ?? address))
+            ? reach(address, options)
+            : body === 'wait' ? new Promise(() => {})
+            : body === 'fail' ? Promise.reject(new TypeError('hors ligne'))
+            : Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          const check = document.getElementById('settings-update-check');
+          check.disabled = false;
+          check.click();
+          return true;
+        })()`),
+        seen = {};
+      const states = [
+        ['à jour', { available: false }, 'current'],
+        ['recherche', 'wait', 'checking'],
+        ['échec', 'fail', 'current'],
+        ['disponible', { available: true, version: '9.9.999' }, 'available'],
+      ];
+      for (const [width, height] of [[1270, 675], [1158, 675], [1912, 1020]])
+        await run(`Paramètres : le bloc de la mise à jour garde sa taille et sa place dans tous ses états (${width} × ${height})`, async () => {
+          await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await js(`document.getElementById('settings-tab-ai').click()`);
+          for (const [name, body, state] of states) {
+            await answer(body);
+            await until(() => js(`document.getElementById('settings-update').dataset.state === '${state}' &&
+              (${JSON.stringify(body)} !== 'fail' || /impossible/.test(document.getElementById('settings-update-checked').textContent + (document.getElementById('settings-update-checked').dataset.tip || '')))`), 2000);
+            await wait(120);
+            seen[name] = await js(measure);
+            if (name === 'disponible') {
+              // Installing: its button greyed, as the page greys it while the update is fetched.
+              await js(`(() => { document.getElementById('settings-update-install').disabled = true; return true; })()`);
+              seen['téléchargement'] = await js(measure);
+              await js(`(() => { document.getElementById('settings-update-install').disabled = false; return true; })()`);
+            }
+          }
+          return true;
+        }, async () => {
+          const all = Object.entries(seen),
+            first = all[0][1];
+          const wrong = all.filter(([, at]) => at.box !== first.box || at.tab !== first.tab || at.name !== first.name ||
+            at.lines !== first.lines || !at.inside || !at.still);
+          for (const [name, at] of wrong)
+            problems.push([step, 'état', `le bloc de la mise à jour change (${name}) : ${JSON.stringify(at)} au lieu de ${JSON.stringify(first)}`]);
+          return all.length === 5 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
+            seen['disponible'].shown === 'settings-update-install' && seen['téléchargement'].shown === 'settings-update-install' &&
+            ['à jour', 'recherche', 'échec'].every(name => seen[name].shown === 'settings-update-checked settings-update-check') &&
+            seen['recherche'].said === 'Recherche…' && seen['échec'].said === 'Vérification impossible' && /^À jour · vérifié à /.test(seen['à jour'].said);
+        });
+      // As it was: the real answer of the server again, the window at its size.
+      await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach;
+        const check = document.getElementById('settings-update-check'); check.disabled = false; check.click(); return true; })()`);
+      await until(() => js(`document.getElementById('settings-update').dataset.state === 'current'`), 4000);
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    }
     await settingsInterface();
     await settingsApplication();
     await settingsGeneration();
@@ -7122,7 +7194,9 @@ try {
   /**
    * (0.6.661-0.6.663) Application: Conversations, Démarrage, one line for the engines (« Tout fonctionne » or what
    * does not), L'application. « Ordinateur et moteurs »: the computer live (four boxes, the curves filled by the
-   * server's measures), then what runs Moodix; its « Journaux » a page of its own, whose « ‹ » comes back to it.
+   * server's measures), then what runs Moodix. (0.6.802) A line there says a name, a version and a state, the rest in
+   * its bubble; no button is greyed without its reason; « Libérer la mémoire »; « Journaux » is a sub-page of the tab,
+   * and a sub-page opened from another one comes back to it.
    */
   async function settingsApplication() {
     await run('Application : quatre groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
@@ -7139,14 +7213,134 @@ try {
         return values.length === 4 && values.every(value => value && value !== '—' || value === 'Aucune carte NVIDIA') &&
           Boolean(document.querySelector('#live-ramline svg polyline')) &&
           document.querySelectorAll('#settings-panel-application [data-settings-page="systeme"] .engine-line').length === 4 &&
-          document.getElementById('moodix-versions').textContent.includes('Node.js') && !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
+          /^\\d+\\.\\d+\\.\\d+$/.test(document.getElementById('moodix-versions').textContent) &&
+          !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
-    await run('Ordinateur et moteurs : « Journaux », puis « ‹ Ordinateur et moteurs »', async () => {
-      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-open="journaux"]'))) return false;
+    // (0.6.802) A line says its name, its version and its state in one word; the rest is in the bubble of its name
+    // (Léo, 05/12: « trop de texte »). No legend under the curves, no badge, no « Prêt à discuter », no path.
+    await run('Ordinateur et moteurs : une ligne dit un nom, une version, un état ; le reste dans sa bulle', async () => true, () =>
+      js(`(() => {
+        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
+          lines = [...page.querySelectorAll('.engine-line')],
+          shown = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden' &&
+            !element.closest('.sr-only'),
+          words = lines.map(line => [...line.querySelectorAll('.engine-name, .engine-ok, #llama-note, button')].filter(shown)
+            .map(piece => piece.innerText.trim()).filter(Boolean).join(' | ')),
+          names = lines.map(line => line.querySelector('.engine-name').firstChild.textContent.trim()),
+          tips = Object.fromEntries(['llama', 'dictation', 'python', 'moodix'].map(name => [name, document.getElementById(name + '-said').dataset.tip || '']));
+        // What the page shows (what is kept for screen readers alone is not on screen).
+        let seen = page.innerText;
+        for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
+        return names.join('|') === 'llama.cpp de Moodix AI|llama.cpp de la dictée|Moteur de génération|Moodix' &&
+          !page.querySelector('.live-keys, .settings-badge, [data-settings-open="journaux"]') &&
+          !/Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
+          words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 47) &&
+          getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
+          // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
+          /Moteur arrêté|Vérifier le moteur|Prêt à discuter|Chargement/.test(tips.llama) && tips.llama.split('\\n').length >= 2 &&
+          tips.moodix.includes('Node.js') && tips.dictation.length > 0 &&
+          lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
+      })()`), { within: 6000 });
+    await run('Ordinateur et moteurs : la bulle de la courbe dit qui tenait la carte', async () => {
+      const at = await js(`(() => { const box = document.getElementById('live-card').getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2), shown: box.width > 0 }; })()`);
+      // (Without a card NVIDIA its curve is not shown: its bubble is read where it is kept.)
+      if (!at.shown) return true;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x - 6, y: at.y - 6 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      return true;
+    }, () =>
+      js(`(() => {
+        const card = document.getElementById('live-card'), lines = [...document.querySelectorAll('.help-line')].filter(line => line.getClientRects().length);
+        return card.dataset.tip === 'Sous la courbe, qui tenait la carte\\nMoodix AI\\nUne création' &&
+          card.dataset.tipLines === 'plain who-ai who-creation' &&
+          (card.getClientRects().length === 0 || (lines.length === 3 && lines[1].classList.contains('is-who-ai') &&
+            getComputedStyle(lines[1], '::before').width === '10px' &&
+            getComputedStyle(lines[1], '::before').backgroundColor !== getComputedStyle(lines[2], '::before').backgroundColor));
+      })()`), { within: 3000 });
+    // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Arrêter » is not shown, « Localiser
+    // le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a whole.
+    await run('Ordinateur et moteurs : aucun bouton grisé sans sa raison', async () => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+      return true;
+    }, () =>
+      js(`(() => {
+        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
+          buttons = [...page.querySelectorAll('button')].filter(button => button.getClientRects().length),
+          off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
+        return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').hidden &&
+          off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
+          ['engine-locate', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
+          document.getElementById('memory-free').textContent === 'Libérer la mémoire';
+      })()`), { within: 3000 });
+    const freedBefore = {};
+    await run('Ordinateur et moteurs : « Libérer la mémoire » rend la mémoire, rien ne s’écrit ni ne bouge', async () => {
+      freedBefore.box = await js(`JSON.stringify(document.getElementById('memory-free').getBoundingClientRect())`);
+      freedBefore.page = await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`);
+      await js(`(() => { window.__freeAsked = []; const reach = window.fetch;
+        window.fetch = (address, options) => { if (/\\/api\\/memory\\/free/.test(String(address?.url ?? address))) { window.fetch = reach;
+          return reach(address, options).then(answer => (answer.clone().json().then(said => window.__freeAsked.push([answer.status, said.freed])), answer)); }
+          return reach(address, options); }; return true; })()`);
+      return click('#memory-free');
+    }, async () =>
+      (await js(`(() => {
+        const asked = window.__freeAsked ?? [], button = document.getElementById('memory-free');
+        return asked.length === 1 && asked[0][0] === 200 && typeof asked[0][1]?.dictation === 'boolean' &&
+          button.getAttribute('aria-disabled') === 'false' && document.getElementById('live-status').textContent === 'Mémoire libérée.' &&
+          JSON.stringify(button.getBoundingClientRect()) === ${JSON.stringify(freedBefore.box)};
+      })()`)) &&
+      (await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`)) === freedBefore.page,
+      { within: 8000 });
+    // (0.6.802) « Journaux » is a sub-page of Application: opened from the tab, its « ‹ » says « Application » and
+    // comes back there, the focus on its button. (It was filed under « Ordinateur et moteurs ».)
+    await run('Application : « Journaux », une sous-page de l’onglet, puis « ‹ Application »', async () => {
+      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'))) return false;
+      if (!(await click('#settings-panel-application [data-settings-page=""] [data-settings-open="journaux"]'))) return false;
+      const said = await js(`(() => { const back = document.querySelector('#settings-panel-application [data-settings-page="journaux"] .settings-back');
+        return document.getElementById('settings-panel-application').dataset.page + '|' + back.textContent.trim() + '|' + back.getAttribute('aria-label'); })()`);
+      if (said !== 'journaux|Application|Revenir à Application') return false;
       return click('#settings-panel-application [data-settings-page="journaux"] [data-settings-back]');
     }, () =>
-      js(`document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
-        document.activeElement?.dataset.settingsOpen === 'journaux' && document.activeElement.closest('[data-settings-page="systeme"]')`), { within: 1500 });
+      js(`document.getElementById('settings-panel-application').dataset.page === '' &&
+        document.activeElement?.dataset.settingsOpen === 'journaux' && Boolean(document.activeElement.closest('[data-settings-page=""]'))`), { within: 1500 });
+    // (0.6.802) A sub-page opened from another one comes back to it, and says so (it said « ‹ Moodix AI », a page one
+    // had not come from). (0.6.824) With the pages of 0.6.791: « Un compte » and « Un serveur à une adresse », opened
+    // from « Ajouter un LLM », say « ‹ Ajouter un LLM » and lead back there; « Ajouter un LLM », to its tab.
+    let ways = '';
+    await run('Paramètres : une sous-page ouverte depuis une autre y revient, et le dit', async () => {
+      await js(`document.getElementById('settings-tab-ai').click()`);
+      const shown = name => `document.getElementById('settings-panel-ai').dataset.page === '${name}'`,
+        said = name => js(`(() => {
+          const panel = document.getElementById('settings-panel-ai'),
+            back = panel.querySelector('[data-settings-page="${name}"] .settings-back');
+          return [panel.dataset.page, back.textContent.trim(), back.getAttribute('aria-label')].join('|');
+        })()`),
+        seen = [];
+      for (const [press, page] of [
+        ['#llm-add-open', 'ajout'],
+        ['#llm-add-account', 'compte'],
+        ['#account-back', 'ajout'],
+        ['#add-api', 'adresse'],
+        ['#api-back', 'ajout'],
+      ]) {
+        if (!(await click(press)) || !(await until(() => js(shown(page)), 2500))) return false;
+        seen.push(await said(page));
+      }
+      await click('#settings-panel-ai [data-settings-page="ajout"] [data-settings-back]');
+      seen.push(await js(`document.getElementById('settings-panel-ai').dataset.page`));
+      ways = seen.join(' > ');
+      return true;
+    }, async () => {
+      const wanted = ['ajout|Moodix AI|Revenir à Moodix AI', 'compte|Ajouter un LLM|Revenir à Ajouter un LLM',
+        'ajout|Moodix AI|Revenir à Moodix AI', 'adresse|Ajouter un LLM|Revenir à Ajouter un LLM',
+        'ajout|Moodix AI|Revenir à Moodix AI', ''].join(' > ');
+      if (ways !== wanted) problems.push([step, 'état', 'les retours des sous-pages : ' + ways]);
+      return ways === wanted;
+    });
+    await run('Paramètres : de retour dans Application › Ordinateur et moteurs', async () => {
+      await js(`document.getElementById('settings-tab-application').click()`);
+      return click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]');
+    }, () => js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`), { within: 1500 });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
@@ -7179,46 +7373,205 @@ try {
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
       })()`), { within: 2500 });
+    // (0.6.801) Under the line of the Watermark, its three examples (Léo, 05/12, on 0.6.780: « remets les trois
+    // exemples »): a picture each, its watermark laid on it, the one chosen outlined; a click on one chooses it, as its
+    // word does, and it is kept. With them the page still shows whole (FRAME_PAGES looks at it at four sizes, before).
+    let markBefore = '';
+    const { token: key801 } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      markKept = async () =>
+        (await (await fetch(app.url + '/api/bootstrap', { headers: { Authorization: 'Bearer ' + key801 } })).json())
+          .preferences?.watermark;
+    await run('Génération : sous le Watermark, ses trois exemples ; un clic sur un exemple le choisit', async () => {
+      markBefore = await js(`document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark`);
+      return click(`#watermark-examples > [data-watermark="${markBefore === 'eclipse-nom' ? 'eclipse' : 'eclipse-nom'}"]`);
+    }, async () => {
+      const chosen = await js(`(() => {
+        const examples = [...document.querySelectorAll('#watermark-examples > button.watermark-example')],
+          line = document.getElementById('watermark-choices').closest('.settings-row').getBoundingClientRect(),
+          card = document.getElementById('watermark-examples').closest('.settings-card').getBoundingClientRect(),
+          body = document.getElementById('settings-body'),
+          chosen = document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark,
+          boxes = examples.map(example => example.getBoundingClientRect()),
+          frames = examples.map(example => example.querySelector('.watermark-frame').getBoundingClientRect());
+        return examples.map(example => example.dataset.watermark).join('|') === 'aucun|eclipse|eclipse-nom' &&
+          examples.filter(example => example.getAttribute('aria-pressed') === 'true').map(example => example.dataset.watermark).join() === chosen &&
+          // Under the line, one beside the other, in the card; a picture in 16:9 each, the same size.
+          boxes.every(box => box.top >= line.bottom - 1 && box.bottom <= card.bottom + 0.5 && box.left >= card.left && box.right <= card.right + 0.5) &&
+          boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left &&
+          frames.every(frame => frame.height >= 60 && Math.abs(frame.width / frame.height - 16 / 9) < 0.06 && Math.abs(frame.width - frames[0].width) < 0.5) &&
+          // Its watermark on each (none on « Aucun »), drawn, in the bottom right corner of its picture.
+          examples.map(example => example.querySelectorAll('img.watermark-mark').length).join('') === '011' &&
+          examples.slice(1).every((example, at) => { const mark = example.querySelector('img').getBoundingClientRect(), frame = frames[at + 1];
+            return example.querySelector('img').naturalWidth > 0 && mark.width > 3 && mark.right <= frame.right && mark.bottom <= frame.bottom &&
+              mark.left > frame.left + frame.width / 2 && mark.top > frame.top + frame.height / 2; }) &&
+          body.scrollHeight <= body.clientHeight + 1 && document.getElementById('settings').open ? chosen : '';
+      })()`);
+      return Boolean(chosen) && chosen !== markBefore && (await markKept()) === chosen;
+    }, { within: 4000 });
+    await run('Génération : le choix du Watermark par son mot, et l’exemple suit', () =>
+      click(`#watermark-choices > [data-watermark="${markBefore}"]`), async () =>
+      (await js(`[...document.querySelectorAll('#watermark-examples > [aria-pressed="true"]')].map(example => example.dataset.watermark).join()`)) === markBefore &&
+      (await markKept()) === markBefore, { within: 4000 });
   }
   /**
-   * (0.6.664) Each setting keeps its value: one of Génération changed and saved is read back as it was saved after
-   * the settings opened again, then put back. Last of all, after every other step: a save restarts what the settings
-   * hold, and the steps after it would see that.
+   * (0.6.664) Each setting keeps its value. (0.6.800) The settings save themselves: no « Enregistrer », no « Annuler »,
+   * no question when they close. One setting of each kind (a switch, a choice, a slider, a text) is changed without any
+   * button and read back after the page is loaded again; a field still in hand when the settings close is kept, and
+   * nothing is asked; a save refused is said and its setting comes back. Then everything is put back, for the steps
+   * after it.
    */
   async function settingsKept() {
-    const field = `document.getElementById('generation-review-images')`;
-    let before = null;
-    if (!(await click('#settings-open'))) return;
-    await until(dialog('settings'), 2000);
-    await click('#settings-tab-generation');
-    await run('Génération : un réglage changé et enregistré garde sa valeur', async () => {
-      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
-      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
-      before = await js(`${field}.checked`);
+    const field = `document.getElementById('generation-review-images')`,
+      dose = `document.getElementById('room-dose')`,
+      text = `document.getElementById('global-instructions')`,
+      mark = `document.querySelector('#watermark-choices > [aria-checked="true"]')?.dataset.watermark`,
+      // « Grain : Oui / Non »: the other choice.
+      GRAIN = `(() => { document.querySelector('#room-grain > [aria-checked="false"]').click(); return true; })()`,
+      // What the settings say at their top ('' : nothing).
+      SAID = `(() => { const said = document.getElementById('config-error'); return said.hidden ? '' : said.textContent; })()`,
+      WORDS = 'Réponds en une phrase.';
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      server = async route =>
+        (await fetch(app.url + '/api/' + route, { headers: { Authorization: 'Bearer ' + token } })).json(),
+      instructions = async () => (await server('bootstrap')).instructions || '',
+      reviewed = async () => (await server('generation')).config.reviewImages;
+    /** The settings open on `tab`, read (their fields are locked while they load). */
+    const open = async tab => {
+      if (!(await js(`document.getElementById('settings').open`)) && !(await click('#settings-open'))) return false;
+      if ((await until(dialog('settings'), 3000)) !== true) return false;
+      await click('#settings-tab-' + tab);
+      return (await until(() => js(`!${field}.disabled && !${text}.disabled`), 8000)) === true;
+    };
+    /** The page loaded again, the settings open on `tab`: what they show is what Moodix kept. */
+    const again = async tab => {
+      await send('Page.reload').then(() => wait(300));
+      // Until the page is ready: the conversation it takes back closes the settings opened before it came.
+      const ready = `document.documentElement.dataset.ready === 'true' && !document.querySelector('dialog[open]') &&
+        !document.querySelector('moodix-scene')`;
+      if ((await until(() => js(ready).catch(() => false), 15000)) !== true) return false;
+      await wait(300);
+      return open(tab);
+    };
+    const before = {};
+    await run('Paramètres : ni « Enregistrer », ni « Annuler », ni question ; la page prend la place du pied', () => open('generation'), () =>
+      js(`(() => {
+        const frame = document.getElementById('settings').getBoundingClientRect(),
+          body = document.getElementById('settings-body').getBoundingClientRect(),
+          feet = [...document.querySelectorAll('#settings-form .settings-footer')].filter(foot => foot.getClientRects().length);
+        return ['save-config', 'settings-cancel', 'settings-unsaved', 'settings-keep', 'settings-discard', 'save-llm', 'cancel-llm']
+            .every(id => !document.getElementById(id)) && feet.length === 0 &&
+          ![...document.querySelectorAll('#settings-form button')].some(button =>
+            button.getClientRects().length && /^(Enregistrer|Annuler)$/.test(button.textContent.trim())) &&
+          Math.abs(body.bottom - frame.bottom) <= 2;
+      })()`), { within: 2500 });
+    await run('Génération : un interrupteur changé est gardé sans bouton', async () => {
+      before.review = await js(`${field}.checked`);
+      before.mark = await js(mark);
+      // (What the settings said before it: an engine of the chat that did not start, said there, is not a refusal.)
+      before.said = await js(SAID);
+      return js(`(() => { ${field}.click(); return true; })()`);
+    }, async () => (await reviewed()) === !before.review && (await js(`${field}.checked === ${!before.review} &&
+        document.getElementById('settings').open`)) && (await js(SAID)) === before.said, { within: 6000 });
+    await run('Génération : un choix (le Watermark) est gardé sans bouton', () =>
+      js(`(() => { const other = document.querySelector('#watermark-choices > [aria-checked="false"]'); other.click(); return true; })()`),
+      async () => {
+        const chosen = await js(mark);
+        return chosen !== before.mark && (await server('bootstrap')).preferences?.watermark === chosen;
+      }, { within: 4000 });
+    await run('Interface : un curseur (la dose du grain) n’enregistre rien en bougeant, et se garde une fois lâché', async () => {
+      await click('#settings-tab-interface');
+      // (Without grain its dose is out of reach: « Oui » first.)
+      before.grainless = await js(`${dose}.disabled`);
+      if (before.grainless) await js(GRAIN);
+      await until(() => js(`!${dose}.disabled`), 3000);
+      before.dose = Number(await js(`${dose}.value`));
+      before.kept = JSON.stringify((await server('bootstrap')).preferences);
+      const next = before.dose >= 50 ? before.dose - 15 : before.dose + 15;
+      await js(`(() => { ${dose}.value = '${next}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      await wait(500);
+      // While it moves: the page follows, Moodix keeps nothing yet.
+      before.moving = JSON.stringify((await server('bootstrap')).preferences) === before.kept;
+      before.next = next;
+      return js(`(() => { ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    }, async () => before.moving && JSON.stringify((await server('bootstrap')).preferences) !== before.kept &&
+      (await js(`Number(${dose}.value) === ${before.next}`)), { within: 4000 });
+    await run('Moodix AI : un texte tapé n’enregistre rien à chaque touche, et se garde en quittant son champ', async () => {
+      before.words = await instructions();
+      await click('#settings-tab-ai');
+      // (The consignes are a line of Moodix AI, behind their button.)
+      await js(`(() => { ${text}.closest('[data-settings-page]')?.dataset.settingsPage &&
+        document.querySelector('#settings-panel-ai [data-settings-open="' + ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
+      await until(() => js(`${text}.getClientRects().length > 0`), 2000);
+      await js(`(() => { ${text}.focus(); ${text}.select(); return true; })()`);
+      await send('Input.insertText', { text: WORDS });
+      await wait(500);
+      before.typing = (await instructions()) === before.words;
+      return js(`(() => { ${text}.blur(); return true; })()`);
+    }, async () => before.typing && (await instructions()) === WORDS, { within: 4000 });
+    await run('Paramètres : rechargée, la page retrouve l’interrupteur, le choix, le curseur et le texte', () => again('generation'), async () =>
+      (await js(`${field}.checked === ${!before.review} && ${mark} !== ${JSON.stringify(before.mark)} &&
+        Number(${dose}.value) === ${before.next} && ${text}.value === ${JSON.stringify(WORDS)}`)), { within: 4000 });
+    await run('Paramètres : Échap ferme sans rien demander, le champ encore en main est gardé', async () => {
+      await click('#settings-tab-ai');
+      await js(`(() => { ${text}.closest('[data-settings-page]')?.dataset.settingsPage &&
+        document.querySelector('#settings-panel-ai [data-settings-open="' + ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
+      await until(() => js(`${text}.getClientRects().length > 0`), 2000);
+      await js(`(() => { ${text}.focus(); ${text}.select(); return true; })()`);
+      await send('Input.insertText', { text: before.words });
+      // (A sub-page takes the first Échap: back to its tab; the next one closes the settings.)
+      for (let pressed = 0; pressed < 3 && (await js(`document.getElementById('settings').open`)); pressed++) {
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`Boolean(document.querySelector('dialog[open]:not(#settings)'))`)) return false;
+      }
+      return true;
+    }, async () => (await noDialog()) && (await instructions()) === before.words, { within: 4000 });
+    await run('Paramètres : un clic à côté ferme sans rien demander', async () => {
+      if (!(await open('generation'))) return false;
+      const at = await js(`(() => { const box = document.getElementById('settings').getBoundingClientRect();
+        return { x: Math.max(2, Math.round(box.left / 2)), y: Math.max(2, Math.round(box.top / 2)) }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      return true;
+    }, noDialog, { within: 2500 });
+    await run('Paramètres : un enregistrement refusé est dit, et le réglage revient', async () => {
+      if (!(await open('generation'))) return false;
+      // The next save of the settings is refused, as a disk that cannot be written would refuse it.
+      await js(`(() => { const reach = window.fetch;
+        window.fetch = (address, options) => /\\/api\\/settings(\\?|$)/.test(String(address?.url ?? address))
+          ? (window.fetch = reach, Promise.resolve(new Response(JSON.stringify({ error: 'Écriture impossible (vérification).' }),
+              { status: 500, headers: { 'Content-Type': 'application/json' } })))
+          : reach(address, options);
+        return true; })()`);
+      return js(`(() => { ${field}.click(); return true; })()`);
+    }, async () => (await reviewed()) === !before.review && (await js(`(() => {
+        const said = document.getElementById('config-error'), body = document.getElementById('settings-body');
+        return ${field}.checked === ${!before.review} && !said.hidden && said.getClientRects().length > 0 &&
+          said.textContent === 'Écriture impossible (vérification).' && document.getElementById('settings').open &&
+          body.scrollHeight <= body.clientHeight + 1;
+      })()`)), { within: 4000, allowed: /settings/ });
+    await run('Paramètres : remis comme avant, et retrouvés ainsi après un rechargement', async () => {
       await js(`(() => { ${field}.click(); return true; })()`);
-      if (!(await click('#save-config'))) return false;
-      await until(noDialog, 5000);
-      if (!(await click('#settings-open'))) return false;
-      await until(dialog('settings'), 2000);
-      return click('#settings-tab-generation');
-    }, () => js(`${field}.checked === ${!before} && document.getElementById('generation-auto-video').checked === true`), { within: 4000 });
-    await run('Génération : remis comme avant', async () => {
-      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
-      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
-      await js(`(() => { ${field}.click(); return true; })()`);
-      if (!(await click('#save-config'))) return false;
-      await until(noDialog, 5000);
-      if (!(await click('#settings-open'))) return false;
-      await until(dialog('settings'), 2000);
-      return click('#settings-tab-generation');
-    }, () => js(`${field}.checked === ${before}`), { within: 4000 });
+      await js(`(() => { document.querySelector('#watermark-choices > [data-watermark="${before.mark}"]').click(); return true; })()`);
+      await js(`(() => { ${dose}.value = '${before.dose}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true }));
+        ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (before.grainless) await js(GRAIN);
+      if ((await until(async () => (await reviewed()) === before.review, 6000)) !== true) return false;
+      await until(async () => (await server('bootstrap')).preferences?.watermark === before.mark, 4000);
+      await wait(400);
+      return again('generation');
+    }, async () => (await js(`${field}.checked === ${before.review} && ${mark} === ${JSON.stringify(before.mark)} &&
+        Number(${dose}.value) === ${before.dose} && ${text}.value === ${JSON.stringify(before.words)}`)) &&
+      (await js(SAID)) === before.said && (await reviewed()) === before.review, { within: 4000 });
     await key('Escape', 'Escape', 27);
   }
   /**
    * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
    * colours; the scenes of the light, the sources faded with Irisée and out of reach; the live preview of the grain,
    * with the grain layer of the page on it; « Rétablir les réglages par défaut » beside the title. The colours of the
-   * settings follow the room (Lavande and Salle). What was changed is let go (closed without « Enregistrer »).
+   * settings follow the room (Lavande and Salle). (0.6.800) Each choice is kept at once: « Rétablir les réglages par
+   * défaut » puts the room back as it was at the start, which the steps after it expect.
    */
   async function settingsInterface() {
     await run('Interface : les salles en petits écrans, l’éclairage en scènes, l’aperçu du grain', () =>
@@ -9060,10 +9413,12 @@ try {
   await studioRetours();
   await send('Fetch.disable');
   laidOut = false;
+  // (0.6.800) The settings save themselves: looked at before the first launch is decided (which leaves Moodix without
+  // a LLM: loaded again, the page would open on it). Each setting changed there is put back.
+  await settingsKept();
   // (0.6.601) The start in the window of Moodix, then the first launch decided once.
   await startScene();
   await firstLaunchKept();
-  await settingsKept();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (PERF) {
     // One line a step for whoever reads the numbers (a file, a chart), then the slow ones in words.

@@ -46,62 +46,30 @@ function element() {
     },
   };
 }
+// (0.6.800) The settings save themselves (tests/settings-autosave.mjs): they close at once, whatever was changed, and
+// what waited for them to close goes on. No « Continuer », « Abandonner » nor « Enregistrer » to answer.
 function settings() {
   const dialog = element(),
-    confirmation = element(),
-    keep = element(),
-    discard = element(),
-    saveButton = element();
-  let draft = 'saved',
-    saves = 0,
-    ok = true;
+    order = [];
   const guard = setupSettingsGuard({
     dialog,
-    confirmation,
-    keep,
-    discard,
-    saveButton,
-    readDraft: () => draft,
-    save: async () => {
-      saves++;
-      if (ok) {
-        guard.markSaved();
-        dialog.close();
-      }
-      return ok;
+    close: () => {
+      order.push('in hand kept');
+      dialog.close();
     },
   });
+  dialog.addEventListener('close', () => order.push('closed'));
   dialog.showModal();
-  guard.markSaved();
-  return {
-    guard,
-    dialog,
-    confirmation,
-    keep,
-    discard,
-    saveButton,
-    change: value => {
-      draft = value;
-    },
-    saves: () => saves,
-    fail: () => {
-      ok = false;
-    },
-  };
+  return { guard, dialog, order };
 }
-test('settings close silently when unchanged, and a reverted draft is clean', () => {
+test('settings close silently, changed or not: nothing is asked', () => {
   const ui = settings();
-  ui.change('changed');
-  assert.equal(ui.guard.isDirty(), true);
-  ui.change('saved');
-  assert.equal(ui.guard.isDirty(), false);
   ui.guard.requestClose();
   assert.equal(ui.dialog.open, false);
-  assert.equal(ui.confirmation.open, false);
+  assert.deepEqual(ui.order, ['in hand kept', 'closed']);
 });
-test('settings Escape offers keep, discard and save without losing an unsuccessful save', async () => {
+test('settings Escape closes them at once, and what waited for the close goes on after it', () => {
   const ui = settings();
-  ui.change('draft');
   let prevented = false;
   ui.dialog.emit('cancel', {
     preventDefault() {
@@ -109,39 +77,13 @@ test('settings Escape offers keep, discard and save without losing an unsuccessf
     },
   });
   assert.equal(prevented, true);
-  assert.equal(ui.confirmation.open, true);
-  assert.equal(ui.dialog.open, true);
-  ui.keep.onclick();
-  assert.equal(ui.confirmation.open, false);
-  assert.equal(ui.guard.isDirty(), true);
-  ui.guard.requestClose();
-  ui.fail();
-  await ui.saveButton.onclick();
-  assert.equal(ui.saves(), 1);
-  assert.equal(ui.dialog.open, true);
-  assert.equal(ui.guard.isDirty(), true);
-  let closed = 0;
-  ui.guard.requestClose(() => closed++);
-  ui.discard.onclick();
   assert.equal(ui.dialog.open, false);
-  assert.equal(closed, 1);
-  const saved = settings();
-  saved.change('new');
-  saved.guard.requestClose(() => closed++);
-  await saved.saveButton.onclick();
-  assert.equal(saved.dialog.open, false);
-  assert.equal(saved.guard.isDirty(), false);
-  assert.equal(closed, 2);
-});
-test('Escape in the warning preserves settings and cancels the deferred action', () => {
-  const ui = settings();
-  ui.change('draft');
-  let actions = 0;
-  ui.guard.requestClose(() => actions++);
-  ui.confirmation.emit('cancel', { preventDefault() {} });
-  assert.equal(ui.dialog.open, true);
-  assert.equal(ui.confirmation.open, false);
-  assert.equal(actions, 0);
+  const later = settings();
+  later.guard.requestClose(() => later.order.push('after'));
+  assert.deepEqual(later.order, ['in hand kept', 'closed', 'after']);
+  // Already closed: what waits is not held back.
+  later.guard.requestClose(() => later.order.push('again'));
+  assert.deepEqual(later.order.slice(3), ['again']);
 });
 test('copying a quote uses its text and copying code excludes labels and fence markers', async () => {
   for (const code of [false, true]) {

@@ -708,6 +708,38 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
   assert.equal(server.connections.length, 2);
   assert.equal(lineOf(remote, 'service:n2').said.textContent, 'Attendez la fin de l’opération en cours.');
   assert.equal(remote.editing(), false);
+
+  // (0.6.824) Another server asked while a field of this one was just written (it asked « Abandonner les
+  // modifications de ce service ? »): saved as it was written, the other one opened, nothing asked.
+  const modelOf = id => server.connections.find(item => item.id === id).model;
+  lineOf(remote, 'service:n1').row.children[1].onclick();
+  $('api-model').value = 'phi4:14b';
+  lineOf(remote, 'service:n2').row.children[1].onclick();
+  assert.deepEqual(events.at(-1), ['page', 'n2']);
+  assert.equal($('api-model').value, 'm2');
+  await settled();
+  assert.deepEqual([modelOf('n1'), modelOf('n2')], ['phi4:14b', 'm2']);
+  // A new one begun, then one of the list asked: given up, nothing saved, nothing asked.
+  saves = calls.length;
+  $('add-api').onclick();
+  $('api-model').value = 'x';
+  lineOf(remote, 'service:n1').row.children[1].onclick();
+  await settled();
+  assert.equal(calls.length, saves);
+  assert.equal($('api-model').value, 'phi4:14b');
+  remote.leave();
+  // A key of Claude typed and not sent yet (its own button sends it): a server asked meanwhile asks nothing either,
+  // and the key stays in its field.
+  const claude = () => remote.fiches('claude')[0];
+  claude().children.find(part => part.className === 'provider-actions').children[0].onclick();
+  claude().children[2].children[0].value = 'sk-ant-typed';
+  assert.equal(remote.dirty(), true);
+  $('add-api').onclick();
+  assert.equal(remote.editing(), true);
+  assert.equal(claude().children[2].children[0].value, 'sk-ant-typed');
+  remote.leave();
+  await settled();
+  assert.equal(calls.length, saves);
 });
 
 test('the page of Ajouter un LLM: three gestures; the page of an account, in Moodix AI', async () => {

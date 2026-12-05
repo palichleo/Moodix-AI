@@ -3,7 +3,8 @@
  * model, downloaded or taken away at once (« Télécharger » with its licence, « Retirer » asked first); the microphone
  * of this browser and its trial (its level only: nothing is played back, nothing is kept); the language; where it runs
  * (« Carte graphique » greyed with its reason when no build of llama.cpp for a card is installed); the words to write
- * well. Those four are kept with the other settings at « Enregistrer », « Annuler » goes back to them.
+ * well. (0.6.800) Those four are kept as they change (`onChange`: the settings save themselves): a choice at once,
+ * the words once their field is left.
  */
 import { MIC_KEY, WORKLET, loudness } from './dictation.mjs';
 import { sizeText } from './missing-file.mjs';
@@ -73,8 +74,8 @@ export function setupDictationSettings({
   api,
   dictation = null,
   confirmFn = text => globalThis.confirm(text),
-  // Told when the draft of the settings is read again from the server (the guard of the settings takes it as kept).
-  onLoaded = () => {},
+  // (0.6.800) Told when one of its settings changed (the words: once their field is left): kept at once.
+  onChange = () => {},
   page = globalThis.window,
 }) {
   let status = null,
@@ -135,10 +136,12 @@ export function setupDictationSettings({
   $('dictation-words').oninput = () => {
     if (current) current.words = $('dictation-words').value;
   };
+  $('dictation-words').onchange = () => onChange();
   $('dictation-mic').onchange = () => {
     mic = $('dictation-mic').value;
     paint();
     if (trial) void startTrial();
+    onChange();
   };
   $('dictation-get').onclick = () => void act();
   // (0.6.658) « Télécharger » on the line of the dictation too, while its model is not there.
@@ -154,6 +157,7 @@ export function setupDictationSettings({
     if (!current) return;
     current = { ...current, ...patch };
     paint();
+    onChange();
   }
   function say(text) {
     said = text || '';
@@ -256,7 +260,6 @@ export function setupDictationSettings({
     savedMic = mic = readMic();
     paint();
     void listMicrophones();
-    onLoaded();
     if (status.job?.state === 'running') void follow();
   }
   /** « Télécharger », « Annuler », « Retirer »: at once, not at « Enregistrer ». */
@@ -368,7 +371,7 @@ export function setupDictationSettings({
 
   return {
     load,
-    /** What « Enregistrer » would keep (the guard of the settings compares it); null before it is read. */
+    /** What it holds in hand (the tests read it); null before it is read. */
     draft: () => (current ? { ...current, mic } : null),
     dirty: () => Boolean(current && saved && (!same(current, saved) || mic !== savedMic)),
     async save() {
@@ -378,13 +381,15 @@ export function setupDictationSettings({
         savedMic = mic;
       }
       if (same(current, saved)) return;
-      status = await (await api('dictation/settings', current)).json();
+      const sent = { ...current };
+      status = await (await api('dictation/settings', sent)).json();
       saved = { language: status.settings.language, place: status.settings.place, words: status.settings.words };
-      current = { ...saved };
+      // What changed while it was being kept (another choice, a word more) stays in hand, and is kept after it.
+      if (same(current, sent)) current = { ...saved };
       paint();
       void dictation?.refresh();
     },
-    /** Closed without « Enregistrer »: as it was kept. */
+    /** What is kept, shown again (a save refused). */
     revert() {
       if (saved) current = { ...saved };
       mic = savedMic;
