@@ -1,19 +1,9 @@
 import { setupGenerationRuntime } from './generation-runtime.mjs';
 import { engineOnly, engineText, roomText } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
-import { isSingle, partsOf, sectionsOf } from './model-sections.mjs';
-import {
-  GROUPS,
-  licenseSentence,
-  lineOf,
-  linesOf,
-  progressShare,
-  progressText,
-  sizeText,
-  speedOf,
-  versionData,
-} from './models-page.mjs';
+import { licenseSentence, linesOf, sizeText, speedOf } from './models-page.mjs';
 import { CHOICE_NAMES, SETTING_HELP, SETTING_NAMES, isSetting } from './setting-names.mjs';
+import { setupModelsUI } from './models-ui.mjs';
 
 // Interface wording for parameters; component, role and family labels come from the family manifests.
 // (0.6.94) In their own module: the server names a setting it refuses the way this editor does.
@@ -118,6 +108,10 @@ export function setupNativeWorkflows(options) {
       onToken = () => {},
       // A help bubble whose text changed while it may be shown.
       onHelpChange = () => {},
+      // (0.6.680) A page of the tab « Modèles » to show ('' : the table; 'modele', 'ajouter', 'localiser').
+      onShowPage = () => {},
+      // (0.6.683) « Ajouter un compte »: the tab of the accounts.
+      onGoAccounts = () => {},
     } = options,
     $ = id => document.getElementById(id);
   const runtime = setupGenerationRuntime(options);
@@ -183,11 +177,10 @@ export function setupNativeWorkflows(options) {
     // its « J’ai lu, télécharger », which takes the focus when the list is drawn again.
     licenseAsked = '',
     confirmFocus = null,
-    // (0.6.509) The download whose Hugging Face account is asked for under its line (maquette A du 27/11); what
-    // is typed in its field, which the list drawn again keeps; that field.
+    // (0.6.509) The download whose Hugging Face account is asked for (0.6.683: step 1 of the page of its model,
+    // models-ui.mjs, which keeps what is typed of it); what the field of before kept.
     tokenAsked = '',
     tokenDraft = '',
-    tokenField = null,
     // (0.6.102) A workflow saved, set back, deleted or shown again since the settings opened: the
     // Studio reads its tools again once they close (takeChanges, app.js).
     changedWorkflows = false;
@@ -380,11 +373,10 @@ export function setupNativeWorkflows(options) {
   }
   /** A licence with conditions among those of what a workflow downloads: read and confirmed first. */
   const asksLicense = offer => restrictedOf(offer?.files).length > 0;
-  // (0.6.119) The page « Modèles » (maquette du 19/11, captures 65 à 69): the lines the server
-  // sends (`models`), those the user unfolded, and the speed of the download under way (bytes a
-  // second, with what it was last measured from).
+  // (0.6.119) The page « Modèles »: the lines the server sends (`models`: a model as the user names it, its
+  // workflows and its versions), and the speed of the download under way (bytes a second, with what it was last
+  // measured from).
   let models = [];
-  const openModels = new Set();
   let speed = 0,
     sampled = null,
     startingDownload = false;
@@ -443,9 +435,8 @@ export function setupNativeWorkflows(options) {
             licenseAsked = tokenDraft = '';
             importStatus('');
             renderList();
-            // Its whole panel in sight (« Retour » is at its foot), then the cursor in its field.
-            tokenField?.closest?.('.model-account')?.scrollIntoView?.({ block: 'nearest' });
-            return void tokenField?.focus({ preventScroll: true });
+            // (0.6.683) The cursor in the field of its token: step 1 of the page of its model (models-ui.mjs).
+            return void $('model-hf-token')?.focus?.({ preventScroll: true });
           }
           if (asksLicense(offer)) {
             tokenAsked = '';
@@ -517,122 +508,6 @@ export function setupNativeWorkflows(options) {
     block.append(actions);
     return block;
   }
-  /** A link of the account panel: its address as it is read, opened in the browser. */
-  function accountLink(address) {
-    const shown = String(address).replace(/^https?:\/\//, ''),
-      link = node('a', '', shown);
-    link.href = 'https://' + shown;
-    link.target = '_blank';
-    link.rel = 'noreferrer';
-    link.dataset.nativeControl = 'true';
-    return link;
-  }
-  /**
-   * (0.6.509) The Hugging Face account a download asks for, under its line at the click (maquette A du 27/11, his
-   * choice of 28/11): the three steps, the field of the token and « Enregistrer et continuer ». The token saved,
-   * its licence with conditions is shown in the same place, or its download starts. « Retour » leaves it.
-   */
-  function accountConfirm(model, record, offer) {
-    const block = node('div', 'model-license model-account'),
-      about = node('div', 'license-block'),
-      steps = node('ol', 'account-steps'),
-      actions = node('div', 'model-license-actions'),
-      row = node('div', 'token-row'),
-      field = node('input'),
-      problem = node('p', 'account-note account-problem'),
-      focused = Boolean(tokenField) && globalThis.document?.activeElement === tokenField,
-      step = (text, address) => {
-        const item = node('li');
-        item.append(node('span', '', text), address ? accountLink(address) : node('span'));
-        steps.append(item);
-        return item;
-      },
-      keep = button('Enregistrer et continuer', () => save(), 'secondary'),
-      back = button(
-        'Retour',
-        () => {
-          tokenAsked = tokenDraft = '';
-          renderList();
-        },
-        'text-button',
-      ),
-      ready = () => {
-        keep.disabled = !tokenDraft.trim();
-        keep.title = keep.disabled ? 'Collez d’abord votre jeton.' : '';
-        if (keep.disabled) keep.dataset.unavailable = 'true';
-        else delete keep.dataset.unavailable;
-      };
-    async function save() {
-      const token = tokenDraft.trim();
-      if (!token) return;
-      keep.disabled = true;
-      try {
-        const { hasToken } = await (await api('downloads/token', { token })).json();
-        tokenAsked = tokenDraft = '';
-        onToken(hasToken);
-        // What the model lacks, asked again now that its account is known.
-        await refresh({ settings: false });
-        const next = downloads.offers?.[record.id] ?? downloads.versions?.[record.id];
-        if (!next || next.needsToken) return;
-        if (!asksLicense(next)) return void (await startDownload(record, false));
-        licenseAsked = record.id;
-        confirmFocus = null;
-        renderList();
-        confirmFocus?.focus();
-      } catch (failure) {
-        problem.textContent = failure.message;
-        problem.hidden = false;
-        ready();
-      }
-    }
-    field.type = 'password';
-    field.placeholder = 'hf_…';
-    field.autocomplete = 'off';
-    field.spellcheck = false;
-    field.value = tokenDraft;
-    field.setAttribute('aria-label', 'Jeton Hugging Face');
-    field.oninput = () => {
-      tokenDraft = field.value;
-      ready();
-    };
-    field.onkeydown = event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault?.();
-      void save();
-    };
-    field.dataset.nativeControl = keep.dataset.nativeControl = back.dataset.nativeControl = 'true';
-    // (The list is drawn again while another download runs: who was typing goes on.)
-    tokenField = field;
-    if (focused) queueMicrotask(() => field.focus());
-    ready();
-    problem.hidden = true;
-    problem.setAttribute('role', 'status');
-    step('Connectez-vous à Hugging Face, ou créez un compte (gratuit).', 'huggingface.co/join');
-    step(`Acceptez la licence de ${model.name} avec ce compte.`, offer.page);
-    row.append(field, keep);
-    step('Créez un jeton de lecture et collez-le :', 'huggingface.co/settings/tokens').append(row);
-    about.append(
-      node('p', 'license-head', 'Compte Hugging Face'),
-      node(
-        'p',
-        'account-lead',
-        `${model.name} se télécharge depuis Hugging Face, avec un compte. Trois étapes, une seule fois :`,
-      ),
-      steps,
-      node(
-        'p',
-        'account-note',
-        'Le jeton reste sur cet ordinateur. Ensuite, ' +
-          (asksLicense(offer)
-            ? `la licence de ${model.name} s’affiche ici, avant le téléchargement.`
-            : 'le téléchargement commence.'),
-      ),
-      problem,
-    );
-    actions.append(back);
-    block.append(about, actions);
-    return block;
-  }
   /** Keeps the version at `path` for the model of the workflow `workflowId`; the page is drawn with it. */
   async function pickVersion(workflowId, path) {
     try {
@@ -649,125 +524,27 @@ export function setupNativeWorkflows(options) {
     }
   }
   /**
-   * « Proposé à Moodix AI » on the line of a model (0.6.130, maquette M1): the switch of its page,
-   * in sight without opening anything, under « Moodix AI » at the head of the list. On when every
-   * workflow of the model is offered; a click offers them all, or none. A model that cannot be
-   * made here yet (to download, or a card it cannot run on) has it greyed, and says why.
+   * « Proposé à Moodix AI » of a model (0.6.130 on its line; 0.6.682 in its page): each of its workflows saved as its
+   * page of settings would save it with the switch turned. False when nothing ran (another action of the settings
+   * under way) or when it failed (said on the page).
    */
-  function offeredControl(model, shown) {
-    const records = shown.records.map(([, record]) => record),
-      label = node('label', 'history-toggle model-ai'),
-      box = input(null, records.length > 0 && records.every(record => record.enabled !== false), 'checkbox'),
-      // (0.6.555) An object in 3D is made in the Studio only (lib/tasks.json, `hand`): never Moodix AI's.
-      held = model.group === 'object'
-        ? 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'
-        : !records.length
-        ? 'Ce modèle n’est pas installé.'
-        : ['download', 'downloading'].includes(shown.state)
-          ? 'À télécharger d’abord.'
-          : shown.state === 'unavailable'
-            ? 'Indisponible sur cet ordinateur.'
-            : '';
-    box.setAttribute('aria-label', `Proposer ${model.name} à Moodix AI`);
-    box.dataset.nativeControl = 'true';
-    label.title = held || (box.checked ? 'Proposé à Moodix AI' : 'Pas proposé à Moodix AI : il reste dans le Studio');
-    if (held) {
-      box.checked = false;
-      box.dataset.unavailable = 'true';
-      box.disabled = true;
-      label.dataset.held = 'true';
+  async function setOffered(records, enabled) {
+    try {
+      importStatus('');
+      const done = await run(async signal => {
+        for (const record of records)
+          if ((record.enabled !== false) !== enabled)
+            await (await api('generation/workflows', { ...record, enabled }, { signal })).json();
+        return true;
+      });
+      if (!done) return false;
+      changedWorkflows = true;
+      await refresh({ settings: false });
+      return true;
+    } catch (failure) {
+      if (!controller.signal.aborted) importStatus(failure.message, true);
+      return false;
     }
-    box.onchange = async () => {
-      const enabled = box.checked;
-      try {
-        importStatus('');
-        // Each workflow of the model, as its page would save it with the switch turned.
-        const done = await run(async signal => {
-          for (const record of records)
-            if ((record.enabled !== false) !== enabled)
-              await (await api('generation/workflows', { ...record, enabled }, { signal })).json();
-          return true;
-        });
-        // Nothing ran (another action of the settings is under way): the switch is as it was.
-        if (!done) {
-          box.checked = !enabled;
-          return;
-        }
-        changedWorkflows = true;
-        await refresh({ settings: false });
-      } catch (failure) {
-        box.checked = !enabled;
-        if (!controller.signal.aborted) importStatus(failure.message, true);
-      }
-    };
-    label.append(box);
-    return label;
-  }
-  /** What a workflow of a model that has several makes (Real-ESRGAN: images, videos). */
-  const kindOf = record => ({ video: 'Vidéos', audio: 'Sons' })[record.mediaType] ?? 'Images';
-  /** « Réglages » (the sliders): the page of details of a model, the one behind the pencil of before. */
-  function settingsControl(record, name) {
-    const open = button('', () => edit(record, { name }), 'model-settings');
-    open.append(icon('sliders'));
-    open.setAttribute('aria-label', 'Réglages de ' + name);
-    open.title = 'Réglages de ' + name;
-    open.dataset.nativeControl = 'true';
-    return open;
-  }
-  /**
-   * A version in the block of its model (capture 66): its name, its format and its steps in mono,
-   * « Utilisée » on the one that serves. Another one that the model reads as it is, is kept by a
-   * click; one it does not read is greyed, with why under the pointer.
-   */
-  function versionRow(entry, version, extra = '') {
-    const usable = version.how === 'direct' && !version.used,
-      row = node(usable ? 'button' : 'div', 'model-version-row'),
-      data = [...versionData(version), extra].filter(Boolean);
-    if (usable) {
-      row.type = 'button';
-      row.onclick = () => pickVersion(entry.id, version.path);
-      row.dataset.nativeControl = 'true';
-    }
-    row.dataset.source = version.source;
-    if (version.used) row.dataset.used = 'true';
-    if (version.how !== 'direct') row.dataset.unavailable = 'true';
-    row.title =
-      version.how === 'convert'
-        ? `${version.file} : un GGUF se convertit avant de servir.`
-        : version.how === 'refused'
-          ? `${version.file} : format ${version.reason}, que ce modèle ne lit pas.`
-          : version.file;
-    row.append(node('span', 'model-version-name', version.name), node('span', 'model-version-data', data.join(' · ')));
-    if (version.used) row.append(node('span', 'model-version-used', 'Utilisée'));
-    else if (version.how === 'convert') row.append(node('span', 'model-version-used', 'À convertir'));
-    else if (version.how === 'refused') row.append(node('span', 'model-version-used', 'Non lu'));
-    return row;
-  }
-  /** The versions of a model, unfolded under its line; a model in several workflows says which is which. */
-  function versionsBlock(model, shown) {
-    const block = node('div', 'model-versions'),
-      several = shown.records.length > 1;
-    for (const [entry, record] of shown.records) {
-      const extra = several ? kindOf(record) : '';
-      if (Array.isArray(entry.versions) && entry.versions.length)
-        for (const version of entry.versions) block.append(versionRow(entry, version, extra));
-      else {
-        // One version only, or none on this computer yet: its name, and whether it serves.
-        // A model of several workflows (Real-ESRGAN: images, videos): each has its settings, at the
-        // end of its own row (a fourth column, which the row says it has).
-        const row = node('div', 'model-version-row' + (several ? ' has-settings' : '')),
-          name = entry.version || (entry.versions ? 'Version fournie avec Moodix' : record.name);
-        if (record.ready !== false) row.dataset.used = 'true';
-        else row.dataset.unavailable = 'true';
-        row.append(node('span', 'model-version-name', name), node('span', 'model-version-data', extra));
-        if (record.ready !== false) row.append(node('span', 'model-version-used', 'Utilisée'));
-        if (several) row.append(settingsControl(record, `${model.name} · ${kindOf(record)}`));
-        block.append(row);
-      }
-      // Settings the user changed (« Réglages »): back to those Moodix ships.
-      if (record.customized) block.append(resetControl(record));
-    }
-    return block;
   }
   /** « Rétablir les réglages de Moodix » of a workflow whose settings the user changed. */
   function resetControl(record, name = '') {
@@ -795,127 +572,6 @@ export function setupNativeWorkflows(options) {
     }
     reset.dataset.nativeControl = 'true';
     return reset;
-  }
-  /**
-   * A model on its line (capture 65): its name, what it does, and at the right the version it uses,
-   * « Télécharger » when it is to be downloaded, « Arrêter » while it is; then « Réglages » and the
-   * chevron of its versions. What is in its way is said under its description, never in its place.
-   */
-  function modelLine(model) {
-    const shown = lineOf(model, workflows, downloads),
-      line = node('article', 'model-line'),
-      row = node('div', 'model-row'),
-      about = node('div', 'model-about'),
-      side = node('div', 'model-side'),
-      open = openModels.has(model.name),
-      first = shown.records[0]?.[1];
-    line.dataset.state = shown.state;
-    line.dataset.model = model.name;
-    if (open) line.dataset.open = 'true';
-    about.append(node('span', 'model-does', model.does));
-    if (shown.state === 'downloading') {
-      const advance = node('span', 'model-progress-line'),
-        bar = node('span', 'model-progress'),
-        fill = node('span');
-      fill.style.width = progressShare(downloads.job) + '%';
-      bar.append(fill);
-      advance.append(bar, node('span', 'model-progress-text', progressText(downloads.job, speed)));
-      about.append(advance);
-      side.append(stopControl());
-    } else if (shown.state === 'download') side.append(downloadControl(model, shown.offer[0], shown.offer[1], shown.bytes));
-    else {
-      if (shown.note) {
-        const quiet = ['waiting', 'off'].includes(shown.state),
-          note = node('span', 'model-note' + (quiet ? '' : ' is-warning'), shown.note);
-        note.title = shown.note;
-        about.append(note);
-      }
-      side.append(node('span', 'model-version', shown.label.join(' · ')));
-    }
-    row.append(node('strong', 'model-name', model.name), about, side, offeredControl(model, shown));
-    // (A model of several workflows: « Réglages » of its line are those of the first, and say so.)
-    if (first)
-      row.append(
-        settingsControl(first, shown.records.length > 1 ? `${model.name} · ${kindOf(first)}` : model.name),
-      );
-    const chevron = button(
-      '',
-      () => {
-        if (openModels.has(model.name)) openModels.delete(model.name);
-        else openModels.add(model.name);
-        renderList();
-        $('workflow-list')
-          .querySelector?.(`.model-line[data-model="${model.name.replaceAll('"', '\\"')}"] .model-chevron`)
-          ?.focus();
-      },
-      'model-chevron',
-    );
-    chevron.append(icon('chevron'));
-    chevron.setAttribute('aria-expanded', String(open));
-    chevron.setAttribute('aria-label', 'Versions de ' + model.name);
-    chevron.dataset.nativeControl = 'true';
-    row.append(chevron);
-    // (0.6.481) Opened by a click anywhere on its line too (27/11: the chevron alone was too small to find).
-    row.onclick = event => toggleFrom(event, chevron);
-    line.append(row);
-    if (shown.state === 'download' && licenseAsked === shown.offer[0].id && asksLicense(shown.offer[1]))
-      line.append(licenseConfirm(shown.offer[0], shown.offer[1]));
-    if (shown.state === 'download' && tokenAsked === shown.offer[0].id && shown.offer[1].needsToken)
-      line.append(accountConfirm(model, shown.offer[0], shown.offer[1]));
-    if (open) line.append(versionsBlock(model, shown));
-    return line;
-  }
-  // ------------------------------------------------- (0.6.481) A model made of several, in its section
-  // 27/11, his words: « omni, de base, et pi-h3 doivent etre une sous section de Minimax H3 », « Quand on clique
-  // sur un modele (n'importe ou dans la box, ca ouvre les sous sections », « Les paramettres doivent etre intra
-  // modele, pas intra section ». What each model of a section is: public/model-sections.mjs.
-  /** A click on the line of a model opens or folds it, as its chevron; its buttons and its switch keep theirs. */
-  function toggleFrom(event, chevron) {
-    if (chevron.disabled || event?.target?.closest?.('button, input, label, a, select, textarea')) return;
-    chevron.onclick();
-  }
-  /** The chevron of a section: what it opens is said with it, and it keeps the focus as the list is drawn again. */
-  function foldControl(name, open) {
-    const chevron = button(
-      '',
-      () => {
-        if (openModels.has(name)) openModels.delete(name);
-        else openModels.add(name);
-        renderList();
-        $('workflow-list')
-          .querySelector?.(`.model-line[data-model="${name.replaceAll('"', '\\"')}"] .model-chevron`)
-          ?.focus();
-      },
-      'model-chevron',
-    );
-    chevron.append(icon('chevron'));
-    chevron.setAttribute('aria-expanded', String(open));
-    chevron.setAttribute('aria-label', 'Modèles de ' + name);
-    chevron.dataset.nativeControl = 'true';
-    return chevron;
-  }
-  /** The advance of the download under way, under the description of a line (capture 68). */
-  function progressLine() {
-    const advance = node('span', 'model-progress-line'),
-      bar = node('span', 'model-progress'),
-      fill = node('span');
-    fill.style.width = progressShare(downloads.job) + '%';
-    bar.append(fill);
-    advance.append(bar, node('span', 'model-progress-text', progressText(downloads.job, speed)));
-    return advance;
-  }
-  /** « Proposé à Moodix AI » of a model of a section that cannot be offered as it is: greyed, off, and why. */
-  function heldOffer(name, why) {
-    const label = node('label', 'history-toggle model-ai'),
-      box = input(null, false, 'checkbox');
-    box.setAttribute('aria-label', `Proposer ${name} à Moodix AI`);
-    box.dataset.nativeControl = 'true';
-    box.dataset.unavailable = 'true';
-    box.disabled = true;
-    label.title = why;
-    label.dataset.held = 'true';
-    label.append(box);
-    return label;
   }
   /**
    * (0.6.508) « Proposé à Moodix AI » of a version its model does not make with: its own (28/11: « un reglage par
@@ -951,17 +607,6 @@ export function setupNativeWorkflows(options) {
     label.append(box);
     return label;
   }
-  /** Its « Réglages », greyed the same way: a version its model does not make with has none to change. */
-  function heldSettings(name, why) {
-    const open = button('', () => {}, 'model-settings');
-    open.append(icon('sliders'));
-    open.setAttribute('aria-label', 'Réglages de ' + name);
-    open.title = why;
-    open.dataset.nativeControl = 'true';
-    open.dataset.unavailable = 'true';
-    open.disabled = true;
-    return open;
-  }
   /** « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Moodix AI. */
   function useControl(part) {
     const take = button('Utiliser', () => pickVersion(part.entry.id, part.version.path), 'text-button model-use');
@@ -969,90 +614,6 @@ export function setupNativeWorkflows(options) {
     take.title = `Prendre ${part.label} : ${part.line.name} n’utilise qu’une version à la fois.`;
     take.dataset.nativeControl = 'true';
     return take;
-  }
-  /**
-   * A model of a section on its row: its name, what it is (format, steps), then « Utilisée », « Utiliser »,
-   * « Télécharger » or « Arrêter », and its own « Proposé à Moodix AI » and « Réglages », in the columns of
-   * those of a line. A version its model does not make with has its « Réglages » greyed, and says why under the
-   * pointer; its switch is its own (0.6.508, versionOffer). One it cannot make with has both greyed.
-   */
-  function partRow(part) {
-    const row = node('div', 'model-part'),
-      side = node('div', 'model-side'),
-      file = part.version?.file ?? part.item?.file,
-      note = ['waiting', 'problem', 'unavailable', 'missing'].includes(part.state) ? part.note : '',
-      data = note
-        ? node('span', 'model-note' + (part.state === 'waiting' ? '' : ' is-warning'), note)
-        : node('span', 'model-version-data', part.data.join(' · '));
-    row.dataset.kind = part.kind;
-    row.dataset.state = part.state;
-    if (part.kind === 'used') row.dataset.used = 'true';
-    if (['convert', 'refused', 'missing', 'unavailable'].includes(part.state)) row.dataset.unavailable = 'true';
-    if (file) row.title = file;
-    if (note) data.title = note;
-    if (part.state === 'downloading') side.append(stopControl());
-    else if (part.download)
-      side.append(
-        downloadControl({ name: part.name }, { id: part.download.id }, part.download.offer, part.download.bytes),
-      );
-    else if (part.kind === 'used') side.append(node('span', 'model-version-used', 'Utilisée'));
-    else if (part.kind === 'other') side.append(useControl(part));
-    else if (part.kind === 'convert') side.append(node('span', 'model-version-used', 'À convertir'));
-    else if (part.kind === 'refused') side.append(node('span', 'model-version-used', 'Non lu'));
-    row.append(
-      node('span', 'model-part-name', part.label),
-      data,
-      side,
-      part.serves
-        ? offeredControl({ name: part.name }, { records: [[part.entry, part.record]], state: part.state })
-        : part.kind === 'other'
-          ? versionOffer(part)
-          : heldOffer(part.name, part.held),
-      part.serves ? settingsControl(part.record, part.name) : heldSettings(part.name, part.held),
-    );
-    return row;
-  }
-  /**
-   * A model made of several (MiniMax H3: Omni, De base, pi H3): its line says its name, what it does and how many
-   * it holds, and opens at a click anywhere on it; under it, a row for each, with its own « Télécharger »,
-   * « Proposé à Moodix AI » and « Réglages ». The line has none of these: they are its models'.
-   */
-  function sectionLine(section, parts) {
-    const line = node('article', 'model-line model-section'),
-      row = node('div', 'model-row'),
-      about = node('div', 'model-about'),
-      side = node('div', 'model-side'),
-      open = openModels.has(section.name),
-      running = parts.some(part => part.state === 'downloading'),
-      chevron = foldControl(section.name, open);
-    line.dataset.state = running
-      ? 'downloading'
-      : parts.length && parts.every(part => part.state === 'unavailable')
-        ? 'unavailable'
-        : 'section';
-    line.dataset.model = section.name;
-    if (open) line.dataset.open = 'true';
-    about.append(node('span', 'model-does', section.does));
-    // The download of one of its models is followed on its line, open or not.
-    if (running) about.append(progressLine());
-    side.append(node('span', 'model-version', parts.length + ' modèles'));
-    row.append(node('strong', 'model-name', section.name), about, side, chevron);
-    row.onclick = event => toggleFrom(event, chevron);
-    line.append(row);
-    if (!open) return line;
-    const block = node('div', 'model-parts');
-    parts.forEach((part, index) => {
-      block.append(partRow(part));
-      if (part.download && licenseAsked === part.download.id && asksLicense(part.download.offer))
-        block.append(licenseConfirm({ id: part.download.id }, part.download.offer));
-      if (part.download && tokenAsked === part.download.id && part.download.offer.needsToken)
-        block.append(accountConfirm({ name: part.name }, { id: part.download.id }, part.download.offer));
-      // Settings the user changed: set back under the last model of that workflow.
-      if (part.record.customized && parts[index + 1]?.record !== part.record)
-        block.append(resetControl(part.record, part.name));
-    });
-    line.append(block);
-    return line;
   }
   /** Follows a download while it runs; at its end, the list says again what each workflow lacks. */
   function followDownload() {
@@ -1093,60 +654,94 @@ export function setupNativeWorkflows(options) {
     };
     setTimeout(step, 1000);
   }
-  /** The line of the download in progress, without drawing the list again: its trait, its figures. */
+  /** The download in progress, without drawing the page again: its trait, its figures. */
   function updateProgress() {
-    const job = downloads.job;
-    for (const line of $('workflow-list').querySelectorAll('.model-line[data-state="downloading"]')) {
-      const fill = line.querySelector('.model-progress > span'),
-        text = line.querySelector('.model-progress-text');
-      if (fill) fill.style.width = progressShare(job) + '%';
-      if (text) text.textContent = progressText(job, speed);
-    }
+    modelsUI.progress();
   }
+  /**
+   * (0.6.680) The page « Modèles »: the table of the usages, the page of the model open, « Ajouter un modèle »
+   * (public/models-ui.mjs). The list of a line a model (0.6.119-0.6.509) is gone: each of its actions is in the page
+   * of its model.
+   */
   function renderList() {
-    const list = $('workflow-list'),
-      lines = linesOf(models, workflows);
-    list.replaceChildren();
-    if (!lines.length) list.append(node('p', 'native-empty', 'Aucun modèle.'));
-    for (const [key, title] of GROUPS) {
-      const own = lines.filter(line => line.group === key);
-      if (!own.length) continue;
-      const group = node('section', 'model-group'),
-        head = node('div', 'model-group-head');
-      head.append(node('h3', 'model-group-title', title));
-      // The column of the switches is named once, over the first of them.
-      if (!list.children.length) head.append(node('span', 'model-ai-head', 'Moodix AI'));
-      group.append(head);
-      // (0.6.481) A model alone on its line, as before; one made of several in its section, a row for each.
-      for (const section of sectionsOf(own)) {
-        const parts = partsOf(section, workflows, downloads);
-        group.append(
-          isSingle(parts) && section.lines.length === 1 ? modelLine(section.lines[0]) : sectionLine(section, parts),
-        );
-      }
-      list.append(group);
-    }
-    if (hiddenWorkflows > 0) {
-      const restore = button(
-        `Réafficher les modèles retirés (${hiddenWorkflows})`,
-        async () => {
-          try {
-            const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());
-            if (result) {
-              changedWorkflows = true;
-              apply(result, { settings: false });
-            }
-          } catch (failure) {
-            importStatus(failure.message, true);
-          }
-        },
-        'text-button native-unhide',
-      );
-      restore.dataset.nativeControl = 'true';
-      list.append(restore);
-    }
+    modelsUI.renderTable();
+    modelsUI.renderModel();
+    modelsUI.renderAdd();
     setBusy(busy);
   }
+  const modelsUI = setupModelsUI({
+    node,
+    icon,
+    api,
+    get: () => ({ lines: linesOf(models, workflows), workflows, downloads, families, hiddenWorkflows }),
+    el: {
+      table: () => $('workflow-list'),
+      page: () => $('model-page'),
+      modelBack: () => $('model-page-back'),
+      modelTitle: () => $('model-page-title'),
+      modelBadge: () => $('model-page-badge'),
+      modelDoes: () => $('model-page-does'),
+      modelBody: () => $('model-page-body'),
+      add: () => $('model-add-list'),
+    },
+    show: page => onShowPage(page),
+    goAccounts: () => onGoAccounts(),
+    status: (message, failed) => importStatus(message, failed),
+    changed: () => {
+      changedWorkflows = true;
+    },
+    setBusy: () => setBusy(busy),
+    refresh: () => refresh({ settings: false }),
+    edit: (record, name) => edit(record, { name }),
+    // « Localiser »: the files of the model, in its settings, the cursor in the first one.
+    locate: async (record, name) => {
+      if (!(await edit(record, { name }))) return;
+      $('native-workflow-components')?.querySelector?.('.set-file input:not([type="hidden"])')?.focus?.();
+    },
+    setOffered: (record, enabled) => setOffered([record], enabled),
+    words: async (model, text) => {
+      try {
+        importStatus('');
+        return await (await api('capabilities/words', { model, text })).json();
+      } catch (failure) {
+        importStatus(failure.message, true);
+        return null;
+      }
+    },
+    saveToken: async token => {
+      try {
+        importStatus('');
+        const { hasToken } = await (await api('downloads/token', { token })).json();
+        tokenAsked = tokenDraft = '';
+        onToken(hasToken);
+        await refresh({ settings: false });
+        return true;
+      } catch (failure) {
+        importStatus(failure.message, true);
+        return false;
+      }
+    },
+    unhide: async () => {
+      try {
+        const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());
+        if (result) {
+          changedWorkflows = true;
+          apply(result, { settings: false });
+        }
+      } catch (failure) {
+        importStatus(failure.message, true);
+      }
+    },
+    resetControl,
+    downloadControl,
+    stopControl,
+    licenseConfirm,
+    useControl,
+    versionOffer,
+    licenseAsked: () => licenseAsked,
+    tokenAsked: () => tokenAsked,
+    speed: () => speed,
+  });
   function apply(result, { settings = true } = {}) {
     workflows = result.workflows || [];
     if (result.models) models = result.models;
@@ -1186,7 +781,12 @@ export function setupNativeWorkflows(options) {
   async function read(settings, session, refresh, signal) {
     const current = () => session === version && refresh === refreshVersion && !signal.aborted;
     try {
-      const result = await (await api('generation', undefined, { signal })).json();
+      // (0.6.680) With the table of what each model knows how to do, and the licences (models-ui.mjs); not at the start
+      // of the page (`table: false`), which waits for this answer and shows no table (each reads the workflows again).
+      const [result] = await Promise.all([
+        api('generation', undefined, { signal }).then(answer => answer.json()),
+        settings?.table === false ? null : modelsUI.load(signal),
+      ]);
       if (!current()) return;
       const fill = settings?.settings !== false || owed === session;
       owed = null;
@@ -2302,6 +1902,9 @@ export function setupNativeWorkflows(options) {
     // The settings scroll inside their tab's area; the page of a model scrolls its own body.
     parentScroll = $('settings-body')?.scrollTop || 0;
     renderEditor();
+    // (0.6.682) Opened from the page of its model (« Modifier »): back is to that page.
+    $('native-workflow-back').title = shownName || 'Modèles';
+    $('native-workflow-back').setAttribute('aria-label', 'Revenir à ' + (shownName || 'Modèles'));
     baseline = JSON.stringify(readEditor());
     $('settings-form').hidden = true;
     $('workflow-editor').hidden = false;
@@ -2386,7 +1989,7 @@ export function setupNativeWorkflows(options) {
     licenseAsked = '';
     // (0.6.509) And an account: what was typed of a token does not wait in the page.
     tokenAsked = tokenDraft = '';
-    tokenField = null;
+    modelsUI.reset();
   }
   $('generation-test').onclick = async () => {
     try {
@@ -2400,6 +2003,8 @@ export function setupNativeWorkflows(options) {
     }
   };
   $('native-workflow-back').onclick = () => requestBack();
+  // (0.6.682) « ‹ Modèles » of the page of a model (« ‹ Krea 2 » over its versions).
+  $('model-page-back').onclick = () => modelsUI.back();
   $('native-workflow-close').onclick = () => options.onRequestClose?.();
   $('native-workflow-save').onclick = saveEditor;
   $('native-workflow-keep').onclick = () => {
@@ -2456,12 +2061,19 @@ export function setupNativeWorkflows(options) {
     });
   };
   function importStatus(message, failed = false) {
-    $('native-import-status').hidden = !message;
-    $('native-import-status').textContent = message;
-    $('native-import-status').className = failed ? 'config-error' : 'field-help';
-    if (failed) {
-      $('native-import-status').scrollIntoView?.({ block: 'nearest' });
-      $('native-import-status').focus();
+    // (0.6.682) Said where the user is: under the table, and in the page of a model.
+    const places = ['native-import-status', 'model-page-status', 'model-locate-status']
+      .map(id => $(id))
+      .filter(Boolean);
+    for (const place of places) {
+      place.hidden = !message;
+      place.textContent = message;
+      place.className = failed ? 'config-error' : 'field-help';
+    }
+    const shown = modelsUI.opened() ? $('model-page-status') : $('native-import-status');
+    if (failed && shown) {
+      shown.scrollIntoView?.({ block: 'nearest' });
+      shown.focus();
     }
   }
   for (const [key, [id, role]] of Object.entries(folderControls)) {
@@ -2488,6 +2100,17 @@ export function setupNativeWorkflows(options) {
     // Measured once the line is in sight (its tab opened, the window resized).
     if (typeof ResizeObserver === 'function' && $(id).nodeType === 1) new ResizeObserver(() => showFolder(key)).observe($(id));
   }
+  // (0.6.683) « Ouvrir » the folder of the models in the explorer of the system (Localiser mes modèles): the one the
+  // settings keep; one typed and not saved yet is said so by the server.
+  if ($('generation-models-dir-open'))
+    $('generation-models-dir-open').onclick = async () => {
+      try {
+        importStatus('');
+        await (await api('files/open', { path: $('generation-models-dir').value.trim() || folders.models })).json();
+      } catch (failure) {
+        importStatus(failure.message, true);
+      }
+    };
   // « Remettre les valeurs de base »: every line takes the value of Moodix again; nothing is saved
   // before « Enregistrer » (saved so, a model the user changed nothing else of is Moodix's again,
   // and follows its updates: NativeWorkflowCatalog.save).
@@ -2511,6 +2134,14 @@ export function setupNativeWorkflows(options) {
     isEditing: () => draft !== null,
     editorDirty,
     /** (0.6.102) Whether a workflow was saved, set back, deleted or shown again since the last call. */
+    /**
+     * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Ajouter un modèle » is
+     * drawn again in sight, its chips measured; the table, back from a page, too.
+     */
+    pageShown: page => {
+      if (page === 'ajouter') modelsUI.renderAdd();
+      if (page === '') modelsUI.renderTable();
+    },
     takeChanges: () => {
       const changed = changedWorkflows;
       changedWorkflows = false;

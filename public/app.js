@@ -5500,6 +5500,8 @@ const computeControls = setupComputeControls($);
 const helpTips = setupHelpTips(document.body);
 // No list of the system (white on white in the dark room): each `<select>` shown is a menu of glass.
 setupGlassSelects(document.body);
+// (0.6.683) Whether the page « Modèles » is set up (workflowsUI, further down): its sub-pages tell it when shown.
+let workflowsReady = false;
 const settingsTabs = setupSettingsTabs({
   list: $('settings-tabs'),
   onShow: name => {
@@ -5521,6 +5523,9 @@ const settingsPages = setupSettingsPages({
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
     if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
+    // (0.6.683) « Ajouter un modèle » drawn in sight (its chips measured), the table back from a page.
+    // (Before workflowsUI exists, while the page starts, there is nothing of it to draw.)
+    if (panel === 'workflows' && workflowsReady) workflowsUI.pageShown(page);
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
 });
@@ -6044,7 +6049,12 @@ const workflowsUI = setupNativeWorkflows({
     document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
   },
   onHelpChange: target => helpTips.refresh(target),
+  // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Ajouter un modèle ».
+  onShowPage: page => settingsPages.open('workflows', page),
+  // (0.6.683) « Ajouter un compte »: the tab of the accounts.
+  onGoAccounts: () => settingsTabs.select('cloud', { focus: true }),
 });
+workflowsReady = true;
 /** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
 function rerender(id) {
   if (!shownHere(id)) return null;
@@ -7336,7 +7346,8 @@ try {
   await projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
   await refreshHistory();
   await assetsUI.refresh().catch(error => notice('Archives indisponibles : ' + error.message));
-  await workflowsUI.refresh();
+  // (0.6.680) Without the table of the page « Modèles »: read when the settings open.
+  await workflowsUI.refresh({ table: false });
   await restoreUpdate();
   // A page of an older version, replaced while it was open: its draft and its conversation (0.5.128).
   await resumeAfterRestart();

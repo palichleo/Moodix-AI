@@ -1061,13 +1061,16 @@ test('« Proposé à Moodix AI » off takes the workflow out of Moodix AI’s to
     } finally {
       page.restore();
     }
-    // The line of the workflow in Paramètres says so.
+    // Paramètres › Modèles says so. (0.6.119: under its description; 0.6.680: its chip in the table of the usages, greyed,
+    // the reason under the pointer.)
     const editor = await editorPage(await catalog.list());
     try {
-      // (0.6.119: under its description, on the page « Modèles ».)
       const under = root => [root, ...root.children.flatMap(child => under(child))],
-        line = under(editor.$('workflow-list')).find(item => item.className === 'model-line' && item.dataset.model === 'Krea 2');
-      assert.deepEqual(under(line).filter(item => item.className === 'model-note').map(item => item.textContent), ['Pas proposé à Moodix AI : il reste dans le Studio.']);
+        chip = under(editor.$('workflow-list')).find(
+          item => String(item.className).includes('mx-chip') && item.dataset.model === krea.id && item.dataset.usage === 'image',
+        );
+      assert.equal(chip.dataset.held, 'true');
+      assert.match(chip.title, /Pas proposé à Moodix AI : il reste dans le Studio\./);
     } finally {
       editor.restore();
     }
@@ -1207,6 +1210,13 @@ async function editorPage(workflows) {
         workflows,
         assets: [],
       });
+    // (0.6.680) The table of the usages, as the server makes it, and the licences (none here).
+    if (route === 'capabilities') {
+      const { ModelDirector } = await import('../lib/model-director.mjs');
+      const choices = { read: async () => ({ defaults: {}, words: {}, added: [], offered: {} }) };
+      return Response.json(await new ModelDirector({ workflows: { list: async () => workflows }, choices }).table());
+    }
+    if (route === 'model-licenses') return Response.json({});
     if (route === 'generation/workflows' && body) {
       saves.push(structuredClone(body));
       return Response.json({ workflow: body });

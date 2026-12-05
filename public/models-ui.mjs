@@ -1,0 +1,1092 @@
+/**
+ * (0.6.680-0.6.683) Paramètres › Modèles, refaits d'après la maquette du 05/12 (planches « Modèles », « Krea 2 »,
+ * « LTX », « Localiser mes modèles », « Ajouter un modèle »):
+ * - the table of the usages (models-table.mjs): PAR DÉFAUT and AUSSI, a chip a model; a chip dropped on the cell
+ *   PAR DÉFAUT of a row makes it the default there (« Prendre par défaut » on its page does the same, at the click and
+ *   at the keys); a model that cannot be dropped there has the cell greyed, and why;
+ * - the page of a model: « Proposé à Moodix AI » first (its switch, « Quand il le choisit », « Pour quoi »), then its
+ *   settings on one line (« Modifier » opens those of before, native-workflow-ui.mjs), its files (its version,
+ *   « Localiser », its licence); a model to download shows its download there, in three steps when Hugging Face
+ *   asks for an account;
+ * - « Ajouter un modèle »: what Moodix knows how to add, and nothing else.
+ * Everything a line of before did keeps a place (its download, its licence to accept, its account, « Proposé à
+ * Moodix AI », its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles
+ * retirés »): the actions themselves are those of native-workflow-ui.mjs, given here (`kit`).
+ */
+import {
+  accountNames,
+  ACCOUNT_NAMES,
+  dropRefusal,
+  filesOf,
+  licenseOf,
+  lineHolding,
+  nameOf,
+  purposesOf,
+  rowsOf,
+  settingsSummary,
+  stateOf,
+} from './models-table.mjs';
+import { partsOf } from './model-sections.mjs';
+import { progressShare, progressText, sizeText } from './models-page.mjs';
+import { restrictedOf } from './model-licenses.mjs';
+
+/** The page of Hugging Face where a token is made (step 1, without the connection in one click). */
+const TOKENS = 'https://huggingface.co/settings/tokens';
+
+/** Every element under `root`, in the order of the page (its children, then theirs). */
+const descendants = root => [...(root?.children ?? [])].flatMap(child => [child, ...descendants(child)]);
+
+export function setupModelsUI(kit) {
+  const { node, icon } = kit;
+  let capabilities = null,
+    licenses = {},
+    // The model whose page is open (its id), and whether its versions are shown in its place.
+    opened = '',
+    versions = false,
+    // What is typed of a token (the page drawn again keeps it), and its field.
+    tokenDraft = '',
+    tokenField = null,
+    // A chip being dragged: its model.
+    dragged = '',
+    // (0.6.683) The accounts that create, and the catalogue of each (null: it could not be read).
+    accounts = [],
+    catalogs = {},
+    // A request of the page under way (a default, a text, a switch): one at a time.
+    sending = false;
+
+  const button = (text, action, className = 'mx-btn') => {
+    const value = node('button', className, text);
+    value.type = 'button';
+    value.onclick = action;
+    return value;
+  };
+  /** A link that opens in the browser (a licence, a page of Hugging Face). */
+  const outLink = (text, href, className = 'mx-btn') => {
+    const link = node('a', className);
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.append(icon('open'), node('span', '', text));
+    return link;
+  };
+  const withIcon = (control, name, text) => {
+    control.replaceChildren(icon(name), node('span', '', text));
+    return control;
+  };
+  const context = () => {
+    const { lines, workflows, downloads } = kit.get();
+    return { lines, workflows, downloads };
+  };
+  const entryOf = id => capabilities?.models?.find(entry => entry.id === id) ?? null;
+  const recordOf = id => kit.get().workflows?.find(record => record.id === id) ?? null;
+  const familyOf = name => kit.get().families?.find(item => item.family === name) ?? null;
+  const usageOf = id => capabilities?.usages?.find(usage => usage.id === id) ?? null;
+
+  /** Asks the server for the table and the licences; null when it cannot be read (an older server). */
+  async function load(signal) {
+    const [table, known] = await Promise.all([
+      kit
+        .api('capabilities', undefined, { signal })
+        .then(answer => answer.json())
+        .catch(() => null),
+      kit
+        .api('model-licenses', undefined, { signal })
+        .then(answer => answer.json())
+        .catch(() => ({})),
+    ]);
+    if (table?.usages) capabilities = table;
+    licenses = known && typeof known === 'object' ? known : {};
+    // (0.6.683) An account that creates: its catalogue, read live (« Ajouter un modèle »). None: nothing is asked.
+    accounts = [];
+    catalogs = {};
+    if (!capabilities?.cloud?.on) return;
+    const cloud = await kit
+      .api('cloud', undefined, { signal })
+      .then(answer => answer.json())
+      .catch(() => null);
+    accounts = (cloud?.accounts ?? []).filter(account => account.creations && account.connected);
+    await Promise.all(
+      accounts.map(account =>
+        kit
+          .api('cloud/catalog?account=' + encodeURIComponent(account.id), undefined, { signal })
+          .then(answer => answer.json())
+          .then(answer => (catalogs[account.id] = answer.models ?? []))
+          .catch(() => (catalogs[account.id] = null)),
+      ),
+    );
+  }
+
+  /** Sends a choice of the page, then draws the table and the page open again with what the server says. */
+  async function send(route, body) {
+    if (sending) return false;
+    sending = true;
+    try {
+      const answer = await (await kit.api(route, body)).json();
+      if (answer?.usages) capabilities = answer;
+      kit.changed();
+      return answer;
+    } catch (failure) {
+      kit.status(failure.message, true);
+      return false;
+    } finally {
+      sending = false;
+    }
+  }
+  /** A model made the default of a usage (dropped on its cell, or « Prendre par défaut »); null: Moodix's again. */
+  async function takeDefault(usage, model) {
+    kit.status('');
+    if (!(await send('capabilities/default', { usage, model }))) return;
+    renderTable();
+    if (opened) renderModel();
+  }
+
+  // ------------------------------------------------------------------------------------------- the table
+  /** A chip: its name, and what it is (default, to download, greyed and why) under the pointer. */
+  function chipControl(chip, row) {
+    const control = button('', () => openModel(chip.id, control), 'mx-chip');
+    control.dataset.model = chip.id;
+    control.dataset.usage = row.id;
+    control.dataset.state = chip.state;
+    if (chip.isDefault) control.dataset.default = chip.explicit ? 'chosen' : 'moodix';
+    if (chip.held) control.dataset.held = 'true';
+    if (chip.where === 'cloud') {
+      control.dataset.where = 'cloud';
+      const words = node('span', 'mx-chip-words');
+      words.append(node('span', '', chip.short), node('span', 'mx-chip-price', chip.price));
+      control.append(icon('cloud'), words);
+    } else {
+      if (['download', 'downloading'].includes(chip.state)) control.append(icon('download'));
+      control.append(node('span', '', chip.short));
+    }
+    control.title = chip.title;
+    control.setAttribute('aria-label', `${chip.name} : ${chip.title === chip.name ? 'ouvrir sa page' : chip.title}`);
+    // Dragged on the cell PAR DÉFAUT of a row (its own, or another usage it makes).
+    control.draggable = true;
+    control.ondragstart = event => {
+      dragged = chip.id;
+      event.dataTransfer?.setData?.('text/plain', chip.id);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      marks();
+    };
+    control.ondragend = () => {
+      dragged = '';
+      marks();
+    };
+    return control;
+  }
+  /** While a chip is dragged: each cell PAR DÉFAUT says whether it takes it, and why not. */
+  function marks() {
+    const cells = descendants(kit.el.table()).filter(item => String(item.className).split(' ').includes('mx-default'));
+    for (const cell of cells) {
+      const refusal = dragged ? dropRefusal(capabilities, dragged, cell.dataset.usage, context()) : '';
+      if (dragged && refusal) {
+        cell.dataset.refused = 'true';
+        cell.title = refusal;
+      } else {
+        delete cell.dataset.refused;
+        cell.title = '';
+      }
+      cell.dataset.dragging = String(Boolean(dragged));
+    }
+  }
+  function dropCell(row) {
+    const cell = node('span', 'mx-default mx-chips');
+    cell.dataset.usage = row.id;
+    cell.ondragover = event => {
+      if (!dragged || dropRefusal(capabilities, dragged, row.id, context())) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      cell.dataset.over = 'true';
+    };
+    cell.ondragleave = () => delete cell.dataset.over;
+    cell.ondrop = event => {
+      event.preventDefault();
+      delete cell.dataset.over;
+      const model = dragged || event.dataTransfer?.getData?.('text/plain');
+      dragged = '';
+      marks();
+      const refusal = model ? dropRefusal(capabilities, model, row.id, context()) : 'Ce modèle n’est plus là.';
+      if (refusal) return void kit.status(refusal, true);
+      if (usageOf(row.id)?.default?.id === model) return;
+      return takeDefault(row.id, model);
+    };
+    return cell;
+  }
+  function renderTable() {
+    const list = kit.el.table();
+    if (!list) return;
+    if (!capabilities) {
+      list.replaceChildren(node('p', 'native-empty', 'La liste des modèles se lit…'));
+      return;
+    }
+    const rows = rowsOf(capabilities, context()),
+      card = node('div', 'mx-card mx-table'),
+      head = node('div', 'mx-head'),
+      help = node('span', 'mx-help', '?'),
+      cloud = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.where === 'cloud'));
+    help.tabIndex = 0;
+    help.setAttribute('role', 'img');
+    help.title =
+      'Le modèle que Moodix prend quand vous ne précisez rien, dans le Studio comme dans le Chat. Pour en changer : ' +
+      'glissez un autre modèle ici, ou ouvrez sa page.';
+    help.setAttribute('aria-label', 'Aide : ' + help.title);
+    const named = node('span', 'mx-head-default', 'Par défaut');
+    named.append(help);
+    head.append(node('span', 'mx-head-does', 'Ce que Moodix sait faire'), named, node('span', '', 'Aussi'));
+    head.setAttribute('aria-hidden', 'true');
+    card.append(head);
+    card.setAttribute('role', 'table');
+    card.setAttribute('aria-label', 'Ce que Moodix sait faire, et ses modèles');
+    for (const row of rows) {
+      const line = node('div', 'mx-row'),
+        name = node('span', 'mx-usage'),
+        also = node('span', 'mx-also mx-chips'),
+        first = dropCell(row);
+      line.dataset.usage = row.id;
+      line.setAttribute('role', 'row');
+      name.append(icon(row.icon), node('span', '', row.label));
+      name.setAttribute('role', 'rowheader');
+      first.setAttribute('role', 'cell');
+      also.setAttribute('role', 'cell');
+      if (row.hand) name.title = 'Dans le Studio seulement : Moodix AI ne le fait pas.';
+      if (row.only) {
+        line.dataset.off = 'true';
+        name.title = row.only;
+      }
+      if (row.off) {
+        line.dataset.off = 'true';
+        name.title = row.off;
+        first.append(node('span', 'mx-none', '—'));
+      } else if (row.chips.default) first.append(chipControl(row.chips.default, row));
+      for (const chip of row.chips.also) also.append(chipControl(chip, row));
+      line.append(name, first, also);
+      card.append(line);
+    }
+    const foot = node('div', 'mx-legend');
+    const local = node('span', 'mx-key');
+    local.append(node('i', 'mx-key-local'), node('span', '', 'Local · gratuit, sur votre carte'));
+    foot.append(local);
+    // (Decision of 05/12: a word of the cloud only when an account brings its models.)
+    if (cloud) {
+      const far = node('span', 'mx-key');
+      far.append(
+        icon('cloud'),
+        node('span', '', 'Cloud · payant, avec votre compte et votre accord à chaque création'),
+      );
+      foot.append(far);
+    } else if (capabilities.cloud?.on) {
+      // An account creates, and none of its models is in the list yet.
+      const add = withIcon(
+        button('', () => kit.show('ajouter'), 'mx-btn is-text mx-add-cloud'),
+        'cloud',
+        'Ajouter des modèles cloud',
+      );
+      foot.append(add);
+    }
+    const hidden = kit.get().hiddenWorkflows ?? 0;
+    if (hidden > 0) {
+      const restore = button(
+        `Réafficher les modèles retirés (${hidden})`,
+        () => kit.unhide(),
+        'mx-btn is-text native-unhide',
+      );
+      restore.dataset.nativeControl = 'true';
+      foot.append(restore);
+    }
+    list.replaceChildren(card, foot);
+    marks();
+    kit.setBusy();
+    // Measured once laid out: a cell AUSSI too narrow for its chips (models of accounts) gathers the last in « + n ».
+    globalThis.requestAnimationFrame?.(() => {
+      for (const cell of descendants(card).filter(item => String(item.className).includes('mx-also'))) fit(cell);
+    });
+  }
+  /**
+   * The chips of a cell AUSSI that do not fit its width, gathered in « + n » at its end: a button that shows them in a
+   * list under it (Échap or a click elsewhere closes it). Nothing wraps, nothing scrolls.
+   */
+  function fit(cell) {
+    const chips = [...cell.children].filter(item => item.dataset?.model);
+    if (cell.scrollWidth <= cell.clientWidth + 1 || chips.length < 2) return;
+    const more = button('', () => toggle(), 'mx-chip mx-more'),
+      list = node('div', 'mx-more-list');
+    list.hidden = true;
+    list.setAttribute('role', 'group');
+    more.setAttribute('aria-expanded', 'false');
+    cell.append(more);
+    const hidden = [];
+    while (chips.length > 1 && cell.scrollWidth > cell.clientWidth + 1) {
+      const last = chips.pop();
+      hidden.unshift(last);
+      last.remove();
+      more.textContent = '+ ' + hidden.length;
+    }
+    list.append(...hidden);
+    more.title = hidden.map(chip => chip.title.split(' · ')[0] || chip.textContent).join(', ');
+    more.setAttribute('aria-label', `${hidden.length} autres modèles : ${more.title}`);
+    cell.parentElement?.append(list);
+    function toggle(open = list.hidden) {
+      list.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      if (open) hidden[0]?.focus?.();
+    }
+    list.onkeydown = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggle(false);
+      more.focus();
+    };
+    list.addEventListener?.('focusout', event => {
+      if (!list.contains(event.relatedTarget) && event.relatedTarget !== more) toggle(false);
+    });
+  }
+
+  // ------------------------------------------------------------------------------------- the page of a model
+  /** Opens the page of a model, from its chip (the focus comes back to that chip with « ‹ Modèles »). */
+  function openModel(id, from = null) {
+    opened = id;
+    versions = false;
+    back.from = from?.dataset ? { model: from.dataset.model, usage: from.dataset.usage } : null;
+    kit.status('');
+    renderModel();
+    kit.show('modele');
+    kit.el.modelBack()?.focus?.();
+  }
+  const back = {
+    from: null,
+    go() {
+      if (versions) {
+        versions = false;
+        renderModel();
+        return void kit.el.modelBack()?.focus?.();
+      }
+      opened = '';
+      kit.show('');
+      const from = back.from,
+        chips = from ? descendants(kit.el.table()).filter(item => item.dataset?.model === from.model) : [],
+        chip = chips.find(item => item.dataset.usage === from?.usage) ?? chips[0];
+      chip?.focus?.();
+    },
+  };
+  /** A group of the page: its title in small capitals, then its card. */
+  function group(title, ...lines) {
+    const block = node('section', 'mx-group'),
+      card = node('div', 'mx-card');
+    block.append(node('h3', 'mx-group-title', title));
+    card.append(...lines.filter(Boolean));
+    block.append(card);
+    return block;
+  }
+  /** A line of a card: its name, what follows it in grey (mono when it is figures), and its actions. */
+  function line(name, sub, actions = [], { mono = false, title = '' } = {}) {
+    const row = node('div', 'mx-line'),
+      about = node('div', 'mx-about');
+    about.append(node('div', 'mx-name', name));
+    if (sub) {
+      const small = node('div', 'mx-sub' + (mono ? ' is-mono' : ''), sub);
+      if (title) small.title = title;
+      about.append(small);
+      row.sub = small;
+    }
+    const side = node('div', 'mx-actions');
+    side.append(...actions.filter(Boolean));
+    row.append(about, side);
+    return row;
+  }
+
+  /** « Proposé à Moodix AI », its switch (the one of the line of before, kept for each workflow of the model). */
+  function offerSwitch(entry, record, held) {
+    const label = node('label', 'mx-switch'),
+      box = node('input');
+    box.type = 'checkbox';
+    box.id = 'model-offered';
+    box.checked = held ? false : entry.offered !== false;
+    box.setAttribute('role', 'switch');
+    box.setAttribute('aria-label', `Proposer ${nameOf(entry, kit.get().lines)} à Moodix AI`);
+    box.dataset.nativeControl = 'true';
+    label.title = held || (box.checked ? 'Proposé à Moodix AI' : 'Pas proposé à Moodix AI : il reste dans le Studio');
+    if (held) {
+      box.disabled = true;
+      box.dataset.unavailable = 'true';
+      label.dataset.held = 'true';
+    }
+    box.onchange = async () => {
+      const enabled = box.checked;
+      const done =
+        entry.where === 'cloud'
+          ? Boolean(await send('cloud/models', { model: entry.id, offered: enabled }))
+          : await kit.setOffered(record, enabled);
+      if (done && entry.where === 'cloud') {
+        renderTable();
+        renderModel();
+      }
+      if (!done) box.checked = !enabled;
+    };
+    label.append(box, node('span', 'mx-switch-track'));
+    return label;
+  }
+  /** Why « Proposé à Moodix AI » cannot be changed for this model, or ''. */
+  function offerHeld(entry, state) {
+    const usages = (entry.usages ?? []).map(usageOf).filter(Boolean);
+    if (usages.length && usages.every(usage => usage.hand))
+      return entry.media === 'object'
+        ? 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'
+        : 'Moodix AI ne le fait pas : il se fait dans le Studio.';
+    if (state.state === 'unavailable') return state.note || 'Indisponible sur cet ordinateur.';
+    if (['download', 'downloading'].includes(state.state)) return 'À télécharger d’abord.';
+    return '';
+  }
+  /** « Quand il le choisit »: the text Moodix AI reads, kept as it is typed; « Rétablir » its words of origin. */
+  function whenBlock(entry) {
+    const block = node('div', 'mx-when'),
+      area = node('textarea', 'mx-zone'),
+      headline = node('div', 'mx-label'),
+      reset = button('Rétablir', () => save(null), 'mx-btn is-text mx-reset-words'),
+      said = node('span', 'mx-saved');
+    let timer = null,
+      kept = entry.description ?? '';
+    area.id = 'model-when';
+    area.value = kept;
+    area.rows = 5;
+    area.maxLength = 2000;
+    area.setAttribute('aria-label', 'Quand Moodix AI le choisit');
+    area.placeholder = entry.original || '';
+    reset.title = 'Reprendre le texte d’origine : ' + (entry.original || '');
+    reset.hidden = !entry.words;
+    said.setAttribute('role', 'status');
+    async function save(text) {
+      clearTimeout(timer);
+      if (text !== null && text.trim() === kept.trim()) return;
+      const answer = await kit.words(entry.id, text);
+      if (!answer) return;
+      kept = answer.words ?? '';
+      entry.description = kept;
+      entry.words = answer.changed ? kept : null;
+      if (text === null) area.value = kept;
+      reset.hidden = !answer.changed;
+      said.textContent = answer.changed ? 'Enregistré' : 'Texte d’origine';
+    }
+    area.oninput = () => {
+      said.textContent = '';
+      clearTimeout(timer);
+      timer = setTimeout(() => void save(area.value), 900);
+    };
+    area.onblur = () => save(area.value);
+    headline.append(node('span', '', 'Quand il le choisit'), said, reset);
+    block.append(headline, area);
+    return block;
+  }
+  /** « Pour quoi »: each of its usages, PAR DÉFAUT or the model taken today and « Prendre par défaut ». */
+  function purposeBlock(entry) {
+    const block = node('div', 'mx-purposes');
+    block.append(node('div', 'mx-label', 'Pour quoi'), ...purposeRows(entry, 'mx-purpose'));
+    return block;
+  }
+  /** The rows of « Pour quoi », a usage each. `className`: a row of the great block, or a line of a card. */
+  function purposeRows(entry, className) {
+    const rows = [];
+    for (const purpose of purposesOf(capabilities, entry, context())) {
+      const row = node('div', className),
+        about = node('div', 'mx-about'),
+        name = node('div', 'mx-name', purpose.label);
+      row.dataset.usage = purpose.id;
+      if (purpose.said) name.title = purpose.said;
+      about.append(name);
+      if (purpose.isDefault) {
+        about.append(node('div', 'mx-sub', purpose.explicit ? 'Choisi par vous' : 'Choix de Moodix'));
+        const badge = node('span', 'mx-badge is-accent', 'Par défaut');
+        row.append(about, badge);
+        if (purpose.explicit) {
+          const give = button('Rendre à Moodix', () => takeDefault(purpose.id, null), 'mx-btn is-text');
+          give.title = 'Moodix reprend son propre choix pour cet usage.';
+          row.append(give);
+        }
+      } else {
+        about.append(node('div', 'mx-sub', 'Aujourd’hui : ' + (purpose.today || 'aucun')));
+        const take = button('Prendre par défaut', () => takeDefault(purpose.id, entry.id), 'mx-btn');
+        take.dataset.usage = purpose.id;
+        if (purpose.refusal) {
+          take.disabled = true;
+          take.dataset.unavailable = 'true';
+          take.title = purpose.refusal;
+        }
+        row.append(about, take);
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  /** The great block: « Proposé à Moodix AI », then « Quand il le choisit » and « Pour quoi » side by side. */
+  function aiBlock(entry, record, state) {
+    const block = node('section', 'mx-ai'),
+      head = node('div', 'mx-ai-head'),
+      mark = node('span', 'mx-ai-mark'),
+      words = node('div', 'mx-about'),
+      body = node('div', 'mx-ai-body'),
+      held = offerHeld(entry, state);
+    mark.append(icon('spark'));
+    const title = node('label', 'mx-ai-title', 'Proposé à Moodix AI');
+    title.htmlFor = 'model-offered';
+    words.append(title);
+    if (held) {
+      const why = node('div', 'mx-sub', held);
+      words.append(why);
+    }
+    head.append(mark, words, record || entry.where === 'cloud' ? offerSwitch(entry, record, held) : node('span'));
+    body.append(whenBlock(entry), purposeBlock(entry));
+    block.append(head, body);
+    block.dataset.off = String(Boolean(held) || entry.offered === false);
+    return block;
+  }
+
+  /** « Ses réglages de départ » on one line; « Modifier » opens those of before, « Rétablir » Moodix's. */
+  function settingsGroup(entry, record) {
+    const summary = settingsSummary(record, familyOf(record?.pipeline)),
+      edit = button('Modifier', () => kit.edit(record, nameOf(entry, kit.get().lines)), 'mx-btn');
+    edit.id = 'model-settings-edit';
+    edit.dataset.nativeControl = 'true';
+    edit.title = 'Ses fichiers, ses réglages et ses LoRA';
+    const actions = [edit];
+    if (record?.customized) {
+      const reset = kit.resetControl(record, nameOf(entry, kit.get().lines));
+      reset.className = 'mx-btn is-text model-reset';
+      actions.unshift(reset);
+    }
+    return group(
+      'Réglages',
+      line('Ses réglages de départ', summary || 'Aucun réglage : tout se choisit à chaque création.', actions, {
+        mono: Boolean(summary),
+      }),
+    );
+  }
+  /** The version used: its name in mono, UTILISÉE, and « Changer » when there are others. */
+  function versionLine(entry, record, parts) {
+    const used = parts.find(part => part.serves) ?? parts[0],
+      data = used ? [used.label !== nameOf(entry, kit.get().lines) ? used.label : '', ...(used.data ?? [])] : [],
+      others = parts.filter(part => part !== used),
+      shown = data.filter(Boolean).join(' · ') || lineHolding(entry.id, kit.get().lines)?.workflows?.[0]?.version || '',
+      actions = [];
+    if (used && ['ready', 'waiting', 'problem', 'off'].includes(used.state))
+      actions.push(node('span', 'mx-badge is-accent', 'Utilisée'));
+    if (others.length) {
+      const change = button('Changer', () => {
+        versions = true;
+        renderModel();
+        kit.el.modelBack()?.focus?.();
+      });
+      change.id = 'model-versions-open';
+      change.title = `${others.length + 1} versions de ce modèle`;
+      actions.push(change);
+    }
+    return line('Version', shown || '—', actions, { mono: true });
+  }
+  function filesGroup(entry, record, state, parts) {
+    const { downloads } = kit.get(),
+      offer = downloads?.offers?.[record?.id] ?? null,
+      files = filesOf(record, familyOf(record?.pipeline), offer),
+      locate = withIcon(button('', () => kit.locate(record, nameOf(entry, kit.get().lines))), 'target', 'Localiser'),
+      license = licenseOf(licenses[entry.id]),
+      lines = [];
+    locate.id = 'model-files-locate';
+    locate.dataset.nativeControl = 'true';
+    locate.title = 'Désigner un fichier précis pour ce modèle';
+    if (!['download', 'downloading'].includes(state.state) || parts.length > 1)
+      lines.push(versionLine(entry, record, parts));
+    if (files.total && !['download', 'downloading'].includes(state.state))
+      lines.push(
+        line(files.label, files.names.join(' · '), [locate], {
+          mono: true,
+          title: state.note && state.state !== 'ready' ? state.note : '',
+        }),
+      );
+    if (license) {
+      const read = license.url ? outLink('Lire', license.url) : null;
+      if (read) read.title = 'Lire le texte de la licence (s’ouvre dans le navigateur)';
+      const row = line('Licence', license.name, [read], { title: license.limits || license.all.join(', ') });
+      row.className += ' mx-license';
+      if (license.limits) row.sub.dataset.limits = 'true';
+      lines.push(row);
+    }
+    return lines.length ? group('Fichiers', ...lines) : null;
+  }
+
+  /**
+   * « Son compte et son prix » (planches « Seedance 2.0 Mini », « SeedanceDemain »): the account a model of an account
+   * goes through and its price there, published (the price of each creation is shown again before it, and nothing
+   * leaves without the user's agreement). Two accounts: a choice between them (POST /api/cloud/via), the one taken
+   * first. « Retirer de vos modèles » takes it out of the list (it stays in the catalogue).
+   */
+  function accountGroup(entry) {
+    const routes = entry.routes ?? [],
+      lines = routes.map((route, index) => {
+        const name = ACCOUNT_NAMES[route.account] ?? route.account,
+          price = node('span', 'mx-price', route.label || 'Prix connu seulement après la création'),
+          row = line(name, index === 0 && routes.length > 1 ? 'Par ce compte' : 'Votre compte', [price]);
+        row.dataset.account = route.account;
+        if (routes.length > 1) {
+          const pick = node('input');
+          pick.type = 'radio';
+          pick.name = 'model-via';
+          pick.className = 'mx-radio';
+          pick.checked = index === 0;
+          pick.setAttribute('aria-label', 'Passer par ' + name);
+          pick.onchange = async () => {
+            if (!pick.checked) return;
+            kit.status('');
+            try {
+              await (await kit.api('cloud/via', { model: entry.id, account: route.account })).json();
+              await kit.refresh();
+            } catch (failure) {
+              kit.status(failure.message, true);
+            }
+          };
+          row.prepend(pick);
+          row.dataset.choice = 'true';
+        }
+        return row;
+      });
+    const block = node('section', 'mx-group'),
+      card = node('div', 'mx-card'),
+      title = node('h3', 'mx-group-title mx-group-head', 'Son compte et son prix'),
+      take = button('Retirer de vos modèles', async () => {
+        if (!(await send('cloud/models', { model: entry.id, added: false }))) return;
+        back.go();
+        renderTable();
+        renderAdd();
+      }, 'mx-btn is-text mx-group-action');
+    take.title = 'Il reste au catalogue de son compte : « Ajouter un modèle » le remet.';
+    card.append(...lines);
+    title.append(take);
+    block.append(title, card);
+    title.title = 'Le prix exact s’affiche avant chaque création, et rien ne part sans votre accord.';
+    return block;
+  }
+  /** « À savoir »: its limits (refusals, a video that cannot be stopped), one line each, in small. */
+  function knowGroup(entry) {
+    const list = node('ul', 'mx-know');
+    const said = Object.values(entry.said ?? {})[0];
+    const limits = [...new Set(entry.limits ?? [])];
+    // (Three at most in sight; the others under the pointer of the last line: the page does not scroll.)
+    for (const limit of limits.slice(0, 3)) list.append(node('li', '', limit));
+    if (limits.length > 3) {
+      const more = node('li', 'mx-know-more', `Et ${limits.length - 3} de plus`);
+      more.title = limits.slice(3).join(' ');
+      more.tabIndex = 0;
+      list.append(more);
+    }
+    if (!limits.length && said?.refuses?.length)
+      list.append(node('li', '', 'Ne prend pas ' + said.refuses.join(', ') + '.'));
+    if (!list.children.length) return null;
+    const card = node('div', 'mx-card mx-know-card');
+    card.append(list);
+    const block = node('section', 'mx-group'),
+      title = node('h3', 'mx-group-title', 'À savoir');
+    block.append(title, card);
+    if (entry.maker) title.title = 'Son fabricant : ' + entry.maker;
+    return block;
+  }
+  /** The step of a download, numbered: its name, what it means, and its action or « Fait ». */
+  function step(number, name, sub, action, stateOfStep) {
+    const row = node('div', 'mx-step'),
+      about = node('div', 'mx-about');
+    row.dataset.state = stateOfStep;
+    about.append(node('div', 'mx-name', name), node('div', 'mx-sub', sub));
+    // (Under 760 px of height its sentence goes: said under the pointer.)
+    about.title = sub;
+    const count = node('span', 'mx-number', String(number));
+    row.append(count, about);
+    if (stateOfStep === 'done') {
+      const done = node('span', 'mx-done');
+      done.append(node('i'), node('span', '', 'Fait'));
+      row.append(done);
+    } else if (action) row.append(action);
+    return row;
+  }
+  /** Step 1 without the connection in one click: the token of a Hugging Face account, pasted here. */
+  function tokenStep(hasToken) {
+    const holder = node('div', 'mx-token'),
+      field = node('input'),
+      keep = button('Enregistrer', () => save(), 'mx-btn is-accent'),
+      ready = () => {
+        keep.disabled = !tokenDraft.trim();
+        keep.title = keep.disabled ? 'Collez d’abord votre jeton.' : '';
+      },
+      focused = Boolean(tokenField) && globalThis.document?.activeElement === tokenField;
+    async function save() {
+      const token = tokenDraft.trim();
+      if (!token) return;
+      keep.disabled = true;
+      const kept = await kit.saveToken(token);
+      if (kept) tokenDraft = '';
+      else ready();
+    }
+    field.type = 'password';
+    field.id = 'model-hf-token';
+    field.placeholder = 'hf_…';
+    field.autocomplete = 'off';
+    field.spellcheck = false;
+    field.value = tokenDraft;
+    field.setAttribute('aria-label', 'Jeton Hugging Face');
+    field.oninput = () => {
+      tokenDraft = field.value;
+      ready();
+    };
+    field.onkeydown = event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault?.();
+      void save();
+    };
+    field.dataset.nativeControl = keep.dataset.nativeControl = 'true';
+    tokenField = field;
+    if (focused) queueMicrotask(() => field.focus());
+    ready();
+    const make = outLink('Créer un jeton', TOKENS, 'mx-btn is-text');
+    make.title = 'Sur huggingface.co, avec votre compte (gratuit) : un jeton de lecture suffit.';
+    holder.append(make, field, keep);
+    return step(
+      1,
+      'Votre compte Hugging Face',
+      hasToken
+        ? 'Son jeton est sur cet ordinateur, pour tous les modèles.'
+        : 'Créez un jeton de lecture sur votre compte (gratuit), puis collez-le ici. Une seule fois.',
+      hasToken ? null : holder,
+      hasToken ? 'done' : '',
+    );
+  }
+  /**
+   * What a model lacks, at the head of its page (planche « LTX »): its size and who asks for an account, then the
+   * three steps (the account, the conditions of its maker, the download), or « Télécharger » alone; its licences
+   * with conditions to accept first; the advance of its download and « Arrêter ».
+   */
+  function downloadBlock(entry, record, state, offer) {
+    const name = nameOf(entry, kit.get().lines),
+      { downloads } = kit.get(),
+      block = node('section', 'mx-ai mx-get'),
+      head = node('div', 'mx-ai-head'),
+      mark = node('span', 'mx-ai-mark'),
+      words = node('div', 'mx-about'),
+      gated = offer?.gated === true,
+      hasToken = downloads?.hasToken === true || (gated && !offer?.needsToken);
+    mark.append(icon('download'));
+    words.append(node('div', 'mx-ai-title', `${name} n’est pas encore sur cet ordinateur`));
+    const sub = node('div', 'mx-sub');
+    sub.append(node('span', 'is-mono', sizeText(state.bytes || offer?.left || offer?.bytes || 0)));
+    sub.append(
+      node(
+        'span',
+        '',
+        gated
+          ? ' · Son fabricant demande un compte Hugging Face (gratuit) pour le télécharger.'
+          : ' · Moodix le télécharge dans votre dossier des modèles.',
+      ),
+    );
+    words.append(sub);
+    const locate = withIcon(button('', () => kit.locate(record, name)), 'target', 'Localiser');
+    locate.id = 'model-files-locate';
+    locate.dataset.nativeControl = 'true';
+    locate.title = 'Vous avez déjà ses fichiers ? Désignez-les dans ses réglages.';
+    head.append(mark, words, locate);
+    block.append(head);
+    const steps = node('div', 'mx-steps');
+    let get;
+    if (state.state === 'downloading') {
+      get = node('div', 'mx-progress');
+      const bar = node('span', 'mx-bar'),
+        fill = node('span');
+      fill.style.width = progressShare(downloads.job) + '%';
+      bar.append(fill);
+      get.append(node('span', 'mx-progress-text is-mono', progressText(downloads.job, kit.speed())), bar);
+      get.append(kit.stopControl());
+    } else {
+      // (Its click asks for the licences with conditions first, decision of 19/11, then « Accepter et télécharger ».)
+      get = kit.downloadControl({ name }, record, offer, state.bytes);
+      get.className = 'mx-btn is-accent model-download';
+      if (gated && !hasToken) {
+        get.disabled = true;
+        get.dataset.unavailable = 'true';
+        get.title = 'Votre jeton Hugging Face d’abord (étape 1).';
+      }
+    }
+    if (gated) {
+      const open = offer?.page ? outLink('Ouvrir sa page', offer.page) : null;
+      steps.append(
+        tokenStep(hasToken),
+        step(
+          2,
+          `Accepter les conditions de ${name}`,
+          'Sur sa page Hugging Face, avec ce compte. Sans elles, Hugging Face refuse le téléchargement.',
+          open,
+          hasToken ? '' : 'waiting',
+        ),
+        step(
+          3,
+          'Télécharger',
+          'Dans votre dossier des modèles. Le téléchargement reprend où il en était si vous l’arrêtez.',
+          get,
+          hasToken ? '' : 'waiting',
+        ),
+      );
+    } else {
+      const only = node('div', 'mx-step is-only'),
+        about = node('div', 'mx-about');
+      about.append(node('div', 'mx-sub', 'Le téléchargement reprend où il en était si vous l’arrêtez.'));
+      only.append(about, get);
+      steps.append(only);
+    }
+    block.append(steps);
+    if (kit.licenseAsked() === record.id && state.state === 'download' && restrictedOf(offer?.files).length)
+      block.append(confirmBlock(record, offer));
+    return block;
+  }
+
+  /** The licences with conditions of a download, to read: « Refuser » downloads nothing (native-workflow-ui.mjs). */
+  function confirmBlock(record, offer) {
+    const confirm = kit.licenseConfirm(record, offer);
+    confirm.className += ' mx-confirm';
+    for (const control of descendants(confirm).filter(item => item.tagName === 'BUTTON'))
+      control.className = 'mx-btn' + (/Accepter/.test(control.textContent) ? ' is-accent' : ' is-text');
+    return confirm;
+  }
+  /** Its versions, in the place of its page (« Changer »): each with « Utiliser », « Télécharger » or why not. */
+  function versionsView(entry, record, parts) {
+    const card = node('div', 'mx-card'),
+      lines = [];
+    for (const part of parts) {
+      const actions = [];
+      if (part.state === 'downloading') actions.push(kit.stopControl());
+      else if (part.download) {
+        const { id, offer, bytes } = part.download,
+          get = kit.downloadControl({ name: part.name }, { id }, offer, bytes);
+        get.className += ' mx-btn';
+        actions.push(get);
+      } else if (part.serves) actions.push(node('span', 'mx-badge is-accent', 'Utilisée'));
+      else if (part.kind === 'other') {
+        const use = kit.useControl(part);
+        use.className = 'mx-btn model-use';
+        actions.push(kit.versionOffer(part), use);
+      } else if (part.kind === 'convert') actions.push(node('span', 'mx-badge', 'À convertir'));
+      else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
+      const row = line(part.label, part.note || (part.data ?? []).join(' · '), actions, {
+        mono: !part.note,
+        title: part.held || part.version?.file || part.item?.file || '',
+      });
+      row.dataset.kind = part.kind;
+      if (part.held && !part.serves && part.kind !== 'other') row.dataset.held = 'true';
+      lines.push(row);
+      // Its licences with conditions, or the account Hugging Face asks for, under its row at the click.
+      const download = part.download;
+      if (download && kit.licenseAsked() === download.id && restrictedOf(download.offer?.files).length)
+        lines.push(confirmBlock({ id: download.id }, download.offer));
+      if (download && kit.tokenAsked() === download.id && download.offer?.needsToken) lines.push(tokenStep(false));
+    }
+    card.append(...lines);
+    const block = node('section', 'mx-group');
+    block.append(node('h3', 'mx-group-title', 'Versions'), card);
+    return block;
+  }
+
+  function renderModel() {
+    const page = kit.el.page();
+    if (!page || !opened) return;
+    const entry = entryOf(opened),
+      title = kit.el.modelTitle(),
+      badge = kit.el.modelBadge(),
+      does = kit.el.modelDoes(),
+      body = kit.el.modelBody();
+    if (!entry) {
+      // Gone since (a model removed, an account cut): back to the table.
+      opened = '';
+      kit.show('');
+      return;
+    }
+    const record = recordOf(entry.id),
+      { lines, downloads } = kit.get(),
+      name = nameOf(entry, lines),
+      state = stateOf(entry, context()),
+      line = lineHolding(entry.id, lines),
+      own = line
+        ? { name: line.name, lines: [{ ...line, workflows: line.workflows.filter(item => item.id === entry.id) }] }
+        : null,
+      parts = own ? partsOf(own, kit.get().workflows, downloads) : [];
+    title.textContent = versions ? `Versions de ${name}` : name;
+    badge.textContent = entry.where === 'cloud' ? 'CLOUD' : 'LOCAL';
+    badge.title =
+      entry.where === 'cloud' ? 'Payant, par votre compte ' + accountNames(entry) : 'Gratuit, sur votre carte';
+    badge.hidden = versions;
+    does.textContent = (entry.usages ?? [])
+      .map(id => usageOf(id)?.label)
+      .filter(Boolean)
+      .join(' · ');
+    does.hidden = versions;
+    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', versions ? name : 'Modèles'));
+    kit.el.modelBack().setAttribute('aria-label', versions ? `Revenir à ${name}` : 'Revenir à Modèles');
+    page.dataset.model = entry.id;
+    page.dataset.state = state.state;
+    const shown = [];
+    if (versions) shown.push(versionsView(entry, record, parts));
+    else {
+      const offer = downloads?.offers?.[entry.id] ?? null;
+      if (['download', 'downloading'].includes(state.state) && record) {
+        shown.push(downloadBlock(entry, record, state, offer));
+        const rows = purposeRows(entry, 'mx-line mx-purpose-line');
+        if (rows.length) {
+          const purposes = group('Pour quoi', ...rows);
+          purposes.children[1].className += ' mx-purpose-grid';
+          shown.push(purposes);
+        }
+      } else shown.push(aiBlock(entry, record, state));
+      if (record) shown.push(settingsGroup(entry, record));
+      if (record) shown.push(filesGroup(entry, record, state, parts));
+      if (entry.where === 'cloud') shown.push(accountGroup(entry), knowGroup(entry));
+    }
+    // (Drawn again while « Quand il le choisit » is being written, a download ending: what is typed stays, and so does
+    // the cursor.)
+    const typing = globalThis.document?.activeElement,
+      kept =
+        typing?.id === 'model-when'
+          ? { value: typing.value, start: typing.selectionStart, end: typing.selectionEnd }
+          : null;
+    body.replaceChildren(...shown.filter(Boolean));
+    const area = kept ? descendants(body).find(item => item.id === 'model-when') : null;
+    if (area) {
+      area.value = kept.value;
+      area.focus?.();
+      area.setSelectionRange?.(kept.start, kept.end);
+    }
+    kit.setBusy();
+  }
+  /** The advance of the download of the page open, without drawing it again. */
+  function progress() {
+    const page = kit.el.page(),
+      job = kit.get().downloads?.job;
+    const fill = page?.querySelector?.('.mx-bar > span'),
+      text = page?.querySelector?.('.mx-progress-text');
+    if (fill) fill.style.width = progressShare(job) + '%';
+    if (text) text.textContent = progressText(job, kit.speed());
+  }
+
+  // ---------------------------------------------------------------------------------------- Ajouter un modèle
+  /**
+   * « Ajouter un modèle » (decision of 05/12: what the code knows how to do, nothing else): the models of the list
+   * that are not on this computer (a chip each, its page downloads it), a file of this computer (found by itself in
+   * the folders: « Localiser mes modèles »), a LoRA (in the settings of its model), the models of an account.
+   */
+  function renderAdd() {
+    const holder = kit.el.add();
+    if (!holder) return;
+    const models = capabilities?.models ?? [],
+      context = { ...kit.get() },
+      seen = new Set(),
+      // (One row: those that do not fit gather in « + n », as in AUSSI.)
+      chips = node('div', 'mx-chips mx-add-chips');
+    for (const entry of models) {
+      if (entry.where !== 'local') continue;
+      const state = stateOf(entry, context);
+      if (!['download', 'downloading'].includes(state.state) || seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      const name = nameOf(entry, context.lines),
+        chip = button('', () => openModel(entry.id, chip), 'mx-chip');
+      chip.dataset.model = entry.id;
+      chip.dataset.state = state.state;
+      chip.append(icon('download'), node('span', '', name));
+      chip.title = `${name} · ${state.state === 'downloading' ? 'téléchargement en cours' : sizeText(state.bytes)}`;
+      chips.append(chip);
+    }
+    const listed = line(
+      'Un modèle de la liste',
+      seen.size
+        ? `${seen.size} à télécharger : la page de chacun le télécharge, sa licence avec.`
+        : 'Tous sont sur cet ordinateur.',
+    );
+    const local = line(
+      'Un fichier sur cet ordinateur',
+      'Une autre version d’un modèle : Moodix la trouve seule dans ses dossiers.',
+      [
+      withIcon(button('', () => kit.show('localiser')), 'target', 'Localiser mes modèles'),
+    ]);
+    const lora = line('Un LoRA', 'Dans les réglages de son modèle : Modifier › LoRA.', [
+      button('Choisir le modèle', () => kit.show('')),
+    ]);
+    const account = line('Un compte', 'Les modèles d’un service arrivent ici dès que son compte est connecté.', [
+      button('Ajouter un compte', () => kit.goAccounts()),
+    ]);
+    const first = node('section', 'mx-group'),
+      card = node('div', 'mx-card');
+    card.append(listed);
+    if (seen.size) card.append(chips);
+    first.append(node('h3', 'mx-group-title', 'À télécharger'), card);
+    const others = group('Ou bien', local, lora, account);
+    holder.replaceChildren(first, ...accounts.map(cloudGroup), others);
+    kit.setBusy();
+    if (seen.size) globalThis.requestAnimationFrame?.(() => fit(chips));
+  }
+
+  /**
+   * The catalogue of an account that creates (planche « Ajouter un modèle », « CLOUD · PAR VOTRE COMPTE … »): a chip a
+   * model, with its price; « + » adds it to the list (it enters the table and, offered, Moodix AI), one already there
+   * opens its page. What each makes is under the pointer.
+   */
+  function cloudGroup(account) {
+    const block = node('section', 'mx-group'),
+      card = node('div', 'mx-card'),
+      models = catalogs[account.id],
+      chips = node('div', 'mx-chips mx-wrap'),
+      inList = new Set((capabilities?.models ?? []).filter(entry => entry.where === 'cloud').map(entry => entry.id));
+    block.append(node('h3', 'mx-group-title', 'Cloud · par votre compte ' + account.name));
+    if (!models)
+      card.append(line('Catalogue illisible', 'Son service ne répond pas : il est relu à la prochaine ouverture.'));
+    else {
+      for (const model of models) {
+        const added = inList.has(model.id),
+          does = (model.usages ?? []).map(id => usageOf(id)?.label).filter(Boolean).join(' · '),
+          chip = button('', () => (added ? openModel(model.id, chip) : addCloud(model.id)), 'mx-chip');
+        chip.dataset.where = 'cloud';
+        chip.dataset.model = model.id;
+        if (added) chip.dataset.default = 'moodix';
+        const words = node('span', 'mx-chip-words');
+        words.append(
+          node('span', '', model.name),
+          node('span', 'mx-chip-price', model.priceFrom != null ? model.priceLabel : 'prix inconnu'),
+        );
+        chip.append(icon(added ? 'check' : 'plus'), words);
+        chip.title = [does, model.priceLabel, added ? 'Dans vos modèles : ouvrir sa page' : 'Ajouter à vos modèles']
+          .filter(Boolean)
+          .join(' · ');
+        chip.setAttribute('aria-label', (added ? 'Ouvrir ' : 'Ajouter ') + model.name + ' · ' + chip.title);
+        chips.append(chip);
+      }
+      card.append(chips);
+    }
+    block.append(card);
+    return block;
+  }
+  async function addCloud(model) {
+    kit.status('');
+    if (!(await send('cloud/models', { model, added: true }))) return;
+    renderTable();
+    renderAdd();
+  }
+
+  return {
+    load,
+    renderTable,
+    renderModel,
+    renderAdd,
+    progress,
+    openModel,
+    back: () => back.go(),
+    takeDefault,
+    /** The model whose page is open, or ''. */
+    opened: () => opened,
+    inVersions: () => versions,
+    /** Forgets what was asked of a page (the settings closed). */
+    reset() {
+      opened = '';
+      versions = false;
+      tokenDraft = '';
+      tokenField = null;
+    },
+    tableData: () => capabilities,
+  };
+}

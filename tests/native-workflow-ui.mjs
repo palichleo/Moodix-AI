@@ -334,7 +334,8 @@ test('every static control used during settings initialization exists in the shi
   const page = html.slice(html.indexOf('id="settings-panel-workflows"'), html.indexOf('id="settings-panel-interface"'));
   // (0.6.650) Its own page without a word of help; « Localiser mes modèles », a sub-page of it, has the folders.
   assert.doesNotMatch(page.slice(0, page.indexOf('data-settings-page="localiser"')), /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
-  assert.match(page, /data-settings-section="Fichiers"><h3>Fichiers<\/h3>/);
+  // (0.6.683) The token of Hugging Face, in « Ajouter un modèle »: where one downloads.
+  assert.match(page, /data-settings-section="Hugging Face"><h3>Hugging Face<\/h3>/);
   assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Changer<\/button>/);
   assert.match(page, /<label for="hf-token">Jeton Hugging Face<\/label>.*<button id="hf-token-remove"[^>]*>Retirer<\/button>/);
   assert.match(html, /<symbol id="i-sliders"/);
@@ -362,140 +363,449 @@ test('Krea 2 is created by Atelier’s engine: its tokenizer is asked for, and p
   assert.deepEqual(f.workflows.at(-1).components.tokenizer, { policy: 'fixed', asset: 'tokenizer-one' });
 });
 
-test('the page « Modèles »: one line a model in its group, the version it uses, its versions under the chevron (0.6.119)', async t => {
+// ----------------------------------------------------------------------------- (0.6.680-0.6.683) Paramètres › Modèles
+// The table of the usages and the page of a model (public/models-ui.mjs, maquette du 05/12). Every action of the list
+// of before (0.6.119-0.6.509) is in the page of its model: « Proposé à Moodix AI », its download and its licence, its
+// account, its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles retirés ».
+const GIGA = 1024 ** 3;
+// (`under`, every element under a root, is the one of the tests of the page of a model, further down.)
+const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
+  words = root => under(root).map(item => item.textContent).filter(Boolean);
+/** An entry of the table of the server (GET /api/capabilities, lib/model-director.mjs). */
+const entry = (id, name, usages, more = {}) => ({
+  id,
+  name,
+  where: 'local',
+  media: 'image',
+  description: `${name} : ce que Moodix AI lit.`,
+  original: `${name} : ce que Moodix AI lit.`,
+  words: null,
+  ready: true,
+  reason: '',
+  offered: true,
+  builtin: true,
+  usages,
+  uses: { create_image: { roles: {}, needs: [] } },
+  said: { create_image: { takes: ['une image à modifier'], refuses: ['des sujets'] } },
+  defaultFor: [],
+  ...more,
+});
+/** A row of the table: its default, the others. */
+const usage = (id, label, first, also = [], more = {}) => ({
+  id,
+  label,
+  verb: 'create_image',
+  hand: false,
+  default: { id: first, explicit: false },
+  also,
+  ...more,
+});
+async function modelsPage(t, { workflows = [], lines = [], table, downloads = null, licenses = {}, hidden = 0 } = {}) {
   const f = await setup(t);
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    list = () => f.$('workflow-list'),
-    lineOf = name => find(list(), 'model-line').find(line => line.dataset.model === name),
-    text = (root, name) => find(root, name).map(item => item.textContent);
-  // With nothing said of the models (a server of before, the editor's own tests): a line a workflow.
-  assert.deepEqual(list().children.map(item => item.className), ['model-group']);
-  assert.deepEqual([text(list(), 'model-group-title'), text(list(), 'model-name')], [['Image'], ['Portrait']]);
-  assert.equal(f.nodes.get('comfy-url'), undefined);
-  const made = (id, name, pipeline, mediaType, more = {}) => ({ ...structuredClone(f.template), id, name, pipeline, mediaType, builtin: true, enabled: true, ready: true, ...more });
-  f.workflows.push(
-    made('ltx', 'LTX 2.5', 'ltx25', 'video'),
-    made('moss-image', 'MOSS Image', 'moss', 'image', { ready: false, unavailableReason: 'Moteur de génération indisponible pour cette famille.' }),
-    made('esr-video', 'Upscale vidéo', 'realesrgan_video', 'video', { customized: true }),
-    made('esr-image', 'Upscale rapide', 'realesrgan_image', 'image'),
-    made('amd', 'SeedVR2', 'seedvr2', 'image', { ready: false, unavailableReason: 'Carte NVIDIA requise.', unavailableKind: 'hardware' }),
-  );
-  const version = (name, file, more = {}) => ({ path: 'D:\\models\\' + file, file, name, format: 'INT8', how: 'direct', bytes: 1, source: 'found', used: false, ...more });
-  let used = 'ltx-distilled.safetensors',
-    // (0.6.481) With its other versions here, LTX 2.5 is a section of several models.
-    others = false;
-  // (0.6.508) What was said of a version that is not the one used: not offered to Moodix AI.
-  const held = new Set();
-  const versions = () =>
-    [
-      version('Distillé', 'ltx-distilled.safetensors', { source: 'provided' }),
-      ...(others
-        ? [
-            version('Uncensored v1.1', 'ltx25_uncensored.safetensors', { parameters: { steps: 8 } }),
-            version('Cinema', 'cinema-Q8_0.gguf', { format: 'GGUF Q8', how: 'convert' }),
-            version('Essai', 'essai-w4a8.safetensors', { format: 'W4A8', how: 'refused', reason: 'W4A8' }),
-          ]
-        : []),
-    ]
-      .map(item => ({ ...item, used: item.file === used, offered: !held.has(item.file) }))
-      .sort((a, b) => Number(b.used) - Number(a.used));
-  const models = () => [
-    { name: 'MOSS Image', does: 'Affiches, mises en page, texte dans l’image.', group: 'image', order: 2, workflows: [{ id: 'moss-image', family: 'moss', version: 'SFT' }] },
-    { name: 'LTX 2.5', does: 'Vidéos et prolongations.', group: 'video', order: 1, workflows: [{ id: 'ltx', family: 'ltx25', provided: 'ltx-distilled.safetensors', used: 'D:\\models\\' + used, versions: versions() }] },
-    { name: 'SeedVR2', does: 'Agrandir et affiner une image.', group: 'retouch', order: 1, workflows: [{ id: 'amd', family: 'seedvr2', versions: [] }] },
-    { name: 'Real-ESRGAN', does: 'Agrandir une image ou une vidéo.', group: 'retouch', order: 2, workflows: [{ id: 'esr-image', family: 'realesrgan_image', version: '×4 Plus' }, { id: 'esr-video', family: 'realesrgan_video', version: '×2 Plus' }] },
-  ];
+  f.workflows.push(...workflows);
+  f.table = structuredClone(table);
+  f.downloads = downloads ?? { offers: {}, versions: {}, job: { state: 'idle' }, hasToken: false };
+  f.lines = lines;
+  f.hidden = hidden;
+  f.pages = [];
+  f.accounts = 0;
+  f.tokens = [];
   const api = f.api;
   f.api = async (route, body) => {
-    const asked = ['generation/models/version', 'generation/models/offered', 'generation/reset'].includes(route);
-    if (route === 'generation' || asked) {
-      if (route !== 'generation') f.calls.push({ route, body: structuredClone(body) });
-      if (route === 'generation/models/offered') held[body.enabled ? 'delete' : 'add'](body.path.split('\\').at(-1));
-      if (route === 'generation/models/version') used = body.path.split('\\').at(-1);
-      return Response.json({ ...(await (await api('generation')).json()), models: models() });
+    if (route === 'generation')
+      return Response.json({
+        ...(await (await api(route)).json()),
+        models: f.lines,
+        downloads: f.downloads,
+        hiddenWorkflows: f.hidden,
+      });
+    if (route === 'capabilities') return Response.json(f.table);
+    if (route === 'model-licenses') return Response.json(licenses);
+    if (route === 'capabilities/default') {
+      f.calls.push({ route, body: structuredClone(body) });
+      const row = f.table.usages.find(item => item.id === body.usage),
+        before = row.default.id;
+      row.default = body.model ? { id: body.model, explicit: true } : { id: row.moodix ?? before, explicit: false };
+      row.also = [...new Set([before, ...row.also])].filter(id => id !== row.default.id);
+      return Response.json(f.table);
+    }
+    if (route === 'capabilities/words') {
+      f.calls.push({ route, body: structuredClone(body) });
+      const model = f.table.models.find(item => item.id === body.model),
+        changed = typeof body.text === 'string' && body.text.trim() !== '';
+      model.words = changed ? body.text.trim() : null;
+      model.description = changed ? body.text.trim() : model.original;
+      return Response.json({ model: body.model, words: model.description, original: model.original, changed });
+    }
+    if (route === 'downloads/token') {
+      f.tokens.push(body);
+      f.downloads = { ...f.downloads, hasToken: true };
+      for (const offer of Object.values(f.downloads.offers)) offer.needsToken = false;
+      return Response.json({ hasToken: true });
+    }
+    if (['generation/models/version', 'generation/models/offered', 'generation/reset', 'generation/unhide'].includes(route)) {
+      f.calls.push({ route, body: structuredClone(body) });
+      if (route === 'generation/unhide') f.hidden = 0;
+      return Response.json({ ...(await (await f.api('generation')).json()) });
     }
     return api(route, body);
   };
-  f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {} });
+  f.ui = setupNativeWorkflows({
+    api: (...args) => f.api(...args),
+    state: {},
+    node: f.node,
+    notice() {},
+    onShowPage: page => f.pages.push(page),
+    onGoAccounts: () => f.accounts++,
+  });
   await f.ui.refresh();
-  // The groups in the order of the page, a line a model; a workflow that is no model of the page is no line.
-  assert.deepEqual(text(list(), 'model-group-title'), ['Image', 'Vidéo', 'Retouches']);
-  // (0.6.130) The column of « Proposé à Moodix AI » is named once, over the first group.
-  assert.deepEqual(text(list(), 'model-ai-head'), ['Moodix AI']);
-  assert.deepEqual(text(list(), 'model-name'), ['MOSS Image', 'LTX 2.5', 'SeedVR2', 'Real-ESRGAN']);
-  // No dot of state, no bubble of help, nothing of ComfyUI, no pencil nor bin.
-  for (const gone of ['workflow-state', 'help-tip', 'workflow-comfy', 'workflow-comfy-start', 'native-edit', 'native-remove', 'workflow-card'])
-    assert.deepEqual(find(list(), gone), [], gone);
-  assert.equal(under(list()).some(item => item.textContent === 'Démarrer'), false);
-  // A line: its name, what it does, the version used in mono, « Réglages », the chevron.
-  const ltx = lineOf('LTX 2.5');
-  assert.deepEqual([ltx.dataset.state, ltx.dataset.open], ['ready', undefined]);
-  assert.deepEqual(ltx.children.map(item => item.className), ['model-row']);
-  // (0.6.130: « Proposé à Moodix AI » between the version and « Réglages ».)
-  assert.deepEqual(ltx.children[0].children.map(item => item.className), ['model-name', 'model-about', 'model-side', 'history-toggle model-ai', 'model-settings', 'model-chevron']);
-  assert.deepEqual([text(ltx, 'model-does'), text(ltx, 'model-version'), text(ltx, 'model-note')], [['Vidéos et prolongations.'], ['Distillé · INT8'], []]);
-  const [settings] = find(ltx, 'model-settings'),
-    [chevron] = find(ltx, 'model-chevron');
-  assert.deepEqual([settings.attributes['aria-label'], settings.title], ['Réglages de LTX 2.5', 'Réglages de LTX 2.5']);
-  assert.deepEqual([chevron.attributes['aria-label'], chevron.attributes['aria-expanded']], ['Versions de LTX 2.5', 'false']);
-  // What is in the way of a model is said under its description, the name of its version staying.
-  const moss = lineOf('MOSS Image');
-  assert.deepEqual([moss.dataset.state, text(moss, 'model-note'), text(moss, 'model-version')], ['waiting', ['Moteur de génération indisponible pour cette famille.'], ['SFT']]);
-  assert.equal(find(moss, 'model-note')[0].className, 'model-note');
-  assert.deepEqual([lineOf('SeedVR2').dataset.state, find(lineOf('SeedVR2'), 'model-note')[0].className], ['unavailable', 'model-note is-warning']);
-  // (0.6.481) A model in two workflows is a section: its line says how many models it holds, and nothing else of
-  // them (no switch, no « Réglages »: they are those of its models).
-  const esr = lineOf('Real-ESRGAN');
-  assert.deepEqual(
-    [esr.className, esr.dataset.state, text(esr, 'model-version')],
-    ['model-line model-section', 'section', ['2 modèles']],
-  );
-  assert.deepEqual(
-    esr.children[0].children.map(item => item.className),
-    ['model-name', 'model-about', 'model-side', 'model-chevron'],
-  );
-  assert.equal(find(esr, 'model-chevron')[0].attributes['aria-label'], 'Modèles de Real-ESRGAN');
+  f.chip = (usageId, name) =>
+    find(f.$('workflow-list'), 'mx-chip').find(
+      chip => chip.dataset.usage === usageId && words(chip).join(' ').includes(name),
+    );
+  f.row = usageId => find(f.$('workflow-list'), 'mx-row').find(row => row.dataset.usage === usageId);
+  f.body = () => f.$('model-page-body');
+  f.button = (root, text) => under(root).find(item => item.tagName === 'BUTTON' && words(item).join(' ') === text);
+  return f;
+}
+const made = (f, id, name, pipeline, mediaType, more = {}) => ({
+  ...structuredClone(f.template),
+  id,
+  name,
+  pipeline,
+  mediaType,
+  builtin: true,
+  enabled: true,
+  ready: true,
+  ...more,
+});
 
-  // The chevron unfolds its versions: the one it has, used.
-  chevron.onclick();
-  const rows = () => find(lineOf('LTX 2.5'), 'model-version-row');
-  assert.deepEqual([lineOf('LTX 2.5').dataset.open, find(lineOf('LTX 2.5'), 'model-chevron')[0].attributes['aria-expanded']], ['true', 'true']);
+test('the table: a row a usage, its model by default and the others, each a chip that opens its page (0.6.680)', async t => {
+  const base = await setup(t);
+  const table = {
+    usages: [
+      usage('image', 'Créer une image', 'krea', ['moss']),
+      usage('image_edit', 'Retoucher une image', 'qwen', ['krea']),
+      usage('upscale', 'Agrandir', 'esr-image', ['esr-video'], { verb: 'upscale' }),
+      usage('camera', 'Changer la caméra', 'refilm', [], { verb: 'refilm_video', hand: true }),
+      usage('object', 'Objet 3D', null, [], { verb: 'create_object', hand: true, off: 'Aucun modèle ne le fait ici.' }),
+    ],
+    models: [
+      entry('krea', 'Krea 2', ['image', 'image_edit']),
+      entry('moss', 'MOSS Image', ['image'], { offered: false }),
+      entry('qwen', 'Qwen-Image-Edit', ['image_edit']),
+      entry('esr-image', 'Upscale rapide', ['upscale']),
+      entry('esr-video', 'Upscale vidéo', ['upscale'], { media: 'video' }),
+      entry('refilm', 'Changer la caméra (LTX 2.5)', ['camera'], { media: 'video' }),
+    ],
+    cloud: { on: false },
+  };
+  const lines = [
+    { name: 'Krea 2', workflows: [{ id: 'krea', version: 'Turbo' }] },
+    { name: 'MOSS Image', workflows: [{ id: 'moss', version: 'SFT' }] },
+    { name: 'Qwen-Image-Edit', workflows: [{ id: 'qwen' }] },
+    { name: 'Real-ESRGAN', workflows: [{ id: 'esr-image', version: '×4 Plus' }, { id: 'esr-video', version: '×2 Plus' }] },
+    { name: 'Changer la caméra (LTX 2.5)', workflows: [{ id: 'refilm' }] },
+  ];
+  const workflows = [
+    made(base, 'krea', 'Krea 2', 'krea2', 'image'),
+    made(base, 'moss', 'MOSS Image', 'moss', 'image', { enabled: false }),
+    made(base, 'qwen', 'Qwen-Image-Edit', 'qwen_image_edit', 'image'),
+    made(base, 'esr-image', 'Upscale rapide', 'realesrgan_image', 'image'),
+    made(base, 'esr-video', 'Upscale vidéo', 'realesrgan_video', 'video'),
+    made(base, 'refilm', 'Changer la caméra (LTX 2.5)', 'ltx25_refilm', 'video'),
+  ];
+  const f = await modelsPage(t, { workflows, lines, table });
+  const rows = find(f.$('workflow-list'), 'mx-row');
   assert.deepEqual(
-    rows().map(row => [row.tagName, ...row.children.map(item => item.textContent)]),
-    [['DIV', 'Distillé', 'INT8', 'Utilisée']],
+    rows.map(row => [row.dataset.usage, ...row.children.map(cell => words(cell).join(' '))]),
+    [
+      ['image', 'Créer une image', 'Krea 2', 'MOSS Image'],
+      ['image_edit', 'Retoucher une image', 'Qwen-Image-Edit', 'Krea 2'],
+      ['upscale', 'Agrandir', 'Real-ESRGAN · Images', 'Real-ESRGAN · Vidéos'],
+      ['camera', 'Changer la caméra', 'LTX 2.5', ''],
+      ['object', 'Objet 3D', '—', ''],
+    ],
   );
+  // The head of the table, its « ? » saying how the default changes; no word of the cloud without an account.
+  assert.deepEqual(words(find(f.$('workflow-list'), 'mx-head')[0]).slice(0, 4), [
+    'Ce que Moodix sait faire',
+    'Par défaut',
+    '?',
+    'Aussi',
+  ]);
+  assert.match(find(f.$('workflow-list'), 'mx-help')[0].title, /glissez un autre modèle ici, ou ouvrez sa page/);
+  assert.doesNotMatch(words(f.$('workflow-list')).join(' '), /[Cc]loud|en ligne/);
+  // The default is full, said Moodix's; a model not offered to Moodix AI is greyed, and says why.
+  assert.deepEqual([f.chip('image', 'Krea 2').dataset.default, f.chip('image', 'Krea 2').title], ['moodix', 'Par défaut · choix de Moodix']);
   assert.deepEqual(
-    rows().map(row => [row.dataset.used, row.dataset.source, row.title]),
-    [['true', 'provided', 'ltx-distilled.safetensors']],
+    [f.chip('image', 'MOSS Image').dataset.held, f.chip('image', 'MOSS Image').title],
+    ['true', 'Pas proposé à Moodix AI : il reste dans le Studio.'],
   );
-  // (0.6.481) A click anywhere on its line folds it as the chevron does; one on a button or on its switch is theirs.
-  const head = () => lineOf('LTX 2.5').children[0];
-  head().onclick({ target: find(head(), 'model-does')[0] });
-  assert.deepEqual([lineOf('LTX 2.5').dataset.open, rows()], [undefined, []]);
-  head().onclick({ target: { closest: selector => (/button/.test(selector) ? {} : null) } });
-  assert.equal(lineOf('LTX 2.5').dataset.open, undefined, 'a click on one of its buttons is that button’s');
-  head().onclick({ target: head() });
-  assert.equal(lineOf('LTX 2.5').dataset.open, 'true');
-  // Its chevron greyed (the settings busy): a click on the line does nothing either.
-  find(head(), 'model-chevron')[0].disabled = true;
-  head().onclick({ target: head() });
-  assert.equal(lineOf('LTX 2.5').dataset.open, 'true');
-  find(head(), 'model-chevron')[0].disabled = false;
+  // « LTX 2.5 » in the row « Changer la caméra »: its whole name under the pointer; the usages of the Studio alone say it.
+  assert.match(f.chip('camera', 'LTX 2.5').title, /^Changer la caméra \(LTX 2\.5\)/);
+  assert.equal(find(f.row('camera'), 'mx-usage')[0].title, 'Dans le Studio seulement : Moodix AI ne le fait pas.');
+  assert.deepEqual([f.row('object').dataset.off, find(f.row('object'), 'mx-usage')[0].title], ['true', 'Aucun modèle ne le fait ici.']);
+  // A chip is a button: it opens the page of its model, « ‹ Modèles » before its name.
+  const chip = f.chip('image_edit', 'Krea 2');
+  assert.equal(chip.tagName, 'BUTTON');
+  chip.onclick();
+  assert.deepEqual(f.pages, ['modele']);
+  assert.deepEqual(
+    [f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent],
+    ['Krea 2', 'LOCAL', 'Créer une image · Retoucher une image'],
+  );
+  assert.equal(f.$('model-page-back').focused, true);
+  assert.deepEqual(words(f.$('model-page-back')), ['Modèles']);
+  // Back: the table, the focus on the chip that had opened it.
+  f.$('model-page-back').onclick();
+  assert.deepEqual(f.pages, ['modele', '']);
+  assert.equal(f.chip('image_edit', 'Krea 2').focused, true);
+});
 
-  // (0.6.481) Its other versions here: LTX 2.5 is a section, a row for each, the one Moodix ships first; each with
-  // its own switch and its own « Réglages », in the columns of those of a line.
-  others = true;
+test('a chip dropped on the cell PAR DÉFAUT makes it the default; one that cannot do it is refused, and why', async t => {
+  const base = await setup(t);
+  const table = {
+    usages: [usage('image', 'Créer une image', 'krea', ['moss']), usage('image_edit', 'Retoucher une image', 'qwen', ['krea'])],
+    models: [entry('krea', 'Krea 2', ['image', 'image_edit']), entry('moss', 'MOSS Image', ['image']), entry('qwen', 'Qwen-Image-Edit', ['image_edit'])],
+  };
+  const f = await modelsPage(t, {
+    table,
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image'), made(base, 'moss', 'MOSS Image', 'moss', 'image'), made(base, 'qwen', 'Qwen-Image-Edit', 'qwen_image_edit', 'image')],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }, { name: 'MOSS Image', workflows: [{ id: 'moss' }] }, { name: 'Qwen-Image-Edit', workflows: [{ id: 'qwen' }] }],
+  });
+  const cell = usageId => find(f.row(usageId), 'mx-default')[0],
+    transfer = () => ({ data: {}, setData(type, value) { this.data[type] = value; }, getData(type) { return this.data[type]; } });
+  // MOSS Image dragged: « Retoucher une image » does not take it.
+  const moving = transfer();
+  f.chip('image', 'MOSS Image').ondragstart({ dataTransfer: moving });
+  let prevented = false;
+  cell('image_edit').ondragover({ preventDefault: () => (prevented = true), dataTransfer: moving });
+  assert.equal(prevented, false, 'refused: the cell does not take it');
+  await cell('image_edit').ondrop({ preventDefault() {}, dataTransfer: moving });
+  assert.equal(f.$('native-import-status').textContent, 'MOSS Image ne sait pas : retoucher une image.');
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default'), []);
+  // Dropped on its own row: the default of « Créer une image », chosen by the user.
+  const second = transfer();
+  f.chip('image', 'MOSS Image').ondragstart({ dataTransfer: second });
+  cell('image').ondragover({ preventDefault: () => (prevented = true), dataTransfer: second });
+  assert.equal(prevented, true);
+  await cell('image').ondrop({ preventDefault() {}, dataTransfer: second });
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image', model: 'moss' }]);
+  assert.deepEqual([words(cell('image')).join(' '), f.chip('image', 'MOSS Image').dataset.default], ['MOSS Image', 'chosen']);
+  assert.match(f.chip('image', 'MOSS Image').title, /choisi par vous/);
+  assert.ok(f.chip('image', 'Krea 2'), 'Krea 2 is among the others now');
+  // Krea 2 dragged from « Créer une image » to « Retoucher une image », a usage it makes too.
+  const third = transfer();
+  f.chip('image', 'Krea 2').ondragstart({ dataTransfer: third });
+  await cell('image_edit').ondrop({ preventDefault() {}, dataTransfer: third });
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image_edit', model: 'krea' });
+  assert.equal(f.ui.takeChanges(), true, 'the Studio reads its tools again: its first model changed');
+});
+
+test('the page of a model: « Proposé à Moodix AI » first, its words, what it is for, « Prendre par défaut » (0.6.682)', async t => {
+  const base = await setup(t);
+  const table = {
+    usages: [usage('image', 'Créer une image', 'krea', ['moss']), usage('image_edit', 'Retoucher une image', 'qwen', ['krea'])],
+    models: [entry('krea', 'Krea 2', ['image', 'image_edit']), entry('moss', 'MOSS Image', ['image']), entry('qwen', 'Qwen-Image-Edit', ['image_edit'])],
+  };
+  const krea = made(base, 'krea', 'Krea 2', 'krea2', 'image');
+  const f = await modelsPage(t, {
+    table,
+    workflows: [krea, made(base, 'moss', 'MOSS Image', 'moss', 'image'), made(base, 'qwen', 'Qwen-Image-Edit', 'qwen_image_edit', 'image')],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea', version: 'Turbo' }] }, { name: 'MOSS Image', workflows: [{ id: 'moss' }] }, { name: 'Qwen-Image-Edit', workflows: [{ id: 'qwen' }] }],
+    licenses: {
+      krea: [
+        { name: 'Krea 2 Community License Agreement v.1', url: 'https://krea.ai/license', limits: 'Sous 1 million de dollars.', restricted: true },
+        { name: 'Apache-2.0', url: 'https://spdx.org/licenses/Apache-2.0.html', limits: '', restricted: false },
+      ],
+    },
+  });
+  f.chip('image', 'Krea 2').onclick();
+  const body = f.body();
+  // Its blocks, in the order of the maquette: Moodix AI, its settings, its files.
+  assert.deepEqual(body.children.map(item => item.className), ['mx-ai', 'mx-group', 'mx-group']);
+  assert.deepEqual(find(body, 'mx-group-title').map(item => item.textContent), ['Réglages', 'Fichiers']);
+  // « Proposé à Moodix AI »: on, a switch the keys reach, saved at once (each workflow of the model, as before).
+  const box = () => f.$('model-offered');
+  assert.deepEqual([box().type, box().checked, box().attributes.role, box().attributes['aria-label']], ['checkbox', true, 'switch', 'Proposer Krea 2 à Moodix AI']);
+  box().checked = false;
+  await box().onchange();
+  assert.deepEqual(
+    f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => [call.body.id, call.body.enabled]),
+    [['krea', false]],
+  );
+  assert.equal(f.ui.takeChanges(), true);
+  // What the server refuses is said in the page, and the switch goes back.
+  f.failSave = true;
+  box().checked = true;
+  await box().onchange();
+  assert.equal(box().checked, false);
+  assert.match(f.$('model-page-status').textContent, /Composant incompatible/);
+  f.failSave = false;
+  // « Quand il le choisit »: the text Moodix AI reads, saved as it is left; « Rétablir » gives its words of origin.
+  const area = () => f.$('model-when');
+  assert.equal(area().value, 'Krea 2 : ce que Moodix AI lit.');
+  assert.equal(find(body, 'mx-reset-words')[0].hidden, true);
+  area().value = 'Photos, illustrations.';
+  await area().onblur();
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').map(call => call.body), [{ model: 'krea', text: 'Photos, illustrations.' }]);
+  const reset = find(f.body(), 'mx-reset-words')[0];
+  assert.equal(reset.hidden, false);
+  assert.match(reset.title, /^Reprendre le texte d’origine : Krea 2/);
+  await reset.onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/words').at(-1).body, { model: 'krea', text: null });
+  assert.deepEqual([area().value, reset.hidden], ['Krea 2 : ce que Moodix AI lit.', true]);
+  // « Pour quoi »: default of one usage (Moodix's choice), today Qwen-Image-Edit for the other, which it can take.
+  const purposes = () => find(f.body(), 'mx-purpose');
+  assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
+    'Créer une image | Choix de Moodix | Par défaut',
+    'Retoucher une image | Aujourd’hui : Qwen-Image-Edit | Prendre par défaut',
+  ]);
+  // What it takes there, under the pointer.
+  assert.equal(find(purposes()[1], 'mx-name')[0].title, 'Prend une image à modifier. Ne prend pas des sujets.');
+  await f.button(purposes()[1], 'Prendre par défaut').onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image_edit', model: 'krea' }]);
+  assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
+    'Créer une image | Choix de Moodix | Par défaut',
+    'Retoucher une image | Choisi par vous | Par défaut | Rendre à Moodix',
+  ]);
+  // Given back to Moodix.
+  f.table.usages[1].moodix = 'qwen';
+  await f.button(purposes()[1], 'Rendre à Moodix').onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image_edit', model: null });
+  // Its settings on one line; « Modifier » opens those of before, named after it.
+  const [settings] = find(f.body(), 'mx-line');
+  assert.deepEqual(words(settings).slice(0, 3), ['Ses réglages de départ', 'Étapes 8 · Aucun LoRA', 'Modifier']);
+  // Its files: the version, how many are found, its licence (the limits under the pointer, « Lire » its text).
+  const files = find(f.body(), 'mx-group')[1],
+    rows = find(files, 'mx-line');
+  assert.deepEqual(rows.map(row => words(find(row, 'mx-name')[0])[0]), ['Version', '4 fichiers trouvés', 'Licence']);
+  assert.equal(find(rows[0], 'mx-sub')[0].textContent, 'Turbo');
+  const licence = rows[2];
+  assert.deepEqual(
+    [find(licence, 'mx-sub')[0].textContent, find(licence, 'mx-sub')[0].title],
+    ['Krea 2 Community License Agreement v.1 et 1 autre', 'Krea 2 Community License Agreement v.1 : Sous 1 million de dollars.'],
+  );
+  const read = under(licence).find(item => item.tagName === 'A');
+  assert.deepEqual([read.href, read.target, words(read).join('')], ['https://krea.ai/license', '_blank', 'Lire']);
+  await f.button(settings, 'Modifier').onclick();
+  assert.equal(f.$('workflow-editor').hidden, false);
+  assert.equal(f.$('native-workflow-title').textContent, 'Réglages de Krea 2');
+});
+
+test('greyed, with why: a model to download first, one this computer cannot run, one Moodix AI never makes', async t => {
+  const base = await setup(t);
+  const table = {
+    usages: [
+      usage('replace', 'Remplacer un personnage', 'scail', [], { verb: 'replace_character' }),
+      usage('object', 'Objet 3D', 'trellis', [], { verb: 'create_object', hand: true }),
+      usage('image', 'Créer une image', 'krea', ['moss']),
+    ],
+    models: [
+      entry('scail', 'Wan 2.1 SCAIL-2', ['replace'], { ready: false, reason: 'Demande une carte NVIDIA.' }),
+      entry('trellis', 'TRELLIS', ['object'], { media: 'object' }),
+      entry('krea', 'Krea 2', ['image']),
+      entry('moss', 'MOSS Image', ['image']),
+    ],
+  };
+  const f = await modelsPage(t, {
+    table,
+    workflows: [
+      made(base, 'scail', 'Wan 2.1 SCAIL-2', 'wan_scail2', 'video', { ready: false, unavailableReason: 'Demande une carte NVIDIA.', unavailableKind: 'hardware' }),
+      made(base, 'trellis', 'TRELLIS', 'trellis', 'image'),
+      made(base, 'krea', 'Krea 2', 'krea2', 'image'),
+      made(base, 'moss', 'MOSS Image', 'moss', 'image'),
+    ],
+    lines: ['scail', 'trellis', 'krea', 'moss'].map(id => ({ name: table.models.find(item => item.id === id).name, workflows: [{ id }] })),
+  });
+  // On the table: the chip of a model this computer cannot run is greyed, its reason under the pointer.
+  assert.deepEqual([f.chip('replace', 'SCAIL').dataset.held, f.chip('replace', 'SCAIL').dataset.state], ['true', 'unavailable']);
+  assert.match(f.chip('replace', 'SCAIL').title, /Demande une carte NVIDIA\./);
+  for (const [chip, why] of [
+    [f.chip('replace', 'SCAIL'), 'Demande une carte NVIDIA.'],
+    [f.chip('object', 'TRELLIS'), 'Moodix AI ne fait pas d’objet 3D : il se fait dans le Studio.'],
+  ]) {
+    chip.onclick();
+    const box = f.$('model-offered'),
+      label = box.parent;
+    assert.deepEqual([box.checked, box.disabled, box.dataset.unavailable, label.dataset.held, label.title], [false, true, 'true', 'true', why]);
+    f.ui.setBusy(false);
+    assert.equal(box.disabled, true, 'stays greyed after a busy spell');
+    f.$('model-page-back').onclick();
+  }
+  // « Prendre par défaut » for a usage it cannot be the default of: greyed, and why.
+  f.table.models.find(item => item.id === 'moss').offered = false;
   await f.ui.refresh();
-  const words = root => under(root).map(item => item.textContent).filter(Boolean),
-    parts = () => find(lineOf('LTX 2.5'), 'model-part');
+  f.chip('image', 'MOSS Image').onclick();
+  const take = f.button(f.body(), 'Prendre par défaut');
+  assert.deepEqual([take.disabled, take.dataset.unavailable, take.title], [true, 'true', 'MOSS Image n’est pas proposé à Moodix AI : allumez-le dans sa page d’abord.']);
+});
+
+test('« Proposé à Moodix AI » turned while another save of the settings is under way: nothing runs, the switch as it was', async t => {
+  const base = await setup(t);
+  const f = await modelsPage(t, {
+    table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'], { offered: false })] },
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image', { enabled: false })],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }],
+  });
+  const held = f.api;
+  let release;
+  f.api = (route, body) =>
+    route === 'generation/workflows' && body ? new Promise(done => (release = () => done(held(route, body)))) : held(route, body);
+  f.chip('image', 'Krea 2').onclick();
+  const first = f.$('model-offered');
+  first.checked = true;
+  const pending = first.onchange();
+  // (A second click before the first is saved: nothing is saved of it, and it is not left turned.)
+  first.checked = false;
+  await first.onchange();
+  assert.equal(first.checked, true);
+  release();
+  await pending;
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => call.body.enabled), [true]);
+});
+
+test('its versions in the place of its page: « Utiliser », its own « Proposé à Moodix AI », what it cannot read, and back', async t => {
+  const base = await setup(t);
+  const version = (name, file, more = {}) => ({ path: 'D:\\models\\' + file, file, name, format: 'INT8', how: 'direct', bytes: 1, source: 'found', used: false, offered: true, ...more });
+  let used = 'ltx-distilled.safetensors';
+  const versions = () =>
+    [
+      version('Distillé', 'ltx-distilled.safetensors', { source: 'provided' }),
+      version('Uncensored v1.1', 'ltx25_uncensored.safetensors', { parameters: { steps: 8 } }),
+      version('Cinema', 'cinema-Q8_0.gguf', { format: 'GGUF Q8', how: 'convert' }),
+      version('Essai', 'essai-w4a8.safetensors', { format: 'W4A8', how: 'refused', reason: 'W4A8' }),
+    ].map(item => ({ ...item, used: item.file === used }));
+  const f = await modelsPage(t, {
+    table: { usages: [usage('video', 'Créer une vidéo', 'ltx', [], { verb: 'create_video' })], models: [entry('ltx', 'LTX 2.5', ['video'], { media: 'video' })] },
+    workflows: [made(base, 'ltx', 'LTX 2.5', 'ltx25', 'video', { customized: true })],
+    lines: [],
+  });
+  f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
+  const answer = f.api;
+  f.api = async (route, body) => {
+    if (route === 'generation/models/version') used = body.path.split('\\').at(-1);
+    if (route === 'generation' || route === 'generation/models/version')
+      f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
+    return answer(route, body);
+  };
+  await f.ui.refresh();
+  f.chip('video', 'LTX 2.5').onclick();
+  const files = find(f.body(), 'mx-group')[1],
+    [versionLine] = find(files, 'mx-line');
+  assert.deepEqual(words(versionLine), ['Version', 'Distillé · INT8', 'Utilisée', 'Changer']);
+  // « Rétablir les réglages de Moodix » where its settings were changed, on the line of its settings.
+  const reset = find(f.body(), 'model-reset')[0];
+  assert.deepEqual([reset.textContent, reset.title], ['Rétablir les réglages de Moodix', 'Rétablir les réglages de Moodix pour LTX 2.5']);
+  await reset.onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/reset').map(call => call.body), [{ id: 'ltx' }]);
+  // « Changer »: its versions in the place of the page, « ‹ LTX 2.5 » before their title.
+  f.$('model-versions-open').onclick();
+  assert.deepEqual([f.$('model-page-title').textContent, words(f.$('model-page-back')).join('')], ['Versions de LTX 2.5', 'LTX 2.5']);
+  const rows = () => find(f.body(), 'mx-line');
   assert.deepEqual(
-    [lineOf('LTX 2.5').className, lineOf('LTX 2.5').dataset.open, text(lineOf('LTX 2.5'), 'model-version')],
-    ['model-line model-section', 'true', ['4 modèles']],
-  );
-  assert.deepEqual([find(head(), 'model-ai'), find(head(), 'model-settings')], [[], []]);
-  assert.deepEqual(
-    parts().map(part => [part.dataset.kind, ...part.children.slice(0, 3).map(item => words(item).join(' '))]),
+    rows().map(row => [row.dataset.kind, ...words(row).filter(text => text !== '' )]),
     [
       ['used', 'Distillé', 'INT8', 'Utilisée'],
       ['other', 'Uncensored v1.1', 'INT8 · 8 étapes', 'Utiliser'],
@@ -503,892 +813,331 @@ test('the page « Modèles »: one line a model in its group, the version it use
       ['refused', 'Essai', 'W4A8', 'Non lu'],
     ],
   );
-  assert.deepEqual(
-    parts().map(part => part.children.slice(3).map(item => item.className)),
-    Array(4).fill(['history-toggle model-ai', 'model-settings']),
-  );
-  // The name of its file under the pointer; the dot of the one used; greyed, one its model does not read.
-  assert.deepEqual(parts().map(part => [part.title, part.dataset.used, part.dataset.unavailable]), [
-    ['ltx-distilled.safetensors', 'true', undefined],
-    ['ltx25_uncensored.safetensors', undefined, undefined],
-    ['cinema-Q8_0.gguf', undefined, 'true'],
-    ['essai-w4a8.safetensors', undefined, 'true'],
+  // What it cannot read is greyed, and why is under the pointer.
+  assert.deepEqual(rows().slice(2).map(row => [row.dataset.held, find(row, 'mx-sub')[0].title]), [
+    ['true', 'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.'],
+    ['true', 'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.'],
   ]);
-  // The one used serves: its switch and its « Réglages » are its model's. The others are greyed, and say why.
-  const settingsOf = part => find(part, 'model-settings')[0],
-    switchOf = part => find(part, 'model-ai')[0];
-  assert.deepEqual(
-    [
-      settingsOf(parts()[0]).disabled,
-      settingsOf(parts()[0]).attributes['aria-label'],
-      switchOf(parts()[0]).children[0].checked,
-    ],
-    [false, 'Réglages de LTX 2.5 · Distillé', true],
-  );
-  // One it cannot make with has both greyed, and says why.
-  assert.deepEqual(
-    parts()
-      .slice(2)
-      .map(part => [
-        settingsOf(part).disabled,
-        settingsOf(part).dataset.unavailable,
-        switchOf(part).children[0].disabled,
-        switchOf(part).dataset.held,
-        switchOf(part).title === settingsOf(part).title,
-      ]),
-    Array(2).fill([true, 'true', true, 'true', true]),
-  );
-  assert.deepEqual(parts().slice(2).map(part => switchOf(part).title), [
-    'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.',
-    'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.',
+  // (0.6.508) A version it could make with has its own « Proposé à Moodix AI ».
+  const offer = find(rows()[1], 'history-toggle')[0].children[0];
+  assert.equal(offer.attributes['aria-label'], 'Proposer LTX 2.5 · Uncensored v1.1 à Moodix AI');
+  offer.checked = false;
+  await offer.onchange();
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/offered').map(call => call.body), [
+    { workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors', enabled: false },
   ]);
-  // (0.6.508) One it could make with (28/11: « un reglage par version »): its « Réglages » greyed until it is
-  // taken, and its own « Proposé à Moodix AI », live.
-  const other = () => parts()[1],
-    offer = () => switchOf(other()).children[0];
-  assert.deepEqual(
-    [settingsOf(other()).disabled, settingsOf(other()).dataset.unavailable, settingsOf(other()).title],
-    [true, 'true', 'LTX 2.5 utilise une version à la fois : choisissez « Utiliser » pour celle-ci.'],
-  );
-  assert.deepEqual(
-    [
-      offer().checked,
-      offer().disabled === true,
-      offer().dataset.unavailable,
-      switchOf(other()).dataset.held,
-      offer().attributes['aria-label'],
-      switchOf(other()).title,
-    ],
-    [
-      true,
-      false,
-      undefined,
-      undefined,
-      'Proposer LTX 2.5 · Uncensored v1.1 à Moodix AI',
-      'Proposé à Moodix AI dès que LTX 2.5 utilise cette version',
-    ],
-  );
-  // Turned off: asked of the server for that version alone; nothing is taken, the one used keeps its own.
-  offer().checked = false;
-  await offer().onchange();
-  assert.deepEqual(
-    f.calls.filter(call => call.route === 'generation/models/offered').map(call => call.body),
-    [{ workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors', enabled: false }],
-  );
-  assert.deepEqual(
-    f.calls.filter(call => call.route === 'generation/models/version'),
-    [],
-  );
-  assert.deepEqual(
-    [other().dataset.kind, offer().checked, switchOf(other()).title, switchOf(parts()[0]).children[0].checked],
-    [
-      'other',
-      false,
-      'Pas proposé à Moodix AI quand LTX 2.5 utilise cette version : elle reste dans le Studio',
-      true,
-    ],
-  );
-  // The server refuses: the switch is as it was.
-  const answering = f.api;
-  f.api = async (route, body) => {
-    if (route === 'generation/models/offered') throw new Error('Cette version n’est plus sur cet ordinateur.');
-    return answering(route, body);
-  };
-  offer().checked = true;
-  await offer().onchange();
-  assert.equal(offer().checked, false);
-  f.api = answering;
-  // And on again.
-  offer().checked = true;
-  await offer().onchange();
-  assert.deepEqual([offer().checked, held.size], [true, 0]);
-  // « Utiliser » keeps that version: asked of the server, the page drawn with its answer, still open, in its order.
-  const [take] = find(parts()[1], 'model-use');
-  assert.deepEqual(
-    [take.attributes['aria-label'], take.title],
-    ['Utiliser LTX 2.5 · Uncensored v1.1', 'Prendre Uncensored v1.1 : LTX 2.5 n’utilise qu’une version à la fois.'],
-  );
-  await take.onclick();
-  assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/version').map(call => call.body), [{ workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors' }]);
-  assert.deepEqual(
-    parts()
-      .slice(0, 2)
-      .map(part => [part.children[0].textContent, part.dataset.kind]),
-    [
-      ['Distillé', 'other'],
-      ['Uncensored v1.1', 'used'],
-    ],
-  );
-  assert.equal(f.ui.takeChanges?.() ?? true, true);
-  // Folded again by a click on its line.
-  head().onclick({ target: head() });
-  assert.deepEqual([lineOf('LTX 2.5').dataset.open, parts()], [undefined, []]);
-
-  // A model in two workflows: a row each, named by what it makes, with its own switch and « Réglages »; one whose
-  // settings the user changed can be set back to those of Moodix, under its row.
-  find(lineOf('Real-ESRGAN'), 'model-chevron')[0].onclick();
-  const two = find(lineOf('Real-ESRGAN'), 'model-part');
-  assert.deepEqual(
-    two.map(part => part.children.slice(0, 2).map(item => item.textContent)),
-    [
-      ['Images', '×4 Plus'],
-      ['Vidéos', '×2 Plus'],
-    ],
-  );
-  assert.deepEqual(
-    two.map(part => settingsOf(part).attributes['aria-label']),
-    ['Réglages de Real-ESRGAN · Images', 'Réglages de Real-ESRGAN · Vidéos'],
-  );
-  assert.deepEqual(
-    two.map(part => switchOf(part).children[0].attributes['aria-label']),
-    ['Proposer Real-ESRGAN · Images à Moodix AI', 'Proposer Real-ESRGAN · Vidéos à Moodix AI'],
-  );
-  const block = find(lineOf('Real-ESRGAN'), 'model-parts')[0];
-  assert.deepEqual(block.children.map(item => item.className), ['model-part', 'model-part', 'text-button model-reset']);
-  const [reset] = find(lineOf('Real-ESRGAN'), 'model-reset');
-  assert.deepEqual(
-    [reset.textContent, reset.title],
-    ['Rétablir les réglages de Moodix', 'Rétablir les réglages de Moodix pour Real-ESRGAN · Vidéos'],
-  );
-  await reset.onclick();
-  assert.deepEqual(f.calls.filter(call => call.route === 'generation/reset').map(call => call.body), [{ id: 'esr-video' }]);
-  // A model with none of its files here: the version Moodix ships is named, greyed.
-  find(lineOf('SeedVR2'), 'model-chevron')[0].onclick();
-  const [none] = find(lineOf('SeedVR2'), 'model-version-row');
-  assert.deepEqual([none.children[0].textContent, none.dataset.unavailable], ['Version fournie avec Moodix', 'true']);
-  // « Réglages » of a model of a section opens its page of details, named after it.
-  await settingsOf(find(lineOf('Real-ESRGAN'), 'model-part')[1]).onclick();
-  assert.equal(f.$('workflow-editor').hidden, false);
-  assert.equal(f.$('native-workflow-title').textContent, 'Réglages de Real-ESRGAN · Vidéos');
+  // « Utiliser » keeps that version.
+  await find(rows()[1], 'model-use')[0].onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/version').map(call => call.body), [
+    { workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors' },
+  ]);
+  assert.deepEqual(rows().slice(0, 2).map(row => [words(row)[0], row.dataset.kind]), [
+    ['Distillé', 'other'],
+    ['Uncensored v1.1', 'used'],
+  ]);
+  // Back: the page of the model; back again: the table.
+  f.$('model-page-back').onclick();
+  assert.equal(f.$('model-page-title').textContent, 'LTX 2.5');
+  assert.deepEqual(words(find(find(f.body(), 'mx-group')[1], 'mx-line')[0]).slice(0, 2), ['Version', 'Uncensored v1.1 · INT8 · 8 étapes']);
+  f.$('model-page-back').onclick();
+  assert.equal(f.pages.at(-1), '');
 });
 
-test('« Proposé à Moodix AI » on the line of a model: on when all its workflows are offered, a click saves each as its page would; greyed, with why, where the model cannot be made yet (0.6.130)', async t => {
-  const f = await setup(t);
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    list = () => f.$('workflow-list'),
-    lineOf = name => find(list(), 'model-line').find(line => line.dataset.model === name),
-    box = name => find(lineOf(name), 'model-ai')[0].children[0],
-    saves = () => f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => [call.body.id, call.body.enabled]);
-  // The column is named once, at the head of the list.
-  assert.deepEqual(find(list(), 'model-ai-head').map(item => item.textContent), ['Moodix AI']);
-  // A model that is not offered: off. A click offers it, saved at once, and the list is read again.
-  assert.deepEqual([box('Portrait').type, box('Portrait').checked], ['checkbox', false]);
-  assert.deepEqual([box('Portrait').attributes['aria-label'], box('Portrait').dataset.nativeControl], ['Proposer Portrait à Moodix AI', 'true']);
-  box('Portrait').checked = true;
-  await box('Portrait').onchange();
-  assert.deepEqual(saves(), [['image-test', true]]);
-  assert.equal(f.workflows[0].enabled, true);
-  assert.equal(box('Portrait').checked, true, 'drawn again from what the server keeps');
-  assert.equal(f.ui.takeChanges(), true, 'the Studio reads its tools again');
-  // What the server refuses is said, and the switch goes back.
-  f.failSave = true;
-  const refused = box('Portrait');
-  refused.checked = false;
-  await refused.onchange();
-  assert.equal(refused.checked, true);
-  assert.match(f.$('native-import-status').textContent, /Composant incompatible/);
-  assert.equal(f.workflows[0].enabled, true);
-  f.failSave = false;
-  // The page of the server: a model of two workflows, one to download, one this computer cannot run.
-  const made = (id, name, pipeline, mediaType, more = {}) => ({ ...structuredClone(f.template), id, name, pipeline, mediaType, builtin: true, enabled: true, ready: true, ...more });
-  f.workflows.push(
-    made('esr-image', 'Upscale rapide', 'realesrgan_image', 'image'),
-    made('esr-video', 'Upscale vidéo', 'realesrgan_video', 'video', { enabled: false }),
-    made('music', 'Musique', 'acestep15', 'audio', { ready: false, unavailableReason: 'Fichier introuvable.', unavailableKind: 'files' }),
-    made('amd', 'SeedVR2', 'seedvr2', 'image', { ready: false, unavailableReason: 'Carte NVIDIA requise.', unavailableKind: 'hardware' }),
-  );
-  const models = [
-    { name: 'Real-ESRGAN', does: 'Agrandir une image ou une vidéo.', group: 'retouch', order: 2, workflows: [{ id: 'esr-image', family: 'realesrgan_image', version: '×4 Plus' }, { id: 'esr-video', family: 'realesrgan_video', version: '×2 Plus' }] },
-    { name: 'ACE-Step 1.5', does: 'Musique, avec ou sans paroles.', group: 'audio', order: 1, workflows: [{ id: 'music', family: 'acestep15', version: 'XL' }] },
-    { name: 'SeedVR2', does: 'Agrandir et affiner une image.', group: 'retouch', order: 1, workflows: [{ id: 'amd', family: 'seedvr2', versions: [] }] },
-  ];
-  const api = f.api;
-  f.api = async (route, body) =>
-    route === 'generation'
-      ? Response.json({
-          ...(await (await api('generation')).json()),
-          models,
-          downloads: { offers: { music: { complete: true, bytes: 10.7 * 1024 ** 3, files: [] } }, job: { state: 'idle' }, hasToken: false },
-        })
-      : api(route, body);
-  f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {} });
-  await f.ui.refresh();
-  // (0.6.481) A model of two workflows: no switch on its line (27/11: « c'est par sous section »), one on the row of
-  // each of them, which saves that one only, with what its page would send.
-  assert.deepEqual(find(lineOf('Real-ESRGAN'), 'model-ai'), []);
-  find(lineOf('Real-ESRGAN'), 'model-chevron')[0].onclick();
-  const part = kind => find(lineOf('Real-ESRGAN'), 'model-part').find(row => row.children[0].textContent === kind),
-    partBox = kind => find(part(kind), 'model-ai')[0].children[0];
-  assert.deepEqual([partBox('Images').checked, partBox('Vidéos').checked], [true, false]);
-  f.calls.length = 0;
-  partBox('Vidéos').checked = true;
-  await partBox('Vidéos').onchange();
-  assert.deepEqual(saves(), [['esr-video', true]]);
-  assert.deepEqual([partBox('Images').checked, partBox('Vidéos').checked], [true, true]);
-  f.calls.length = 0;
-  partBox('Images').checked = false;
-  await partBox('Images').onchange();
-  assert.deepEqual(saves(), [['esr-image', false]]);
-  assert.deepEqual(
-    [part('Images').dataset.state, part('Vidéos').dataset.state, partBox('Images').checked],
-    ['off', 'ready', false],
-  );
-  assert.equal(find(lineOf('Real-ESRGAN'), 'model-note').length, 0, 'its switch says it: no word of it on its row');
-  // To download first, or a card it cannot run on: greyed, off, and said why under the pointer.
-  for (const [name, why] of [['ACE-Step 1.5', 'À télécharger d’abord.'], ['SeedVR2', 'Indisponible sur cet ordinateur.']]) {
-    const [label] = find(lineOf(name), 'model-ai');
-    assert.deepEqual([label.title, label.dataset.held, box(name).checked, box(name).disabled, box(name).dataset.unavailable], [why, 'true', false, true, 'true'], name);
-  }
-  f.ui.setBusy(false);
-  assert.equal(box('SeedVR2').disabled, true, 'stays greyed after a busy spell');
-});
-
-test('« Proposé à Moodix AI » turned while another save of the settings is under way: nothing runs, and the switch is as it was (0.6.133)', async t => {
-  // (It stayed turned, saying what was not so.)
-  const slow = await setup(t),
-    held = slow.api,
-    under = root => [root, ...root.children.flatMap(child => under(child))],
-    box = () => under(slow.$('workflow-list')).find(item => String(item.className).split(' ').includes('model-ai')).children[0];
-  let release;
-  slow.api = (route, body) =>
-    route === 'generation/workflows' && body ? new Promise(done => (release = () => done(held(route, body)))) : held(route, body);
-  slow.ui = setupNativeWorkflows({ api: (...args) => slow.api(...args), state: {}, node: slow.node, notice() {} });
-  await slow.ui.refresh();
-  const first = box();
-  first.checked = true;
-  const pending = first.onchange();
-  // (A second click before the first is saved: the page greys its controls meanwhile; were it to
-  // come all the same, nothing would be saved of it.)
-  first.checked = false;
-  await first.onchange();
-  assert.equal(first.checked, true, 'not left turned off: nothing was saved so');
-  release();
-  await pending;
-  assert.deepEqual(
-    slow.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => call.body.enabled),
-    [true],
-  );
-  assert.equal(box().checked, true);
-});
-
-test('a model to download says « Télécharger » and its size in the place of its version; a licence with conditions is shown at the click, to accept or to refuse', async t => {
-  // A download started is followed every second: the clock of the test never runs it.
+test('a model to download: its page downloads it; a licence with conditions is read first, to accept or to refuse', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = await setup(t);
-  const krea = {
-      name: 'Krea 2 Community License Agreement v.1',
-      url: 'https://huggingface.co/Comfy-Org/Krea-2/blob/main/LICENSE.pdf',
-      limits:
-        'Usage commercial du modèle et de ses sorties seulement sous 1 million de dollars de chiffre d’affaires annuel total.',
-      restricted: true,
-    },
-    apache = { name: 'Apache-2.0', url: 'https://spdx.org/licenses/Apache-2.0.html', limits: '', restricted: false },
-    giga = 1024 ** 3;
-  const lacking = (id, name) => ({ ...structuredClone(f.template), id, name, builtin: true, enabled: true, ready: false });
-  f.workflows.push(
-    lacking('krea-two', 'Krea 2'),
-    lacking('seedvr', 'Upscale SeedVR2'),
-    lacking('gated', 'LTX 2.5'),
-    lacking('whole', 'Real-ESRGAN'),
-  );
-  const offer = (files, more = {}) => ({
-    files,
-    bytes: files.reduce((sum, file) => sum + file.size, 0),
-    left: files.reduce((sum, file) => sum + file.size, 0),
-    complete: true,
-    needsToken: false,
-    page: '',
-    ...more,
-  });
-  const offers = {
-    'krea-two': offer([
-      { role: 'textEncoder', file: 'qwen3vl_4b.safetensors', size: giga, license: apache },
-      { role: 'model', file: 'krea2_turbo.safetensors', size: 3 * giga, license: krea },
-    ]),
-    // (0.6.225) Converted after its download: the offer says so, and the room the disk needs meanwhile.
-    seedvr: offer([{ role: 'model', file: 'seedvr2.safetensors', size: giga, license: apache }], { convert: true, room: 2 * giga }),
-    gated: offer([{ role: 'model', file: 'ltx.safetensors', size: 2 * giga, license: apache }], { needsToken: true, page: 'huggingface.co/Lightricks/LTX-2.5' }),
-    // (0.6.479) A new installation, a model whose files are all here: the engine alone.
-    whole: offer([], { engine: { bytes: ENGINE } }),
-  };
-  const api = f.api,
-    starts = [],
-    asked = [];
+  const base = await setup(t);
+  const krea = { name: 'Krea 2 Community License Agreement v.1', url: 'https://krea.ai/license', limits: 'Sous 1 million de dollars.', restricted: true },
+    apache = { name: 'Apache-2.0', url: 'https://spdx.org/licenses/Apache-2.0.html', limits: '', restricted: false };
+  const offer = (files, more = {}) => ({ files, bytes: files.reduce((sum, file) => sum + file.size, 0), left: files.reduce((sum, file) => sum + file.size, 0), complete: true, needsToken: false, page: '', ...more });
   let job = { state: 'idle' };
+  const starts = [];
+  const f = await modelsPage(t, {
+    table: {
+      usages: [usage('image', 'Créer une image', 'krea', ['whole'])],
+      models: [entry('krea', 'Krea 2', ['image'], { ready: false }), entry('whole', 'Real-ESRGAN', ['image'], { ready: false })],
+    },
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image', { ready: false }), made(base, 'whole', 'Real-ESRGAN', 'realesrgan_image', 'image', { ready: false })],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }, { name: 'Real-ESRGAN', workflows: [{ id: 'whole' }] }],
+    downloads: {
+      offers: {
+        krea: offer([
+          { role: 'textEncoder', file: 'qwen3vl_4b.safetensors', size: GIGA, license: apache },
+          { role: 'model', file: 'krea2_turbo.safetensors', size: 3 * GIGA, license: krea },
+        ]),
+        whole: offer([], { engine: { bytes: ENGINE } }),
+      },
+      versions: {},
+      job,
+      hasToken: false,
+    },
+  });
+  const answer = f.api;
   f.api = async (route, body) => {
-    if (route === 'generation') {
-      const result = await (await api(route, body)).json();
-      return Response.json({ ...result, downloads: { offers, job, hasToken: false } });
-    }
     if (route === 'downloads/start') {
       starts.push(body);
-      return Response.json((job = { state: 'running', workflowId: body.id, name: body.id, received: giga / 4, total: giga }));
+      f.downloads = { ...f.downloads, job: (job = { state: 'running', workflowId: body.id, name: body.id, received: GIGA / 4, total: GIGA }) };
+      return Response.json(job);
     }
     if (route === 'downloads/cancel') {
       f.calls.push({ route, body });
-      return Response.json((job = { state: 'idle' }));
+      f.downloads = { ...f.downloads, job: (job = { state: 'idle' }) };
+      return Response.json(job);
     }
-    // (0.6.509) A token kept: what asked for an account no longer does.
-    if (route === 'downloads/token') {
-      tokens.push(body);
-      offers.gated = { ...offers.gated, needsToken: false };
-      return Response.json({ hasToken: true });
-    }
-    return api(route, body);
+    if (route === 'downloads') return Response.json({ job });
+    return answer(route, body);
   };
-  const tokens = [];
-  const again = () =>
-    (f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {}, onToken: hasToken => asked.push(hasToken) }));
-  again();
-  await f.ui.refresh();
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    lineOf = name => find(f.$('workflow-list'), 'model-line').find(line => line.dataset.model === name),
-    download = name => find(lineOf(name), 'model-download')[0],
-    confirm = name => find(lineOf(name), 'model-license')[0];
-
-  // In the place of the version: « Télécharger » and what is left to fetch. No message, no list of files.
-  // (0.6.479) Its size with its decimal, as the Studio and the Bobine write it.
-  assert.deepEqual([lineOf('Krea 2').dataset.state, find(lineOf('Krea 2'), 'model-version')], ['download', []]);
-  assert.deepEqual(download('Krea 2').children.map(item => item.textContent).filter(Boolean), ['Télécharger · 4,0 Go']);
-  assert.equal(download('Krea 2').attributes['aria-label'], 'Télécharger Krea 2 (4,0 Go)');
-  assert.deepEqual([find(lineOf('Krea 2'), 'model-note'), find(lineOf('Krea 2'), 'license-block'), confirm('Krea 2')], [[], [], undefined]);
-  // Its licences are under the pointer.
-  assert.equal(download('Krea 2').title, 'Licences : Krea 2 Community License Agreement v.1 (à conditions) et Apache-2.0. En téléchargeant, vous les acceptez.');
-  // (0.6.225) And, for a model converted after its download, the room it needs: under the pointer and read with
-  // its name. Nothing of it for a model that is not converted.
-  const room = 'Il faut 2,0 Go de place libre : après le téléchargement, les fichiers sont convertis pour le moteur de Moodix, puis les originaux sont effacés.';
-  assert.equal(download('Upscale SeedVR2').title, 'Licence : Apache-2.0. En téléchargeant, vous l’acceptez. ' + room);
-  assert.equal(download('Upscale SeedVR2').attributes['aria-label'], 'Télécharger Upscale SeedVR2 (1,0 Go). ' + room);
-  assert.doesNotMatch(download('Krea 2').title + download('Krea 2').attributes['aria-label'], /place libre/);
-  // (0.6.479) The engine its click prepares, said on its button; none of it where it is prepared already. Its files
-  // all here, the engine alone.
-  const engine =
-    'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
-    'installé une seule fois pour tous les modèles.';
-  assert.deepEqual(
-    download('Real-ESRGAN')
-      .children.map(item => item.textContent)
-      .filter(Boolean),
-    ['Télécharger · 2,1 Go'],
-  );
-  // (Its bubble, what it fetches alone, as the Studio and the Bobine say it.)
-  assert.equal(download('Real-ESRGAN').title, engine);
-  assert.equal(download('Real-ESRGAN').attributes['aria-label'], 'Télécharger Real-ESRGAN (2,1 Go). ' + engine);
-  assert.doesNotMatch(download('Krea 2').title, /moteur de génération/);
-
-  // A licence with conditions: the click downloads nothing and shows it, to accept or to refuse.
-  await download('Krea 2').onclick();
+  // On the table: the chip of a model to download is dashed, its size under the pointer.
+  assert.deepEqual([f.chip('image', 'Krea 2').dataset.state, f.chip('image', 'Krea 2').title], ['download', 'Par défaut · choix de Moodix · À télécharger · 4,0 Go']);
+  f.chip('image', 'Krea 2').onclick();
+  // Its page: what it lacks first, in the place of « Proposé à Moodix AI ».
+  const get = () => find(f.body(), 'model-download')[0];
+  assert.equal(f.body().children[0].className, 'mx-ai mx-get');
+  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]).slice(0, 2), ['Krea 2 n’est pas encore sur cet ordinateur', '4,0 Go']);
+  assert.deepEqual(get().children.map(item => item.textContent).filter(Boolean), ['Télécharger · 4,0 Go']);
+  assert.equal(get().title, 'Licences : Krea 2 Community License Agreement v.1 (à conditions) et Apache-2.0. En téléchargeant, vous les acceptez.');
+  // The licence with conditions: the click downloads nothing and shows it, to accept or to refuse.
+  await get().onclick();
   assert.deepEqual(starts, []);
-  const shown = confirm('Krea 2');
-  assert.equal(find(shown, 'license-block')[0].attributes['data-confirm'], 'true');
-  assert.deepEqual(find(shown, 'license-name').map(item => item.textContent), ['Krea 2 Community License Agreement v.1']);
-  assert.deepEqual(shown.children.at(-1).children.map(item => item.textContent), ['Refuser', 'Accepter et télécharger']);
-  assert.equal(shown.children.at(-1).children[1].focused, true);
-  assert.equal(confirm('Upscale SeedVR2'), undefined, 'the other models are as they were');
-  // Refused: nothing is downloaded, the line is as before.
-  await shown.children.at(-1).children[0].onclick();
-  assert.deepEqual(
-    [starts, confirm('Krea 2'), download('Krea 2').children.at(-1).textContent],
-    [[], undefined, 'Télécharger · 4,0 Go'],
-  );
-  // Accepted: the request says so, and the line shows its advance in the place of nothing else.
-  await download('Krea 2').onclick();
-  await confirm('Krea 2').children.at(-1).children[1].onclick();
-  assert.deepEqual(starts, [{ id: 'krea-two', accepted: true }]);
-  const running = lineOf('Krea 2');
-  assert.deepEqual([running.dataset.state, confirm('Krea 2'), find(running, 'model-download')], ['downloading', undefined, []]);
-  // The description stays; under it a trait and what came; « Arrêter » in the place of the button.
-  assert.deepEqual(find(running, 'model-does').map(item => item.textContent), ['Portraits in studio']);
-  assert.equal(find(running, 'model-progress')[0].children[0].style.width, '25%');
-  assert.deepEqual(find(running, 'model-progress-text').map(item => item.textContent), ['0,3 / 1,0 Go']);
-  const [stop] = find(running, 'model-stop');
-  assert.equal(stop.textContent, 'Arrêter');
-  // One download at a time: the others wait, and say why.
-  assert.deepEqual([download('Upscale SeedVR2').disabled, download('Upscale SeedVR2').title], [true, 'Un autre téléchargement est en cours.']);
-  await stop.onclick();
+  const confirm = () => find(f.body(), 'mx-confirm')[0];
+  assert.deepEqual(find(confirm(), 'license-name').map(item => item.textContent), ['Krea 2 Community License Agreement v.1']);
+  const [refuse, accept] = confirm().children.at(-1).children;
+  assert.deepEqual([refuse.textContent, accept.textContent, accept.focused], ['Refuser', 'Accepter et télécharger', true]);
+  await refuse.onclick();
+  assert.deepEqual([starts, confirm()], [[], undefined]);
+  await get().onclick();
+  await confirm().children.at(-1).children[1].onclick();
+  assert.deepEqual(starts, [{ id: 'krea', accepted: true }]);
+  // Under way: its advance and « Arrêter » in the place of « Télécharger ».
+  assert.equal(f.$('model-page').dataset.state, 'downloading');
+  assert.deepEqual([find(f.body(), 'mx-progress-text')[0].textContent, find(f.body(), 'model-stop').length], ['0,3 / 1,0 Go', 1]);
+  await find(f.body(), 'model-stop')[0].onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'downloads/cancel').length, 1);
-
-  // Free licences alone: one click starts it, with no word of a confirmation.
-  await f.ui.refresh();
-  await download('Upscale SeedVR2').onclick();
-  assert.deepEqual(starts.at(-1), { id: 'seedvr' });
-  job = { state: 'idle' };
-  // (0.6.509) A model that asks for an account: nothing starts, and its account is asked for under its line, in
-  // three steps (maquette A du 27/11, chosen on 28/11). It sent to the field at the foot of the page before.
-  await f.ui.refresh();
-  const account = name => find(lineOf(name), 'model-account')[0],
-    fieldOf = name => find(account(name), 'token-row')[0].children,
-    back = name => account(name).children.at(-1).children[0];
-  await download('LTX 2.5').onclick();
-  assert.equal(starts.length, 2);
-  const panel = account('LTX 2.5');
-  assert.equal(panel.className, 'model-license model-account');
-  assert.deepEqual(
-    [find(panel, 'license-head')[0].textContent, find(panel, 'account-lead')[0].textContent],
-    ['Compte Hugging Face', 'LTX 2.5 se télécharge depuis Hugging Face, avec un compte. Trois étapes, une seule fois :'],
-  );
-  const steps = find(panel, 'account-steps')[0].children;
-  assert.deepEqual(
-    steps.map(step => step.children.slice(0, 2).map(item => item.textContent)),
-    [
-      ['Connectez-vous à Hugging Face, ou créez un compte (gratuit).', 'huggingface.co/join'],
-      ['Acceptez la licence de LTX 2.5 avec ce compte.', 'huggingface.co/Lightricks/LTX-2.5'],
-      ['Créez un jeton de lecture et collez-le :', 'huggingface.co/settings/tokens'],
-    ],
-  );
-  // Its addresses open in the browser.
-  assert.deepEqual(
-    steps.map(step => [step.children[1].href, step.children[1].target, step.children[1].rel]),
-    ['join', 'Lightricks/LTX-2.5', 'settings/tokens'].map(path => ['https://huggingface.co/' + path, '_blank', 'noreferrer']),
-  );
-  // The field of the token under the last step, the cursor in it; « Enregistrer et continuer » greyed until
-  // something is typed, and says why.
-  const [field, keep] = fieldOf('LTX 2.5');
-  assert.deepEqual(
-    [field.type, field.placeholder, field.attributes['aria-label'], field.focused],
-    ['password', 'hf_…', 'Jeton Hugging Face', true],
-  );
-  assert.deepEqual(
-    [keep.textContent, keep.disabled, keep.dataset.unavailable, keep.title],
-    ['Enregistrer et continuer', true, 'true', 'Collez d’abord votre jeton.'],
-  );
-  assert.deepEqual(
-    find(panel, 'account-note').map(item => [item.textContent, item.hidden === true]),
-    [
-      ['Le jeton reste sur cet ordinateur. Ensuite, le téléchargement commence.', false],
-      ['', true],
-    ],
-  );
-  // (No licence to confirm in it: its place is the account's for now.)
-  assert.deepEqual(find(panel, 'license-name'), []);
-  // « Retour »: the line as before, nothing kept.
-  assert.equal(back('LTX 2.5').textContent, 'Retour');
-  await back('LTX 2.5').onclick();
-  assert.deepEqual([account('LTX 2.5'), tokens, asked], [undefined, [], []]);
-  // A token typed: the button answers; the list drawn again (a download followed beside) keeps what is typed.
-  await download('LTX 2.5').onclick();
-  fieldOf('LTX 2.5')[0].value = ' hf_abc ';
-  fieldOf('LTX 2.5')[0].oninput();
-  assert.deepEqual([fieldOf('LTX 2.5')[1].disabled, fieldOf('LTX 2.5')[1].title], [false, '']);
-  await f.ui.refresh();
-  assert.deepEqual([fieldOf('LTX 2.5')[0].value, fieldOf('LTX 2.5')[1].disabled], [' hf_abc ', false]);
-  // The server refuses it: said in the panel, which stays, and the button answers again.
-  const kept = f.api;
-  f.api = async (route, body) => {
-    if (route === 'downloads/token') throw new Error('Jeton refusé.');
-    return kept(route, body);
-  };
-  await fieldOf('LTX 2.5')[1].onclick();
-  assert.deepEqual(
-    find(account('LTX 2.5'), 'account-problem').map(item => [item.textContent, item.hidden]),
-    [['Jeton refusé.', false]],
-  );
-  assert.deepEqual([fieldOf('LTX 2.5')[1].disabled, starts.length], [false, 2]);
-  f.api = kept;
-  // Saved (Entrée in the field): sent without its spaces, the page told, what the model lacks asked again, and
-  // its download starts: its licences are free.
-  let stopped = false;
-  await fieldOf('LTX 2.5')[0].onkeydown({ key: 'a' });
-  assert.deepEqual(tokens, []);
-  fieldOf('LTX 2.5')[0].onkeydown({ key: 'Enter', preventDefault: () => (stopped = true) });
-  // (The timers of this test are held: the turns of the loop are not.)
-  for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual([stopped, tokens, asked], [true, [{ token: 'hf_abc' }], [true]]);
-  assert.deepEqual([account('LTX 2.5'), starts.at(-1)], [undefined, { id: 'gated' }]);
-  // A licence with conditions behind the account: shown in the same place once the token is kept, nothing starts.
-  job = { state: 'idle' };
-  offers.gated = offer([{ role: 'model', file: 'ltx.safetensors', size: 2 * giga, license: krea }], {
-    needsToken: true,
-    page: 'https://huggingface.co/Lightricks/LTX-2.5',
-  });
-  await f.ui.refresh();
-  await download('LTX 2.5').onclick();
-  assert.equal(
-    find(account('LTX 2.5'), 'account-note')[0].textContent,
-    'Le jeton reste sur cet ordinateur. Ensuite, la licence de LTX 2.5 s’affiche ici, avant le téléchargement.',
-  );
-  // (Its page as the server writes it, with its « https:// »: read without it.)
-  assert.deepEqual(
-    find(account('LTX 2.5'), 'account-steps')[0].children.map(step => step.children[1].textContent)[1],
-    'huggingface.co/Lightricks/LTX-2.5',
-  );
-  fieldOf('LTX 2.5')[0].value = 'hf_def';
-  fieldOf('LTX 2.5')[0].oninput();
-  const before = starts.length;
-  await fieldOf('LTX 2.5')[1].onclick();
-  assert.deepEqual([tokens.at(-1), starts.length, account('LTX 2.5')], [{ token: 'hf_def' }, before, undefined]);
-  assert.equal(find(confirm('LTX 2.5'), 'license-block')[0].attributes['data-confirm'], 'true');
-  assert.equal(confirm('LTX 2.5').children.at(-1).children[1].focused, true);
-  await confirm('LTX 2.5').children.at(-1).children[0].onclick();
-  // Closing the settings forgets an account left half-way, and what was typed.
-  offers.gated = { ...offers.gated, needsToken: true };
-  await f.ui.refresh();
-  await download('LTX 2.5').onclick();
-  fieldOf('LTX 2.5')[0].value = 'hf_ghi';
-  fieldOf('LTX 2.5')[0].oninput();
-  f.ui.cancelSettings();
-  await f.ui.refresh();
-  assert.equal(account('LTX 2.5'), undefined);
-  await download('LTX 2.5').onclick();
-  assert.equal(fieldOf('LTX 2.5')[0].value, '');
-  await back('LTX 2.5').onclick();
-  offers.gated = { ...offers.gated, needsToken: false };
-  job = { state: 'idle' };
-  // Closing the settings forgets a confirmation left half-way.
-  await download('Krea 2').onclick();
-  assert.ok(confirm('Krea 2'));
-  f.ui.cancelSettings();
-  await f.ui.refresh();
-  assert.equal(confirm('Krea 2'), undefined);
-
-  // (0.6.288) Two clicks before the answer: one request. The refusal of the second (« déjà en cours ») was
-  // written in red under the list while the first download went on.
-  job = { state: 'idle' };
-  await f.ui.refresh();
-  const sent = starts.length;
-  await Promise.all([download('Upscale SeedVR2').onclick(), download('Upscale SeedVR2').onclick()]);
-  assert.deepEqual(starts.slice(sent), [{ id: 'seedvr' }]);
-  // A start that failed lets the next click try again.
-  job = { state: 'idle' };
-  await f.ui.refresh();
-  const answering = f.api;
-  f.api = async (route, body) => {
-    if (route === 'downloads/start') throw new Error('Pas assez de place.');
-    return answering(route, body);
-  };
-  await download('Upscale SeedVR2').onclick();
-  f.api = answering;
-  await download('Upscale SeedVR2').onclick();
-  assert.deepEqual(starts.slice(sent), [{ id: 'seedvr' }, { id: 'seedvr' }]);
-
-  // (0.6.479) The engine alone (a model whose files are all here): one click, said above the list, then its phase.
-  job = { state: 'idle' };
-  await f.ui.refresh();
-  f.api = async (route, body) => {
-    if (route !== 'downloads/start') return answering(route, body);
-    starts.push(body);
-    job = { state: 'running', workflowId: body.id, name: 'Real-ESRGAN', received: 0, total: ENGINE };
-    return Response.json(Object.assign(job, { engine: 'preparing', current: 'Préparation du moteur' }));
-  };
-  await download('Real-ESRGAN').onclick();
-  f.api = answering;
-  assert.deepEqual(starts.at(-1), { id: 'whole' });
-  assert.equal(
-    f.$('native-import-status').textContent,
-    'Le moteur de génération de Moodix s’installe maintenant : environ 2,1 Go, une seule fois pour tous les modèles.',
-  );
-  assert.deepEqual(
-    find(lineOf('Real-ESRGAN'), 'model-progress-text').map(item => item.textContent),
-    ['Préparation du moteur'],
-  );
-  await find(lineOf('Real-ESRGAN'), 'model-stop')[0].onclick();
-  // (0.6.479) A file the engine converts: the engine comes before the files, which need it.
-  offers.seedvr.engine = { bytes: ENGINE };
-  job = { state: 'idle' };
-  await f.ui.refresh();
-  f.api = async (route, body) => {
-    if (route !== 'downloads/start') return answering(route, body);
-    job = { state: 'running', workflowId: body.id, name: 'Upscale SeedVR2', received: 0, total: giga + ENGINE };
-    return Response.json(Object.assign(job, { engine: 'preparing', current: 'Préparation du moteur' }));
-  };
-  await download('Upscale SeedVR2').onclick();
-  f.api = answering;
-  assert.equal(
-    f.$('native-import-status').textContent,
-    'Le moteur de génération de Moodix s’installe avant les fichiers, qui en ont besoin : environ 2,1 Go, ' +
-      'une seule fois pour tous les modèles.',
-  );
-  await find(lineOf('Upscale SeedVR2'), 'model-stop')[0].onclick();
+  // (0.6.479) Its files all here: the engine alone, said on its button.
+  f.$('model-page-back').onclick();
+  f.chip('image', 'Real-ESRGAN').onclick();
+  assert.deepEqual(get().children.map(item => item.textContent).filter(Boolean), ['Télécharger · 2,1 Go']);
+  assert.match(get().title, /il manque le moteur de génération de Moodix, environ 2,1 Go/);
 });
 
-test('(0.6.506) « Arrêter » takes away what the start of the download said of the engine under the list', async t => {
-  // 27/11, on this page: « … s’installe maintenant … » stayed after « Arrêter », its line back to « Télécharger ».
+test('(0.6.506) « Arrêter » takes away what the start of the download said of the engine', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = await setup(t);
-  f.workflows.push({ ...structuredClone(f.template), id: 'whole', name: 'Real-ESRGAN', builtin: true, ready: false });
-  const offers = {
-      whole: { files: [], bytes: 0, left: 0, complete: true, needsToken: false, page: '', engine: { bytes: ENGINE } },
-    },
-    api = f.api;
+  const base = await setup(t);
   let job = { state: 'idle' };
+  const f = await modelsPage(t, {
+    table: { usages: [usage('upscale', 'Agrandir', 'whole', [], { verb: 'upscale' })], models: [entry('whole', 'Real-ESRGAN', ['upscale'], { ready: false })] },
+    workflows: [made(base, 'whole', 'Real-ESRGAN', 'realesrgan_image', 'image', { ready: false })],
+    lines: [{ name: 'Real-ESRGAN', workflows: [{ id: 'whole' }] }],
+    downloads: { offers: { whole: { files: [], bytes: 0, left: 0, complete: true, needsToken: false, page: '', engine: { bytes: ENGINE } } }, versions: {}, job, hasToken: false },
+  });
+  const answer = f.api;
   f.api = async (route, body) => {
-    if (route === 'generation')
-      return Response.json({ ...(await (await api(route, body)).json()), downloads: { offers, job, hasToken: false } });
     const started = { state: 'running', name: 'Real-ESRGAN', received: 0, total: ENGINE, engine: 'preparing' };
     if (route === 'downloads/start') job = { ...started, workflowId: body.id };
-    // (As the server answers « Arrêter »: still under way until its preparation has let go.)
-    if (route === 'downloads/start' || route === 'downloads/cancel') return Response.json(job);
+    if (route === 'downloads/start' || route === 'downloads/cancel') {
+      f.downloads = { ...f.downloads, job };
+      return Response.json(job);
+    }
     if (route === 'downloads') return Response.json({ job });
-    return api(route, body);
+    return answer(route, body);
   };
-  f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {} });
-  await f.ui.refresh();
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    line = () => find(f.$('workflow-list'), 'model-line').find(item => item.dataset.model === 'Real-ESRGAN'),
-    status = () => [f.$('native-import-status').hidden, f.$('native-import-status').textContent],
-    said =
-      'Le moteur de génération de Moodix s’installe maintenant : environ 2,1 Go, ' +
-      'une seule fois pour tous les modèles.',
-    // The next look at the download, a second later.
+  f.chip('upscale', 'Real-ESRGAN').onclick();
+  const status = () => [f.$('model-page-status').hidden, f.$('model-page-status').textContent],
+    said = 'Le moteur de génération de Moodix s’installe maintenant : environ 2,1 Go, une seule fois pour tous les modèles.',
     poll = async () => {
       t.mock.timers.tick(1000);
       for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
     };
-  await find(line(), 'model-download')[0].onclick();
+  await find(f.body(), 'model-download')[0].onclick();
   assert.deepEqual(status(), [false, said]);
-  await find(line(), 'model-stop')[0].onclick();
+  await find(f.body(), 'model-stop')[0].onclick();
   await poll();
-  // Not stopped yet: it stays.
   assert.deepEqual(status(), [false, said]);
   job = { ...job, state: 'cancelled' };
+  f.downloads = { ...f.downloads, job: { state: 'idle' } };
   await poll();
   assert.deepEqual(status(), [true, '']);
-  assert.equal(line().dataset.state, 'download');
+  assert.equal(f.$('model-page').dataset.state, 'download');
 });
 
-test('a section’s model downloads from its row; its licence below, its advance on the section (0.6.481)', async t => {
+test('a model behind a Hugging Face account: three steps, the token at the first, then its download (0.6.683)', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = await setup(t);
-  const giga = 1024 ** 3,
-    OMNI = 'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
-    BASE = 'mm_v0123456789abcdef',
-    license = {
-      name: 'MiniMax H3 Community License Agreement',
-      url: 'https://huggingface.co/MiniMaxAI/MiniMax-H3',
-      limits: 'À conditions.',
-      restricted: true,
+  const base = await setup(t);
+  const f = await modelsPage(t, {
+    table: { usages: [usage('video', 'Créer une vidéo', 'ltx', [], { verb: 'create_video' })], models: [entry('ltx', 'LTX 2.5', ['video'], { media: 'video', ready: false })] },
+    workflows: [made(base, 'ltx', 'LTX 2.5', 'ltx25', 'video', { ready: false })],
+    lines: [{ name: 'LTX 2.5', workflows: [{ id: 'ltx' }] }],
+    downloads: {
+      offers: { ltx: { files: [{ role: 'model', file: 'ltx.safetensors', size: 27.3 * GIGA, license: null }], bytes: 27.3 * GIGA, left: 27.3 * GIGA, complete: true, gated: true, needsToken: true, page: 'https://huggingface.co/Lightricks/LTX-2.5' } },
+      versions: {},
+      job: { state: 'idle' },
+      hasToken: false,
     },
-    made = (id, name, pipeline, more = {}) => ({
-      ...structuredClone(f.template),
-      id,
-      name,
-      pipeline,
-      mediaType: 'video',
-      builtin: true,
-      enabled: true,
-      ready: true,
-      ...more,
-    });
-  f.workflows.push(
-    made('mm', 'MiniMax H3 Omni', 'minimax_h3'),
-    made('pi', 'pi H3', 'pi_h3', { ready: false, unavailableReason: 'Fichier introuvable pour « Modèle ».' }),
-  );
-  const omni = {
-    path: 'D:\\models\\' + OMNI,
-    file: OMNI,
-    name: 'Omni',
-    format: 'INT8',
-    how: 'direct',
-    bytes: 1,
-    source: 'provided',
-    used: true,
-    parameters: { steps: 8 },
-  };
-  const models = [
-    {
-      name: 'MiniMax H3',
-      does: 'Vidéos de 5 à 15 s, avec le son.',
-      group: 'video',
-      order: 2,
-      workflows: [
-        {
-          id: 'mm',
-          family: 'minimax_h3',
-          provided: OMNI,
-          used: omni.path,
-          versions: [omni],
-          absent: [{ file: 'fl2va.safetensors', name: 'De base', download: BASE }],
-        },
-      ],
-    },
-    {
-      name: 'pi H3',
-      does: 'Vidéos en 4 étapes.',
-      group: 'video',
-      order: 2.5,
-      section: 'MiniMax H3',
-      workflows: [{ id: 'pi', family: 'pi_h3', version: '4 étapes' }],
-    },
-  ];
-  const offer = bytes => ({
-      files: [{ role: 'model', file: 'fl2va.safetensors', size: bytes, license }],
-      bytes,
-      left: bytes,
-      complete: true,
-      needsToken: false,
-      page: '',
-    }),
-    offers = { pi: offer(23 * giga) },
-    versions = { [BASE]: offer(21 * giga) };
-  const api = f.api,
-    starts = [];
-  let job = { state: 'idle' };
+  });
+  const starts = [],
+    answer = f.api;
   f.api = async (route, body) => {
-    if (route === 'generation')
-      return Response.json({
-        ...(await (await api(route, body)).json()),
-        models,
-        downloads: { offers, versions, job, hasToken: false },
-      });
     if (route === 'downloads/start') {
       starts.push(body);
-      return Response.json(
-        (job = {
-          state: 'running',
-          workflowId: body.id,
-          name: 'MiniMax H3 · De base',
-          received: (21 * giga) / 4,
-          total: 21 * giga,
-        }),
-      );
+      return Response.json({ state: 'running', workflowId: body.id, received: 0, total: 1 });
     }
-    return api(route, body);
+    return answer(route, body);
   };
-  f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {} });
-  await f.ui.refresh();
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    section = () => find(f.$('workflow-list'), 'model-line').find(line => line.dataset.model === 'MiniMax H3'),
-    part = label => find(section(), 'model-part').find(row => row.children[0].textContent === label),
-    download = label => find(part(label), 'model-download')[0];
-  // pi H3 is in the section of MiniMax H3: no line of its own; the section says how many it holds.
-  assert.deepEqual(
-    find(f.$('workflow-list'), 'model-name').map(item => item.textContent),
-    ['MiniMax H3'],
-  );
-  assert.deepEqual(
-    find(section(), 'model-version').map(item => item.textContent),
-    ['3 modèles'],
-  );
-  section().children[0].onclick({ target: section().children[0] });
-  assert.deepEqual(
-    find(section(), 'model-part').map(row => row.children[0].textContent),
-    ['Omni', 'De base', 'pi H3'],
-  );
-  // Each its own: Omni here and used; De base and pi H3 to download, each its size, each its own request.
-  assert.deepEqual(
-    [find(part('Omni'), 'model-version-used')[0].textContent, download('Omni')],
-    ['Utilisée', undefined],
-  );
-  assert.deepEqual(
-    ['De base', 'pi H3'].map(label => [
-      under(download(label))
-        .map(item => item.textContent)
-        .filter(Boolean)[0],
-      download(label).attributes['aria-label'],
-    ]),
-    [
-      ['Télécharger · 21,0 Go', 'Télécharger MiniMax H3 · De base (21,0 Go)'],
-      ['Télécharger · 23,0 Go', 'Télécharger pi H3 (23,0 Go)'],
-    ],
-  );
-  // A licence with conditions: shown under that row, nothing started before it is accepted.
-  await download('De base').onclick();
-  assert.deepEqual(starts, []);
-  assert.deepEqual(
-    find(section(), 'model-parts')[0].children.map(item => item.className),
-    ['model-part', 'model-part', 'model-license', 'model-part'],
-  );
-  await find(section(), 'model-license')[0].children.at(-1).children[1].onclick();
-  assert.deepEqual(starts, [{ id: BASE, accepted: true }]);
-  // Under way: its advance on the line of the section, « Arrêter » on its row, the others waiting.
-  assert.equal(section().dataset.state, 'downloading');
-  assert.equal(find(section().children[0], 'model-progress')[0].children[0].style.width, '25%');
-  assert.deepEqual(
-    find(part('De base'), 'model-stop').map(item => item.textContent),
-    ['Arrêter'],
-  );
-  assert.deepEqual(
-    [download('pi H3').disabled, download('pi H3').title],
-    [true, 'Un autre téléchargement est en cours.'],
-  );
-  // Folded, the line of the section still shows it.
-  section().children[0].onclick({ target: section().children[0] });
-  assert.deepEqual([section().dataset.open, find(section(), 'model-progress').length], [undefined, 1]);
+  f.chip('video', 'LTX 2.5').onclick();
+  const steps = () => find(f.body(), 'mx-step');
+  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]).slice(0, 3), [
+    'LTX 2.5 n’est pas encore sur cet ordinateur',
+    '27,3 Go',
+    ' · Son fabricant demande un compte Hugging Face (gratuit) pour le télécharger.',
+  ]);
+  assert.deepEqual(steps().map(step => [find(step, 'mx-number')[0].textContent, find(step, 'mx-name')[0].textContent, step.dataset.state]), [
+    ['1', 'Votre compte Hugging Face', ''],
+    ['2', 'Accepter les conditions de LTX 2.5', 'waiting'],
+    ['3', 'Télécharger', 'waiting'],
+  ]);
+  // Step 1: no connection in one click (it asks for an application of its own): a link to make a token, its field.
+  const make = under(steps()[0]).find(item => item.tagName === 'A');
+  assert.deepEqual([make.href, make.target, words(make).join('')], ['https://huggingface.co/settings/tokens', '_blank', 'Créer un jeton']);
+  const field = f.$('model-hf-token'),
+    keep = f.button(steps()[0], 'Enregistrer');
+  assert.deepEqual([field.type, keep.disabled, keep.title], ['password', true, 'Collez d’abord votre jeton.']);
+  // Its download greyed until then, and why.
+  assert.deepEqual([find(f.body(), 'model-download')[0].disabled, find(f.body(), 'model-download')[0].title], [true, 'Votre jeton Hugging Face d’abord (étape 1).']);
+  // Step 2: the page of the model, to accept its conditions.
+  assert.equal(under(steps()[1]).find(item => item.tagName === 'A').href, 'https://huggingface.co/Lightricks/LTX-2.5');
+  field.value = 'hf_abcdefghij';
+  field.oninput();
+  assert.equal(keep.disabled, false);
+  await keep.onclick();
+  assert.deepEqual(f.tokens, [{ token: 'hf_abcdefghij' }]);
+  assert.deepEqual(steps().map(step => step.dataset.state), ['done', '', '']);
+  assert.deepEqual(words(find(steps()[0], 'mx-done')[0]), ['Fait']);
+  await find(f.body(), 'model-download')[0].onclick();
+  assert.deepEqual(starts, [{ id: 'ltx' }]);
+  // Its files already here? « Localiser », on the line of its files, opens them in its settings.
+  await f.$('model-files-locate').onclick();
+  assert.equal(f.$('workflow-editor').hidden, false);
+  assert.equal(f.$('native-workflow-title').textContent, 'Réglages de LTX 2.5');
 });
 
-test('(0.6.505) a model of one version it lacks and downloads alone keeps its line: never « 1 modèles »', async t => {
-  const f = await setup(t);
-  const giga = 1024 ** 3,
-    EDIT = 'qwen_image_edit_2511_int8_convrot.safetensors',
-    ALONE = 'qe_v0123456789abcdef';
-  // Its files here under its asset (a file that stands in for the version Moodix ships, not read as one), the
-  // engine of a new installation missing: that version is offered on its own, and the model lacks the engine alone.
-  f.workflows.push({
-    ...structuredClone(f.template),
-    id: 'qe',
-    name: 'Qwen-Image-Edit',
-    pipeline: 'qwen_image_edit',
-    builtin: true,
-    enabled: false,
-    ready: false,
-    unavailableReason: 'Le moteur de génération n’est pas installé.',
-  });
-  const engine = {
-      files: [],
-      bytes: 0,
-      left: 0,
-      complete: true,
-      needsToken: false,
-      page: '',
-      engine: { bytes: 3 * giga },
+test('« Ajouter un modèle »: what Moodix knows how to add, and nothing else; « Réafficher les modèles retirés » (0.6.683)', async t => {
+  const base = await setup(t);
+  const f = await modelsPage(t, {
+    table: {
+      usages: [usage('image', 'Créer une image', 'krea', ['moss'])],
+      models: [entry('krea', 'Krea 2', ['image']), entry('moss', 'MOSS Image', ['image'], { ready: false })],
     },
-    models = [
-      {
-        name: 'Qwen-Image-Edit',
-        does: 'Retouche une image en suivant le texte.',
-        group: 'image',
-        order: 3,
-        workflows: [
-          {
-            id: 'qe',
-            family: 'qwen_image_edit',
-            provided: EDIT,
-            used: 'D:\\models\\qwen-edit.safetensors',
-            versions: [],
-            absent: [{ file: EDIT, name: '2511', download: ALONE }],
-          },
-        ],
-      },
-    ];
-  const api = f.api;
-  f.api = async (route, body) =>
-    route === 'generation'
-      ? Response.json({
-          ...(await (await api(route, body)).json()),
-          models,
-          downloads: { offers: { qe: engine }, versions: { [ALONE]: engine }, job: { state: 'idle' }, hasToken: false },
-        })
-      : api(route, body);
-  f.ui = setupNativeWorkflows({ api: (...args) => f.api(...args), state: {}, node: f.node, notice() {} });
-  await f.ui.refresh();
-  const under = root => [root, ...root.children.flatMap(child => under(child))],
-    find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name)),
-    line = find(f.$('workflow-list'), 'model-line').find(item => item.dataset.model === 'Qwen-Image-Edit');
-  // Its line as any model alone: no section, no count; « Télécharger » in the place of its version, then its
-  // switch, its « Réglages » and the chevron of its versions.
-  assert.deepEqual(
-    [line.className, find(line, 'model-version').map(item => item.textContent)],
-    ['model-line', []],
-  );
-  assert.deepEqual(
-    under(find(line, 'model-download')[0])
-      .map(item => item.textContent)
-      .filter(Boolean),
-    ['Télécharger · 3,0 Go'],
-  );
-  assert.deepEqual(
-    [
-      find(line, 'model-ai').length,
-      find(line, 'model-settings').map(item => item.attributes['aria-label']),
-      find(line, 'model-chevron').map(item => item.attributes['aria-label']),
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image'), made(base, 'moss', 'MOSS Image', 'moss', 'image', { ready: false })],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }, { name: 'MOSS Image', workflows: [{ id: 'moss' }] }],
+    downloads: { offers: { moss: { files: [], bytes: 5 * GIGA, left: 5 * GIGA, complete: true } }, versions: {}, job: { state: 'idle' }, hasToken: false },
+    hidden: 2,
+  });
+  const add = f.$('model-add-list');
+  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['À télécharger', 'Ou bien']);
+  assert.deepEqual(find(add, 'mx-chip').map(chip => words(chip).join('')), ['MOSS Image']);
+  assert.deepEqual(find(add, 'mx-name').map(item => item.textContent), [
+    'Un modèle de la liste',
+    'Un fichier sur cet ordinateur',
+    'Un LoRA',
+    'Un compte',
+  ]);
+  assert.doesNotMatch(words(add).join(' '), /[Cc]loud|en ligne|ComfyUI/);
+  f.button(add, 'Localiser mes modèles').onclick();
+  f.button(add, 'Ajouter un compte').onclick();
+  assert.deepEqual([f.pages.at(-1), f.accounts], ['localiser', 1]);
+  find(add, 'mx-chip')[0].onclick();
+  assert.equal(f.$('model-page-title').textContent, 'MOSS Image');
+  // Shipped models the user removed: shown again from the foot of the table.
+  const restore = find(f.$('workflow-list'), 'native-unhide')[0];
+  assert.equal(restore.textContent, 'Réafficher les modèles retirés (2)');
+  await restore.onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/unhide').length, 1);
+  assert.equal(find(f.$('workflow-list'), 'native-unhide').length, 0);
+});
+
+test('a model of an account: its chip with its cloud and its price, its page with its account, its price, « À savoir » (0.6.683)', async t => {
+  const base = await setup(t);
+  const seedance = entry('cloud:seedance', 'Seedance 2.0 Mini', ['video'], {
+    where: 'cloud',
+    media: 'video',
+    maker: 'ByteDance',
+    priceFrom: 0.378,
+    priceLabel: '≈ 0,38 $ les 5 s',
+    limits: ['Une vidéo lancée ne peut plus être arrêtée : elle sera payée.', 'B.', 'C.', 'D.', 'E.'],
+    routes: [
+      { account: 'openrouter', label: '≈ 0,38 $ les 5 s' },
+      { account: 'runware', label: '≈ 0,41 $ les 5 s' },
     ],
-    [1, ['Réglages de Qwen-Image-Edit'], ['Versions de Qwen-Image-Edit']],
-  );
-  assert.ok(!under(f.$('workflow-list')).some(item => /^\d+ modèles?$/.test(item.textContent)), 'no count');
+  });
+  const f = await modelsPage(t, {
+    table: {
+      usages: [usage('video', 'Créer une vidéo', 'ltx', ['cloud:seedance'], { verb: 'create_video' })],
+      models: [entry('ltx', 'LTX 2.5', ['video'], { media: 'video' }), seedance],
+      cloud: { on: true },
+    },
+    workflows: [made(base, 'ltx', 'LTX 2.5', 'ltx25', 'video')],
+    lines: [{ name: 'LTX 2.5', workflows: [{ id: 'ltx' }] }],
+  });
+  // The catalogues of the accounts that create, read at each opening.
+  const catalogue = [
+    { id: 'cloud:seedance', name: 'Seedance 2.0 Mini', usages: ['video'], priceFrom: 0.378, priceLabel: '≈ 0,38 $ les 5 s' },
+    { id: 'cloud:veo', name: 'Veo 3.1 Lite', usages: ['video'], priceFrom: 0.2, priceLabel: '≈ 0,20 $ les 4 s' },
+  ];
+  const answer = f.api;
+  f.api = async (route, body) => {
+    if (route === 'cloud')
+      return Response.json({ accounts: [{ id: 'openrouter', name: 'OpenRouter', creations: true, connected: true }, { id: 'runware', name: 'Runware', creations: false, connected: true }] });
+    if (route.startsWith('cloud/catalog')) return Response.json({ models: catalogue });
+    if (route === 'cloud/models' || route === 'cloud/via') {
+      f.calls.push({ route, body: structuredClone(body) });
+      if (route === 'cloud/via') return Response.json({ ok: true });
+      const model = f.table.models.find(item => item.id === body.model);
+      if (body.offered !== undefined) model.offered = body.offered;
+      if (body.added === true && !model) f.table.models.push(entry(body.model, 'Veo 3.1 Lite', ['video'], { where: 'cloud', priceFrom: 0.2, priceLabel: '≈ 0,20 $ les 4 s', routes: [{ account: 'openrouter' }] }));
+      if (body.added === true) f.table.usages[0].also.push(body.model);
+      return Response.json(f.table);
+    }
+    return answer(route, body);
+  };
+  await f.ui.refresh();
+  // On the table: its cloud, its name and its price; the legend says what the cloud is.
+  const chip = f.chip('video', 'Seedance 2.0 Mini');
+  assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', '≈ 0,38 $ les 5 s']]);
+  assert.match(chip.title, /^Cloud · ≈ 0,38 \$ les 5 s · OpenRouter ou Runware$/);
+  assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /Cloud · payant, avec votre compte et votre accord à chaque création/);
+  chip.onclick();
+  assert.deepEqual([f.$('model-page-badge').textContent, f.$('model-page-title').textContent], ['CLOUD', 'Seedance 2.0 Mini']);
+  // Its page: Moodix AI first, then its account and its price, then what to know. No settings, no files.
+  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => words(item)[0]), ['Son compte et son prix', 'À savoir']);
+  const box = f.$('model-offered');
+  box.checked = false;
+  await box.onchange();
+  assert.deepEqual(f.calls.filter(call => call.route === 'cloud/models').map(call => call.body), [{ model: 'cloud:seedance', offered: false }]);
+  // Two accounts give it: a choice, the one taken first.
+  const accounts = find(f.body(), 'mx-line').filter(row => row.dataset.account);
+  assert.deepEqual(accounts.map(row => [row.dataset.account, row.children[0].checked, words(row).join(' | ')]), [
+    ['openrouter', true, 'OpenRouter | Par ce compte | ≈ 0,38 $ les 5 s'],
+    ['runware', false, 'Runware | Votre compte | ≈ 0,41 $ les 5 s'],
+  ]);
+  accounts[1].children[0].checked = true;
+  await accounts[1].children[0].onchange();
+  assert.deepEqual(f.calls.filter(call => call.route === 'cloud/via').map(call => call.body), [{ model: 'cloud:seedance', account: 'runware' }]);
+  // « À savoir »: three in sight, the others under the pointer.
+  const know = find(f.body(), 'mx-know')[0];
+  assert.deepEqual(know.children.map(item => item.textContent), ['Une vidéo lancée ne peut plus être arrêtée : elle sera payée.', 'B.', 'C.', 'Et 2 de plus']);
+  assert.equal(know.children[3].title, 'D. E.');
+  // « Ajouter un modèle »: the catalogue of the account that creates, a model already in the list opens its page.
+  const add = f.$('model-add-list');
+  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['À télécharger', 'Cloud · par votre compte OpenRouter', 'Ou bien']);
+  const veo = find(add, 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
+  assert.match(veo.title, /Ajouter à vos modèles/);
+  await veo.onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'cloud/models').at(-1).body, { model: 'cloud:veo', added: true });
+  assert.ok(f.chip('video', 'Veo 3.1 Lite'), 'in the table now');
+  // « Retirer de vos modèles »: out of the list, back to the table.
+  f.chip('video', 'Seedance 2.0 Mini').onclick();
+  await f.button(f.body(), 'Retirer de vos modèles').onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'cloud/models').at(-1).body, { model: 'cloud:seedance', added: false });
+  assert.equal(f.pages.at(-1), '');
 });
 
 test('an existing tokenizer is never replaced by a suggestion, and families without one show no tokenizer', async t => {
@@ -2262,7 +2011,9 @@ test('Échap in the page of a model is answered at the key: the question, then �
 
 test('the page of a model in the shipped HTML: its head, its three groups, its foot, and not a word of « workflow »', () => {
   const page = html.slice(html.indexOf('<section id="workflow-editor"'), html.indexOf('<dialog id="project-dialog"'));
-  assert.match(page, /<section id="native-workflow-hero" class="model-hero">/);
+  // (0.6.682) « Proposé à Moodix AI » and « Quand il le choisit » lead the page of the model (models-ui.mjs): the block
+  // of before, which wrote them otherwise, is no longer shown in « Modifier ».
+  assert.match(page, /<section id="native-workflow-hero" class="model-hero" hidden>/);
   assert.match(page, /<h3 class="model-group-title">Fichiers<\/h3><div id="native-workflow-components"><\/div>/);
   assert.match(page, /<h3 class="model-group-title">Réglages<\/h3><p id="native-workflow-warning" class="set-note is-warning" hidden><\/p><div id="native-workflow-parameters"><\/div>/);
   assert.match(page, /<h3 class="model-group-title">LoRA<\/h3><button id="native-workflow-add-lora" type="button" class="set-act set-add">/);

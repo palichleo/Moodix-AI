@@ -86,6 +86,9 @@ import { ModelChoices } from './lib/model-choices.mjs';
 import { ModelDirector } from './lib/model-director.mjs';
 import { modelRoutes } from './lib/model-routes.mjs';
 import { CloudCreations } from './lib/cloud/creations.mjs';
+// (0.6.681) Paramètres › Modèles : la licence de chaque modèle, sur sa page.
+import { licensesByWorkflow } from './lib/model-license-list.mjs';
+import { openFolder } from './lib/open-folder.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBody = 20 * 1024 * 1024;
@@ -158,6 +161,9 @@ const staticFiles = new Map([
   ['/models-page.mjs', ['models-page.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.481) The sections of the page « Modèles ».
   ['/model-sections.mjs', ['model-sections.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.680) Paramètres › Modèles: the table of the usages, and the page of a model.
+  ['/models-table.mjs', ['models-table.mjs', 'text/javascript; charset=utf-8']],
+  ['/models-ui.mjs', ['models-ui.mjs', 'text/javascript; charset=utf-8']],
   ['/glass-menu.mjs', ['glass-menu.mjs', 'text/javascript; charset=utf-8']],
   ['/reflection.mjs', ['reflection.mjs', 'text/javascript; charset=utf-8']],
   ['/media-info.mjs', ['media-info.mjs', 'text/javascript; charset=utf-8']],
@@ -1798,6 +1804,12 @@ export async function createApplication({
       }
       if (path === '/api/downloads' && req.method === 'GET')
         return send(200, { job: generation.downloads.status(), hasToken: await generation.downloads.hasToken() });
+      // (0.6.681) The licence of each model, its files here or not: the line « Licence » of its page in the settings.
+      if (path === '/api/model-licenses' && req.method === 'GET')
+        return send(
+          200,
+          licensesByWorkflow(await generation.catalog.list(), await generation.downloads.catalog()),
+        );
       if (path === '/api/models' && req.method === 'GET')
         return send(200, { models: await models.list(), ...(await models.scan()) });
       if (path === '/api/remote' && req.method === 'GET') return send(200, await remoteView());
@@ -2234,6 +2246,13 @@ export async function createApplication({
         return send(200, generation.downloads.status());
       }
       if (path === '/api/downloads/token') return send(200, { hasToken: await generation.downloads.setToken(body.token) });
+      // (0.6.683) « Ouvrir » a folder of the models (Paramètres › Modèles › Localiser mes modèles): one the settings
+      // name, never another path.
+      if (path === '/api/files/open') {
+        const folders = generation.folders(),
+          usual = generation.defaultFolders();
+        return send(200, await openFolder(body?.path, [...Object.values(folders), ...Object.values(usual)]));
+      }
       if (path.startsWith('/api/generation/')) {
         if (closing || relaunching) throw problem('L’application est en cours de fermeture.', 409);
         if (runtime.active || chat.busy || clearingHistory || savingSettings || savingGeneration || pickingFile)

@@ -111,7 +111,7 @@ test('(0.6.535) its licence is shown and confirmed first, then the account of th
     error =>
       error.status === 403 &&
       error.message.includes('https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Layout-To-Render') &&
-      error.message.includes('Paramètres › Modèles › Fichiers'),
+      error.message.includes('Paramètres › Modèles › Ajouter un modèle'),
   );
   // Nothing went out before both.
   assert.deepEqual(f.requests, []);

@@ -5877,16 +5877,6 @@ try {
   const editorBody = `document.getElementById('native-workflow-body')`;
   // These steps ask the page until it shows what they expect (`within`: the time each one waited
   // before, at most) instead of waiting that time every run: some seven seconds less.
-  // (0.6.119) The page « Modèles » (maquette du 19/11): one line a model in four groups, with the
-  // workflows Moodix ships (this copy has none of their files: every model is to be downloaded).
-  // (0.6.223) Twelve lines since Wan 2.2 Caméra is shipped; (0.6.242) thirteen with « Changer la caméra »;
-  // (0.6.269) fourteen with Qwen-Image-Edit (0.6.264), added under runner/ alone (see .githooks/pre-commit);
-  // (0.6.423) fifteen with pi H3.
-  // (0.6.481) Thirteen: pi H3 is a model of the section MiniMax H3, Wan 2.2 Caméra one of Wan 2.2 (27/11); those
-  // two lines and that of Real-ESRGAN have no switch of their own, their models have theirs (unfolded).
-  const lines =`[...document.querySelectorAll('#workflow-list .model-line')]`,
-    ltx = `document.querySelector('#workflow-list .model-line[data-model="LTX 2.5"]')`,
-    minimax = `document.querySelector('#workflow-list .model-line[data-model="MiniMax H3"]')`;
   // (0.6.131) « Dossiers à part » : a folder a line of 46 px (its name, the folder, « Localiser » (0.6.650),
   // « Détecter », « ? »), nothing folded, nothing that scrolls sideways. (0.6.650) In Modèles › Localiser mes
   // modèles, with the folder of the models above them.
@@ -5897,88 +5887,157 @@ try {
     return click('#settings-panel-workflows [data-settings-open="localiser"]');
   }, () =>
     js(`(() => { const page = ${localiser}, rows = [...page.querySelectorAll('.set-folder')], body = document.getElementById('settings-body'); return !page.hidden && rows.length === 7 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46 && row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help && row.querySelector('button.set-act').textContent === 'Localiser') && !page.querySelector('details') && Boolean(page.querySelector('#generation-models-dir')) && body.scrollWidth <= body.clientWidth + 1 && document.activeElement?.matches('[data-settings-back]'); })()`), { within: 2500 });
-  await run('onglet Modèles', () => click('#settings-tab-workflows'), () =>
-    // (0.6.555) TRELLIS in « Objet 3D »: its switch of Moodix AI greyed (a take of the Studio only). (0.6.577) And
-    // TRELLIS.2 after it.
-    js(`${lines}.length === 15 && document.querySelectorAll('#workflow-list .model-group').length === 5 &&
-      document.querySelector('#settings-tab-workflows .settings-tab-label').textContent === 'Modèles' &&
-      document.querySelectorAll('#workflow-list .model-row > .model-ai input').length === 12 &&
-      document.querySelector('#workflow-list .model-line[data-model="TRELLIS"] .model-ai input')?.disabled &&
-      document.querySelector('#workflow-list .model-line[data-model="TRELLIS.2"] .model-ai input')?.disabled &&
-      document.querySelectorAll('#workflow-list .model-ai-head').length === 1 &&
-      [...document.querySelectorAll('#workflow-list .model-section')].map(line => line.dataset.model).join('|') ===
-        'MiniMax H3|Wan 2.2|Real-ESRGAN'`), { within: 2500 });
-  // Every line is 46 px tall, « Télécharger » in the place of the version as any other (capture 65);
-  // nothing scrolls sideways, nothing of before is shown (no button to import or create, no dot).
-  // (0.6.481) Each box stands apart from the next one (his capture 2 of 27/11: they ran into each other).
-  await run('Modèles : lignes de 46 px', async () => {}, () =>
+  // (0.6.680-0.6.683) Paramètres › Modèles (maquette du 05/12): the table of the usages, twelve rows from the server
+  // (lib/model-table.mjs), PAR DÉFAUT and AUSSI, every chip a button that opens the page of its model. This copy has
+  // none of the files: every model is to download, its chip dashed. No account: not a word of the cloud.
+  const usageRows = `[...document.querySelectorAll('#workflow-list .mx-row')]`,
+    chip = (usage, name) =>
+      `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-chip')].find(item => item.textContent.trim() === ${JSON.stringify(name)})`,
+    modelPage = `document.getElementById('model-page')`,
+    modelBody = `document.getElementById('model-page-body')`,
+    fits = `(() => { const body = document.getElementById('settings-body'); return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1; })()`,
+    token = `(await (await fetch('/api/bootstrap?brief=1')).json()).token`;
+  await run('onglet Modèles : le tableau des usages', () => click('#settings-tab-workflows'), () =>
     js(`(() => {
-      const rows = [...document.querySelectorAll('#workflow-list .model-row')],
-        panel = document.getElementById('settings-panel-workflows'),
-        gone = id => !document.getElementById(id),
-        apart = [...document.querySelectorAll('#workflow-list .model-line + .model-line')].every(line =>
-          line.getBoundingClientRect().top - line.previousElementSibling.getBoundingClientRect().bottom >= 4);
-      return rows.length === 15 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46) && apart &&
-        panel.scrollWidth <= panel.clientWidth + 1 && gone('workflow-add') && gone('native-workflow-import') &&
-        !document.querySelector('#workflow-list .workflow-state') &&
-        document.querySelectorAll('#workflow-list .model-download').length >= 5;
-    })()`), { within: 700 });
-  // (0.6.481) A model made of several opens at a click anywhere in its box (here on its description, at its middle,
-  // as a person clicks): under it a row of 40 px for each of its models, each with its own « Télécharger »,
-  // « Proposé à Moodix AI » and « Réglages » (27/11: « ca doit etre 1 par modele »); its line has none of them.
-  await run('Modèles : une section s’ouvre d’un clic dans sa boîte', async () => {
-    await until(() => js(`${minimax}?.querySelector('.model-chevron')?.disabled === false`), 5000);
-    await js(`${minimax}.scrollIntoView({ block: 'center' })`);
-    return tap('#workflow-list .model-line[data-model="MiniMax H3"] .model-does');
-  }, () =>
+      const rows = ${usageRows}, panel = document.getElementById('settings-panel-workflows');
+      return rows.length === 12 &&
+        rows.map(row => row.querySelector('.mx-usage').textContent).join('|') ===
+          'Créer une image|Retoucher une image|Créer une vidéo|Animer une image|Prolonger une vidéo|Remplacer un personnage|' +
+          'Changer la caméra|Musique|Bruitages|Objet 3D|Agrandir|Interpoler' &&
+        rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
+        [...document.querySelectorAll('#workflow-list .mx-chip')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
+        ${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix' &&
+        (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer la caméra (LTX 2.5)') &&
+        document.querySelector('#settings-panel-workflows [data-settings-open="ajouter"]') &&
+        !/cloud|en ligne/i.test(panel.innerText) && ${fits};
+    })()`), { within: 4000 });
+  // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
+  // lacks leads, then « Pour quoi » (« Prendre par défaut » at the click and at the keys), its settings, its files.
+  await run('Modèles : une pastille ouvre la page de son modèle', () => tap('#workflow-list .mx-row[data-usage="image_edit"] .mx-also .mx-chip'), () =>
     js(`(() => {
-      const line = ${minimax},
-        parts = [...(line?.querySelectorAll('.model-parts > .model-part') ?? [])],
-        head = line?.querySelector('.model-row'),
-        names = parts.map(part => part.querySelector('.model-part-name').textContent),
-        labels = new Set(parts.map(part => part.querySelector('.model-ai input')?.getAttribute('aria-label')));
-      return line?.dataset.open === 'true' &&
-        line.querySelector('.model-chevron').getAttribute('aria-expanded') === 'true' &&
-        names.join('|') === 'Omni|De base|pi H3' && labels.size === 3 &&
-        parts.every(part => Math.round(part.getBoundingClientRect().height) === 40 &&
-          part.querySelector('.model-ai input') && part.querySelector('.model-settings') &&
-          part.querySelector('.model-download')) &&
-        !head.querySelector('.model-ai, .model-settings, .model-download') &&
-        Math.round(head.getBoundingClientRect().height) === 46;
-    })()`), { within: 1500 });
-  // At the keys too: its chevron is a button, Entrée folds it and Espace opens it again, the focus staying on it.
-  await run('Modèles : Entrée replie la section', async () => {
-    await js(`${minimax}.querySelector('.model-chevron').focus()`);
+      const page = ${modelPage}, body = ${modelBody};
+      return page && !page.hidden && document.getElementById('model-page-title').textContent === 'Krea 2' &&
+        document.getElementById('model-page-badge').textContent === 'LOCAL' &&
+        document.getElementById('model-page-does').textContent === 'Créer une image · Retoucher une image' &&
+        document.activeElement?.id === 'model-page-back' && Boolean(body.querySelector('.mx-get .model-download')) &&
+        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Pour quoi|Réglages|Fichiers' &&
+        [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer une image|Retoucher une image' &&
+        (body.querySelector('.mx-license .mx-sub')?.dataset.tip || body.querySelector('.mx-license .mx-sub')?.title || '').length > 10 && Boolean(body.querySelector('.mx-license a[target="_blank"]')) && ${fits};
+    })()`), { within: 2500 });
+  // « Prendre par défaut » for « Retoucher une image », at the keys: the focus on it, Entrée.
+  await run('Modèles : « Prendre par défaut » au clavier', async () => {
+    await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
     await press('Enter', 'Enter', 13, '\r');
   }, () =>
     js(`(() => {
-      const line = ${minimax}, chevron = line?.querySelector('.model-chevron');
-      return line && !line.dataset.open && !line.querySelector('.model-parts') &&
-        chevron.getAttribute('aria-expanded') === 'false' && document.activeElement === chevron;
-    })()`), { within: 1500 });
-  await run('Modèles : Espace la rouvre', () => press(' ', 'Space', 32, ' '), () =>
+      const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
+      return Boolean(row?.textContent.includes('Choisi par vous') && row.textContent.includes('Rendre à Moodix'));
+    })()`), { within: 2500 });
+  // Back: the table, the focus on the chip that opened the page, now in PAR DÉFAUT and said chosen by the user.
+  await run('Modèles : « ‹ Modèles », le défaut choisi', () => click('#model-page-back'), () =>
     js(`(() => {
-      const line = ${minimax}, chevron = line?.querySelector('.model-chevron');
-      return line?.dataset.open === 'true' && line.querySelectorAll('.model-parts > .model-part').length === 3 &&
-        chevron.getAttribute('aria-expanded') === 'true' && document.activeElement === chevron;
-    })()`), { within: 1500 });
-  // The chevron unfolds the versions under the line, which stays as tall; « Réglages » is then in sight.
-  // (0.6.290) Clicked once it is free: the tab reads its list again as it opens, its buttons greyed meanwhile
-  // (setBusy), and a click that came then did nothing. Some fifty milliseconds too early on a busy machine
-  // (a game running): this step and « quitter l'éditeur » failed ten times in eleven, on the code of before too.
-  // (0.6.481) A model alone on its line opens at a click anywhere on it too: here on its name, as a person clicks.
-  await run('Modèles : versions dépliées', async () => {
-    await until(() => js(`${ltx}?.querySelector('.model-chevron')?.disabled === false`), 5000);
-    await js(`${ltx}.scrollIntoView({ block: 'center' })`);
-    return tap('#workflow-list .model-line[data-model="LTX 2.5"] .model-name');
+      const chosen = ${chip('image_edit', 'Krea 2')};
+      return ${modelPage}.hidden && Boolean(chosen?.closest('.mx-default')) && chosen.dataset.default === 'chosen' &&
+        /choisi par vous/.test(chosen.dataset.tip || chosen.title) && Boolean(${chip('image_edit', 'Qwen-Image-Edit')}?.closest('.mx-also')) &&
+        document.activeElement === chosen;
+    })()`), { within: 2500 });
+  // The default chosen holds after a reload, and it is the model the server takes (GET /api/capabilities).
+  await run('Modèles : le défaut choisi tient après rechargement', async () => {
+    await send('Page.reload');
+    await wait(2000);
+    await click('#settings-open');
+    await wait(600);
+    return click('#settings-tab-workflows');
   }, () =>
-    js(`(() => { const line = ${ltx}; return line?.dataset.open === 'true' && Boolean(line.querySelector('.model-versions')) && Math.round(line.querySelector('.model-row').getBoundingClientRect().height) === 46 && line.querySelector('.model-chevron').getAttribute('aria-expanded') === 'true' && getComputedStyle(line.querySelector('.model-settings')).opacity === '1'; })()`), { within: 700 });
-  // The page of a model, behind « Réglages », named after it (0.6.128: « Proposé à Moodix AI » at its
-  // head, a line of 46 px a file and a setting, neither « Fixe » nor « Assistant »).
-  await run('éditeur de modèle', () => click('#workflow-list .model-line[data-model="LTX 2.5"] .model-settings'), () =>
-    js(`!document.getElementById('workflow-editor').hidden && document.getElementById('native-workflow-title').textContent === 'Réglages de LTX 2.5' && ${editorBody}.scrollHeight > ${editorBody}.clientHeight + 200`), { within: 1500 });
+    js(`(async () => {
+      const chosen = ${chip('image_edit', 'Krea 2')};
+      if (!chosen || chosen.dataset.default !== 'chosen') return false;
+      const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json(),
+        edit = table.usages.find(usage => usage.id === 'image_edit'),
+        krea = table.models.find(model => model.name === 'Krea 2');
+      return edit.default.explicit === true && edit.default.id === krea.id && krea.defaultFor.includes('image_edit');
+    })()`), { within: 8000 });
+  // Dragged: MOSS Image on « Retoucher une image » is refused (it does not do it), and says why; on « Créer une image »
+  // it is the default there.
+  await run('Modèles : glisser une pastille sur PAR DÉFAUT', () =>
+    js(`(() => {
+      const moss = ${chip('image', 'MOSS Image')}, data = new DataTransfer(),
+        cell = usage => document.querySelector('#workflow-list .mx-row[data-usage="' + usage + '"] .mx-default');
+      moss.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
+      window.__refused = cell('image_edit').dataset.refused === 'true' && /ne sait pas/.test(cell('image_edit').dataset.tip || cell('image_edit').title);
+      moss.dispatchEvent(new DragEvent('dragend', { dataTransfer: data, bubbles: true }));
+      moss.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
+      cell('image').dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+      cell('image').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      return true;
+    })()`), () =>
+    js(`window.__refused === true && Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
+  // Given back to Moodix, both (the steps after see the table of before).
+  await run('Modèles : rendus à Moodix', async () => {
+    await js(`(async () => {
+      const key = ${token},
+        ask = body => fetch('/api/capabilities/default', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      await ask({ usage: 'image', model: null });
+      await ask({ usage: 'image_edit', model: null });
+      return true;
+    })()`);
+    await send('Page.reload');
+    await wait(2000);
+    await click('#settings-open');
+    await wait(600);
+    return click('#settings-tab-workflows');
+  }, () => js(`${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix'`), { within: 6000 });
+  // Nothing scrolls, at the four sizes: the table, « Ajouter un modèle », and the tallest pages of a model (LTX 2.5 and
+  // its three steps of Hugging Face; Krea 2).
+  for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
+    await run(`Modèles : rien ne défile (${width} × ${height})`, async () => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      return true;
+    }, async () => {
+      for (const [page, open] of [['tableau', ''], ['ajouter', 'ajouter'], ['LTX 2.5', 'video'], ['Krea 2', 'image']]) {
+        const whole = await js(`(async () => {
+          document.getElementById('settings-tab-generation').click();
+          document.getElementById('settings-tab-workflows').click();
+          await new Promise(requestAnimationFrame);
+          ${open === 'ajouter' ? `document.querySelector('#settings-panel-workflows [data-settings-open="ajouter"]').click();` : open ? `document.querySelector('#workflow-list .mx-row[data-usage="${open}"] .mx-default .mx-chip').click();` : ''}
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          return ${fits};
+        })()`);
+        if (!whole) {
+          problems.push([step, 'état', `Modèles › ${page} défile à ${width} × ${height}`]);
+          return false;
+        }
+      }
+      return true;
+    });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  // (0.6.509, then 0.6.683) A model behind a Hugging Face account (LTX 2.5): three steps in its page, the token at the
+  // first (no connection in one click: it asks for an application of its own), its download greyed until then.
+  await run('Modèles : le compte Hugging Face en trois étapes', async () => {
+    await js(`document.getElementById('settings-tab-generation').click(); document.getElementById('settings-tab-workflows').click(); true`);
+    await wait(200);
+    return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
+  }, () =>
+    js(`(() => {
+      const body = ${modelBody}, steps = [...body.querySelectorAll('.mx-step')],
+        field = document.getElementById('model-hf-token'), get = body.querySelector('.model-download'),
+        small = [...body.querySelectorAll('.mx-name, .mx-sub, button, a, input')].filter(item => parseFloat(getComputedStyle(item).fontSize) < 12);
+      return document.getElementById('model-page-title').textContent === 'LTX 2.5' && steps.length === 3 &&
+        steps.map(step => step.dataset.state).join('|') === '|waiting|waiting' && field?.type === 'password' &&
+        Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && get.disabled &&
+        Boolean(steps[1].querySelector('a[target="_blank"]')) && !small.length && ${fits};
+    })()`), { within: 2500 });
+  // « Modifier »: the settings of before (17/11: taller than the window, its body scrolls, its foot stays in sight),
+  // named after the model; its block « Proposé à Moodix AI » is the page's now.
+  await run('éditeur de modèle', async () => {
+    // (Focused first, as a click of a person leaves it: « Retour » gives it back.)
+    await js(`document.getElementById('model-settings-edit').focus()`);
+    return click('#model-settings-edit');
+  }, () =>
+    js(`!document.getElementById('workflow-editor').hidden && document.getElementById('native-workflow-title').textContent === 'Réglages de LTX 2.5' && document.getElementById('native-workflow-hero').hidden && document.getElementById('native-workflow-back').getAttribute('aria-label') === 'Revenir à LTX 2.5' && ${editorBody}.scrollHeight > ${editorBody}.clientHeight + 200`), { within: 1500 });
   await run('éditeur : une ligne par fichier et par réglage', async () => {}, () =>
-    js(`(() => { const lines = [...document.querySelectorAll('#native-workflow-components .set-line, #native-workflow-parameters .set-line')], hero = document.getElementById('native-workflow-hero').getBoundingClientRect(), body = ${editorBody}; return lines.length >= 15 && lines.every(line => Math.round(line.getBoundingClientRect().height) === 46) && hero.height > 100 && document.getElementById('native-workflow-enabled').checked && body.scrollWidth <= body.clientWidth + 1 && !document.querySelector('#workflow-editor .native-policy-switch') && /choisit le format, la durée/.test(document.getElementById('native-workflow-chosen').textContent) && document.querySelector('#native-value-steps').disabled && document.querySelectorAll('#workflow-editor .set-line > .help-tip').length >= 15; })()`), { within: 700 });
+    js(`(() => { const lines = [...document.querySelectorAll('#native-workflow-components .set-line, #native-workflow-parameters .set-line')], body = ${editorBody}; return lines.length >= 15 && lines.every(line => Math.round(line.getBoundingClientRect().height) === 46) && document.getElementById('native-workflow-enabled').checked && body.scrollWidth <= body.clientWidth + 1 && !document.querySelector('#workflow-editor .native-policy-switch') && /choisit le format, la durée/.test(document.getElementById('native-workflow-chosen').textContent) && document.querySelector('#native-value-steps').disabled && document.querySelectorAll('#workflow-editor .set-line > .help-tip').length >= 15; })()`), { within: 700 });
   await run('éditeur : molette', async () => {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: 600 });
   }, () => js(`${editorBody}.scrollTop > 100`), { within: 700 });
@@ -5986,63 +6045,33 @@ try {
     await js(`${editorBody}.focus()`);
     await key('End', 'End', 35);
   }, () => js(`${editorBody}.scrollTop >= ${editorBody}.scrollHeight - ${editorBody}.clientHeight - 2`), { within: 1500 });
-  // Back at the top, the foot is in sight (it never left: the body alone scrolls).
-  // (0.6.128) The scroll « Fin » started is left to end first: the step before is answered two pixels
-  // from the bottom, while it still glides, and a « Début » pressed then was lost two runs in three
-  // (the page stayed at the bottom) once the page of a model was short enough for that to show.
   await run('éditeur : touche Début, pied en vue', async () => {
     await wait(400);
     await key('Home', 'Home', 36);
   }, () =>
     js(`(() => { const save = document.getElementById('native-workflow-save').getBoundingClientRect(), frame = document.getElementById('settings').getBoundingClientRect(); return ${editorBody}.scrollTop === 0 && save.height > 0 && save.bottom <= frame.bottom && save.bottom <= innerHeight; })()`), { within: 1500 });
-  // « Retour » : nothing was changed, the page « Modèles » is there again, its line still unfolded.
+  // « Retour » : nothing was changed, the page of the model is there again, the focus on « Modifier ».
   await run('quitter l’éditeur', () => click('#native-workflow-back'), () =>
-    js(`document.getElementById('workflow-editor').hidden && !document.getElementById('settings-form').hidden && ${ltx}?.dataset.open === 'true'`), { within: 700 });
-  // (0.6.481) A model of a section has its own settings: those of pi H3, from its row (a click of a person, once
-  // the list read again lets it be), named after it. Back, its section is still open.
-  const piSettings =
-    '#workflow-list .model-line[data-model="MiniMax H3"] .model-settings[aria-label="Réglages de pi H3"]';
-  await run('Modèles : réglages d’un modèle de section', async () => {
-    await until(() => js(`document.querySelector('${piSettings}')?.disabled === false`), 5000);
-    await js(`document.querySelector('${piSettings}').scrollIntoView({ block: 'center' })`);
-    return tap(piSettings);
-  }, () =>
-    js(`!document.getElementById('workflow-editor').hidden &&
-      document.getElementById('native-workflow-title').textContent === 'Réglages de pi H3'`), { within: 1500 });
-  await run('Modèles : retour, la section ouverte', () => click('#native-workflow-back'), () =>
-    js(`document.getElementById('workflow-editor').hidden && ${minimax}?.dataset.open === 'true' &&
-      ${minimax}.querySelectorAll('.model-parts > .model-part').length === 3`), { within: 700 });
-  // (0.6.509) A model behind a Hugging Face account (LTX 2.5): « Télécharger » asks for it under its line, in three
-  // steps, the cursor in the field of the token (maquette A du 27/11, chosen on 28/11). The whole panel in sight,
-  // nothing under 12 px but its small capitals, nothing that scrolls sideways; « Retour » leaves it.
-  const ltxDownload = '#workflow-list .model-line[data-model="LTX 2.5"] .model-row .model-download';
-  await run('Modèles : le compte Hugging Face sous la ligne', async () => {
-    await until(() => js(`document.querySelector('${ltxDownload}')?.disabled === false`), 5000);
-    await js(`${ltx}.scrollIntoView({ block: 'center' })`);
-    return tap(ltxDownload);
+    js(`document.getElementById('workflow-editor').hidden && !document.getElementById('settings-form').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-settings-edit'`), { within: 1500 });
+  // Its versions (MiniMax H3: Omni and De base, both to download): in the place of its page, « ‹ MiniMax H3 ».
+  await run('Modèles : les versions d’un modèle', async () => {
+    await click('#model-page-back');
+    await wait(200);
+    await tap('#workflow-list .mx-row[data-usage="extend"] .mx-also .mx-chip');
+    await wait(200);
+    return click('#model-versions-open');
   }, () =>
     js(`(() => {
-      const panel = ${ltx}?.querySelector('.model-account'),
-        list = document.getElementById('settings-panel-workflows'),
-        frame = document.getElementById('settings-body')?.getBoundingClientRect();
-      if (!panel || !frame) return false;
-      const field = panel.querySelector('.token-row input'),
-        keep = panel.querySelector('.token-row button'),
-        box = panel.getBoundingClientRect(),
-        small = [...panel.querySelectorAll('p, li > span, a, input, button')].filter(item =>
-          parseFloat(getComputedStyle(item).fontSize) < 12 && !item.classList.contains('license-head'));
-      return panel.querySelectorAll('.account-steps > li').length === 3 &&
-        panel.querySelectorAll('.account-steps a[target="_blank"]').length === 3 &&
-        document.activeElement === field && field.type === 'password' &&
-        keep.disabled && keep.textContent === 'Enregistrer et continuer' &&
-        panel.querySelector('.model-license-actions button').textContent === 'Retour' &&
-        !small.length && list.scrollWidth <= list.clientWidth + 1 &&
-        box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
-    })()`), { within: 1500 });
-  await run('Modèles : « Retour » referme le compte', () =>
-    tap('#workflow-list .model-account .model-license-actions button'), () =>
-    js(`!document.querySelector('#workflow-list .model-account') &&
-      Boolean(document.querySelector('${ltxDownload}'))`), { within: 700 });
+      const rows = [...${modelBody}.querySelectorAll('.mx-line')];
+      return document.getElementById('model-page-title').textContent === 'Versions de MiniMax H3' &&
+        rows.map(row => row.querySelector('.mx-name').textContent).join('|') === 'Omni|De base' &&
+        rows.every(row => row.querySelector('.model-download')) && document.activeElement?.id === 'model-page-back' && ${fits};
+    })()`), { within: 2500 });
+  await run('Modèles : « ‹ MiniMax H3 », puis « ‹ Modèles »', async () => {
+    await click('#model-page-back');
+    if (!(await until(() => js(`document.getElementById('model-page-title').textContent === 'MiniMax H3'`), 1500))) return false;
+    return click('#model-page-back');
+  }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog);
   await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'));
