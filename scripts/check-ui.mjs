@@ -4797,6 +4797,168 @@ try {
       js(`document.body.dataset.view === 'studio' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image'`), { within: 1500 });
   }
   /**
+   * (0.6.650) The frame of the settings (parametres-refonte-maquette.md, 05/12): six tabs, « 0,00 $ » at the right of
+   * « Cloud » without any account, the update of Moodix alone at the bottom left with its round button; « localiser »
+   * finds the four places where a file or a folder is chosen, and « Ouvrir » leads to one, in its sub-page, whose
+   * « ‹ onglet » brings the focus back. The pages drawn anew show whole, without scrolling, at the sizes of Léo's
+   * screen (1912 × 1020, 1295 × 733) and of the window of Moodix (1270 × 675, 1158 × 675). Leaves the settings open.
+   */
+  const FRAME_PAGES = [
+    ['generation', ''],
+    ['workflows', 'localiser'],
+    ['cloud', ''],
+    ['application', ''],
+  ];
+  async function settingsFrame() {
+    await run('Paramètres : six onglets, « Cloud · 0,00 $ », la mise à jour de Moodix seule en bas à gauche', async () => true, () =>
+      js(`(() => {
+        const tabs = [...document.querySelectorAll('#settings-tabs [role="tab"]')],
+          names = tabs.map(tab => tab.querySelector('.settings-tab-label').textContent),
+          side = document.querySelector('#settings .settings-side').getBoundingClientRect(),
+          box = document.getElementById('settings-update'),
+          frame = document.getElementById('settings').getBoundingClientRect(),
+          at = box.getBoundingClientRect(),
+          check = document.getElementById('settings-update-check');
+        return names.join('|') === 'Moodix AI|Génération|Modèles|Cloud|Interface|Application' &&
+          document.getElementById('settings-cloud-amount').textContent === '0,00 $' &&
+          document.getElementById('settings-tab-cloud').contains(document.getElementById('settings-cloud-amount')) &&
+          !document.querySelector('[data-settings-tab="update"]') && at.left >= side.left && at.right <= side.right &&
+          at.bottom <= frame.bottom && at.bottom > frame.bottom - 40 && !/llama/i.test(box.textContent) &&
+          check.getAttribute('aria-label') === 'Chercher une mise à jour de Moodix' && !/prête/.test(box.textContent);
+      })()`), { within: 2500 });
+    const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`);
+    const found = `[...document.querySelectorAll('#settings-found .settings-found-row')]`;
+    for (const word of ['localiser', 'emplacement', 'fichier'])
+      await run(`Paramètres : « ${word} » trouve les quatre endroits`, () => search(word), () =>
+        js(`(() => {
+          const rows = ${found}, names = rows.map(row => row.querySelector('.settings-found-name').textContent);
+          return rows.length === 4 && names.sort().join('|') === ['Localiser le moteur llama.cpp', 'Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Localiser un fichier .gguf'].join('|') &&
+            document.getElementById('settings-results').textContent === '4 réglages pour « ${word} »' &&
+            rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
+            [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
+        })()`), { within: 1500 });
+    await run('Paramètres : « Ouvrir » mène au moteur llama.cpp, dans Application › Ordinateur et moteurs', async () => {
+      // Its field takes the focus once the settings are read (locked while they load, as the engine's settings).
+      await until(() => js(`document.getElementById('engine-fields').disabled === false`), 8000);
+      await search('localiser');
+      return js(`(() => { const row = ${found}.find(row => /llama\\.cpp/.test(row.textContent)); row?.querySelector('button').click(); return Boolean(row); })()`);
+    }, () =>
+      js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' &&
+        document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
+        document.activeElement === document.getElementById('engine-path') && document.getElementById('settings-search').value === ''`), { within: 1500 });
+    await run('Paramètres : « ‹ Application » ramène à l’onglet, le focus sur « Ouvrir »', () =>
+      click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'), () =>
+      js(`document.getElementById('settings-panel-application').dataset.page === '' &&
+        document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
+    for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
+      await run(`Paramètres : rien ne défile (${width} × ${height})`, async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        return true;
+      }, async () => {
+        for (const [tab, page] of FRAME_PAGES) {
+          const whole = await js(`(async () => {
+            document.getElementById('settings-tab-${tab}').click();
+            ${page ? `document.querySelector('#settings-panel-${tab} [data-settings-open="${page}"]').click();` : ''}
+            await new Promise(requestAnimationFrame);
+            const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side');
+            return body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1 && side.scrollHeight <= side.clientHeight + 1;
+          })()`);
+          if (!whole) {
+            problems.push([step, 'état', `la page ${tab}${page ? ' › ' + page : ''} défile à ${width} × ${height}`]);
+            return false;
+          }
+        }
+        return true;
+      });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
+   * (0.6.685) Paramètres › Cloud, les comptes (public/cloud-settings.mjs). Sans compte : « 0,00 $ », la planche
+   * « aucun compte », et aucun mot « cloud » ailleurs, dans aucun autre onglet ni dans la page. Puis une clé de
+   * démonstration de Runware (un compte qui ne fait que créer) : l'interrupteur « Créer des images, des vidéos et des
+   * sons » demande l'accord, et « Activer les créations cloud » reste grisé tant qu'il manque les 18 ans, les points
+   * lus ou un plafond ; rien n'est envoyé (aucun appel au service : ses créations restent éteintes). Enfin le montant
+   * suit le registre des dépenses (data/cloud-spending.json). Les deux fichiers sont retirés ensuite.
+   */
+  async function cloudAccounts() {
+    const visibleText =
+      `[...document.querySelectorAll('[data-settings-panel]')].filter(panel => panel.getClientRects().length)` +
+      `.map(panel => panel.innerText).join(' ')`;
+    await run('Cloud : sans compte, « 0,00 $ » et la planche « aucun compte »', () => click('#settings-tab-cloud'), () =>
+      js(`(() => {
+        const home = document.getElementById('cloud-home'), text = home?.innerText ?? '';
+        return document.getElementById('settings-cloud-amount').textContent === '0,00 $' && /Aucun compte connecté/.test(text) &&
+          /Ce qu’un compte apporte/i.test(text) && !/Dépenses/i.test(text) &&
+          [...home.querySelectorAll('.cloud-row')].map(row => row.querySelector('.cloud-row-title > span')?.textContent).join('|') ===
+            'ChatGPT|Claude|OpenRouter|Runware|Hugging Face|Mistral, OpenAI, Groq…';
+      })()`), { within: 2500 });
+    await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
+      for (const tab of ['ai', 'generation', 'workflows', 'interface', 'application']) {
+        await js(`document.getElementById('settings-tab-${tab}').click()`);
+        await wait(150);
+        const said = await js(`(${visibleText}).match(/.{0,40}cloud.{0,40}/i)?.[0] ?? ''`);
+        if (said) {
+          problems.push([step, 'état', `« cloud » dans l’onglet ${tab} sans compte : ${said}`]);
+          return false;
+        }
+      }
+      return true;
+    }, () => js(`!/cloud/i.test([...document.querySelectorAll('#settings-tabs [role="tab"]:not(#settings-tab-cloud)')].map(tab => tab.textContent).join(' '))`));
+    await writeFile(join(data, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
+    const account = `document.getElementById('cloud-account')`,
+      toggle = `${account}.querySelector('[role="switch"][aria-label="Créer des images, des vidéos et des sons"]')`,
+      agree = `[...${account}.querySelectorAll('button')].find(button => button.textContent === 'Activer les créations cloud')`;
+    await run('Cloud : un compte qui crée, sa page, son interrupteur éteint', async () => {
+      await js(`document.getElementById('settings-tab-cloud').click()`);
+      await until(() => js(`Boolean(document.querySelector('#cloud-home [aria-label="Réglages de Runware"]'))`), 4000);
+      return js(`(() => { const open = document.querySelector('#cloud-home [aria-label="Réglages de Runware"]'); open?.click(); return Boolean(open); })()`);
+    }, () =>
+      js(`document.getElementById('settings-panel-cloud').dataset.page === 'account' && ${toggle}?.getAttribute('aria-checked') === 'false' &&
+        !${toggle}.disabled && /Clé · enregistrée/.test(${account}.innerText)`), { within: 2500 });
+    await run('Cloud : l’interrupteur ne s’allume pas sans l’accord complet', () => js(`(() => { ${toggle}.click(); return true; })()`), () =>
+      js(`(async () => {
+        const card = ${account}.querySelector('.cloud-accord');
+        if (!card || ${agree}?.getAttribute('aria-disabled') !== 'true' || !/Une vidéo lancée ne peut plus être arrêtée/.test(card.innerText)) return false;
+        // Les 18 ans et les points lus, sans plafond : toujours grisé ; un clic n'y fait rien.
+        // (Each box drawn anew after a change: looked for again.)
+        for (const index of [0, 1]) {
+          ${account}.querySelectorAll('.cloud-accord input[type="checkbox"]')[index].click();
+          await new Promise(requestAnimationFrame);
+        }
+        // (help-tips.mjs: the title becomes its bubble.)
+        const still = ${agree}.getAttribute('aria-disabled') === 'true' && /plafond/.test(${agree}.dataset.tip || ${agree}.title);
+        ${agree}.click();
+        [...${account}.querySelectorAll('.cloud-caps button')].find(button => button.textContent === '10 $').click();
+        await new Promise(requestAnimationFrame);
+        const ready = !${agree}.hasAttribute('aria-disabled');
+        [...${account}.querySelectorAll('button')].find(button => button.textContent === 'Annuler').click();
+        await new Promise(requestAnimationFrame);
+        return still && ready && !${account}.querySelector('.cloud-accord') && ${toggle}.getAttribute('aria-checked') === 'false';
+      })()`), { within: 2500 });
+    await writeFile(
+      join(data, 'cloud-spending.json'),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { id: 'check', at: new Date().toISOString(), account: 'runware', model: 'cloud:check', modelName: 'Essai',
+            estimate: 0.37, cost: 0.37, state: 'done' },
+        ],
+      }),
+    );
+    await run('Cloud : le montant suit le registre des dépenses', async () => {
+      await js(`document.querySelector('#cloud-account [data-settings-back]').click()`);
+      await js(`document.getElementById('settings-tab-ai').click()`);
+      await js(`document.getElementById('settings-tab-cloud').click()`);
+      return true;
+    }, () =>
+      js(`document.getElementById('settings-cloud-amount').textContent === '0,37 $' &&
+        /Runware\\s*il reste|Runware[\\s\\S]*0,37 \\$/.test(document.getElementById('cloud-home').innerText)`), { within: 3000 });
+    await rm(join(data, 'cloud-keys.json'), { force: true });
+    await rm(join(data, 'cloud-spending.json'), { force: true });
+    await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,
    * this copy shows no prompt): at the left of the wand, never in its place (« dictée ne remplace pas la baguette
    * magique »), greyed without the model of the dictation; alone in Son, which has no wand. Then its model simulated:
@@ -5831,10 +5993,17 @@ try {
   const lines =`[...document.querySelectorAll('#workflow-list .model-line')]`,
     ltx = `document.querySelector('#workflow-list .model-line[data-model="LTX 2.5"]')`,
     minimax = `document.querySelector('#workflow-list .model-line[data-model="MiniMax H3"]')`;
-  // (0.6.131) « Dossiers à part » : a folder a line of 46 px (its name, the folder, « Parcourir »,
-  // « Détecter », « ? »), nothing folded, nothing that scrolls sideways.
-  await run('onglet Génération : un dossier par ligne', () => click('#settings-tab-generation'), () =>
-    js(`(() => { const rows = [...document.querySelectorAll('#settings-panel-generation .set-folder')], panel = document.getElementById('settings-panel-generation'); return rows.length === 7 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46 && row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help) && !panel.querySelector('details') && panel.scrollWidth <= panel.clientWidth + 1; })()`), { within: 2500 });
+  // (0.6.131) « Dossiers à part » : a folder a line of 46 px (its name, the folder, « Localiser » (0.6.650),
+  // « Détecter », « ? »), nothing folded, nothing that scrolls sideways. (0.6.650) In Modèles › Localiser mes
+  // modèles, with the folder of the models above them.
+  await settingsFrame();
+  await cloudAccounts();
+  const localiser = `document.querySelector('#settings-panel-workflows [data-settings-page="localiser"]')`;
+  await run('Modèles › Localiser mes modèles : un dossier par ligne', async () => {
+    if (!(await click('#settings-tab-workflows'))) return false;
+    return click('#settings-panel-workflows [data-settings-open="localiser"]');
+  }, () =>
+    js(`(() => { const page = ${localiser}, rows = [...page.querySelectorAll('.set-folder')], body = document.getElementById('settings-body'); return !page.hidden && rows.length === 7 && rows.every(row => Math.round(row.getBoundingClientRect().height) === 46 && row.querySelectorAll('button.set-act').length === 2 && row.querySelector('.help-tip').dataset.help && row.querySelector('button.set-act').textContent === 'Localiser') && !page.querySelector('details') && Boolean(page.querySelector('#generation-models-dir')) && body.scrollWidth <= body.clientWidth + 1 && document.activeElement?.matches('[data-settings-back]'); })()`), { within: 2500 });
   await run('onglet Modèles', () => click('#settings-tab-workflows'), () =>
     // (0.6.555) TRELLIS in « Objet 3D »: its switch of Moodix AI greyed (a take of the Studio only). (0.6.577) And
     // TRELLIS.2 after it.

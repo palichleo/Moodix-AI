@@ -119,10 +119,15 @@ test('background check never blocks startup or chat status and repeated reads re
     assert.equal(calls, 1);
     const html = await (await fetch(app.url)).text();
     assert.doesNotMatch(html, /id="update-available"/, 'updates live in the settings, not in the sidebar');
-    // Six tabs (parametres-maquette.md): Moodix AI first, Mise à jour last.
+    // Six tabs (parametres-refonte-maquette.md, 05/12): Moodix AI · Génération · Modèles · Cloud · Interface ·
+    // Application; the update of Moodix at the bottom left, under them, and no tab of its own any more.
     assert.match(html, /id="settings-tab-ai"[^>]*aria-selected="true"/, 'Moodix AI comes first');
-    assert.ok(html.indexOf('data-settings-tab="application"') < html.indexOf('data-settings-tab="update"'));
-    assert.match(html, /id="settings-update-install"[^>]+hidden/, 'install shows once an update is found');
+    const tabs = [...html.matchAll(/data-settings-tab="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(tabs, ['ai', 'generation', 'workflows', 'cloud', 'interface', 'application']);
+    assert.ok(html.indexOf('id="settings-tabs"') < html.indexOf('id="settings-update"'));
+    assert.ok(html.indexOf('id="settings-update"') < html.indexOf('id="settings-body"'));
+    assert.match(html, /id="settings-update-install"[^>]+hidden>[^<]*<svg[^>]*><use href="#i-update"\/><\/svg>Mettre à jour Moodix</);
+    assert.match(html, /id="settings-update-check"[^>]+aria-label="Chercher une mise à jour de Moodix"/);
     assert.ok(html.indexOf('id="toggle-engine"') < html.indexOf('id="settings-open"'), 'start/stop sits left of the settings');
     assert.doesNotMatch(html, /id="model-select"|id="model-card"/, 'the LLM is chosen in the settings only');
   } finally {

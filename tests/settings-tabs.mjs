@@ -73,47 +73,47 @@ test('arrow keys, Home and End move between tabs and take the focus', () => {
   assert.equal(prevented, 5);
 });
 
-test('while searching, tabs count their matches and the panel moves to one that has some', () => {
-  const ui = fakeTabs(['update', 'llm', 'application'], { update: 0, llm: 2, application: 1 });
+test('while searching, tabs count the places found, the others faded; the panels stay as they were', () => {
+  const ui = fakeTabs(['update', 'llm', 'application']);
+  for (const [name, count] of [['update', '0'], ['llm', '2'], ['application', '1']])
+    ui.panel(name).dataset = { settingsHits: count };
   const tabs = setupSettingsTabs({ list: ui.list });
   tabs.matches(true);
-  assert.equal(tabs.current(), 'llm');
+  // (0.6.652) The places found are one list (settings-search.mjs): no panel is taken for the user.
+  assert.equal(tabs.current(), 'update');
   assert.equal(ui.tabs[0].badge.hidden, true);
   assert.ok(ui.tabs[0].classes.has('is-empty'));
   assert.equal(ui.tabs[1].badge.hidden, false);
   assert.equal(ui.tabs[1].badge.textContent, '2');
-  // Every panel with results shows (capture 49), the empty one does not.
-  assert.deepEqual(['update', 'llm', 'application'].map(name => ui.panel(name).hidden), [true, false, false]);
+  assert.deepEqual(['update', 'llm', 'application'].map(name => ui.panel(name).hidden), [false, true, true]);
   tabs.matches(false);
   assert.equal(ui.tabs[1].badge.hidden, true);
-  assert.deepEqual(['update', 'llm', 'application'].map(name => ui.panel(name).hidden), [true, false, true]);
   assert.ok(!ui.tabs[0].classes.has('is-empty'));
-  assert.equal(tabs.current(), 'llm', 'clearing the search keeps the tab');
-  tabs.mark('update', true);
-  assert.ok(ui.tabs[0].classes.has('has-news'));
+  tabs.mark('application', true);
+  assert.ok(ui.tabs[2].classes.has('has-news'));
 });
 
-test('while searching, a tab chosen brings its results into view, after the settings were told of it', () => {
-  const ui = fakeTabs(['update', 'llm', 'application'], { update: 0, llm: 2, application: 1 });
+test('a tab chosen while searching leaves the search for that tab, at the click as on the keyboard', () => {
+  const ui = fakeTabs(['update', 'llm', 'application']);
   const done = [];
-  for (const name of ['update', 'llm', 'application']) ui.panel(name).scrollIntoView = () => done.push('view ' + name);
-  // The page answers a tab shown by putting the settings back at their top (app.js): told after
-  // the move, it undid it, and a tab clicked among the results led nowhere.
-  const tabs = setupSettingsTabs({ list: ui.list, onShow: name => done.push('top (' + name + ')') });
+  const tabs = setupSettingsTabs({
+    list: ui.list,
+    onShow: name => done.push('show ' + name),
+    // The page clears the search, which tells the tabs it is over.
+    onLeaveSearch: () => {
+      done.push('leave');
+      tabs.matches(false);
+    },
+  });
   tabs.matches(true);
-  // Typing: the first tab that has results is taken for the user; the results stay at their top.
-  assert.equal(tabs.current(), 'llm');
-  assert.deepEqual(done, ['top (llm)']);
-  done.length = 0;
   ui.tabs[2].clicks[0]();
-  assert.deepEqual(done, ['top (application)', 'view application']);
-  // On the keyboard too.
+  assert.deepEqual(done, ['leave', 'show application']);
+  assert.equal(ui.panel('application').hidden, false);
   done.length = 0;
   ui.keydown({ target: ui.tabs[2], key: 'ArrowUp', preventDefault() {} });
-  assert.deepEqual(done, ['top (llm)', 'view llm']);
-  // The search cleared: one panel again, nothing to bring into view.
+  assert.deepEqual(done, ['show llm'], 'not searching any more: nothing to leave');
+  tabs.matches(true);
   done.length = 0;
-  tabs.matches(false);
-  ui.tabs[2].clicks[0]();
-  assert.deepEqual(done, ['top (llm)', 'top (application)']);
+  ui.keydown({ target: ui.tabs[1], key: 'Home', preventDefault() {} });
+  assert.deepEqual(done, ['leave', 'show update']);
 });

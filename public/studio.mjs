@@ -9171,7 +9171,7 @@ export function setupStudio({
       said = error.length > 240 ? error.slice(0, 239).trimEnd() + '…' : error;
     if (said) return 'Moteur de génération indisponible : ' + said;
     return (
-      'Moteur de génération arrêté : préparez-le dans Paramètres › Mise à jour › Composants ' +
+      'Moteur de génération arrêté : préparez-le dans Paramètres › Application › Ordinateur et moteurs ' +
       '(« Vérifier l’environnement »).'
     );
   }

@@ -1,0 +1,332 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CloudCreations } from '../lib/cloud/creations.mjs';
+import {
+  accordBody,
+  accordMissing,
+  accordPoints,
+  accountsOf,
+  amountOf,
+  money,
+  setupCloudSettings,
+  spendingOf,
+} from '../public/cloud-settings.mjs';
+
+/**
+ * (0.6.685) Paramètres › Cloud : la liste des comptes, la page d'un compte, l'accord de la première activation, les
+ * dépenses du mois et le montant de l'onglet (public/cloud-settings.mjs). Le serveur est celui du contrat
+ * (claude_design/cloud/CONTRAT.md) ; ici, ses réponses sont écrites à la main.
+ */
+const ACCORD = [
+  'Chaque création est payée par ce compte : son prix est montré, puis votre accord est demandé, à chaque fois.',
+  'Une vidéo lancée ne peut plus être arrêtée : elle sera payée, même si Moodix cesse de la suivre.',
+  'Le prompt et les images données partent chez ce service, puis chez le fabricant du modèle.',
+  'Il faut avoir 18 ans.',
+  'Un plafond de dépenses par mois, tenu par Moodix pour les créations.',
+];
+const account = (id, name, extra = {}) => ({
+  id,
+  name,
+  keyFrom: id === 'openrouter' ? 'remote' : 'own',
+  connected: false,
+  serves: [],
+  creations: false,
+  accord: null,
+  cap: null,
+  spent: { today: 0, week: 0, month: 0, ever: 0 },
+  spentLabel: { today: '0,00 $', week: '0,00 $', month: '0,00 $' },
+  remaining: null,
+  data: { training: 'deny', visible: false },
+  privacy: id === 'openrouter' ? ['training', 'visible'] : [],
+  reads: '',
+  region: id === 'openrouter' ? 'États-Unis' : '',
+  tried: false,
+  ...extra,
+});
+const emptyCloud = () => ({
+  month: { usd: 0, label: '0,00 $' },
+  totals: { today: 0, week: 0, month: 0 },
+  creating: false,
+  accord: ACCORD,
+  caps: [10, 25, 50, null],
+  accounts: [account('openrouter', 'OpenRouter'), account('runware', 'Runware')],
+});
+const emptyRemote = () => ({ connections: [], active: null, presets: {}, chatgpt: {}, openrouter: {}, claude: {} });
+
+test('sans aucun compte : aucune ligne à soi, tout est à ajouter, et « 0,00 $ »', () => {
+  const { mine, offers } = accountsOf({ cloud: emptyCloud(), remote: emptyRemote(), hf: false });
+  assert.deepEqual(mine, []);
+  assert.deepEqual(
+    offers.map(item => item.id),
+    ['chatgpt', 'claude', 'openrouter', 'runware', 'huggingface'],
+  );
+  assert.equal(amountOf(emptyCloud()), '0,00 $');
+  // Le serveur muet : le montant reste « 0,00 $ ».
+  assert.equal(amountOf(null), '0,00 $');
+  assert.deepEqual(spendingOf(emptyCloud()), []);
+});
+
+test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail', () => {
+  const cloud = emptyCloud();
+  cloud.accounts[0] = account('openrouter', 'OpenRouter', {
+    connected: true,
+    creations: true,
+    accord: { at: '2026-12-05T08:00:00Z', cap: 20 },
+    cap: 20,
+    remaining: 13.4,
+    spent: { today: 1.15, week: 3.9, month: 6.6, ever: 6.6 },
+    spentLabel: { today: '1,15 $', week: '3,90 $', month: '6,60 $' },
+  });
+  cloud.month = { usd: 6.6, label: '6,60 $' };
+  const remote = {
+    ...emptyRemote(),
+    connections: [
+      { id: 'c1', preset: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', hasKey: true },
+      { id: 'c2', preset: 'mistral', name: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', hasKey: true },
+      // Un serveur sur cet ordinateur n'est pas un compte.
+      { id: 'c3', preset: 'ollama', name: 'Ollama', baseUrl: 'http://localhost:11434/v1', hasKey: false },
+    ],
+    chatgpt: { connected: true, email: 'quelqu.un@example.com', plan: 'plus' },
+  };
+  const { mine, offers } = accountsOf({ cloud, remote, hf: true });
+  const by = Object.fromEntries(mine.map(item => [item.id, item]));
+  assert.deepEqual(Object.keys(by), ['chatgpt', 'openrouter', 'service:c2', 'huggingface']);
+  assert.equal(by.chatgpt.state, 'Abonnement · connecté');
+  assert.ok(!JSON.stringify(mine).includes('example.com'), 'aucune adresse e-mail');
+  assert.deepEqual(by.openrouter.badges, [
+    { text: 'MOODIX AI', on: true },
+    { text: 'CRÉATIONS', on: true },
+  ]);
+  assert.equal(by.openrouter.state, 'Compte · connecté · il reste 13,40 $ sur 20 $');
+  assert.equal(by['service:c2'].state, 'Clé · enregistrée');
+  assert.deepEqual(by.huggingface.badges, [{ text: 'TÉLÉCHARGEMENTS', on: true }]);
+  assert.equal(by.huggingface.state, 'Jeton · enregistré');
+  assert.deepEqual(
+    offers.map(item => item.id),
+    ['claude', 'runware'],
+  );
+  // Runware ne crée pas encore : son badge est éteint.
+  assert.deepEqual(offers[1].badges, [{ text: 'CRÉATIONS', on: false }]);
+  // Les dépenses du mois : une ligne par compte payant connecté ; leur total est le montant de l'onglet.
+  assert.deepEqual(spendingOf(cloud), [
+    { id: 'openrouter', name: 'OpenRouter', month: '6,60 $', share: 0.33, rest: 'il reste 13,40 $ sur 20 $' },
+  ]);
+  assert.equal(amountOf(cloud), '6,60 $');
+});
+
+test('l’accord de la première activation n’est complet qu’avec les 18 ans, les points lus et un plafond choisi', () => {
+  assert.deepEqual(accordMissing({}), ['vos 18 ans', 'votre accord sur ces points', 'un plafond']);
+  assert.equal(accordBody({ adult: true, understood: true }), null, 'aucun plafond choisi');
+  assert.equal(accordBody({ adult: true, understood: false, cap: 10, capChosen: true }), null);
+  assert.equal(accordBody({ adult: false, understood: true, cap: 10, capChosen: true }), null);
+  assert.equal(accordBody({ adult: true, understood: true, cap: 30, capChosen: true }), null, 'plafond inconnu');
+  assert.deepEqual(accordBody({ adult: true, understood: true, cap: null, capChosen: true }), {
+    adult: true,
+    understood: true,
+    cap: null,
+  });
+  const points = accordPoints(ACCORD, { name: 'OpenRouter', region: 'États-Unis' });
+  assert.equal(points.length, 3);
+  assert.match(points[0].text, /payée par votre compte OpenRouter/);
+  assert.equal(points[1].warm, true);
+  assert.match(points[2].text, /partent chez OpenRouter \(États-Unis\)/);
+  assert.equal(money(0.004), '0,004 $');
+});
+
+// ------------------------------------------------------------------ la page, sur un faux document
+class Element {
+  constructor(tag = 'div', className = '', text) {
+    Object.assign(this, { tagName: tag.toUpperCase(), className: className || '', children: [], hidden: false });
+    Object.assign(this, { disabled: false, dataset: {}, style: {}, attributes: {}, parent: null });
+    if (text !== undefined) this.text = String(text);
+    this.classList = {
+      contains: name => this.className.split(' ').includes(name),
+      add: name => (this.className = `${this.className} ${name}`.trim()),
+    };
+  }
+  get textContent() {
+    return (this.text ?? '') + this.children.map(child => child.textContent).join(' ');
+  }
+  set textContent(value) {
+    this.text = String(value);
+    this.children = [];
+  }
+  append(...children) {
+    for (const child of children) {
+      child.parent?.children.splice(child.parent.children.indexOf(child), 1);
+      child.parent = this;
+      this.children.push(child);
+    }
+  }
+  prepend(child) {
+    this.append(child);
+    this.children.unshift(this.children.pop());
+  }
+  replaceChildren(...children) {
+    this.children = [];
+    this.append(...children);
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name) {
+    return this.attributes[name] ?? null;
+  }
+  get all() {
+    return this.children.flatMap(child => [child, ...child.all]);
+  }
+  querySelector(selector) {
+    return this.all.find(item => item.classList.contains(selector.slice(1))) ?? null;
+  }
+  click() {
+    if (!this.disabled) this.onclick?.();
+  }
+}
+const find = (root, text, tag = 'BUTTON') =>
+  root.all.find(item => item.tagName === tag && (item.text === text || item.attributes['aria-label'] === text));
+const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+
+function page({ cloud, remote = emptyRemote(), hf = false }) {
+  const calls = [],
+    amounts = [],
+    pages = { home: new Element(), account: new Element(), add: new Element() };
+  const state = { cloud, remote, hf };
+  const ui = setupCloudSettings({
+    pages,
+    node: (tag, className, text) => new Element(tag, className, text),
+    icon: name => new Element('svg', 'icon-' + name),
+    onAmount: label => amounts.push(label),
+    confirmFn: () => true,
+    api: async (route, body) => {
+      calls.push({ route, body });
+      if (route === 'cloud') return Response.json(state.cloud);
+      if (route === 'remote') return Response.json(state.remote);
+      if (route === 'downloads') return Response.json({ hasToken: state.hf });
+      if (route === 'cloud/spent') return Response.json({ reads: { today: 1, week: 2, month: 3, limitRemaining: 7 } });
+      if (route === 'cloud/creations') {
+        // Le serveur du contrat : l'accord exigé la première fois.
+        const target = state.cloud.accounts.find(item => item.id === body.account);
+        if (body.on && !target.accord && !(body.accord?.adult && body.accord?.understood))
+          return Response.json({ error: 'L’accord est nécessaire' }, { status: 400 });
+        Object.assign(target, { creations: body.on, accord: target.accord ?? { at: 'x', cap: body.accord.cap } });
+        if (body.accord) target.cap = body.accord.cap;
+        return Response.json({ accounts: state.cloud.accounts });
+      }
+      throw Error('route inattendue ' + route);
+    },
+  });
+  return { ui, pages, calls, amounts, state };
+}
+
+test('la page : sans compte, la planche « aucun compte » et le montant « 0,00 $ »', async () => {
+  const { ui, pages, amounts } = page({ cloud: emptyCloud() });
+  await ui.load();
+  assert.match(pages.home.textContent, /Aucun compte connecté/);
+  assert.match(pages.home.textContent, /Ce qu’un compte apporte/);
+  assert.ok(!/Dépenses/.test(pages.home.textContent), 'pas de dépenses sans compte payant');
+  assert.deepEqual(amounts, ['0,00 $']);
+  // Hugging Face : « Coller un jeton » ouvre sa page, le champ du jeton prêt.
+  find(pages.home, 'Coller un jeton').click();
+  assert.equal(ui.page(), 'account');
+  assert.match(pages.account.textContent, /Hugging Face/);
+  assert.ok(pages.account.all.some(item => item.attributes['aria-label'] === 'Jeton Hugging Face'));
+});
+
+test('l’interrupteur des créations ne s’allume pas sans l’accord complet', async () => {
+  const cloud = emptyCloud();
+  cloud.accounts[1] = account('runware', 'Runware', { connected: true });
+  const { ui, pages, calls } = page({ cloud });
+  await ui.load();
+  assert.match(pages.home.textContent, /Vos comptes/);
+  assert.match(pages.home.textContent, /Dépenses de/);
+  find(pages.home, 'Réglages de Runware').click();
+  await settle();
+  const toggle = find(pages.account, 'Créer des images, des vidéos et des sons');
+  assert.equal(toggle.attributes['aria-checked'], 'false');
+  toggle.click();
+  // La carte d'accord, à la place de la page ; rien n'est parti.
+  assert.ok(ui.accord());
+  assert.match(pages.account.textContent, /Une vidéo lancée ne peut plus être arrêtée/);
+  assert.equal(calls.filter(call => call.route === 'cloud/creations').length, 0);
+  const agree = () => find(pages.account, 'Activer les créations cloud');
+  assert.equal(agree().getAttribute('aria-disabled'), 'true');
+  assert.match(agree().title, /18 ans.*plafond/);
+  agree().click();
+  assert.ok(ui.accord(), 'grisé : son clic ne fait rien');
+  // Les 18 ans et les points lus, sans plafond : toujours grisé.
+  const checks = pages.account.all.filter(item => item.tagName === 'INPUT');
+  for (const box of checks) {
+    box.checked = true;
+    box.onchange();
+  }
+  assert.equal(agree().getAttribute('aria-disabled'), 'true');
+  find(pages.account, '25 $').click();
+  assert.equal(agree().getAttribute('aria-disabled'), null);
+  agree().click();
+  await settle();
+  const sent = calls.filter(call => call.route === 'cloud/creations');
+  assert.deepEqual(sent, [
+    {
+      route: 'cloud/creations',
+      body: { account: 'runware', on: true, accord: { adult: true, understood: true, cap: 25 } },
+    },
+  ]);
+  assert.equal(ui.accord(), null);
+  assert.equal(find(pages.account, 'Créer des images, des vidéos et des sons').attributes['aria-checked'], 'true');
+  // Éteint puis rallumé : l'accord est donné, il n'est plus redemandé.
+  find(pages.account, 'Créer des images, des vidéos et des sons').click();
+  await settle();
+  find(pages.account, 'Créer des images, des vidéos et des sons').click();
+  await settle();
+  assert.equal(ui.accord(), null);
+  assert.deepEqual(
+    calls.filter(call => call.route === 'cloud/creations').map(call => call.body.on),
+    [true, false, true],
+  );
+});
+
+test('la page d’OpenRouter : ses dépenses, ce que dit OpenRouter à part, « Vos données »', async () => {
+  const cloud = emptyCloud();
+  cloud.accounts[0] = account('openrouter', 'OpenRouter', {
+    connected: true,
+    spent: { today: 0.5, week: 0.5, month: 0.5, ever: 0.5 },
+    spentLabel: { today: '0,50 $', week: '0,50 $', month: '0,50 $' },
+  });
+  const remote = {
+    ...emptyRemote(),
+    connections: [
+      { id: 'c1', preset: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', hasKey: true },
+    ],
+  };
+  const { ui, pages, calls } = page({ cloud, remote });
+  await ui.load();
+  ui.open('openrouter');
+  await settle();
+  const text = pages.account.textContent;
+  assert.match(text, /Ce mois-ci\s*0,50 \$/);
+  assert.match(text, /Sans plafond/);
+  assert.match(text, /Selon OpenRouter, chat compris/);
+  assert.match(text, /mois 3,00 \$/);
+  assert.match(text, /Refuser que les fabricants apprennent de vos images/);
+  assert.match(text, /Apparaître dans les classements publics d’OpenRouter/);
+  assert.equal(calls.filter(call => call.route === 'cloud/spent').length, 1, 'lu une fois');
+  const refuse = find(pages.account, 'Refuser que les fabricants apprennent de vos images');
+  assert.equal(refuse.attributes['aria-checked'], 'true', 'refusé par défaut');
+});
+
+test('le serveur dit quels réglages de « Vos données » chaque compte connaît', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'moodix-cloud-settings-'));
+  try {
+    const remotes = { provider: async () => null },
+      cloud = new CloudCreations({ dataDir, outputDir: dataDir, remotes, gallery: null });
+    const summary = await cloud.summary();
+    assert.equal(summary.month.label, '0,00 $');
+    const privacy = Object.fromEntries(summary.accounts.map(item => [item.id, item.privacy]));
+    assert.deepEqual(privacy, { openrouter: ['training', 'visible'], runware: [] });
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
