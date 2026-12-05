@@ -6890,16 +6890,24 @@ const convWindow = setupConvWindow({
 });
 let done = null,
   seenFailure = '';
-/** (0.6.602) The pill and the dictation in the corner of the page shown: the Studio (#atelier-agent), the Archives. */
+/**
+ * (0.6.602) The pill and the dictation in the corner of the page shown: the Studio, the Archives. (0.6.711, planche
+ * ConvPastille, Léo le 05/12) In the Studio, at the top left, in the row of Chat · Studio · Archives (#top-agent).
+ */
 function placeCorner() {
-  const slot = $(state.view === 'library' ? 'library-agent' : 'atelier-agent');
+  const slot = $(state.view === 'library' ? 'library-agent' : 'top-agent');
   if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
 }
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
+  // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
+  // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
+  if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   if (state.view === 'chat') return;
   placeCorner();
+  // (0.6.711) The head of the small window says the same name as the pill, at once.
+  $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
   pill.show(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -6969,13 +6977,16 @@ const dictationContext = () =>
     ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
     : null;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
-let chatPlaceholder = null;
+let chatPlaceholder = null,
+  // (0.6.711) The words the small window put there last.
+  windowWords = null;
 function sayInput() {
   const prompt = $('prompt'),
     windowed = document.body.dataset.chat === 'open';
   chatPlaceholder ??= prompt.placeholder;
   if (state.dictation?.busy?.('chat')) return;
-  prompt.placeholder = windowed ? lookedWords(looked, state.view) : chatPlaceholder;
+  windowWords = windowed ? lookedWords(looked, state.view) : null;
+  prompt.placeholder = windowWords ?? chatPlaceholder;
   // The picture of what is looked at, stuck to the microphone of the input (moodix.css); none in the page Chat.
   const mic = $('dictate'),
     picture = windowed && looked?.thumb ? looked.thumb : '';
@@ -7096,7 +7107,8 @@ function windowOpened(open) {
   $('conv-head').hidden = !open;
   sayAttach(open);
   if (open) {
-    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 92) + 12));
+    // (0.6.711, planche ConvPastille) 8 px under the pill.
+    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 54) + 8));
     seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
   }
   sayInput();

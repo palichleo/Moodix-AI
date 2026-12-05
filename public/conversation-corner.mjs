@@ -244,6 +244,9 @@ export function setupConvWindow({ panel, handle, edges = [], storage = globalThi
   function place(under) {
     const kept = read();
     box = kept ? fitWindow(kept, room()) : firstWindow(room(), under);
+    // (0.6.711) Kept under the pill in a larger page: under it still in a lower one (shorter), never over the pill.
+    if (kept && Number.isFinite(under) && kept.y >= under && box.y < under)
+      box = fitWindow({ ...box, y: under, height: room().height - under - 24 }, room());
     apply();
   }
   function drag(start, move) {

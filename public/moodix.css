@@ -27613,7 +27613,62 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   border-radius: 4px;
   background: var(--looked) center / cover no-repeat;
 }
-/* ---------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
+/* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
+/* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
+   · Archives ; le fil « projet / bobine » dessous, sans le champ de l'arrangeur (Léo 05/12, planche ConvPastille). */
+.top-bar > .top-brand {
+  grid-column: 1;
+  grid-row: 1;
+}
+.top-bar > .top-places {
+  grid-column: 2;
+  grid-row: 1;
+}
+.top-bar > .top-capsule {
+  grid-column: 3;
+  grid-row: 1;
+}
+.top-bar > .top-agent {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(100% - 34px);
+  margin-left: 34px;
+}
+/* Dans la fenêtre de Moodix, le logo de la page est caché : la pastille au bord des blocs, comme sur la planche. */
+html[data-fenetre] .top-bar > .top-agent {
+  max-width: calc(100% + 12px);
+  margin-left: -12px;
+}
+html[data-fenetre] body[data-view='studio'] .top-bar > .top-brand {
+  display: none;
+}
+body:not([data-view='studio']) .top-bar > .top-agent,
+.top-bar > .top-agent:empty {
+  display: none;
+}
+.top-agent .conv-corner {
+  max-width: 100%;
+}
+.top-agent :is(.conv-pill, .conv-dictate, .conv-dictate-cancel) {
+  height: 36px;
+}
+.top-agent .conv-pill {
+  gap: 10px;
+  min-width: 0;
+  padding: 0 14px 0 11px;
+  font-size: 14px;
+}
+.top-agent .conv-dictate {
+  gap: 9px;
+  padding: 0 7px 0 11px;
+}
+.top-agent .conv-dictate-cancel {
+  width: 36px;
+}
 /* Sous un « Compris » fini : une coche et ce qui a été fait (« 9 prises créées »), sans cadre ; en ambre, ce qui n'a
    pas pu l'être. Seulement dans la petite fenêtre : la page Chat garde le reçu du film. */
 .compris-done {

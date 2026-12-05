@@ -204,4 +204,28 @@ test('the small window keeps its place and its size, inside the page, never smal
   const win = setupConvWindow({ panel, storage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) }, page });
   win.place(120);
   assert.deepEqual(panel.style.values, { '--conv-x': '300px', '--conv-y': '200px', '--conv-w': '500px', '--conv-h': '400px' });
+  // (0.6.711) Kept under the pill at 1440 × 900, opened at 1295 × 733: under it still, shorter, never over it.
+  store.set(WINDOW_KEY, JSON.stringify({ x: 24, y: 62, width: 420, height: 814 }));
+  Object.assign(page, { innerWidth: 1295, innerHeight: 733 });
+  win.place(62);
+  assert.deepEqual(panel.style.values, { '--conv-x': '24px', '--conv-y': '62px', '--conv-w': '420px', '--conv-h': '647px' });
+});
+
+test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left of the Studio, in the row of the places', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
+  // Its slot in the top bar, between the logo and Chat · Studio · Archives; the Archives keep theirs.
+  assert.match(html, /<\/a><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
+  assert.match(app, /const slot = \$\(state\.view === 'library' \? 'library-agent' : 'top-agent'\);/);
+  // Shown in the Studio only; in the window of Moodix (the logo of the page hidden), at the edge of the blocks.
+  assert.match(css, /body:not\(\[data-view='studio'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/);
+  assert.match(css, /html\[data-fenetre\] \.top-bar > \.top-agent \{\n  max-width: calc\(100% \+ 12px\);\n  margin-left: -12px;/);
+  // 36 px high as the capsule at the right, the words in 14 px (the planche).
+  assert.match(css, /\.top-agent :is\(\.conv-pill, \.conv-dictate, \.conv-dictate-cancel\) \{\n  height: 36px;/);
+  assert.match(css, /\.top-agent \.conv-pill \{\n  gap: 10px;\n  min-width: 0;\n  padding: 0 14px 0 11px;\n  font-size: 14px;/);
+  // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
+  assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
+  assert.match(app, /\$\('conv-title-text'\)\.textContent = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  pill\.show\(/);
+  assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
 });

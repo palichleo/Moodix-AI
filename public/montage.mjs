@@ -1749,7 +1749,7 @@ export function setupMontage({
     const state = node('span', 'montage-status'),
       undo = button('bobine-step', '', () => travel(true), 'undo', 'Annuler (Ctrl+Z)'),
       redo = button('bobine-step is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)');
-    // (0.6.710, Léo le 05/12, planche ConvPastille) No field « Demandez un film, une suite… » nor Éclipse in the fil any
+    // (0.6.710, Léo 05/12, planche ConvPastille) No field « Demandez un film, une suite… » nor Éclipse in the fil any
     // more (0.6.600 to 0.6.643): a film or a suite is asked in the conversation, its small window (ui.arrange).
     parts.push(node('span', 'bobine-fil-gap'), state, undo, redo);
     filRoot.replaceChildren(...parts);
@@ -3981,7 +3981,7 @@ export function setupMontage({
 
   // Asking Moodix AI (0.6.162) -----------------------------------------------------------------------
   /**
-   * (0.6.710, Léo le 05/12) A film or a suite asked to Moodix AI, from the conversation (the small window of the Studio,
+   * (0.6.710, Léo 05/12) A film or a suite asked to Moodix AI, from the conversation (the small window of the Studio,
    * app.js) or for a film of the Chat (startFilm): the same passage of the server as the field of the fil had until
    * 0.6.643 (/api/montages/arrange, `arrange`). Its plan is laid on the bobine open in takes to create, after its end
    * (and the texts of those that had none written), in one step of « Annuler ». Nothing is created: « Créer » waits.
@@ -4062,7 +4062,7 @@ export function setupMontage({
       pending = true;
       await keep();
     }
-    // (0.6.553, the mock-up of 1/12, f1) Laid for a film of the Chat: its takes lit. « Créer » still waits for the user.
+    // (0.6.553, mock-up of 1/12, f1) Laid for a film of the Chat: its takes lit. « Créer » still waits for the user.
     if (fromChat && result.montage !== before) {
       const added = new Set(result.added),
         ours = montage.plans.filter(item => added.has(item.id));
@@ -5734,7 +5734,7 @@ export function setupMontage({
         draw();
       } else if (going) sayMaking(going);
       sayGo();
-      // (0.6.510) A film of the Chat that waited for the end of a work outside; (0.6.710) a request of the conversation.
+      // (0.6.510) A film of the Chat that waited for the end of a work outside; (0.6.710) a request of the conversation
       startFilm();
       askWhenFree();
     },

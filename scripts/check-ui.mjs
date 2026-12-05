@@ -3586,13 +3586,18 @@ try {
     ];
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    const corner = view => `(() => {
+    // (0.6.711, planche ConvPastille) In the Studio, in the row of Chat · Studio · Archives, after the logo, 36 px as the
+    // capsule at the right; in the Archives, at the top left of the page, 34 px.
+    const corner = (view, high = 34) => `(() => {
       const pill = document.querySelector('#${view} .conv-corner > .conv-pill#agent-open'),
         mic = pill?.parentElement.querySelector('.conv-dictate');
       if (!pill || !mic || !pill.getClientRects().length) return 'pas de pastille';
-      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
-      if (a.left > 60 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
-      if (Math.round(a.height) !== 34 || Math.round(b.height) !== 34) return 'la pastille ou la dictée ne fait pas 34 px';
+      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect(), places = document.querySelector('.top-places').getBoundingClientRect();
+      if (a.left > 110 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
+      if (${high} === 36 && (Math.abs(a.top + a.height / 2 - (places.top + places.height / 2)) > 1 || b.right >= places.left))
+        return 'la pastille n’est pas dans la rangée de Chat · Studio · Archives';
+      if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write')) return 'le champ de l’arrangeur est encore dans le fil';
+      if (Math.round(a.height) !== ${high} || Math.round(b.height) !== ${high}) return 'la pastille ou la dictée ne fait pas ${high} px';
       if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) return 'sans nom';
       if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
       return '';
@@ -3612,7 +3617,7 @@ try {
         for (const [width, height] of sizes) {
           await viewport(width, height);
           await wait(250);
-          const said = await js(corner('atelier-agent'));
+          const said = await js(corner('top-agent', 36));
           if (said) wrong.push(`Studio ${width} × ${height} : ${said}`);
         }
         await click('#library-open');
@@ -5388,8 +5393,9 @@ try {
           go.getAttribute('role') !== 'progressbar' && document.activeElement?.id === 'studio-prompt' &&
           document.querySelector('#studio-view .studio-prompt-field')?.classList.contains('is-called') &&
           go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
-          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ».
-          Boolean(document.querySelector('#atelier-agent .conv-corner > .conv-pill#agent-open')) &&
+          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ». (0.6.710) In
+          // the row of Chat · Studio · Archives.
+          Boolean(document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open')) &&
           !!glass && !!field && Math.round(glass.height) === 32 && glass.bottom <= field.bottom && glass.right <= field.right;
       })()`),
     { within: 1500 },
