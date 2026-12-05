@@ -308,7 +308,7 @@ async function localMoodix(t, { remote = null } = {}) {
       }),
     );
   };
-  return { api, reference, take };
+  return { api, reference, take, root };
 }
 async function freePort() {
   const probe = netServer();
@@ -435,14 +435,31 @@ test('a whole request of the chat reaches llama.cpp as it did in 0.6.39', { time
 test('(0.6.730) adaptive, end to end: a default chosen in Modèles is what Moodix AI reads next', async t => {
   // « Faut que ça soit adaptatif » (Léo): POST /api/capabilities/default, as the page sends it, then the request of
   // the chat as llama.cpp receives it; the default given back, the tools are those of before, to the character.
-  const { api } = await localMoodix(t);
+  const { api, root } = await localMoodix(t);
   const tool = async () =>
     (await sentBy(api, { turnId: randomUUID() })).tools.find(item => item.function.name === 'create_image');
+  // (0.6.781) A second model of images: the one Moodix would not take by itself (the first stays its own choice).
+  const { workflows } = await (await api('generation')).json(),
+    { ready, unavailableReason, unavailableKind, automatic, ...own } = workflows.find(item => item.id === 'rails-image');
+  await api('generation/workflows', { ...own, id: 'rails-second', name: 'Image seconde' });
+  const usage = async () => (await (await api('capabilities')).json()).usages.find(item => item.id === 'image');
+  assert.deepEqual(await usage().then(row => row.default), { id: 'rails-image', explicit: false });
   const before = await tool();
   assert.doesNotMatch(before.function.description, /Default for/);
-  await api('capabilities/default', { usage: 'image', model: 'rails-image' });
+  await api('capabilities/default', { usage: 'image', model: 'rails-second' });
+  assert.deepEqual(await usage().then(row => row.default), { id: 'rails-second', explicit: true });
   const chosen = await tool();
-  assert.match(chosen.function.description, /\nDefault for a new image from a description: Image locale; it takes /);
+  assert.match(chosen.function.description, /\nDefault for a new image from a description: Image seconde; it takes /);
+  // (0.6.781, retour du 05/12) Moodix's own model put back as the default, as the page does it (a chip dropped,
+  // « Prendre par défaut »): the choice is removed, not kept as « choisi par vous ». The file holds no default, the
+  // table says « Choix de Moodix », and the chat reads the tools of before, to the character.
+  const table = await (await api('capabilities/default', { usage: 'image', model: 'rails-image' })).json();
+  assert.deepEqual(table.usages.find(item => item.id === 'image').default, { id: 'rails-image', explicit: false });
+  const kept = JSON.parse(await readFile(join(root, 'model-choices.json'), 'utf8'));
+  assert.deepEqual(kept.defaults, {});
+  assert.deepEqual(await tool(), before);
+  // « Rendre à Moodix » still does the same from a default chosen.
+  await api('capabilities/default', { usage: 'image', model: 'rails-second' });
   await api('capabilities/default', { usage: 'image', model: null });
   assert.deepEqual(await tool(), before);
 });

@@ -127,6 +127,8 @@ const staticFiles = new Map([
   ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.723) The line « Voix » of the sheet of a character.
   ['/cast-voice.mjs', ['cast-voice.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.783) The links that leave Moodix, opened by the server in the window of Moodix.
+  ['/external-links.mjs', ['external-links.mjs', 'text/javascript; charset=utf-8']],
   // « Salle obscure » (0.6.0): the room behind the page, its two fonts, the tile of its dithering.
   ['/room.mjs', ['room.mjs', 'text/javascript; charset=utf-8']],
   ['/fonts/Gloock-latin.woff2', ['fonts/Gloock-latin.woff2', 'font/woff2']],
@@ -2511,6 +2513,22 @@ export async function createApplication({
         return send(200, generation.downloads.status());
       }
       if (path === '/api/downloads/token') return send(200, { hasToken: await generation.downloads.setToken(body.token) });
+      // (0.6.783) A link of the page that leaves Moodix (the text of a licence, a page of Hugging Face), opened in the
+      // browser of the system: in the window of Moodix a link `target="_blank"` opens nothing (public/external-links.mjs).
+      // An address of the web alone, as the page shows it; never a file, never a command.
+      if (path === '/api/links/open') {
+        const asked = typeof body?.url === 'string' && body.url.length <= 2000 ? body.url : '';
+        let link = null;
+        try {
+          link = new URL(asked);
+        } catch {
+          link = null;
+        }
+        if (!link || !['http:', 'https:'].includes(link.protocol) || link.username || link.password)
+          throw problem('Ce lien ne s’ouvre pas dans le navigateur.', 400);
+        openUrl(link.href);
+        return send(200, { opened: link.href });
+      }
       // (0.6.683) « Ouvrir » a folder of the models (Paramètres › Modèles › Localiser mes modèles): one the settings
       // name, never another path. (0.6.730) And the folder of the LLMs (Moodix AI › Ajouter un LLM).
       if (path === '/api/files/open') {
@@ -2546,11 +2564,9 @@ export async function createApplication({
             await generation.useVersion(body.workflowId, body.path);
             return send(200, await generation.snapshot());
           }
-          // (0.6.508) « Proposé à Moodix AI » of one version of a model (28/11: « un reglage par version »).
-          if (path === '/api/generation/models/offered') {
-            await generation.offerVersion(body.workflowId, body.path, body.enabled);
-            return send(200, await generation.snapshot());
-          }
+          // (0.6.782) The row of a version has no « Proposé à Moodix AI » of its own any more (retour du 05/12): the
+          // switch of its model says it for the version in use, and each version keeps what was said while it served
+          // (GenerationService.useVersion). The route that wrote it for a version not in use is gone with its switch.
           if (path === '/api/generation/reset') {
             await generation.resetWorkflow(body.id);
             return send(200, await generation.snapshot());

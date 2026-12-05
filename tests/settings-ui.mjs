@@ -170,6 +170,8 @@ async function settingsUI({
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),
     setupHelpTips: () => ({ hide() {}, refresh() {} }),
     setupGlassSelects() {},
+    // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
+    setupExternalLinks() {},
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),
@@ -1624,11 +1626,23 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed i
   assert.equal(ui.$('engine-fields').disabled, false);
   // A creation, then an answer under way: each button says it.
   status({ state: 'ready', toolJob: { id: 'creation' } });
-  for (const id of ['settings-stop', 'engine-locate', 'memory-free'])
+  for (const id of ['settings-stop', 'engine-locate', 'memory-free', 'generation-test'])
     assert.deepEqual(off(id), ['true', 'Attendez la fin de la création en cours.'], id);
   status({ state: 'ready', busy: true });
-  for (const id of ['settings-stop', 'engine-locate', 'memory-free'])
+  for (const id of ['settings-stop', 'engine-locate', 'memory-free', 'generation-test'])
     assert.deepEqual(off(id), ['true', 'Attendez la fin de la réponse en cours.'], id);
+  // (0.6.826) « Vérifier l'environnement », greyed with its reason too (it was locked without a word): pressed
+  // then, nothing is asked of the line; in reach again, its own check says so while it runs.
+  for (const listener of ui.$('generation-test').listeners.click || []) listener();
+  assert.equal(ui.state.environmentAsked, false);
+  status();
+  assert.deepEqual(off('generation-test'), ['false', '']);
+  for (const listener of ui.$('generation-test').listeners.click || []) listener();
+  ui.state.generationSettingsWorking = true;
+  ui.updateControls();
+  assert.deepEqual(off('generation-test'), ['true', 'Vérification en cours.']);
+  ui.state.generationSettingsWorking = false;
+  ui.state.environmentAsked = false;
   status({ state: 'loading' });
   assert.deepEqual(off('memory-free'), ['true', 'Le modèle se charge. Attendez un instant.']);
   // Free again: in reach, its own bubble back.

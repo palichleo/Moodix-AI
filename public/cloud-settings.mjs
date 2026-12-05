@@ -242,6 +242,8 @@ export function setupCloudSettings({
     said = new Map(),
     // A page of « Vos comptes » turned by hand: kept; else the page of the account last opened.
     homeTurned = false,
+    // (0.6.784) Brought here from another tab for an account: `{ id, why }`, its line lit in the list (`light`).
+    lit = null,
     keyDraft = { open: false },
     // (0.6.730) Whether the account shown was connected when its page opened (left from its page: back to the list).
     openedConnected = null,
@@ -583,6 +585,8 @@ export function setupCloudSettings({
         ],
       }),
       problem(),
+      litNote(),
+      litOffer(mine, offers),
       ...seenParts(),
     ];
     if (!mine.length) {
@@ -667,6 +671,38 @@ export function setupCloudSettings({
       }
     }
     fill(box, parts);
+    lightUp(box);
+  }
+  /**
+   * (0.6.784, retour du 05/12) Brought here from another tab for an account (the token of Hugging Face a download
+   * asks for, an account that creates for « Modèles cloud »): the list of the tab, never a sub-page one did not go
+   * through, why said above it, and the line that leads to the account lit, the focus on its action. Not in the list
+   * (other accounts are connected, and it is under « Ajouter un compte »): that button is the one lit.
+   */
+  function litNote() {
+    if (!lit?.why) return null;
+    const note = node('p', 'field-help cloud-lit-note', lit.why);
+    note.setAttribute('role', 'status');
+    return note;
+  }
+  /**
+   * The account asked for is not connected, and others are (it would be under « Ajouter un compte »): its line is
+   * brought to the list, under what says why, with its action (« Coller un jeton »).
+   */
+  function litOffer(mine, offers) {
+    if (!lit || !mine.length || mine.some(account => account.id === lit.id)) return null;
+    const offer = offers.find(account => account.id === lit.id);
+    return offer ? card('hugging face jeton compte téléchargement', offerRow(offer)) : null;
+  }
+  function lightUp(box) {
+    if (!lit) return;
+    const buttons = [...(box.querySelectorAll?.('button') ?? [])],
+      opener =
+        buttons.find(item => item.dataset.opens === lit.id) ?? buttons.find(item => item.dataset.opens === 'add'),
+      target = opener?.closest?.('.cloud-row') ?? opener;
+    if (!target) return;
+    target.dataset.lit = 'true';
+    setTimeout(() => opener.isConnected !== false && opener.focus?.());
   }
   function renderAdd() {
     const title = head('Ajouter un compte', { back: true });
@@ -1139,6 +1175,8 @@ export function setupCloudSettings({
   }
   function go(name) {
     if (name !== 'account') accord = null;
+    // (What brought here is answered once a sub-page is opened.)
+    if (name) lit = null;
     // (0.6.746) What « Retrouver » said stays while the list is shown.
     if (name) found.clear();
     const from = page;
@@ -1156,6 +1194,7 @@ export function setupCloudSettings({
   }
   function openAccount(id, key = false) {
     current = id;
+    lit = null;
     openedConnected = null;
     said.delete(id);
     found.clear();
@@ -1180,7 +1219,11 @@ export function setupCloudSettings({
   }
 
   return {
-    load,
+    /** The tab shown: all read again. (0.6.784) What had brought here once (`light`) is not said a second time. */
+    load() {
+      lit = null;
+      return load();
+    },
     amount,
     render,
     changed,
@@ -1209,6 +1252,12 @@ export function setupCloudSettings({
         if (!(kind === 'token' && !hf)) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
       } else go(kind === 'add' || (kind !== 'home' && !mine.length) ? 'add' : '');
       return page;
+    },
+    /** (0.6.784) The list, the line of the account `id` (or what leads to it) lit, `why` said above it. */
+    async light(id, why = '') {
+      if (!cloud) await load().catch(() => null);
+      lit = { id, why };
+      go('');
     },
     /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
     fit: () => visible() && page === '' && fitHome(),

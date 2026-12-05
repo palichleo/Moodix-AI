@@ -1051,7 +1051,7 @@ test('« Proposé à Moodix AI » off takes the workflow out of Moodix AI’s to
     await assert.rejects(ask(w, 'create_image', { prompt: 'Un renard', workflow: krea.id }), /ne peut pas exécuter create_image/);
     await assert.rejects(resolveNativeWorkflow(listed, { prompt: 'Un renard' }, files), {
       status: 400,
-      message: 'Krea 2 n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » dans ses réglages (Paramètres › Modèles).',
+      message: 'Krea 2 n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » sur sa page (Paramètres › Modèles).',
     });
     // The page of the Studio makes it at « Générer ».
     const page = await studioPage(w);

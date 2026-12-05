@@ -118,17 +118,20 @@ test('(0.6.800) the page has no « Enregistrer », no « Annuler » and no quest
   for (const id of ['save-config', 'settings-cancel', 'settings-unsaved', 'settings-keep', 'settings-discard'])
     assert.equal(html.includes(`id="${id}"`), false, id);
   for (const id of ['save-llm', 'cancel-llm']) assert.equal(html.includes(`id="${id}"`), false, id);
-  // The only question left is the one of the editor of a model, in its own page, with its own « Enregistrer ».
-  const questions = [...html.matchAll(/id="([a-z-]+)"[^>]*aria-label="Modifications non enregistrées"/g)];
-  assert.deepEqual(
-    questions.map(match => match[1]),
-    ['native-workflow-unsaved'],
-  );
-  assert.doesNotMatch(html, /<dialog[^>]*Modifications non enregistrées|>Modifications non enregistrées</);
-  // The form of the settings has no foot of its own: the one left is the editor's.
-  const feet = [...html.matchAll(/<footer class="settings-footer[^"]*"[^>]*>(.{0,60})/g)].map(match => match[1]);
+  // (0.6.826) No question left anywhere: the editor of a model saves itself too (0.6.784), its own question and its
+  // « Enregistrer » are gone with the others.
+  assert.doesNotMatch(html, /Modifications non enregistrées|Enregistrer les modifications/);
+  for (const name of ['unsaved', 'save', 'keep', 'discard'])
+    assert.equal(html.includes(`id="native-workflow-${name}"`), false, name);
+  // The form of the settings has no foot of its own: the one left is the editor's, « Rétablir » alone in it.
+  const foot = /<footer[^>]*class="settings-footer[^"]*"[^>]*>(.*?)<\/footer>/g,
+    feet = [...html.matchAll(foot)].map(match => match[1]);
   assert.equal(feet.length, 1);
-  assert.match(feet[0], /id="native-workflow-reset"/);
+  assert.deepEqual(
+    [...feet[0].matchAll(/<button id="([a-z-]+)"/g)].map(match => match[1]),
+    ['native-workflow-reset'],
+  );
+  assert.match(feet[0], />Rétablir<\/button>$/);
   assert.doesNotMatch(app, /settingsGuard\.(isDirty|markSaved)|saveConfiguration|settings-unsaved/);
   assert.doesNotMatch(read('moodix.css'), /#settings-unsaved|#save-config|\.settings-cancel/);
 });
