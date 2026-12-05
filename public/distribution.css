@@ -623,6 +623,13 @@ span.cast-sheet-picture {
   color: var(--text-2);
   cursor: pointer;
   font: 500 12px/1 var(--font-ui);
+  white-space: nowrap;
+}
+/* (0.6.766) « Télécharger · 2,0 Go », troisième de sa ligne : toute la largeur de la fiche, sur une ligne (il passait
+   sur deux sous la liste des voix, à 1158 px de large). */
+.cast-voice-row > .cast-voice-button:nth-child(3) {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .cast-voice-button:not(:disabled):hover {
   color: var(--text-1);

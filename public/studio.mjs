@@ -1081,6 +1081,9 @@ export function setupStudio({
     project: () => project(),
     // (0.6.723) Où une réplique dite par un personnage est gardée : la conversation du Studio.
     conversation: () => ensureConversation(),
+    // (0.6.766) Cette réplique gardée : les prises lues à nouveau, la colonne des Prises avec elles (montage.refreshed),
+    // comme une image importée.
+    taken: () => refresh().catch(() => {}),
     runs: () => runs,
     // Une prise des Prises glissée sur une carte ou une section.
     carriedTake: () => carried,
