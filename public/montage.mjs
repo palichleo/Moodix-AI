@@ -322,6 +322,8 @@ export function setupMontage({
   // (0.6.690) Le modèle d'images qui compose l'image de début d'une prise à partir de son lieu et de ses personnages
   // (Qwen-Image-Edit : une image à modifier, deux autres images) : { id, name, unavailable }, ou null.
   composer = () => null,
+  // (0.6.695, « Amener la bobine ») Le curseur dans le texte de la prise à créer qu'un clic vient de poser (le Studio).
+  focusText = () => {},
 }) {
   let root = null,
     filRoot = null,
@@ -5314,6 +5316,8 @@ export function setupMontage({
       let tap = null;
       if (id === 'plans') {
         tap = drawable(lane, timeAt);
+        // (0.6.695) « Premier plan », puis « + » après la dernière prise : poser un plan se voit, et se fait au clavier.
+        addPlan(lane);
         live.hint = node('span', 'bobine-edge-hint');
         live.hint.hidden = true;
         lane.append(live.hint);
@@ -5459,7 +5463,8 @@ export function setupMontage({
       shade.style.width = `calc(${percent(seconds)} - ${GAP}px)`;
       length.textContent = drawn ? mono(seconds) + ' s' : '';
     };
-    const hide = () => (empty ? show(0, usual) : (shade.hidden = true));
+    // (0.6.695) Plus de fantôme au repos sur une bobine vide : le bouton « Premier plan » (addPlan) est à sa place.
+    const hide = () => (shade.hidden = true);
     // Where the ghost goes for the pointer at `time`: in its hole, centred on it; null on a take.
     const ghostAt = time => {
       const hole = holeAt(montage, time);
@@ -5577,6 +5582,31 @@ export function setupMontage({
         if (String(pin.className).includes('is-start')) pin.style.left = percent(plan.at);
         else pin.style.right = `calc(${100 - (100 * (plan.at + plan.to - plan.from)) / span()}% + ${GAP}px)`;
     }
+  }
+  /**
+   * (0.6.695, « Amener la bobine ») Ce qui pose un plan, visible sans rien connaître : « Premier plan » sur une bobine
+   * vide, « + » après la dernière prise. Un clic (ou Entrée) pose une prise à créer de 5 s, réglée à gauche, le curseur
+   * dans son texte.
+   */
+  function addPlan(lane) {
+    const empty = !montage.plans.length,
+      control = button(
+        'bobine-add-plan' + (empty ? ' is-first' : ''),
+        empty ? 'Premier plan' : '',
+        () => {
+          const why = refusal();
+          if (why) return void notice(why);
+          const laid = withTodoDrawn(montage, { id: newId(), at: total(), seconds: TODO_LIMITS.usual });
+          if (laid.reason) return void notice(laid.reason);
+          change(laid.montage, { select: laid.chosen });
+          focusText();
+        },
+        'plus',
+        empty ? 'Premier plan : une prise à créer de 5 s, décrite à gauche' : 'Ajouter un plan à la fin : une prise à créer de 5 s, décrite à gauche',
+      );
+    control.style.left = `calc(${percent(total())} + ${empty ? 0 : GAP}px)`;
+    if (empty) control.style.width = `calc(${percent(TODO_LIMITS.usual)} - ${GAP}px)`;
+    lane.append(control);
   }
   /** A take to create laid at `from` seconds, `seconds` long, chosen: its line of « À créer » waits for its text. */
   function drawn(from, seconds) {
@@ -6292,6 +6322,16 @@ export function setupMontage({
     composition: id => composition(id),
     composeStart: id => composeStart(id),
     castOutOf: (id, member) => castOutOf(id, member),
+    /** (0.6.695) Les plans de la bobine où un membre figure, dans l'ordre du film : [{ id, label, todo }] (« Ses prises »). */
+    castPlans(member) {
+      if (!montage) return [];
+      const members = castMembers() ?? [];
+      return placed(montage).plans.flatMap((plan, index) => {
+        const found = isTodo(plan) ? castOf(plan.todo.prompt, plan.todo.cast, members) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
+        if (!found.some(item => item.id === member)) return [];
+        return [{ id: plan.id, todo: isTodo(plan), label: isTodo(plan) ? `Plan ${index + 1}, à créer` : takeLabel(plan.source, '') || `Plan ${index + 1}` }];
+      });
+    },
     /** (0.6.690) La colonne de droite sur « Distribution » ('cast') ou « Prises » ('takes'). */
     showSide(which) {
       if (side === which || (which === 'cast' && !castPanel)) return;
