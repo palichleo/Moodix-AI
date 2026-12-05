@@ -15569,3 +15569,62 @@ test('(0.6.722) the reply of LTX 2.5: a case for a sound, a WAV dropped there ke
     restore();
   }
 });
+test('(0.6.742, relecture) the case « Réplique » of a take of the bobine is greyed with its reason', async () => {
+  // (Found by the review of 06/12: the bobine keeps no reply. A WAV dropped there was taken, then lost once the take
+  // was set again, and never sent.)
+  const roles = {
+      start_image: { count: 1, media: ['image'], many: false },
+      dialogue: { count: 1, media: ['audio'], many: false },
+    },
+    video = {
+      id: 'v',
+      name: 'LTX 2.5',
+      verb: 'create_video',
+      roles,
+      limits: sizes,
+      size: { width: 768, height: 448 },
+      settings: [],
+      seeded: true,
+    },
+    stored = {
+      schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+      plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Elle parle.' }, from: 0, to: 5, frame: 'fit', volume: 1 }],
+      createdAt: '2026-12-06T03:00:00.000Z',
+      updatedAt: '2026-12-06T03:00:00.000Z',
+    };
+  const routes = new Proxy({}, {
+    get: (_, route) =>
+      typeof route !== 'string'
+        ? undefined
+        : route === 'tools/action'
+          ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
+          : route === 'montages/save'
+            ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
+            : /^montages\/[^/]+\/m1$/.test(route)
+              ? () => stored
+              : /^montages\/[^/]+$/.test(route)
+                ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+                : undefined,
+  });
+  const page = await studioPage({ create_video: [video] }, routes, { video: ltxBobine(roles) });
+  const { body, notices, restore } = page;
+  try {
+    const desk = page.studio.bobine().desk();
+    await until(() => desk.find('montage-piece').length === 1);
+    const reply = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'dialogue-0');
+    // The Studio on its own: the case takes a sound.
+    page.mode('video');
+    assert.ok(!reply().className.includes('is-off'));
+    // The take of the bobine set in the panel: greyed, its reason in its bubble and on a click; nothing dropped there.
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
+    await until(() => body.find('studio-reel-link').length === 1);
+    assert.ok(reply().className.includes('is-off'));
+    const said = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
+    assert.equal(reply().children[0].title, said);
+    reply().children[0].onclick();
+    assert.equal(notices.at(-1), said);
+    assert.equal(reply().ondrop, null);
+  } finally {
+    restore();
+  }
+});

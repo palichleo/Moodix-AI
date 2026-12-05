@@ -150,6 +150,24 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     // (0.6.189) Back in the page: a list replaces its choices as it closes, and took the bubble with them.
     if (bubble.parentNode !== host) host.append(bubble);
   }
+  /** (0.6.742) Whether the bubble is on the screen now: shown, in the page, drawn, inside the window. */
+  function seenNow() {
+    if (bubble.hidden || !bubble.isConnected) return false;
+    if (typeof bubble.checkVisibility === 'function' && !bubble.checkVisibility({ visibilityProperty: true }))
+      return false;
+    const box = bubble.getBoundingClientRect?.();
+    if (!box || ![box.left, box.top, box.width, box.height].every(Number.isFinite)) return true;
+    const width = view.innerWidth ?? 1280,
+      height = view.innerHeight ?? 800;
+    return (
+      box.width > 0 &&
+      box.height > 0 &&
+      box.left + box.width > 0 &&
+      box.top + box.height > 0 &&
+      box.left < width &&
+      box.top < height
+    );
+  }
   const targetOf = node => node?.closest?.('[data-help], [data-tip]') ?? null;
   root.addEventListener('pointerover', event => {
     const target = targetOf(event.target);
@@ -176,7 +194,12 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     'keydown',
     event => {
       if (event.key !== 'Escape' || !current) return;
+      // (0.6.742, relecture) Taken only when the bubble is seen: one left in a list closed meanwhile, or taken off the
+      // page with its choices, is let go, and Échap does what it does (the small window of the conversation folds
+      // back at the first one). Decision of the project, 06/12.
+      const seen = seenNow();
       hide();
+      if (!seen) return;
       // (0.6.547, D5) Taken by the bubble: what listens after it and waits for a free Échap (the settings) lets this
       // one go.
       event.preventDefault();

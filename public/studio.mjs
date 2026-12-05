@@ -336,6 +336,8 @@ const rareSetting = setting =>
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
 // (0.6.722) The reply of LTX 2.5, a WAV (lib/voice.mjs, importSound).
 const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
+// (0.6.742) Why the case « Réplique » is greyed for a take of the bobine.
+const BOBINE_REPLY = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
 const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
 const MAX_STYLES = 3;
 // The three formats shown under the preview; « ··· » opens all of them.
@@ -3203,6 +3205,9 @@ export function setupStudio({
             tip: `${said} : un son que la vidéo dit, et dont elle prend la durée · glisser ou cliquer`,
             picto: PICTO[role] ?? 'wave',
             media: 'audio',
+            // (0.6.742, relecture) Une prise de la bobine ne garde pas de réplique (montage.mjs ne l'envoie pas) :
+            // grisée avec sa raison. Un son déposé là était accepté, puis perdu sans un mot.
+            ...(bound ? { off: BOBINE_REPLY } : {}),
           }),
         );
         continue;
