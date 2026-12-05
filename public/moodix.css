@@ -26554,6 +26554,17 @@ body[data-view='studio'][data-chat='open'] #atelier {
   resize: none;
   font: 400 14px/1.5 var(--font-ui);
 }
+/* (0.6.775) Le texte du prompt à pleine encre : le fondu de ses 40 derniers pixels (0.6.559, quand les boutons étaient
+   posés sur le bas du texte) mangeait sa seconde ligne à 675 px de haut. Il ne s'efface en bas que s'il reste du texte
+   dessous (studio.mjs, is-more), sur 14 px, comme la zone sous lui. Un prompt de proposition replié garde le sien. */
+#atelier #studio-view .studio-block.is-input .studio-prompt-field:not(.is-folded.is-cut) > textarea {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+#atelier #studio-view .studio-block.is-input .studio-prompt-field:not(.is-folded.is-cut) > textarea.is-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
 /* (0.6.773) La flèche d'un prompt de proposition (« Voir tout le prompt », « Replier le prompt ») entre son texte et
    son pied : posée au bas du champ, elle passait sur « Refuser » et « − 1 + ». */
 #atelier #studio-view .studio-block.is-input .studio-prompt-field > .studio-prompt-more {
