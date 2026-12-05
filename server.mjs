@@ -2807,6 +2807,9 @@ export async function createApplication({
           ...(body.styles !== undefined ? { styles: body.styles } : {}),
           // The user's own hand (0.6.94): a workflow not offered to Moodix AI stays theirs.
           byHand: true,
+          // (0.6.624) The versions asked together in the Studio (« − 1 + »): their request, the same for each, which
+          // piles them in the Archives.
+          ...(studio && typeof body.versions === 'string' ? { versions: body.versions } : {}),
         });
         // (0.6.144) `size`: a plan of a montage, made at the size of its film (ToolRuntime.sized).
         const sized = studio && body.size !== undefined ? await runtime.sized(proposed, body.size) : proposed;

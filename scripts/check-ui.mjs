@@ -1504,6 +1504,30 @@ try {
         { persist: true },
       );
     }
+    // (0.6.624) Three versions of one request of the Studio (« − 1 + »), made after the tenth take: one pile.
+    for (let n = 0; n < 3; n++)
+      await gallery.put(
+        {
+          id: randomUUID(),
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Essai ' + n,
+          parameters: { width: 1024, height: 1024, versions: 'verification-essais' },
+          createdAt: new Date(at - 9 * 60000 - (n + 1) * 10000).toISOString(),
+          outputs: [
+            {
+              source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
+              width: 1024,
+              height: 1024,
+              take: 401 + n,
+            },
+          ],
+        },
+        { persist: true },
+      );
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
         method: 'POST',
@@ -1802,6 +1826,137 @@ try {
         });
       return true;
     };
+    // (0.6.624) A pile: one tile, two edges of cards above it (4 and 8 px), « ▣ 3 » at its bottom right; a click on it
+    // unfolds the tries in place, after it, a fine line under them, « Replier les 3 essais » under the last one, 22 px
+    // more under their row; « Replier » folds them again. By the mouse, then by the keys. (The three « Essai » of the
+    // sheet of 400 takes, one request of the Studio.)
+    let pileOf = '';
+    const pileTile = () => `#library-grid .library-tile[data-id="${pileOf}"]`,
+      folding = `#library-grid .library-fold-button:not([hidden])`,
+      piled = `(() => {
+        const tile = [...document.querySelectorAll('#library-grid .library-tile.is-pile')]
+          .find(item => / · Essai 0 · /.test(item.querySelector('.library-pick').getAttribute('aria-label')));
+        if (!tile) return 'null';
+        const box = tile.getBoundingClientRect(),
+          edge = side => {
+            const part = tile.querySelector('.library-edge.' + side)?.getBoundingClientRect();
+            if (!part?.height) return null;
+            return [part.top - box.top, part.left - box.left, box.right - part.right].map(Math.round);
+          },
+          button = tile.querySelector('.library-pile'),
+          spot = button.getBoundingClientRect(),
+          over = document.elementFromPoint(spot.left + spot.width / 2, spot.top + spot.height / 2);
+        return JSON.stringify({
+          id: tile.dataset.id,
+          near: edge('is-near'),
+          far: edge('is-far'),
+          button: [box.right - spot.right, box.bottom - spot.bottom].map(Math.round),
+          words: button.textContent,
+          label: button.getAttribute('aria-label'),
+          reached: over?.closest('.library-pile') === button,
+          focus: document.activeElement?.closest('.library-tile')?.dataset.id ?? '',
+          lines: document.querySelectorAll('#library-grid .library-fold').length,
+        });
+      })()`,
+      unfolded = () => `(() => {
+        const grid = document.getElementById('library-grid'),
+          tiles = [...grid.querySelectorAll('.library-tile')],
+          at = tiles.findIndex(tile => tile.dataset.id === ${JSON.stringify(pileOf)}),
+          button = grid.querySelector(${JSON.stringify(folding)});
+        if (at < 0 || !button) return 'null';
+        const tries = tiles.slice(at, at + 3),
+          last = tries[2].getBoundingClientRect(),
+          line = button.parentElement.querySelector('.library-fold-line').getBoundingClientRect(),
+          spot = button.getBoundingClientRect(),
+          next = tiles.slice(at + 3).map(tile => tile.getBoundingClientRect()).find(box => box.top > last.bottom);
+        return JSON.stringify({
+          names: tries.map(tile => tile.querySelector('.library-pick').getAttribute('aria-label').split(' · ')[1]),
+          folded: tries[0].classList.contains('is-pile'),
+          line: [line.top - last.bottom, line.height, line.right - last.right].map(Math.round),
+          button: [spot.top - last.bottom, spot.right - last.right].map(Math.round),
+          words: button.textContent,
+          start: button.parentElement.classList.contains('is-start'),
+          next: next ? Math.round(next.top - last.bottom) : null,
+          focus: document.activeElement?.closest('.library-tile')?.dataset.id ?? '',
+        });
+      })()`;
+    await run(
+      'Archives : une pile, deux bords de cartes au-dessus, « ▣ 3 » en bas à droite',
+      () =>
+        js(`(() => {
+          const tile = [...document.querySelectorAll('#library-grid .library-tile.is-pile')]
+            .find(item => / · Essai 0 · /.test(item.querySelector('.library-pick').getAttribute('aria-label')));
+          tile?.scrollIntoView({ block: 'center' });
+          return Boolean(tile);
+        })()`),
+      async () => {
+        const seen = JSON.parse(await js(piled)),
+          wanted = [];
+        if (!seen) return false;
+        pileOf = seen.id;
+        if (seen.near?.join() !== '-4,5,5' || seen.far?.join() !== '-8,10,10')
+          wanted.push('les bords : ' + JSON.stringify([seen.near, seen.far]));
+        if (seen.button.join() !== '6,6' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
+          wanted.push('« ▣ 3 » : ' + JSON.stringify(seen));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 3000 },
+    );
+    const sayUnfolded = seen => {
+      const wanted = [];
+      if (!seen) return false;
+      if (seen.names.join() !== 'Essai 0,Essai 1,Essai 2' || seen.folded)
+        wanted.push('les essais à la suite : ' + JSON.stringify(seen));
+      if (seen.line.join() !== '11,2,0') wanted.push('le trait sous les essais : ' + seen.line.join());
+      if (seen.words !== 'Replier les 3 essais' || seen.button[0] !== 2 || (!seen.start && seen.button[1] !== 0))
+        wanted.push('« Replier » : ' + JSON.stringify(seen));
+      if (seen.next !== null && seen.next !== 34) wanted.push('la rangée suivante à ' + seen.next + ' px');
+      if (seen.focus !== pileOf) wanted.push('le focus : « ' + seen.focus + ' »');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    };
+    await run(
+      'Archives : « ▣ 3 » déplie les essais sur place, un trait fin dessous, « Replier les 3 essais »',
+      () => clickAt(pileTile() + ' .library-pile'),
+      async () => sayUnfolded(JSON.parse(await js(unfolded()))),
+      { within: 3000 },
+    );
+    await run(
+      'Archives : « Replier les 3 essais » remet la pile',
+      async () => {
+        // Under the last try, which may be under the screen: brought in sight first, as a person scrolls to it.
+        await js(`(async () => {
+          document.querySelector(${JSON.stringify(folding)})?.scrollIntoView({ block: 'center' });
+          await ${frames};
+          return true;
+        })()`);
+        return clickAt(folding);
+      },
+      async () => {
+        const seen = JSON.parse(await js(piled));
+        return Boolean(seen) && seen.id === pileOf && seen.lines === 0;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : la pile dépliée puis repliée au clavier, le focus gardé',
+      async () => {
+        await js(`document.querySelector(${JSON.stringify(pileTile() + ' .library-pile')}).focus()`);
+        await press('Enter', 'Enter', 13, '\r');
+        await wait(100);
+        if (!sayUnfolded(JSON.parse(await js(unfolded())))) return false;
+        await js(`document.querySelector(${JSON.stringify(folding)}).focus()`);
+        await press('Enter', 'Enter', 13, '\r');
+        return true;
+      },
+      async () => {
+        const seen = JSON.parse(await js(piled));
+        return Boolean(seen) && seen.focus === pileOf && seen.lines === 0;
+      },
+      { within: 3000 },
+    );
+    await js(`${sheet}.scrollTop = 0`);
     const firsts = JSON.parse(
         await js(`JSON.stringify([...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')]
           .slice(0, 6).map(tile => tile.dataset.id))`),

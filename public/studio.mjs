@@ -6423,6 +6423,9 @@ export function setupStudio({
           ...(wanted.styles.length ? { styles: wanted.styles } : {}),
           // (0.6.144) A plan of the montage: at the size of its film, set by the server for the model it chooses.
           ...(wanted.size ? { size: wanted.size } : {}),
+          // (0.6.624) A version of several asked at once (« − 1 + »): their request in the queue, kept with each take,
+          // which piles them in the Archives.
+          ...(series && asking ? { versions: asking.id } : {}),
         })
       ).json();
       // (Merged with 0.6.480) Its model not on this computer any more, the tools read before had it (its files taken

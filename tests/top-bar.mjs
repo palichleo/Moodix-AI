@@ -123,8 +123,10 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   assert.match(css, /#library-view > \.library-head \{\n {2}margin: 0 36px 16px;\n\}/);
   assert.match(
     css,
-    /#library-view > \.library-creations \{\n {2}flex: 1 1 auto;\n {2}min-height: 0;\n {2}padding: 0 36px 48px;\n/,
+    /#library-view > \.library-creations \{\n {2}flex: 1 1 auto;\n {2}min-height: 0;\n {2}padding: 8px 36px 48px;\n/,
   );
+  // (0.6.624) 8 px at the top of the sheet, 8 px less under the line above it: room for the edges of a pile.
+  assert.match(css, /\.library-line \{[^}]*margin: 0 36px 8px;/);
   assert.match(css, /#library-view > \.library-creations \{[^}]*overflow-y: auto;/);
   // (Merged with 0.6.478) Under the window at the bottom right, however tall it is with the queue of the Studio, and
   // 56 px more (280 px fixed, as 224 + 56, left the last row under a window that lists the queue).

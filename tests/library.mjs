@@ -5,7 +5,17 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
-import { WHEN_MS, filtered, justify, layoutSheet, lengthText, mediaOf, monthOf, setupLibrary } from '../public/library.mjs';
+import {
+  WHEN_MS,
+  filtered,
+  justify,
+  layoutSheet,
+  lengthText,
+  mediaOf,
+  monthOf,
+  pilesOf,
+  setupLibrary,
+} from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { dateWord } from '../public/media-details.mjs';
 import { setupProjectNavigation } from '../public/project-navigation.mjs';
@@ -36,6 +46,11 @@ class Element {
   replaceChildren(...items) {
     for (const item of items) if (item instanceof Element) item.parent = this;
     this.children = items;
+  }
+  // (0.6.624) The edges of a pile, under the picture of its tile.
+  prepend(...items) {
+    for (const item of items) if (item instanceof Element) item.parent = this;
+    this.children.unshift(...items);
   }
   setAttribute(name, value) {
     this.attributes[name] = String(value);
@@ -196,7 +211,9 @@ test('Archives search the current output of each batch by number, prompt and mod
   assert.deepEqual(tiles(grid), ['r1']);
   field.onkeydown({ key: 'Escape' });
   assert.equal(field.value, '');
-  assert.deepEqual(tiles(grid), ['r1', 'r1']);
+  // (0.6.624) The two takes of the run, made together: one pile, its two tries counted.
+  assert.deepEqual([tiles(grid), find(grid, 'library-pile').attributes['aria-label']], [['r1'], 'Voir les 2 essais']);
+  assert.equal(f.$('library-total').textContent, '2 prises');
 });
 
 test('Archives search reel names by words including digits in Tout and Bobines', async () => {
@@ -299,6 +316,8 @@ test('archives show, count, open and confirm deletion of the selected output of 
   const grid = f.$('library-grid');
   assert.equal(f.$('library-total').textContent, '2 prises');
   assert.equal(f.library.count({ project: 'p1', media: 'image' }), 2);
+  // (0.6.624) Made together: one pile, unfolded by « ▣ 2 ».
+  find(grid, 'library-pile').onclick();
   const picks = walk(grid).filter(item => item.className === 'library-pick');
   assert.deepEqual(picks.map(pick => [pick.children[0].src, pick.getAttribute('aria-label').split(' · ')[0]]),
     [['/first.jpg', 'Prise 7'], ['/second.jpg', 'Prise 8']]);
@@ -332,6 +351,8 @@ test('archives skip missing batch outputs and keep the original index of tiles a
   await f.library.show();
   const grid = f.$('library-grid');
   assert.equal(f.library.count({ media: 'image' }), 2);
+  // (0.6.624) Its two takes left: one pile, unfolded.
+  find(grid, 'library-pile').onclick();
   const picks = walk(grid).filter(item => item.className === 'library-pick' && item.children[0]?.tag === 'img');
   assert.deepEqual(picks.map(pick => pick.children[0].src), ['/second.jpg', '/fourth.jpg']);
   for (const pick of picks) pick.onclick();
@@ -1693,10 +1714,271 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   number('r1').onclick({});
   act('Supprimer').onclick();
   find(asked(), 'studio-confirm-yes').onclick();
-  for (let n = 0; n < 20 && tiles(f.$('library-grid')).length > 1; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let n = 0; n < 20 && tiles(f.$('library-grid')).length > 1; n++)
+    await new Promise(resolve => setTimeout(resolve, 5));
   assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], ['r2'], true]);
   // ×: every take let go.
   number('r2').onclick({});
   bar.children.at(-1).onclick();
   assert.equal(bar.hidden, true);
+});
+
+test('(0.6.624) a pile: the takes of a run, the versions of a request of the Studio, the « Refaire » of one', () => {
+  const take = (conversationId, id, parameters = {}, outputIndex) => ({
+    conversationId,
+    id,
+    ...(outputIndex === undefined ? {} : { outputIndex }),
+    parameters,
+  });
+  const records = [
+    // Two takes of one run, made together.
+    take('c1', 'run', {}, 0),
+    take('c1', 'run', {}, 1),
+    // Three versions of one request of the Studio (« − 1 + »); another request of the same prompt stays alone.
+    take('c1', 'v1', { versions: 'q1', prompt: 'un phare' }),
+    take('c1', 'v2', { versions: 'q1', prompt: 'un phare' }),
+    take('c1', 'v3', { versions: 'q1', prompt: 'un phare' }),
+    take('c1', 'alone', { versions: 'q2', prompt: 'un phare' }),
+    // The same request said in another conversation: not the same one.
+    take('c2', 'w1', { versions: 'q1' }),
+    // « Refaire » of the second take of the run, then « Refaire » of that one: in the pile of the run.
+    take('c1', 'again', { remade_from: { output_id: 'run', output_index: 1 } }),
+    take('c1', 'again2', { remade_from: { output_id: 'again' } }),
+    // Made again from a take of another conversation: with it; from a take no longer there: alone.
+    take('c2', 'away', { remade_from: { output_id: 'v2', output_conversation: 'c1' } }),
+    take('c1', 'lost', { remade_from: { output_id: 'gone' } }),
+  ];
+  const run = 'c1/again/0',
+    versions = 'c1/v1/0',
+    wanted = [
+      ['c1/run/0', run],
+      ['c1/run/1', run],
+      ['c1/v1/0', versions],
+      ['c1/v2/0', versions],
+      ['c1/v3/0', versions],
+      ['c1/again/0', run],
+      ['c1/again2/0', run],
+      ['c2/away/0', versions],
+    ];
+  assert.deepEqual([...pilesOf(records)].sort(), wanted.sort());
+  // The same piles whatever the order of the takes; a try that is not read any more does not hold the others.
+  assert.deepEqual([...pilesOf([...records].reverse())].sort(), wanted.sort());
+  // (Without it, the run is a pile of its own two takes, its second « Refaire » alone.)
+  assert.deepEqual(
+    [...pilesOf(records.filter(record => record.id !== 'again'))].sort(),
+    [
+      ['c1/run/0', 'c1/run/0'],
+      ['c1/run/1', 'c1/run/0'],
+      ...wanted.filter(([id]) => !/again|run/.test(id)),
+    ].sort(),
+  );
+  assert.deepEqual([...pilesOf([])], []);
+});
+
+test('(0.6.624) a row with the tries of a pile unfolded has room under it for their line', () => {
+  const items = [{ ratio: 1 }, { ratio: 1, foot: 22 }, { ratio: 1 }, { ratio: 1 }];
+  // Three squares a row in 500 px: the first row holds a try, 22 px more under it; the last one none.
+  const { lines, height } = justify(items, 500);
+  assert.deepEqual(lines.map(line => [line.top, line.height, line.foot]), [[0, 163, 22], [197, 160, 0]]);
+  assert.equal(height, 197 + 160);
+  // At the end of the sheet too.
+  assert.equal(justify([{ ratio: 1, foot: 22 }], 400).height, 182);
+});
+
+// (0.6.624) Six squares of one conversation, the newest first: three of them versions of one request (t1, t2, t3), the
+// second one a favorite.
+const PILED = [
+  ['a', 10, {}],
+  ['t1', 9, { versions: 'q1' }],
+  ['b', 8, {}],
+  ['t2', 7, { versions: 'q1' }, { favorite: true }],
+  ['t3', 6, { versions: 'q1' }],
+  ['c', 5, {}],
+].map(([id, take, parameters, marks = {}], at) => ({
+  id,
+  conversationId: 'c1',
+  projectId: 'p1',
+  provider: 'native',
+  prompt: 'Un phare',
+  createdAt: new Date(Date.parse('2026-11-14T12:00:00.000Z') - at * 60000).toISOString(),
+  parameters: { width: 1024, height: 1024, ...parameters },
+  outputs: [output('c1', id, { thumbUrl: '/media/thumbs/' + id, take, ...marks })],
+}));
+
+test('(0.6.624) a pile: one tile, its favorite, where its newest is; « ▣ 3 » unfolds, « Replier » folds', async () => {
+  let around = null;
+  const runs = structuredClone(PILED),
+    f = fixture({
+      runs,
+      sheet: { width: 1180, height: 700 },
+      api: async () => Response.json({ runs }),
+      viewOutput: (record, index, blob, list) => (around = { id: record.id, list }),
+    }),
+    grid = f.$('library-grid'),
+    folds = () => walk(grid).filter(item => item.className === 'library-fold');
+  await f.library.show();
+  // Folded: one tile, its favorite, where the newest of its tries is; every take counted.
+  assert.deepEqual(tiles(grid), ['a', 't2', 'b', 'c']);
+  assert.equal(f.$('library-total').textContent, '6 prises');
+  const pile = card(f, 't2'),
+    button = find(pile, 'library-pile');
+  assert.ok(pile.marks.has('is-pile'));
+  // Two edges of cards above it, its picture over them; « ▣ 3 » at its bottom right, after its star.
+  assert.deepEqual(
+    pile.children.map(item => item.className),
+    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-number', 'library-dislike', 'library-star']
+      .concat('library-pile'),
+  );
+  assert.ok(pile.children.slice(0, 2).every(edge => !edge.hidden && edge.attributes['aria-hidden'] === 'true'));
+  assert.deepEqual(
+    [
+      button.tag,
+      button.hidden,
+      button.attributes['aria-label'],
+      button.dataset.tip,
+      find(button, 'library-pile-count').textContent,
+    ],
+    ['button', false, 'Voir les 3 essais', 'Voir les 3 essais', '3'],
+  );
+  assert.deepEqual(button.children.map(item => item.className), ['icon-pile', 'library-pile-count']);
+  // A take alone has nothing of a pile.
+  assert.equal(walk(card(f, 'a')).some(item => /library-(edge|pile)/.test(item.className ?? '')), false);
+  // Its picture opens its take, the tiles in sight around it.
+  find(pile, 'library-pick').onclick({});
+  assert.deepEqual(
+    [around.id, around.list.list().map(record => record.id), around.list.at()],
+    ['t2', ['a', 't2', 'b', 'c'], 1],
+  );
+  assert.equal(folds().length, 0);
+  // Unfolded in place: its favorite, then the others, the newest first; nothing of a pile on them any more.
+  button.onclick();
+  assert.deepEqual(tiles(grid), ['a', 't2', 't1', 't3', 'b', 'c']);
+  assert.equal(pile.marks.has('is-pile'), false);
+  assert.ok(pile.children.slice(0, 2).every(edge => edge.hidden) && button.hidden);
+  assert.equal(walk(card(f, 't1')).some(item => item.className === 'library-pile'), false);
+  // Every take a tile: its picture opens it among all of them.
+  find(card(f, 't3'), 'library-pick').onclick({});
+  assert.deepEqual([around.id, around.list.at(), around.list.list().length], ['t3', 3, 6]);
+  // Six squares in a row of 1 180 px: the last row, at 160 px; a fine line under the three tries, « Replier les 3
+  // essais » at its right end, 22 px more under the row.
+  const [line] = folds(),
+    x = card(f, 't2').style['--tile-x'];
+  assert.equal(folds().length, 1);
+  assert.deepEqual(
+    ['--fold-x', '--fold-y', '--fold-w'].map(name => line.style[name]),
+    [x, '162px', 3 * 160 + 2 * 6 + 'px'],
+  );
+  assert.equal(grid.style['--sheet-height'], '182px');
+  const [rule, fold] = line.children;
+  assert.deepEqual([rule.className, rule.attributes['aria-hidden']], ['library-fold-line', 'true']);
+  assert.deepEqual(
+    [fold.tag, fold.className, fold.hidden, fold.textContent],
+    ['button', 'library-fold-button', false, 'Replier les 3 essais'],
+  );
+  assert.equal(line.marks.has('is-start'), false);
+  // In the order of the keyboard: after the last try.
+  assert.deepEqual(
+    grid.children.map(item => item.dataset.id ?? item.className),
+    ['a', 't2', 't1', 't3', 'library-fold', 'b', 'c'],
+  );
+  // « Replier »: one tile again, the line gone.
+  fold.onclick();
+  assert.deepEqual([tiles(grid), folds().length, grid.style['--sheet-height']], [['a', 't2', 'b', 'c'], 0, '160px']);
+  // Unfolded, it stays so when the sheet is read again; its tries no longer a pile (one deleted): a take alone.
+  find(card(f, 't2'), 'library-pile').onclick();
+  await f.library.refresh();
+  assert.deepEqual(tiles(grid), ['a', 't2', 't1', 't3', 'b', 'c']);
+  runs.splice(1, 1);
+  runs.splice(2, 1);
+  await f.library.refresh();
+  assert.deepEqual([tiles(grid), folds().length], [['a', 'b', 't3', 'c'], 0]);
+});
+
+test('(0.6.624) a pile folded is chosen whole; a star given on it shows its favorite at once', async () => {
+  const runs = structuredClone(PILED),
+    marks = [],
+    f = fixture({
+      runs,
+      sheet: { width: 1180, height: 700 },
+      api: async (route, body) => {
+        if (route === 'gallery/mark') marks.push([body.id, body.favorite]);
+        return Response.json({ runs });
+      },
+    }),
+    grid = f.$('library-grid'),
+    bar = f.$('library-bar'),
+    number = id => find(card(f, id), 'library-number'),
+    count = () => find(bar, 'library-bar-count').textContent,
+    chosen = () => walk(grid).filter(item => item.marks?.has('is-chosen')).map(item => item.dataset.id);
+  await f.library.show();
+  // Its number: its three tries chosen.
+  number('t2').onclick({});
+  assert.deepEqual([chosen(), count(), number('t2').attributes['aria-pressed']], [['t2'], '3 prises choisies', 'true']);
+  number('t2').onclick({});
+  assert.equal(bar.hidden, true);
+  // Maj + clic across it: every take from the first to the last, its tries with it.
+  number('a').onclick({});
+  find(card(f, 'b'), 'library-pick').onclick({ shiftKey: true });
+  assert.deepEqual([chosen(), count()], [['a', 't2', 'b'], '5 prises choisies']);
+  // Unfolded: its tries chosen each in its tile; folded again, it is chosen whole only when all of them are.
+  find(card(f, 't2'), 'library-pile').onclick();
+  assert.deepEqual(chosen(), ['a', 't2', 't1', 't3', 'b']);
+  find(card(f, 't1'), 'library-pick').onclick({});
+  walk(grid).find(item => item.className === 'library-fold-button').onclick();
+  assert.deepEqual([chosen(), count()], [['a', 'b'], '4 prises choisies']);
+  // The box above the sheet: all of them, the tries of the pile too.
+  f.$('library-all').onclick();
+  f.$('library-all').onclick();
+  assert.deepEqual([chosen(), count()], [['a', 't2', 'b', 'c'], '6 prises choisies']);
+  f.$('library-all').onclick();
+  // Its star taken: no favorite left, its newest shown in its place at once.
+  find(card(f, 't2'), 'library-star').onclick();
+  assert.deepEqual(tiles(grid), ['a', 't1', 'b', 'c']);
+  assert.equal(find(card(f, 't1'), 'library-pile').attributes['aria-label'], 'Voir les 3 essais');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(marks, [['t2', false]]);
+  // A star on a take alone changes nothing of the sheet.
+  find(card(f, 'a'), 'library-star').onclick();
+  assert.deepEqual(tiles(grid), ['a', 't1', 'b', 'c']);
+});
+
+test('(0.6.624) the tries of a pile deleted together: the Studio told of the three', async () => {
+  const runs = structuredClone(PILED),
+    removed = [],
+    f = fixture({
+      runs,
+      sheet: { width: 1180, height: 700 },
+      api: async () => Response.json({ runs }),
+      removeAll: async records => {
+        removed.push(records.map(record => record.id));
+        for (const record of records) runs.splice(runs.findIndex(run => run.id === record.id), 1);
+        return records;
+      },
+    }),
+    grid = f.$('library-grid'),
+    bar = f.$('library-bar');
+  await f.library.show();
+  find(card(f, 't2'), 'library-number').onclick({});
+  bar.children.find(item => item.children?.[1]?.textContent === 'Supprimer').onclick();
+  assert.equal(find(bar, 'studio-confirm-text').textContent, 'Supprimer ces 3 prises\u00a0?');
+  find(bar, 'studio-confirm-yes').onclick();
+  for (let n = 0; n < 20 && tiles(grid).length > 3; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([removed, tiles(grid)], [[['t2', 't1', 't3']], ['a', 'b', 'c']]);
+});
+
+test('(0.6.624) a pile unfolded over two rows: a line under each part, « Replier » under the last one folds it', async () => {
+  const runs = structuredClone(PILED),
+    f = fixture({ runs, sheet: { width: 500, height: 700 }, api: async () => Response.json({ runs }) }),
+    grid = f.$('library-grid'),
+    folds = () => walk(grid).filter(item => item.className === 'library-fold');
+  await f.library.show();
+  find(card(f, 't2'), 'library-pile').onclick();
+  // Three squares a row: « a, t2, t1 » then « t3, b, c »; the line under t2 and t1, then under t3 with « Replier ».
+  assert.deepEqual(tiles(grid), ['a', 't2', 't1', 't3', 'b', 'c']);
+  assert.deepEqual(
+    folds().map(line => [line.style['--fold-y'], line.children[1].hidden]),
+    [['165px', true], ['359px', false]],
+  );
+  folds()[1].children[1].onclick();
+  assert.deepEqual([tiles(grid), folds().length], [['a', 't2', 'b', 'c'], 0]);
 });

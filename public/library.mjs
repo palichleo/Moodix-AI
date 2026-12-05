@@ -24,6 +24,8 @@
  * (0.6.622) One tile for every kind of take (build): its number at its top left, its star and « Je n'aime pas » at its
  * top right, its kind at its bottom left, nothing else written on it; a sound is a square with its wave and its name, a
  * bobine a strip of film. Half a second under the pointer, the fiche of the take: where and when it was made.
+ * (0.6.624) The tries of one request in one tile (pilesOf): its favorite, else its newest, two edges of cards above it
+ * and « ▣ 3 » at its bottom right, which unfolds them in place, after it, a fine line under them.
  */
 import { deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
@@ -64,6 +66,13 @@ const REEL_PICTURES = 3,
 /** (0.6.622) The fiche of a take: half a second under the pointer, 320 px wide. */
 const FICHE_MS = 500,
   FICHE = 320;
+/**
+ * (0.6.624, maquette « Une pile ouverte ») Under a row that holds tries of a pile unfolded: room for their fine line
+ * and « Replier les 3 essais » (20 px high, 2 px under the row). A line shorter than FOLD_ROOM has its button at its
+ * left.
+ */
+const PILE_FOOT = 22,
+  FOLD_ROOM = 170;
 /** (0.6.621) How long the month of the sheet stays beside the handle of its bar once it stops scrolling. */
 export const WHEN_MS = 800;
 /** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
@@ -120,6 +129,60 @@ const byTake = runs =>
     (record.outputs ?? []).flatMap((output, outputIndex) =>
       output.gone || output.removed ? [] : [record.outputs.length === 1 ? record : { ...record, outputIndex }]),
   );
+/** (0.6.624) A take, wherever it is: its conversation, its run, its place in the run. */
+const takeId = record => `${record.conversationId}/${record.id}/${record.outputIndex ?? 0}`;
+/**
+ * (0.6.624, claude_design/archives-plan.md § 4) The tries of one request, which the sheet piles in one tile: the takes
+ * of one run (made together), those of one request of the Studio (`parameters.versions`: its « − 1 + », made one after
+ * the other) and a take with the one it was made again from (« Refaire », `parameters.remade_from`), from one to the
+ * next. Never two requests that only have the same prompt. `records`: by take (byTake), every one of them, whatever
+ * the filters (a try hidden by one still holds the others together). Returns, for each take of a pile of two or more
+ * (takeId), its pile: the smallest takeId of its takes, the same whatever their order.
+ */
+export function pilesOf(records) {
+  const parent = new Map(),
+    firsts = new Map();
+  const root = id => {
+    let at = id;
+    while (parent.get(at) !== at) at = parent.get(at);
+    // Each one on the way straight to it: the next search is short.
+    for (let next = id; next !== at; ) {
+      const up = parent.get(next);
+      parent.set(next, at);
+      next = up;
+    }
+    return at;
+  };
+  const join = (one, two) => {
+    const a = root(one),
+      b = root(two);
+    if (a !== b) parent.set(a < b ? b : a, a < b ? a : b);
+  };
+  // The first take of a run, of a request: the others join it.
+  const together = (group, id) => {
+    if (firsts.has(group)) join(id, firsts.get(group));
+    else firsts.set(group, id);
+  };
+  for (const record of records) parent.set(takeId(record), takeId(record));
+  for (const record of records) {
+    const id = takeId(record),
+      { versions, remade_from: again } = record.parameters ?? {};
+    together('run ' + record.conversationId + '/' + record.id, id);
+    if (typeof versions === 'string' && versions) together('versions ' + record.conversationId + '/' + versions, id);
+    if (typeof again?.output_id === 'string') {
+      const conversation =
+          typeof again.output_conversation === 'string' ? again.output_conversation : record.conversationId,
+        index = Number.isInteger(again.output_index) ? again.output_index : 0,
+        from = `${conversation}/${again.output_id}/${index}`;
+      if (parent.has(from)) join(id, from);
+    }
+  }
+  const sizes = new Map(),
+    piles = new Map();
+  for (const id of parent.keys()) sizes.set(root(id), (sizes.get(root(id)) ?? 0) + 1);
+  for (const id of parent.keys()) if (sizes.get(root(id)) > 1) piles.set(id, root(id));
+  return piles;
+}
 /** The length of a creation, from its settings: a clip continued is as long as its file (take-length.mjs). */
 const secondsOf = takeSeconds;
 /** The shape of a creation, width over height: its file, its settings, or that of its kind. */
@@ -157,8 +220,9 @@ export function monthOf(value) {
  * are: every row but the last goes from one edge to the other at the height closest to `row` it can (the square of
  * the difference, ten times dearer beyond ± SLACK); the last row keeps `row` and stands in the middle. Each edge of a
  * take is rounded on its own, so that the gap stays `gap` px exactly and a full row ends on the right edge. Known
- * from the formats alone, without the pictures: 10 000 takes in a few milliseconds. Returns { lines: [{ index, top,
- * height, cells: [{ item, x, w }] }], height }.
+ * from the formats alone, without the pictures: 10 000 takes in a few milliseconds. (0.6.624) A row that holds an item
+ * with a `foot` has that much more room under it (the line of a pile unfolded). Returns { lines: [{ index, top, height,
+ * foot, cells: [{ item, x, w }] }], height }.
  */
 export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP } = {}) {
   const count = items.length,
@@ -209,17 +273,20 @@ export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP
       exact = Math.min(full ? Infinity : row, (width - (many - 1) * gap) / ratio),
       height = Math.max(1, Math.round(exact)),
       cells = [];
-    let x = full ? 0 : (width - ratio * exact - (many - 1) * gap) / 2;
+    let x = full ? 0 : (width - ratio * exact - (many - 1) * gap) / 2,
+      foot = 0;
     for (let n = start; n < end; n++) {
       const wide = (sums[n + 1] - sums[n]) * exact,
         left = Math.round(x);
       cells.push({ item: items[n], x: left, w: Math.max(1, Math.round(x + wide) - left) });
       x += wide + gap;
+      foot = Math.max(foot, Number(items[n].foot) || 0);
     }
-    lines.push({ index: lines.length, top, height, cells });
-    top += height + lineGap;
+    lines.push({ index: lines.length, top, height, foot, cells });
+    top += height + foot + lineGap;
   });
-  return { lines, height: top - lineGap };
+  const end = lines.at(-1);
+  return { lines, height: end.top + end.height + end.foot };
 }
 
 /**
@@ -284,7 +351,10 @@ export function setupLibrary({
     version = 0,
     failed = '',
     // (0.6.598) The creations read once: until then, the sheet waits (« Aucune création » was said meanwhile).
-    loaded = false;
+    loaded = false,
+    // (0.6.624) The pile of each take that has one (pilesOf), from all the takes read; the piles unfolded, by pile.
+    piles = new Map();
+  const opened = new Set();
   // The tiles drawn, kept from one drawing to the next (another filter, a project renamed):
   // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
   const cards = new Map();
@@ -604,6 +674,7 @@ export function setupLibrary({
       before = { favorite: output.favorite === true, opinion: output.opinion ?? null };
     marked(output, change);
     paintMarks(kept);
+    restack(kept);
     try {
       await api('gallery/mark', {
         conversationId: record.conversationId,
@@ -614,14 +685,26 @@ export function setupLibrary({
     } catch (error) {
       marked(output, before);
       paintMarks(kept);
+      restack(kept);
       notice(error.message);
     }
   }
+  /**
+   * (0.6.624) A pile folded shows its favorite, else its newest: a star given or taken on it may show another one, at
+   * once, which takes the focus the tile had. (Unfolded, its tries stay where they are under the pointer.)
+   */
+  function restack(kept) {
+    if (!kept.members) return;
+    const had = kept.card.contains?.(globalThis.document?.activeElement);
+    paintGrid({ keep: true, anchor: kept.key });
+    const now = model.find(item => item.pile?.id === kept.pile.id);
+    if (had && now && now.key !== kept.key) focusKey(now.key);
+  }
   /** (0.6.598) A take of the sheet in hand: its row put in the page if it is not, its picture focused. */
-  function focusTake(record) {
-    focused = keyOf(record);
+  function focusKey(key) {
+    focused = key;
     paintWindow(true);
-    cards.get(focused)?.pick.focus?.();
+    cards.get(key)?.pick.focus?.();
   }
   const keyOf = record => [record.conversationId, record.id, record.outputIndex ?? 0, outputOf(record).originalUrl || ''].join('|');
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
@@ -825,9 +908,10 @@ export function setupLibrary({
     setVar(fiche, '--fiche-x', px(Math.max(0, Math.min(room - wide, box.x + box.w / 2 - wide / 2))));
     setVar(fiche, '--fiche-y', px(y));
   }
-  // The creations shown, in their order: what the arrows of a take opened go through.
+  // The creations shown, in their order (a pile folded: all its tries). (0.6.624) What the arrows of a take opened go
+  // through: the takes the sheet shows, in its order (a pile folded: the one in sight).
   let shown = [];
-  const shownList = () => shown;
+  const shownList = () => model.flatMap(item => (item.record ? [item.record] : []));
 
   // (0.6.598) ------------------------------------------------------------- the sheet in the page
   const grid = $('library-grid');
@@ -915,14 +999,17 @@ export function setupLibrary({
     // (0.6.621) The tiles in the order of the sheet (that of the keyboard), each row whole.
     for (const at of [...rows].sort((a, b) => a - b)) {
       const line = sheet.lines[at];
-      for (const cell of line.cells) {
+      line.cells.forEach((cell, n) => {
         const { item } = cell,
           kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
         place(kept, cell, line);
+        if (item.record) paintPile(kept, item);
         paintChosen(kept);
         now.set(item.key, kept);
         tiles.push(kept.card);
-      }
+        // (0.6.624) After the last try of a pile unfolded on this row: the line under them, then « Replier ».
+        if (item.pile?.open && line.cells[n + 1]?.item.pile !== item.pile) tiles.push(foldOf(line, n));
+      });
     }
     // (0.6.622) The fiche shown stays over the tiles while its take is in the page.
     if (ficheOn && now.get(ficheOn.key) !== ficheOn) hideFiche();
@@ -934,6 +1021,95 @@ export function setupLibrary({
     }
     for (const key of [...inPage.keys()]) if (!now.has(key)) inPage.delete(key);
     trim();
+  }
+  /**
+   * (0.6.624) A tile and its pile. Folded, it stands for all its tries (chosen with it): two edges of cards above it (4
+   * and 8 px) and at its bottom right « ▣ 3 » (« Voir les 3 essais »), which unfolds them; unfolded, or a take alone,
+   * nothing of it (made the first time it is a pile).
+   */
+  function paintPile(kept, item) {
+    const pile = item.pile && !item.pile.open ? item.pile : null;
+    kept.pile = item.pile ?? null;
+    kept.members = pile ? item.members.map(keyOf) : null;
+    if (!pile && !kept.pileButton) return;
+    if (!kept.pileButton) {
+      kept.edges = ['is-far', 'is-near'].map(side => {
+        const edge = node('span', 'library-edge ' + side);
+        edge.setAttribute('aria-hidden', 'true');
+        return edge;
+      });
+      kept.card.prepend(...kept.edges);
+      const button = (kept.pileButton = node('button', 'library-pile'));
+      button.type = 'button';
+      kept.pileCount = node('span', 'library-pile-count');
+      button.append(icon('pile'), kept.pileCount);
+      button.onclick = () => unfold(kept);
+      kept.card.append(button);
+    }
+    kept.card.classList.toggle('is-pile', Boolean(pile));
+    for (const edge of kept.edges) edge.hidden = !pile;
+    kept.pileButton.hidden = !pile;
+    if (!pile) return;
+    const count = String(pile.count),
+      said = `Voir les ${pile.count} essais`;
+    if (kept.pileCount.textContent !== count) kept.pileCount.textContent = count;
+    if (kept.pileButton.getAttribute('aria-label') !== said) {
+      kept.pileButton.setAttribute('aria-label', said);
+      kept.pileButton.dataset.tip = said;
+    }
+  }
+  // (0.6.624) The fine line under the tries of a pile unfolded, row by row, and under the last one « Replier les 3
+  // essais » at its right end (at its left when the line is too short for it). Kept from one drawing to the next (its
+  // button keeps its focus); its focus holds its row in the page, as a tile's does.
+  const folds = new Map();
+  function foldOf(line, end) {
+    const { cells } = line,
+      { pile } = cells[end].item;
+    let start = end;
+    while (start > 0 && cells[start - 1].item.pile === pile) start--;
+    const key = pile.id + ' ' + cells[start].item.key;
+    let kept = folds.get(key);
+    if (!kept) {
+      const box = node('div', 'library-fold'),
+        rule = node('span', 'library-fold-line'),
+        button = node('button', 'library-fold-button');
+      rule.setAttribute('aria-hidden', 'true');
+      button.type = 'button';
+      box.append(rule, button);
+      kept = { box, button };
+      folds.set(key, kept);
+      owners.set(box, kept);
+    }
+    const x = cells[start].x,
+      right = cells[end].x + cells[end].w,
+      last = cells[end].item.last === true;
+    Object.assign(kept, { key: cells[end].item.key, pile: pile.id });
+    kept.button.hidden = !last;
+    kept.box.classList.toggle('is-start', right < FOLD_ROOM);
+    setVar(kept.box, '--fold-x', px(x));
+    setVar(kept.box, '--fold-y', px(line.top + line.height + 2));
+    setVar(kept.box, '--fold-w', px(right - x));
+    if (last) {
+      const words = `Replier les ${pile.count} essais`;
+      if (kept.button.textContent !== words) kept.button.textContent = words;
+      kept.button.onclick = () => fold(pile, kept.button);
+    }
+    return kept.box;
+  }
+  /** (0.6.624) « ▣ 3 »: the tries unfolded in place, after it (the rows laid out again), the focus on it. */
+  function unfold(kept) {
+    if (!kept.pile || kept.pile.open) return;
+    const had = kept.card.contains?.(globalThis.document?.activeElement);
+    opened.add(kept.pile.id);
+    paintGrid({ keep: true, anchor: kept.key });
+    if (had) focusKey(kept.key);
+  }
+  /** « Replier les 3 essais »: one tile again, the favorite or the newest, which takes the focus the button had. */
+  function fold(pile, button) {
+    const had = globalThis.document?.activeElement === button;
+    opened.delete(pile.id);
+    paintGrid({ keep: true, anchor: pile.head });
+    if (had) focusKey(model.find(item => item.pile?.id === pile.id)?.key ?? pile.head);
   }
   /** A tile out of the page: its thumbnail is no longer waited for. */
   function leave(kept) {
@@ -953,14 +1129,18 @@ export function setupLibrary({
       over--;
     }
   }
-  /** The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there. */
-  function relayout(keep = false) {
+  /**
+   * The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there.
+   * (0.6.624) `held`: that take instead, while its row is in sight (a pile folded or unfolded stays under the pointer).
+   */
+  function relayout(keep = false, held = null) {
     const box = scroller();
     let anchor = null;
     if (keep && box?.scrollTop > 0) {
-      const { top } = screenOf(),
-        line = sheet.lines[rowAt(top + 0.5)];
-      if (line) anchor = { key: line.cells[0].item.key, offset: line.top - top };
+      const { top, height } = screenOf(),
+        mine = held && sheet.byKey.get(held)?.line,
+        line = mine && mine.top + mine.height > top && mine.top < top + height ? mine : sheet.lines[rowAt(top + 0.5)];
+      if (line) anchor = { key: line === mine ? held : line.cells[0].item.key, offset: line.top - top };
     }
     sheet = layoutSheet(model, widthOf());
     setVar(grid, '--sheet-height', px(sheet.height));
@@ -1134,14 +1314,19 @@ export function setupLibrary({
   // shown). As soon as one is, the number of every take becomes a box, a simple click on a take chooses it or lets it
   // go instead of opening it, no fiche comes, and the bar at the foot of the page acts on those chosen; when none is
   // any more, the choice ends. Échap lets go of all and Ctrl + A chooses all, only while the sheet has the focus. A
-  // bobine is not a take: it is never chosen. Those no longer shown (another filter) are let go.
+  // bobine is not a take: it is never chosen. Those no longer shown (another filter) are let go. (0.6.624) A pile
+  // folded stands for all its tries: chosen, they all are (« 3 prises choisies »).
   const chosen = new Set();
+  // The takes of the tile chosen last (a pile folded: all its tries), where Maj + clic starts from.
   let anchor = null;
   const choosing = () => chosen.size > 0;
+  /** The takes of a tile of the sheet: the tries of a pile folded, else its own. */
+  const takesOf = item => item.members ?? [item.record];
   /** The keys of the takes shown, in the order of the sheet. */
-  const shownKeys = () => model.filter(item => item.record).map(item => item.key);
+  const shownKeys = () => model.flatMap(item => (item.record ? takesOf(item).map(keyOf) : []));
   /** The takes chosen, in the order of the sheet. */
-  const chosenRecords = () => model.filter(item => item.record && chosen.has(item.key)).map(item => item.record);
+  const chosenRecords = () =>
+    model.flatMap(item => (item.record ? takesOf(item) : [])).filter(record => chosen.has(keyOf(record)));
   function setChosen(keys, on) {
     for (const key of keys) {
       if (on) chosen.add(key);
@@ -1151,25 +1336,26 @@ export function setupLibrary({
     sayChoice();
   }
   function toggle(kept) {
-    const on = !chosen.has(kept.key);
-    anchor = on ? kept.key : anchor;
-    setChosen([kept.key], on);
+    const keys = kept.members ?? [kept.key],
+      on = !keys.every(key => chosen.has(key));
+    if (on) anchor = keys;
+    setChosen(keys, on);
   }
   /** Maj + clic: every take from the last chosen to this one, in the order of the sheet (it alone without one). */
   function stretch(kept) {
     const keys = shownKeys(),
-      from = keys.indexOf(anchor),
-      to = keys.indexOf(kept.key);
-    if (from < 0 || to < 0) return toggle(kept);
-    anchor = kept.key;
-    setChosen(keys.slice(Math.min(from, to), Math.max(from, to) + 1), true);
+      mine = kept.members ?? [kept.key],
+      ends = [...(anchor ?? []), ...mine].map(key => keys.indexOf(key)).filter(at => at >= 0);
+    if (!anchor?.some(key => keys.includes(key)) || !mine.some(key => keys.includes(key))) return toggle(kept);
+    anchor = mine;
+    setChosen(keys.slice(Math.min(...ends), Math.max(...ends) + 1), true);
   }
   const chooseAll = () => setChosen(shownKeys(), true);
   const letGo = () => setChosen([...chosen], false);
   /** A tile chosen or not: its label in lilac, its tick, its lilac filet (moodix.css, `.is-chosen`). */
   function paintChosen(kept) {
     if (!kept.number) return;
-    const on = chosen.has(kept.key);
+    const on = (kept.members ?? [kept.key]).every(key => chosen.has(key));
     if (kept.on === on) return;
     kept.on = on;
     kept.card.classList.toggle('is-chosen', on);
@@ -1190,7 +1376,7 @@ export function setupLibrary({
   function keepShown() {
     const shownNow = new Set(shownKeys());
     for (const key of [...chosen]) if (!shownNow.has(key)) chosen.delete(key);
-    if (anchor && !shownNow.has(anchor)) anchor = null;
+    if (anchor && !anchor.some(key => shownNow.has(key))) anchor = null;
     sayChoice();
   }
   // The box above the sheet: every take shown chosen, or none if one is.
@@ -1326,6 +1512,8 @@ export function setupLibrary({
       change = kind === 'favorite' ? { favorite: !all } : { opinion: all ? null : 'dislike' };
     for (const record of records) marked(outputOf(record), change);
     for (const kept of inPage.values()) paintMarks(kept);
+    // (0.6.624) A pile shows its favorite, else its newest.
+    if (kind === 'favorite' && records.some(record => piles.has(takeId(record)))) paintGrid({ keep: true });
     paintBar();
     try {
       for (const record of records)
@@ -1377,8 +1565,10 @@ export function setupLibrary({
     const gone = removeAll ? await removeAll(records) : await removeEach(records);
     for (const record of gone) chosen.delete(keyOf(record));
     await refresh();
-    const next = shown.find(record => keys.indexOf(keyOf(record)) >= at) ?? shown.at(-1);
-    if (next) focusTake(next);
+    // (0.6.624) A tile of the sheet (a pile folded: the one in sight).
+    const tiles = model.filter(item => item.record),
+      next = tiles.find(item => keys.indexOf(item.key) >= at) ?? tiles.at(-1);
+    if (next) focusKey(next.key);
   }
   /** Without the Studio's deletion of several takes: one after the other. */
   async function removeEach(records) {
@@ -1388,9 +1578,11 @@ export function setupLibrary({
   }
   /**
    * The contact sheet: (0.6.621) one sheet by date, the newest at the top left, the bobines among the takes at the date
-   * they were put there; no title of a day, of a project nor of a conversation.
+   * they were put there; no title of a day, of a project nor of a conversation. (0.6.624) The tries of a pile at the
+   * place of the newest: folded, one tile (its favorite, else its newest); unfolded, that one then the others, newest
+   * first. `anchor`: the take that stays where it is on the screen (relayout).
    */
-  function paintGrid({ keep = false } = {}) {
+  function paintGrid({ keep = false, anchor: held = null } = {}) {
     drawn++;
     const empty = $('library-empty');
     if (!loaded) {
@@ -1409,12 +1601,50 @@ export function setupLibrary({
     const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
       dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    model = dated.map(({ at, record, bobine }) => {
-      if (bobine) return { key: reelKey(bobine), bobine, date: at, ratio: REEL };
+    // (0.6.624) The tries shown of each pile, in the order of the sheet.
+    const tries = new Map();
+    for (const record of shown) {
+      const pile = piles.get(takeId(record));
+      if (!pile) continue;
+      const list = tries.get(pile);
+      if (list) list.push(record);
+      else tries.set(pile, [record]);
+    }
+    const itemOf = (record, at) => {
       const media = mediaOf(record);
       return { key: keyOf(record), record, date: at, ratio: media === 'audio' ? SOUND : ratioOf(record, media) };
-    });
-    relayout(keep);
+    };
+    model = [];
+    for (const { at, record, bobine } of dated) {
+      if (bobine) {
+        model.push({ key: reelKey(bobine), bobine, date: at, ratio: REEL });
+        continue;
+      }
+      const id = piles.get(takeId(record)),
+        list = id ? tries.get(id) : null;
+      if (!list || list.length < 2) {
+        model.push(itemOf(record, at));
+        continue;
+      }
+      // Laid with the newest of its tries; the others are in it.
+      if (list[0] !== record) continue;
+      const head = list.find(take => outputOf(take).favorite === true) ?? list[0],
+        members = [head, ...list.filter(take => take !== head)],
+        pile = { id, count: members.length, open: opened.has(id), head: keyOf(head) };
+      if (!pile.open) model.push({ ...itemOf(head, at), pile, members });
+      else
+        members.forEach((take, n) =>
+          model.push({
+            ...itemOf(take, at),
+            pile,
+            foot: PILE_FOOT,
+            ...(n === members.length - 1 ? { last: true } : {}),
+          }),
+        );
+    }
+    // The lines of the piles folded since go.
+    for (const [key, kept] of folds) if (!opened.has(kept.pile)) folds.delete(key);
+    relayout(keep, held);
     paintTotal(shown.length, reels.length);
     // (0.6.623) The takes chosen that are no longer shown let go.
     keepShown();
@@ -1485,6 +1715,10 @@ export function setupLibrary({
       failed = error.message;
     }
     loaded = true;
+    // (0.6.624) The piles of all the takes read; those unfolded that are no more forgotten.
+    piles = pilesOf(runs);
+    const still = new Set(piles.values());
+    for (const id of [...opened]) if (!still.has(id)) opened.delete(id);
     // Only the tiles of these creations are kept.
     const keys = new Set([...runs.map(keyOf), ...bobines.map(reelKey)]);
     for (const [key, kept] of [...cards])

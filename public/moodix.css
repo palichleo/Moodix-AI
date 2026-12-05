@@ -11404,7 +11404,8 @@ body[data-view='library'] .library-view {
   gap: 10px;
   min-width: 0;
   height: 36px;
-  margin: 0 36px 16px;
+  /* (0.6.624) 8 px, and 8 more at the top of the sheet: room for the edges of a pile in its first row. */
+  margin: 0 36px 8px;
 }
 .library-shown {
   min-width: 0;
@@ -11691,6 +11692,111 @@ body[data-view='library'] .library-view {
   #library-view :is(.library-star, .library-dislike) {
     transition: none;
   }
+}
+/* (0.6.624, maquette « Une pile ouverte ») The tries of one request in one tile: two edges of cards above it, 4 and
+   8 px (the tile covers the rest of them), and at its bottom right « ▣ 3 », a small dark button in mono. */
+#library-view .library-edge {
+  position: absolute;
+  height: 8px;
+  border-radius: 7px 7px 0 0;
+  pointer-events: none;
+}
+#library-view .library-edge.is-near {
+  top: -4px;
+  right: 5px;
+  left: 5px;
+  background: #38353e;
+}
+#library-view .library-edge.is-far {
+  top: -8px;
+  right: 10px;
+  left: 10px;
+  background: #232129;
+}
+#library-view .library-pile {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 2;
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 0;
+  padding: 0 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(12, 11, 14, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.18);
+  color: #eee8de;
+  font: 400 11px/1 var(--font-mono);
+}
+#library-view .library-pile[hidden] {
+  display: none;
+}
+#library-view .library-pile:hover {
+  background: rgba(40, 38, 46, 0.9);
+}
+#library-view .library-pile:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+#library-view .library-pile svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+/* Its tries unfolded: under them, row by row, a fine ivory line 11 px under the row; under the last one « Replier les
+   3 essais » at the right end of the line (at its left on a short one), over it. */
+#library-view #library-grid .library-fold {
+  position: absolute;
+  top: var(--fold-y, 0px);
+  left: var(--fold-x, 0px);
+  width: var(--fold-w, 0px);
+  height: 20px;
+  pointer-events: none;
+}
+#library-view .library-fold-line {
+  position: absolute;
+  top: 9px;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(238, 232, 222, 0.32);
+}
+#library-view .library-fold-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  height: 20px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #0c0b0e;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  color: #d6d2cc;
+  font: 400 12px/1 var(--font-ui);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#library-view .library-fold.is-start .library-fold-button {
+  right: auto;
+  left: 0;
+}
+#library-view .library-fold-button[hidden] {
+  display: none;
+}
+#library-view .library-fold-button:hover {
+  color: #eee8de;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.32);
+}
+#library-view .library-fold-button:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
 }
 /* (0.6.623, maquette D4) The choice of several takes. The box above the sheet (empty, half, full); its number a button
    (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square in its label. A take
@@ -13320,7 +13426,7 @@ body[data-view='library'] #library-view {
 #library-view > .library-creations {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 36px 48px;
+  padding: 8px 36px 48px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -13334,10 +13440,10 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
     margin: 0 16px 16px;
   }
   #library-view > .library-line {
-    margin: 0 16px 16px;
+    margin: 0 16px 8px;
   }
   #library-view > .library-creations {
-    padding: 0 16px 32px;
+    padding: 8px 16px 32px;
   }
 }
 
