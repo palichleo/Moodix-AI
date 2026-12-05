@@ -1017,11 +1017,11 @@ test('a frame named on an image is the image itself, and a picture that cannot b
     status: 400,
     message: 'Impossible de lire la dernière image de la prise 25 : ce fichier n’est pas une vidéo lisible.',
   });
-  failure = 'l’environnement de génération n’est pas installé (Paramètres › Génération)';
+  failure = 'l’environnement de génération n’est pas installé (Paramètres › Application › Ordinateur et moteurs)';
   await assert.rejects(video({ output: CLIP, frame: 'first' }, 'call-4'), {
     status: 400,
     message:
-      'Impossible de lire la première image de la prise 25 : l’environnement de génération n’est pas installé (Paramètres › Génération).',
+      'Impossible de lire la première image de la prise 25 : l’environnement de génération n’est pas installé (Paramètres › Application › Ordinateur et moteurs).',
   });
   assert.equal(asked.length, 2);
   // Its file is gone from the disk: said so, the video not even opened.

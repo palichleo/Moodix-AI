@@ -623,13 +623,21 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
       before = html.slice(0, at),
       [, panel, tab] = [...before.matchAll(/role="tabpanel" id="([^"]+)"[^>]*aria-labelledby="([^"]+)"/g)].at(-1),
       name = new RegExp(`id="${tab}"[^>]*><span class="settings-tab-label">([^<]+)</span>`).exec(html)[1],
-      block = [...before.matchAll(/<h3>([^<]+)<\/h3>/g)].at(-1);
+      block = [...before.matchAll(/<h3>([^<]+)<\/h3>/g)].at(-1),
+      // (0.6.650) In a sub-page of a tab, the place is that sub-page, as its title says it.
+      page = [...before.matchAll(/data-settings-page="([^"]*)"/g)].at(-1),
+      sub = page?.[1] ? /settings-panel-title">([^<]+)</.exec(html.slice(page.index))[1] : '';
     assert.ok(at > 0 && block.index > before.lastIndexOf(`id="${panel}"`), id);
-    return { tab, path: `Paramètres › ${name} › ${block[1]}` };
+    return { tab, path: `Paramètres › ${name} › ${sub || block[1]}` };
   };
   const token = placeOf('hf-token'),
     engine = placeOf('engine-path');
-  assert.deepEqual([token.path, engine.path], ['Paramètres › Modèles › Fichiers', 'Paramètres › Moodix AI › Moteur et calcul']);
+  assert.deepEqual([token.path, engine.path], [
+    'Paramètres › Modèles › Fichiers',
+    'Paramètres › Application › Ordinateur et moteurs',
+  ]);
+  // (0.6.650) llama.cpp to install: the engine of the chat and the dictation send there, where its line is.
+  for (const name of ['lib/llm-profiles.mjs', 'lib/dictation.mjs']) assert.ok((await read(name)).includes(engine.path), name);
   // The Hugging Face token: the Bobine, the card of a missing file in the Chat, the server's refusal, the README.
   for (const name of ['public/montage.mjs', 'public/missing-file.mjs', 'lib/model-downloads.mjs']) {
     const said = [...(await read(name)).matchAll(/enregistrez votre jeton dans ([^.`]+)\./g)].map(([, where]) => where);
@@ -637,11 +645,11 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     for (const where of said) assert.equal(where, token.path, name);
   }
   assert.ok((await read('README.md')).includes(`(**${token.path}**)`), 'README');
-  // Their own llama-server: the bubble of « Choisir le mien… » says where its field is, and the click goes there.
+  // Their own llama-server: « Localiser le mien », on the same page as its field (0.6.650), opens its picker.
   const app = await read('public/app.js'),
-    own = app.slice(app.indexOf("'Choisir le mien…'"), app.indexOf('line.append(text, go, own)'));
-  assert.ok(own.includes(`own.title = 'Utiliser votre propre llama-server : ${engine.path}';`), own);
-  assert.ok(own.includes(`$('${engine.tab}').click();`), own);
+    own = app.slice(app.indexOf("'Localiser le mien'"), app.indexOf('line.append(text, go, own)'));
+  assert.ok(own.includes("own.title = 'Utiliser votre propre llama-server';"), own);
+  assert.ok(own.includes(`document.querySelector('[data-file-kind="engine"]')?.click()`), own);
   // « Moodix Agent » nowhere on a screen: the assistant is « Moodix AI », two lines further too.
   const { readdir } = await import('node:fs/promises');
   for (const name of (await readdir(new URL('../public/', import.meta.url))).filter(file => /\.(m?js|html)$/.test(file)))

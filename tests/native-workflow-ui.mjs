@@ -332,7 +332,8 @@ test('every static control used during settings initialization exists in the shi
   assert.match(html, /<span class="settings-tab-label">Modèles<\/span>/);
   assert.doesNotMatch(html, /<span class="settings-tab-label">Workflows<\/span>|<h2 class="settings-panel-title">Workflows<\/h2>/);
   const page = html.slice(html.indexOf('id="settings-panel-workflows"'), html.indexOf('id="settings-panel-interface"'));
-  assert.doesNotMatch(page, /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
+  // (0.6.650) Its own page without a word of help; « Localiser mes modèles », a sub-page of it, has the folders.
+  assert.doesNotMatch(page.slice(0, page.indexOf('data-settings-page="localiser"')), /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
   assert.match(page, /data-settings-section="Fichiers"><h3>Fichiers<\/h3>/);
   assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Changer<\/button>/);
   assert.match(page, /<label for="hf-token">Jeton Hugging Face<\/label>.*<button id="hf-token-remove"[^>]*>Retirer<\/button>/);
@@ -2275,14 +2276,15 @@ test('the page of a model in the shipped HTML: its head, its three groups, its f
     /native-workflow-import|id="workflow-add"|native-workflow-file|native-workflow-export|native-workflow-name|native-workflow-pipeline|native-workflow-switch|native-policy-help|native-workflow-references|native-workflow-profiles|native-source-section|Importer un workflow|Créer un workflow|Exporter pour Moodix/,
   );
 });
-test('« Dossiers à part »: a folder a line (its name, the folder, « Parcourir », « Détecter », « ? »); « Détecter » gives back the one of the models folder, kept as no folder apart (0.6.131)', async t => {
+test('« Dossiers à part »: a folder a line (its name, the folder, « Localiser », « Détecter », « ? »); « Détecter » gives back the one of the models folder, kept as no folder apart (0.6.131)', async t => {
   const f = await setup(t);
-  // The page: seven lines in sight, no folded block, no framed button.
-  const block = html.slice(html.indexOf('data-settings-section="Dossiers à part"'), html.indexOf('id="settings-panel-workflows"'));
+  // The page: seven lines in sight, no folded block, no framed button. (0.6.650) In Modèles › Localiser mes modèles,
+  // their button says « Localiser ».
+  const block = html.slice(html.indexOf('data-settings-section="Dossiers à part"'), html.indexOf('id="settings-panel-cloud"'));
   assert.doesNotMatch(block, /<details|native-folders-apart|Parcourir…|class="secondary"/);
   const lines = [
     ...block.matchAll(
-      /<div class="set-line set-file set-folder"><label class="set-name" for="([a-z-]+)">([^<]+)<\/label><input id="\1" spellcheck="false" placeholder="[^"]+"><button id="\1-browse" type="button" class="set-act" aria-label="[^"]+">Parcourir<\/button><button id="\1-detect" type="button" class="set-act" aria-label="[^"]+">Détecter<\/button><span id="\1-help" class="help-tip set-help" tabindex="0" role="img">\?<\/span><\/div>/g,
+      /<div class="set-line set-file set-folder"><label class="set-name" for="([a-z-]+)">([^<]+)<\/label><input id="\1" spellcheck="false" placeholder="[^"]+"><button id="\1-browse" type="button" class="set-act" aria-label="[^"]+">Localiser<\/button><button id="\1-detect" type="button" class="set-act" aria-label="[^"]+">Détecter<\/button><span id="\1-help" class="help-tip set-help" tabindex="0" role="img">\?<\/span><\/div>/g,
     ),
   ].map(match => match[2]);
   assert.deepEqual(lines, ['Modèles de diffusion', 'VAE', 'LoRA', 'Encodeurs de texte', 'Tokenizers', 'Modèles d’agrandissement', 'Agrandisseurs de latents']);

@@ -299,7 +299,7 @@ test('without a build for the card, « Carte graphique » says where to install 
   const { dictation } = await setup(t);
   const { card } = await dictation.status();
   assert.equal(card.available, false);
-  assert.match(card.reason, /Paramètres › Mise à jour › Composants/);
+  assert.match(card.reason, /Paramètres › Application › Ordinateur et moteurs/);
   await dictation.save({ place: 'gpu' });
   await dictation.transcribe(wav(1));
   assert.match(said(dictation, 'Lancé')[0].command, /b200-cpu/);
