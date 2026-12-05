@@ -4881,6 +4881,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await settingsInterface();
     await settingsApplication();
+    await settingsGeneration();
     await js(`document.getElementById('settings-tab-ai').click()`);
   }
   /**
@@ -4999,8 +5000,8 @@ try {
   }
   /**
    * (0.6.664) Génération, the groups of the maquette with the words and bubbles of the application; the two settings
-   * that left (« Activer la génération locale », « Demander avant de remplacer un personnage ») gone. Each setting
-   * keeps its value: one changed and saved is read back as it was saved, then put back.
+   * that left (« Activer la génération locale », « Demander avant de remplacer un personnage ») gone. (That each one
+   * keeps its value is looked at last, settingsKept: a save there changes what the steps after would see.)
    */
   async function settingsGeneration() {
     await run('Génération : les groupes de la maquette, une bulle par réglage, le Watermark', () =>
@@ -5014,9 +5015,21 @@ try {
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
       })()`), { within: 2500 });
+  }
+  /**
+   * (0.6.664) Each setting keeps its value: one of Génération changed and saved is read back as it was saved after
+   * the settings opened again, then put back. Last of all, after every other step: a save restarts what the settings
+   * hold, and the steps after it would see that.
+   */
+  async function settingsKept() {
     const field = `document.getElementById('generation-review-images')`;
     let before = null;
+    if (!(await click('#settings-open'))) return;
+    await until(dialog('settings'), 2000);
+    await click('#settings-tab-generation');
     await run('Génération : un réglage changé et enregistré garde sa valeur', async () => {
+      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
+      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
       before = await js(`${field}.checked`);
       await js(`(() => { ${field}.click(); return true; })()`);
       if (!(await click('#save-config'))) return false;
@@ -5026,6 +5039,8 @@ try {
       return click('#settings-tab-generation');
     }, () => js(`${field}.checked === ${!before} && document.getElementById('generation-auto-video').checked === true`), { within: 4000 });
     await run('Génération : remis comme avant', async () => {
+      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
+      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
       await js(`(() => { ${field}.click(); return true; })()`);
       if (!(await click('#save-config'))) return false;
       await until(noDialog, 5000);
@@ -5033,6 +5048,7 @@ try {
       await until(dialog('settings'), 2000);
       return click('#settings-tab-generation');
     }, () => js(`${field}.checked === ${before}`), { within: 4000 });
+    await key('Escape', 'Escape', 27);
   }
   /**
    * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
@@ -6441,6 +6457,7 @@ try {
   // (0.6.601) The start in the window of Moodix, then the first launch decided once.
   await startScene();
   await firstLaunchKept();
+  await settingsKept();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (PERF) {
     // One line a step for whoever reads the numbers (a file, a chart), then the slow ones in words.

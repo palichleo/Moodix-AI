@@ -330,9 +330,10 @@ test('a film being assembled is an occupation: no relaunch, no closing « if idl
   const exporting = 'La Bobine exporte un film. Attendez sa fin.';
   refused = await call('generation/config', { ...boot.generation, pythonPath: 'C:/autre/python.exe' });
   assert.deepEqual([refused.status, refused.body.error], [409, exporting]);
-  // The settings of the page: refused only for what closes the engine (another Python, generation switched off).
+  // The settings of the page: refused only for what closes the engine (another Python). (0.6.664) Generation is no
+  // longer switched off: asked so, it stays on, and nothing closes.
   refused = await call('settings', { config: boot.config, generation: { ...boot.generation, enabled: false } });
-  assert.deepEqual([refused.status, refused.body.error], [409, exporting]);
+  assert.deepEqual([refused.status, refused.body.generation?.enabled], [200, true]);
   assert.equal((await call('settings', { config: boot.config, generation: boot.generation })).status, 200);
   // Still there, and the film is made.
   free();

@@ -1358,11 +1358,10 @@ test('the page of a model has no « Fixe » nor « Assistant » to press and say
 test('Paramètres closed without « Enregistrer »: every field of Génération it saves is watched, a change of one alone is asked about', () => {
   // (0.6.94) Six were not: « Demander avant de remplacer un personnage » and five folders.
   // What « Enregistrer » sends of Génération (native-workflow-ui.mjs, values() and folderControls).
+  // (0.6.664) « Activer la génération locale » and « Demander avant de remplacer un personnage » left the settings.
   const saved = [
-    'generation-enabled',
     'generation-auto',
     'generation-auto-video',
-    'generation-confirm-replace',
     'generation-review-images',
     'generation-smart-enrich',
     'generation-review',

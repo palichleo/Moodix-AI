@@ -240,7 +240,6 @@ export function setupNativeWorkflows(options) {
         if (
           root === $('settings-form') &&
           ![
-            'generation-enabled',
             'generation-auto',
             'generation-auto-video',
             'generation-review-images',
@@ -338,10 +337,12 @@ export function setupNativeWorkflows(options) {
     // 100 generations a message, imposed by the server; the Python of before, kept as it is (its
     // setting left the interface: parametres-maquette.md).
     return {
-      enabled: $('generation-enabled').checked,
+      // (0.6.664) No longer settings (the server keeps them so): local generation on, no question before a
+      // character is replaced.
+      enabled: true,
       autoAllow: $('generation-auto').checked,
       autoAllowVideos: $('generation-auto-video').checked,
-      confirmReplacements: $('generation-confirm-replace')?.checked === true,
+      confirmReplacements: false,
       reviewImages: $('generation-review-images').checked,
       // (0.6.589) On unless its box is there and unticked.
       smartEnrich: $('generation-smart-enrich')?.checked !== false,
@@ -757,10 +758,8 @@ export function setupNativeWorkflows(options) {
     if (config) {
       state.generation = config;
       if (settings) {
-        $('generation-enabled').checked = config.enabled;
         $('generation-auto').checked = config.autoAllow;
         $('generation-auto-video').checked = config.autoAllowVideos !== false;
-        if ($('generation-confirm-replace')) $('generation-confirm-replace').checked = config.confirmReplacements === true;
         $('generation-review-images').checked = config.reviewImages === true;
         if ($('generation-smart-enrich')) $('generation-smart-enrich').checked = config.smartEnrich !== false;
         $('generation-review').checked = config.reviewVideos === true;

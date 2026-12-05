@@ -6480,12 +6480,8 @@ const settingsGuard = setupSettingsGuard({
     fields: [
       'global-instructions',
       'engine-path',
-      'generation-enabled',
       'generation-auto',
       'generation-auto-video',
-      // (0.6.94) Saved by « Enregistrer » like the others (native-workflow-ui.mjs, values()): changed
-      // alone, the settings closed without a question and the change was lost.
-      'generation-confirm-replace',
       'generation-review-images',
       'generation-smart-enrich',
       'generation-review',
