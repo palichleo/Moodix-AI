@@ -270,6 +270,9 @@ export function details(record, media, { file = '', place = '' } = {}) {
       label: 'Ajouté au prompt (caméra)',
       text: parameters.camera_prompt || cameraSentence(parameters.camera),
     });
+  // (0.6.690) The « Toujours » of the Distribution its take of the bobine was given (lib/tool-runtime.mjs, cast_prompt).
+  if (typeof parameters.cast_prompt === 'string' && parameters.cast_prompt.trim())
+    lines.push({ key: 'cast-prompt', label: 'Ajouté au prompt (distribution)', text: parameters.cast_prompt });
   if (record?.analysis?.text)
     lines.push({ key: 'analysis', label: 'Analyse du modèle', text: String(record.analysis.text) });
   if (file) lines.push({ key: 'file', label: 'Fichier', value: file, mono: true, ...(place ? { title: place } : {}) });

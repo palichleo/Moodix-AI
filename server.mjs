@@ -73,6 +73,7 @@ import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
 import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
 import { MontageSounds } from './lib/montage-sounds.mjs';
+import { Distribution } from './lib/distribution.mjs';
 import { takeSeconds } from './public/take-length.mjs';
 import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs';
 import { ReelExports, cpuEncoder, enginePython, galleryTakes } from './lib/reel-export.mjs';
@@ -110,6 +111,8 @@ const staticFiles = new Map([
   ['/contact-sheet.mjs', ['contact-sheet.mjs', 'text/javascript; charset=utf-8']],
   ['/unexpected-errors.mjs', ['unexpected-errors.mjs', 'text/javascript; charset=utf-8']],
   ['/moodix.css', ['moodix.css', 'text/css; charset=utf-8']],
+  ['/distribution.css', ['distribution.css', 'text/css; charset=utf-8']],
+  ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
   // « Salle obscure » (0.6.0): the room behind the page, its two fonts, the tile of its dithering.
   ['/room.mjs', ['room.mjs', 'text/javascript; charset=utf-8']],
   ['/fonts/Gloock-latin.woff2', ['fonts/Gloock-latin.woff2', 'font/woff2']],
@@ -121,6 +124,7 @@ const staticFiles = new Map([
   ['/studio-explain.mjs', ['studio-explain.mjs', 'text/javascript; charset=utf-8']],
   ['/montage.mjs', ['montage.mjs', 'text/javascript; charset=utf-8']],
   ['/montage-model.mjs', ['montage-model.mjs', 'text/javascript; charset=utf-8']],
+  ['/distribution-model.mjs', ['distribution-model.mjs', 'text/javascript; charset=utf-8']],
   ['/montage-arrange.mjs', ['montage-arrange.mjs', 'text/javascript; charset=utf-8']],
   ['/take-length.mjs', ['take-length.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-search.mjs', ['settings-search.mjs', 'text/javascript; charset=utf-8']],
@@ -489,6 +493,8 @@ export async function createApplication({
   const studioPresets = new StudioPresets(join(dataDir, 'studio-presets.json'));
   // (0.6.136) The montages of the projects: films laid by hand from their takes (lib/montages.mjs).
   const montages = new Montages({ dir: join(dataDir, 'montages') });
+  // (0.6.690) The Distribution of the projects: their characters and places (lib/distribution.mjs).
+  const distribution = new Distribution({ dir: join(dataDir, 'distribution') });
   // (0.6.517) The sounds brought from the computer for the bobines, kept beside them: no take, never in the gallery.
   const montageSounds = new MontageSounds({
     dir: join(dataDir, 'montages'),
@@ -1997,6 +2003,9 @@ export async function createApplication({
         if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw problem('Bobine invalide.');
         return send(200, await reels.status(projectId(requestURL.searchParams.get('project')), id));
       }
+      // (0.6.690) The Distribution of a project: its characters and places (lib/distribution.mjs).
+      if (req.method === 'GET' && path.startsWith('/api/distribution/'))
+        return send(200, await distribution.read(projectId(decoded(path.slice('/api/distribution/'.length)))));
       if (req.method === 'GET' && path.startsWith('/api/montages/')) {
         const [project, id, more] = path.slice('/api/montages/'.length).split('/').map(decoded);
         if (more !== undefined) throw problem('Bobine introuvable.', 404);
@@ -2146,6 +2155,12 @@ export async function createApplication({
           throw problem('Bobine invalide.');
         return send(202, { state: reels.schedule(projectId(body.project), body.id) });
       }
+      // (0.6.690) A character or a place added, changed or taken out of the Distribution of a project.
+      if (path === '/api/distribution/save') {
+        if (projectId(body?.project) !== 'inbox') await projects.require(body.project);
+        return send(200, await distribution.save(body.project, body.member));
+      }
+      if (path === '/api/distribution/remove') return send(200, await distribution.remove(body?.project, body?.id));
       if (path === '/api/montages/remove') return send(200, await montages.remove(body.project, body.id));
       // (0.6.442) A bobine of the corbeille back where it was set aside, in a project that is still there.
       if (path === '/api/montages/restore') {
@@ -3123,10 +3138,12 @@ export async function createApplication({
             const record = takes.find(run => run.id === source?.runId && run.conversationId === source?.conversationId);
             return record ? takeSeconds(record) : null;
           };
+        // (0.6.690) The characters and places of the project: the texts it writes name them, their pictures join.
+        const cast = (await distribution.read(project).catch(() => ({ members: [] }))).members;
         const held = holdChat(res);
         try {
           const made = await arrangePlan(
-            { montage, takes, lengthOf, request, previous, preferences: instructions },
+            { montage, takes, lengthOf, request, previous, preferences: instructions, cast },
             { engine: chat, signal: held.signal, timeoutMs: enrichTimeoutMs },
           );
           if (!made.arrangement) throw problem(made.reason, 502);
@@ -3457,6 +3474,8 @@ export async function createApplication({
           await resources.moveProject(body.id, 'inbox');
           // (0.6.289) And its bobines their takes: left in the folder of a project gone, nothing listed them any more.
           await montages.moveProject(body.id, 'inbox');
+          // (0.6.690) And its Distribution its takes.
+          await distribution.moveProject(body.id, 'inbox');
           await projects.remove(body.id);
           return send(200, { deleted: body.id, moved });
         } finally {

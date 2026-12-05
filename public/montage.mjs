@@ -34,6 +34,7 @@ import { fluxStart, takeFlux } from './take-flux.mjs';
 import { DICTATING } from './dictation.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { filmSummary } from './studio-explain.mjs';
+import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -314,6 +315,13 @@ export function setupMontage({
     if (!answer.ok) throw Error('Le film de cette prise n’a pas pu être lu (' + answer.status + ').');
     return answer.json();
   },
+  // (0.6.690) La Distribution du projet (public/distribution.mjs) : ses membres, null tant qu'ils ne sont pas lus, et son
+  // panneau, dessiné dans l'onglet « Distribution » à côté de « Prises » ({ body, count, tools, carried }).
+  cast: castMembers = () => null,
+  castPanel = null,
+  // (0.6.690) Le modèle d'images qui compose l'image de début d'une prise à partir de son lieu et de ses personnages
+  // (Qwen-Image-Edit : une image à modifier, deux autres images) : { id, name, unavailable }, ou null.
+  composer = () => null,
 }) {
   let root = null,
     filRoot = null,
@@ -330,6 +338,8 @@ export function setupMontage({
     sought = null,
     // (0.6.600, AtelierTri) « Tout ⌄ » unfolds Tout · Images · Vidéos · Sons · 3D under the head of the Prises.
     sorting = false,
+    // (0.6.690) La colonne de droite : « Prises » ('takes') ou « Distribution » ('cast'). Gardé tant que la page vit.
+    side = 'takes',
     // (0.6.600, lot 5) The model of sound last chosen for a sound to create: the next one is made with it.
     lastSound = null,
     // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
@@ -885,6 +895,13 @@ export function setupMontage({
     failed.clear();
     // (0.6.181) A take made for it while no page was there: at its place.
     layMissed();
+    // (0.6.690) Ses prises à créer suivent la Distribution du projet telle qu'elle est maintenant.
+    const recastNow = recast(montage);
+    if (recastNow !== montage) {
+      montage = recastNow;
+      pending = true;
+      saving = timers.set(() => void keep(), saveDelay);
+    }
     // (0.6.517) Its sounds brought from the computer, when one is not known here yet.
     await soundsOf(place);
   }
@@ -1090,6 +1107,8 @@ export function setupMontage({
   }
   /** A change shown at once, kept a moment later. */
   function settle(next, { select, sliding = false, still = false } = {}) {
+    // (0.6.690) Chaque prise à créer suit sa Distribution : les images de ceux que son texte nomme dans ses sujets.
+    next = recast(next);
     // Another shape of film: the preview takes it. Anything else leaves the preview and the takes as they are.
     const reshaped = next.format !== montage.format || next.width !== montage.width || next.height !== montage.height,
       // (0.6.154) Another name (« Annuler » after « Renommer »): the fil says it.
@@ -1926,6 +1945,8 @@ export function setupMontage({
 
   // The blocks -------------------------------------------------------------------------------------
   function takes() {
+    // (0.6.690) L'onglet « Distribution » : les personnages et les lieux du projet (public/distribution.mjs).
+    if (side === 'cast' && castPanel) return castBlock();
     const { section, body } = block('is-settings', 'montage-takes'),
       all = runs() ?? [],
       // (0.6.458, Bobine Pro, B01) At the right of its head: the search, then the grid or the list. Its icon says the
@@ -1954,7 +1975,7 @@ export function setupMontage({
         redrawTakes();
         live.sortTool?.focus?.({ preventScroll: true });
       }, 'tries-down'),
-      headRow = headOf('Prises', all.length, {
+      headRow = castPanel ? sideHead(all.length, [seek, shape, sort]) : headOf('Prises', all.length, {
         named: 'montage-label',
         counted: 'montage-count',
         tools: [seek, shape, sort],
@@ -1981,6 +2002,186 @@ export function setupMontage({
     fillTakes(grid, all);
     body.append(headRow, ...(sought === null ? [] : [seekField()]), filters, grid);
     return section;
+  }
+  // La Distribution -------------------------------------------------------------------------------------------------
+  /**
+   * (0.6.690, maquette « Distribution », D1) La tête de la colonne de droite quand le projet a une Distribution : deux
+   * onglets, « Prises 6 » et « Distribution 4 », celui qui est montré en clair ; les outils de celui-ci à droite.
+   */
+  function sideHead(count, tools) {
+    const row = node('div', 'bobine-panel-head bobine-side-head'),
+      tabs = node('span', 'bobine-side-tabs');
+    tabs.setAttribute('role', 'tablist');
+    const tab = (which, name, number, named, counted) => {
+      const control = node('button', 'bobine-side-tab' + (side === which ? ' is-on' : ''));
+      control.type = 'button';
+      control.setAttribute('role', 'tab');
+      control.setAttribute('aria-selected', String(side === which));
+      control.dataset.side = which;
+      control.append(node('span', 'bobine-panel-name ' + named, name), node('span', 'bobine-panel-count ' + counted, String(number)));
+      control.onclick = () => {
+        if (side === which) return;
+        side = which;
+        redrawTakes();
+        root?.querySelector?.(`.bobine-side-tab[data-side="${which}"]`)?.focus?.({ preventScroll: true });
+      };
+      return control;
+    };
+    tabs.append(tab('takes', 'Prises', count, 'montage-label', 'montage-count'), tab('cast', 'Distribution', castPanel.count(), 'bobine-cast-label', 'bobine-cast-count'));
+    row.append(tabs);
+    if (tools.length) {
+      const box = node('span', 'bobine-panel-tools');
+      box.append(...tools);
+      row.append(box);
+    }
+    return row;
+  }
+  /** (0.6.690) La colonne « Distribution » : sa tête, puis les Personnages et les Lieux (public/distribution.mjs). */
+  function castBlock() {
+    const { section, body } = block('is-settings', 'montage-takes bobine-cast');
+    section.setAttribute('aria-label', 'Distribution du projet');
+    body.append(sideHead((runs() ?? []).length, castPanel.tools?.() ?? []), castPanel.body());
+    return section;
+  }
+  /** (0.6.690) La bobine dont les prises à créer suivent la Distribution (rien tant qu'elle n'est pas lue). */
+  const recast = next => recastMontage(next, castMembers());
+  /** (0.6.690) Ceux de la Distribution qu'une prise à créer contient, comme le panneau de création les montre. */
+  function castView(plan) {
+    return castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? []).map(member => ({
+      id: member.id,
+      kind: member.kind,
+      name: member.name,
+      picture: castPictureOf(member),
+      always: member.always,
+    }));
+  }
+  /** (0.6.690) Ce qu'une prise à créer envoie de sa Distribution : [{ name, always }] de ceux qui ont une ligne « Toujours ». */
+  function castArgs(plan) {
+    if (!plan || !isTodo(plan)) return null;
+    const said = castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? [])
+      .filter(member => member.always)
+      .map(member => ({ name: member.name, always: member.always }));
+    return said.length ? said : null;
+  }
+  /** (0.6.690) Combien de prises de la bobine contiennent chaque membre : les prises à créer par leur distribution, les prises faites par leur texte. */
+  function castUses() {
+    const members = castMembers() ?? [],
+      counts = new Map();
+    if (!montage || !members.length) return counts;
+    for (const plan of montage.plans) {
+      const found = isTodo(plan) ? castOf(plan.todo.prompt, plan.todo.cast, members) : castOf(recordOf(plan.source)?.prompt ?? '', null, members);
+      for (const member of found) counts.set(member.id, (counts.get(member.id) ?? 0) + 1);
+    }
+    return counts;
+  }
+  /** (0.6.690) Posé à la main sur une prise à créer (une carte glissée sur elle, le « + » du panneau) : une étape d'« Annuler ». */
+  function castInto(id, member) {
+    const plan = itemOf(id);
+    if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return false;
+    const given = plan.todo.cast?.given;
+    change(withItemTodo(id, { ...castWith(plan.todo.cast, member), ...(given ? { given } : {}) }), { select: id });
+    return true;
+  }
+  /** (0.6.690) Retiré à la main d'une prise à créer, même si son texte le nomme. */
+  function castOutOf(id, member) {
+    const plan = itemOf(id);
+    if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return false;
+    const given = plan.todo.cast?.given;
+    change(withItemTodo(id, { ...castWithout(plan.todo.cast, member), ...(given ? { given } : {}) }), { select: id });
+    return true;
+  }
+  /**
+   * (0.6.690, « Comment le lieu tient avec LTX 2.5 ») Ce que « Composer l'image de début » ferait pour une prise à créer :
+   * le lieu de sa distribution en image à modifier, deux de ses personnages en autres images, par le modèle `composer`
+   * (Qwen-Image-Edit). { place, people, tool }, ou { reason } quand il ne le peut pas.
+   */
+  function composition(id) {
+    const plan = itemOf(id);
+    if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return { reason: 'Ce n’est pas une prise à créer de la bobine.' };
+    if (plan.todo.suite) return { reason: 'Une suite part de la fin de sa vidéo : elle n’a pas d’image de début.' };
+    const cast = castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? []).filter(member => recordOf(castPictureOf(member))),
+      place = cast.find(member => member.kind === 'place'),
+      people = cast.filter(member => member.kind !== 'place').slice(0, 2);
+    if (!place) return { reason: 'Aucun lieu de la distribution, avec son image, dans cette prise.' };
+    const tool = composer();
+    if (!tool) return { reason: 'Il faut Qwen-Image-Edit pour composer l’image de début.' };
+    if (tool.unavailable) return { reason: `${tool.name} : ${tool.unavailable}` };
+    return { place, people, tool };
+  }
+  /**
+   * (0.6.690) L'image de début composée, puis posée au début de la prise à créer : le lieu y est, ses personnages aussi,
+   * et le modèle vidéo garde leurs visages par ses cases « Sujet ». Une étape d'« Annuler » ; rien n'est posé sans image.
+   */
+  async function composeStart(id) {
+    if (busy() || !create || heldOutside()) return null;
+    const wanted = composition(id);
+    if (wanted.reason) return void notice(wanted.reason), null;
+    const plan = itemOf(id),
+      input = member => inputOf(recordOf(castPictureOf(member))),
+      args = {
+        prompt: composePrompt(plan.todo.prompt, wanted.place, wanted.people),
+        intention: 'Image de début d’une prise de la bobine, composée de sa distribution.',
+        workflow: wanted.tool.id,
+        source: input(wanted.place),
+        ...(wanted.people.length ? { reference: wanted.people.map(input) } : {}),
+        format: montage.format,
+      };
+    stop();
+    await keep();
+    failed.delete(id);
+    making = { id, label: 'Composition de l’image de début…', fraction: null, preview: null, time: '' };
+    chosen = id;
+    draw();
+    let record = null,
+      problem = '',
+      refused = null,
+      halted = false;
+    try {
+      record = await create(
+        { verb: 'create_image', args, size: filmSize() },
+        {
+          onProgress: (label, fraction, preview, time) => {
+            if (!making) return;
+            Object.assign(making, {
+              label: label || making.label,
+              time: time || making.time,
+              fraction: Number.isFinite(fraction) ? fraction : making.fraction,
+            });
+            sayMaking(id);
+          },
+        },
+      );
+      if (!record) problem = 'la composition n’a pas pu commencer.';
+    } catch (error) {
+      if (error?.refused) refused = String(error.message ?? '');
+      else if (error?.stopped) halted = true;
+      else problem = error.message;
+    }
+    making = null;
+    if (record) {
+      const laid = withPhotoIn(montage, record, id, 'start');
+      if (laid.montage !== montage) {
+        remember(montage);
+        montage = recast(laid.montage);
+        pending = true;
+        await keep();
+      } else if (laid.reason) notice(laid.reason);
+    } else if (refused !== null) {
+      if (refused) notice(refused);
+    } else if (!halted) failed.set(id, problem.charAt(0).toUpperCase() + problem.slice(1));
+    draw();
+    return record;
+  }
+  /** (0.6.690) La bobine où la prise à créer `id` garde `cast` comme sa distribution. */
+  function withItemTodo(id, cast) {
+    return {
+      ...montage,
+      plans: montage.plans.map(plan => {
+        if (plan.id !== id) return plan;
+        const { cast: _cast, ...todo } = plan.todo;
+        return { ...plan, todo: Object.keys(cast).length ? { ...todo, cast } : todo };
+      }),
+    };
   }
   /** (0.6.458) What « Prises » shows: the takes of its filter that the search finds, in a grid or in a list. */
   function fillTakes(grid, all) {
@@ -3512,6 +3713,9 @@ export function setupMontage({
     const extra = itemOf(id)?.todo?.studio?.extra ?? {};
     try {
       args = argsOf({ ...wanted, extra }, familyOf(itemOf(id)));
+      // (0.6.690) La ligne « Toujours » de ceux qu'elle contient, ajoutée à son prompt par le serveur.
+      const said = castArgs(itemOf(id));
+      if (said) args.cast = said;
     } catch (error) {
       failed.set(id, error.message);
       return null;
@@ -3722,7 +3926,7 @@ export function setupMontage({
       if (!written) throw new Error('Moodix AI n’a rien écrit.');
       writing = null;
       remember(montage);
-      montage = withItemChanged(montage, id, { prompt: written });
+      montage = recast(withItemChanged(montage, id, { prompt: written }));
       pending = true;
       await keep();
       return true;
@@ -4035,7 +4239,7 @@ export function setupMontage({
         if (writing !== mine) return;
         if (!written) throw new Error('Moodix AI n’a rien écrit.');
         remember(montage, mine);
-        montage = withItemChanged(montage, id, { prompt: written });
+        montage = recast(withItemChanged(montage, id, { prompt: written }));
         pending = true;
         done++;
       } catch (error) {
@@ -4322,7 +4526,7 @@ export function setupMontage({
       remember(before);
       // (0.6.461) The takes it lays are made with the model last chosen. (0.6.510) Those of a film of the Chat with
       // the model the Chat proposes its videos with, LTX 2.5 (his answer of 28/11): each card keeps its list.
-      montage = fromChat ? chatStamped(result.montage, before) : stamped(result.montage, before);
+      montage = recast(fromChat ? chatStamped(result.montage, before) : stamped(result.montage, before));
       pending = true;
       // (Done: the field is empty for the next one. Nothing laid, its words stay to be said otherwise.)
       wish = '';
@@ -4927,6 +5131,23 @@ export function setupMontage({
               });
               piece.append(faces);
             }
+            // (0.6.690) Un personnage ou un lieu de la Distribution glissé sur elle : il y est, posé à la main.
+            piece.ondragover = event => {
+              if (!castPanel?.carried?.()) return;
+              event.preventDefault?.();
+              event.stopPropagation?.();
+              if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+              piece.classList?.add?.('is-cast-target');
+            };
+            piece.ondragleave = () => piece.classList?.remove?.('is-cast-target');
+            piece.ondrop = event => {
+              const member = castPanel?.carried?.();
+              if (!member) return;
+              event.preventDefault?.();
+              event.stopPropagation?.();
+              piece.classList?.remove?.('is-cast-target');
+              castInto(item.id, member.id);
+            };
             // (0.6.152, capture 74) Made in parts: where each part after the first begins, a suite.
             const { count, seconds: each } = partsOf(item, limits(item));
             for (let part = 1; part < count; part++) {
@@ -5581,6 +5802,8 @@ export function setupMontage({
     show({ sync: false });
     fitBar();
     tellElement();
+    // (0.6.690) Le nombre de prises de chaque carte de la Distribution suit la bobine.
+    if (side === 'cast') castPanel?.redraw?.();
   }
   /**
    * The focus put back on what replaces `was` in `part` (the same take, the same control), else on the
@@ -5684,6 +5907,9 @@ export function setupMontage({
       photos: { start: plan.photos?.start ?? null, end: plan.photos?.end ?? null },
       subjects: plan.todo.subjects ?? [],
       studio: plan.todo.studio ?? null,
+      // (0.6.690) Ceux de la Distribution qu'elle contient, et la phrase ajoutée à son prompt pour eux.
+      cast: castView(plan),
+      castSentence: castSentence(castOf(plan.todo.prompt, plan.todo.cast, castMembers() ?? [])),
       failed: failed.get(id) ?? '',
       format: montage.format,
       size: { width: montage.width, height: montage.height },
@@ -6050,6 +6276,28 @@ export function setupMontage({
     /** Leaving the page: nothing goes on playing, what is not kept yet is. */
     /** (0.6.600, lot 4) The take to create set in the panel of creation, and what the panel does with it. */
     element: id => elementOf(id),
+    /** (0.6.690) La Distribution du projet a changé (lue, un membre ajouté, changé, retiré) : les prises à créer la suivent. */
+    castChanged() {
+      if (!root || !montage) return;
+      const next = recast(montage);
+      if (next !== montage && !refusal()) settle(next);
+      if (side === 'cast') redrawTakes();
+      else if (parts?.takes) redrawTakes();
+    },
+    /** (0.6.690) Combien de prises de la bobine contiennent chaque membre : Map id → nombre. */
+    castUses: () => castUses(),
+    /** (0.6.690) Un membre posé à la main sur une prise à créer, ou retiré d'elle. */
+    castInto: (id, member) => castInto(id, member),
+    /** (0.6.690) « Composer l'image de début » d'une prise à créer : ce qu'il ferait ({ place, people, tool }) ou pourquoi pas ({ reason }). */
+    composition: id => composition(id),
+    composeStart: id => composeStart(id),
+    castOutOf: (id, member) => castOutOf(id, member),
+    /** (0.6.690) La colonne de droite sur « Distribution » ('cast') ou « Prises » ('takes'). */
+    showSide(which) {
+      if (side === which || (which === 'cast' && !castPanel)) return;
+      side = which;
+      redrawTakes();
+    },
     editElement: (id, patch) => editElement(id, patch),
     createElement: (id, options) => createElement(id, options),
     releaseElement: () => releaseElement(),
