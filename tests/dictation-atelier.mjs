@@ -280,10 +280,10 @@ test('another take looked at: the piece said before is written at once; sent, on
   assert.deepEqual([fake.atelier.state(), fake.dictation.busy()], ['idle', false]);
   assert.ok(fake.tracks.every(track => track.stopped) && fake.contexts[0].state === 'closed');
   assert.deepEqual(fake.notices, []);
-  // Followed by the watchers from its first instant to its end.
+  // Followed by the watchers from its first instant to its end (0.6.710: and when the server said what it is, idle).
   assert.deepEqual(
     fake.seen.filter((state, index) => state !== fake.seen[index - 1]),
-    ['starting', 'listening', 'writing', 'idle'],
+    ['idle', 'starting', 'listening', 'writing', 'idle'],
   );
 
   // Sent while a piece before is still being written: it is waited for too, and the words come back in their order.
@@ -618,4 +618,11 @@ test('a browser that does not bring the microphone to 16 kHz: each piece brought
     seconds: 1,
     parts: [{ context: null, text: 'Un phare dans la nuit.' }],
   });
+});
+
+test('(0.6.710) the dictation of the conversation is told when the server says the dictation is not here: greyed, why', async () => {
+  const { dictation, atelier, seen } = atelierOn({ status: { installed: false } });
+  assert.equal(atelier.why(), '');
+  await dictation.refresh();
+  assert.deepEqual([seen.length > 0, atelier.why()], [true, UNAVAILABLE]);
 });

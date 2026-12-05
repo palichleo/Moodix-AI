@@ -4638,7 +4638,8 @@ try {
    * box, at its cursor; Échap lets it go, nothing written. Ends in the Studio, in Image, as it began.
    */
   async function dictationSteps() {
-    const bobineMic = '#bobine-view .bobine-ask-field .dictation-mic.in-bobine',
+    // (0.6.710) The dictation of the conversation, at the right of its pill (no field of the arrangeur in the fil).
+    const bobineMic = '.conv-corner > .conv-dictate',
       chatStrip = '#chat-form .composer-options.is-dictating > .dictation-strip.in-chat';
     await run('Dictée : le micro du chat, à gauche de la flèche', () => click('#chat-open'), () =>
       js(`(() => {
@@ -4647,15 +4648,14 @@ try {
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return Math.round(a.width) === 34 && Math.round(a.height) === 34 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
-    await run('Dictée : le micro de la Bobine, entre sa demande et sa flèche', () => click('#studio-open'), () =>
+    await run('Dictée : le micro de la conversation, à droite de sa pastille, grisé', () => click('#studio-open'), () =>
       js(`(() => {
-        const box = document.querySelector('#bobine-view .bobine-ask-field'), parts = box ? [...box.children] : [], at = parts.findIndex(part => part.matches('.dictation-mic.in-bobine'));
-        if (document.body.dataset.view !== 'studio' || at < 1 || !parts[at - 1].matches('.bobine-ask-words') || !parts[at + 1]?.matches('.bobine-ask-send')) return false;
-        const a = parts[at].getBoundingClientRect(), b = parts[at + 1].getBoundingClientRect();
-        // (0.6.460, Bobine Pro, B06) 30 px, as its arrow.
-        return Math.round(a.width) === 30 && Math.round(a.height) === 30 && ${beside('a', 'b')} && parts[at].getAttribute('aria-disabled') === 'true';
+        const mic = document.querySelector(${said(bobineMic)}), pill = document.getElementById('agent-open');
+        if (document.body.dataset.view !== 'studio' || !mic || !pill || document.querySelector('#bobine-fil .bobine-ask')) return false;
+        const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
+        return ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2500 });
-    // Without its model, a click says why.
+    // Without its model, a click says why (its bubble).
     await run('Dictée : sans son modèle, elle dit pourquoi', () => click(bobineMic), () =>
       js(`document.getElementById('notice').hidden === false && document.getElementById('notice-text').textContent === ${said(UNAVAILABLE)}`), { within: 2000 });
     await click('#notice-close');
@@ -4757,43 +4757,8 @@ try {
       { within: 2000 },
     );
     await emptied('#prompt');
-    dictationSaid = 'Invente la suite.';
-    // (0.6.455) A beep heard first here too (a bar raised), as in the Studio below.
-    await run(
-      // (0.6.514) Its arrow lit while it listens: a press would end it, then ask (askPressed).
-      'Dictée (Bobine) : sa bande à la place de la demande, la flèche transcrit et envoie',
-      async () => {
-        if (!(await click('#studio-open'))) return false;
-        // (The Bobine shown a moment after its click: under the Studio since 0.6.600, its demand in the fil.)
-        if ((await until(() => js(`document.body.dataset.view === 'studio' && Boolean(document.querySelector(${said(bobineMic)})?.getClientRects().length)`), 2500)) !== true) return false;
-        if (!(await emptied('#bobine-view .bobine-ask-words'))) return false;
-        return tap(bobineMic);
-      },
-      () =>
-        js(`(() => {
-          const box = document.querySelector('#bobine-view .bobine-ask-field.is-dictating'), strip = box?.querySelector(':scope > .dictation-strip.in-bobine'), mic = box?.querySelector(':scope > .dictation-mic'),
-            send = box?.querySelector(':scope > .bobine-ask-send');
-          if (!strip?.getClientRects().length || strip.nextElementSibling !== mic || !send) return false;
-          const bars = [...strip.querySelectorAll('.dictation-bars > i')];
-          return !box.querySelector('.bobine-ask-words').getClientRects().length && bars.length === 22 && bars.some(bar => parseFloat(bar.style.height) > 4) && !send.disabled &&
-            (send.dataset.tip || send.title) === ${said(SEND_NOW)} && mic.classList.contains('is-listening') && box.dataset.state === 'rest';
-        })()`),
-      { within: 4000 },
-    );
-    await run(
-      'Dictée (Bobine) : la demande écrite, sa flèche allumée',
-      async () => {
-        await wait(500);
-        return tap(bobineMic);
-      },
-      async () =>
-        dictationPosted.length === 2 &&
-        (await js(`(() => {
-          const box = document.querySelector('#bobine-view .bobine-ask-field'), field = box?.querySelector('.bobine-ask-words'), send = box?.querySelector('.bobine-ask-send');
-          return field?.value === 'Invente la suite.' && field.getClientRects().length > 0 && box.dataset.state === 'typed' && !send.disabled && !box.classList.contains('is-dictating') && !box.querySelector('.dictation-strip');
-        })()`)),
-      { within: 4000 },
-    );
+    // (0.6.710) No field of the arrangeur in the fil any more, nor its dictation: a film or a suite is dictated with the
+    // dictation of the conversation, at the right of its pill (tests/dictation-atelier.mjs).
     // « Essayer » in Paramètres › Moodix AI › Dictée, its model there: the level of the microphone in its ten segments
     // (the beeps of the browser's own), the microphones of the browser named in its list once one was allowed; its
     // second click stops it, every segment off.
@@ -5023,11 +4988,18 @@ try {
     // (The refusal of the server is what the step asks for: not an error of the page.)
     })()`), { within: 8000, allowed: /\/api\/montages\/import-sound$/ });
   await click('#notice-close');
-  // (0.6.162) What is asked to Moodix AI. (0.6.600, his choice 9 of 04/12) In the middle of the fil until the conversation
-  // is everywhere: one line, written in, its arrow lights up. Nothing is asked here.
-  await run('Bobine : demander à Moodix AI, dans le fil', () =>
-    js(`(() => { const field = document.querySelector('#bobine-fil .bobine-ask-words'); if (!field) return; field.value = 'Invente la suite.'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`), () =>
-    js(`(() => { const box = document.querySelector('#bobine-fil .bobine-ask-field'), field = box?.querySelector('.bobine-ask-words'), send = box?.querySelector('.bobine-ask-send'), fil = document.getElementById('bobine-fil'); if (!box || !field || !send || !fil) return false; const at = box.getBoundingClientRect(), row = fil.getBoundingClientRect(); return box.dataset.state === 'typed' && !send.disabled && at.top >= row.top - 1 && at.bottom <= row.bottom + 1 && at.width > 150 && at.height <= 36 && at.right <= innerWidth; })()`), { within: 1500 });
+  // (0.6.162) What is asked to Moodix AI. (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») Asked in the
+  // conversation, its small window: the fil is the project, the bobine, what is said, Annuler and Rétablir, no field nor
+  // Éclipse; Annuler and Rétablir at the right end of the row, at the right edge of the blocks.
+  await run('Bobine : le fil, sans champ de l’arrangeur ni Éclipse', async () => true, () =>
+    js(`(() => {
+      const fil = document.getElementById('bobine-fil'), steps = [...(fil?.querySelectorAll('.bobine-step') ?? [])],
+        blocks = document.querySelector('#bobine-view .montage-timeline')?.getBoundingClientRect();
+      if (!fil || steps.length !== 2 || !blocks) return false;
+      const last = steps[1].getBoundingClientRect();
+      return !fil.querySelector('.bobine-ask-field, textarea, .bobine-write') && !document.querySelector('[placeholder^="Demandez un film"]') &&
+        Math.abs(last.right - blocks.right) <= 2 && steps.every(step => step.getAttribute('aria-label'));
+    })()`));
   // (0.6.210, LOTS.md, lot 13) A take to create, laid by a click in the void of the track « Vidéo ». (0.6.600, lot 4) Set
   // in the panel of creation at once, its link at the left of the line of the model (« ↳ Début de la bobine »), the bobine
   // on the screen; « + » opens its four choices whole in the window, over the pieces, « Vidéo d’entrée » greyed (LTX 2.5
@@ -5693,22 +5665,17 @@ try {
       js(`(() => {
         const view = document.getElementById('bobine-view'), $ = selector => view.querySelector(selector),
           // (0.6.600) The takes to create on the track « Vidéo »: « À créer » is no more, each is set in the panel.
-          words = $('.bobine-said .bobine-said-words'), lines = [...view.querySelectorAll('.montage-piece.is-todo:not(.is-sound-todo)')],
+          // (0.6.710) No summary over a field of the fil: the conversation says it.
+          lines = [...view.querySelectorAll('.montage-piece.is-todo:not(.is-sound-todo)')],
           lit = view.querySelectorAll('.montage-piece[data-ai-lit] .ai-lit-mark'),
           pick = document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick'),
-          // (Under 12 px: none, but « MOODIX AI » in small capitals of 10.5 px.)
-          small = [...view.querySelectorAll('.bobine-said *')].filter(item => item.childElementCount === 0 &&
-            item.textContent.trim() && parseFloat(getComputedStyle(item).fontSize) < 12 &&
-            !item.matches('.studio-explain-who')),
           page = document.documentElement;
         return document.body.dataset.view === 'studio' && document.getElementById('atelier').dataset.screen === 'reel' && !document.querySelector('.film-card') &&
-          words?.textContent.replace(/\\s/g, ' ') === ${JSON.stringify(filmSaid)} &&
-          $('.bobine-said .studio-explain-who')?.textContent === 'Moodix AI' &&
-          $('.bobine-said-back')?.textContent.trim() === 'Chat' && !$('.bobine-ask-said') &&
+          !$('.bobine-said') && !$('.bobine-ask-field') &&
           // (Each take with LTX 2.5 by name, his answer of 28/11; this copy has no model: its download in place
           // of « Créer ».)
           lines.length === 3 && lines.every(line => line.textContent.includes('LTX 2.5')) && lit.length === 3 &&
-          !!pick?.selectedOptions[0]?.textContent && !small.length &&
+          !!pick?.selectedOptions[0]?.textContent &&
           page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
       })()`),
     { within: 8000 },
@@ -5719,19 +5686,18 @@ try {
       `(() => {
         const view = document.getElementById('bobine-view'),
           box = selector => view.querySelector(selector)?.getBoundingClientRect(), page = document.documentElement,
-          // (0.6.600) What Moodix AI said under the demand of the fil, whole in the window.
-          said = box('.bobine-said'),
+          pill = document.getElementById('agent-open')?.getBoundingClientRect(),
           lane = [...view.querySelectorAll('.montage-piece[data-ai-lit]')].map(piece => piece.getBoundingClientRect());
-        return !!said && said.top >= 0 && said.left >= 0 && said.right <= innerWidth && said.bottom <= innerHeight &&
+        return !!pill && pill.width > 0 && pill.right <= innerWidth && !box('.bobine-said') &&
           lane.length === 3 && lane.every(at => at.width > 0 && at.right <= innerWidth && at.bottom <= innerHeight) &&
           page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
       })()`,
     ),
   );
-  // « ‹ Chat » over the field: back to the conversation, its receipt.
+  // Back to the Chat (« ‹ Chat » over the field until 0.6.643): its receipt.
   await run(
     'film : le reçu dans le Chat',
-    () => click('#bobine-view .bobine-said-back'),
+    () => click('#chat-open'),
     () =>
       js(`(() => {
         const receipt = document.querySelector('#messages .film-receipt'), box = receipt?.getBoundingClientRect(),
@@ -5747,6 +5713,51 @@ try {
     { within: 5000 },
   );
   await run('film : le reçu aux quatre tailles', () => filmSizes('film-3-recu', inChat('#messages .film-receipt')));
+  // (0.6.710, Léo le 05/12, planches ConvPastille et ConvEtapes) The same request in the small window of the Studio:
+  // laid on the bobine open, by the passage of the field the fil had until 0.6.643; a block « Compris » folded, its
+  // tick, then « 3 prises créées » under it; its receipt only in the page Chat.
+  const windowFilm = `(() => {
+    const panel = document.getElementById('chat-panel'), blocks = [...panel.querySelectorAll('.compris')], block = blocks.at(-1),
+      line = block?.nextElementSibling, box = panel.getBoundingClientRect(), page = document.documentElement;
+    if (document.body.dataset.chat !== 'open' || !block || !line?.matches('.compris-done')) return false;
+    const folded = block.querySelector('.compris-folded'), at = line.getBoundingClientRect();
+    return block.dataset.state === 'done' && !folded.hidden && folded.textContent.startsWith('Compris') &&
+      folded.textContent.includes('Trois plans de 10 s') && line.textContent.trim() === '3 prises créées' &&
+      getComputedStyle(block.parentElement.querySelector('.film-receipt') ?? line).display === (block.parentElement.querySelector('.film-receipt') ? 'none' : 'flex') &&
+      document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
+      !document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write') &&
+      box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && at.width > 0 &&
+      page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
+  })()`;
+  await run(
+    'film (petite fenêtre) : demandé dans le Studio, posé sur la bobine ouverte, « 3 prises créées »',
+    async () => {
+      simulated.replies.push(
+        stream([
+          { choices: [{ delta: { content: 'Je pose le film sur la bobine.' } }] },
+          { local_tool_request: { kind: 'film', call: { ...filmCall, id: 'call-film-2' }, request: filmAsked } },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+        ]),
+      );
+      await click('#studio-open');
+      await wait(700);
+      // (A new bobine: the one of the film of the Chat keeps its three takes for the steps after these.)
+      await js(`(() => { const pick = document.querySelector('#bobine-fil .montage-pick'); pick.value = 'new'; pick.dispatchEvent(new Event('change')); })()`);
+      await wait(500);
+      if ((await js(`document.body.dataset.chat`)) !== 'open') await click('#agent-open');
+      await wait(400);
+      await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Ajoute le même film à la suite.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      return click('#send');
+    },
+    () => js(windowFilm),
+    { within: 8000 },
+  );
+  await run('film (petite fenêtre) : aux quatre tailles', () => filmSizes('film-4-fenetre', windowFilm));
+  await run('film (petite fenêtre) : Échap la replie, de retour dans le Chat', async () => {
+    await key('Escape', 'Escape', 27);
+    await wait(300);
+    return click('#chat-open');
+  }, view('chat'));
   simulated = null;
   await send('Fetch.disable');
   await run('film : nouvelle conversation après lui', () => fromMenu('#thread-conversation', '.thread-action'), () =>

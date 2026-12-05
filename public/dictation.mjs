@@ -261,7 +261,9 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       } finally {
         loading = null;
       }
-      paintAll();
+      // (0.6.710) Who follows it too (the dictation of the conversation, app.js): greyed with why once it is known, as
+      // its microphones are (« Indisponible : griser, pas cacher »).
+      changed();
       return status;
     })();
     return loading;
