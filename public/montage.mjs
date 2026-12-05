@@ -3926,7 +3926,7 @@ export function setupMontage({
       if (!written) throw new Error('Moodix AI n’a rien écrit.');
       writing = null;
       remember(montage);
-      montage = withItemChanged(montage, id, { prompt: written });
+      montage = recast(withItemChanged(montage, id, { prompt: written }));
       pending = true;
       await keep();
       return true;
@@ -4239,7 +4239,7 @@ export function setupMontage({
         if (writing !== mine) return;
         if (!written) throw new Error('Moodix AI n’a rien écrit.');
         remember(montage, mine);
-        montage = withItemChanged(montage, id, { prompt: written });
+        montage = recast(withItemChanged(montage, id, { prompt: written }));
         pending = true;
         done++;
       } catch (error) {
