@@ -1,0 +1,1227 @@
+/**
+ * (0.6.611) The window of a take, everywhere in Moodix (the Archives, the Studio, its Prises, a conversation…):
+ * claude_design, canvas « Moodix — la fenêtre d'un média » (planches Image, Plus de détails, Image 16:9, Vidéo 9:16,
+ * Objet 3D, Son, 86 prises, F4) and claude_design/fenetre-media-plan.md.
+ *
+ * Nothing moves from one take to the next: the scene (720 × 720) and the panel (360 × 720) keep their size and their
+ * place whatever the format, the arrows stand in two columns of 64 px. The whole is 1 240 × 720, made smaller in the
+ * same proportions when the page is smaller (`--media-scale`). The scene is lit by the take itself (media-light.mjs);
+ * the take at its format in a zone of 680 × 608, nothing written on it; at the top, the bars of the takes of its
+ * conversation, as stories, the newest at the left; at the foot, the bar of its actions. The panel: where it was made
+ * and « PRISE n », its prompt folded at seven lines, its essential, what it was made from, « Plus de détails », and
+ * at its foot Télécharger. ‹ › and the arrows of the keyboard go through the takes of its conversation, then to the
+ * conversation beside it. Échap or a click beside it closes it; the page behind stays in « mise au point ».
+ */
+import { comparedSource, imageCompare, loadSource } from './image-compare.mjs';
+import { dismissSettingsOnOutsideClick } from './settings-controls.mjs';
+import { setupTakePlayer, playerTime } from './take-player.mjs';
+import { takeBoxes, takeEye } from './take-eye.mjs';
+import { mountViewer } from './object-viewer.mjs';
+import { objectPicture } from './objects.mjs';
+import { tintOf } from './thumbnails.mjs';
+import { layoutCaption } from './layout-boxes.mjs';
+import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
+import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
+
+/** The size of the window at its full size: 64 + 6 + 720 + 20 + 360 + 6 + 64, and 720 high. */
+export const WINDOW = { width: 1240, height: 720 };
+/** Below this, the window is not made smaller: it scrolls. */
+const LEAST_SCALE = 0.6;
+/** The scale of the window in a page of `width` × `height`: 16 px around it at least. */
+export const windowScale = (width, height) =>
+  Math.max(LEAST_SCALE, Math.min(1, (width - 32) / WINDOW.width, (height - 32) / WINDOW.height));
+/** The zone of the take in the scene, and its place in it. */
+const ZONE = { width: 680, height: 608 };
+/** The take at its format in the zone, centred: { width, height } in whole pixels. */
+export function fitted(ratio) {
+  if (!(ratio > 0)) return { ...ZONE };
+  return ratio >= ZONE.width / ZONE.height
+    ? { width: ZONE.width, height: Math.round(ZONE.width / ratio) }
+    : { width: Math.round(ZONE.height * ratio), height: ZONE.height };
+}
+/** Up to this many takes, the bars share the whole width; beyond, each keeps 28 px and the row slides. */
+export const SHARED_BARS = 24;
+const BAR = 28,
+  BAR_GAP = 4,
+  PITCH = BAR + BAR_GAP,
+  ROW = ZONE.width;
+/**
+ * (0.6.611) Where the row of the bars stands when they keep 28 px (`count` takes, the one shown at `at`): the take
+ * shown in the middle of the row, the row never leaving an empty end (planche « 86 prises »). In pixels, 0 or less.
+ */
+export const barsOffset = (count, at) =>
+  Math.max(Math.min(0, ROW + BAR_GAP - count * PITCH), Math.min(0, ROW / 2 - (at * PITCH + BAR / 2)));
+/** The bars drawn for an offset: those in sight, and two beyond each side (a thirty at most, whatever the count). */
+export function barsInSight(count, offset) {
+  const first = Math.max(0, Math.floor(-offset / PITCH) - 2),
+    last = Math.min(count - 1, Math.ceil((ROW - offset) / PITCH) + 2);
+  return { first, last };
+}
+/** The key of an output of a take: its conversation, its run, its place in the run. */
+export const takeKey = (record, index = 0) => `${record?.conversationId ?? ''}/${record?.id ?? ''}/${index}`;
+/**
+ * The takes of conversation `id` among `runs` (a listing of the server), the newest first, one entry for each output
+ * still there: { record, index, key, take }.
+ */
+export function takesOf(runs, id) {
+  const list = [];
+  for (const run of runs ?? [])
+    if (run?.conversationId === id)
+      (run.outputs ?? []).forEach((output, index) => {
+        if (output && !output.removed && !output.gone && output.source)
+          list.push({ record: run, index, key: takeKey(run, index), take: output.take });
+      });
+  return list.sort(
+    (a, b) => String(b.record.createdAt ?? '').localeCompare(String(a.record.createdAt ?? '')) || b.index - a.index,
+  );
+}
+/** The conversations of `runs` that have takes, the one whose newest take is the newest first. */
+export function conversationsOf(runs) {
+  const newest = new Map();
+  for (const run of runs ?? []) {
+    const kept = (run?.outputs ?? []).some(output => output && !output.removed && !output.gone);
+    if (!run?.conversationId || !kept) continue;
+    const at = String(run.createdAt ?? '');
+    if (!newest.has(run.conversationId) || at > newest.get(run.conversationId)) newest.set(run.conversationId, at);
+  }
+  return [...newest].sort((a, b) => b[1].localeCompare(a[1])).map(([id]) => id);
+}
+/** The role a piece played in a take, as « Vient de » says it. */
+const ROLE_WORDS = {
+  start_image: 'Image de début',
+  end_image: 'Image de fin',
+  source_video: 'Vidéo prolongée',
+  source: 'Image modifiée',
+  msr_image: 'Sujet',
+  reference_image: 'Sujet',
+  img2img: 'Image modifiée',
+  source_image: 'Image agrandie',
+  driving_video: 'Vidéo suivie',
+  refilm_source: 'Vidéo refilmée',
+};
+/** The words of a piece by its role, in a take of `media` made by `pipeline`. */
+export function roleWord(role, media, pipeline = '') {
+  if (media === 'object' && role === 'source_image') return 'Image de départ';
+  // What an interpolation or the upscale of a clip was made from: the clip itself.
+  if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
+  return ROLE_WORDS[role] ?? 'Entrée';
+}
+const KIND_OF = { image: 'image', video: 'video', audio: 'wave', object: 'cube' };
+const mediaOf = record => (['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image');
+
+export function setupMediaWindow({
+  api,
+  node,
+  icon = () => node('span'),
+  notice = () => {},
+  state = {},
+  // Where a take was made ({ project, title, projectId, open }), null when unknown.
+  describe = () => null,
+  // (0.6.611, until the actions of step 3) The row of the actions of a take, as the conversation has it.
+  takeActions = null,
+}) {
+  const $ = id => document.getElementById(id);
+  const dialog = $('original-dialog');
+  let viewVersion = 0,
+    viewController = null,
+    shown = null,
+    around = null,
+    comparison = null,
+    eyeOver = null,
+    eyeWatch = null,
+    viewer = null,
+    spin = null,
+    // (An object in 3D shown: where its viewer is drawn, and its small tools.)
+    objectParts = [],
+    // The bars of the conversation shown: { id, takes, at, drawn: Map<index, element>, offset, shared }.
+    bars = null,
+    // The projects read while the window is open: id → Promise<{ runs, conversations }>.
+    projects = new Map(),
+    // The conversations read apart (another project, a conversation not listed): id → Promise<runs>.
+    loose = new Map(),
+    detailsOpen = false,
+    promptOpen = false,
+    openedAt = 0;
+  const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
+  // ------------------------------------------------------------------ its size
+  /** The window made smaller in the same proportions when the page is smaller (plan § 2). */
+  function scale() {
+    const width = globalThis.innerWidth || WINDOW.width + 32,
+      height = globalThis.innerHeight || WINDOW.height + 32;
+    $('media-box')?.style?.setProperty?.('--media-scale', windowScale(width, height).toFixed(4));
+  }
+  globalThis.addEventListener?.('resize', () => {
+    if (dialog.open) scale();
+  });
+  // ------------------------------------------------------------------ the originals (0.6.598)
+  /**
+   * The originals of the takes opened, the last ones (‹ › back to one: not read again), each with its picture decoded
+   * apart, until the window closes: { blob, url, decoded }. (0.6.611) The takes beside the one shown too.
+   */
+  const originals = new Map(),
+    ORIGINALS = 6;
+  function remember(key, kept) {
+    originals.delete(key);
+    originals.set(key, kept);
+    for (const [old, gone] of originals) {
+      if (originals.size <= ORIGINALS) break;
+      originals.delete(old);
+      URL.revokeObjectURL(gone.url);
+    }
+  }
+  /** The lights of the scene already made (their pixels), by take. */
+  const lights = new Map();
+  function forget() {
+    for (const kept of originals.values()) URL.revokeObjectURL(kept.url);
+    originals.clear();
+    lights.clear();
+    projects = new Map();
+    loose = new Map();
+    bars = null;
+    $('media-bars-row')?.replaceChildren();
+  }
+  // Its window opening: the page behind it blurs for 0.24 s (moodix.css, « mise au point »). Its original is put in
+  // after it; at once with fewer animations, in the light theme, or in a page that does not lay out.
+  const OPENING = 240;
+  function opened() {
+    const calm =
+      !globalThis.matchMedia ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement?.dataset?.theme === 'light';
+    const left = calm ? 0 : openedAt + OPENING - performance.now();
+    return left > 0 ? new Promise(resolve => setTimeout(resolve, left)) : Promise.resolve();
+  }
+  // ------------------------------------------------------------------ the data of its conversation and its project
+  /** The project of a take: as its listing says, else where the page says it was made. */
+  const projectOf = record => record?.projectId || describe(record)?.projectId || state.projectId || 'inbox';
+  function projectRuns(project, conversation) {
+    if (!projects.has(project))
+      projects.set(
+        project,
+        Promise.resolve()
+          .then(() =>
+            api(
+              `project-gallery/${encodeURIComponent(project)}?images=0` +
+                (conversation ? `&conversation=${encodeURIComponent(conversation)}` : ''),
+            ),
+          )
+          .then(response => response.json())
+          .then(result => (Array.isArray(result?.runs) ? result.runs : []))
+          .catch(() => []),
+      );
+    return projects.get(project);
+  }
+  function conversationRuns(id) {
+    if (!loose.has(id))
+      loose.set(
+        id,
+        Promise.resolve()
+          .then(() => api(`gallery/${encodeURIComponent(id)}?images=0`))
+          .then(response => response.json())
+          .then(result => (Array.isArray(result?.runs) ? result.runs : []))
+          .catch(() => []),
+      );
+    return loose.get(id);
+  }
+  /**
+   * The takes of the conversation of `record` and the conversations of its project, as the server lists them; its own
+   * conversation read apart when the project does not list it (made in the Studio before any message, moved since).
+   */
+  async function neighbourhood(record) {
+    const project = projectOf(record),
+      runs = await projectRuns(project, record.conversationId);
+    let takes = takesOf(runs, record.conversationId);
+    const order = conversationsOf(runs);
+    if (!takes.length) {
+      takes = takesOf(await conversationRuns(record.conversationId), record.conversationId);
+      if (takes.length && !order.includes(record.conversationId)) order.unshift(record.conversationId);
+    }
+    return { project, runs, takes, order };
+  }
+  // ------------------------------------------------------------------ the bars of the conversation
+  const barName = entry => (Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création');
+  /**
+   * The bars of the conversation shown: one a take, the newest at the left. Up to 24 they share the row; beyond,
+   * each keeps 28 px and the row slides (0.35 s) to keep the take shown in the middle, its ends fading into the ground.
+   * Only those in sight are in the page. The take shown is the only bar the Tab key stops on; ← → go to the others.
+   */
+  function drawBars() {
+    const row = $('media-bars-row'),
+      nav = $('media-bars');
+    if (!row || !bars) return;
+    const count = bars.takes.length,
+      shared = count <= SHARED_BARS;
+    nav.classList?.toggle('is-sliding', !shared);
+    if (shared !== bars.shared) {
+      row.replaceChildren();
+      bars.drawn = new Map();
+      bars.shared = shared;
+    }
+    const focused = document.activeElement?.classList?.contains?.('media-bars-take');
+    let range = { first: 0, last: count - 1 };
+    if (!shared) {
+      bars.offset = barsOffset(count, bars.at);
+      range = barsInSight(count, bars.offset);
+      row.style?.setProperty?.('--bars-offset', bars.offset + 'px');
+    } else row.style?.removeProperty?.('--bars-offset');
+    for (const [at, element] of bars.drawn)
+      if (at < range.first || at > range.last || bars.takes[at]?.key !== element.dataset.key) {
+        element.remove();
+        bars.drawn.delete(at);
+      }
+    for (let at = range.first; at <= range.last; at++) {
+      const entry = bars.takes[at];
+      let element = bars.drawn.get(at);
+      if (!element) {
+        element = node('button', 'media-bars-take');
+        element.type = 'button';
+        element.dataset.key = entry.key;
+        element.append(node('span', 'media-bars-line'));
+        element.onclick = () => {
+          if (bars?.takes[at]?.key === element.dataset.key) show(bars.takes[at]);
+        };
+        // In their order in the page (Tab and the screen readers).
+        const after = [...bars.drawn.keys()].filter(key => key > at).sort((a, b) => a - b)[0],
+          next = after === undefined ? null : bars.drawn.get(after);
+        bars.drawn.set(at, element);
+        if (next?.before) next.before(element);
+        else row.append(element);
+      }
+      const name = barName(entry);
+      element.setAttribute('aria-label', name);
+      element.title = name;
+      element.style?.setProperty?.('--bar-at', String(at));
+      element.classList?.toggle('is-shown', at === bars.at);
+      element.classList?.toggle('is-before', at < bars.at);
+      if (at === bars.at) element.setAttribute('aria-current', 'true');
+      else element.removeAttribute('aria-current');
+      element.tabIndex = at === bars.at ? 0 : -1;
+    }
+    if (focused) bars.drawn.get(bars.at)?.focus?.({ preventScroll: true });
+  }
+  /** The row of the bars at its place at once (a conversation shown for the first time): it does not slide to it. */
+  function still() {
+    const nav = $('media-bars'),
+      frame = globalThis.requestAnimationFrame;
+    nav?.classList?.add('is-still');
+    if (!frame) return void nav?.classList?.remove('is-still');
+    frame(() => frame(() => nav?.classList?.remove('is-still')));
+  }
+  // ------------------------------------------------------------------ the arrows
+  /**
+   * ‹ and › (planche F4): a fine chevron in a column of 64 px, the whole column pressed. With the newest take at the
+   * left, › goes to the older ones; at the end of a conversation, to the next one (or the one before), its name under
+   * the chevron. At the very end of everything, the column says nothing and does nothing (no arrow).
+   */
+  function arrows() {
+    for (const [id, by] of [
+      ['media-prev', -1],
+      ['media-next', 1],
+    ]) {
+      const button = $(id),
+        target = targetOf(by),
+        note = $(id + '-note');
+      const said = !target
+        ? ''
+        : target.conversation
+          ? by > 0
+            ? 'Conversation suivante'
+            : 'Conversation précédente'
+          : by > 0
+            ? 'Prise suivante'
+            : 'Prise précédente';
+      const named = target?.conversation ? `${said} : ${target.name}` : said;
+      button.setAttribute('aria-label', named || 'Aucune autre prise');
+      button.title = named;
+      button.setAttribute('aria-disabled', String(!target));
+      button.classList?.toggle('is-none', !target);
+      button.tabIndex = target ? 0 : -1;
+      if (note) {
+        note.replaceChildren();
+        if (target?.conversation) note.append(node('span', '', said), node('span', 'media-step-name', target.name));
+      }
+    }
+  }
+  /** Where ‹ (-1) or › (1) leads: { entry } in the conversation, { entry, conversation, name } beyond it; null. */
+  function targetOf(by) {
+    if (!bars) return null;
+    const next = bars.takes[bars.at + by];
+    if (next) return { entry: next };
+    const order = bars.order ?? [],
+      at = order.indexOf(bars.id),
+      other = at >= 0 ? order[at + by] : undefined;
+    if (!other || !bars.runs) return null;
+    const takes = takesOf(bars.runs, other);
+    if (!takes.length) return null;
+    // Going on: to the newest take of an older conversation, to the oldest of a newer one.
+    return { entry: by > 0 ? takes[0] : takes.at(-1), conversation: other, name: titleOf(other) };
+  }
+  const titleOf = id => describe({ conversationId: id })?.title || 'Nouvelle conversation';
+  function step(by) {
+    const target = targetOf(by);
+    if (target) show(target.entry);
+  }
+  $('media-prev').onclick = () => step(-1);
+  $('media-next').onclick = () => step(1);
+  // ------------------------------------------------------------------ closing
+  dismissSettingsOnOutsideClick(dialog, undefined, {
+    empty: target => target === dialog || target === $('media-box'),
+  });
+  dialog.addEventListener('close', clean);
+  dialog.addEventListener('close', forget);
+  dialog.addEventListener('keydown', event => {
+    // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
+    if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
+    if (event.key === ' ' && event.target === dialog && shown?.media === 'audio') {
+      event.preventDefault();
+      return void playSound();
+    }
+    const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
+      own = event.target?.closest?.('.media-wave, .object-viewer');
+    if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      step(-1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      step(1);
+    }
+  });
+  // ------------------------------------------------------------------ cleaning between two takes
+  function clean() {
+    player.detach();
+    viewVersion++;
+    viewController?.abort();
+    viewController = null;
+    $('media-download').onclick = null;
+    const video = $('original-video');
+    video.onloadedmetadata = video.onerror = video.ontimeupdate = null;
+    video.onplay = video.onpause = video.onended = null;
+    video.removeAttribute('poster');
+    video.classList?.remove('is-audio');
+    video.pause?.();
+    video.removeAttribute('src');
+    video.load?.();
+    video.hidden = true;
+    const image = $('original-image');
+    image.removeAttribute('src');
+    image.onload = null;
+    image.classList?.remove('is-coming');
+    image.hidden = true;
+    const frame = $('media-frame');
+    frame.classList?.remove('has-still', 'is-tinted', 'is-video', 'is-object', 'is-image');
+    for (const name of ['--media-still', '--tint-1', '--tint-2', '--tint-3', '--tint-4'])
+      frame.style?.removeProperty?.(name);
+    if (comparison) {
+      comparison.dispose();
+      comparison = null;
+    }
+    eyeOver?.element.remove?.();
+    eyeOver = null;
+    stopSpin();
+    viewer?.close();
+    viewer = null;
+    for (const part of objectParts.splice(0)) part.remove?.();
+    $('media-wave').hidden = true;
+    $('media-wave').replaceChildren();
+    $('media-wave').removeAttribute('role');
+    $('media-wave').removeAttribute('tabindex');
+    $('media-take-actions').classList?.remove('is-sound');
+    sound = null;
+  }
+  // ------------------------------------------------------------------ the scene: its light
+  /** The light of the scene for `entry` (record, index): the take itself, a picture of it, or the glow of a sound. */
+  async function light(record, index, version) {
+    const key = takeKey(record, index),
+      canvas = $('media-light');
+    if (!canvas) return;
+    if (lights.has(key)) return void paintLight(canvas, lights.get(key));
+    const pixels = await lightFor(record, index).catch(() => null);
+    // (Nothing to light it with: the ground of the scene alone.)
+    if (version === viewVersion) paintLight(canvas, pixels);
+  }
+  async function lightFor(record, index) {
+    const key = takeKey(record, index);
+    if (lights.has(key)) return lights.get(key);
+    const media = mediaOf(record),
+      output = record.outputs?.[index] ?? {},
+      own = media === 'image' ? output.originalUrl : '',
+      url = media === 'audio' ? '' : output.thumbUrl || objectPicture(output) || own;
+    let picture = null;
+    if (url && typeof Image === 'function') {
+      picture = Object.assign(new Image(), { decoding: 'async', src: url });
+      try {
+        await picture.decode();
+      } catch {
+        picture = null;
+      }
+    }
+    const channels = media === 'audio' ? null : channelsOf({ picture, colors: output.colors });
+    // Nothing to read of a picture or a clip (no thumbnail yet, no colours): the ground of the room, no light.
+    if (!channels && media !== 'audio') return null;
+    const pixels = lightPixels(channels, { side: LIGHT_SIDE });
+    lights.set(key, pixels);
+    if (lights.size > 24) lights.delete(lights.keys().next().value);
+    return pixels;
+  }
+  // ------------------------------------------------------------------ the scene: the take at its format
+  /** The frame of the take at its format in the zone (moodix.css: centred, its filet and its shadow). */
+  function frameAt(width, height, media) {
+    const frame = $('media-frame'),
+      size = media === 'object' ? { ...ZONE } : fitted(width > 0 && height > 0 ? width / height : 1);
+    frame.style?.setProperty?.('--frame-width', size.width + 'px');
+    frame.style?.setProperty?.('--frame-height', size.height + 'px');
+    return size;
+  }
+  /** What the frame shows while the original comes: its thumbnail, else the gradient of its colours (0.6.598). */
+  function paintStill(still, colors, media) {
+    const frame = $('media-frame');
+    frame.classList?.toggle('is-video', media === 'video');
+    if (still) {
+      frame.style?.setProperty?.('--media-still', `url("${String(still).replace(/["\\\n]/g, encodeURIComponent)}")`);
+      frame.classList?.add('has-still');
+      return;
+    }
+    frame.classList?.add('is-tinted');
+    for (const [at, color] of (tintOf(colors) ?? []).entries()) frame.style?.setProperty?.('--tint-' + (at + 1), color);
+  }
+  function download(url, name) {
+    $('media-download').onclick = () => {
+      const link = node('a');
+      link.href = url;
+      link.download = name;
+      link.click();
+    };
+    $('media-download').disabled = !url;
+  }
+  // ------------------------------------------------------------------ the panel
+  /** A line of the panel (media-details.mjs): its name at the left, its value at the right on one line. */
+  function line(list, item) {
+    const label = node('dt', '', item.label);
+    let value;
+    if (item.lines) {
+      value = node('dd', 'media-lines');
+      value.append(...item.lines.map(text => Object.assign(node('span', '', text), { title: text })));
+    } else if (item.text !== undefined) {
+      value = node('dd', 'media-text', item.text);
+      label.classList?.add('media-text-label');
+    } else {
+      value = node('dd', 'media-value' + (item.mono ? ' is-mono' : ''), item.value);
+      value.title = item.title || item.value;
+    }
+    if (item.key) value.dataset.line = item.key;
+    if (item.copy) {
+      const copy = node('button', 'media-line-copy');
+      copy.type = 'button';
+      copy.setAttribute('aria-label', 'Copier la ' + item.label.toLowerCase());
+      copy.title = 'Copier la ' + item.label.toLowerCase();
+      copy.append(icon('copy'));
+      copy.onclick = () =>
+        void navigator.clipboard?.writeText(item.value).then(() => notice(item.label + ' copiée.'), () => {});
+      const words = node('span', 'media-value is-mono', item.value);
+      value.replaceChildren(words, copy);
+      value.classList?.add('has-copy');
+    }
+    list.append(label, value);
+    return value;
+  }
+  /** Its prompt, folded at seven lines when it is longer: a round button under it unfolds it (planche Image). */
+  function fitPrompt() {
+    const row = $('media-prompt-row'),
+      prompt = $('media-prompt'),
+      fold = $('media-prompt-fold'),
+      more = $('media-prompt-more');
+    if (row.hidden) return void (fold.hidden = true);
+    const long = (prompt.scrollHeight || 0) > 161 + 1;
+    row.classList?.toggle('is-folded', long && !promptOpen);
+    row.classList?.toggle('is-open', long && promptOpen);
+    fold.hidden = !long;
+    fold.classList?.toggle('is-open', promptOpen);
+    const said = promptOpen ? 'Réduire le prompt' : 'Lire tout le prompt';
+    more.title = said;
+    more.setAttribute('aria-label', said);
+    more.setAttribute('aria-expanded', String(promptOpen));
+  }
+  $('media-prompt-more').onclick = () => {
+    promptOpen = !promptOpen;
+    fitPrompt();
+    if (!promptOpen) $('media-panel-body').scrollTop = 0;
+  };
+  $('media-copy').onclick = () => {
+    const text = $('media-prompt').textContent;
+    if (text) void navigator.clipboard?.writeText(text).then(() => notice('Prompt copié.'), () => {});
+  };
+  $('media-more-toggle').onclick = () => {
+    detailsOpen = !detailsOpen;
+    moreState();
+  };
+  function moreState() {
+    $('media-more-list').hidden = !detailsOpen;
+    $('media-more-toggle').setAttribute('aria-expanded', String(detailsOpen));
+    $('media-more-toggle').classList?.toggle('is-open', detailsOpen);
+  }
+  /** Where it was made: « projet / conversation » on one line; a click opens the conversation. */
+  function head(record, output) {
+    const where = describe(record),
+      button = $('media-conversation');
+    button.replaceChildren();
+    if (where?.title) {
+      button.append(
+        icon('bubble'),
+        node('span', 'media-conversation-project', where.project || 'Sans projet'),
+        node('span', 'media-conversation-slash', '/'),
+        node('span', 'media-conversation-title', where.title),
+      );
+      button.setAttribute('aria-label', 'Ouvrir la conversation ' + where.title);
+      button.title = `${where.project || 'Sans projet'} / ${where.title}`;
+      button.onclick = () => {
+        dialog.close();
+        where.open?.();
+      };
+    }
+    button.hidden = !where?.title;
+    const take = Number.isInteger(output.take) ? 'PRISE ' + output.take : '';
+    $('media-take').textContent = take;
+    $('media-take').classList?.toggle('is-empty', !take);
+    const about = take ? `À propos de la prise ${output.take}` : 'À propos de cette prise';
+    $('media-panel').setAttribute('aria-label', about);
+    $('original-name').textContent = take ? 'Prise ' + output.take : 'Une création';
+  }
+  /** What the take was made from (« Vient de »): its pieces, each a small picture with its number and its role. */
+  function origins(record, version) {
+    const list = $('media-lineage');
+    list.replaceChildren();
+    const media = mediaOf(record),
+      refs = (record.parameters?.references ?? []).filter(ref => ref?.output_id || ref?.resource_id);
+    if (!refs.length) return;
+    const title = node('dt', '', 'Vient de'),
+      pieces = node('dd', 'media-pieces');
+    list.append(title, pieces);
+    for (const ref of refs)
+      pieces.append(piece(record, ref, roleWord(ref.role, media, record.parameters?.pipeline), version));
+  }
+  /** A piece: its picture (24 px), its number, the icon of its kind and its role; a click opens its take. */
+  function piece(record, ref, role, version) {
+    const chip = node('button', 'media-piece'),
+      picture = node('img', 'media-piece-picture'),
+      number = node('span', 'media-piece-number', ref.resource_id ? 'RÉF.' : '·'),
+      words = node('span', 'media-piece-role');
+    chip.type = 'button';
+    picture.alt = '';
+    picture.decoding = 'async';
+    words.append(node('span', '', role));
+    chip.append(picture, number, words);
+    const index = Number.isInteger(ref.output_index) ? ref.output_index : 0;
+    if (ref.resource_id) {
+      // A reference of the project (an image brought from the computer): no take to open.
+      chip.disabled = true;
+      chip.title = role + ' · une référence du projet';
+      chip.setAttribute('aria-label', role + ', une référence du projet');
+      return chip;
+    }
+    chip.disabled = true;
+    const where = ref.output_conversation || record.conversationId;
+    const fill = made => {
+      if (version !== viewVersion) return;
+      const output = made?.outputs?.[index],
+        here = Boolean(output && !output.removed && !output.gone),
+        take = output?.take,
+        name = Number.isInteger(take) ? 'Prise ' + take : 'Une création';
+      number.textContent = Number.isInteger(take) ? String(take) : '·';
+      words.prepend(icon(KIND_OF[mediaOf(made)] ?? 'image'));
+      chip.title = here ? `${name} · ${role}` : `${name} · introuvable`;
+      chip.setAttribute('aria-label', here ? `Ouvrir la ${name.toLowerCase()} (${role})` : `${name} introuvable`);
+      const clip = ['video', 'audio'].includes(made?.mediaType),
+        still = here ? output.thumbUrl || output.pictureUrl || (clip ? '' : output.originalUrl || '') : '';
+      if (still) picture.src = still;
+      chip.disabled = !here;
+      chip.onclick = () => {
+        if (here) show({ record: made, index, key: takeKey(made, index), take });
+      };
+    };
+    const listed = around?.list?.() ?? [],
+      found = listed.find(item => item.id === ref.output_id && (item.outputIndex ?? 0) === index) ??
+        listed.find(item => item.id === ref.output_id);
+    if (found) fill(found);
+    else
+      void (async () => {
+        const listed = await projectRuns(projectOf(record), record.conversationId),
+          mine = run => run.conversationId === where && run.id === ref.output_id,
+          made = listed.find(mine) ?? (await conversationRuns(where)).find(mine);
+        fill(made ?? null);
+      })();
+    return chip;
+  }
+  /** The essential and « Plus de détails », written again as what is known of the take grows (its file read). */
+  function lines(record, index, known) {
+    const media = mediaOf(record),
+      output = record.outputs?.[index] ?? {};
+    const meta = $('media-metadata');
+    meta.replaceChildren();
+    for (const item of essentials(record, media, known)) line(meta, item);
+    const more = $('media-more-list');
+    more.replaceChildren();
+    const folder = String(output.source?.subfolder ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
+      place = output.source?.filename ? (folder ? `${folder}/${output.source.filename}` : output.source.filename) : '';
+    const file = output.source?.filename ? fileWord(output.source.filename, known) : '';
+    for (const item of details(record, media, { file, place })) line(more, item);
+    $('media-more-toggle').hidden = !more.children?.length;
+  }
+  // ------------------------------------------------------------------ a take shown
+  /** The entry of a take: as the window keeps it. */
+  const entryOf = (record, index) => ({
+    record,
+    index,
+    key: takeKey(record, index),
+    take: record.outputs?.[index]?.take,
+  });
+  /**
+   * Shows `entry` ({ record, index }): the scene, the panel, the bars; the takes beside it read ahead. `blob`: its
+   * original, already read by whoever opens it.
+   */
+  function show(entry, blob) {
+    const { record, index } = entry;
+    clean();
+    const version = viewVersion,
+      media = mediaOf(record),
+      output = record.outputs?.[index] ?? {},
+      parameters = record.parameters ?? {};
+    viewController = new AbortController();
+    shown = { record, index, key: entry.key, media };
+    if (!dialog.open) {
+      dialog.showModal();
+      openedAt = globalThis.performance?.now?.() ?? 0;
+      scale();
+      // The take itself in hand, not its player: ‹ › and the arrows go to the next one.
+      dialog.focus?.();
+    }
+    $('media-stage').dataset.media = media;
+    $('media-error').textContent = '';
+    // The panel: where it was made, its number, its prompt, its lines, what it was made from.
+    head(record, output);
+    const words = hasPrompt(record, media) ? layoutCaption(record.prompt) || '' : '';
+    $('media-prompt').textContent = words;
+    $('media-prompt-row').hidden = !words;
+    promptOpen = false;
+    $('media-panel-body').scrollTop = 0;
+    const known = {
+      width: output.width ?? parameters.width,
+      height: output.height ?? parameters.height,
+      seconds: recordSeconds(record),
+    };
+    lines(record, index, known);
+    origins(record, version);
+    moreState();
+    fitPrompt();
+    globalThis.requestAnimationFrame?.(() => version === viewVersion && fitPrompt());
+    // The bars of its conversation: as the page knows them now, then as the server lists them.
+    barsFor(record, index);
+    // The scene: its light, its take, its actions.
+    void light(record, index, version);
+    $('media-take-actions').replaceChildren(...(takeActions ? [takeActions(record, index)] : []));
+    $('media-take-actions').dataset.media = media;
+    // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.)
+    if (media === 'object') return showObject(record, output, version);
+    if (media === 'image') return showImage(record, index, output, known, version, blob);
+    if (media === 'audio') showSound(record, output, known, version);
+    else showVideo(record, output, known, version);
+    return Promise.resolve();
+  }
+  /** The bars and the arrows for the take shown: those of the page at once, those of the server once read. */
+  function barsFor(record, index) {
+    const key = takeKey(record, index);
+    if (bars?.id === record.conversationId && bars.takes.some(entry => entry.key === key)) {
+      bars.at = bars.takes.findIndex(entry => entry.key === key);
+      drawBars();
+      arrows();
+      return;
+    }
+    // Until the server answers: the takes of this conversation among those shown by whoever opened the window.
+    const listed = (around?.list?.() ?? []).filter(item => item?.conversationId === record.conversationId),
+      seen = new Set(),
+      first = [];
+    for (const item of listed.length ? listed : [record]) {
+      const at = item.outputIndex ?? (item === record ? index : 0),
+        made = entryOf(item, at);
+      if (!seen.has(made.key) && !item.outputs?.[at]?.removed) {
+        seen.add(made.key);
+        first.push(made);
+      }
+    }
+    if (!seen.has(key)) first.unshift(entryOf(record, index));
+    first.sort(
+      (a, b) => String(b.record.createdAt ?? '').localeCompare(String(a.record.createdAt ?? '')) || b.index - a.index,
+    );
+    const same = bars?.id === record.conversationId;
+    bars = {
+      id: record.conversationId,
+      takes: first,
+      at: first.findIndex(entry => entry.key === key),
+      drawn: same ? bars.drawn : new Map(),
+      shared: same ? bars.shared : null,
+      order: same ? bars.order : null,
+      runs: same ? bars.runs : null,
+    };
+    if (!same) {
+      $('media-bars-row')?.replaceChildren();
+      // Another conversation: its bars at their place at once, the row does not slide to them.
+      still();
+    }
+    drawBars();
+    arrows();
+    const asked = bars;
+    void neighbourhood(record).then(({ runs, takes, order }) => {
+      if (bars !== asked || !dialog.open) return;
+      if (takes.some(entry => entry.key === key)) bars.takes = takes;
+      bars.runs = runs;
+      bars.order = order;
+      bars.at = bars.takes.findIndex(entry => entry.key === shown?.key);
+      if (bars.at < 0) bars.at = 0;
+      // (As the server lists them: the row at its place, not sliding from the one the page knew.)
+      still();
+      drawBars();
+      arrows();
+      ahead();
+    });
+  }
+  /** The takes beside the one shown, read ahead: their light, their thumbnail, the original of an image. */
+  function ahead() {
+    for (const by of [-1, 1]) {
+      const target = targetOf(by);
+      if (!target) continue;
+      const { record, index } = target.entry,
+        output = record.outputs?.[index] ?? {};
+      void lightFor(record, index).catch(() => {});
+      if (mediaOf(record) === 'image' && output.source) void original(record, index).catch(() => {});
+      else if (output.thumbUrl && typeof Image === 'function')
+        Object.assign(new Image(), { decoding: 'async', src: output.thumbUrl });
+    }
+  }
+  /** The original of an image, read once and decoded apart (`priority` for the one shown). */
+  async function original(record, index, { blob = null, priority = 'low', signal } = {}) {
+    const key = takeKey(record, index);
+    let kept = originals.get(key);
+    if (!kept) {
+      const read =
+        blob ||
+        (await (
+          await api(`gallery/${record.conversationId}/${record.id}/${index}`, undefined, {
+            ...(signal ? { signal } : {}),
+            priority,
+          })
+        ).blob());
+      kept = originals.get(key) ?? { blob: read, url: URL.createObjectURL(read) };
+      remember(key, kept);
+    }
+    if (!kept.decoded && typeof Image === 'function') {
+      const picture = Object.assign(new Image(), { decoding: 'async', src: kept.url });
+      kept.decoded = picture.decode().then(
+        () => picture,
+        () => null,
+      );
+    }
+    return kept;
+  }
+  // ------------------------------------------------------------------ an image
+  async function showImage(record, index, output, known, version, blob) {
+    const frame = $('media-frame');
+    frame.classList?.add('is-image');
+    frameAt(known.width, known.height, 'image');
+    paintStill(output.analysisDataUrl || output.thumbUrl, output.colors, 'image');
+    // The same before/after comparison as in the chat, at the size of the take.
+    const source = comparedSource(record);
+    if (source) {
+      const load = signal => loadSource(api, record, source, signal);
+      comparison = imageCompare({ node, host: $('original-frame'), load });
+    }
+    // The eye of a take made with boxes, at the top right of its picture (take-eye.mjs).
+    const boxed = takeBoxes(record);
+    if (boxed) {
+      eyeOver = takeEye({ node, boxes: boxed.boxes });
+      frame.append(eyeOver.element);
+      globalThis.requestAnimationFrame?.(() => eyeOver?.tidy());
+      if (!eyeWatch && globalThis.ResizeObserver) {
+        eyeWatch = new ResizeObserver(() => eyeOver?.tidy());
+        eyeWatch.observe(frame);
+      }
+    }
+    $('media-download').disabled = true;
+    try {
+      const kept = await original(record, index, { blob, priority: 'high', signal: viewController.signal });
+      if (version !== viewVersion || !dialog.open) return;
+      download(kept.url, output.source.filename);
+      // Its size and its kind now known: « PNG · 1,4 Mo ».
+      lines(record, index, { ...known, bytes: kept.blob.size, type: kept.blob.type });
+      const picture = await kept.decoded;
+      await opened();
+      if (version !== viewVersion || !dialog.open) return;
+      const img = $('original-image'),
+        sized = (width, height) => {
+          if (version !== viewVersion || !width) return;
+          frameAt(width, height, 'image');
+          if (width !== known.width || height !== known.height)
+            lines(record, index, { ...known, width, height, bytes: kept.blob.size, type: kept.blob.type });
+        };
+      img.onload = () => sized(img.naturalWidth, img.naturalHeight);
+      img.classList?.add('is-coming');
+      img.src = kept.url;
+      img.hidden = false;
+      if (picture) sized(picture.naturalWidth, picture.naturalHeight);
+      void img.offsetWidth;
+      img.classList?.remove('is-coming');
+    } catch (error) {
+      if (version !== viewVersion) return;
+      $('media-error').textContent = 'Original indisponible : ' + error.message;
+      if (output.analysisDataUrl) {
+        $('original-image').src = output.analysisDataUrl;
+        $('original-image').hidden = false;
+      }
+    }
+  }
+  // ------------------------------------------------------------------ a clip
+  function showVideo(record, output, known, version) {
+    const video = $('original-video'),
+      poster = output.analysisDataUrl || output.thumbUrl;
+    frameAt(known.width, known.height, 'video');
+    $('media-frame').classList?.add('is-video');
+    video.hidden = false;
+    video.preload = 'metadata';
+    video.src = output.originalUrl || '';
+    if (poster) video.poster = poster;
+    else paintStill('', output.colors, 'video');
+    video.onloadedmetadata = () => {
+      if (version !== viewVersion) return;
+      frameAt(video.videoWidth, video.videoHeight, 'video');
+      lines(record, shown.index, {
+        width: video.videoWidth,
+        height: video.videoHeight,
+        seconds: Number.isFinite(video.duration) ? video.duration : known.seconds,
+      });
+    };
+    video.onerror = () => {
+      if (version === viewVersion)
+        $('media-error').textContent = 'Vidéo indisponible ou codec non pris en charge par le navigateur.';
+    };
+    player.attach(video, { length: known.seconds });
+    download(output.originalUrl, output.source.filename);
+  }
+  // ------------------------------------------------------------------ a sound
+  let sound = null;
+  /**
+   * A sound: its wave on the whole scene, without colour (what is played in ivory, the place in a line), its time and
+   * its round ▶ in the bar of the actions. The wave is a slider: a click or a drag goes there, ← → a second.
+   */
+  function showSound(record, output, known, version) {
+    const audio = $('original-video'),
+      wave = $('media-wave');
+    audio.classList?.add('is-audio');
+    audio.hidden = false;
+    audio.preload = 'metadata';
+    audio.src = output.originalUrl || '';
+    wave.hidden = false;
+    const bars = node('div', 'media-wave-bars'),
+      head = node('span', 'media-wave-head');
+    head.setAttribute('aria-hidden', 'true');
+    bars.setAttribute('aria-hidden', 'true');
+    const count = 120,
+      spans = Array.from({ length: count }, () => node('span', 'media-wave-bar'));
+    bars.append(...spans);
+    wave.append(bars, head);
+    wave.tabIndex = 0;
+    wave.setAttribute('role', 'slider');
+    wave.setAttribute('aria-label', 'Position dans le son');
+    sound = { audio, spans, head, wave, total: known.seconds || 0, version };
+    paintWave(null);
+    void levelsOf(output, count).then(levels => {
+      if (version === viewVersion) paintWave(levels);
+    });
+    audio.onloadedmetadata = () => {
+      if (version !== viewVersion) return;
+      if (Number.isFinite(audio.duration)) sound.total = audio.duration;
+      lines(record, shown.index, { seconds: sound.total });
+      soundTime();
+    };
+    audio.ontimeupdate = audio.onplay = audio.onpause = audio.onended = () => version === viewVersion && soundTime();
+    audio.onerror = () => {
+      if (version === viewVersion) $('media-error').textContent = 'Son indisponible ou format non pris en charge.';
+    };
+    const seekAt = event => {
+      const box = bars.getBoundingClientRect?.();
+      if (!box?.width || !(sound.total > 0)) return;
+      audio.currentTime = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * sound.total;
+      soundTime();
+    };
+    let dragging = false;
+    wave.onpointerdown = event => {
+      dragging = true;
+      wave.setPointerCapture?.(event.pointerId);
+      seekAt(event);
+    };
+    wave.onpointermove = event => dragging && seekAt(event);
+    wave.onpointerup = wave.onpointercancel = () => (dragging = false);
+    wave.onkeydown = event => {
+      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (event.key === ' ') {
+        event.preventDefault();
+        return playSound();
+      }
+      if (!by && event.key !== 'Home' && event.key !== 'End') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const total = sound.total || 0;
+      audio.currentTime =
+        event.key === 'Home' ? 0 : event.key === 'End' ? total : Math.min(total, Math.max(0, audio.currentTime + by));
+      soundTime();
+    };
+    // Its controls in the bar of the actions: the time at the left, the round ▶ in the middle.
+    const time = node('span', 'media-sound-time'),
+      play = node('button', 'media-sound-play');
+    play.type = 'button';
+    play.append(icon('play'));
+    play.onclick = () => playSound();
+    sound.time = time;
+    sound.play = play;
+    $('media-take-actions').prepend(time, play);
+    $('media-take-actions').classList?.add('is-sound');
+    soundTime();
+    download(output.originalUrl, output.source.filename);
+  }
+  function playSound() {
+    const audio = sound?.audio;
+    if (!audio) return;
+    if (audio.paused !== false || audio.ended) void audio.play?.()?.catch?.(() => {});
+    else audio.pause();
+  }
+  function soundTime() {
+    if (!sound) return;
+    const { audio, total } = sound,
+      at = Math.min(total || 0, audio.currentTime || 0),
+      share = total > 0 ? at / total : 0,
+      playing = audio.paused === false && !audio.ended;
+    const time = sound.time;
+    if (time) {
+      time.replaceChildren(
+        node('span', '', playerTime(at, total).split(' / ')[0]),
+        node('span', 'media-sound-total', ' / ' + playerTime(at, total).split(' / ')[1]),
+      );
+    }
+    sound.wave.setAttribute('aria-valuemin', '0');
+    sound.wave.setAttribute('aria-valuemax', String(Math.round(total * 100) / 100));
+    sound.wave.setAttribute('aria-valuenow', String(Math.round(at * 100) / 100));
+    sound.wave.setAttribute('aria-valuetext', playerTime(at, total));
+    const played = Math.round(share * sound.spans.length);
+    sound.spans.forEach((span, at) => span.classList?.toggle('is-played', at < played));
+    sound.head.style?.setProperty?.('--played', share.toFixed(4));
+    if (sound.play) {
+      const said = playing ? 'Mettre en pause' : 'Lire';
+      sound.play.setAttribute('aria-label', said);
+      sound.play.title = said;
+      sound.play.classList?.toggle('is-playing', playing);
+      if (sound.play.dataset.shows !== said) {
+        sound.play.replaceChildren(icon(playing ? 'pause' : 'play'));
+        sound.play.dataset.shows = said;
+      }
+    }
+  }
+  function paintWave(levels) {
+    if (!sound) return;
+    sound.spans.forEach((span, at) => {
+      const level = levels ? levels[at] : 0.18;
+      span.style?.setProperty?.('--level', (Math.max(0.06, Math.min(1, level)) * 100).toFixed(1) + '%');
+    });
+  }
+  /** The loudness of a sound in `count` parts from 0 to 1: read by the browser from its file; null when it cannot. */
+  async function levelsOf(output, count) {
+    const Context = globalThis.OfflineAudioContext;
+    if (!Context || !output.originalUrl) return null;
+    try {
+      const response = await fetch(output.originalUrl);
+      if (!response.ok) return null;
+      const decoded = await new Context(1, 1, 44100).decodeAudioData(await response.arrayBuffer()),
+        data = decoded.getChannelData(0),
+        peaks = new Float32Array(count),
+        size = Math.max(1, Math.floor(data.length / count));
+      for (let part = 0; part < count; part++) {
+        let peak = 0;
+        for (let at = part * size, end = Math.min(data.length, at + size); at < end; at++)
+          peak = Math.max(peak, Math.abs(data[at]));
+        peaks[part] = peak;
+      }
+      const loudest = Math.max(...peaks) || 1;
+      return [...peaks].map(peak => 0.12 + 0.88 * (peak / loudest));
+    } catch {
+      return null;
+    }
+  }
+  // ------------------------------------------------------------------ an object in 3D
+  /**
+   * An object in 3D (planche Objet 3D): the object itself on the whole zone, turned by the pointer; « Glissez pour
+   * tourner autour » under it, Recentrer and Tourner tout seul in small icons at its bottom right, « Chargement de
+   * l'original » with its round of progress at its top right while its GLB comes (in grey: amber is for alerts).
+   */
+  async function showObject(record, output, version) {
+    const frame = $('media-frame'),
+      host = node('div', 'media-object'),
+      picture = $('original-image'),
+      still = objectPicture(output);
+    frame.classList?.add('is-object');
+    frameAt(0, 0, 'object');
+    if (still) {
+      picture.src = still;
+      picture.hidden = false;
+    }
+    frame.append(host);
+    const tools = node('div', 'media-object-tools'),
+      loading = node('span', 'media-object-loading'),
+      ring = progressRing(),
+      hint = node('span', 'media-object-hint'),
+      recentre = node('button', 'media-object-button'),
+      turn = node('button', 'media-object-button');
+    objectParts.push(host, tools);
+    loading.append(ring.element, node('span', '', 'Chargement de l’original'));
+    hint.append(glyph('orbit'), node('span', '', 'Glissez pour tourner autour'));
+    for (const [button, name, path] of [
+      [recentre, 'Recentrer la vue', 'recentre'],
+      [turn, 'Tourner tout seul', 'orbit'],
+    ]) {
+      button.type = 'button';
+      button.setAttribute('aria-label', name);
+      button.title = name;
+      button.append(glyph(path));
+    }
+    turn.setAttribute('aria-pressed', 'false');
+    recentre.disabled = turn.disabled = true;
+    tools.append(loading, hint, recentre, turn);
+    frame.append(tools);
+    download(output.originalUrl, output.source.filename);
+    // Its GLB read with the share of it come so far: the round fills.
+    const fetcher = async (url, options) => {
+      const response = await fetch(url, options),
+        total = Number(response.headers?.get?.('content-length')) || 0;
+      if (!response.ok || !response.body?.getReader || !total) return response;
+      const reader = response.body.getReader(),
+        parts = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        got += value.length;
+        if (version === viewVersion) ring.set(got / total);
+      }
+      return new Response(new Blob(parts));
+    };
+    try {
+      const made = await mountViewer(host, output.originalUrl, { signal: viewController.signal, fetcher });
+      if (version !== viewVersion) return void made.close();
+      viewer = made;
+      picture.hidden = true;
+      loading.hidden = true;
+      recentre.disabled = turn.disabled = false;
+      recentre.onclick = () => {
+        stopSpin();
+        turn.setAttribute('aria-pressed', 'false');
+        viewer?.canvas?.dispatchEvent?.(new MouseEvent('dblclick'));
+      };
+      turn.onclick = () => {
+        const on = turn.getAttribute('aria-pressed') !== 'true';
+        turn.setAttribute('aria-pressed', String(on));
+        if (on) startSpin(() => turn.setAttribute('aria-pressed', 'false'));
+        else stopSpin();
+      };
+    } catch (error) {
+      if (version !== viewVersion || error?.name === 'AbortError') return;
+      host.remove();
+      loading.hidden = true;
+      $('media-error').textContent = error.message || 'Objet indisponible.';
+    }
+  }
+  /** Turned by itself (« Tourner tout seul »), slowly, until it is turned by the hand or the take leaves. */
+  function startSpin(onStop) {
+    stopSpin();
+    const canvas = viewer?.canvas;
+    if (!canvas || typeof requestAnimationFrame !== 'function') return;
+    let last = performance.now();
+    const frameOf = now => {
+      if (!spin) return;
+      viewer?.turn?.((now - last) * 0.035, 0);
+      last = now;
+      spin.frame = requestAnimationFrame(frameOf);
+    };
+    const held = () => {
+      stopSpin();
+      onStop();
+    };
+    canvas.addEventListener('pointerdown', held, { once: true });
+    spin = { frame: requestAnimationFrame(frameOf), canvas, held };
+  }
+  function stopSpin() {
+    if (!spin) return;
+    cancelAnimationFrame?.(spin.frame);
+    spin.canvas.removeEventListener?.('pointerdown', spin.held);
+    spin = null;
+  }
+  // ------------------------------------------------------------------ small drawings
+  const PATHS = {
+    // Recentrer: a point in a sight; Tourner tout seul: a turn around (planche Objet 3D).
+    recentre: ['M12 3v3M12 18v3M3 12h3M18 12h3', { circle: [12, 12, 3] }],
+    orbit: ['M17 8.5l2.5-.5-.5 2.5', { ellipse: [12, 12, 9, 4] }],
+  };
+  /** A small drawing of the maquette (stroke 1.5, 24 × 24); an empty mark in a page that draws none. */
+  function glyph(name) {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    if (!document.createElementNS) return node('span', 'media-glyph');
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'media-glyph');
+    const [d, shapes] = PATHS[name] ?? [''];
+    for (const [tag, values] of Object.entries(shapes ?? {})) {
+      const shape = document.createElementNS(svgNS, tag),
+        names = tag === 'circle' ? ['cx', 'cy', 'r'] : ['cx', 'cy', 'rx', 'ry'];
+      names.forEach((key, at) => shape.setAttribute(key, String(values[at])));
+      svg.append(shape);
+    }
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+    return svg;
+  }
+  /** The small round that fills (12 px): what has come of a file, of a creation. */
+  function progressRing() {
+    const svgNS = 'http://www.w3.org/2000/svg';
+    if (!document.createElementNS) return { element: node('span', 'media-ring'), set() {} };
+    const svg = document.createElementNS(svgNS, 'svg'),
+      back = document.createElementNS(svgNS, 'circle'),
+      front = document.createElementNS(svgNS, 'circle');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'media-ring');
+    for (const circle of [back, front]) {
+      circle.setAttribute('cx', '6');
+      circle.setAttribute('cy', '6');
+      circle.setAttribute('r', '4.6');
+      svg.append(circle);
+    }
+    back.setAttribute('class', 'media-ring-back');
+    front.setAttribute('class', 'media-ring-front');
+    const set = fraction => front.style?.setProperty?.('--ring', String(Math.max(0, Math.min(1, fraction || 0))));
+    set(0.04);
+    return { element: svg, set };
+  }
+  // ------------------------------------------------------------------ opening
+  /**
+   * Opens the window on output `index` of `record`. `blob`: its original, read already; `context`: what whoever opens
+   * it shows ({ list(), at() }), whose takes of the same conversation make the bars until the server lists them.
+   */
+  function view(record, index = 0, blob, context = null) {
+    around = context;
+    return show(entryOf(record, index), blob);
+  }
+  return {
+    view,
+    /** The take shown, or null: { record, index, media }. */
+    shown: () => (dialog.open ? shown : null),
+    close: () => dialog.open && dialog.close(),
+  };
+}

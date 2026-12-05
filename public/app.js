@@ -5501,8 +5501,12 @@ const assetsUI = setupAssets({
     if (!item && record.conversationId !== state.conversationId) return null;
     const projectId = item?.projectId || state.projectId || 'inbox',
       project = projectId === 'inbox' ? 'Sans projet' : (state.projects || []).find(entry => entry.id === projectId)?.name || 'Sans projet';
+    // (0.6.611) Its parts apart too: the window of a take writes them each in its colour.
     return {
       conversation: project + ' / ' + (item?.title || 'Nouvelle conversation'),
+      project,
+      title: item?.title || titleOf(record.conversationId) || 'Nouvelle conversation',
+      projectId,
       open: () => requestSettingsClose(() => loadConversation(record.conversationId)),
     };
   },

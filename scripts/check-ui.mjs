@@ -1150,7 +1150,9 @@ try {
         y: Math.round(box.top + box.height / 2) });
     })()`;
     let before = null;
-    const rowsOf = `[...document.querySelectorAll('#media-metadata > *')].map(item => item.textContent).join(' | ')`;
+    // (0.6.611) Its essential and what it was made from (« Vient de »), as the panel of its window says them.
+    const rowsOf = `[...document.querySelectorAll('#media-metadata > *, #media-lineage > *')]
+      .map(item => item.textContent).join(' | ')`;
     const opening = () => click(`${sortie} .studio-item-pick`);
     await run('Fenêtre d’un objet 3D : la visionneuse dessinée, ses lignes', opening, async () => {
       before = JSON.parse((await until(() => js(canvas).then(seen => seen ?? false), 5000)) || 'null');
@@ -1159,13 +1161,13 @@ try {
         return false;
       }
       const rows = await js(rowsOf),
-        title = await js(`document.getElementById('media-title').textContent`),
+        title = await js(`document.getElementById('media-take').textContent`),
         wanted = [];
       for (const word of ['Image de départ', 'Finesse', 'Normale'])
         if (!rows.includes(word)) wanted.push('la fenêtre ne dit pas « ' + word + ' » : ' + rows);
       for (const word of ['Format', 'Résolution', 'Durée'])
         if (rows.includes(word)) wanted.push('la fenêtre dit « ' + word + ' »');
-      if (title !== 'PRISE 2 · OBJET 3D') wanted.push('son titre : ' + title);
+      if (title !== 'PRISE 2') wanted.push('son numéro : ' + title);
       if (!(await js(`document.documentElement.scrollHeight <= innerHeight + 1`))) wanted.push('la page défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
@@ -1429,7 +1431,7 @@ try {
               .find(item => item.querySelector('img.is-shown'));
             if (!pick) return 'null';
             pick.click();
-            const stage = document.getElementById('media-stage');
+            const stage = document.getElementById('media-frame');
             return JSON.stringify({
               still: stage.classList.contains('has-still'),
               url: stage.style.getPropertyValue('--media-still'),
@@ -1452,6 +1454,26 @@ try {
             && !image.classList.contains('is-coming') && getComputedStyle(image).opacity === '1';
         })()`),
       { within: 4000 },
+    );
+    // (0.6.611) Its conversation has 400 takes: its bars keep 28 px, about thirty of them in the page; thirteen takes
+    // further, the one shown is in the middle of the row, which slid there (no line of position under it).
+    await run(
+      'Fenêtre d’une prise : 400 prises, une trentaine de barres, la prise montrée au milieu',
+      async () => {
+        await js(`document.getElementById('original-dialog').focus()`);
+        for (let n = 0; n < 13; n++) await press('ArrowRight', 'ArrowRight', 39);
+        await wait(600);
+      },
+      () =>
+        js(`(() => {
+          const nav = document.getElementById('media-bars'),
+            bars = [...nav.querySelectorAll('.media-bars-take')],
+            shown = nav.querySelector('.media-bars-take.is-shown');
+          if (!nav.classList.contains('is-sliding') || !shown || bars.length > 31 || bars.length < 20) return false;
+          const box = nav.getBoundingClientRect(), own = shown.getBoundingClientRect();
+          return Math.abs(own.left + own.width / 2 - (box.left + box.width / 2)) <= 2;
+        })()`),
+      { within: 3000 },
     );
     await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog);
     await run('Chat après la planche', () => click('#chat-open'), view('chat'));
@@ -1536,23 +1558,25 @@ try {
         body: JSON.stringify({ id: conversation, messages: [{ role: 'user', content: 'Une prise de sept pièces' }] }),
       });
     if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
-    // Its panel as the screen shows it: what goes past its side, what it scrolls sideways, its pieces and their lines.
+    // (0.6.611) Its panel as the screen shows it: what goes past its side, what its body scrolls sideways, its pieces
+    // (« Vient de ») and their lines, the long name of its LoRA under « Plus de détails », the long name of its model.
     const panel = `(() => {
-      const panel = document.querySelector('#original-dialog[open] .media-information');
-      if (!panel) return null;
+      const panel = document.querySelector('#original-dialog[open] .media-panel'),
+        body = panel?.querySelector('.media-panel-body');
+      if (!panel || !body) return null;
       const box = panel.getBoundingClientRect(), out = [];
       for (const element of panel.querySelectorAll('*')) {
         const rect = element.getBoundingClientRect();
         if (rect.width && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5))
-          out.push((element.className || element.tagName) + ' ' + Math.round(rect.right - box.right));
+          out.push((element.getAttribute('class') || element.tagName) + ' ' + Math.round(rect.right - box.right));
       }
-      const chips = [...panel.querySelectorAll('#media-metadata .media-piece')],
-        subjects = chips.filter(chip => chip.closest('dd').previousElementSibling?.textContent === 'Sujet'),
+      const chips = [...panel.querySelectorAll('#media-lineage .media-piece')],
+        subjects = chips.filter(chip => chip.querySelector('.media-piece-role')?.textContent === 'Sujet'),
         lines = new Set(subjects.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
-        named = panel.querySelector('#media-metadata dd.media-lines > span'),
-        model = panel.querySelector('#media-metadata dd.is-value');
+        named = panel.querySelector('#media-more-list dd.media-lines > span'),
+        model = panel.querySelector('#media-metadata dd.media-value');
       return JSON.stringify({
-        sideways: panel.scrollWidth - panel.clientWidth,
+        sideways: body.scrollWidth - body.clientWidth,
         out: out.slice(0, 4),
         chips: chips.length,
         drawn: chips.filter(chip => chip.querySelector('img')?.naturalWidth > 0 && !chip.disabled).length,
@@ -1563,6 +1587,46 @@ try {
         modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
       });
     })()`;
+    // Where the scene, the panel, the arrows, the bar under the take and the foot of the panel are on the screen.
+    const geometry = `(() => {
+      const at = selector => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width,
+          height: box.height } : null;
+      };
+      return JSON.stringify({
+        scene: at('#media-stage'), panel: at('#media-panel'), prev: at('#media-prev'), next: at('#media-next'),
+        bar: at('#media-take-actions'), foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
+        bars: document.querySelectorAll('#media-bars-row .media-bars-take').length,
+        shown: document.querySelector('#media-bars-row .media-bars-take.is-shown')?.getAttribute('aria-label') || '',
+        take: document.getElementById('media-take').textContent, width: innerWidth, height: innerHeight,
+        page: document.documentElement.scrollWidth > innerWidth + 1 ||
+          document.documentElement.scrollHeight > innerHeight + 1,
+      });
+    })()`;
+    /** What is wrong in the places read by `geometry` for a page of `width` × `height` (plan § 2). */
+    const misplaced = (read, width, height) => {
+      const scale = Math.max(0.6, Math.min(1, (width - 32) / 1240, (height - 32) / 720)),
+        near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
+        wanted = [];
+      if (!read.scene || !read.panel) return ['pas de fenêtre'];
+      if (!near(read.scene.width, 720 * scale) || !near(read.scene.height, 720 * scale))
+        wanted.push(`la scène mesure ${read.scene.width} × ${read.scene.height}`);
+      if (!near(read.panel.width, 360 * scale) || !near(read.panel.height, 720 * scale))
+        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}`);
+      if (!near(read.panel.left - read.scene.right, 20 * scale)) wanted.push('pas 20 px entre la scène et le panneau');
+      if (!near(read.prev.width, 64 * scale) || !near(read.prev.height, 720 * scale)) wanted.push('la colonne de ‹');
+      if (!near(read.next.left - read.panel.right, 6 * scale) || !near(read.scene.left - read.prev.right, 6 * scale))
+        wanted.push('les flèches ne sont pas à leur place');
+      if (!near(read.bar.top, read.foot.top))
+        wanted.push(`le trait des actions (${read.bar.top}) et celui du pied (${read.foot.top})`);
+      const boxes = { scène: read.scene, panneau: read.panel, '‹': read.prev, '›': read.next };
+      for (const [name, box] of Object.entries(boxes))
+        if (box.left < -0.5 || box.top < -0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
+          wanted.push(name + ' sort de la page');
+      if (read.page) wanted.push('la page défile');
+      return wanted;
+    };
     await run(
       'Prise de sept pièces : ouverte depuis les Archives',
       async () => {
@@ -1581,15 +1645,20 @@ try {
       dialog('original-dialog'),
       { within: 3000 },
     );
+    // « Plus de détails », opened once: it stays open from one take to the next.
+    await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', () => click('#media-more-toggle'), () =>
+      js(`!document.getElementById('media-more-list').hidden &&
+        document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true'`));
     for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
       await run(
-        `Prise de sept pièces : rien ne dépasse du panneau (${width} × ${height})`,
+        `Prise de sept pièces : rien ne dépasse du panneau, tout à sa place (${width} × ${height})`,
         () => screen(width, height),
         async () => {
           // (Its pictures once they are read.)
           const whole = seen => (seen && JSON.parse(seen).drawn === 7 ? seen : false),
             read = JSON.parse((await until(() => js(panel).then(whole), 3000)) || (await js(panel)) || 'null'),
-            wanted = [];
+            places = JSON.parse((await js(geometry)) || 'null'),
+            wanted = places ? misplaced(places, width, height) : ['pas de fenêtre'];
           if (!read) wanted.push('pas de panneau');
           else {
             if (read.sideways > 0) wanted.push('le panneau défile de côté : ' + read.sideways + ' px');
@@ -1606,6 +1675,27 @@ try {
           return wanted.length === 0;
         },
       );
+    // From one take to the next with → and ←: the scene, the panel and the arrows do not move; the bars of the
+    // conversation (eight takes) share the row, the take shown lit.
+    await screen(1440, 900);
+    let first = null;
+    await run('Fenêtre d’une prise : → ne déplace rien', async () => {
+      first = JSON.parse(await js(geometry));
+      await js(`document.getElementById('original-dialog').focus()`);
+      return press('ArrowRight', 'ArrowRight', 39);
+    }, async () => {
+      const after = JSON.parse(await js(geometry)),
+        wanted = [];
+      if (after.take === first.take) wanted.push('→ n’a pas changé de prise : ' + after.take);
+      for (const part of ['scene', 'panel', 'prev', 'next', 'zone', 'bar', 'foot'])
+        if (JSON.stringify(after[part]) !== JSON.stringify(first[part])) wanted.push(part + ' a bougé');
+      if (after.bars !== 8) wanted.push(after.bars + ' barres pour 8 prises');
+      if (after.shown !== after.take.replace('PRISE', 'Prise')) wanted.push('la barre allumée : ' + after.shown);
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    await run('Fenêtre d’une prise : ← revient', () => press('ArrowLeft', 'ArrowLeft', 37), () =>
+      js(`document.getElementById('media-take').textContent === ${JSON.stringify(first.take)}`), { within: 2000 });
     await screen(1280, 720);
     await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
     await run('Chat après les pièces', () => click('#chat-open'), view('chat'));

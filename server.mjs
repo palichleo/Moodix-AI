@@ -128,6 +128,10 @@ const staticFiles = new Map([
   // The takes no message of their conversation shows any more (0.6.99).
   ['/detached-takes.mjs', ['detached-takes.mjs', 'text/javascript; charset=utf-8']],
   ['/assets-ui.mjs', ['assets-ui.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.611) The window of a take: its scene, its light, the lines of its panel.
+  ['/media-window.mjs', ['media-window.mjs', 'text/javascript; charset=utf-8']],
+  ['/media-light.mjs', ['media-light.mjs', 'text/javascript; charset=utf-8']],
+  ['/media-details.mjs', ['media-details.mjs', 'text/javascript; charset=utf-8']],
   ['/resource-preparation.mjs', ['resource-preparation.mjs', 'text/javascript; charset=utf-8']],
   ['/copy.mjs', ['copy.mjs', 'text/javascript; charset=utf-8']],
   ['/thumbnails.mjs', ['thumbnails.mjs', 'text/javascript; charset=utf-8']],
