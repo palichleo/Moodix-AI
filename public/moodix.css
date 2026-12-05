@@ -27697,3 +27697,51 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   .generation-grid:has(> .compris) > .film-receipt {
   display: none;
 }
+/* (0.6.712, planches ConvPastille, ConvEtapes, Invites) La saisie de la petite fenêtre : 14 px, une ligne de 22 px
+   au repos, « + », la dictée et l'envoi de 30 à 32 px, posée sous un filet ; vos messages en bulle de 14 px, le coin
+   en bas à droite plus serré. La page Chat ne change pas. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
+  padding: 10px 8px 8px 12px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+  min-height: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-tools {
+  margin-top: 6px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  :is(#attach, #send) {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 0;
+  border-radius: 8px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate {
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  min-height: 0;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 8px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.user .message-body {
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: rgba(238, 232, 222, 0.08);
+  font: 400 14px/1.5 var(--font-ui);
+}
+/* (0.6.712) Une dictée dite par sa tête au-dessus de la bulle, à droite (« DICTÉE · 0:42 »), comme sur la planche. */
+#messages .message.user > .message-dictated {
+  margin: 0 2px -4px;
+  color: var(--text-3);
+}

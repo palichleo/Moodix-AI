@@ -3643,6 +3643,10 @@ try {
       if (names.join('|') !== document.getElementById('conv-title-text').textContent + '|Ouvrir dans Chat|Réduire') return 'en-tête : ' + names.join(', ');
       if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'le choix du modèle dans la fenêtre';
       if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
+      // (0.6.712, planches ConvEtapes) « Joindre un média », « Ouvrir dans Chat » en deux flèches, la saisie basse.
+      if (document.getElementById('attach').getAttribute('aria-label') !== 'Joindre un média') return 'le nom du « + »';
+      if (document.querySelector('#conv-to-chat use')?.getAttribute('href') !== '#i-expand') return 'l’icône d’« Ouvrir dans Chat »';
+      if (document.getElementById('chat-form').getBoundingClientRect().height > 110) return 'la saisie trop haute';
       if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
       return '';
     })()`;

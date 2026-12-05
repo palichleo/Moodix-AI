@@ -257,7 +257,11 @@ export function withoutStudioNote(text) {
  * without the words added for the model. Empty when the Studio was given no prompt.
  */
 export function conversationTitle(text) {
-  const value = String(text ?? '');
+  // (0.6.712) A message of the small window named by its words: « [Dictée 0:42] » and « [Prise 183] » are marks of the
+  // page (conversation-corner.mjs), said « Prise 183 ».
+  const value = String(text ?? '')
+    .replace(/^\[Dictée \d+:\d\d\]\s*/, '')
+    .replace(/\[Prise (\d+)\]/g, 'Prise $1');
   // (0.6.477) A prompt of boxes (MOSS Image) is named by its caption, never by its JSON (public/layout-boxes.mjs).
   if (!STUDIO_LINE.test(value)) return layoutCaption(value);
   const prompt = value.replace(STUDIO_LINE, ''),

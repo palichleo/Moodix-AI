@@ -209,6 +209,15 @@ test('the small window keeps its place and its size, inside the page, never smal
   Object.assign(page, { innerWidth: 1295, innerHeight: 733 });
   win.place(62);
   assert.deepEqual(panel.style.values, { '--conv-x': '24px', '--conv-y': '62px', '--conv-w': '420px', '--conv-h': '647px' });
+  // (0.6.712) The same when the page is made lower while it is open.
+  const heard = {},
+    resizing = { innerWidth: 1440, innerHeight: 900, addEventListener: (name, run) => (heard[name] = run), removeEventListener() {} };
+  store.set(WINDOW_KEY, JSON.stringify({ x: 24, y: 62, width: 420, height: 814 }));
+  const open = setupConvWindow({ panel, storage: { getItem: key => store.get(key) ?? null, setItem() {} }, page: resizing });
+  open.place(62);
+  Object.assign(resizing, { innerWidth: 1295, innerHeight: 733 });
+  heard.resize();
+  assert.deepEqual(open.box(), { x: 24, y: 62, width: 420, height: 647 });
 });
 
 test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left of the Studio, in the row of the places', async () => {
@@ -228,4 +237,31 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
   assert.match(app, /\$\('conv-title-text'\)\.textContent = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  pill\.show\(/);
   assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
+});
+
+test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, its input, a dictation said above its bubble', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
+  // « Ouvrir dans Chat »: two arrows that leave the corners, as on the planche (not the corners of the full screen).
+  assert.match(html, /<symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"\/><\/symbol>/);
+  assert.match(html, /id="conv-to-chat"[^>]*><svg aria-hidden="true"><use href="#i-expand"\/>/);
+  // Its « + » named « Joindre un média » there.
+  assert.match(app, /\$\('attach'\)\.setAttribute\('aria-label', windowed \? 'Joindre un média' : 'Joindre une image ou une vidéo'\);/);
+  // « DICTÉE · 0:42 » above the bubble, at its right.
+  assert.match(app, /said = marked\.querySelector\?\.\(':scope > \.message-dictated'\);\n\s+if \(said\) article\.append\(said\);\n\s+article\.append\(marked\);/);
+  // The input in 14 px, one line of 22 px at rest, its buttons of 30 px, under a rule; the bubble in 14 px.
+  const window = selector =>
+    `html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel ${selector} {`;
+  for (const [selector, rule] of [
+    ['.composer-region', 'padding: 10px 12px 12px;\n  border-top: 1px solid rgba(238, 232, 222, 0.07);'],
+    ['#chat-form.composer', 'padding: 10px 8px 8px 12px;'],
+    ['#prompt', 'min-height: 22px;\n  padding: 0;\n  font-size: 14px;\n  line-height: 22px;'],
+  ])
+    assert.ok(css.includes(window(selector) + '\n  ' + rule), selector);
+  assert.match(css, /#chat-panel#chat-panel\n  :is\(#attach, #send\) \{\n  width: 30px;/);
+  assert.match(css, /#chat-panel#chat-panel #messages\n  \.message\.user \.message-body \{\n  max-width: 86%;\n  padding: 9px 12px;\n  border-radius: 12px 12px 4px 12px;/);
+  // The name of a conversation begun in it: its words, not the marks of the page.
+  const { conversationTitle } = await import('../public/transcript.mjs');
+  assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');
 });

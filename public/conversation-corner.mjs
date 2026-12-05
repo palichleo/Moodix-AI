@@ -240,13 +240,19 @@ export function setupConvWindow({ panel, handle, edges = [], storage = globalThi
     panel.style.setProperty('--conv-w', box.width + 'px');
     panel.style.setProperty('--conv-h', box.height + 'px');
   }
+  // (0.6.711) The top of the pill's foot when the window was placed: what it is kept under.
+  let pillFoot = null;
+  /** `next` fitted to the page; (0.6.711) one that was under the pill stays under it (shorter), never over it. */
+  function fitted(next) {
+    const fit = fitWindow(next, room());
+    if (!Number.isFinite(pillFoot) || next.y < pillFoot || fit.y >= pillFoot) return fit;
+    return fitWindow({ ...fit, y: pillFoot, height: room().height - pillFoot - 24 }, room());
+  }
   /** Placed where it was (or under the pill the first time), inside the page. */
   function place(under) {
     const kept = read();
-    box = kept ? fitWindow(kept, room()) : firstWindow(room(), under);
-    // (0.6.711) Kept under the pill in a larger page: under it still in a lower one (shorter), never over the pill.
-    if (kept && Number.isFinite(under) && kept.y >= under && box.y < under)
-      box = fitWindow({ ...box, y: under, height: room().height - under - 24 }, room());
+    pillFoot = Number.isFinite(under) ? under : null;
+    box = kept ? fitted(kept) : firstWindow(room(), under);
     apply();
   }
   function drag(start, move) {
@@ -275,7 +281,8 @@ export function setupConvWindow({ panel, handle, edges = [], storage = globalThi
   for (const edge of edges) edge.onpointerdown = drag(null, (from, dx, dy) => resized(from, edge.dataset.edge, dx, dy));
   page?.addEventListener?.('resize', () => {
     if (!box) return;
-    box = fitWindow(box, room());
+    // (0.6.712) A lower page: the window under the pill stays under it (1440 × 900 to 1295 × 733 put it over the pill).
+    box = fitted(box);
     apply();
   });
   return { place, box: () => box };

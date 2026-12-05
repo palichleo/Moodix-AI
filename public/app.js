@@ -2793,7 +2793,11 @@ function userMessage(text, images, videos = []) {
   // (0.6.602) « [Prise 183] » as its chip, a dictation of the atelier said by its head (conversation-corner.mjs).
   if (text) {
     const body = markReferences(node('div', 'message-body', text), node);
-    article.append(state.corner?.mark(body) ?? body);
+    const marked = state.corner?.mark(body) ?? body,
+      // (0.6.712, planche ConvPastille) « DICTÉE · 0:42 » above the bubble, at its right, not in it.
+      said = marked.querySelector?.(':scope > .message-dictated');
+    if (said) article.append(said);
+    article.append(marked);
   }
   $('messages').append(article);
   return article;
@@ -6967,6 +6971,8 @@ function lookedNow(next) {
 /** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
 function sayAttach(windowed) {
   $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
+  // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
+  $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
 }
 /** The take looked at, as the server reads it (« celle-ci »): { take, media }, or null. */
 function lookedTake() {
