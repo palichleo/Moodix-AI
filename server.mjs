@@ -85,6 +85,7 @@ import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 import { ModelChoices } from './lib/model-choices.mjs';
 import { ModelDirector } from './lib/model-director.mjs';
 import { modelRoutes } from './lib/model-routes.mjs';
+import { CloudCreations } from './lib/cloud/creations.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBody = 20 * 1024 * 1024;
@@ -411,6 +412,9 @@ export async function createApplication({
   openrouter: openrouterOptions = {},
   // Claude (lib/claude.mjs): where its API is, how its library loads; tests pass their own.
   claude: claudeOptions = {},
+  // (0.6.674, cloud-moteur) Les créations CLOUD (lib/cloud/creations.mjs) : où sont les services, à quel rythme
+  // les relire ; les tests y mettent leurs faux serveurs.
+  cloud: cloudOptions = {},
 } = {}) {
   // Keep HTML, scripts and styles paired with this running backend until restart.
   const frontend = new Map(
@@ -851,11 +855,23 @@ export async function createApplication({
   });
   // (0.6.671, cloud-moteur) Ce que chaque modèle sait faire, le modèle par défaut de chaque usage
   // (lib/model-director.mjs).
+  // (0.6.674) Les créations CLOUD : comptes, prix, accord à chaque création, plafond, registre des dépenses.
+  const cloudCreations = new CloudCreations({
+    dataDir,
+    outputDir,
+    remotes,
+    gallery,
+    stamp: record => stampRecord(outputDir, record, { version: applicationVersion }),
+    persist: () => preferences.saveHistory,
+    sourceMedia: (ref, conversationId) => runtime.sourceMedia(ref, conversationId),
+    ...cloudOptions,
+  });
   const modelChoices = new ModelChoices(dataDir),
-    director = new ModelDirector({ workflows: generation.catalog, choices: modelChoices });
+    director = new ModelDirector({ workflows: generation.catalog, choices: modelChoices, cloud: cloudCreations });
   runtime.director = director;
+  runtime.cloud = cloudCreations;
   runtime.tools.firsts = () => director.firsts();
-  const capabilityRoutes = modelRoutes({ director, choices: modelChoices });
+  const capabilityRoutes = modelRoutes({ director, choices: modelChoices, cloud: cloudCreations });
   // (0.6.548) The grey maquette of a video of LTX 2.5 (lib/maquette.mjs): the scene of its start image, its guide, its
   // LoRA (found by the generation service when the job goes to the engine, ownJob).
   const maquette = new Maquette({
