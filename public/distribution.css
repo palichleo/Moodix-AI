@@ -9,6 +9,18 @@
   gap: 16px;
   min-width: 0;
 }
+/* (0.6.773) Quand la loupe, la grille et « Tout » ne tiennent pas à côté des deux onglets (1270 et 1158 px), ils
+   passent sur une seconde rangée, à droite : « DISTRIBUTION » passait sous la loupe. À 1912, une seule rangée. */
+#bobine-view .bobine-panel-head:has(> .bobine-side-tabs) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  height: auto;
+  min-height: 46px;
+}
+#bobine-view .bobine-panel-head:has(> .bobine-side-tabs) > .bobine-side-tabs {
+  flex: none;
+  min-height: 46px;
+}
 #bobine-view .bobine-side-tab {
   display: inline-flex;
   align-items: baseline;
@@ -595,13 +607,8 @@ span.cast-sheet-picture {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-/* (Une fenêtre basse, 1295 × 733 : la ligne « Ajouté au prompt » laisse sa place à la caméra ; chaque sujet de la
-   Distribution la dit dans sa petite fenêtre, comme la caméra.) */
-@media (max-height: 800px) {
-  #studio-view .studio-cast-said {
-    display: none;
-  }
-}
+/* (0.6.773) Une fenêtre basse ne la cache plus (elle laissait sa place à la caméra) : la zone sous le prompt défile
+   en elle-même, la ligne « Ajouté au prompt » y est, comme à 1912 × 1020. */
 /* (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs). */
 .cast-voice-row {
   display: grid;

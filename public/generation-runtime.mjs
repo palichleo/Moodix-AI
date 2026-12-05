@@ -79,7 +79,7 @@ export function setupGenerationRuntime({
     $('tool-once').textContent = cloud
       ? `Payer et créer · ${cloud.priceLabel}`
       : confirmed
-        ? 'Confirmer et générer'
+        ? 'Confirmer et créer'
         : 'Cette fois';
     $('tool-once').title =
       video && confirmDelay > 0 && !cloud

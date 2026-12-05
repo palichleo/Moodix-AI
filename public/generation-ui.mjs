@@ -20,7 +20,7 @@ export const receiptKind = (media, model = '') =>
 // (0.6.551) What it waits for or where it is at, at its right (moodix.css: small capitals).
 // (0.6.568, his word of 2/12: « enlève "créée dans le studio", ça ne sert plus à rien ») Once made, nothing at its
 // right but « Ouvrir »: every creation of the Chat is such a card now, the words said nothing.
-export const RECEIPT = { waiting: 'Attend « Générer »', running: 'En cours', made: '' };
+export const RECEIPT = { waiting: 'Attend « Créer »', running: 'En cours', made: '' };
 /** (0.6.583) What the card of a take says once its file was deleted from the folder of the outputs. */
 export const DELETED = 'Fichier supprimé du dossier de sortie.';
 // (0.6.558, relecture B4) A proposal that asks a question: it waits for an answer, its question where « Dans le

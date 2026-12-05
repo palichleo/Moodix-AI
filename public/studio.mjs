@@ -439,6 +439,8 @@ const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici 
 const FRAME = { width: 264, height: 176 };
 // The tools of the Studio are read again in the background past this age.
 const TOOLS_TTL_MS = 60000;
+// (0.6.773) The cases and the Caméra under the prompt: they scroll in themselves when the panel is too short.
+const INPUTS = '#studio-view .studio-block.is-input .studio-inputs';
 // (0.6.102) What scrolls in itself in the Studio, kept where it was from one drawing to the next:
 // the column of Entrée (the block, moodix.css) and the body of Réglages (0.6.98).
 const SCROLLED = [
@@ -446,6 +448,8 @@ const SCROLLED = [
   '#studio-view .studio-block.is-input > .studio-block-body',
   '#studio-view .studio-block.is-settings',
   '#studio-view .studio-block.is-settings > .studio-block-body',
+  // (0.6.773) The cases and the Caméra under the prompt, which scroll in themselves when they do not fit.
+  INPUTS,
 ];
 
 /** The frame of a ratio, as large as its box allows. */
@@ -2901,9 +2905,9 @@ export function setupStudio({
     }
     parts.name.textContent = shown.name;
     parts.name.dataset.state = on ? shown.state : 'model';
-    // (Why only in the bubble, his remark of 30/11: « trop de texte ».)
-    if (shown.why && !parts.off) parts.name.dataset.tip = shown.why;
-    else delete parts.name.dataset.tip;
+    // (Why only in the bubble, his remark of 30/11: « trop de texte ».) (0.6.773, relecture de l'interface, L) Its name
+    // whole there too: cut in the line of the block (« Au choix du … » at 1270 px), it had no bubble.
+    parts.name.dataset.tip = shown.why && !parts.off ? `${shown.name}. ${shown.why}` : shown.name;
     if (parts.paneName) {
       parts.paneName.textContent = shown.name;
       parts.paneName.dataset.state = parts.name.dataset.state;
@@ -5667,7 +5671,12 @@ export function setupStudio({
     // (0.6.477) A box placed for MOSS Image without its words, a layout too long: their piece lit (layout-editor.mjs).
     const boxed = !role && boxes.reason(workflow);
     if (boxed) return { text: boxed, light: 'boxes' };
-    return role ? { text: inputMissing(workflow, draft.inputs, extending), light: role } : null;
+    if (role) return { text: inputMissing(workflow, draft.inputs, extending), light: role };
+    // (0.6.773, relecture de l'interface) What a CLOUD model does not take (a reference left by a take of the bobine,
+    // « Détacher »): « Créer » greyed with it, as form() greys it. Pressed, it went to generate(), which refused it,
+    // and « La création a échoué » stayed on the pill of the conversation.
+    const refused = cloudStudio.cloudRefusal(workflow, draft.inputs, extending);
+    return refused ? { text: refused } : null;
   }
   let called = null, // (0.6.253) { element, timer }: what was lit by a press on « Générer » greyed
     goButton = null; // (0.6.253) « Générer » as form() last drew it: its keys press it
@@ -10723,7 +10732,7 @@ export function setupStudio({
     prompt.id = 'studio-prompt';
     if (refilming() || needless) prompt.disabled = true;
     prompt.maxLength = 4000;
-    prompt.title = MODIFIER + ' + Entrée pour générer';
+    prompt.title = MODIFIER + ' + Entrée pour créer';
     aiTarget(prompt, 'prompt');
     // Folded to its first lines while a proposal of Moodix AI is set and waits (0.6.95): what it
     // understood, at the top of the screen, is read first; its arrow shows it whole.
@@ -11253,6 +11262,24 @@ export function setupStudio({
     }
     if (top) field.scrollTop = top;
   }
+  /**
+   * (0.6.773) The cases under the prompt, when they scroll: their foot fades while there is more to see under it
+   * (moodix.css, is-more), said again as they scroll and as the panel changes height. Said at once on each drawing, so
+   * that nothing blinks while a take is made.
+   */
+  let inputsWatch = null;
+  function moreBelow(zone) {
+    inputsWatch?.disconnect();
+    inputsWatch = null;
+    if (!zone?.classList) return;
+    const say = () => zone.classList.toggle('is-more', zone.scrollTop + zone.clientHeight < zone.scrollHeight - 1);
+    say();
+    zone.addEventListener?.('scroll', say, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      inputsWatch = new ResizeObserver(say);
+      inputsWatch.observe(zone);
+    }
+  }
   function render() {
     aimed = [];
     kinds();
@@ -11348,6 +11375,7 @@ export function setupStudio({
       const block = tops[at] ? document.querySelector?.(selector) : null;
       if (block) block.scrollTop = tops[at];
     });
+    moreBelow(document.querySelector?.(INPUTS));
     if (working) progress();
     // Nothing made any more: the Flux leaves with its frame.
     else if (flux) {

@@ -848,7 +848,7 @@ test('a creation of the Studio is a card: what it is, and « Ouvrir », which le
   assert.equal(find('card-text').children[1].textContent, 'Dans le Studio');
   assert.equal(find('card-status').textContent, '');
   card.waiting();
-  assert.equal(find('card-status').textContent, 'Attend « Générer »');
+  assert.equal(find('card-status').textContent, 'Attend « Créer »');
   card.waiting(false);
   assert.equal(find('card-status').textContent, '');
   // (0.6.558, relecture B4) Its proposal asks a question (a Studio not on screen does not show it): it waits for an

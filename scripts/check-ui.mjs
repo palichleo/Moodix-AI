@@ -333,6 +333,84 @@ const STUDIO_LAYOUT = `(async () => {
 })()`;
 
 /**
+ * (0.6.773, relecture de l'interface, A to D) The panel of creation at the sizes of his window, 1270 × 675 and
+ * 1158 × 675: every control in sight, or in the zone under the prompt that scrolls to it; the prompt two lines of
+ * text at least above its foot; no control over another in that foot, nor in the head of the column at the right
+ * (« Prises », « Distribution », the loupe, the grid, « Tout »). The page as it is shown: a mode, a model, a proposal.
+ */
+const PANEL_FIT = `(() => {
+  const found = [],
+    view = document.getElementById('studio-view'),
+    body = view?.querySelector('.studio-block.is-input > .studio-block-body');
+  if (!body) return ['pas de panneau de création'];
+  const room = body.getBoundingClientRect(),
+    zone = body.querySelector('.studio-inputs'),
+    scrolls = Boolean(zone) && /auto|scroll/.test(getComputedStyle(zone).overflowY) &&
+      zone.scrollHeight > zone.clientHeight + 1,
+    seen = element => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && !element.closest('[hidden]') &&
+        getComputedStyle(element).visibility !== 'hidden';
+    },
+    named = element =>
+      String(element.getAttribute('aria-label') || element.textContent || element.className || element.tagName)
+        .trim().slice(0, 40);
+  for (const control of body.querySelectorAll('button, input:not([type="hidden"]), textarea, [tabindex="0"]')) {
+    if (!seen(control) || control.closest('.glass-menu, [popover]')) continue;
+    const box = control.getBoundingClientRect(),
+      whole = box.top >= room.top - 1 && box.bottom <= room.bottom + 1 &&
+        box.left >= room.left - 1 && box.right <= room.right + 1;
+    if (!whole && !(scrolls && zone.contains(control))) found.push('« ' + named(control) + ' » coupé, sans défilement');
+  }
+  // (0.6.773, L) A text cut by its line (« Caméra · Au choix du … ») has its bubble, which says it whole.
+  for (const text of body.querySelectorAll('span, p, small')) {
+    if (!seen(text) || getComputedStyle(text).textOverflow !== 'ellipsis') continue;
+    if (text.scrollWidth <= text.clientWidth + 1) continue;
+    const told = text.closest('[data-tip], [title], [aria-label]');
+    if (!told || !body.contains(told)) found.push('« ' + named(text) + ' » coupé, sans bulle');
+  }
+  const prompt = body.querySelector('.studio-prompt-field > textarea');
+  if (prompt && seen(prompt)) {
+    const style = getComputedStyle(prompt),
+      inner = prompt.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (inner < 2 * parseFloat(style.lineHeight) - 1)
+      found.push('le prompt n’a que ' + Math.round(inner) + ' px de texte');
+  }
+  const overlaps = (where, list) => {
+    const boxes = list.filter(seen).map(item => [named(item), item.getBoundingClientRect()]);
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [na, a] = boxes[i], [nb, b] = boxes[j];
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1)
+          found.push(where + ' : « ' + na + ' » sur « ' + nb + ' »');
+      }
+  };
+  // (With the arrow of a prompt of a proposal, which lay over « Refuser » and « − 1 + ».)
+  overlaps('pied du prompt', [...body.querySelectorAll('.studio-prompt-foot button, .studio-prompt-more')]);
+  const head = document.querySelector('#bobine-view .bobine-side-head');
+  if (head) overlaps('tête des Prises', [...head.querySelectorAll('button')]);
+  return found;
+})()`;
+/** (0.6.773) PANEL_FIT in each mode and with each of its models (no word written: the drafts stay as they are). */
+const PANEL_FIT_ALL = `(async () => {
+  const found = [], pause = () => new Promise(resolve => setTimeout(resolve, 0));
+  for (const mode of ['Image', 'Vidéo', 'Son', 'Objet 3D']) {
+    document.querySelector('#studio-kinds .kind-tab[aria-label="' + mode + '"]')?.click();
+    const pick = () => document.querySelector('#studio-view .studio-model-pick'),
+      ids = [...(pick()?.options ?? [])].map(option => option.value);
+    for (const id of ids.length ? ids : [null]) {
+      if (id !== null) {
+        pick().value = id;
+        pick().onchange();
+      }
+      await pause();
+      const name = mode + ' · ' + (pick()?.selectedOptions[0]?.textContent ?? '');
+      for (const what of ${PANEL_FIT}) found.push(name + ' : ' + what);
+    }
+  }
+  return found;
+})()`;
+/**
  * (0.6.528) A cube in a GLB, as runner/objects/glb.py writes an object: POSITION, NORMAL, COLOR_0 (bytes), indices of
  * 32 bits; a colour per face, for a drag to change what is seen. Written by this check, never kept in the repository.
  */
@@ -4004,6 +4082,25 @@ try {
         return word === 'Créer · ≈ 0,60 $';
       },
     );
+    // (0.6.773, relecture de l'interface, B) « Créer · ≈ 0,60 $ » does not fit beside « − 1 + » at his sizes: the foot
+    // goes on two lines, the prompt keeps two lines of text (it fell to nothing), nothing over anything.
+    for (const [width, height] of [
+      [1270, 675],
+      [1158, 675],
+    ])
+      await run(`Studio CLOUD : le prompt garde deux lignes, le prix sur « Créer » (${width} × ${height})`,
+      async () => {
+        await viewport(width, height);
+        await wait(300);
+        return true;
+      }, async () => {
+        const found = await js(PANEL_FIT),
+          word = await label();
+        for (const what of found) problems.push([step, 'état', what]);
+        if (word !== 'Créer · ≈ 0,60 $') problems.push([step, 'état', '« ' + word + ' »']);
+        return found.length === 0 && word === 'Créer · ≈ 0,60 $';
+      });
+    await viewport(1280, 720);
     creation.cloud = {
       where: 'CLOUD',
       model: 'Seedance 2.0 Mini',
@@ -4582,7 +4679,7 @@ try {
         await run(name, action, async () => ((missing = await test()), missing.length === 0), { within: 1500 });
         for (const what of missing) problems.push([name, 'état', what]);
       },
-      reason = 'Décrivez la boîte 1 pour générer',
+      reason = 'Décrivez la boîte 1 pour créer',
       piece = "document.querySelector('#studio-view .studio-boxes')",
       // (0.6.600, his choice 10 of 04/12) « Boîtes » is a line of the window of the Réglages, no longer of « Ajouter ».
       line = () => "document.querySelector('#studio-view .studio-boxes-set .studio-cran')",
@@ -6076,6 +6173,33 @@ try {
       })()`),
     { within: 1500 },
   );
+  // (0.6.773, relecture de l'interface, D) « Refuser » in its place in the foot, at the left of « − 1 + » and
+  // « Créer »: laid beside them, it lay over the dictation and the wand. The foot on two lines when all does not fit.
+  {
+    const before = await js(`[innerWidth, innerHeight]`);
+    for (const [width, height] of [
+      [1270, 675],
+      [1158, 675],
+      [1912, 1020],
+    ])
+      await run(`Studio : « Refuser » à sa place dans le pied (${width} × ${height})`, async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await wait(300);
+        return true;
+      }, async () => {
+        const found = await js(PANEL_FIT),
+          placed = await js(`(() => {
+            const no = document.querySelector('#studio-view .studio-prompt-foot .studio-decline');
+            return Boolean(no?.checkVisibility()) && getComputedStyle(no).position === 'static';
+          })()`);
+        for (const what of found) problems.push([step, 'état', what]);
+        if (!placed) problems.push([step, 'état', '« Refuser » absent du pied ou posé par-dessus']);
+        return found.length === 0 && placed;
+      });
+    const [width, height] = before;
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await wait(300);
+  }
   // (Refused in the Studio, the turn ends there, without a word of the model: 16/11.)
   // (0.6.505) And the step waits for that end: « Générer » no longer held by « Moodix répond : attendez la fin de sa
   // réponse. », « Interrompre » gone. It comes after the Studio is drawn without the proposal (its call let go, the
@@ -6212,7 +6336,7 @@ try {
     js(`(() => {
       const card = document.querySelector(${JSON.stringify(chatReceipt)}), box = card?.getBoundingClientRect(),
         open = card?.querySelector('.card-open');
-      return !!card && card.querySelector('.card-status')?.textContent === 'Attend « Générer »' &&
+      return !!card && card.querySelector('.card-status')?.textContent === 'Attend « Créer »' &&
         card.querySelector('.card-meta')?.textContent === 'Dans le Studio' &&
         open?.textContent.trim() === 'Ouvrir dans le Studio' &&
         box.height <= 72 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth &&
@@ -6892,6 +7016,23 @@ try {
         return found.length === 0;
       },
     );
+  // (0.6.773) At the sizes of his window: nothing of the panel cut without a scroll to it, the prompt of two
+  // lines at least, nothing over anything in its foot and in the head of the Prises.
+  for (const [width, height] of [
+    [1270, 675],
+    [1158, 675],
+  ])
+    await run(
+      `Studio : le panneau de création tient, la zone sous le prompt défile (${width} × ${height})`,
+      () => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+      async () => {
+        const found = await js(PANEL_FIT_ALL);
+        for (const what of found) problems.push([step, 'état', what]);
+        return found.length === 0;
+      },
+    );
+  // (Back to the size of the last look above, which the steps after it are made for.)
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cameraKeys();
   await cameraKept();
   // (0.6.477) The boxes of MOSS Image, drawn by the hand (B20 to B30).

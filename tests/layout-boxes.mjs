@@ -491,10 +491,10 @@ test('layoutReady says the first box unfinished, its words first, then the promp
   assert.deepEqual(layoutReady('A poster', boxes, SQUARE), {
     prompt: null,
     length: 0,
-    reason: 'Décrivez la boîte 2 pour générer',
+    reason: 'Décrivez la boîte 2 pour créer',
   });
   const why = (prompt, list, picture = SQUARE) => layoutReady(prompt, list, picture).reason;
-  assert.equal(why('A poster', [boxes[0], boxes[2]]), 'Écrivez le texte de la boîte 2 pour générer');
+  assert.equal(why('A poster', [boxes[0], boxes[2]]), 'Écrivez le texte de la boîte 2 pour créer');
   assert.equal(why('  ', [boxes[0]]), 'Écrivez un prompt.');
   assert.equal(why('A poster', [boxes[0]], size(1000, 1000)), 'Choisissez une taille de la liste pour les boîtes.');
 });
