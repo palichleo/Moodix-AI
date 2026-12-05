@@ -6,6 +6,12 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import {
+  LOWEST,
+  NARROWEST,
+  OPINIONS,
+  ROW,
+  ROW_MAX,
+  ROW_MIN,
   WHEN_MS,
   filtered,
   justify,
@@ -13,7 +19,10 @@ import {
   lengthText,
   mediaOf,
   monthOf,
+  opinionShown,
+  opinionsLit,
   pilesOf,
+  rowOf,
   setupLibrary,
 } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
@@ -259,20 +268,58 @@ test('a creation is of its media type, or of what its file says; (0.6.625) the f
   assert.deepEqual(filtered(runs, { projects: new Set(['inbox']) }).map(run => run.id), ['b', 'c']);
   assert.deepEqual(filtered(runs, { kinds: new Set(['video', 'audio']) }).map(run => run.id), ['b', 'c']);
   assert.deepEqual(filtered(runs, { projects: new Set(['p1']), kinds: new Set(['video']) }), []);
-  // « Tout » of AVIS leaves « Je n'aime pas » aside (a favorite too); Favoris keeps the stars; a format, its takes (a
-  // sound has none).
+  // (0.6.830) AVIS: its three lines lit (null), every take, « Je n'aime pas » too; a format, its takes (a sound has
+  // none).
   const marked = [
     { id: 'liked', outputs: [{ favorite: true, width: 1344, height: 768 }] },
     { id: 'disliked', mediaType: 'video', outputs: [{ favorite: true, opinion: 'dislike', width: 768, height: 1344 }] },
     { id: 'plain', mediaType: 'audio', outputs: [{}] },
   ];
   const ids = chosen => filtered(marked, chosen).map(run => run.id);
-  assert.deepEqual(ids(), ['liked', 'plain']);
-  assert.deepEqual(ids({ opinions: new Set(['favorite']) }), ['liked']);
+  assert.deepEqual(ids(), ['liked', 'disliked', 'plain']);
+  assert.deepEqual(ids({ opinions: new Set(['favorite']) }), ['liked', 'disliked']);
   assert.deepEqual(ids({ opinions: new Set(['dislike']) }), ['disliked']);
   assert.deepEqual(ids({ opinions: new Set(['favorite', 'dislike']) }), ['liked', 'disliked']);
   assert.deepEqual(ids({ formats: new Set(['16:9']) }), ['liked']);
   assert.deepEqual(ids({ formats: new Set(['9:16']), opinions: new Set(['dislike']) }), ['disliked']);
+});
+
+test('(0.6.830) AVIS, every combination of its three lines: the three lit show all, else only the marks still lit', () => {
+  // Every take a person can make: no mark, each mark alone, the star with each opinion (one opinion at most).
+  const takes = {
+    none: {},
+    star: { favorite: true },
+    like: { opinion: 'like' },
+    dislike: { opinion: 'dislike' },
+    'star+like': { favorite: true, opinion: 'like' },
+    'star+dislike': { favorite: true, opinion: 'dislike' },
+  };
+  const runs = Object.entries(takes).map(([id, marks]) => ({ id, outputs: [marks] })),
+    shown = lit => filtered(runs, { opinions: opinionsLit(lit) }).map(run => run.id),
+    all = Object.keys(takes);
+  assert.deepEqual(OPINIONS.map(item => [item.id, item.label]), [
+    ['favorite', 'Favoris'],
+    ['like', 'J’aime'],
+    ['dislike', 'Je n’aime pas'],
+  ]);
+  // The three lit: everything, the takes without a mark too.
+  assert.deepEqual(shown(['favorite', 'like', 'dislike']), all);
+  assert.equal(opinionsLit(['favorite', 'like', 'dislike']), null);
+  // « Je n'aime pas » out: only the favorites and the « J'aime »; no take without a mark.
+  assert.deepEqual(shown(['favorite', 'like']), ['star', 'like', 'star+like', 'star+dislike']);
+  // « J'aime » out; Favoris out.
+  assert.deepEqual(shown(['favorite', 'dislike']), ['star', 'dislike', 'star+like', 'star+dislike']);
+  assert.deepEqual(shown(['like', 'dislike']), ['like', 'dislike', 'star+like', 'star+dislike']);
+  // One alone: its takes only; a favorite that is « J'aime » too is there under either.
+  assert.deepEqual(shown(['favorite']), ['star', 'star+like', 'star+dislike']);
+  assert.deepEqual(shown(['like']), ['like', 'star+like']);
+  assert.deepEqual(shown(['dislike']), ['dislike', 'star+dislike']);
+  // None named, or names that are none of them: the three (the sheet is never emptied by AVIS).
+  assert.deepEqual([shown([]), shown(['autre']), shown(null)], [all, all, all]);
+  // The rule itself: a Set that holds the three is the three.
+  assert.equal(opinionShown(new Set(['favorite', 'like', 'dislike']), []), true);
+  assert.equal(opinionShown(new Set(['favorite']), []), false);
+  assert.equal(opinionShown(null, []), true);
 });
 
 test('every project: each creation with its project and its conversation; a click shows it', async () => {
@@ -295,11 +342,52 @@ test('every project: each creation with its project and its conversation; a clic
   // Every project shown: no name on the line above the sheet.
   assert.equal(f.$('library-shown').hidden, true);
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
-  // (0.6.622) One tile for every kind: its picture (a click opens it), its number, « Je n'aime pas », its star;
+  // (0.6.622) One tile for every kind: its picture (a click opens it), its number, its star; (0.6.830) then its foot,
+  // « J'aime » and « Je n'aime pas » at its right as in the window of a take, the same drawings and the same names;
   // nothing else written on it, its prompt and where it was made in its fiche (below).
   assert.deepEqual(
     image.children.map(item => item.className),
-    ['library-pick', 'library-number', 'library-dislike', 'library-star'],
+    ['library-pick', 'library-number', 'library-star', 'library-foot'],
+  );
+  const marksOf = item => {
+    const opinions = find(item, 'library-opinions');
+    return [
+      opinions.parent.className,
+      opinions.attributes.role,
+      ...opinions.children.map(button =>
+        [
+          button.className,
+          button.children[0].className,
+          button.attributes['aria-label'],
+          button.dataset.tip,
+          button.attributes['aria-pressed'],
+        ].join(' | '),
+      ),
+    ];
+  };
+  // The two are made when they can be seen, not with the tile (seven elements less on each take that scrolls by):
+  // the pointer on it, or the keyboard; made once, the foot marked (its room was kept until then, moodix.css).
+  for (const item of [image, clip, sound, before]) {
+    const foot = find(item, 'library-foot');
+    assert.deepEqual(
+      [find(item, 'library-opinions'), find(item, 'library-like'), foot.marks.has('has-opinions')],
+      [undefined, undefined, false],
+    );
+    item.listeners[item === clip ? 'focusin' : 'pointerenter']();
+    assert.deepEqual(marksOf(item), [
+      'library-foot',
+      'group',
+      'library-like | icon-like | J’aime | J’aime | false',
+      'library-dislike | icon-dislike | Je n’aime pas | Je n’aime pas | false',
+    ]);
+    item.listeners.pointerenter();
+    item.listeners.pointerleave();
+    assert.equal(walk(item).filter(part => part.className === 'library-opinions').length, 1);
+    assert.equal(find(item, 'library-foot').marks.has('has-opinions'), true);
+  }
+  assert.deepEqual(
+    [find(image, 'library-star').children[0].className, find(image, 'library-star').attributes['aria-label']],
+    ['icon-star', 'Mettre en favori'],
   );
   assert.equal(find(image, 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage · ' + november14);
   assert.equal(find(sound, 'library-pick').attributes['aria-label'], 'Son · Des vagues · Voyage · Nouvelle conversation');
@@ -309,14 +397,38 @@ test('every project: each creation with its project and its conversation; a clic
   assert.equal(walk(image).find(item => item.tag === 'img').src, '/media/thumbnail/r1');
   assert.equal(walk(grid).some(item => item.tag === 'video'), false);
   assert.deepEqual(['hidden', 'src'].map(name => walk(clip).find(item => item.tag === 'img')[name]), [true, undefined]);
-  // Its kind at its bottom left: ▶ and the length of a clip, the wave and the length of a sound; an image none.
-  const kind = item => find(item, 'library-type')?.children.map(part => part.className || part.textContent);
-  assert.deepEqual(kind(clip), ['icon-play', '14.71 S']);
-  assert.equal(find(clip, 'library-type').children[1].textContent, '14.71 S');
+  // (0.6.830, « tu enlèves le temps et tu mets juste un bouton play au milieu ») A clip: ▶ in its middle, between
+  // its number and its foot, kept from a screen reader, and no length written on it; an image: nothing.
+  assert.deepEqual(clip.children.map(item => item.className), [
+    'library-pick',
+    'library-number',
+    'library-star',
+    'library-sign',
+    'library-foot',
+  ]);
+  const play = find(clip, 'library-sign');
+  assert.deepEqual(
+    [play.children.map(part => part.className), play.attributes['aria-hidden']],
+    [['icon-play'], 'true'],
+  );
+  assert.equal(walk(clip).some(item => /\d\d\.\d\d S/.test(item.textContent ?? '')), false);
+  assert.equal(find(clip, 'library-type'), undefined);
   assert.equal(find(image, 'library-type'), undefined);
-  // A sound: square, its name small under its number, its wave (flat until it is read), no player, nothing that plays.
-  assert.deepEqual(find(sound, 'library-type').children.map(part => part.className || part.textContent), ['icon-wave', '']);
+  assert.equal(find(image, 'library-sign'), undefined);
+  // A sound, which has no picture, keeps what says it: square, its name small under its number, its wave (flat until
+  // it is read) in its middle, the wave and its length at the left of its foot; no player, nothing that plays.
+  assert.deepEqual(sound.children.map(item => item.className), [
+    'library-pick',
+    'library-number',
+    'library-star',
+    'library-sound',
+    'library-foot',
+  ]);
+  const names = name => find(sound, name).children.map(part => part.className);
+  assert.deepEqual(names('library-foot'), ['library-type', 'library-opinions']);
+  assert.deepEqual(names('library-type'), ['icon-wave', 'library-type-words']);
   assert.equal(find(sound, 'library-sound-name').textContent, 'Des vagues');
+  assert.equal(find(sound, 'library-sound-name').parent.className, 'library-sound');
   assert.equal(find(sound, 'library-wave').children.length, 40);
   assert.equal(walk(grid).some(item => item.tag === 'audio' || /library-listen/.test(item.className ?? '')), false);
   // (0.6.198) Without a number of take, what it is as the filters say it: « Vidéo » (« Clip » before); no label.
@@ -516,21 +628,28 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, PROJETS, « Tout » at
     ],
   );
   // « Tout » chosen in each, without a number; every other line its number, with the other sections as they are
-  // (the clip « Je n'aime pas » is out of « Tout »: counted only there).
+  // ((0.6.830) the clip « Je n'aime pas » is shown, and counted, with the others).
   assert.deepEqual(said('kinds'), [
     ['all', 'checkbox', 'true', 'Tout', ''],
     ['image', 'checkbox', 'false', 'Images', '2'],
-    ['video', 'checkbox', 'false', 'Vidéos', '0'],
+    ['video', 'checkbox', 'false', 'Vidéos', '1'],
     ['audio', 'checkbox', 'false', 'Sons', '1'],
     ['object', 'checkbox', 'false', '3D', '0'],
     ['bobine', 'checkbox', 'false', 'Bobines', '0'],
   ]);
+  // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: its three lines, all lit the
+  // first time, no « Tout ».
   assert.deepEqual(said('opinions'), [
-    ['all', 'checkbox', 'true', 'Tout', ''],
-    ['favorite', 'checkbox', 'false', 'Favoris', '1'],
-    ['dislike', 'checkbox', 'false', 'Je n’aime pas', '1'],
+    ['favorite', 'checkbox', 'true', 'Favoris', '1'],
+    ['like', 'checkbox', 'true', 'J’aime', '0'],
+    ['dislike', 'checkbox', 'true', 'Je n’aime pas', '1'],
   ]);
-  // FORMAT in chips: « Tout », then the formats Moodix makes; one without a take paler.
+  assert.deepEqual(
+    lines(f, 'opinions').map(row => row.children[0].children[0].className),
+    ['icon-star', 'icon-like', 'icon-dislike'],
+  );
+  // FORMAT in chips: « Tout », then the formats Moodix makes; one without a take paler ((0.6.830) the upright clip
+  // « Je n'aime pas » counts: 9:16 has a take).
   assert.deepEqual(
     lines(f, 'formats').map(chip => [
       chip.className,
@@ -541,7 +660,7 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, PROJETS, « Tout » at
     [
       ['library-chip', 'Tout', 'true', false],
       ['library-chip', '16:9', 'false', false],
-      ['library-chip', '9:16', 'false', true],
+      ['library-chip', '9:16', 'false', false],
       ['library-chip', '1:1', 'false', true],
       ['library-chip', '4:3', 'false', true],
       ['library-chip', '3:4', 'false', true],
@@ -554,14 +673,17 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, PROJETS, « Tout » at
   // newest take first, each with its newest picture.
   assert.deepEqual(said('projects'), [
     ['all', 'checkbox', 'true', 'Tout', ''],
-    ['inbox', 'checkbox', 'false', 'Sans projet', '1'],
+    ['inbox', 'checkbox', 'false', 'Sans projet', '2'],
     ['p1', 'checkbox', 'false', 'Voyage', '2'],
   ]);
   const none = project(f, 'inbox');
   assert.deepEqual([none.className, none.children[0].className], ['library-choice is-none', 'library-cover is-none']);
   assert.equal(find(project(f, 'p1'), 'library-cover').style['--cover'], 'url("/media/thumbs/v1")');
-  // Nothing on: no « Tout remettre »; the takes « Je n'aime pas » out of the sheet and of its number.
-  assert.deepEqual([f.$('library-reset').hidden, f.$('library-total').textContent], [true, '3 prises']);
+  // Nothing on: no « Tout remettre »; (0.6.830) every take in the sheet and in its number, « Je n'aime pas » too
+  // (paler among the others).
+  assert.deepEqual([f.$('library-reset').hidden, f.$('library-total').textContent], [true, '4 prises']);
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2', 'n1', 's1']);
+  assert.equal(card(f, 'n1').marks.has('is-disliked'), true);
   assert.equal(walk(sections).some(item => /Écartées|Sans avis/.test(item.textContent ?? '')), false);
 });
 
@@ -589,12 +711,39 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
   choice(f, 'kinds', 'video').onclick();
   choice(f, 'kinds', 'all').onclick();
   assert.deepEqual(ticked(f, 'kinds'), ['all']);
-  // AVIS: « Je n'aime pas » alone shows the clip out of « Tout »; with Favoris, the two of them, the clip paler.
+  // (0.6.830) AVIS, no « Tout »: a line put out, and only the takes of the lines still lit are left (those without a
+  // mark go too); « Tout remettre » is offered.
+  assert.equal(choice(f, 'opinions', 'all'), undefined);
   choice(f, 'opinions', 'dislike').onclick();
-  assert.deepEqual([tiles(grid), card(f, 'n1').marks.has('is-disliked')], [['n1'], false]);
+  assert.deepEqual(
+    [ticked(f, 'opinions'), tiles(grid), total(), reset.hidden],
+    [['favorite', 'like'], ['v1'], '1 prise', false],
+  );
+  // Favoris out too: « J'aime » alone, none here. The last one lit stays lit, and says so.
   choice(f, 'opinions', 'favorite').onclick();
-  assert.deepEqual([tiles(grid), card(f, 'n1').marks.has('is-disliked')], [['v1', 'n1'], true]);
-  choice(f, 'opinions', 'all').onclick();
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), choice(f, 'opinions', 'like').dataset.tip], [
+    ['like'],
+    [],
+    'Un avis reste toujours affiché.',
+  ]);
+  choice(f, 'opinions', 'like').onclick();
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid)], [['like'], []]);
+  // « Je n'aime pas » lit again beside it: the clip, paler among others; alone, not paler.
+  choice(f, 'opinions', 'dislike').onclick();
+  const pale = () => card(f, 'n1').marks.has('is-disliked');
+  assert.deepEqual(
+    [ticked(f, 'opinions'), tiles(grid), pale(), choice(f, 'opinions', 'like').dataset.tip],
+    [['like', 'dislike'], ['n1'], true, undefined],
+  );
+  choice(f, 'opinions', 'like').onclick();
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), pale()], [['dislike'], ['n1'], false]);
+  // The three lit again: every take, no « Tout remettre ».
+  choice(f, 'opinions', 'favorite').onclick();
+  choice(f, 'opinions', 'like').onclick();
+  assert.deepEqual(
+    [ticked(f, 'opinions'), tiles(grid), reset.hidden, f.library.filter().opinions],
+    [['favorite', 'like', 'dislike'], ['v1', 'v2', 'n1', 's1'], true, null],
+  );
   // FORMAT: its takes, never a sound.
   choice(f, 'formats', '16:9').onclick();
   assert.deepEqual(tiles(grid), ['v1', 'v2']);
@@ -609,37 +758,98 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
   project(f, 'inbox').onclick();
   assert.deepEqual(
     [tiles(grid), f.$('library-shown').textContent, f.filters.at(-1)],
-    [['v1', 'v2', 's1'], 'Sans projet, Voyage', { project: 'all' }],
+    [['v1', 'v2', 'n1', 's1'], 'Sans projet, Voyage', { project: 'all' }],
   );
-  // Several sections and words searched: « Tout remettre » puts back every section and the search, then the focus
-  // goes to the search.
+  // Several sections and words searched: « Tout remettre » puts back every section and the search, (0.6.830) lights
+  // the three lines of AVIS again, then the focus goes to the search.
   choice(f, 'kinds', 'image').onclick();
-  f.$('library-search').value = 'dune';
+  choice(f, 'opinions', 'dislike').onclick();
+  f.$('library-search').value = 'plage';
   f.$('library-search').oninput();
-  assert.deepEqual([tiles(grid), total(), reset.hidden], [['v2'], '1 prise', false]);
+  assert.deepEqual([tiles(grid), total(), reset.hidden], [['v1'], '1 prise', false]);
   reset.onclick();
   assert.deepEqual(
     ['kinds', 'opinions', 'formats', 'projects'].map(section => ticked(f, section)),
-    [['all'], ['all'], ['all'], ['all']],
+    [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']],
   );
   assert.deepEqual(
     [f.$('library-search').value, reset.hidden, tiles(grid), total(), f.$('library-shown').hidden],
-    ['', true, ['v1', 'v2', 's1'], '3 prises', true],
+    ['', true, ['v1', 'v2', 'n1', 's1'], '4 prises', true],
   );
   assert.equal(Element.focused, f.$('library-search'));
 });
 
-test('(0.6.625) a star or « Je n’aime pas » on a tile: the numbers of AVIS at once, out of « Tout »', async () => {
+test('(0.6.830) AVIS is remembered from one opening to the next, the three lit the first time', async () => {
+  const kept = new Map(),
+    storage = {
+      getItem: key => kept.get(key) ?? null,
+      setItem: (key, value) => kept.set(key, String(value)),
+      removeItem: key => kept.delete(key),
+    };
+  const first = fixture({ runs: PANEL, storage });
+  await first.library.show();
+  assert.deepEqual(ticked(first, 'opinions'), ['favorite', 'like', 'dislike']);
+  assert.equal(kept.size, 0);
+  choice(first, 'opinions', 'dislike').onclick();
+  assert.deepEqual(JSON.parse(kept.get('moodix.archives.avis')), ['favorite', 'like']);
+  // Another opening of the application: as it was left. Opened on a project from elsewhere, AVIS stays so.
+  const again = fixture({ runs: PANEL, storage });
+  await again.library.show({ project: 'p1' });
+  assert.deepEqual([ticked(again, 'opinions'), tiles(again.$('library-grid'))], [['favorite', 'like'], ['v1']]);
+  // The three lit again: nothing kept any more (the first time again).
+  choice(again, 'opinions', 'dislike').onclick();
+  assert.equal(kept.has('moodix.archives.avis'), false);
+  // What was kept by something else, or a browser that keeps nothing: the three lit.
+  kept.set('moodix.archives.avis', '{"x":1');
+  const broken = fixture({ runs: PANEL, storage });
+  await broken.library.show();
+  assert.deepEqual(ticked(broken, 'opinions'), ['favorite', 'like', 'dislike']);
+  const refusing = fixture({
+    runs: PANEL,
+    storage: {
+      getItem() {
+        throw new Error('refusé');
+      },
+      setItem() {
+        throw new Error('refusé');
+      },
+    },
+  });
+  await refusing.library.show();
+  choice(refusing, 'opinions', 'like').onclick();
+  assert.deepEqual(ticked(refusing, 'opinions'), ['favorite', 'dislike']);
+});
+
+test('(0.6.625) a star or an opinion on a tile: the numbers of AVIS at once; (0.6.830) the take stays while its line is lit', async () => {
   const runs = structuredClone(PANEL),
     f = fixture({ runs });
   await f.library.show();
+  // (The pointer on the tile: « J'aime » and « Je n'aime pas » are made then.)
+  card(f, 'v2').listeners.pointerenter();
+  card(f, 'v2').listeners.pointerleave();
   find(card(f, 'v2'), 'library-star').onclick();
   assert.equal(number(f, 'opinions', 'favorite'), '2');
   find(card(f, 'v2'), 'library-dislike').onclick();
   assert.deepEqual(
     [tiles(f.$('library-grid')), number(f, 'opinions', 'dislike'), number(f, 'opinions', 'favorite')],
-    [['v1', 's1'], '2', '1'],
+    [['v1', 'v2', 'n1', 's1'], '2', '2'],
   );
+  // « J'aime » takes the place of « Je n'aime pas » (one opinion at most), as in the window of a take.
+  find(card(f, 'v2'), 'library-like').onclick();
+  assert.deepEqual(
+    [
+      number(f, 'opinions', 'like'),
+      number(f, 'opinions', 'dislike'),
+      find(card(f, 'v2'), 'library-like').attributes['aria-pressed'],
+      find(card(f, 'v2'), 'library-dislike').attributes['aria-pressed'],
+    ],
+    ['1', '1', 'true', 'false'],
+  );
+  // « J'aime » put out: the take just marked so goes, with those without a mark.
+  choice(f, 'opinions', 'like').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2', 'n1']);
+  find(card(f, 'v2'), 'library-star').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'n1']);
 });
 
 test('(0.6.622) a sound: its wave read by the server once its tile is on screen, never its file; a click opens it', async t => {
@@ -703,9 +913,11 @@ test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take
   const tile = card(f, 'r1'),
     star = find(tile, 'library-star'),
     dislike = find(tile, 'library-dislike'),
+    like = find(tile, 'library-like'),
     state = () => [star.attributes['aria-pressed'], star.attributes['aria-label'], dislike.attributes['aria-pressed'], tile.marks.has('is-favorite')];
-  // Its J'aime (the window of a take) is not shown on a tile: neither pressed.
+  // (0.6.830) Its J'aime, given in the window of a take, is said on its tile too.
   assert.deepEqual(state(), ['false', 'Mettre en favori', 'false', false]);
+  assert.equal(like.attributes['aria-pressed'], 'true');
   assert.deepEqual([dislike.attributes['aria-label'], dislike.dataset.tip, star.dataset.tip], ['Je n’aime pas', 'Je n’aime pas', 'Mettre en favori']);
   star.onclick();
   assert.deepEqual(state(), ['true', 'Retirer des favoris', 'false', true]);
@@ -717,6 +929,8 @@ test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take
     { conversationId: 'c1', id: 'r1', index: 0, opinion: 'dislike' },
   ]);
   assert.deepEqual(state(), ['true', 'Retirer des favoris', 'true', true]);
+  // (0.6.830) One opinion at most: « Je n'aime pas » took the place of its « J'aime ».
+  assert.equal(like.attributes['aria-pressed'], 'false');
   // Pressed again, it goes; refused by the server, it comes back as it was, and why is said.
   refuse = true;
   dislike.onclick();
@@ -724,6 +938,16 @@ test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(marks.slice(2), [{ conversationId: 'c1', id: 'r1', index: 0, opinion: null }, 'Sortie introuvable.']);
   assert.deepEqual(state(), ['true', 'Retirer des favoris', 'true', true]);
+  // (0.6.830) « J'aime » on a tile: kept as the window of a take keeps it, and taken back the same way.
+  refuse = false;
+  like.onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(marks.at(-1), { conversationId: 'c1', id: 'r1', index: 0, opinion: 'like' });
+  assert.deepEqual([like.attributes['aria-pressed'], dislike.attributes['aria-pressed']], ['true', 'false']);
+  like.onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(marks.at(-1), { conversationId: 'c1', id: 'r1', index: 0, opinion: null });
+  assert.equal(like.attributes['aria-pressed'], 'false');
 });
 
 test('(0.6.622) the fiche of a take: half a second under the pointer, under its tile, where and when it was made', async t => {
@@ -737,6 +961,13 @@ test('(0.6.622) the fiche of a take: half a second under the pointer, under its 
       },
       { ...RUNS[2], workflowName: 'Bruitages (MOSS-SoundEffect v2)' },
       { ...RUNS[3], mediaType: 'object', workflowName: 'TRELLIS.2', prompt: '', createdAt: '2026-11-30T21:41:00.000Z' },
+      {
+        ...RUNS[1],
+        workflowName: 'LTX 2.5',
+        parameters: { width: 768, height: 1344, frames: 121, fps: 24 },
+        outputs: [output('c2', 'r2', { take: 148 })],
+      },
+      { ...RUNS[2], id: 'r5', workflowName: 'Bruitages (MOSS-SoundEffect v2)', parameters: { seconds: 6.04 } },
     ],
     f = fixture({ runs, sheet: { width: 1180, height: 700 } });
   await f.library.show();
@@ -765,6 +996,18 @@ test('(0.6.622) the fiche of a take: half a second under the pointer, under its 
   over('r4')();
   t.mock.timers.tick(500);
   assert.deepEqual(said(), ['OBJET 3D', 'OBJET 3D · TRELLIS.2', 'Sans conversation', '· ' + dateWord(runs[2].createdAt)]);
+  // (0.6.830) The length of a clip, no longer written on its tile, and of a sound: after its kind (the end of the
+  // line is what a narrow fiche cuts).
+  card(f, 'r4').listeners.pointerleave();
+  over('r2')();
+  t.mock.timers.tick(500);
+  assert.deepEqual(said().slice(0, 2), ['PRISE 148', 'VIDÉO · 05.04 S · LTX 2.5 · 9:16']);
+  assert.equal(find(card(f, 'r2'), 'library-foot').textContent, '');
+  card(f, 'r2').listeners.pointerleave();
+  over('r5')();
+  t.mock.timers.tick(500);
+  assert.deepEqual(said().slice(0, 2), ['SON', 'BRUITAGE · 06.04 S · Bruitages']);
+  card(f, 'r5').listeners.pointerleave();
   // The sheet scrolls under the pointer: gone. A take opened: gone, and none comes.
   f.scroller.listeners.scroll();
   assert.equal(fiche(), undefined);
@@ -1076,17 +1319,18 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   // A click opens it again in the Studio, in its project.
   pick.onclick();
   assert.deepEqual(wanted, [{ project: 'p1', id: 'b1' }]);
-  // « Bobines »: they alone, counted as bobines (the numbers of the projects theirs then); of a project; never a
-  // favorite (a bobine has no opinion).
+  // « Bobines »: they alone, counted as bobines (the numbers of the projects theirs then); of a project; (0.6.830)
+  // gone as soon as a line of AVIS is off (a bobine has no opinion), back once the three are lit again.
   const kind = id => choice(f, 'kinds', id);
   kind('bobine').onclick();
   assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1'], '2 bobines']);
   assert.deepEqual([number(f, 'projects', 'p1'), number(f, 'projects', 'inbox')], ['1', '1']);
   project(f, 'p1').onclick();
   assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b1'], '1 bobine']);
-  choice(f, 'opinions', 'favorite').onclick();
+  choice(f, 'opinions', 'dislike').onclick();
   assert.deepEqual([tiles(grid), f.$('library-empty').hidden], [[], false]);
-  choice(f, 'opinions', 'all').onclick();
+  choice(f, 'opinions', 'dislike').onclick();
+  assert.deepEqual(tiles(grid), ['b1']);
   // Another kind: none of them.
   kind('bobine').onclick();
   kind('image').onclick();
@@ -1205,11 +1449,16 @@ test('a 3D object appears in Tout and in « 3D », with its picture and a 3D bad
     videos = walk(tile).filter(item => item.tag === 'video');
   assert.equal(tile.dataset.media, 'object');
   // (0.6.622) Never the picture written beside its GLB in the sheet (it may be large): its thumbnail, made from that
-  // picture once the tile is on screen (the thumbnails the sheet lacks), its gradient until then; « 3D » at its bottom
-  // left, with the cube.
+  // picture once the tile is on screen (the thumbnails the sheet lacks), its gradient until then; (0.6.830) the cube
+  // alone in its middle, as the triangle of a clip: no « 3D » written, and the click goes through it.
   assert.deepEqual(pictures.map(item => [item.src, item.hidden]), [[undefined, true]]);
   assert.deepEqual(videos, []);
-  assert.deepEqual(find(tile, 'library-type').children.map(part => part.className || part.textContent), ['icon-cube', '3D']);
+  assert.equal(find(tile, 'library-type'), undefined);
+  const sign = find(tile, 'library-sign');
+  assert.deepEqual(
+    [sign.children.map(part => part.className), sign.attributes['aria-hidden'], sign.textContent],
+    [['icon-cube'], 'true', ''],
+  );
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['o1', 0]]);
   assert.match(deleteWords({ outputs: [{}] }, 'object'), /^Supprimer cet objet 3D\s\?$/);
@@ -1342,6 +1591,225 @@ test('(0.6.598) only the rows within two screens of the one shown are in the pag
   f.library.render();
   assert.deepEqual(['--tile-x', '--tile-y', '--tile-w'].map(name => card(f, 'm119').style[name]), ['784px', '3097px', '151px']);
   assert.equal(f.scroller.scrollTop, 3097 + 25);
+});
+
+test('(0.6.830) the cursor above the sheet: rows from 120 to 320 px, kept, the take at the top of the screen kept there', async () => {
+  // What is kept or asked: a step of 8 px between 120 and 320, 160 without one.
+  assert.deepEqual([ROW, ROW_MIN, ROW_MAX], [160, 120, 320]);
+  assert.deepEqual(
+    [undefined, '', 'abc', -4, 50, 1000, 163, 165, '208'].map(rowOf),
+    [160, 160, 160, 160, 120, 320, 160, 168, 208],
+  );
+  const kept = new Map(),
+    storage = {
+      getItem: key => kept.get(key) ?? null,
+      setItem: (key, value) => kept.set(key, String(value)),
+      removeItem: key => kept.delete(key),
+    },
+    open = () => fixture({ runs: squares(300), sheet: { width: 1180, height: 700 }, storage }),
+    f = open(),
+    grid = f.$('library-grid'),
+    zoom = f.$('library-zoom'),
+    shown = () => walk(grid).filter(item => item.className === 'library-tile'),
+    at = id => ['--tile-y', '--tile-h'].map(name => parseFloat(card(f, id).style[name])),
+    said = () => [f.library.row(), zoom.value, zoom.attributes['aria-valuetext'], kept.get('moodix.archives.zoom')];
+  await f.library.show();
+  // The first time: 160 px, nothing kept; its ends and its step are those of the sheet.
+  assert.deepEqual([zoom.min, zoom.max, zoom.step], ['120', '320', '8']);
+  assert.deepEqual(said(), [160, '160', '100 %', undefined]);
+  assert.equal(shown().length, 91);
+  // Larger: fewer takes a row (four squares of 290 px in 1 180 px), fewer in the page; kept.
+  zoom.value = '280';
+  zoom.oninput();
+  assert.deepEqual(said(), [280, '280', '175 %', '280']);
+  assert.deepEqual(at('m0'), [0, 291]);
+  assert.equal(shown().length, 4 * 7);
+  // (The last row is never stretched: at 280 px, in the middle.)
+  assert.equal(parseFloat(grid.style['--sheet-height']), 74 * (291 + 12) + 280);
+  // Smaller: nine squares a row.
+  f.library.zoom(120);
+  assert.deepEqual(said(), [120, '120', '75 %', '120']);
+  assert.deepEqual([at('m0'), at('m9')], [[0, 126], [138, 126]]);
+  // Past its ends: its ends. Back at 160: nothing kept any more.
+  f.library.zoom(9999);
+  assert.equal(f.library.row(), 320);
+  f.library.zoom(1);
+  assert.equal(f.library.row(), 120);
+  f.library.zoom(160);
+  assert.deepEqual(said(), [160, '160', '100 %', undefined]);
+  // Scrolled: the first take of the row at the top of the screen stays there, the same part of its height. At
+  // 3 000 px the row of m119 (at 2 975 px, 163 px high) is 25 px in: 15 % of its height.
+  f.scroller.scrollTop = 3000;
+  f.scroller.listeners.scroll();
+  f.library.zoom(240);
+  const [y, h] = at('m119');
+  assert.ok(Math.abs(f.scroller.scrollTop - (y + (25 / 163) * h)) < 0.01, `${f.scroller.scrollTop} pour ${y} + ${h}`);
+  assert.ok(card(f, 'm119'), 'in the page');
+  // Opened again: as it was left; what was kept by something else: 160.
+  const again = open();
+  await again.library.show();
+  assert.deepEqual([again.library.row(), again.$('library-zoom').value], [240, '240']);
+  assert.equal(parseFloat(card(again, 'm0').style['--tile-h']), 231);
+  kept.set('moodix.archives.zoom', 'grand');
+  assert.equal(open().library.row(), 160);
+  // While the takes are read, the empty tiles follow it too.
+  kept.set('moodix.archives.zoom', '320');
+  let answer;
+  const slow = fixture({
+    runs: [],
+    sheet: { width: 1180, height: 700 },
+    storage,
+    api: () => new Promise(resolve => (answer = resolve)),
+  });
+  const coming = slow.library.show();
+  const waits = () => walk(slow.$('library-grid')).filter(item => item.className === 'library-tile is-waiting');
+  const high = () => waits().map(item => parseFloat(item.style['--tile-h']));
+  assert.ok(high().length > 0 && high().every(tall => tall >= 240 && tall <= 400), high().join());
+  slow.library.zoom(120);
+  assert.ok(high().length > 0 && high().every(tall => tall >= 90 && tall <= 150), high().join());
+  answer(Response.json({ runs: [] }));
+  await coming;
+});
+
+test('(0.6.830) Ctrl + the wheel in the Archives: two steps a notch, the page not zoomed, the take under the pointer kept there', async () => {
+  const f = fixture({ runs: squares(300), sheet: { width: 1180, height: 700 } }),
+    grid = f.$('library-grid'),
+    wheel = f.$('library-view').listeners.wheel;
+  await f.library.show();
+  let stopped = 0;
+  const turn = more => wheel({ ctrlKey: true, deltaY: -100, preventDefault: () => stopped++, ...more });
+  // Without Ctrl, or with another key: the wheel of the page, nothing of the sheet.
+  for (const keys of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }]) turn(keys);
+  assert.deepEqual([f.library.row(), stopped], [160, 0]);
+  // A notch up: two steps larger, and the browser does not zoom the page. A notch down: back.
+  turn();
+  assert.deepEqual([f.library.row(), stopped, f.$('library-zoom').value], [176, 1, '176']);
+  turn({ deltaY: 100 });
+  assert.equal(f.library.row(), 160);
+  // In lines (a mouse that says so): 33 px a line, 99 px for three: one step, and 1 px more makes the second.
+  turn({ deltaY: -3, deltaMode: 1 });
+  assert.equal(f.library.row(), 168);
+  turn({ deltaY: -1 });
+  assert.equal(f.library.row(), 176);
+  turn({ deltaY: 100 });
+  // A pad: its small moves add up to a step.
+  for (let n = 0; n < 4; n++) turn({ deltaY: 12 });
+  assert.equal(f.library.row(), 160);
+  turn({ deltaY: 2 });
+  assert.equal(f.library.row(), 152);
+  turn({ deltaY: -50 });
+  assert.equal(f.library.row(), 160);
+  // At an end it stays there, and the first notch back counts.
+  for (let n = 0; n < 30; n++) turn({ deltaY: 100 });
+  assert.equal(f.library.row(), 120);
+  turn();
+  assert.equal(f.library.row(), 136);
+  f.library.zoom(160);
+  // The pointer over the sheet, 300 px under the top of what scrolls it and 600 px from its left, the sheet at
+  // 3 000 px: the take there (m136: the row at 3 150 px, its fourth square) keeps that part of its height there,
+  // notch after notch, while the pointer does not move.
+  Object.assign(f.scroller, { contains: () => true, getBoundingClientRect: () => ({ top: 100, left: 300 }) });
+  grid.getBoundingClientRect = () => ({ top: -2900, left: 300 });
+  f.scroller.scrollTop = 3000;
+  f.scroller.listeners.scroll();
+  const under = id => {
+    const tile = card(f, id),
+      [y, h, x, w] = ['--tile-y', '--tile-h', '--tile-x', '--tile-w'].map(name => parseFloat(tile.style[name]));
+    return { part: (f.scroller.scrollTop + 300 - y) / h, x, w };
+  };
+  const before = under('m129');
+  assert.ok(before.part > 0 && before.part < 1 && before.x <= 600 && before.x + before.w > 600, JSON.stringify(before));
+  const over = { target: grid, clientX: 900, clientY: 400 };
+  for (let n = 0; n < 5; n++) {
+    turn(over);
+    assert.ok(Math.abs(under('m129').part - before.part) < 0.001, `cran ${n} : ${under('m129').part}`);
+  }
+  assert.equal(f.library.row(), 240);
+  // Elsewhere in the Archives (its filters): the top of the screen kept instead.
+  Object.assign(f.scroller, { contains: () => false });
+  const first = walk(grid)
+    .filter(item => item.className === 'library-tile')
+    .map(item => [item.dataset.id, parseFloat(item.style['--tile-y']), parseFloat(item.style['--tile-h'])])
+    .map(([id, y, h]) => ({ id, y, h }))
+    // (Its bottom under the top of the screen: the first row in sight.)
+    .filter(item => item.y + item.h > f.scroller.scrollTop)
+    .sort((a, b) => a.y - b.y)[0];
+  const part = (f.scroller.scrollTop - first.y) / first.h;
+  turn({ target: f.$('library-filters'), clientX: 100, clientY: 400, deltaY: 100 });
+  const [y, h] = ['--tile-y', '--tile-h'].map(name => parseFloat(card(f, first.id).style[name]));
+  assert.equal(f.library.row(), 224);
+  assert.ok(Math.abs((f.scroller.scrollTop - y) / h - part) < 0.001);
+});
+
+test('(0.6.830) no take narrower than 64 px at the height of its row, none lower than 96 px alone in its row', () => {
+  assert.deepEqual([NARROWEST, LOWEST], [64, 96]);
+  const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at, ratio }));
+  // A strip of 1:6 among squares, rows of 120 px: laid 64 px wide for 120 px high (its picture cut by its tile), not
+  // 20 px.
+  const strip = layoutSheet(items(1, 1 / 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1), 1180, 120),
+    thin = strip.byKey.get('k1');
+  assert.ok(thin.cell.w / thin.line.height >= 64 / 120 - 0.02, `${thin.cell.w} × ${thin.line.height}`);
+  assert.ok(thin.cell.w >= 54);
+  // A panorama of 30:1, 1 180 px wide: alone in its row, 96 px high, not 39.
+  const wide = layoutSheet(items(30, 1), 1180, 160).byKey.get('k0');
+  assert.deepEqual([wide.line.cells.length, wide.cell.w, wide.line.height], [1, 1180, 96]);
+  // The formats of Moodix are laid as they are at every height of row.
+  for (const row of [120, 160, 320]) {
+    const formats = [9 / 16, 9 / 16, 21 / 9, 9 / 16, 1, 16 / 9, 9 / 16, 9 / 16, 3 / 4, 21 / 9, 9 / 16],
+      sheet = layoutSheet(items(...formats), 1180, row);
+    for (const line of sheet.lines.slice(0, -1))
+      for (const cell of line.cells)
+        assert.ok(Math.abs(cell.w / line.height - cell.item.ratio) < 0.03, `${row} : ${cell.w} × ${line.height}`);
+  }
+});
+
+test('(0.6.830) what is written over a take follows its size: smaller marks on a narrow one, its length off a small sound', async () => {
+  const run = (id, width, height, extra = {}) => ({
+    id,
+    conversationId: 'c1',
+    projectId: 'p1',
+    prompt: 'Prise ' + id,
+    createdAt: '2026-11-14T10:00:00.000Z',
+    parameters: { width, height },
+    outputs: [output('c1', id, { width, height, take: 123456 })],
+    ...extra,
+  });
+  const runs = [
+      run('wide', 1344, 768),
+      run('tall', 768, 1344),
+      run('thin', 256, 2048),
+      { ...run('sound', 0, 0, { mediaType: 'audio' }), parameters: { seconds: 6.04 } },
+      ...squares(8),
+    ],
+    f = fixture({ runs, sheet: { width: 1180, height: 700 } });
+  await f.library.show();
+  const marks = id => ['is-narrow', 'is-slim', 'is-small'].filter(name => card(f, id).marks.has(name)),
+    wide = id => parseFloat(card(f, id).style['--tile-w']);
+  // Under 96 px wide, smaller marks; a sound under 140 px wide is small. At 160 px: a strip of 1:8 (laid 64 px wide
+  // for 160) has them; a wide take, a square and a sound do not.
+  const wanted = id => [
+    ...(wide(id) < 96 ? ['is-narrow'] : []),
+    ...(id === 'sound' && wide(id) < 140 ? ['is-small'] : []),
+  ];
+  const all = ['wide', 'tall', 'thin', 'sound', 'm0'];
+  assert.ok(wide('thin') < 96 && wide('wide') > 200 && wide('sound') >= 140, all.map(wide).join());
+  assert.deepEqual(all.map(marks), all.map(wanted));
+  assert.deepEqual(['wide', 'thin', 'sound', 'm0'].map(marks), [[], ['is-narrow'], [], []]);
+  // Its number whole in its bubble, whatever its tile shows of it.
+  const number = find(card(f, 'thin'), 'library-number');
+  assert.deepEqual(
+    [find(number, 'library-number-text').textContent, number.dataset.tip, number.attributes['aria-label']],
+    ['123456', 'Choisir la prise 123456', 'Choisir la prise 123456'],
+  );
+  // At 120 px: a take in 9:16 is narrow, the sound, under 140 px wide, leaves its length to its fiche; at 320 px only
+  // the strip is narrow still.
+  f.library.zoom(120);
+  assert.ok(wide('sound') < 140 && wide('tall') < 96, all.map(wide).join());
+  assert.deepEqual(all.map(marks), all.map(wanted));
+  assert.deepEqual(['wide', 'tall', 'sound'].map(marks), [[], ['is-narrow'], ['is-small']]);
+  f.library.zoom(320);
+  assert.deepEqual(all.map(marks), all.map(wanted));
+  assert.deepEqual(['wide', 'tall', 'thin', 'sound'].map(marks), [[], [], ['is-narrow'], []]);
 });
 
 test('(0.6.621) the month of the first row in sight follows the handle of the bar while the sheet scrolls, then fades', async t => {
@@ -1710,10 +2178,14 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   act('Je n’aime pas').onclick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), ['dislike', 'dislike']);
-  // (0.6.625) Out of « Tout », so out of the choice; AVIS › Je n'aime pas shows them again.
-  assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [['r2'], true]);
+  // (0.6.830) The three lines of AVIS lit: they stay in the sheet, paler, and in the choice. « Je n'aime pas » off:
+  // out of the sheet, so out of the choice (the take without an opinion with them); lit again, they are back.
+  assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [['r1', 'r2', 'r4'], false]);
+  assert.deepEqual(['r1', 'r2', 'r4'].map(id => card(f, id).marks.has('is-disliked')), [true, false, true]);
   choice(f, 'opinions', 'dislike').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r4']);
+  assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [[], true]);
+  choice(f, 'opinions', 'dislike').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r2', 'r4']);
   number('r1').onclick({});
   number('r4').onclick({});
   // Supprimer: asked first, how many go, the bobines that use them; ✕ keeps them.
@@ -1740,9 +2212,7 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   find(asked(), 'studio-confirm-yes').onclick();
   for (let n = 0; n < 20 && tiles(f.$('library-grid')).length > 1; n++)
     await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], [], true]);
-  choice(f, 'opinions', 'all').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r2']);
+  assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], ['r2'], true]);
   // ×: every take let go.
   number('r2').onclick({});
   bar.children.at(-1).onclick();
@@ -1849,11 +2319,16 @@ test('(0.6.624) a pile: one tile, its favorite, where its newest is; « ▣ 3 »
   const pile = card(f, 't2'),
     button = find(pile, 'library-pile');
   assert.ok(pile.marks.has('is-pile'));
-  // Two edges of cards above it, its picture over them; « ▣ 3 » at its bottom right, after its star.
+  // Two edges of cards above it, its picture over them; (0.6.830) « ▣ 3 » at the left of its foot, before « J'aime »
+  // and « Je n'aime pas » at its right: in the order of the keyboard after its star.
   assert.deepEqual(
     pile.children.map(item => item.className),
-    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-number', 'library-dislike', 'library-star']
-      .concat('library-pile'),
+    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-number', 'library-star', 'library-foot'],
+  );
+  pile.listeners.focusin();
+  assert.deepEqual(
+    find(pile, 'library-foot').children.map(item => item.className),
+    ['library-pile', 'library-opinions'],
   );
   assert.ok(pile.children.slice(0, 2).every(edge => !edge.hidden && edge.attributes['aria-hidden'] === 'true'));
   assert.deepEqual(

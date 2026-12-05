@@ -11356,6 +11356,63 @@ body[data-view='library'] .library-view {
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* (0.6.830, « tu me le mets en haut à droite, un petit slider ») The height of the rows of the sheet: a small cursor
+   at the right end of the line, without a word (its name in its bubble): a fine ivory line, a round ivory handle.
+   Its right end over that of the takes (the sheet keeps 8 px for its bar, the line does not). */
+.library-zoom {
+  flex: none;
+  box-sizing: border-box;
+  width: 104px;
+  height: 24px;
+  min-height: 0;
+  margin: 0 8px 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.library-zoom::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(238, 232, 222, 0.22);
+}
+.library-zoom::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #aaa7af;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.library-zoom::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(238, 232, 222, 0.22);
+}
+.library-zoom::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #aaa7af;
+}
+.library-zoom:hover::-webkit-slider-thumb,
+.library-zoom:focus-visible::-webkit-slider-thumb {
+  background: #eee8de;
+}
+.library-zoom:hover::-moz-range-thumb,
+.library-zoom:focus-visible::-moz-range-thumb {
+  background: #eee8de;
+}
+.library-zoom:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
 /* (0.6.621) The month of the first row in sight, beside the handle of the bar while the sheet scrolls: mono 11 px on a
    little glass, at the height library.mjs gives it; it comes at once and fades 0.8 s after the sheet stops. Over the
    page, it never takes room in it nor the pointer. */
@@ -11485,6 +11542,12 @@ body[data-view='library'] .library-view {
 }
 .library-find-words::placeholder {
   color: #8b8891;
+}
+/* (0.6.830, capture 30) One outline when it is typed in: that of the whole rounded field. The ring every field of
+   the page draws for itself (`input:focus-visible`, 3 px out) made a rectangle inside it. */
+.library-find .library-find-words:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
 }
 .library-section-title {
   margin: 22px 0 9px 10px;
@@ -11678,45 +11741,56 @@ body[data-view='library'] .library-view {
 #library-view .library-number[hidden] {
   display: none;
 }
-/* Its kind at its bottom left, in mono 11 px: ▶ and its length, the cube and « 3D », the wave and its length. */
-#library-view .library-type {
+/* (0.6.830, his remarks on 0.6.780) What is written over a take is laid out by its tile, three rows of a grid over its
+   picture: the room of its number and of its star (32 px), a middle, its foot. Nothing of one row can stand on
+   another; its number never goes under its star (cut by « … », whole in its bubble). A narrow or a low take
+   (`is-narrow`, library.mjs): its marks in 22 px, its number at the same height as on the others of its row. */
+#library-view #library-grid .library-tile {
+  --mark: 28px;
+  --mark-icon: 15px;
+  --head: 32px;
+  display: grid;
+  grid-template: var(--head) minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+#library-view #library-grid .library-tile.is-narrow {
+  --mark: 22px;
+  --mark-icon: 14px;
+  --head: 30px;
+}
+#library-view #library-grid .library-tile > .library-pick {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 1;
-  box-sizing: border-box;
-  height: 34px;
-  padding: 0 8px 7px;
-  display: flex;
-  align-items: flex-end;
-  gap: 5px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
-  color: #eee8de;
-  font: 400 11px/1 var(--font-mono);
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+#library-view #library-grid .library-number {
+  max-width: calc(100% - var(--mark) - 12px);
+}
+#library-view .library-number-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
-  pointer-events: none;
 }
-#library-view .library-type svg {
+#library-view .library-tile.is-narrow .library-number {
+  left: 4px;
+  max-width: calc(100% - var(--mark) - 8px);
+  padding: 0 4px;
+  letter-spacing: 0;
+}
+#library-view .library-tile.is-narrow .library-star {
+  top: 5px;
+}
+/* (0.6.830, « le bouton favori en haut à droite, like et dislike en bas à droite, dans tous les médias ») The star
+   at its top right, « J'aime » and « Je n'aime pas » at the right of its foot, as in the window of a take: icons
+   without a background, under the pointer or the keyboard; each stays in sight once given, full (the star in lilac,
+   as there), with a small shadow to be read on any picture. */
+#library-view :is(.library-star, .library-like, .library-dislike) {
   flex: none;
-  width: 12px;
-  height: 12px;
-}
-#library-view .library-tile[data-media='video'] .library-type svg {
-  width: 11px;
-  height: 11px;
-  fill: currentColor;
-  stroke: none;
-}
-/* The star and « Je n'aime pas » at its top right, under the pointer or the keyboard: two icons without a background,
-   a small shadow to be read on any picture; the star of a favorite always there, full. */
-#library-view :is(.library-star, .library-dislike) {
-  position: absolute;
-  top: 3px;
-  z-index: 2;
-  width: 30px;
-  height: 30px;
+  width: var(--mark);
+  height: var(--mark);
   min-height: 0;
+  margin: 0;
   padding: 0;
   display: grid;
   place-items: center;
@@ -11728,42 +11802,141 @@ body[data-view='library'] .library-view {
   transition: opacity 0.12s ease;
 }
 #library-view .library-star {
-  right: 3px;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
 }
-#library-view .library-dislike {
-  right: 31px;
+#library-view :is(.library-star, .library-like, .library-dislike) svg {
+  width: var(--mark-icon);
+  height: var(--mark-icon);
 }
-#library-view :is(.library-star, .library-dislike) svg {
-  width: 15px;
-  height: 15px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
-}
-#library-view :is(.library-star, .library-dislike)[aria-pressed='true'] svg {
-  fill: currentColor;
-}
-#library-view .library-tile:is(:hover, :focus-within) :is(.library-star, .library-dislike),
-#library-view .library-tile.is-favorite .library-star {
+/* (Under the keyboard, not after a click: a mark given with the mouse, the pointer gone, the two others go too.) */
+#library-view .library-tile:is(:hover, :has(:focus-visible)) :is(.library-star, .library-like, .library-dislike),
+#library-view :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {
   opacity: 1;
 }
-#library-view :is(.library-star, .library-dislike):hover {
+#library-view .library-tile:is(:hover, :has(:focus-visible)) :is(.library-star, .library-like, .library-dislike) svg,
+#library-view :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+#library-view :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+#library-view .library-star[aria-pressed='true'] {
+  color: #d0cadd;
+}
+#library-view :is(.library-star, .library-like, .library-dislike):hover {
   color: #ffffff;
 }
-#library-view :is(.library-star, .library-dislike):focus-visible {
+#library-view :is(.library-star, .library-like, .library-dislike):focus-visible {
   outline: 2px solid #eee8de;
-  outline-offset: 0;
+  outline-offset: -2px;
 }
 @media (hover: none) {
-  #library-view :is(.library-star, .library-dislike) {
+  #library-view :is(.library-star, .library-like, .library-dislike) {
     opacity: 1;
   }
 }
-/* A sound: a square dark tile, its wave in ivory between its name and its kind (its levels read by the server, flat
-   until then), its name small and grey under its number; its kind without a gradient. */
+/* Its foot: « ▣ 3 » of a pile and the kind of a sound at its left, « J'aime » and « Je n'aime pas » at its right; what
+   does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle. */
+#library-view .library-foot {
+  grid-row: 3;
+  z-index: 2;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--head);
+  padding: 2px 2px 2px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  pointer-events: none;
+}
+#library-view .library-tile.is-narrow .library-foot {
+  padding-left: 4px;
+}
+#library-view .library-opinions {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  pointer-events: auto;
+}
+/* « J'aime » and « Je n'aime pas » are made when they can be seen (library.mjs, opinionsOf): until then the foot keeps
+   their room, and nothing in the tile moves when they come. */
+#library-view .library-foot:not(.has-opinions)::after {
+  content: '';
+  flex: none;
+  width: calc(2 * var(--mark));
+  height: var(--mark);
+  margin-left: auto;
+}
+/* (0.6.830, « un bouton play au milieu […] une opacité de sorte qu'on voit quand même ce qui se passe derrière […]
+   pas trop gros ») A clip: ▶ in the middle of its tile, in a small dark disc half clear; an object: the cube, the
+   same way. Never the pointer's: a click there opens the take. Gone when its middle is lower than it, without a
+   question asked of each tile as the sheet scrolls: in a column that wraps, what does not fit under nothing goes to
+   a second column, out of the width of the first, which is all that is shown. */
+#library-view .library-sign {
+  --sign: 30px;
+  grid-row: 2;
+  z-index: 1;
+  justify-self: center;
+  width: var(--sign);
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-flow: column wrap;
+  justify-content: center;
+  align-content: flex-start;
+  pointer-events: none;
+}
+#library-view .library-sign::before {
+  content: '';
+  flex: none;
+  width: 100%;
+  height: 0;
+}
+#library-view .library-sign svg {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--sign);
+  height: var(--sign);
+  padding: 8px;
+  border-radius: 50%;
+  background: rgba(7, 6, 9, 0.44);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: rgba(238, 232, 222, 0.9);
+}
+#library-view .library-tile[data-media='video'] .library-sign svg {
+  padding: 9px;
+  fill: currentColor;
+  stroke: none;
+}
+#library-view .library-tile.is-narrow .library-sign {
+  --sign: 24px;
+}
+#library-view .library-tile.is-narrow .library-sign svg {
+  padding: 6px;
+}
+#library-view .library-tile.is-narrow[data-media='video'] .library-sign svg {
+  padding: 7px;
+}
+/* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
+   until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
+   a small one (`is-small`, library.mjs) leaves its name and its length to its fiche. */
+#library-view .library-sound {
+  grid-row: 2;
+  z-index: 1;
+  min-height: 0;
+  padding: 2px 14px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+}
 #library-view .library-sound-name {
-  position: absolute;
-  top: 34px;
-  right: 10px;
-  left: 10px;
+  flex: none;
+  margin: 0 -4px;
   overflow: hidden;
   color: #aaa7af;
   font: 400 12.5px/1.3 var(--font-ui);
@@ -11772,11 +11945,8 @@ body[data-view='library'] .library-view {
   white-space: nowrap;
 }
 #library-view .library-wave {
-  position: absolute;
-  top: 54px;
-  right: 14px;
-  bottom: 38px;
-  left: 14px;
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -11788,17 +11958,45 @@ body[data-view='library'] .library-view {
   border-radius: 1px;
   background: rgba(238, 232, 222, 0.7);
 }
-#library-view .library-tile.is-sound .library-type {
-  background: none;
+/* The kind of a sound at the left of its foot, in mono 11 px: the wave and its length. */
+#library-view .library-type {
+  flex: none;
+  height: 22px;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #eee8de;
+  font: 400 11px/1 var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+#library-view .library-type svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+#library-view .library-tile.is-small .library-sound-name,
+#library-view .library-tile.is-small .library-type-words,
+#library-view .library-tile.is-small .library-wave > i:nth-child(even) {
+  display: none;
+}
+/* What is left of a row the sheet nearly never makes (`is-slim`, under 50 px wide or 60 px high): its number alone. */
+#library-view .library-tile.is-slim :is(.library-star, .library-foot, .library-sign, .library-sound) {
+  display: none;
+}
+#library-view .library-tile.is-slim .library-number {
+  max-width: calc(100% - 6px);
 }
 @media (prefers-reduced-motion: reduce) {
   #library-view .library-tile::after,
-  #library-view :is(.library-star, .library-dislike) {
+  #library-view :is(.library-star, .library-like, .library-dislike) {
     transition: none;
   }
 }
 /* (0.6.624, maquette « Une pile ouverte ») The tries of one request in one tile: two edges of cards above it, 4 and
-   8 px (the tile covers the rest of them), and at its bottom right « ▣ 3 », a small dark button in mono. */
+   8 px (the tile covers the rest of them), and (0.6.830) at the left of its foot « ▣ 3 », a small dark button in
+   mono. */
 #library-view .library-edge {
   position: absolute;
   height: 8px;
@@ -11818,17 +12016,16 @@ body[data-view='library'] .library-view {
   background: #232129;
 }
 #library-view .library-pile {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  z-index: 2;
+  flex: none;
   box-sizing: border-box;
   height: 22px;
   min-height: 0;
+  margin: 0;
   padding: 0 7px;
   display: flex;
   align-items: center;
   gap: 4px;
+  pointer-events: auto;
   border: 0;
   border-radius: 6px;
   background: rgba(12, 11, 14, 0.72);
@@ -11991,6 +12188,14 @@ body[data-view='library'] .library-view {
 #library-grid.is-choosing .library-box {
   display: grid;
 }
+/* (0.6.830) While takes are chosen, a narrow tile gives the room of its star to its box and its number (« 182 », not
+   « 1… »), unless it is a favorite: « Favoris » of the bar of the choice gives the star then. */
+#library-view #library-grid.is-choosing .library-tile.is-narrow:not(.is-favorite) .library-star {
+  display: none;
+}
+#library-view #library-grid.is-choosing .library-tile.is-narrow:not(.is-favorite) .library-number {
+  max-width: calc(100% - 8px);
+}
 #library-view .library-tile.is-chosen .library-number {
   background: #d0cadd;
   box-shadow: none;
@@ -12004,8 +12209,9 @@ body[data-view='library'] .library-view {
 #library-view .library-tile.is-chosen::after {
   box-shadow: inset 0 0 0 2px #d0cadd;
 }
-/* (0.6.623) The bar of the choice, at the foot of the page in its middle, in opaque glass: how many are chosen, the
-   actions each with its icon and its name, a × that lets go of all. Greyed: why under the pointer. */
+/* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes, in opaque glass: how
+   many are chosen, the actions each with its icon and its name, a × that lets go of all. Greyed: why under the
+   pointer. */
 .library-bar {
   position: absolute;
   bottom: 28px;
@@ -12137,10 +12343,12 @@ body[data-view='library'] .library-view {
     0 18px 40px rgba(0, 0, 0, 0.55);
   pointer-events: none;
 }
+/* (0.6.830) Its line (« VIDEO · 05.04 S · LTX 2.5 · 9:16 ») too long beside « PRISE 123456 »: under it, whole. */
 .library-fiche-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-width: 0;
 }
 .library-fiche-take {
@@ -13557,6 +13765,12 @@ body[data-view='library'] #library-view {
    says its height), and 56 px more: its last row comes out from under it (280 px fixed, as 224 + 56, hid it). */
 body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-creations {
   padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
+}
+/* (0.6.830) The bar of the choice in the middle of the takes (the column of the sheet less the 44 px at its right),
+   no longer of the page: in a window of 1270 px it stood on the foot of the panel of filters, « 4:3 » under it. */
+#library-view > .library-bar {
+  grid-column: 2;
+  left: calc(50% - 22px);
 }
 @media (max-width: 720px) {
   #library-view > .library-line {
@@ -21728,11 +21942,18 @@ body[data-view='bobine'] .chat-panel {
   background: rgba(238, 232, 222, 0.04);
 }
 #library-view .library-type.is-reel {
+  position: absolute;
   right: 6px;
   bottom: 10px;
   left: 6px;
+  z-index: 1;
+  box-sizing: border-box;
   width: auto;
+  height: 34px;
+  padding: 0 8px 7px;
+  align-items: flex-end;
   border-radius: 0 0 2px 2px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
 }
 .library-reel-name {
   min-width: 0;

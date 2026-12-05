@@ -23,20 +23,24 @@
  * bobine a strip of film. Half a second under the pointer, the fiche of the take: where and when it was made.
  * (0.6.624) The tries of one request in one tile (pilesOf): its favorite, else its newest, two edges of cards above it
  * and « ▣ 3 » at its bottom right, which unfolds them in place, after it, a fine line under them.
+ * (0.6.830, his remarks on 0.6.780) On a tile: the star alone at its top right, « J'aime » and « Je n'aime pas » at
+ * its bottom right as in the window of a take, ▶ or the cube in its middle for a clip or an object (no length written
+ * any more), « ▣ 3 » at its bottom left; its number cut by « … » rather than under the star. AVIS: three lines without
+ * « Tout », all lit at first, remembered. A small cursor above the sheet and Ctrl + wheel: the height of its rows.
  */
 import { deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
-import { OBJECT_KIND, OBJECT_MARK } from './objects.mjs';
+import { OBJECT_KIND } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
 
 /**
  * (0.6.625, maquette « Deux projets choisis ») The panel of filters: TYPE, AVIS, FORMAT and PROJETS, each « Tout »
- * (null) or what is chosen in it (a Set). « Tout » of AVIS leaves the takes « Je n'aime pas » aside.
+ * (null) or what is chosen in it (a Set). (0.6.830) AVIS has no « Tout »: its three lines, lit or not (opinionShown).
  */
 export const KINDS = [
   { id: 'image', icon: 'image', label: 'Images' },
@@ -45,10 +49,26 @@ export const KINDS = [
   { id: 'object', icon: 'cube', label: '3D' },
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
-const OPINIONS = [
+export const OPINIONS = [
   { id: 'favorite', icon: 'star', label: 'Favoris' },
+  { id: 'like', icon: 'like', label: 'J’aime' },
   { id: 'dislike', icon: 'dislike', label: 'Je n’aime pas' },
 ];
+/**
+ * (0.6.830, his words of 05/12) The rule of AVIS, here alone. `lit`: the lines lit (a Set), or null when the three
+ * are; `marks`: those of a take (facetsOf: 'favorite', 'like' or 'dislike', none for a take without any). The three
+ * lit: every take, those without a mark too. As soon as one is out: only the takes that have a mark still lit (a
+ * favorite that is « J'aime » too stays while one of the two is lit); those without a mark go.
+ */
+export function opinionShown(lit, marks) {
+  if (!lit || OPINIONS.every(item => lit.has(item.id))) return true;
+  return (marks ?? []).some(mark => lit.has(mark));
+}
+/** (0.6.830) The lines of AVIS lit, as kept: null for the three, else those named (one at least, else the three). */
+export function opinionsLit(list) {
+  const lit = new Set((Array.isArray(list) ? list : []).filter(id => OPINIONS.some(item => item.id === id)));
+  return !lit.size || lit.size === OPINIONS.length ? null : lit;
+}
 const SECTIONS = [
   { id: 'kinds', title: 'Type' },
   { id: 'opinions', title: 'Avis' },
@@ -66,15 +86,49 @@ export const ROW = 160,
   GAP = 6,
   LINE_GAP = 12,
   SLACK = 0.15;
+/**
+ * (0.6.830, « j'aimerais bien qu'on puisse zoomer dans les archives ») The height of a row as the cursor above the
+ * sheet sets it, from many small takes to a few large ones, by steps of ROW_STEP; a notch of the wheel with Ctrl, two
+ * steps. Kept by the browser (ZOOM_KEY). At ROW_MIN a take in 9:16 is still 57 px wide in a row 15 % lower.
+ */
+export const ROW_MIN = 120,
+  ROW_MAX = 320,
+  ROW_STEP = 8;
+const ZOOM_KEY = 'moodix.archives.zoom',
+  OPINIONS_KEY = 'moodix.archives.avis',
+  WHEEL_STEP = 50,
+  // The notches of one turn of the wheel: less than this many ms apart, the pointer still.
+  WHEEL_HOLD = 1500;
+/** (0.6.830) The height of a row from what was kept or asked: a step between ROW_MIN and ROW_MAX, ROW without one. */
+export function rowOf(value) {
+  const asked = Number(value);
+  if (!Number.isFinite(asked) || !(asked > 0)) return ROW;
+  return Math.max(ROW_MIN, Math.min(ROW_MAX, Math.round(asked / ROW_STEP) * ROW_STEP));
+}
+/**
+ * (0.6.830) What is written over a take needs room: no take is laid narrower than NARROWEST px at the height of its
+ * row (a strip of 1:4 is cut by its tile), none lower than LOWEST px alone in its row (a panorama of 12:1). The
+ * formats of Moodix, from 9:16 to 21:9, never are. Under NARROW px wide or SHORT px high, its marks are smaller
+ * (`is-narrow`); under SLIM or FLAT, what is left of a row the sheet nearly never makes, only its number (`is-slim`).
+ * A sound under SMALL px wide leaves its name and its length to its fiche and shows one bar of its wave in two
+ * (`is-small`). These are classes given with the place of a tile: nothing asks its size of the page as it scrolls.
+ */
+export const NARROWEST = 64,
+  LOWEST = 96;
+const NARROW = 96,
+  SHORT = 96,
+  SLIM = 50,
+  FLAT = 60,
+  SMALL = 140;
 /** (0.6.622) A sound: a square tile; its wave in as many bars (lib/wave-levels.mjs gives as many levels). */
 const SOUND = 1,
   BARS = 40;
 /**
  * (0.6.622) A bobine: a strip of film with three of its pictures, square, as high as the row but 10 px above and under
- * them (its holes), 3 px apart, 6 px from its ends.
+ * them (its holes), 3 px apart, 6 px from its ends. (0.6.830) At the height of the rows as they are now.
  */
 const REEL_PICTURES = 3,
-  REEL = (REEL_PICTURES * (ROW - 20) + (REEL_PICTURES - 1) * 3 + 12) / ROW;
+  reelRatio = row => (REEL_PICTURES * (row - 20) + (REEL_PICTURES - 1) * 3 + 12) / row;
 /** (0.6.622) The fiche of a take: half a second under the pointer, 320 px wide. */
 const FICHE_MS = 500,
   FICHE = 320;
@@ -112,17 +166,21 @@ export function mediaOf(record) {
 }
 
 /**
- * (0.6.625) What the panel of filters reads of a take: its kind, its opinion (« Je n'aime pas » before the star), its
- * format (that of an image or a clip; a sound and an object have none) and its project.
+ * (0.6.625) What the panel of filters reads of a take: its kind, (0.6.830) its marks (its star, « J'aime » or « Je
+ * n'aime pas »: none, one or two), its format (that of an image or a clip; a sound and an object have none) and its
+ * project.
  */
 export function facetsOf(record) {
   const media = mediaOf(record),
     output = outputOf(record),
     width = output.width ?? record.parameters?.width,
-    height = output.height ?? record.parameters?.height;
+    height = output.height ?? record.parameters?.height,
+    opinions = [];
+  if (output.favorite === true) opinions.push('favorite');
+  if (output.opinion === 'like' || output.opinion === 'dislike') opinions.push(output.opinion);
   return {
     kinds: media,
-    opinions: output.opinion === 'dislike' ? 'dislike' : output.favorite === true ? 'favorite' : '',
+    opinions,
     formats: (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height).id : '',
     projects: record.projectId || 'inbox',
   };
@@ -130,12 +188,13 @@ export function facetsOf(record) {
 /** (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format, its project. */
 const reelFacets = bobine => ({
   kinds: 'bobine',
-  opinions: '',
+  opinions: [],
   formats: bobine.format ?? '',
   projects: bobine.project || 'inbox',
 });
-/** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout », without « Je n'aime pas »). */
-const passes = (id, chosen, value) => (chosen ? chosen.has(value) : id !== 'opinions' || value !== 'dislike');
+/** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout »; AVIS: opinionShown). */
+const passes = (id, chosen, value) =>
+  id === 'opinions' ? opinionShown(chosen, value) : chosen ? chosen.has(value) : true;
 /** The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. */
 export function filtered(runs, chosen = {}) {
   return runs.filter(record => {
@@ -259,12 +318,15 @@ export function monthOf(value) {
  * with a `foot` has that much more room under it (the line of a pile unfolded). Returns { lines: [{ index, top, height,
  * foot, cells: [{ item, x, w }] }], height }.
  */
-export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP } = {}) {
-  const count = items.length,
+export function justify(items, width, options = {}) {
+  const { row = ROW, gap = GAP, lineGap = LINE_GAP, narrow = 0.05, wide = Infinity } = options,
+    count = items.length,
     lines = [];
   if (!count || !(width > 0)) return { lines, height: 0 };
   const sums = new Float64Array(count + 1);
-  for (let at = 0; at < count; at++) sums[at + 1] = sums[at] + Math.max(0.05, Number(items[at].ratio) || 1);
+  // (0.6.830) `narrow`, `wide`: the formats a take is laid between (a thinner or a wider one is cut by its tile).
+  for (let at = 0; at < count; at++)
+    sums[at + 1] = sums[at] + Math.min(Math.max(narrow, wide), Math.max(narrow, Number(items[at].ratio) || 1));
   const best = new Float64Array(count + 1).fill(Infinity),
     from = new Int32Array(count + 1).fill(0),
     lowest = row * 0.4,
@@ -329,7 +391,8 @@ export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP
  * reader), and where each one is (`byKey`: its row and its cell).
  */
 export function layoutSheet(items, width, row = ROW) {
-  const { lines, height } = justify(items, width, { row }),
+  // (0.6.830) No take narrower than NARROWEST px at the height of its row, none lower than LOWEST px alone in its row.
+  const { lines, height } = justify(items, width, { row, narrow: NARROWEST / row, wide: width / LOWEST }),
     byKey = new Map();
   let position = 0;
   for (const line of lines)
@@ -366,9 +429,36 @@ export function setupLibrary({
   // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
   // or null).
   thumbnail = missingThumbnail,
+  // (0.6.830) Where the browser keeps what is chosen once for all: the lines of AVIS lit, the height of the rows.
+  storage = globalThis.localStorage,
 }) {
-  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set).
+  /** What the browser kept under `key` ('' without it, or when it refuses). */
+  const recall = key => {
+    try {
+      return storage?.getItem?.(key) ?? '';
+    } catch {
+      return '';
+    }
+  };
+  const remember = (key, value) => {
+    try {
+      if (value) storage?.setItem?.(key, value);
+      else storage?.removeItem?.(key);
+    } catch {
+      // A browser that keeps nothing: the choice lasts as long as the page.
+    }
+  };
+  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set). (0.6.830) AVIS:
+  // the lines lit, null for the three, as they were left the last time.
   const filter = Object.fromEntries(SECTION_IDS.map(id => [id, null]));
+  try {
+    filter.opinions = opinionsLit(JSON.parse(recall(OPINIONS_KEY) || 'null'));
+  } catch {
+    filter.opinions = null;
+  }
+  const keepOpinions = () => remember(OPINIONS_KEY, filter.opinions ? JSON.stringify([...filter.opinions]) : '');
+  // (0.6.830) The height of the rows of the sheet, as the cursor left it.
+  let row = rowOf(recall(ZOOM_KEY));
   const search = $('library-search');
   search.oninput = () => {
     unaskAll();
@@ -408,7 +498,9 @@ export function setupLibrary({
   // a filter is on, the search, then TYPE, AVIS, FORMAT and PROJETS. « Tout » heads each section and is chosen at
   // first; a click on a line leaves « Tout » for that line alone, other clicks add lines or take them, none left is
   // « Tout » again, « Tout » puts its section back. Each line its number, never « Tout »: what it would show with the
-  // other sections as they are. That of « Je n'aime pas » is always there: those takes are out of « Tout ».
+  // other sections as they are. (0.6.830, « on retire Tout ») AVIS has no « Tout »: Favoris, J'aime and Je n'aime
+  // pas, lit or not, the three lit the first time and as they were left afterwards (opinionShown says what they show);
+  // the last one lit stays lit (a sheet is never emptied by them).
   const lists = {},
     choices = new Map(),
     reset = $('library-reset');
@@ -462,7 +554,15 @@ export function setupLibrary({
   }
   /** A line clicked: « Tout » puts its section back; another is added or taken (none left: « Tout »). */
   function pickChoice(section, value) {
-    if (value === 'all') filter[section] = null;
+    if (section === 'opinions') {
+      // (0.6.830) A line of AVIS put out or lit again; the last one lit stays.
+      const lit = new Set(filter.opinions ?? OPINIONS.map(item => item.id));
+      if (!lit.has(value)) lit.add(value);
+      else if (lit.size > 1) lit.delete(value);
+      else return;
+      filter.opinions = opinionsLit([...lit]);
+      keepOpinions();
+    } else if (value === 'all') filter[section] = null;
     else {
       const chosen = new Set(filter[section] ?? []);
       if (chosen.has(value)) chosen.delete(value);
@@ -473,9 +573,11 @@ export function setupLibrary({
   }
   /** Whether a filter is on: a section not at « Tout », or words searched. */
   const active = () => SECTION_IDS.some(id => filter[id]) || Boolean(search.value.trim());
-  // « Tout remettre »: every section « Tout », no search; the focus on the search (the button goes).
+  // « Tout remettre »: every section « Tout », (0.6.830) the three lines of AVIS lit, no search; the focus on the
+  // search (the button goes).
   reset.onclick = () => {
     for (const id of SECTION_IDS) filter[id] = null;
+    keepOpinions();
     search.value = '';
     changed();
     search.focus?.();
@@ -523,17 +625,18 @@ export function setupLibrary({
         KINDS.map(kind => ({ section: 'kinds', ...kind, glyph: kind.icon, count: counts.kinds.get(kind.id) ?? 0 })),
       ),
     ]);
-    put(lists.opinions, [
-      all('opinions'),
-      ...named(
-        OPINIONS.map(item => ({
-          section: 'opinions',
-          ...item,
-          glyph: item.icon,
-          count: counts.opinions.get(item.id) ?? 0,
-        })),
-      ),
-    ]);
+    // (0.6.830) AVIS: its three lines, lit or not; the only one lit says why a click leaves it so.
+    put(
+      lists.opinions,
+      OPINIONS.map(item => {
+        const lit = filter.opinions?.has(item.id) ?? true,
+          kept = choiceOf('opinions', item.id, { glyph: item.icon, label: item.label });
+        markChoice(kept, lit, counts.opinions.get(item.id) ?? 0);
+        if (lit && filter.opinions?.size === 1) kept.button.dataset.tip = 'Un avis reste toujours affiché.';
+        else delete kept.button.dataset.tip;
+        return kept.button;
+      }),
+    );
     put(lists.formats, [
       all('formats'),
       ...FORMATS.map(format => {
@@ -601,15 +704,15 @@ export function setupLibrary({
   /** (0.6.622) The name of a sound, the only words on a tile: the first line of its prompt (never laid out). */
   const soundName = record => String(layoutCaption(record.prompt) ?? '').split('\n')[0].trim().slice(0, 60) || 'Son';
   /**
-   * (0.6.622) What a tile shows at its bottom left, in mono: ▶ and its length for a clip, the cube and « 3D » for an
-   * object, the wave and its length for a sound; nothing for an image.
+   * (0.6.622) What a tile says of its kind. (0.6.830, « tu enlèves le temps et tu mets juste un bouton play au
+   * milieu ») A clip: ▶ in its middle, small and half clear, nothing written; an object: the cube there, the same
+   * way; a sound, which has no picture: the wave and its length at its bottom left, as before; nothing for an image.
+   * The length of a clip is in its fiche and in its window.
    */
-  function kindOf(record, media) {
-    if (media === 'video') return { mark: 'play', words: lengthText(secondsOf(record)) };
-    if (media === 'object') return { mark: 'cube', words: OBJECT_MARK };
-    if (media === 'audio') return { mark: 'wave', words: lengthText(secondsOf(record)) };
-    return null;
-  }
+  const SIGNS = { video: 'play', object: 'cube' };
+  /** (0.6.830) The length of a clip or of a sound, as its fiche and the tile of a sound write it ('' for others). */
+  const lengthOf = (record, media) =>
+    media === 'video' || media === 'audio' ? lengthText(secondsOf(record)) : '';
   /** Where a take was made: its project and its conversation (`joiner` between them), or why it has none. */
   const whereOf = (record, joiner) =>
     record.legacy
@@ -617,11 +720,40 @@ export function setupLibrary({
       : record.unsaved
         ? 'Conversation non enregistrée'
         : projectName(record.projectId) + joiner + titleOf(record.conversationId);
+  // (A screen without a pointer shows the marks of every tile, moodix.css: they are made with it.)
+  const ALWAYS_SEEN = globalThis.matchMedia?.('(hover: none)')?.matches === true;
+  /**
+   * (0.6.830) « J'aime » and « Je n'aime pas » of a tile, at the right of its foot: made the first time they can be
+   * seen (the pointer or the keyboard on the tile, an opinion given), not with the tile: seven elements less on each
+   * of the takes that scroll by. Until then the foot keeps their room (moodix.css): nothing moves when they come.
+   */
+  function opinionsOf(kept) {
+    if (kept.like || !kept.foot) return;
+    const opinions = node('div', 'library-opinions'),
+      given = outputOf(kept.record).opinion;
+    opinions.setAttribute('role', 'group');
+    opinions.setAttribute('aria-label', 'Votre avis');
+    for (const [name, words] of [
+      ['like', 'J’aime'],
+      ['dislike', 'Je n’aime pas'],
+    ]) {
+      const button = (kept[name] = node('button', 'library-' + name));
+      button.type = 'button';
+      button.append(icon(name));
+      button.setAttribute('aria-label', words);
+      button.dataset.tip = words;
+      button.setAttribute('aria-pressed', String(given === name));
+      button.onclick = () => void mark(kept, { opinion: outputOf(kept.record).opinion === name ? null : name });
+      opinions.append(button);
+    }
+    kept.foot.append(opinions);
+    kept.foot.classList.add('has-opinions');
+  }
   /**
    * (0.6.622, maquette D1) A tile, the same for every kind of take: its picture, nothing written on it but, each at its
    * place, its number at its top left, always there (« la prise 147 » can be said aloud without opening it); under the
-   * pointer at its top right, the star (there whenever the take is a favorite) and « Je n'aime pas » at its left; its
-   * kind at its bottom left. A sound is a square dark tile, its wave in ivory and its name, small and grey, under its
+   * pointer, (0.6.830) the star at its top right, « J'aime » and « Je n'aime pas » at its bottom right (each stays in
+   * sight once given). A sound is a square dark tile, its wave in ivory and its name, small and grey, under its
    * number. A click opens the take in its window; half a second under the pointer, its fiche comes under it.
    */
   function build(record) {
@@ -641,15 +773,18 @@ export function setupLibrary({
       openTake(kept);
     };
     kept.pick = pick;
+    // (0.6.830) Between its number and its foot, over its picture and never taking the pointer from it: the name and
+    // the wave of a sound, ▶ of a clip, the cube of an object. Laid out by the tile (moodix.css): nothing of it can
+    // stand on what is around it; ▶ and the cube go when there is no room left for them.
+    let middle = null;
     if (media === 'audio') {
       // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
       const name = node('span', 'library-sound-name', soundName(record)),
         wave = node('span', 'library-wave');
-      name.setAttribute('aria-hidden', 'true');
-      wave.setAttribute('aria-hidden', 'true');
+      middle = node('span', 'library-sound');
       kept.bars = Array.from({ length: BARS }, () => node('i'));
       wave.append(...kept.bars);
-      pick.append(name, wave);
+      middle.append(name, wave);
       kept.lacks = Boolean(output.waveUrl);
     } else {
       // (0.6.598) Its thumbnail, never its original nor a player of the browser: until it comes, the gradient of the
@@ -665,12 +800,19 @@ export function setupLibrary({
       if (url) show(kept, url);
       else kept.lacks = wanting(record, media);
     }
-    const kind = kindOf(record, media);
-    if (kind) {
+    if (SIGNS[media]) {
+      middle = node('span', 'library-sign');
+      middle.append(icon(SIGNS[media]));
+    }
+    middle?.setAttribute('aria-hidden', 'true');
+    // (0.6.830) Its foot: « ▣ 3 » of a pile (paintPile) and the kind of a sound at its left, « J'aime » and « Je n'aime
+    // pas » at its right (opinionsOf), as in the window of a take; what does not fit beside them goes to a line above.
+    const foot = (kept.foot = node('div', 'library-foot'));
+    if (media === 'audio') {
       const label = node('span', 'library-type');
       label.setAttribute('aria-hidden', 'true');
-      label.append(icon(kind.mark), node('span', '', kind.words));
-      pick.append(label);
+      label.append(icon('wave'), node('span', 'library-type-words', lengthOf(record, media)));
+      foot.append(label);
     }
     // (Its number written by tile, at each reading: it may change, its conversation moved to another project.)
     // (0.6.623) A button: « Choisir la prise 147 ». While takes are chosen, its small box shows, ticked once chosen.
@@ -683,20 +825,22 @@ export function setupLibrary({
     kept.number.append(tick, kept.numberText);
     kept.number.setAttribute('aria-pressed', 'false');
     kept.number.onclick = event => (event?.shiftKey ? stretch(kept) : toggle(kept));
-    kept.dislike = node('button', 'library-dislike');
+    // (0.6.830, « bouton like et dislike en bas à droite, le bouton favori en haut à droite, dans tous les médias »)
+    // The star, « J'aime » and « Je n'aime pas » of the window of a take (media-window.mjs): the same drawings, the
+    // same names, the same marks kept with the take (one opinion at most).
     kept.star = node('button', 'library-star');
-    kept.dislike.type = kept.star.type = 'button';
-    kept.dislike.append(icon('dislike'));
+    kept.star.type = 'button';
     kept.star.append(icon('star'));
-    kept.dislike.setAttribute('aria-label', 'Je n’aime pas');
-    kept.dislike.dataset.tip = 'Je n’aime pas';
-    kept.dislike.onclick = () =>
-      void mark(kept, { opinion: outputOf(kept.record).opinion === 'dislike' ? null : 'dislike' });
     kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
-    card.append(pick, kept.number, kept.dislike, kept.star);
+    card.append(...[pick, kept.number, kept.star, middle, foot].filter(Boolean));
+    if (ALWAYS_SEEN) opinionsOf(kept);
     // (0.6.623) No bin on the take any more: it is chosen, then « Supprimer » in the bar of the choice.
     // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
-    card.addEventListener?.('pointerenter', () => hover(kept));
+    card.addEventListener?.('pointerenter', () => {
+      opinionsOf(kept);
+      hover(kept);
+    });
+    card.addEventListener?.('focusin', () => opinionsOf(kept));
     card.addEventListener?.('pointerleave', () => unhover(kept));
     pick.addEventListener?.('focus', () => pick.matches?.(':focus-visible') && hover(kept));
     pick.addEventListener?.('blur', () => unhover(kept));
@@ -813,10 +957,13 @@ export function setupLibrary({
       kept.star.dataset.tip = said;
     }
     kept.star.setAttribute('aria-pressed', String(favorite));
-    kept.dislike.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
+    // (0.6.830) An opinion given is seen: its buttons made now, if they were not.
+    if (output.opinion) opinionsOf(kept);
+    kept.like?.setAttribute('aria-pressed', String(output.opinion === 'like'));
+    kept.dislike?.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
     kept.card.classList.toggle('is-favorite', favorite);
-    // (0.6.625) « Je n'aime pas » shown among other takes (AVIS: Favoris and Je n'aime pas): paler.
-    kept.card.classList.toggle('is-disliked', output.opinion === 'dislike' && (filter.opinions?.size ?? 0) > 1);
+    // (0.6.625) « Je n'aime pas » shown among other takes: paler; (0.6.830) not when AVIS shows them alone.
+    kept.card.classList.toggle('is-disliked', output.opinion === 'dislike' && filter.opinions?.size !== 1);
   }
   /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
   function marked(output, change) {
@@ -1048,7 +1195,9 @@ export function setupLibrary({
       format =
         (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height)?.id : '';
     ficheTake.textContent = Number.isInteger(take) ? 'PRISE ' + take : (NAMES[kept.media] ?? 'Création').toUpperCase();
-    ficheInfo.textContent = [kindWord(record, media), shortModel(record.workflowName), format]
+    // (0.6.830) The length of a clip, no longer on its tile, and of a sound: after its kind (the end of the line is
+    // what a narrow fiche cuts).
+    ficheInfo.textContent = [kindWord(record, media), lengthOf(record, media), shortModel(record.workflowName), format]
       .filter(Boolean)
       .join(' · ');
     const words = hasPrompt(record, media) ? String(layoutCaption(record.prompt) ?? '') : '';
@@ -1135,6 +1284,16 @@ export function setupLibrary({
     if (kept.at !== at.join()) {
       kept.at = at.join();
       TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
+      // (0.6.830) What is written over it follows its size: smaller on a narrow or a low one, its number alone on what
+      // is left of a row the sheet nearly never makes; a small sound leaves its length to its fiche.
+      const slim = cell.w < SLIM || line.height < FLAT,
+        look = slim ? 'slim' : cell.w < NARROW || line.height < SHORT ? 'narrow' : '';
+      if (kept.look !== look) {
+        kept.look = look;
+        kept.card.classList.toggle('is-narrow', look === 'narrow');
+        kept.card.classList.toggle('is-slim', slim);
+      }
+      if (kept.media === 'audio') kept.card.classList.toggle('is-small', cell.w < SMALL);
     }
     if (kept.position !== cell.item.position || kept.size !== sheet.size) {
       kept.position = cell.item.position;
@@ -1188,8 +1347,8 @@ export function setupLibrary({
   }
   /**
    * (0.6.624) A tile and its pile. Folded, it stands for all its tries (chosen with it): two edges of cards above it (4
-   * and 8 px) and at its bottom right « ▣ 3 » (« Voir les 3 essais »), which unfolds them; unfolded, or a take alone,
-   * nothing of it (made the first time it is a pile).
+   * and 8 px) and at its bottom left (0.6.830: at its right before) « ▣ 3 » (« Voir les 3 essais »), which unfolds
+   * them; unfolded, or a take alone, nothing of it (made the first time it is a pile).
    */
   function paintPile(kept, item) {
     const pile = item.pile && !item.pile.open ? item.pile : null;
@@ -1208,7 +1367,8 @@ export function setupLibrary({
       kept.pileCount = node('span', 'library-pile-count');
       button.append(icon('pile'), kept.pileCount);
       button.onclick = () => unfold(kept);
-      kept.card.append(button);
+      // (0.6.830) At the left of its foot, « J'aime » and « Je n'aime pas » at its right; above them on a narrow take.
+      kept.foot.prepend(button);
     }
     kept.card.classList.toggle('is-pile', Boolean(pile));
     for (const edge of kept.edges) edge.hidden = !pile;
@@ -1318,25 +1478,115 @@ export function setupLibrary({
    * The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there.
    * (0.6.624) `held`: that take instead, while its row is in sight (a pile folded or unfolded stays under the pointer).
    */
-  function relayout(keep = false, held = null) {
+  function relayout(keep = false, held = null, spot = null) {
     const box = scroller();
-    let anchor = null;
-    if (keep && box?.scrollTop > 0) {
+    let anchor = spot;
+    if (!anchor && keep && box?.scrollTop > 0) {
       const { top, height } = screenOf(),
         mine = held && sheet.byKey.get(held)?.line,
         line = mine && mine.top + mine.height > top && mine.top < top + height ? mine : sheet.lines[rowAt(top + 0.5)];
       if (line) anchor = { key: line === mine ? held : line.cells[0].item.key, offset: line.top - top };
     }
-    sheet = layoutSheet(model, widthOf());
+    sheet = layoutSheet(model, widthOf(), row);
     setVar(grid, '--sheet-height', px(sheet.height));
     const found = anchor && sheet.byKey.get(anchor.key);
     if (found) {
       // (0.6.621) Moved by the page, not by the user: the month of the sheet is not said for it.
       quietUntil = Date.now() + 150;
-      box.scrollTop = found.line.top - anchor.offset + (grid.offsetTop || 0);
+      // (0.6.830) `spot` (zoomTo): the same part of the height of the take, where it was on the screen.
+      box.scrollTop =
+        (grid.offsetTop || 0) +
+        ('part' in anchor
+          ? found.line.top + anchor.part * found.line.height - anchor.at
+          : found.line.top - anchor.offset);
     }
     paintWindow(true);
   }
+  // (0.6.830) ------------------------------------------------------------- the height of the rows
+  // A small cursor at the right of the line above the sheet, without a word (its name in its bubble): from ROW_MIN,
+  // many small takes, to ROW_MAX, a few large ones. Ctrl + the wheel anywhere in the Archives does the same, two steps
+  // a notch, and the page itself is not zoomed. The take under the pointer stays under it (the same part of its
+  // height); with the cursor, the one at the top of the screen stays there. Kept by the browser.
+  const zoom = $('library-zoom');
+  Object.assign(zoom, { min: String(ROW_MIN), max: String(ROW_MAX), step: String(ROW_STEP) });
+  function sayZoom() {
+    if (zoom.value !== String(row)) zoom.value = String(row);
+    zoom.setAttribute('aria-valuetext', Math.round((row / ROW) * 100) + ' %');
+  }
+  sayZoom();
+  /**
+   * The take the sheet keeps in place while its rows change height: the one under `pointer` ({ x, y } from the left of
+   * the sheet and the top of what scrolls it), or the first of the row at the top of the screen; `at`: how far under
+   * that top, `part`: which part of its height is there. None at the very top of the sheet without a pointer.
+   */
+  function spotAt(pointer = null) {
+    const box = scroller();
+    if (!loaded || !box || !sheet.lines.length) return null;
+    if (!pointer && !(box.scrollTop > (grid.offsetTop || 0))) return null;
+    const at = pointer ? Math.max(0, Math.min(box.clientHeight || 0, pointer.y)) : 0,
+      y = (box.scrollTop || 0) - (grid.offsetTop || 0) + at,
+      line = sheet.lines[Math.min(sheet.lines.length - 1, rowAt(y))],
+      cell =
+        (pointer && line.cells.find(item => pointer.x < item.x + item.w + GAP / 2)) ||
+        (pointer ? line.cells.at(-1) : line.cells[0]);
+    return { key: cell.item.key, at, part: Math.max(0, Math.min(1, (y - line.top) / line.height)) };
+  }
+  /** The rows `next` px high; `spot` (spotAt): the take that stays where it is on the screen. */
+  function zoomTo(next, spot = spotAt()) {
+    const to = rowOf(next);
+    if (to === row) return sayZoom();
+    row = to;
+    remember(ZOOM_KEY, row === ROW ? '' : String(row));
+    sayZoom();
+    hideFiche();
+    if (!loaded) {
+      waiting = null;
+      return paintWaiting();
+    }
+    // (A bobine: its strip as high as the rows.)
+    for (const item of model) if (item.bobine) item.ratio = reelRatio(row);
+    relayout(false, null, spot);
+  }
+  zoom.oninput = () => zoomTo(Number(zoom.value));
+  // Ctrl + the wheel: what the notches of one frame add up to, applied once; what is left of a step waits for more.
+  // The take under the pointer at the first notch is the one kept under it for all the notches that follow while the
+  // pointer stays there (a row laid out again puts another take under it: notch after notch, the first would drift).
+  const wheel = { sum: 0, pointer: null, frame: 0, spot: null, where: '', when: 0 };
+  function wheeled() {
+    wheel.frame = 0;
+    const steps = Math.trunc(wheel.sum / WHEEL_STEP);
+    if (!steps) return;
+    wheel.sum -= steps * WHEEL_STEP;
+    const next = rowOf(row - steps * ROW_STEP);
+    // (At an end, nothing waits: the first notch back counts.)
+    if (next === row) wheel.sum = 0;
+    const where = wheel.pointer ? wheel.pointer.x + ' ' + wheel.pointer.y : '',
+      now = Date.now(),
+      same = wheel.spot && where === wheel.where && now - wheel.when < WHEEL_HOLD && sheet.byKey.has(wheel.spot.key);
+    if (!same) wheel.spot = spotAt(wheel.pointer);
+    Object.assign(wheel, { where, when: now });
+    zoomTo(next, wheel.spot);
+  }
+  $('library-view').addEventListener?.(
+    'wheel',
+    event => {
+      if (!event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault?.();
+      const box = scroller(),
+        inside = box?.contains?.(event.target),
+        frame = inside ? box.getBoundingClientRect?.() : null,
+        sheetBox = frame ? grid.getBoundingClientRect?.() : null;
+      wheel.sum += (event.deltaY || 0) * (event.deltaMode === 1 ? 33 : 1);
+      wheel.pointer =
+        frame && sheetBox
+          ? { x: Math.round(event.clientX - sheetBox.left), y: Math.round(event.clientY - frame.top) }
+          : null;
+      if (wheel.frame) return;
+      if (globalThis.requestAnimationFrame) wheel.frame = requestAnimationFrame(wheeled);
+      else wheeled();
+    },
+    { passive: false },
+  );
   /**
    * Another size (the window, the page shown, its bar): laid out again before the page is drawn (a ResizeObserver is
    * told after the layout, before the drawing), never a frame at the width of before.
@@ -1406,8 +1656,10 @@ export function setupLibrary({
     const width = widthOf(),
       { height } = screenOf();
     if (!waiting || waiting.width !== width) {
-      const items = WAITING.concat(WAITING, WAITING, WAITING).map((ratio, at) => ({ key: 'waiting-' + at, ratio })),
-        lines = justify(items, width).lines.filter(line => line.top < Math.max(height, HEIGHT)),
+      // (0.6.830) At the height of the rows as they are (the smallest: more of them fill the screen).
+      const many = Array.from({ length: Math.ceil((4 * ROW * ROW) / (row * row)) }, () => WAITING).flat(),
+        items = many.map((ratio, at) => ({ key: 'waiting-' + at, ratio })),
+        lines = justify(items, width, { row }).lines.filter(line => line.top < Math.max(height, HEIGHT)),
         tiles = [];
       // (0.6.621) Its tiles in the sheet itself, as the takes will be, kept from the eyes of a screen reader.
       for (const line of lines)
@@ -1803,9 +2055,10 @@ export function setupLibrary({
             missed = id;
           }
         for (const id of SECTION_IDS) {
-          const value = facets[id];
-          if ((missed && missed !== id) || !value || (id === 'projects' && take === onlyReels)) continue;
-          counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
+          if ((missed && missed !== id) || (id === 'projects' && take === onlyReels)) continue;
+          // (0.6.830) A take counts in each line of AVIS it has the mark of.
+          for (const value of id === 'opinions' ? facets[id] : [facets[id]])
+            if (value) counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
         }
         return !missed;
       };
@@ -1835,7 +2088,7 @@ export function setupLibrary({
     model = [];
     for (const { at, record, bobine } of dated) {
       if (bobine) {
-        model.push({ key: reelKey(bobine), bobine, date: at, ratio: REEL });
+        model.push({ key: reelKey(bobine), bobine, date: at, ratio: reelRatio(row) });
         continue;
       }
       const id = piles.get(takeId(record)),
@@ -1970,7 +2223,8 @@ export function setupLibrary({
     async show({ project } = {}) {
       unaskAll();
       if (project !== undefined) {
-        for (const id of SECTION_IDS) filter[id] = null;
+        // (0.6.830) AVIS stays as it was left: it is remembered, the other sections are not.
+        for (const id of SECTION_IDS) if (id !== 'opinions') filter[id] = null;
         if (project !== 'all') filter.projects = new Set([project]);
       }
       render({ keep: false });
@@ -1988,8 +2242,16 @@ export function setupLibrary({
     /** (0.6.625) Sections set at once, as the panel would (`{ kinds: ['video'], projects: null }`). */
     choose(change) {
       for (const id of SECTION_IDS) if (id in change) filter[id] = change[id]?.length ? new Set(change[id]) : null;
+      // (0.6.830) AVIS: the lines lit (the three, or none named: null), remembered as a click would.
+      if ('opinions' in change) {
+        filter.opinions = opinionsLit(change.opinions);
+        keepOpinions();
+      }
       changed();
     },
+    /** (0.6.830) The height of the rows of the sheet, in px; `zoom(px)` sets it as the cursor would. */
+    row: () => row,
+    zoom: next => zoomTo(next),
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
   };

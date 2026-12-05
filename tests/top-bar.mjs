@@ -82,6 +82,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
     'id="library-all"',
     'id="library-shown"',
     'id="library-total"',
+    'id="library-zoom"',
     'id="library-bar"',
     'id="library-grid"',
     'id="library-empty"',
@@ -90,10 +91,25 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
   // (0.6.623) First on it, the box that chooses every take shown, or lets all go: three states; after it, the bar of
   // the choice (its place in the order of the keys, before the sheet; at the foot of the page for the eyes).
+  // (0.6.830) Last on it, at its right: the cursor of the height of the rows, without a word, named by its bubble.
   assert.match(
     page,
-    /<div class="library-line"><button id="library-all" class="library-all" type="button" role="checkbox" aria-checked="false" aria-label="Tout choisir ou tout désélectionner" data-tip="Tout choisir ou tout désélectionner">[^]*?<\/button><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><\/div><div id="library-bar" class="library-bar" hidden><\/div><section class="library-creations"/,
+    /<div class="library-line"><button id="library-all" class="library-all" type="button" role="checkbox" aria-checked="false" aria-label="Tout choisir ou tout désélectionner" data-tip="Tout choisir ou tout désélectionner">[^]*?<\/button><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><input id="library-zoom" class="library-zoom" type="range" min="120" max="320" step="8" value="160" aria-label="Taille des vignettes" data-tip="Taille des vignettes \(Ctrl \+ molette\)"><\/div><div id="library-bar" class="library-bar" hidden><\/div><section class="library-creations"/,
   );
+  assert.match(css, /\.library-zoom \{[^}]*width: 104px;[^}]*margin: 0 8px 0 auto;/);
+  // (0.6.830, capture 30) The field of the search: one outline, that of the whole field, none of its own inside.
+  assert.match(css, /\.library-find:focus-within \{\s*outline: 2px solid #eee8de;/);
+  assert.match(css, /\.library-find \.library-find-words:is\(:focus, :focus-visible\) \{\s*outline: none;\s*box-shadow: none;/);
+  // (0.6.830) The play of a clip and the cube of an object in the middle of their tile: never the pointer's.
+  assert.match(css, /#library-view \.library-sign \{[^}]*grid-row: 2;[^}]*justify-self: center;[^}]*pointer-events: none;/);
+  assert.doesNotMatch(css.match(/#library-view \.library-sign[^{]*\{[^}]*\}/g).join('\n'), /translate/);
+  // What is written over a take asks nothing of each tile as the sheet scrolls: no container to question; « J'aime »
+  // and « Je n'aime pas » made when they can be seen, their room kept until then.
+  assert.doesNotMatch(css.match(/#library-view \.library-(sign|sound)[^{]*\{[^}]*\}/g).join('\n'), /container-type/);
+  assert.match(css, /#library-view \.library-foot:not\(\.has-opinions\)::after \{[^}]*width: calc\(2 \* var\(--mark\)\);/);
+  // (0.6.830) The marks of a tile: under the pointer or the keyboard, never left in sight by a click of the mouse.
+  assert.match(css, /\.library-tile:is\(:hover, :has\(:focus-visible\)\) :is\(\.library-star, \.library-like, \.library-dislike\),/);
+  assert.doesNotMatch(css, /\.library-tile:is\(:hover, :focus-within\)/);
   assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
   // (0.6.625) « FILTRES », « Tout remettre » hidden until a filter is on, then the search (« Prompt, numéro… »).
   assert.match(
@@ -185,6 +201,13 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.match(css, /#library-view \.library-tile\.is-chosen \.library-number \{\n {2}background: #d0cadd;/);
   assert.match(css, /#library-view \.library-tile\.is-chosen::after \{\n {2}box-shadow: inset 0 0 0 2px #d0cadd;/);
   assert.match(css, /\.library-bar \{[^}]*bottom: 28px;[^}]*height: 52px;[^}]*background: #16151a;/);
+  // (0.6.830) In the middle of the takes, in the column of the sheet: never on the panel of filters.
+  assert.match(css, /#library-view > \.library-bar \{\s*grid-column: 2;\s*left: calc\(50% - 22px\);/);
+  // (0.6.830) While takes are chosen, a narrow tile that is no favorite gives the room of its star to its number.
+  assert.match(
+    css,
+    /#library-grid\.is-choosing \.library-tile\.is-narrow:not\(\.is-favorite\) \.library-star \{\s*display: none;/,
+  );
   // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
   // when it was made in its fiche, under it.
   assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
