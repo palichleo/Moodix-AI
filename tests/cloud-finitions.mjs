@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createApplication } from '../server.mjs';
 import { fakeOpenRouter, fakeRunware } from './fixtures/fake-cloud.mjs';
 import { CloudCreations, lostSaid } from '../lib/cloud/creations.mjs';
+import { RemoteModels } from '../lib/remote-models.mjs';
 import { cloudBilled } from '../public/studio-cloud.mjs';
 
 /**
@@ -269,6 +270,51 @@ test('(D-2) Runware : « Retrouver » par getResponse, la prise rangée au coût
   assert.equal(fake.log.at(-2).body[0].taskType, 'getResponse');
   const [line] = (await api('/api/cloud/spending')).body.entries;
   assert.deepEqual([line.state, line.cost], ['done', 0.41]);
+});
+
+test('(C-1) OpenRouter : sa clé retirée ou remplacée coupe ses créations ; on les rallume soi-même', async t => {
+  const data = await folder(t);
+  await openRouterAccount(data);
+  const remotes = new RemoteModels(data),
+    cloud = new CloudCreations({ dataDir: data, outputDir: join(data, 'output'), remotes, gallery: null });
+  remotes.keyChanged = preset => cloud.keyChanged(preset);
+  const creating = async () => (await cloud.accounts()).find(account => account.id === 'openrouter').creations;
+  await cloud.setCreations('openrouter', true, ACCORD);
+  assert.equal(await creating(), true);
+  // La même clé enregistrée de nouveau (un autre réglage de la connexion) : rien ne change.
+  await remotes.save({ ...OPENROUTER, key: 'sk-or-test' });
+  await remotes.save({ ...OPENROUTER });
+  assert.equal(await creating(), true);
+  // La clé d'un autre compte : coupées.
+  await remotes.save({ ...OPENROUTER, key: 'sk-or-autre' });
+  assert.equal(await creating(), false);
+  // Rallumées par l'utilisateur, par le même interrupteur (l'accord donné vaut toujours, comme pour Runware).
+  await cloud.setCreations('openrouter', true);
+  assert.equal(await creating(), true);
+  // Déconnecté (sa clé retirée), puis reconnecté : rien ne se rallume seul.
+  await remotes.save({ ...OPENROUTER, key: '' });
+  await remotes.save({ ...OPENROUTER, key: 'sk-or-test' });
+  assert.equal(await creating(), false);
+  assert.equal((await cloud.settings()).accounts.openrouter.creations, false);
+  // Retiré de la liste des LLM : coupées aussi.
+  await cloud.setCreations('openrouter', true);
+  await remotes.remove(CONNECTION);
+  assert.equal((await cloud.settings()).accounts.openrouter.creations, false);
+  // Aucune empreinte de clé écrite nulle part (seul le fichier des clés les garde).
+  for (const name of await readdir(data))
+    if (name !== 'remote-llm-keys.json')
+      assert.ok(!/sk-or/.test(await readFile(join(data, name), 'utf8')), `${name} ne garde aucune clé`);
+});
+
+test('(C-1) par le serveur : la connexion de chat d’OpenRouter changée de clé coupe ses créations', async t => {
+  const data = await folder(t);
+  await openRouterAccount(data);
+  const { api } = await start(t, data);
+  await api('/api/cloud/creations', { account: 'openrouter', on: true, accord: ACCORD });
+  assert.equal((await api('/api/cloud')).body.creating, true);
+  const saved = await api('/api/remote/save', { ...OPENROUTER, key: 'sk-or-autre' });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await api('/api/cloud')).body.creating, false);
 });
 
 test('(R2-10) la fin d’une création du Studio facturée plus que l’accord le dit sous l’écran', () => {
