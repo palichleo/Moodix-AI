@@ -1835,15 +1835,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   max-height: 110px;
   overflow: auto;
 }
-#remove-llm {
-  color: var(--danger);
-  width: 40px;
-  min-height: 40px;
-  flex-shrink: 0;
-}
-#remove-llm:hover:enabled {
-  border-color: var(--danger);
-}
 
 /* Settings are grouped by task; the search and save controls stay within reach. */
 #settings .settings-content {
@@ -28371,4 +28362,417 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   height: 22px;
   border-radius: 4px;
   background: var(--looked) center / cover no-repeat;
+}
+
+/* (0.6.656-0.6.660) Paramètres › Moodix AI (maquette du 05/12) : « Vos LLM », la page d'un LLM, Ajouter un LLM, la
+   dictée en une ligne et sa page, les consignes globales. Couleurs de la salle (variables), rien en dur. */
+#settings .settings-block > .llm-add-open {
+  flex: none;
+  order: -1;
+  height: 30px;
+  margin: 0 0 4px auto;
+  padding: 0 11px;
+  font-size: 13px;
+}
+#settings .settings-block > .llm-add-open svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .llm-card {
+  padding: 2px 16px 2px 0;
+}
+#settings .llm-list {
+  gap: 0;
+}
+#settings .llm-row.is-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 46px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+#settings .llm-row.is-line + .llm-row.is-line {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .llm-row.is-line .llm-pick {
+  row-gap: 3px;
+  padding: 7px 14px 7px 16px;
+}
+#settings .llm-row.is-line .llm-path {
+  font-size: 12px;
+}
+#settings .llm-row.is-chosen .llm-radio {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px);
+}
+.llm-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-2);
+  font: 400 var(--size-label)/1.2 var(--font-mono);
+  letter-spacing: 0.14em;
+}
+.llm-badge.is-accent {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--accent);
+}
+#settings .llm-settings svg {
+  width: 16px;
+  height: 16px;
+}
+#settings .llm-empty {
+  padding: 13px 16px;
+}
+#settings .llm-status {
+  margin: 0 0 10px 16px;
+}
+/* Les pages d'une liste plus longue que sa place : « 1 / 2 » et deux flèches, jamais un défilement. */
+#settings .llm-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  height: 36px;
+  border-top: 1px solid var(--set-rule);
+}
+#settings .llm-pages[hidden] {
+  display: none;
+}
+#settings .llm-page-turn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+}
+#settings .llm-page-turn:hover:enabled {
+  background: var(--set-pick);
+  color: var(--text-1);
+}
+#settings .llm-page-turn:disabled {
+  opacity: 0.35;
+}
+#settings .llm-page-turn svg {
+  width: 14px;
+  height: 14px;
+  transform: scaleX(-1);
+}
+#settings .llm-page-turn.is-next svg {
+  transform: none;
+}
+#settings .llm-page-count {
+  min-width: 44px;
+  color: var(--text-2);
+  font: 400 12px/1 var(--font-mono);
+  text-align: center;
+}
+/* La dictée, une ligne : son modèle, ce que disent ses réglages, Essayer, Réglages. */
+#settings .dictation-row .settings-row-name small {
+  font-size: 13px;
+}
+#settings .dictation-row .dictation-try {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .dictation-row .dictation-meter {
+  margin-right: 4px;
+}
+#settings .dictation-row .secondary {
+  min-height: 0;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+/* Les consignes globales : une zone de texte, dans la page. */
+#settings .instructions-card {
+  padding: 12px 16px;
+}
+#settings .instructions-card textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  resize: none;
+  border: 0;
+  border-radius: 9px;
+  background: var(--set-field);
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13.5px/1.5 var(--font-ui);
+}
+/* La page d'un LLM : son nom, son badge, Arrêter et Retirer à droite ; ses fichiers, sa mémoire, son calcul. */
+#settings .llm-page-title {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-page .settings-head-button {
+  white-space: nowrap;
+}
+#settings :is(.llm-page, .llm-address-page) .settings-head-actions {
+  flex: none;
+}
+#settings .llm-page .settings-page-head > :is(.settings-back, .llm-badge) {
+  flex: none;
+}
+#settings .llm-page .llm-page-title {
+  flex: 0 1 auto;
+}
+#settings :is(.llm-page, .llm-address-page) .settings-head-button[hidden] {
+  display: none;
+}
+/* Ce qui ne peut pas se choisir (la carte graphique sans llama.cpp fait pour elle) : grisé, sa raison en bulle. */
+#settings .dictation-page .settings-segment[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
+}
+#settings .settings-head-button.is-quiet {
+  box-shadow: none;
+  color: var(--text-2);
+}
+#settings .settings-head-button.is-quiet:hover:enabled {
+  color: var(--text-1);
+}
+#settings .llm-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#settings .llm-file-row .path-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 560px;
+  min-width: 0;
+}
+#settings :is(.llm-file-row, .llm-engine, .api-editor) .path-input input,
+#settings .llm-file-row .llm-name-input,
+#settings .api-editor input:not([type='checkbox']),
+#settings .api-editor select {
+  min-width: 0;
+  height: 30px;
+  min-height: 0;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-2);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings :is(.llm-file-row, .llm-engine, .api-editor) .path-input input {
+  flex: 1 1 auto;
+  text-align: right;
+}
+#settings .llm-file-row .llm-name-input {
+  flex: 0 1 320px;
+  color: var(--text-1);
+  font: 400 13.5px/1 var(--font-ui);
+}
+#settings :is(.llm-file-row, .llm-engine, .api-editor, .llm-add-ways) .secondary {
+  flex: none;
+  min-height: 0;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+#settings .llm-engine {
+  margin-top: 8px;
+}
+#settings .llm-engine .path-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 520px;
+  min-width: 0;
+}
+#settings .llm-compute .compute-field {
+  margin: 0;
+}
+/* Ajouter un LLM. */
+#settings .llm-add-ways .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#settings .llm-add-ways .secondary svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .llm-add-accounts {
+  display: flex;
+  gap: 8px;
+}
+#settings .llm-add-ways .settings-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#settings .llm-add-ways .settings-row > :not(.settings-row-name) {
+  flex: none;
+}
+#settings .llm-home {
+  direction: rtl;
+  text-align: left;
+  overflow: hidden;
+  font: 400 12px/1.3 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-advice-card {
+  padding: 14px 16px;
+}
+#settings .llm-advice-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#settings .llm-advice-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+#settings .llm-advice-logo svg {
+  width: 18px;
+  height: 18px;
+}
+#settings .llm-advice-text {
+  flex: 1;
+  min-width: 0;
+}
+#settings .llm-advice-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-1);
+  font: 500 16px/1.2 var(--font-ui);
+}
+#settings .llm-advice-sub {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 13px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-advice-mono {
+  font: 400 12px/1.3 var(--font-mono);
+}
+#settings .llm-advice-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-height: 0;
+  height: 32px;
+  padding: 0 12px;
+}
+#settings .llm-advice-go svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .llm-advice-done {
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .llm-advice-progress {
+  width: 200px;
+  color: var(--text-2);
+  text-align: right;
+}
+#settings .llm-advice-bar {
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--set-button);
+}
+#settings .llm-advice-bar span {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+#settings .llm-advice-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--set-rule);
+  color: var(--text-1);
+  font: 400 13px/1.4 var(--font-ui);
+}
+#settings .llm-advice-warn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--warning);
+}
+#settings .llm-advice-error {
+  margin: 10px 0 0;
+}
+/* Les comptes et le serveur à une adresse. */
+#settings .llm-accounts-list .llm-row.is-provider {
+  padding: 0;
+}
+#settings .llm-accounts-list .llm-row + .llm-row {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .api-editor fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#settings .api-editor .settings-row > input,
+#settings .api-editor .settings-row > select,
+#settings .api-editor .path-input {
+  flex: 0 1 420px;
+}
+#settings .api-editor .path-input {
+  display: flex;
+  gap: 8px;
+}
+#settings .api-editor .settings-row > button.glass-select {
+  flex: 0 1 420px;
+  min-width: 0;
+}
+#settings .api-actions :is(.secondary, .primary) {
+  min-height: 0;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+#settings .api-editor .path-input input {
+  text-align: left;
+}
+#settings .api-editor .api-privacy:empty,
+#settings .api-editor #api-status:empty {
+  display: none;
+}
+#settings .api-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 0;
+}
+#settings .dictation-page .dictation-words {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 12px;
 }

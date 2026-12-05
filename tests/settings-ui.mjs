@@ -7,6 +7,7 @@ import { DICTATING } from '../public/dictation.mjs';
 import { HELD_TIP, HELD_WORDS } from '../public/generation-ui.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
+import * as llmLines from '../public/llm-lines.mjs';
 
 const tick = () => new Promise(setImmediate);
 const savedConfig = {
@@ -93,6 +94,10 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
   const context = {
     ...sessionCopies,
     ...transcript,
+    // (0.6.656) What the lines of « Vos LLM » say, and their pages.
+    ...llmLines,
+    // (0.6.659) Ajouter un LLM: nothing advised here.
+    setupLlmAdd: () => ({ load: async () => ({}), paint() {}, view: () => ({ advice: null }) }),
     console,
     AbortController,
     AbortSignal,
@@ -248,7 +253,7 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
   const application = source.slice(0, source.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(
     application +
-      '\nthis.app = { state, tokenKnown, openSettings, saveConfiguration, changePreferences, persistConversation, refreshHistory, updateControls, refreshStatus, applyModelLibrary, addLLM, saveLLM, removeLLM, cancelLLM, modelDraft, modelEditorDirty, chooseDetectedModel, clearHistory, shutdownApplication: typeof shutdownApplication === "function" ? shutdownApplication : null };',
+      '\nthis.app = { state, tokenKnown, openSettings, saveConfiguration, changePreferences, persistConversation, refreshHistory, updateControls, refreshStatus, applyModelLibrary, addLLM, saveLLM, removeLLM, cancelLLM, modelDraft, modelEditorDirty, chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication: typeof shutdownApplication === "function" ? shutdownApplication : null };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -672,7 +677,7 @@ test('(0.6.503) the engine installed, started, stopped or failed: the Studio rea
   assert.deepEqual([read, fetched], [said, said.length]);
 });
 
-test('opening settings rescans folders and selecting one fills both paths without choosing an engine', async () => {
+test('opening settings rescans folders; the page of one fills both paths, choosing no engine nor the LLM', async () => {
   let scans = 0;
   const profile = {
     id: 'a',
@@ -686,8 +691,10 @@ test('opening settings rescans folders and selecting one fills both paths withou
   });
   await ui.open();
   assert.equal(scans, 1);
-  ui.$('detected-model').value = 'a';
-  ui.chooseDetectedModel();
+  // (0.6.657) Its page opened (its line's icon Réglages): its files, and the LLM of the chat unchanged.
+  ui.$('detected-model').value = '';
+  assert.equal(ui.openLLMPage('a'), true);
+  assert.equal(ui.$('detected-model').value, '');
   assert.equal(ui.$('model-path').value, profile.modelPath);
   assert.equal(ui.$('projector-path').value, profile.projectorPath);
   assert.equal(ui.$('engine-path').value, 'engine.exe');
@@ -823,8 +830,11 @@ test('a saved profile can be retried if activation fails after its identity chan
   ui.$('model-path').value = profile.modelPath;
   assert.equal(await ui.saveLLM(), false);
   assert.equal(ui.state.config.modelPath, 'saved.gguf');
+  // (0.6.657) Saved once: tried again, it is only chosen, never saved a second time.
   assert.equal(await ui.saveLLM(), true);
-  assert.equal(ids[1], profile.id);
+  assert.deepEqual(ids, [undefined]);
+  assert.equal(activations, 2);
+  assert.equal(ui.state.config.modelPath, profile.modelPath);
 });
 
 test('context counting contains only the selected conversation and typing does not schedule a recount', async () => {
@@ -922,6 +932,45 @@ test('a rejected removal preserves the selected profile and its edited paths', a
   assert.equal(ui.state.config.modelPath, 'saved.gguf');
   assert.equal(ui.$('llm-name').value, 'Unsaved name');
   assert.equal(ui.$('remove-llm').disabled, false);
+});
+
+test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the one in use to its engine', async () => {
+  const active = { id: 'a'.repeat(64), name: 'Active', modelPath: 'saved.gguf', projectorPath: '' },
+    other = { id: 'b'.repeat(64), name: 'Other', modelPath: 'other.gguf', projectorPath: '' };
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'models'
+        ? Response.json({
+            models: [active, other],
+            detected: [],
+            errors: [],
+            active: active.id,
+            settings: {
+              [active.id]: { contextSize: 16384, maxOutputTokens: 8192, gpuLayers: 0 },
+              [other.id]: { contextSize: 8192, maxOutputTokens: 4096, gpuLayers: 999 },
+            },
+            facts: {},
+          })
+        : undefined,
+  });
+  await ui.open();
+  // The page of the other one opened: the LLM of the chat stays.
+  assert.equal(ui.openLLMPage(other.id), true);
+  assert.equal(ui.$('detected-model').value, active.id);
+  // Its memory changed in its page (the controls of this test say 4 K and 2 K).
+  ui.$('context-size').listeners.input[0]();
+  ui.$('settings-close').onclick();
+  assert.equal(ui.$('settings-unsaved').open, true, 'a memory changed is something to save');
+  ui.$('settings-unsaved').close();
+  await ui.saveConfiguration();
+  const saved = ui.calls.find(call => call.route === 'settings').body;
+  assert.deepEqual(saved.llms, { [other.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999 } });
+  // The one in use keeps its own, sent to its engine.
+  assert.deepEqual(
+    [saved.config.contextSize, saved.config.maxOutputTokens, saved.config.gpuLayers],
+    [16384, 8192, 0],
+  );
+  assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
 });
 
 test('saving an older conversation never moves it ahead of a newer creation', async () => {

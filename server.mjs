@@ -127,6 +127,9 @@ const staticFiles = new Map([
   ['/settings-tabs.mjs', ['settings-tabs.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-pages.mjs', ['settings-pages.mjs', 'text/javascript; charset=utf-8']],
   ['/cloud-spending.mjs', ['cloud-spending.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.656, 0.6.659) Paramètres › Moodix AI: the lines of « Vos LLM », Ajouter un LLM.
+  ['/llm-lines.mjs', ['llm-lines.mjs', 'text/javascript; charset=utf-8']],
+  ['/llm-add.mjs', ['llm-add.mjs', 'text/javascript; charset=utf-8']],
   ['/watermark.mjs', ['watermark.mjs', 'text/javascript; charset=utf-8']],
   ['/help-tips.mjs', ['help-tips.mjs', 'text/javascript; charset=utf-8']],
   ['/generation-ui.mjs', ['generation-ui.mjs', 'text/javascript; charset=utf-8']],
@@ -1245,6 +1248,8 @@ export async function createApplication({
       models: saved,
       ...scanned,
       settings: await models.settingsFor(ids, config),
+      // The id of the LLM config.json runs, listed or not.
+      active: config.modelPath ? modelId(config.modelPath, config.projectorPath) : '',
       facts,
       folders: { home: join(generation.modelsDir(), 'LLMs'), searched: models.folders() },
     };

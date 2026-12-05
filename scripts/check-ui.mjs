@@ -1010,7 +1010,8 @@ try {
       body: JSON.stringify({ modelPath, name: 'LLM de vérification' }),
     });
     if (!registered.ok) throw new Error('Impossible d’ajouter le LLM temporaire (' + registered.status + ').');
-    const removeLLM = '#llm-list button[aria-label="Retirer LLM de vérification de la liste"]';
+    // (0.6.657) « Retirer ce modèle » is in the page of the LLM, behind the icon Réglages of its line.
+    const removeLLM = '#llm-list button[aria-label="Réglages de LLM de vérification"]';
     await run(
       'Configuration avec le LLM actif',
       () => click('#settings-open'),
@@ -1023,8 +1024,11 @@ try {
         js(`(() => {
           const button = document.querySelector(${JSON.stringify(removeLLM)});
           if (!button || button.disabled) return false;
+          button.click();
+          const remove = document.getElementById('remove-llm');
+          if (remove.hidden || remove.disabled) return false;
           const confirm = window.confirm;
-          try { window.confirm = () => true; button.click(); } finally { window.confirm = confirm; }
+          try { window.confirm = () => true; remove.click(); } finally { window.confirm = confirm; }
           return true;
         })()`),
       () =>
@@ -5861,16 +5865,90 @@ try {
   // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
   // there, the microphone in one of our lists (every step checks them all), Français and Processeur chosen, « Carte
   // graphique » greyed (this copy has no build of llama.cpp for a card), the ten segments of the level.
-  await run('Configuration : la Dictée', async () => true, () =>
+  // (0.6.658) In one line in Moodix AI (« Télécharger » there in the place of « Essayer » until the model is there), the
+  // rest in its page, behind its icon Réglages.
+  await run('Configuration : la Dictée', () => click('#dictation-open'), () =>
     js(`(() => {
-      const panel = document.getElementById('settings-panel-ai'), section = document.getElementById('dictation-settings'), trial = document.getElementById('dictation-try');
-      if (!panel || panel.hidden || !panel.contains(section)) return false;
+      const panel = document.getElementById('settings-panel-ai'), section = document.getElementById('dictation-settings'), trial = document.getElementById('dictation-try'),
+        page = panel?.querySelector('[data-settings-page="dictee"]');
+      if (!panel || panel.hidden || !panel.contains(section) || !page || page.hidden) return false;
       const languages = [...document.querySelectorAll('#dictation-language > [role="radio"]')], places = [...document.querySelectorAll('#dictation-place > [role="radio"]')],
         chosen = list => list.filter(choice => choice.getAttribute('aria-checked') === 'true').map(choice => choice.dataset.value).join();
       return document.getElementById('dictation-get').textContent === 'Télécharger' && /^Qwen3-ASR 1\\.7B, d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-model').textContent) &&
-        trial.disabled && languages.length === 3 && chosen(languages) === 'fr' && places.length === 2 && chosen(places) === 'cpu' && places[1].dataset.value === 'gpu' && places[1].getAttribute('aria-disabled') === 'true' &&
-        document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(section.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
+        trial.disabled && trial.hidden && document.getElementById('dictation-get-line').textContent === 'Télécharger' && !document.getElementById('dictation-get-line').hidden &&
+        /^d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-line-sub').textContent) &&
+        languages.length === 3 && chosen(languages) === 'fr' && places.length === 2 && chosen(places) === 'cpu' && places[1].dataset.value === 'gpu' && places[1].getAttribute('aria-disabled') === 'true' &&
+        document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(page.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
+  await run('Configuration : la Dictée, « ‹ Moodix AI »', () => click('#settings-panel-ai [data-settings-page="dictee"] [data-settings-back]'), () =>
+    js(`document.getElementById('settings-panel-ai').dataset.page === '' && document.activeElement?.id === 'dictation-open'`), { within: 2000 });
+  // (0.6.656-0.6.660) Paramètres › Moodix AI (maquette du 05/12): « Vos LLM », a LLM a line with one badge (LOCAL or
+  // CLOUD), its mono line and its icon Réglages; the page of a LLM, « ‹ Moodix AI » back; Ajouter un LLM (nothing
+  // advised in this copy: no block); the cards of the accounts, never an e-mail address; a server at an address, its
+  // list of services dressed; the global instructions in the page, named « Consignes globales ». Then each of its
+  // pages whole, without scrolling, at the four sizes.
+  const aiPage = name => `document.getElementById('settings-panel-ai').dataset.page === ${JSON.stringify(name)}`;
+  await run('Moodix AI : vos LLM, un badge, une ligne mono, Réglages', () => click('#settings-tab-ai'), () =>
+    js(`(() => {
+      const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
+      return ${aiPage('')} && rows.length >= 1 && rows.every(row => ['LOCAL', 'CLOUD'].includes(row.querySelector('.llm-badge')?.textContent) &&
+        row.querySelectorAll('.llm-badge, .llm-tag').length === 1 && row.querySelector('.llm-path')?.textContent &&
+        row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
+        document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
+    })()`), { within: 2500 });
+  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => click('#llm-list > .llm-row button.llm-settings'), () =>
+    js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
+      document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&
+      document.getElementById('llm-stop').hidden &&
+      document.activeElement?.matches('[data-settings-back]')`), { within: 2500 });
+  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
+    js(aiPage('')), { within: 2000 });
+  await run('Moodix AI : Ajouter un LLM, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
+    js(`${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
+      ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral', 'add-api'].every(id => document.getElementById(id)) &&
+      /LLMs\\W*$/.test(document.getElementById('llm-home').textContent)`), { within: 2500 });
+  await run('Moodix AI : un compte, ses fiches de connexion', () => click('#llm-add-claude'), () =>
+    js(`${aiPage('compte')} && document.querySelectorAll('#llm-accounts > .llm-row').length === 3 &&
+      !/@/.test(document.getElementById('llm-accounts').textContent)`), { within: 2500 });
+  await run('Moodix AI : un serveur à une adresse, sa liste habillée', async () => {
+    await click('#settings-panel-ai [data-settings-page="compte"] [data-settings-back]');
+    await click('#llm-add-open');
+    return click('#add-api');
+  }, () => js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
+      Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select'))`), { within: 2500 });
+  await run('Moodix AI : l’adresse laissée, retour à l’onglet', () => click('#api-cancel'), () => js(aiPage('')), { within: 2000 });
+  const AI_PAGES = [
+    ['', ''],
+    ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],
+    ['ajout', `document.getElementById('llm-add-open').click();`],
+    ['compte', `document.getElementById('llm-add-open').click(); document.getElementById('llm-add-chatgpt').click();`],
+    ['adresse', `document.getElementById('llm-add-open').click(); document.getElementById('add-api').click();`],
+    ['dictee', `document.getElementById('dictation-open').click();`],
+  ];
+  for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
+    await run(`Moodix AI : rien ne défile (${width} × ${height})`, async () => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      return true;
+    }, async () => {
+      for (const [page, open] of AI_PAGES) {
+        const whole = await js(`(async () => {
+          document.getElementById('settings-tab-ai').click();
+          ${open}
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const body = document.getElementById('settings-body'), shown = ${aiPage(page)};
+          document.getElementById('api-cancel').click();
+          return shown && body.scrollHeight <= body.clientHeight + 1 && body.scrollWidth <= body.clientWidth + 1;
+        })()`);
+        if (!whole) {
+          problems.push([step, 'état', `la page Moodix AI${page ? ' › ' + page : ''} défile à ${width} × ${height}`]);
+          return false;
+        }
+      }
+      return true;
+    });
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  await js(`document.getElementById('settings-tab-ai').click()`);
   // The editor of a workflow, at 1280 × 720 (17/11): taller than the window, its body scrolls, to
   // the wheel as to the keys, and its foot (« Enregistrer le workflow ») stays in sight.
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });

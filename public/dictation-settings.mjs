@@ -34,6 +34,22 @@ export function meterSegments(level) {
   return Math.round(loudness(level) * 10);
 }
 
+/**
+ * (0.6.658) The line of the dictation in Paramètres › Moodix AI: its model, then in a few words what its settings say
+ * (« Français · Processeur · Micro par défaut de Windows »); before its model is there, what the line « Modèle » says.
+ */
+export function dictationLine(status, current, micName) {
+  const name = status?.model?.name || 'Qwen3-ASR 1.7B';
+  // Its name is the line's: not said twice.
+  if (!status?.installed || status?.job?.state === 'running') {
+    const said = modelLine(status);
+    return { name, said: said.startsWith(name) ? said.slice(name.length).replace(/^[,·]?\s*(·\s*)?/, '') : said };
+  }
+  const language = Object.fromEntries(LANGUAGES)[current?.language ?? 'fr'] ?? 'Français',
+    place = Object.fromEntries(PLACES)[current?.place ?? 'cpu'] ?? 'Processeur';
+  return { name, said: [language, place, micName].filter(Boolean).join(' · ') };
+}
+
 /** What the line « Modèle » says: to download (its size), downloading (how far), installed. */
 export function modelLine(status) {
   const model = status?.model ?? {},
@@ -121,9 +137,12 @@ export function setupDictationSettings({
   };
   $('dictation-mic').onchange = () => {
     mic = $('dictation-mic').value;
+    paint();
     if (trial) void startTrial();
   };
   $('dictation-get').onclick = () => void act();
+  // (0.6.658) « Télécharger » on the line of the dictation too, while its model is not there.
+  if ($('dictation-get-line')) $('dictation-get-line').onclick = () => void act();
   $('dictation-try').onclick = () => void (trial ? stopTrial() : startTrial());
   // (0.6.455) A microphone plugged in or out while the settings are open: in the list at once, not at their next
   // opening.
@@ -165,6 +184,24 @@ export function setupDictationSettings({
       choice.title = card.available ? CARD_TIP : card.reason || CARD_TIP;
     }
     if (current && $('dictation-words').value !== current.words) $('dictation-words').value = current.words;
+    // (0.6.658) The line of Moodix AI: what the sub-page holds, in a few words.
+    if ($('dictation-line-name')) {
+      const select = $('dictation-mic'),
+        micName = [...(select.options ?? [])].find(option => option.value === (mic || ''))?.textContent || '',
+        line = dictationLine(status, current, micName);
+      $('dictation-line-name').textContent = line.name;
+      $('dictation-line-sub').textContent = line.said;
+      const lineGet = $('dictation-get-line');
+      if (lineGet) {
+        lineGet.hidden = installed && !running;
+        lineGet.textContent = running ? 'Annuler' : 'Télécharger';
+        lineGet.disabled = get.disabled;
+        tip(lineGet, running ? '' : licenseTip(status?.model?.license));
+      }
+      tryIt.hidden = !installed && !trial && !lineGet?.hidden;
+      // The level of the microphone, only while it is tried.
+      $('dictation-meter').hidden = !trial;
+    }
     // What the engine of the dictation says of itself (a card refused, a generation holds it), or what failed here.
     const engine = status?.engine ?? {},
       line = said || (status?.job?.state === 'error' ? status.job.error : '') || engine.error || engine.note || '';
@@ -196,6 +233,7 @@ export function setupDictationSettings({
       options.push(new Option(named ? 'Micro choisi (débranché)' : 'Micro choisi', mic));
     select.replaceChildren(...options);
     select.value = mic;
+    paint();
   }
 
   async function read() {
