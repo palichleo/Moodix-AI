@@ -762,8 +762,11 @@ test('(0.6.518) each shipped model starts at the size it started from before the
         page.restore();
       }
     }
-    // Passed to, each one in turn from the first.
-    let page = await studioPage(tools);
+    // Passed to, each one in turn from the first. (0.6.767) From MiniMax H3 Omni, the first of the videos when these
+    // sizes were read: LTX 2.5 is the first now (the default of the table), and a size passed on depends on the first.
+    const before = tools[verb].filter(item => item.name === 'MiniMax H3 Omni'),
+      ordered = { ...tools, [verb]: [...before, ...tools[verb].filter(item => !before.includes(item))] };
+    let page = await studioPage(ordered);
     try {
       page.mode(index);
       for (const item of sized) {
@@ -775,7 +778,7 @@ test('(0.6.518) each shipped model starts at the size it started from before the
     }
     // Each model, its formats picked one after the other, then its own again.
     for (const item of sized) {
-      page = await studioPage(tools);
+      page = await studioPage(ordered);
       try {
         page.mode(index);
         pick(page.body, item.id);
@@ -3967,6 +3970,70 @@ test('while the generation engine starts, the Studio says so in the place of « 
       [words(), labelOf(body.find('studio-go')[0]), body.find('studio-error').length],
       [[], 'Créer', 0],
     );
+  } finally {
+    page.restore();
+  }
+});
+
+test('(0.6.767) while the engine starts, « Créer » with a CLOUD model waits for nothing; a local one waits', async () => {
+  // (RAPPORT-STUDIO of 05/12: « Créer » waited for the engine of this computer, which a CLOUD creation never uses.)
+  const engine = { state: 'starting' },
+    cloud = absentModel('cloud:seedance-2-0-mini', 'Seedance 2.0 Mini', {
+      ready: true,
+      cloud: {
+        account: 'openrouter',
+        accountName: 'OpenRouter',
+        formats: ['16:9'],
+        prices: { unit: 'image', by: { '|16:9': 0.04 } },
+      },
+    }),
+    local = absentModel('ltx', 'LTX 2.5', { ready: true });
+  for (const [models, held] of [
+    [[cloud, local], false],
+    [[local, cloud], true],
+  ]) {
+    const routes = { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }) };
+    const page = await studioPage({ create_image: models }, routes, { engine: () => engine });
+    try {
+      page.mode('image');
+      page.prompt().value = 'A red cat asleep on a window sill.';
+      page.prompt().oninput();
+      page.studio.render();
+      const [go] = page.body.find('studio-go');
+      go.onclick?.({ detail: 1 });
+      await settle();
+      const asked = page.asked.filter(([route]) => route === 'tools/action').length;
+      assert.equal(asked === 0, held, `${models[0].name}: ${go.title}`);
+      assert.equal(/Le moteur de génération démarre/.test(go.title ?? ''), held, `${models[0].name}: ${go.title}`);
+    } finally {
+      page.restore();
+    }
+  }
+});
+
+test('(0.6.767) a CLOUD take opened again puts its model in hand', async () => {
+  // (RAPPORT-STUDIO of 05/12: its `workflowId` is « cloud-seedance-… », the Studio's « cloud:seedance-… »: the first
+  // model of the list was put in hand.)
+  const cloud = absentModel('cloud:seedream-5-5', 'Seedream 5.5', {
+      ready: true,
+      cloud: { account: 'openrouter', formats: [], prices: { unit: 'image', by: { '|': 0.03 } } },
+    }),
+    local = absentModel('krea', 'Krea 2', { ready: true });
+  const made = {
+    id: 'r1',
+    prompt: 'A red cat.',
+    workflowId: 'cloud-seedream-5-5',
+    workflowName: 'Seedream 5.5',
+    parameters: { cloud: { where: 'CLOUD', model: 'Seedream 5.5', modelId: 'cloud:seedream-5-5' } },
+    outputs: [{ originalUrl: '/r1.png', thumbUrl: '' }],
+  };
+  const page = await studioPage({ create_image: [local, cloud] }, {}, { runs: [made] });
+  try {
+    page.studio.show(made);
+    assert.equal(page.body.find('studio-model-pick')[0].value, 'cloud:seedream-5-5');
+    // A take of this computer: its model, as before.
+    page.studio.show({ ...made, id: 'r2', workflowId: 'krea', workflowName: 'Krea 2', parameters: {} });
+    assert.equal(page.body.find('studio-model-pick')[0].value, 'krea');
   } finally {
     page.restore();
   }

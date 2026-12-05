@@ -5624,7 +5624,9 @@ export function setupStudio({
     // the queue: nor « Reprendre », whose requests would find no model ready either.)
     // (0.6.479) Not when a download prepares it for the model in hand: « Télécharger » says so then, and its line
     // (missingWhy), as form() draws it.
-    if (engineStarts() && !working && !(workflow?.missing && downloading())) return { text: engineHeld() };
+    // (0.6.767) Nor « Créer » with a CLOUD model, which needs no engine of this computer (RAPPORT-STUDIO, 05/12).
+    const cloudNow = workflow?.cloud && !kind;
+    if (engineStarts() && !working && !cloudNow && !(workflow?.missing && downloading())) return { text: engineHeld() };
     if (kind === 'again') {
       const busy = elsewhere() || blocked();
       return busy ? { text: busy } : null;
@@ -11683,11 +11685,20 @@ export function setupStudio({
    * the user whose file left its folder is not put back: how many inputs (`lost`) and which LoRAs
    * (`gone`, by their files) are returned, for the Studio to say so.
    */
+  /**
+   * (0.6.767) The model of this mode that made a take, or null. A CLOUD take keeps the id of its model in its sheet
+   * (`parameters.cloud.modelId`, « cloud:seedance-2-0-mini »), its `workflowId` being another (« cloud-seedance-… »):
+   * reopened, it put the first model of the list in hand (RAPPORT-STUDIO, 05/12).
+   */
+  function madeWith(target, record) {
+    const id = record?.parameters?.cloud?.modelId ?? record?.workflowId;
+    return modelsOf(target).find(item => item.id === id) ?? null;
+  }
   function adopt(record, { exactSeed = false } = {}) {
     const target = mediaOf(record),
       draft = drafts[target],
       made = record.parameters ?? {},
-      workflow = modelsOf(target).find(item => item.id === record.workflowId) ?? null,
+      workflow = madeWith(target, record),
       gone = [];
     // (0.6.211) With the camera it was made with (none: none): its prompt is kept without the sentence added.
     Object.assign(draft, { prompt: String(record.prompt ?? ''), before: null, inputs: {}, extension: null, camera: typeof made.camera === 'string' ? cameraOf(made) : cameraChoice(made.camera) });
@@ -11967,7 +11978,7 @@ export function setupStudio({
     finishing = animated = null;
     formatsOpen = sizesOpen = false;
     failure = '';
-    if (info && modelsOf(target).some(item => item.id === record.workflowId)) {
+    if (info && madeWith(target, record)) {
       // (0.6.206, point 5 of LOTS.md) « Plus de réglages » is not opened for it any more: a window now, it
       // would hide the take looked at. Its settings are on its page, and a press on the pill away.
       const { lost, gone } = adopt(record, { exactSeed: true });
