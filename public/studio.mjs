@@ -678,6 +678,7 @@ export function setupStudio({
     refilmGate = null, // (0.6.240) « Changer la caméra » lit or greyed in place, set with its button
     guide = null, // (0.6.240) the simple guide on the screen while a camera is set: { world, warn, bounds }
     failure = '',
+    billed = '', // (0.6.747) a CLOUD take billed more than agreed, said under the screen (studio-cloud.mjs, cloudBilled)
     advanced = false, // « Plus de réglages » is open
     formatsOpen = false, // « ··· » is open
     sizesOpen = false, // (0.6.518) « ··· » of the resolution is open: every size of the format
@@ -6622,6 +6623,7 @@ export function setupStudio({
     // (0.6.466) Not by a take that follows another: the list is the user's, opened for the next request.
     if (!follows) triesOpen = false;
     failure = '';
+    billed = '';
     // (0.6.177, « studio ne suit pas exactement ce que fait bobine ») A take of the Bobine is followed here as
     // a take of the Chat is (watch): the Studio kept as it is, then the mode of the take at once, and its
     // settings once the server has said them. It stayed in the mode it was left in: « Krea 2 », the prompt of
@@ -6858,6 +6860,7 @@ export function setupStudio({
         result = record || null;
         // (0.6.602) Said by the pill of the conversation for a second.
         if (record) onMade(record);
+        billed = cloudStudio.cloudBilled(record);
         if (followed) {
           // (0.6.177) As after a take of the Chat (unwatch, showMade): the Studio as it was, then, made, the
           // take on its screen with its settings, the newest of the conversation. Not made: as it was.
@@ -11156,6 +11159,12 @@ export function setupStudio({
       alert.setAttribute('role', 'alert');
       under.append(alert);
       wholeInBubble(alert);
+    } else if (billed && !working) {
+      // (0.6.747, relecture 2, R2-10) A CLOUD take billed more than agreed: said under the screen, never left unsaid.
+      const said = node('p', 'studio-error studio-billed', billed);
+      said.setAttribute('role', 'status');
+      under.append(said);
+      wholeInBubble(said);
     } else if (absent?.line) {
       under.append(absent.line);
       wholeInBubble(absent.line);

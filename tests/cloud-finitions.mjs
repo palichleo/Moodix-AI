@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createApplication } from '../server.mjs';
 import { fakeOpenRouter, fakeRunware } from './fixtures/fake-cloud.mjs';
 import { CloudCreations, lostSaid } from '../lib/cloud/creations.mjs';
+import { cloudBilled } from '../public/studio-cloud.mjs';
 
 /**
  * (0.6.746-0.6.749) Ce que la seconde relecture du cloud a laissé (claude_design/cloud/RELECTURE-2.md) : une création
@@ -268,4 +269,16 @@ test('(D-2) Runware : « Retrouver » par getResponse, la prise rangée au coût
   assert.equal(fake.log.at(-2).body[0].taskType, 'getResponse');
   const [line] = (await api('/api/cloud/spending')).body.entries;
   assert.deepEqual([line.state, line.cost], ['done', 0.41]);
+});
+
+test('(R2-10) la fin d’une création du Studio facturée plus que l’accord le dit sous l’écran', () => {
+  const record = {
+    outputs: [{ take: 7 }],
+    parameters: { cloud: { where: 'CLOUD', accountName: 'OpenRouter', price: 0.3, cost: 0.37, over: true } },
+  };
+  const said = 'Prise 7 : 0,37 $ (accordé 0,30 $) chez OpenRouter. La dépense réelle est comptée.';
+  assert.equal(cloudBilled(record), said);
+  assert.equal(cloudBilled({ ...record, parameters: { cloud: { ...record.parameters.cloud, over: false } } }), '');
+  assert.equal(cloudBilled({ outputs: [{ take: 2 }], parameters: {} }), '');
+  assert.equal(cloudBilled(null), '');
 });

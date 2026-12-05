@@ -1339,3 +1339,42 @@ test('while another creation runs, « Relancer » and « Modifier la proposition
   assert.equal(relaunch.title, 'Relancer avec les mêmes réglages');
   assert.equal(edit.title, 'Rouvrir la proposition pour la modifier');
 });
+
+// (0.6.747, relecture 2, R2-10) A CLOUD take billed more than agreed: its card in the conversation says it, as the
+// window of the take and the Archives do (« 0,37 $ (accordé 0,30 $) »), never in silence.
+test('(0.6.747) a CLOUD take billed more than agreed says it on its card', () => {
+  const cloud = { where: 'CLOUD', accountName: 'OpenRouter', price: 0.3, cost: 0.37, over: true },
+    record = {
+      id: 'run-cloud',
+      conversationId: 'c',
+      mediaType: 'image',
+      workflowName: 'Seedream 5.5',
+      parameters: { width: 1024, height: 1024, generation_duration_ms: 72000, cloud },
+      outputs: [{ take: 7, width: 1024, height: 1024, thumbUrl: 'data:image/png;base64,AA' }],
+    };
+  // Under a take of the Chat: after how long it took.
+  const line = takeLine(record, 0);
+  assert.match(line.time, /0,37 \$ \(accordé 0,30 \$\)$/);
+  assert.match(line.timeTitle, /facturée plus que le prix accordé/);
+  // Billed as agreed: nothing more.
+  const paid = { ...cloud, cost: 0.3, over: false },
+    agreed = takeLine({ ...record, parameters: { ...record.parameters, cloud: paid } }, 0);
+  assert.ok(!/accordé/.test(agreed.time) && agreed.timeTitle === undefined);
+  // On its card (a receipt): beside what it is, its bubble saying why.
+  const ui = setupGenerationUI({
+    api: async () => {
+      throw Error('No request expected');
+    },
+    node: (...args) => new Element(...args),
+    openOutput: () => {},
+    onOpen: () => {},
+  });
+  const container = new Element(),
+    card = ui.mount(container, { requestId: 'q', workflowName: 'Seedream 5.5' }, { compact: true }),
+    [figure] = container.children,
+    meta = figure.children.find(child => child.cls === 'card-text').children[1];
+  card.image({ record, index: 0 });
+  card.finish({ record });
+  assert.equal(meta.textContent, 'Image · Seedream 5.5 · 0,37 $ (accordé 0,30 $)');
+  assert.match(meta.title, /facturée plus que le prix accordé/);
+});

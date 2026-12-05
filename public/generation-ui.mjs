@@ -8,6 +8,7 @@ import { elapsedClock, madeIn } from './generation-time.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
+import { cloudTake } from './studio-cloud.mjs';
 
 const KINDS = { image: 'IMAGE', video: 'VIDÉO', audio: 'SON' };
 // (0.6.528) An object in 3D (objects.mjs).
@@ -84,10 +85,17 @@ export function takeLine(record, index) {
     lorasTitle: Array.isArray(p.styles)
       ? p.styles.map(style => `${String(style?.name ?? '').split(/[\\/]/).pop().replace(/\.safetensors$/i, '')} · ${String(style?.strength ?? 1).replace('.', ',')}`).join('\n')
       : '',
-    // How long it took to make, from its go to its file (0.6.93): « Générée en 1 min 12 s ».
-    time: madeIn(record),
+    // How long it took to make, from its go to its file (0.6.93): « Générée en 1 min 12 s ». (0.6.747) A CLOUD take
+    // billed more than agreed: what it cost after it, « 0,37 $ (accordé 0,30 $) », and why in its bubble.
+    time: [madeIn(record), overOf(record)?.amount].filter(Boolean).join(' · '),
+    ...(overOf(record) ? { timeTitle: overOf(record).title } : {}),
   };
 }
+/** (0.6.747, relecture 2, R2-10) A CLOUD take billed more than agreed (studio-cloud.mjs, cloudTake); null otherwise. */
+export const overOf = record => {
+  const cloud = cloudTake(record);
+  return cloud?.over ? cloud : null;
+};
 /**
  * The creations of a conversation. A creation of the Studio (`compact`) is a card: its picture
  * as it is, what it is (« VIDÉO · 16:9 · 05 S ») and « Ouvrir », which shows it on the
@@ -540,6 +548,10 @@ export function setupGenerationUI({
       target.title.textContent = Number.isInteger(take) ? `Prise ${take}` : receiptKind(record.mediaType);
       target.title.title = words || '';
       target.meta.textContent = receiptKind(record.mediaType, record.workflowName);
+      // (0.6.747, relecture 2, R2-10) Facturée plus que l'accord : « 0,37 $ (accordé 0,30 $) », jamais tu.
+      const over = overOf(record);
+      if (over) target.meta.textContent += ' · ' + over.amount;
+      target.meta.title = over?.title ?? '';
       target.status.textContent = RECEIPT.made;
       target.word.textContent = 'Ouvrir';
       target.frame.hidden = false;
@@ -559,7 +571,11 @@ export function setupGenerationUI({
       if (line.loras) format.title = 'LoRA : ' + line.lorasTitle.replaceAll('\n', ', ');
       target.takeLine.replaceChildren(node('span', 'take-number', line.number), format);
       // How long it took to make, on a line of its own under them (0.6.93; moodix.css).
-      if (line.time) target.takeLine.append(node('span', 'take-time', line.time));
+      if (line.time) {
+        const time = node('span', 'take-time', line.time);
+        if (line.timeTitle) time.title = line.timeTitle;
+        target.takeLine.append(time);
+      }
       target.figure.append(target.takeLine);
       target.figure.classList.add('has-take');
       target.figure.takeKind = KINDS[shown.mediaType] ?? KINDS.image;
