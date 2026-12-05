@@ -575,6 +575,14 @@ export function setupStudio({
   mark = null,
   // « Agent »: opens the chat of Moodix AI, as the band at the foot of the Studio did.
   openAgent = () => {},
+  // (0.6.602, l'atelier, étape 2) Where « Moodix AI » goes: the page puts its pill there (app.js); without it,
+  // the button of the Studio at the top left of the page, as in 0.6.600.
+  placeAgent = null,
+  // (0.6.602) A take made here (its record): the pill of the conversation says it for a second.
+  onMade = () => {},
+  // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
+  // what is said to Moodix AI (looking()).
+  onLooked = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
@@ -987,6 +995,12 @@ export function setupStudio({
   const light = node('span', 'studio-agent-light');
   light.setAttribute('aria-hidden', 'true');
   agent.append(node('span', 'studio-agent-word', 'Moodix AI'), light);
+  /** (0.6.600) « Moodix AI » at the top left of the page; (0.6.602) the pill of the page there when it has one. */
+  function putAgent() {
+    if (placeAgent) return void placeAgent(agent);
+    const agentSlot = $('atelier-agent');
+    if (agentSlot && agent.parentNode !== agentSlot) agentSlot.replaceChildren(agent);
+  }
   // The actions of the take on the screen, at the left of the bar (studio-maquette.md): the same
   // icons and the same help as in the conversation (output-actions.mjs), without « Ouvrir ».
   // (0.6.255, lot 3) In a column at the right of the frame (`rail`), their names under their icons when it unfolds.
@@ -4272,6 +4286,17 @@ export function setupStudio({
     if (Number.isInteger(nextTake) && nextTake > 0) return nextTake;
     return 1 + Math.max(0, ...runs.flatMap(record => (record.outputs ?? []).map(output => output.take ?? 0)));
   }
+  /** (0.6.602) What a proposal of Moodix AI would make, in a few words: « une image », « une vidéo de 0:05 ». */
+  function proposedWords() {
+    const kind = proposal?.mode ?? mode,
+      seconds = Number(drafts.video?.[extending ? 'extension' : 'length']);
+    if (kind === 'video') {
+      if (!Number.isFinite(seconds) || seconds <= 0) return 'une vidéo';
+      const whole = Math.round(seconds);
+      return `une vidéo de ${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+    }
+    return { image: 'une image', audio: 'un son', object: 'un objet 3D' }[kind] ?? 'une création';
+  }
   /**
    * (0.6.466) What a take of the Studio is asked with, frozen as it is asked: its mode, a copy of its draft, its page
    * (a clip continued or filmed again, the page Agrandir, the picture of « Animer »), its shape and its readout. The
@@ -6460,6 +6485,8 @@ export function setupStudio({
         objectHeld = { key: JSON.stringify(wanted.args.source), reason: said };
       if (onTake?.montage) refused = said;
       else if (!busyCard) failure = said;
+      // (0.6.602) The number the take would have had: « La 71 n’a pas pu être créée » (the pill).
+      failedTake = halted ? null : upcomingTake();
     } finally {
       working = null;
       // (0.6.466) The request it was: made, out of the queue (unless its next try goes); stopped, out, and those
@@ -6488,6 +6515,8 @@ export function setupStudio({
         // It stays on the screen, as the gallery lists it (with the addresses it is shown from).
         const record = made && runs.find(item => item.id === made);
         result = record || null;
+        // (0.6.602) Said by the pill of the conversation for a second.
+        if (record) onMade(record);
         if (followed) {
           // (0.6.177) As after a take of the Chat (unwatch, showMade): the Studio as it was, then, made, the
           // take on its screen with its settings, the newest of the conversation. Not made: as it was.
@@ -9136,8 +9165,7 @@ export function setupStudio({
       node('div', 'studio-under'),
       node('div', 'studio-screen-bar'),
     );
-    const agentSlot = $('atelier-agent');
-    if (agentSlot && agent.parentNode !== agentSlot) agentSlot.replaceChildren(agent);
+    putAgent();
     return [write, preview].map(grained);
   }
   /**
@@ -9171,8 +9199,7 @@ export function setupStudio({
     const panel = node('section', 'studio-desk is-empty');
     panel.append(node('p', 'asset-empty', text));
     // The chat stays at hand when nothing can be made here: (0.6.600) at the top left of the page, as always.
-    const agentSlot = $('atelier-agent');
-    if (agentSlot && agent.parentNode !== agentSlot) agentSlot.replaceChildren(agent);
+    putAgent();
     return panel;
   }
   /**
@@ -9482,6 +9509,7 @@ export function setupStudio({
     // The bobine on the screen, its head at that take: where it starts from.
     if (!kept) montage.seekElement(id);
     lookAtBobine();
+    lookAt(lookOfElement(element));
     render();
   }
   /** (0.6.600) The panel lets the take of the bobine go: it is as it was before it (freeDraft); drawn again. */
@@ -9927,7 +9955,43 @@ export function setupStudio({
     watched = runs.find(item => item.id === record.id) ?? record;
     screenOn = 'media';
     sayScreen();
+    lookAt(lookOf(watched));
     render();
+  }
+  // (0.6.602) What the user looks at: the last take clicked, or the take of the bobine set in the panel (looking()).
+  let regarded = null,
+    // (0.6.602) The number of the take that failed last, for the pill (activity).
+    failedTake = null;
+  function lookAt(next) {
+    const said = JSON.stringify(next ?? null);
+    if (said === JSON.stringify(regarded)) return;
+    regarded = next ? JSON.parse(said) : null;
+    onLooked(regarded);
+  }
+  /** (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… » */
+  function lookOfElement(element) {
+    const number = Number(/(d+)s*$/.exec(element?.words ?? '')?.[1]) || null;
+    return {
+      todo: true,
+      media: element?.sound ? 'audio' : 'video',
+      take: null,
+      suite: element?.suite ? number : null,
+      after: element?.suite ? null : number,
+      id: element?.id ?? '',
+      thumb: '',
+    };
+  }
+  /** (0.6.602) A take as the context of what is said: its kind, its number, its picture. */
+  function lookOf(record) {
+    if (!record) return null;
+    const output = record.outputs?.[0] ?? {},
+      take = output.take;
+    return {
+      media: mediaOf(record),
+      take: Number.isInteger(take) ? take : null,
+      id: record.id,
+      thumb: output.thumbUrl || output.previewUrl || '',
+    };
   }
   /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]), and the way back of the bobine. */
   function sayScreen() {
@@ -10627,8 +10691,7 @@ export function setupStudio({
     agent.classList?.toggle('is-thinking', Boolean(!working && (answering() || ai)));
     group.append(glass);
     // (0.6.600) « Moodix AI », until the conversation has its pastille there (étape 2): at the top left of the page.
-    const agentSlot = $('atelier-agent');
-    if (agentSlot && agent.parentNode !== agentSlot) agentSlot.replaceChildren(agent);
+    putAgent();
     // (0.6.480, maquette-studio-sans-modele) The model in hand is not on this computer: « Télécharger · 17,7 Go » in
     // the place of « Créer », in its glass; what it lacks in amber above them. (Merged with the queue, 0.6.466) Nor
     // between two requests of the queue (`next`): « Créer ensuite » stays, greyed with that reason (greyedWhy).
@@ -11126,6 +11189,8 @@ export function setupStudio({
     // (0.6.600) The take clicked in the Prises stays on the screen: the Prises are those of the project. A take of the
     // bobine set in the panel is let go: the drafts kept for the conversation left are its own.
     dropElement();
+    // (0.6.602) Nothing is the context of the conversation now on screen until a take is clicked there.
+    lookAt(null);
     // A work held here goes on in its conversation (0.6.81): the Studio stays that one's, said held in
     // the one shown (render), and comes back to it as it was; it goes to the one shown at its end (letGo).
     if (heldIn && holds()) {
@@ -11995,6 +12060,31 @@ export function setupStudio({
       const record = onStage(),
         take = record?.outputs?.[0]?.take;
       return Number.isInteger(take) ? { take, media: mediaOf(record) } : null;
+    },
+    /** (0.6.602) What the user looks at: the last take clicked here, or the take of the bobine set in the panel. */
+    looking: () => regarded,
+    /**
+     * (0.6.602) What the Studio does, for the pill of the conversation (conversation-corner.mjs, pillView): a creation
+     * under way (its step, how far), Moodix AI writing the takes of the bobine, a proposal or a question waiting, a
+     * failure (the number of its take).
+     */
+    activity: () => {
+      const writes = montage.state?.().writing,
+        steps = working
+          ? {
+              label: working.label || 'Génération',
+              fraction: Number.isFinite(working.fraction) ? working.fraction : null,
+            }
+          : writes
+            ? { label: 'Écrit les prises', fraction: writes.of ? (writes.at - 1) / writes.of : null }
+            : chaining
+              ? { label: 'Demande suivante…', fraction: null }
+              : null;
+      return {
+        working: steps,
+        proposing: answering() ? { question: proposal?.question || '', words: proposedWords(), take: null } : null,
+        failure: failure && failure !== 'Génération arrêtée.' ? { text: failure, take: failedTake } : null,
+      };
     },
     /** The verbs the Studio answers for Moodix AI. */
     accepts: name => name in MODE_OF_VERB,

@@ -1812,6 +1812,128 @@ try {
    * lacks was said under the buttons (they stood 39.5 px higher than « Générer »), and, without that line, the screen
    * of « Le moteur démarre… » was 23 px taller than once the engine was ready.
    */
+  /**
+   * (0.6.602, l'atelier, étape 2) The pill of the conversation at the top left of the Studio and of the Archives (not in
+   * the Chat), the dictation beside it; its click opens the small window over the page, whole in the window at the four
+   * sizes, its head (name, « Ouvrir dans Chat », « Réduire »), its input that follows what is looked at; Échap folds it.
+   */
+  async function conversationCorner() {
+    const sizes = [
+      [1280, 720],
+      [1168, 788],
+      [1440, 900],
+      [1912, 948],
+    ];
+    const viewport = (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const corner = view => `(() => {
+      const pill = document.querySelector('#${view} .conv-corner > .conv-pill#agent-open'),
+        mic = pill?.parentElement.querySelector('.conv-dictate');
+      if (!pill || !mic || !pill.getClientRects().length) return 'pas de pastille';
+      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
+      if (a.left > 60 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
+      if (Math.round(a.height) !== 34 || Math.round(b.height) !== 34) return 'la pastille ou la dictée ne fait pas 34 px';
+      if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) return 'sans nom';
+      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
+      return '';
+    })()`;
+    await run(
+      'Conversation : la pastille et la dictée en haut à gauche du Studio et des Archives, pas dans le Chat',
+      async () => {
+        // (A window of a take left open by the steps before: closed, as Échap would.)
+        await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
+        await click('#studio-open');
+        await wait(600);
+        await click('#studio-kinds .kind-tab[aria-label="Image"]');
+        await wait(300);
+      },
+      async () => {
+        const wrong = [];
+        for (const [width, height] of sizes) {
+          await viewport(width, height);
+          await wait(250);
+          const said = await js(corner('atelier-agent'));
+          if (said) wrong.push(`Studio ${width} × ${height} : ${said}`);
+        }
+        await click('#library-open');
+        await wait(700);
+        const archives = await js(corner('library-agent'));
+        if (archives) wrong.push('Archives : ' + archives);
+        await click('#chat-open');
+        await wait(600);
+        if (await js(`Boolean(document.querySelector('#agent-open')?.getClientRects().length)`))
+          wrong.push('la pastille se voit dans le Chat');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    const opened = `(() => {
+      const panel = document.getElementById('chat-panel'), head = document.getElementById('conv-head');
+      if (document.body.dataset.chat !== 'open' || head.hidden) return 'fermée';
+      const box = panel.getBoundingClientRect();
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) return 'hors de la fenêtre';
+      if (box.width < 319 || box.height < 299) return 'trop petite';
+      const names = ['conv-title', 'conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
+        document.getElementById(id)?.textContent.trim());
+      if (names.join('|') !== document.getElementById('conv-title-text').textContent + '|Ouvrir dans Chat|Réduire') return 'en-tête : ' + names.join(', ');
+      if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'le choix du modèle dans la fenêtre';
+      if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
+      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
+      return '';
+    })()`;
+    await run(
+      'Conversation : la pastille ouvre la petite fenêtre, entière aux quatre tailles, « Que créer ? »',
+      async () => {
+        await click('#studio-open');
+        await wait(600);
+        return click('#agent-open');
+      },
+      async () => {
+        const wrong = [];
+        for (const [width, height] of sizes) {
+          await viewport(width, height);
+          await wait(250);
+          const said = await js(opened);
+          if (said) wrong.push(`${width} × ${height} : ${said}`);
+        }
+        await viewport(1280, 720);
+        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Que créer ?') wrong.push('le texte de la saisie');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
+    );
+    await run(
+      'Conversation : une prise cliquée, « Et l’image n ? » et son image à côté du micro',
+      () =>
+        js(`(() => {
+          const tile = [...document.querySelectorAll('#bobine-view .montage-take')].find(item => /, image$/.test(item.getAttribute('aria-label')));
+          tile?.click();
+          return Boolean(tile);
+        })()`),
+      // (A take of this copy may have no number: « Et l’image ? »; nor a thumbnail kept, its tile drawing its own: the
+      // picture beside the microphone is checked by tests/conversation-corner.mjs.)
+      () => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`),
+      { within: 1500 },
+    );
+    await run(
+      'Conversation : Échap replie la petite fenêtre, le focus sur la pastille',
+      async () => {
+        // (The input emptied first: a « # » typed there before opens the list of the references, which Échap closes
+        // first.)
+        await emptied('#prompt');
+        await js(`document.getElementById('prompt').focus()`);
+        // (Its bubble, shown at its focus, takes the first Échap: help-tips.mjs.)
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+      },
+      () =>
+        js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
+          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Que créer ?'`),
+      { within: 1500 },
+    );
+  }
   async function stillInPlace() {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -3426,7 +3548,8 @@ try {
           go.getAttribute('role') !== 'progressbar' && document.activeElement?.id === 'studio-prompt' &&
           document.querySelector('#studio-view .studio-prompt-field')?.classList.contains('is-called') &&
           go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
-          document.querySelector('#atelier-agent .studio-agent-word')?.textContent === 'Moodix AI' &&
+          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ».
+          Boolean(document.querySelector('#atelier-agent .conv-corner > .conv-pill#agent-open')) &&
           !!glass && !!field && Math.round(glass.height) === 32 && glass.bottom <= field.bottom && glass.right <= field.right;
       })()`),
     { within: 1500 },
@@ -4018,6 +4141,8 @@ try {
   await studioQueue();
   // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
   await objects();
+  // (0.6.602) The pill of the conversation and its small window.
+  await conversationCorner();
   await send('Fetch.disable');
   laidOut = false;
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);

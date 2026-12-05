@@ -850,5 +850,10 @@ export function setupProjectNavigation({
   function useLibrary(shown) {
     library = shown;
   }
-  return { render, refresh, sync, renderResume, useLibrary };
+  /** (0.6.602) The menu of the conversations under `anchor` (the name in the head of the small window), or closed. */
+  function openConversations(anchor) {
+    if (menu && opener === anchor) return closeMenus();
+    open(conversationMenu(), anchor);
+  }
+  return { render, refresh, sync, renderResume, useLibrary, openConversations };
 }

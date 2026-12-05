@@ -39,6 +39,7 @@ import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
+import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -1338,6 +1339,8 @@ function firstLaunchPage() {
 function updateControls() {
   const s = state.status;
   projectUI.sync();
+  // (0.6.602) The pill of the conversation says what goes on now.
+  state.corner?.say();
   // (0.6.510) The cards of the films say what they wait for now.
   tuneFilms();
   // Never held by what the page believes: a flag left set by mistake must not lock updates for
@@ -2771,7 +2774,11 @@ function userMessage(text, images, videos = []) {
     }
     article.append(previews);
   }
-  if (text) article.append(markReferences(node('div', 'message-body', text), node));
+  // (0.6.602) « [Prise 183] » as its chip, a dictation of the atelier said by its head (conversation-corner.mjs).
+  if (text) {
+    const body = markReferences(node('div', 'message-body', text), node);
+    article.append(state.corner?.mark(body) ?? body);
+  }
   $('messages').append(article);
   return article;
 }
@@ -3983,7 +3990,10 @@ async function sendMessage(event) {
   const turnId = crypto.randomUUID();
   // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
   // it (server.mjs, a capable one) reads « celle-ci » as that take. The same at every request of the turn.
-  const screen = state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null,
+  // (0.6.602) What the user looked at last (a take clicked in the Prises, on the bobine, in the Archives), else the
+  // take on the screen of the Studio.
+  const seen = state.corner?.lookedTake() ?? null,
+    screen = seen ?? (state.view === 'studio' ? (state.studio?.screenTake?.() ?? null) : null),
     // Asked from the Studio: its creations are made with the LoRAs the Studio shows, the whole turn,
     // wherever the user goes meanwhile.
     fromStudio = state.view === 'studio';
@@ -5515,7 +5525,17 @@ const libraryUI = setupLibrary({
   icon,
   api,
   // `around`: the takes shown, which ‹ › of the take opened go through.
-  viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
+  viewOutput: (record, index, blob, around) => {
+    // (0.6.602) Opened there, it is what the user looks at: the context of what is said to Moodix AI.
+    const output = record?.outputs?.[index ?? 0] ?? {};
+    state.corner?.looked({
+      media: ['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image',
+      take: Number.isInteger(output.take) ? output.take : null,
+      id: record?.id ?? '',
+      thumb: output.thumbUrl || output.previewUrl || '',
+    });
+    return assetsUI.viewOutput(record, index, blob, around);
+  },
   openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
@@ -5697,11 +5717,20 @@ const studioUI = setupStudio({
   project: () => state.projectId || 'inbox',
   ensureConversation: async () => (state.conversationId ||= crypto.randomUUID()),
   run: runInStudio,
-  reveal: () => closeChat().then(() => revealStudio()),
+  // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
+  reveal: () =>
+    state.view === 'studio' && document.body.dataset.chat === 'open'
+      ? Promise.resolve()
+      : closeChat().then(() => revealStudio()),
   stopTurn: () => state.controller?.abort(),
   onConversation: () => showLastReply(),
   afterMove,
   openAgent: () => void openChat(),
+  // (0.6.602, l'atelier, étape 2) The pill of the conversation and its dictation at the top left of the page, in the
+  // place of « Moodix AI »; a take made, said there; what the user looks at, the context of what is said.
+  placeAgent: () => state.corner?.place(),
+  onMade: record => state.corner?.made(record),
+  onLooked: looked => state.corner?.looked(looked),
   // (0.6.540) « ‹ Chat » of the summary of a proposal: back to its conversation.
   openConversation: () => showChat(),
   // (0.6.552) The answer to the question of Moodix AI over « Générer »: a message of the conversation, alone (0.6.558).
@@ -6371,14 +6400,14 @@ function showChat() {
  * in the middle of the window, on its last lines. Resolves once the page shows it.
  */
 function openChat() {
-  if (state.view !== 'studio' || document.body.dataset.chat === 'open') return Promise.resolve();
+  if (!['studio', 'library'].includes(state.view) || document.body.dataset.chat === 'open') return Promise.resolve();
   return switchView('open', () => {
     unsendChat();
     document.body.dataset.chat = 'open';
     const agent = $('agent-open');
     if (agent) delete agent.dataset.unread;
-    // A conversation already begun: in the middle of the window at once, as once a message is sent.
-    if ($('messages').childElementCount) centreOpenedChat();
+    // (0.6.602) The small window: where it was, or under the pill the first time; its failure seen now.
+    state.corner?.opened(true);
     const area = $('chat-area');
     if (area.scrollTo) area.scrollTo({ top: area.scrollHeight, behavior: 'instant' });
     $('prompt').focus({ preventScroll: true });
@@ -6393,6 +6422,7 @@ function closeChat({ refocus = false } = {}) {
   return switchView('close', () => {
     delete document.body.dataset.chat;
     unsendChat();
+    state.corner?.opened(false);
     if (refocus) $('agent-open')?.focus({ preventScroll: true });
   });
 }
@@ -6447,6 +6477,8 @@ function unsendChat() {
   $('chat-panel').style.removeProperty('--chat-lift');
 }
 state.onChatSent = chatSent;
+
+
 $('chat-scrim').onclick = () => void closeChat({ refocus: true });
 $('studio-open').onclick = () => showStudio();
 $('library-open').onclick = () => showLibrary();
@@ -6647,6 +6679,240 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = '';
   }
 });
+
+// ------------------------------------------------------------------ (0.6.602) l'atelier, étape 2: the conversation
+// Its pill at the top left of the Studio and of the Archives (never in the Chat), the dictation beside it; the small
+// window it opens is the chat of the conversation over the page (#chat-panel), moved by its head, sized by its edges.
+const pill = setupPill({
+  node,
+  icon,
+  onOpen: () => void (document.body.dataset.chat === 'open' ? closeChat() : openChat()),
+});
+const corner = node('div', 'conv-corner'),
+  atelierMic = node('button', 'conv-dictate'),
+  atelierTrash = node('button', 'conv-dictate-cancel');
+atelierMic.type = atelierTrash.type = 'button';
+atelierTrash.append(icon('trash'));
+atelierTrash.setAttribute('aria-label', 'Annuler');
+atelierTrash.title = 'Annuler';
+atelierTrash.hidden = true;
+corner.append(pill.element, atelierMic, atelierTrash);
+const convWindow = setupConvWindow({
+  panel: $('chat-panel'),
+  handle: $('conv-head'),
+  edges: [...document.querySelectorAll('#chat-panel .conv-edge')],
+});
+let done = null,
+  seenFailure = '';
+/** (0.6.602) The pill and the dictation in the corner of the page shown: the Studio (#atelier-agent), the Archives. */
+function placeCorner() {
+  const slot = $(state.view === 'library' ? 'library-agent' : 'atelier-agent');
+  if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
+}
+/** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
+function sayPill() {
+  if (state.view === 'chat') return;
+  placeCorner();
+  pill.show(
+    pillView({
+      title: $('conversation-title')?.textContent || '',
+      answering: Boolean(state.generating),
+      step: state.waitingForModel ? 'Le modèle se charge…' : 'Moodix AI répond',
+      activity: state.studio?.activity?.() ?? {},
+      done,
+      seenFailure,
+    }),
+  );
+  // While it works, or for its second of colours: said again a few times a second, until it rests.
+  if (['working', 'done'].includes(pill.element.dataset.state) && !pillTimer)
+    pillTimer = setTimeout(() => {
+      pillTimer = null;
+      sayPill();
+    }, 400);
+}
+let pillTimer = null;
+
+/** (0.6.602) A take made: « Prise 184 créée », the four colours of Moodix for a second (moodix.css). */
+function madeNow(record) {
+  const take = record?.outputs?.[0]?.take;
+  done = { text: Number.isInteger(take) ? `Prise ${take} créée` : 'Création faite', at: Date.now() };
+  sayPill();
+  setTimeout(sayPill, DONE_MS + 30);
+}
+// (0.6.602) What the user looks at last: a take clicked in the Studio (its Prises, its bobine), or in the Archives.
+let looked = null;
+function lookedNow(next) {
+  looked = next ?? null;
+  // Clicked while a message is being written in the small window: its chip at the place of the cursor.
+  const prompt = $('prompt');
+  if (document.body.dataset.chat === 'open' && Number.isInteger(looked?.take) && prompt.value.trim()) {
+    const at = typeof prompt.selectionStart === 'number' ? prompt.selectionStart : prompt.value.length,
+      before = prompt.value.slice(0, at),
+      mark = (before && !/\s$/.test(before) ? ' ' : '') + takeMark(looked.take) + ' ';
+    prompt.value = before + mark + prompt.value.slice(at);
+    prompt.setSelectionRange?.(at + mark.length, at + mark.length);
+    updateControls();
+  }
+  // (Said while one speaks: what follows is about it.)
+  state.dictation?.atelier?.context?.(dictationContext());
+  sayInput();
+  sayAtelierMic();
+}
+/** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
+function sayAttach(windowed) {
+  $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
+}
+/** The take looked at, as the server reads it (« celle-ci »): { take, media }, or null. */
+function lookedTake() {
+  return Number.isInteger(looked?.take) ? { take: looked.take, media: looked.media } : null;
+}
+const dictationContext = () =>
+  Number.isInteger(looked?.take)
+    ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
+    : null;
+/** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
+let chatPlaceholder = null;
+function sayInput() {
+  const prompt = $('prompt'),
+    windowed = document.body.dataset.chat === 'open';
+  chatPlaceholder ??= prompt.placeholder;
+  if (state.dictation?.busy?.('chat')) return;
+  prompt.placeholder = windowed ? lookedWords(looked, state.view) : chatPlaceholder;
+  // The picture of what is looked at, stuck to the microphone of the input (moodix.css); none in the page Chat.
+  const mic = $('dictate'),
+    picture = windowed && looked?.thumb ? looked.thumb : '';
+  mic.classList.toggle('has-look', Boolean(picture));
+  if (picture) mic.style.setProperty('--looked', `url("${picture.replace(/"/g, '%22')}")`);
+  else mic.style.removeProperty('--looked');
+  $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
+}
+/**
+ * (0.6.602) The dictation of the atelier: one button, the microphone and the picture of what is looked at (the
+ * microphone alone when nothing is); while it listens, its wave beside that picture. Clicked again, it sends; the bin
+ * beside it cancels all. It never sends by itself and never opens the conversation.
+ */
+function sayAtelierMic() {
+  const atelier = state.dictation?.atelier,
+    phase = atelier?.state?.() ?? 'idle',
+    listening = phase === 'listening' || phase === 'starting',
+    writing = phase === 'writing',
+    parts = [];
+  if (listening) {
+    const wave = node('span', 'conv-wave');
+    const levels = atelier.levels?.() ?? [];
+    for (let at = 0; at < 5; at++) {
+      const bar = node('i');
+      bar.style.height = Math.round(4 + 12 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
+      wave.append(bar);
+    }
+    parts.push(wave);
+  } else parts.push(icon('mic'));
+  if (looked?.thumb) {
+    const picture = node('img', 'conv-dictate-picture');
+    picture.src = looked.thumb;
+    picture.alt = '';
+    parts.push(picture);
+  } else if (looked?.media === 'audio') {
+    const sound = node('span', 'conv-dictate-sound');
+    sound.append(icon('wave'));
+    parts.push(sound);
+  }
+  atelierMic.replaceChildren(...parts);
+  // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
+  const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
+    words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter';
+  atelierMic.setAttribute('aria-label', words);
+  atelierMic.title = why || words;
+  atelierMic.setAttribute('aria-disabled', String(Boolean(why) || writing));
+  atelierMic.classList.toggle('is-listening', listening);
+  atelierTrash.hidden = !(listening || writing);
+  // (Its wave moves while it listens.)
+  if (listening && !waving) {
+    waving = true;
+    requestAnimationFrame(function wave() {
+      if (state.dictation?.atelier?.state?.() !== 'listening') return void (waving = false);
+      sayAtelierMic();
+      setTimeout(() => requestAnimationFrame(wave), 80);
+    });
+  }
+}
+let waving = false;
+atelierMic.onclick = async () => {
+  const atelier = state.dictation?.atelier;
+  if (!atelier) return notice('La dictée n’est pas disponible ici.');
+  const phase = atelier.state(),
+    why = phase === 'idle' ? (atelier.why?.() ?? '') : '';
+  // (Greyed, it still answers: why, at its click.)
+  if (why) return notice(why);
+  if (phase === 'listening') {
+    const result = await atelier.send();
+    sayAtelierMic();
+    const text = dictatedText(result);
+    if (!text) return;
+    // (Sent as a message of the conversation; the small window is not opened.)
+    await sendMessage({ preventDefault() {}, answer: text });
+    return;
+  }
+  if (phase !== 'idle') return;
+  let seen = '';
+  try {
+    seen = localStorage.getItem(TIP_KEY) ?? '';
+  } catch {
+    // (Shown each time without the browser's storage.)
+  }
+  if (!seen) showAtelierTip();
+  await atelier.start(dictationContext());
+  sayAtelierMic();
+};
+atelierTrash.onclick = () => {
+  state.dictation?.atelier?.cancel?.();
+  sayAtelierMic();
+};
+state.dictation?.watch?.(() => sayAtelierMic());
+/** (0.6.602) The first time only: what the dictation of the atelier does, and « Compris ». */
+function showAtelierTip() {
+  const bubble = node('div', 'conv-tip glass-menu');
+  bubble.setAttribute('role', 'dialog');
+  bubble.setAttribute('aria-label', 'La dictée');
+  const ok = node('button', 'conv-tip-ok', 'Compris');
+  ok.type = 'button';
+  ok.onclick = () => {
+    try {
+      localStorage.setItem(TIP_KEY, 'seen');
+    } catch {
+      // (Shown again next time.)
+    }
+    bubble.remove();
+    atelierMic.focus?.({ preventScroll: true });
+  };
+  bubble.append(node('p', 'conv-tip-text', TIP), ok);
+  corner.append(bubble);
+}
+sayAtelierMic();
+// The head of the small window: its name (the menu of the conversations), « Ouvrir dans Chat », « Réduire ».
+$('conv-title').onclick = () => projectUI.openConversations?.($('conv-title'));
+$('conv-to-chat').onclick = () => void closeChat().then(() => showChat());
+$('conv-fold').onclick = () => void closeChat({ refocus: true });
+/** (0.6.602) The small window opened (or folded): its head, its « + », its words, its failure seen. */
+function windowOpened(open) {
+  $('conv-head').hidden = !open;
+  sayAttach(open);
+  if (open) {
+    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 92) + 12));
+    seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
+  }
+  sayInput();
+  sayPill();
+}
+state.corner = {
+  place: placeCorner,
+  made: madeNow,
+  looked: lookedNow,
+  lookedTake,
+  mark: body => markTakes(body, node, icon),
+  opened: windowOpened,
+  say: sayPill,
+};
 
 try {
   const response = await fetch('/api/bootstrap');
