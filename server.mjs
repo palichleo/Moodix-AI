@@ -125,6 +125,7 @@ const staticFiles = new Map([
   ['/settings-tabs.mjs', ['settings-tabs.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-pages.mjs', ['settings-pages.mjs', 'text/javascript; charset=utf-8']],
   ['/cloud-spending.mjs', ['cloud-spending.mjs', 'text/javascript; charset=utf-8']],
+  ['/room-pieces.mjs', ['room-pieces.mjs', 'text/javascript; charset=utf-8']],
   ['/watermark.mjs', ['watermark.mjs', 'text/javascript; charset=utf-8']],
   ['/help-tips.mjs', ['help-tips.mjs', 'text/javascript; charset=utf-8']],
   ['/generation-ui.mjs', ['generation-ui.mjs', 'text/javascript; charset=utf-8']],

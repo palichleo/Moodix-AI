@@ -1130,7 +1130,12 @@ export function setupFirstLaunch({
 
   // ------------------------------------------------------------------------------------------- the room
 
-  /** The two columns of « Choisissez votre salle », the controls of Paramètres › Interface made again here. */
+  /**
+   * « Choisissez votre salle »: (0.6.655) the drawing of Paramètres › Interface, made of the same pieces
+   * (room-pieces.mjs, through interface-settings.mjs): FOND, the rooms as small screens; ÉCLAIRAGE, the scenes of the
+   * light and of its sources; GRAIN ET FILTRES, the live preview and its four rows. The watermark stays here, under
+   * them, in its three pictures (decision of 05/12: it stays at the first launch as before).
+   */
   function roomPanel() {
     if (!roomParts) {
       const made = {},
@@ -1142,65 +1147,50 @@ export function setupFirstLaunch({
           return element;
         },
         heading = words => node('span', 'fl-label', words),
-        settingRow = (name, control, more = false, id = '') => {
-          const item = node('div', 'fl-setting' + (more ? ' room-grain-more' : ''));
-          if (id) made[id] = item;
-          item.append(node('span', 'fl-setting-name', name), control);
+        settingRow = (name, control, more = false) => {
+          const item = node('div', 'settings-row' + (more ? ' room-grain-more' : ''));
+          item.append(node('span', 'settings-row-name', name), control);
+          return item;
+        },
+        group = (name, id, label) => {
+          const item = node('div', 'light-group');
+          if (id === 'room-light') made['room-sources'] = item;
+          item.append(node('p', 'light-group-name', name), piece(id, 'div', 'light-group-scenes', 'radiogroup', label));
           return item;
         };
       const panel = node('div', 'fl-panel is-room'),
-        left = node('div', 'fl-column'),
-        right = node('div', 'fl-column'),
+        lights = node('div', 'light-choices'),
+        rule = node('span', 'light-group-rule'),
+        grain = node('div', 'grain-settings'),
+        rows = node('div', 'grain-settings-rows'),
         dose = piece('room-dose', 'input', 'fl-dose'),
-        doseBox = node('div', 'fl-dose-box'),
-        preview = node('div', 'fl-preview');
+        doseBox = node('div', 'room-dose');
       dose.type = 'range';
       dose.min = '0';
       dose.max = '100';
       dose.step = '5';
       dose.id = 'fl-room-dose';
       dose.setAttribute('aria-label', 'Dose du grain');
-      doseBox.append(dose, piece('room-dose-value', 'output', 'fl-dose-value'));
-      left.append(
+      doseBox.append(dose, piece('room-dose-value', 'output', ''));
+      rule.setAttribute('aria-hidden', 'true');
+      lights.append(group('Lumière', 'room-lighting', 'Lumière'), rule, group('Sources', 'room-light', 'Sources'));
+      const grainRows = [
+        settingRow('Dose', doseBox, true),
+        settingRow('Mouvement', piece('room-motion', 'div', 'settings-segments', 'radiogroup', 'Mouvement du grain'), true),
+        settingRow('Filtres', piece('room-filters', 'div', 'settings-chips', 'group', 'Filtres du grain'), true),
+      ];
+      rows.append(settingRow('Grain', piece('room-grain', 'div', 'settings-segments', 'radiogroup', 'Grain')), ...grainRows);
+      grain.append(piece('room-grain-preview', 'span', 'grain-preview-slot'), rows);
+      panel.append(
         heading('Fond'),
-        piece('room-choices', 'div', 'fl-rooms', 'radiogroup', 'Fond'),
-        node('div', 'fl-rule'),
+        piece('room-choices', 'div', 'room-screens', 'radiogroup', 'Fond'),
+        heading('Éclairage'),
+        lights,
+        heading('Grain et filtres'),
+        grain,
         heading('Watermark · sur les vidéos qui sortent de Moodix'),
         piece('watermark-choices', 'div', 'fl-marks', 'radiogroup', 'Watermark'),
       );
-      const grainRows = [
-        settingRow('Dose', doseBox, true),
-        settingRow(
-          'Mouvement',
-          piece('room-motion', 'div', 'settings-segments', 'radiogroup', 'Mouvement du grain'),
-          true,
-        ),
-        settingRow('Filtres', piece('room-filters', 'div', 'settings-chips', 'group', 'Filtres du grain'), true),
-      ];
-      for (const layer of ['fl-preview-iris', 'fl-preview-grain']) {
-        const element = node('span', layer);
-        element.setAttribute('aria-hidden', 'true');
-        preview.append(element);
-      }
-      preview.append(node('span', 'fl-label fl-preview-name', 'Aperçu'));
-      right.append(
-        heading('Éclairage'),
-        settingRow('Lumière', piece('room-lighting', 'div', 'settings-segments', 'radiogroup', 'Lumière')),
-        settingRow(
-          'Sources',
-          piece('room-light', 'div', 'settings-segments', 'radiogroup', 'Sources de la lumière de la dernière prise'),
-          false,
-          'room-sources',
-        ),
-        node('div', 'fl-rule'),
-        heading('Grain'),
-        settingRow('Grain', piece('room-grain', 'div', 'settings-segments', 'radiogroup', 'Grain')),
-        ...grainRows,
-        preview,
-      );
-      const between = node('div', 'fl-rule is-tall');
-      between.setAttribute('aria-hidden', 'true');
-      panel.append(left, between, right);
       roomParts = { panel, made, grainRows };
     }
     return roomParts.panel;
@@ -1214,6 +1204,7 @@ export function setupFirstLaunch({
       api,
       root,
       panel: () => ({ querySelectorAll: () => roomParts.grainRows }),
+      watermarks: 'pictures',
     });
     if (!roomUI.dirty()) roomUI.load(room().room, room().watermark);
   }

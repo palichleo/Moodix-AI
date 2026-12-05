@@ -4833,6 +4833,7 @@ try {
     ['generation', ''],
     ['workflows', 'localiser'],
     ['cloud', ''],
+    ['interface', ''],
     ['application', ''],
   ];
   async function settingsFrame() {
@@ -4897,7 +4898,45 @@ try {
         return true;
       });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await settingsInterface();
     await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
+   * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
+   * colours; the scenes of the light, the sources faded with Irisée and out of reach; the live preview of the grain,
+   * with the grain layer of the page on it; « Rétablir les réglages par défaut » beside the title. The colours of the
+   * settings follow the room (Lavande and Salle). What was changed is let go (closed without « Enregistrer »).
+   */
+  async function settingsInterface() {
+    await run('Interface : les salles en petits écrans, l’éclairage en scènes, l’aperçu du grain', () =>
+      click('#settings-tab-interface'), () =>
+      js(`(() => {
+        const screens = [...document.querySelectorAll('#room-choices > .room-screen[role="radio"]')],
+          colours = new Set(screens.map(screen => getComputedStyle(screen.querySelector('.room-mini')).backgroundColor)),
+          scenes = document.querySelectorAll('#room-lighting > .light-choice .light-scene, #room-light > .light-choice .light-scene'),
+          grain = document.querySelector('#settings-panel-interface .grain-preview .grain-preview-grain'),
+          reset = document.getElementById('room-reset');
+        return screens.length === 6 && colours.size === 6 && screens.filter(screen => screen.getAttribute('aria-checked') === 'true').length === 1 &&
+          scenes.length === 5 && Boolean(grain) && getComputedStyle(grain).backgroundImage !== 'none' &&
+          reset.closest('.settings-page-head') && !document.getElementById('watermark-choices').closest('#settings-panel-interface');
+      })()`), { within: 2500 });
+    await run('Interface : Irisée estompe les sources, hors d’atteinte', () =>
+      js(`(() => { document.querySelectorAll('#room-lighting > .light-choice')[1].click(); return true; })()`), () =>
+      js(`document.documentElement.dataset.lighting === 'irisee' && document.getElementById('room-sources').classList.contains('is-faded') &&
+        [...document.querySelectorAll('#room-light > button')].every(button => button.disabled)`), { within: 1500 });
+    const card = `getComputedStyle(document.querySelector('#settings-panel-interface .settings-card')).backgroundColor`;
+    let salle = '';
+    await run('Interface : Lavande, et les Paramètres prennent ses couleurs', async () => {
+      salle = await js(card);
+      return js(`(() => { document.querySelector('#room-choices > [data-room="lavande"]').click(); return true; })()`);
+    }, async () =>
+      (await js(`document.documentElement.dataset.room === 'lavande' &&
+        document.querySelector('#room-choices > [data-room="lavande"]').getAttribute('aria-checked') === 'true'`)) &&
+      (await js(card)) !== salle, { within: 1500 });
+    await run('Interface : « Rétablir les réglages par défaut », la Salle et la dernière prise', () =>
+      click('#room-reset'), () =>
+      js(`document.documentElement.dataset.room === 'salle' && document.documentElement.dataset.lighting === 'prise' &&
+        !document.getElementById('room-sources').classList.contains('is-faded')`), { within: 1500 });
   }
   /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,
