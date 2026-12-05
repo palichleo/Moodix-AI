@@ -162,6 +162,8 @@ const ADD_CHOICES = [
   { name: 'Vidéo d’entrée', kinds: ['follow'] },
 ];
 const NOT_HERE = 'Pas pour cette prise';
+// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600.
+const ADD_TIP = 'Ajouter une image, une référence ou une vidéo';
 const ADD = {
   source: 'Ajouter l’image à modifier',
   start_image: 'Ajouter l’image de début',
@@ -1156,6 +1158,14 @@ export function setupStudio({
     takeMenu: (record, anchor) => takeMenu(record, anchor),
     // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
+    // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
+    // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
+    aimed: () => {
+      if (screenOn !== 'reel') lookAtBobine();
+    },
+    // (0.6.820) The space bar with a take that plays on the screen reads it there, as its button says
+    // (« Lecture (Espace) »): it read the bobine behind the take, unseen.
+    playsTake: () => screenOn === 'media' && toggleTake(),
     // (0.6.600) The take being made by the page, first in the Prises: its number already, its picture so far.
     coming: () => comingTake(),
     // (0.6.600, lot 4) A take to create chosen on the timeline: set in the panel of creation.
@@ -2953,7 +2963,8 @@ export function setupStudio({
     if (parts.opener) {
       parts.opener.setAttribute('aria-label', WORDS.camera + ' · ' + shown.name);
       parts.opener.setAttribute('aria-expanded', String(Boolean(parts.pane)));
-      parts.opener.title = parts.held || '';
+      // (0.6.820) The small ball is an icon alone: its bubble says what it opens.
+      parts.opener.title = parts.held || 'Régler la caméra';
     }
   }
   /** The window of a block on one line opened, or closed when it was open; one thing open at a time. */
@@ -3388,11 +3399,11 @@ export function setupStudio({
         },
         'plus',
       );
-    // Its word under it says what it does: its tooltip only why it cannot be pressed.
+    // (0.6.820) « + » alone since 0.6.600: its bubble says what it does, or why it cannot be pressed.
     pick.setAttribute('aria-label', 'Ajouter');
     pick.setAttribute('aria-haspopup', 'menu');
     pick.setAttribute('aria-expanded', String(addOpen));
-    if (held) pick.title = held;
+    pick.title = held || ADD_TIP;
     pick.disabled = Boolean(held);
     word.setAttribute('aria-hidden', 'true');
     menu.setAttribute('role', 'menu');
@@ -10299,6 +10310,8 @@ export function setupStudio({
     less.disabled = Boolean(held) || count <= TRIES[0];
     more.disabled = Boolean(held) || count >= TRIES.at(-1);
     if (held) box.title = less.title = more.title = held;
+    // (0.6.820) Icons alone: their words in their bubble.
+    else [less.title, more.title] = ['Une version de moins', 'Une version de plus'];
     box.append(less, shown, more);
     return box;
   }
@@ -10424,6 +10437,14 @@ export function setupStudio({
    * the reading, « Avancer », its sound; the time at the left for a sound, which has no action. Bound to the player the
    * frame holds (shownMedia), which outlives the drawings: its listeners are set again, never added.
    */
+  /** (0.6.820) The clip or the sound on the screen, read or paused; false when nothing there plays. */
+  function toggleTake() {
+    const player = shownMedia?.element?.querySelector?.('audio, video') ?? null;
+    if (!player || working || gpuBlocked()) return false;
+    if (player.paused) void player.play?.()?.catch?.(() => {});
+    else player.pause?.();
+    return true;
+  }
   function mediaTransport() {
     const box = node('div', 'studio-transport'),
       element = shownMedia?.element,
@@ -10607,6 +10628,8 @@ export function setupStudio({
       render();
     };
     menu.disabled = locked();
+    // (0.6.820) Its exact size in its bubble: what « 720p » stands for, and a size the narrowest bar cuts, whole.
+    if (width) menu.title = `Résolution · ${width} × ${height}`;
     aiTarget(menu, 'size');
     return menu;
   }

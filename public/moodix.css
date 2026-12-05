@@ -20590,9 +20590,11 @@ body[data-view='bobine'] .chat-panel {
   flex: none;
   container: bobine-transport / inline-size;
   display: grid;
-  /* (Le milieu au milieu du panneau quand la place le permet ; plus étroit, il se décale vers le temps plutôt que
-     d'être recouvert par les outils.) */
-  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  /* (0.6.820, Léo le 05/12 : « ça devrait être centré ») La lecture au milieu exact de l'écran, à toute largeur :
+     deux moitiés égales autour d'elle. Avant, chaque moitié prenait au moins la largeur de ce qu'elle porte, et à
+     1270 × 675 les outils, plus larges que leur moitié, poussaient la lecture de 34 px vers le temps. Les outils se
+     resserrent par paliers à la place (plus bas). */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   height: 48px;
@@ -20601,6 +20603,8 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-times {
   justify-self: start;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
 }
 #bobine-view .montage-controls,
@@ -20611,6 +20615,8 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-tools {
   justify-self: end;
+  min-width: 0;
+  max-width: 100%;
 }
 #bobine-view :is(.montage-step, .montage-tool) {
   flex: none;
@@ -20688,8 +20694,9 @@ body[data-view='bobine'] .chat-panel {
   letter-spacing: 0.04em;
 }
 /* (À 1280 × 720 l'aperçu n'a que 576 px : « Au début » et « À la fin » s'y effacent, Origine et Fin les font
-   toujours ; le reste tient sur la ligne.) */
-@container bobine-transport (width < 600px) {
+   toujours ; le reste tient sur la ligne.) (0.6.820) Dès 704 px : avec eux, la moitié de droite était plus étroite
+   que ses outils jusque-là, et la lecture n'aurait pas tenu le milieu. */
+@container bobine-transport (width < 704px) {
   #bobine-view .montage-controls > .montage-step:is(:first-child, :last-child) {
     display: none;
   }
@@ -21031,6 +21038,17 @@ body[data-view='bobine'] .chat-panel {
 }
 .bobine-desk[data-held] {
   user-select: none;
+}
+/* (0.6.820, Léo le 05/12, capture 26) Le repère tiré dans la règle sélectionnait ses chiffres (« 0:20 », « 0:30 » en
+   bleu) : rien de la piste ne se sélectionne, sa règle, ses noms de pistes, ses prises. Un geste qui part d'elle ne
+   sélectionne rien ailleurs non plus (la sélection part d'où l'on appuie) ; un champ de texte garde la sienne. */
+.bobine-desk .montage-timeline {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bobine-desk .montage-timeline :is(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 .bobine-desk[data-held='move'] * {
   cursor: grabbing !important;
@@ -26174,22 +26192,35 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
 /* (Deux listes là où il y en avait une : la ligne se resserre pour que « Plein écran » reste en vue. À 1280 × 720,
    574 px, les outils et les listes plus serrés ; à 1168 × 788, 462 px pour 459 en 1080p, les listes sans marge et sans
    leur flèche (leur fond de verre les dit encore), les boutons de 28 px.) */
-@container bobine-transport (width < 600px) {
+/* (0.6.820) La lecture au milieu exact : sous 640 px (1270 × 675 : 564 px), les listes sans marge et sans leur
+   flèche, qui ne tenaient plus dans leur moitié ; sous 530 px, plus serrées encore. La résolution, la plus longue,
+   est la seule qu'on coupe, avec sa bulle, si rien de cela ne suffit. */
+#bobine-view .montage-tools > button.glass-select {
+  flex: 0 1 auto;
+}
+/* (Leur flèche sur l'axe du texte, à la même marge du bord droit que le texte du bord gauche, comme sous l'écran
+   d'une prise : elle pendait d'un demi-pixel, avec 2 px de marge de plus.) */
+#bobine-view .montage-tools > button.glass-select::after {
+  margin: -4px 1px 0 0;
+}
+#bobine-view .montage-tools > button.montage-format.glass-select {
+  flex: none;
+}
+@container bobine-transport (width < 640px) {
   #bobine-view .montage-tools {
     gap: 2px;
   }
   #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
-    gap: 6px;
+    gap: 0;
+    margin: 0;
+  }
+  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select::after {
+    display: none;
   }
 }
 @container bobine-transport (width < 530px) {
   #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select {
-    gap: 0;
-    margin: 0;
-    padding: 0 7px;
-  }
-  #bobine-view .montage-transport button:is(.montage-format, .montage-resolution).glass-select::after {
-    display: none;
+    padding: 0 6px;
   }
   #bobine-view .montage-transport :is(.montage-step, .montage-tool) {
     width: 28px;
@@ -26440,11 +26471,15 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 30px;
   display: grid;
   place-items: center;
+  /* (0.6.820) Son icône au centre de son carré : la pastille « ··· » d'avant, dont il garde la classe, rangeait à
+     gauche (justify-content: flex-start), et l'icône restait collée au bord gauche, 6,5 px hors du centre. */
+  place-content: center;
   padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text-2);
+  letter-spacing: 0;
 }
 #atelier #studio-view .studio-settings-pick svg,
 #atelier #studio-view .studio-look-back svg {
@@ -26656,6 +26691,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-tries-step svg {
   width: 12px;
   height: 12px;
+  /* (0.6.820) Au centre de son bouton, à la couleur de son bouton : la flèche de « × n ⌄ » d'avant lui laissait 2 px
+     de marge à gauche et un gris qui ne suivait ni le survol ni le grisé. */
+  margin: 0;
+  color: inherit;
 }
 #atelier #studio-view .studio-tries-step:hover:enabled {
   color: var(--ink);
@@ -26893,15 +26932,23 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: rgba(12, 11, 14, 0.82);
   pointer-events: auto;
 }
+/* (0.6.820, Léo le 05/12 : « ça devrait être centré », capture 28) La lecture au milieu exact de l'écran, quoi qu'il
+   y ait à sa gauche et à sa droite : « Reculer », la lecture, « Avancer » tiennent seuls la colonne du milieu, entre
+   deux moitiés égales. Avant, le milieu portait aussi le son (et le temps d'un son) : la lecture était à 19 px du
+   centre sous une vidéo, à 37 px sous un son. Le son reste collé à droite d'« Avancer », le temps à gauche de
+   « Reculer » ; le format, la résolution et le plein écran restent au bord droit. */
 #atelier #studio-view .studio-screen-bar {
   flex: none;
   height: 46px;
+  container: studio-bar / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  column-gap: 10px;
 }
 #atelier #studio-view .studio-bar-acts {
+  grid-area: 1 / 1;
+  justify-self: start;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -26954,20 +27001,26 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-bar-acts .output-action[aria-disabled='true'] {
   color: var(--text-3);
 }
+/* (0.6.820) Ses parts se rangent dans la grille de la barre, chacune à sa place. */
 #atelier #studio-view .studio-transport {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: contents;
 }
 #atelier #studio-view .studio-transport-keys {
+  grid-area: 1 / 2;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 #atelier #studio-view .studio-times {
+  grid-area: 1 / 1;
+  justify-self: end;
   font: 400 13px/1 var(--font-mono);
   color: var(--text-2);
   white-space: nowrap;
+}
+#atelier #studio-view .studio-transport > .studio-quiet {
+  grid-area: 1 / 3;
+  justify-self: start;
 }
 #atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) {
   width: 28px;
@@ -27003,16 +27056,36 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--ink);
 }
 #atelier #studio-view .studio-tools {
+  grid-area: 1 / 3;
+  justify-self: end;
   min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
 }
+/* (Sous une vidéo ou un son, le bouton du son tient le début de cette moitié : les listes s'arrêtent avant lui.) */
+#atelier #studio-view .studio-screen-bar:has(.studio-quiet) > .studio-tools {
+  max-width: calc(100% - 36px);
+}
+/* (0.6.820, capture 27 : « ça devrait être centré, aligné ») « 9:16 ⌄ », « 288 × 512 ⌄ » : le texte à la même marge
+   du bord gauche que la flèche du bord droit, la flèche sur l'axe du texte (elle pendait d'un demi-pixel, avec 2 px
+   de marge de plus à droite). Sous une vidéo, à 1270 × 675, « 9:16 » et « 288 × 512 » étaient coupés (« 9:… »,
+   « 288 × 5… ») : quand la place manque, la flèche passe à une seconde ligne, hors de vue (la pastille est haute d'une
+   ligne), et le texte reste entier, au milieu de sa pastille ; il n'est coupé, avec sa bulle, qu'en dernier. */
 #atelier #studio-view .studio-tools button.glass-select {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  /* (8 px entre les deux lignes : la flèche passée à la seconde est tout entière sous la pastille.) */
+  gap: 8px 6px;
   width: auto;
+  min-width: min-content;
   height: 28px;
   min-height: 0;
+  overflow: hidden;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
@@ -27021,10 +27094,47 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--text-1);
   font: 400 12.5px/1 var(--font-mono);
 }
+#atelier #studio-view .studio-tools button.glass-select > .glass-select-text {
+  max-width: 100%;
+  line-height: 28px;
+}
+#atelier #studio-view .studio-tools button.glass-select::after {
+  margin: -4px 1px 0 0;
+}
+/* (La résolution, la plus longue, est la seule qu'on coupe quand même la flèche partie ne suffit pas.) */
+#atelier #studio-view .studio-tools button.studio-bar-size.glass-select {
+  min-width: 0;
+}
 #atelier #studio-view .studio-tools button.glass-select:disabled {
   color: var(--text-3);
 }
+/* (À la taille de sa fenêtre et en dessous, la barre n'a que 572 puis 516 px : les pastilles se resserrent.) */
+@container studio-bar (width < 640px) {
+  #atelier #studio-view .studio-tools {
+    gap: 4px;
+  }
+  #atelier #studio-view .studio-tools button.glass-select {
+    padding: 0 6px;
+  }
+  #atelier #studio-view .studio-screen-bar:has(.studio-quiet) > .studio-tools {
+    max-width: calc(100% - 34px);
+  }
+}
+/* (Sous 540 px, les flèches s'en vont pour de bon et le format garde sa largeur : la résolution prend ce qui reste.) */
+@container studio-bar (width < 540px) {
+  #atelier #studio-view .studio-tools button.glass-select {
+    flex: none;
+    padding: 0 4px;
+  }
+  #atelier #studio-view .studio-tools button.studio-bar-size.glass-select {
+    flex: 0 1 auto;
+  }
+  #atelier #studio-view .studio-tools button.glass-select::after {
+    display: none;
+  }
+}
 #atelier #studio-view .studio-tools .studio-full {
+  flex: none;
   width: 28px;
   height: 28px;
   display: grid;
