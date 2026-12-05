@@ -1582,3 +1582,34 @@ test('(0.6.613) looking closer: an image at 100 %, moved, whole again; a clip pi
   assert.equal(video.currentTime.toFixed(2), '1.04');
   dialog.close();
 });
+
+test('(0.6.614) a clip without a thumbnail lights the scene with its own first picture, read once', async t => {
+  const { ui, $ } = await fixture(t);
+  const drawn = [],
+    painted = [];
+  const context = {
+    drawImage: picture => drawn.push(picture),
+    getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4).fill(140) }),
+    createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: data => painted.push(data),
+    clearRect: () => painted.push(null),
+  };
+  globalThis.document.createElement = () => ({ getContext: () => context });
+  $('media-light').getContext = () => context;
+  const clip = native('clip', {
+    mediaType: 'video',
+    outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
+  });
+  await ui.viewOutput(clip, 0);
+  await tick();
+  // Nothing to light it with yet: the ground of the scene alone.
+  assert.equal(painted.at(-1), null);
+  const video = $('original-video');
+  Object.assign(video, { videoWidth: 54, videoHeight: 96 });
+  video.onloadeddata();
+  assert.deepEqual([drawn.at(-1), painted.at(-1) !== null], [video, true]);
+  const count = painted.length;
+  video.onloadeddata();
+  assert.equal(painted.length, count, 'its light kept, not read again');
+  $('original-dialog').close();
+});

@@ -340,6 +340,31 @@ const STUDIO_LAYOUT = `(async () => {
  * (0.6.528) A cube in a GLB, as runner/objects/glb.py writes an object: POSITION, NORMAL, COLOR_0 (bytes), indices of
  * 32 bits; a colour per face, for a drag to change what is seen. Written by this check, never kept in the repository.
  */
+/** (0.6.614) One second of sound, a tone that comes and goes: a WAV of 16 bits at 22 050 Hz, made here. */
+function toneWav() {
+  const rate = 22050,
+    data = Buffer.alloc(rate * 2);
+  for (let at = 0; at < rate; at++) {
+    const time = at / rate,
+      level = Math.sin(Math.PI * time) * 0.5;
+    data.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * time) * level * 32767), at * 2);
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVE', 8);
+  head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 function cubeGlb() {
   const faces = [
       [[1, 0, 0], [0, 1, 0], [0, 0, 1], [201, 143, 122]],
@@ -1805,6 +1830,311 @@ try {
     await screen(1280, 720);
     await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
     await run('Chat après les pièces', () => click('#chat-open'), view('chat'));
+  }
+  /**
+   * (0.6.614, étape 5 of the window of a take) Every kind of take in one conversation, opened from the Archives: a
+   * square image, an image in 16:9, a clip in 9:16 and an object in 3D (those of the steps of the clips and of the
+   * objects, when they were made), a sound, a take without prompt (an upscale). From one to the next with →: the
+   * scene, the panel, the arrows, the bar and the foot never move; each take at its format in its zone, the bar of its
+   * kind, no prompt where there is none; the page never scrolls; the light of the scene without bands. The keys
+   * reach every control of the window. Then the bars of conversations of 1, 24 and 25 takes: shared by the row up to
+   * 24, 28 px beyond, which slide. All the pictures and the sound are made here (nothing of the user's).
+   */
+  async function mediaKinds() {
+    const drawn = await js(`(() => {
+      const draw = (width, height) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width, height }),
+          context = canvas.getContext('2d'),
+          sky = context.createLinearGradient(0, 0, width, height);
+        sky.addColorStop(0, '#1d2b3a');
+        sky.addColorStop(1, '#c47a4e');
+        context.fillStyle = sky;
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = '#e9d8a6';
+        context.beginPath();
+        context.arc(width * 0.62, height * 0.42, Math.min(width, height) * 0.16, 0, 7);
+        context.fill();
+        return canvas.toDataURL('image/png').split(',')[1] || null;
+      };
+      const square = draw(256, 256), wide = draw(320, 180);
+      return square && wide ? JSON.stringify({ square, wide }) : null;
+    })()`).catch(() => null);
+    if (!drawn) return void console.log('Sortes de prises sautées : ce navigateur ne dessine pas d’image.');
+    const pictures = JSON.parse(drawn),
+      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      // (Later than every take made before: at the head of the Archives.)
+      at = Date.now() + 3600000,
+      file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
+      conversation = randomUUID(),
+      wide = randomUUID();
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await mkdir(join(data, 'output', 'son'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-carre.png'), Buffer.from(pictures.square, 'base64'));
+    await writeFile(join(data, 'output', 'image', 'verification-large.png'), Buffer.from(pictures.wide, 'base64'));
+    await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
+    // The newest first. `frame`: the size of the take in its zone of 680 × 608 at 1440 × 900; `actions`: its bar.
+    const image = ['Changer la caméra', 'Upscale', 'Animer', 'Refaire'];
+    const kinds = [
+      {
+        name: 'image carrée',
+        size: [256, 256],
+        output: file('verification-carre.png', 'image'),
+        frame: [608, 608],
+        actions: image,
+        prompt: true,
+      },
+      {
+        id: wide,
+        name: 'image 16:9',
+        size: [320, 180],
+        output: file('verification-large.png', 'image'),
+        frame: [680, 383],
+        actions: image,
+        prompt: true,
+      },
+      ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
+        ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
+            output: file('verification-tall.webm', 'video'), frame: [342, 608],
+            actions: ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
+        : []),
+      ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
+        ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [680, 608],
+            actions: ['Refaire'], prompt: false }]
+        : []),
+      {
+        name: 'son',
+        mediaType: 'audio',
+        output: file('verification-son.wav', 'son'),
+        actions: ['Refaire'],
+        prompt: true,
+      },
+      { name: 'sans prompt', size: [320, 180], output: file('verification-large.png', 'image'), frame: [680, 383],
+        actions: image, prompt: false, pipeline: 'seedvr2', from: wide },
+    ];
+    for (const [n, kind] of kinds.entries()) {
+      kind.id ??= randomUUID();
+      kind.take = 901 + kinds.length - n;
+      await gallery.put(
+        {
+          id: kind.id,
+          conversationId: conversation,
+          provider: 'native',
+          ...(kind.mediaType ? { mediaType: kind.mediaType } : {}),
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: kind.prompt ? 'Une prise de chaque sorte : ' + kind.name : 'Upscale de la prise ' + kinds[1].take,
+          parameters: {
+            seed: 11 + n,
+            ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+            ...(kind.fps ? { frames: 12, fps: kind.fps } : {}),
+            ...(kind.mediaType === 'audio' ? { seconds: 1, pipeline: 'moss_sfx' } : {}),
+            ...(kind.pipeline ? { pipeline: kind.pipeline } : {}),
+            ...(kind.from ? { references: [{ role: 'source_image', output_id: kind.from }] } : {}),
+          },
+          createdAt: new Date(at - n * 1000).toISOString(),
+          outputs: [
+            {
+              source: kind.output,
+              take: kind.take,
+              ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+            },
+          ],
+        },
+        { persist: true },
+      );
+    }
+    // Conversations of 1, 24 and 25 takes, each with its newest take at the head of the Archives too.
+    const counted = {};
+    for (const [n, count] of [1, 24, 25].entries()) {
+      const id = randomUUID(),
+        runs = Array.from({ length: count }, () => randomUUID());
+      counted[count] = { conversation: id, newest: runs[0] };
+      for (const [k, run] of runs.entries())
+        await gallery.put(
+          {
+            id: run,
+            conversationId: id,
+            provider: 'native',
+            workflowId: 'verification',
+            workflowName: 'Vérification',
+            prompt: `Une conversation de ${count} prises`,
+            parameters: { width: 256, height: 256 },
+            createdAt: new Date(at + 60000 - n * 1000 - (k ? 600000 + k * 1000 : 0)).toISOString(),
+            outputs: [
+              { source: file('verification-carre.png', 'image'), take: 1000 + n * 100 + k, width: 256, height: 256 },
+            ],
+          },
+          { persist: true },
+        );
+    }
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
+    for (const [id, words] of [
+      [conversation, 'Une prise de chaque sorte'],
+      ...Object.entries(counted).map(([count, item]) => [item.conversation, `Une conversation de ${count} prises`]),
+    ]) {
+      const saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, messages: [{ role: 'user', content: words }] }),
+      });
+      if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    /** Opens the window on take `id` from the Archives (its tile at the head of the sheet). */
+    const openTile = async id => {
+      if (!(await click('#library-open'))) return false;
+      await wait(300);
+      await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
+      await click('#library-kinds [data-kind="all"]');
+      await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
+      const tile = `#library-grid .library-tile[data-id="${id}"] .library-pick`;
+      if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 4000))) return false;
+      return click(tile);
+    };
+    // Where each part of the window is, the take in its zone, its bar, the prompt, the page, the light of the scene.
+    const reading = `(() => {
+      const at = selector => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box ? [box.left, box.top, box.width, box.height].map(value => Math.round(value * 10) / 10) : null;
+      };
+      const canvas = document.getElementById('media-light'),
+        pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data,
+        side = canvas.width;
+      let longest = 0, lit = 0;
+      for (let y = Math.round(side * 0.3); y < side * 0.7; y += 6) {
+        let run = 1;
+        for (let x = 1; x < side; x++) {
+          const here = (y * side + x) * 4, before = here - 4;
+          const same = pixels[here] === pixels[before] && pixels[here + 1] === pixels[before + 1] &&
+            pixels[here + 2] === pixels[before + 2];
+          run = same ? run + 1 : 1;
+          longest = Math.max(longest, run);
+        }
+      }
+      for (let here = 0; here < pixels.length; here += 4)
+        if (pixels[here] + pixels[here + 1] + pixels[here + 2] > 45) lit++;
+      const body = document.getElementById('media-panel-body'), page = document.documentElement;
+      return JSON.stringify({
+        places: ['#media-stage', '#media-panel', '#media-prev', '#media-next', '#media-zone', '#media-take-actions',
+          '#media-panel .media-panel-foot'].map(at),
+        frame: at('#media-frame'),
+        take: document.getElementById('media-take').textContent,
+        actions: [...document.querySelectorAll('#media-take-actions .media-action-name')].map(name => name.textContent),
+        prompt: !document.getElementById('media-prompt-row').hidden,
+        wave: !document.getElementById('media-wave').hidden,
+        play: Boolean(document.querySelector('#media-take-actions .media-sound-play')),
+        sideways: body.scrollWidth - body.clientWidth,
+        scrolls: page.scrollWidth > innerWidth + 1 || page.scrollHeight > innerHeight + 1,
+        longest,
+        lit,
+      });
+    })()`;
+    let first = null;
+    for (const [n, kind] of kinds.entries())
+      await run(
+        `Fenêtre d’une prise, chaque sorte : ${kind.name}`,
+        async () => {
+          if (n === 0) return openTile(kind.id);
+          await js(`document.getElementById('original-dialog').focus()`);
+          return press('ArrowRight', 'ArrowRight', 39);
+        },
+        async () => {
+          const wanted = [],
+            // (Its light once it is drawn: a few lit texels at least; a sound lights the scene with a glow.)
+            read = JSON.parse(
+              (await until(
+                () =>
+                  js(reading).then(seen => {
+                    const now = JSON.parse(seen),
+                      // (A clip without a thumbnail is lit once the browser has its first picture: not waited for.)
+                      lit = kind.mediaType === 'video' || now.lit > 30;
+                    return now.take === 'PRISE ' + kind.take && lit ? seen : false;
+                  }),
+                4000,
+              )) || (await js(reading)),
+            );
+          first ??= read;
+          if (read.take !== 'PRISE ' + kind.take) wanted.push('la prise montrée : ' + read.take);
+          if (JSON.stringify(read.places) !== JSON.stringify(first.places))
+            wanted.push('la fenêtre a bougé : ' + JSON.stringify([first.places, read.places]));
+          const off = (value, wanted) => Math.abs(value - wanted) > 1.5;
+          if (kind.frame && (off(read.frame[2], kind.frame[0]) || off(read.frame[3], kind.frame[1])))
+            wanted.push(`la prise mesure ${read.frame[2]} × ${read.frame[3]}, pas ${kind.frame.join(' × ')}`);
+          if (read.actions.join(' · ') !== kind.actions.join(' · '))
+            wanted.push('les actions : ' + read.actions.join(' · '));
+          if (read.prompt !== kind.prompt)
+            wanted.push(kind.prompt ? 'pas de prompt' : 'un prompt alors qu’il n’y en a pas');
+          if (kind.mediaType === 'audio' && (!read.wave || !read.play)) wanted.push('ni forme d’onde ni lecture');
+          if (read.sideways > 0) wanted.push('le panneau défile de côté');
+          if (read.scrolls) wanted.push('la page défile');
+          if (read.lit > 30 && read.longest >= 12)
+            wanted.push(`une bande dans la lumière : ${read.longest} texels de la même couleur`);
+          if (read.lit <= 30 && kind.mediaType !== 'video') wanted.push('la scène n’est pas éclairée');
+          for (const what of wanted) problems.push([step, 'état', what]);
+          return wanted.length === 0;
+        },
+      );
+    // The keys reach every control of the window, the focus kept in it.
+    await run('Fenêtre d’une prise : Tab atteint tout', async () => {
+      await js(`document.getElementById('original-dialog').focus()`);
+      return true;
+    }, async () => {
+      const seen = new Set();
+      let outside = false;
+      for (let n = 0; n < 40; n++) {
+        await key('Tab', 'Tab', 9);
+        const where = JSON.parse(await js(`JSON.stringify((() => {
+          const element = document.activeElement;
+          // (The browser itself, past the last control, is not out of the window: the page has no focus then.)
+          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog')),
+            name: element?.id || (element?.className?.baseVal ?? element?.className ?? '').split(' ')[0] };
+        })())`));
+        if (!where.inside) outside = true;
+        seen.add(where.name);
+      }
+      const wanted = [];
+      for (const name of ['media-bars-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
+        'media-like', 'media-dislike', 'media-prev'])
+        if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
+      if (outside) wanted.push('le focus sort de la fenêtre');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    // (Past its last control the focus went to the browser itself, which keeps Échap: given back to the window first.)
+    await run(
+      'Échap (chaque sorte de prise)',
+      async () => {
+        await js(`document.getElementById('original-dialog').focus()`);
+        return key('Escape', 'Escape', 27);
+      },
+      noDialog,
+    );
+    // The bars: up to 24 they share the row (24 bars of 24,5 px), at 25 each keeps 28 px and the row slides.
+    for (const [count, width] of [[1, 680], [24, 24.5], [25, 28]]) {
+      await run(`Fenêtre d’une prise : une conversation de ${count} prise${count > 1 ? 's' : ''}`, () =>
+        openTile(counted[count].newest), async () => {
+        const read = JSON.parse(
+          (await until(() => js(`(() => {
+            const nav = document.getElementById('media-bars'), bars = [...nav.querySelectorAll('.media-bars-take')];
+            if (bars.length !== Math.min(${count}, 24 + 2) && !(${count} > 24 && bars.length >= 20)) return false;
+            return JSON.stringify({ count: bars.length, sliding: nav.classList.contains('is-sliding'),
+              widths: [...new Set(bars.map(bar => Math.round(bar.getBoundingClientRect().width * 10) / 10))] });
+          })()`), 4000)) || 'null',
+        );
+        const wanted = [];
+        if (!read) wanted.push('les barres ne sont pas là');
+        else {
+          if (read.sliding !== count > 24) wanted.push(read.sliding ? 'la rangée glisse' : 'la rangée ne glisse pas');
+          if (read.widths.length !== 1 || Math.abs(read.widths[0] - width) > 0.6)
+            wanted.push(`des barres de ${read.widths.join(', ')} px, pas ${width}`);
+        }
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      });
+      await run(`Échap (conversation de ${count})`, () => key('Escape', 'Escape', 27), noDialog);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await run('Chat après chaque sorte de prise', () => click('#chat-open'), view('chat'));
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
@@ -4576,6 +4906,8 @@ try {
   await archivesSheet();
   // (0.6.610) The panel of a take with many pieces and a long name of LoRA: nothing past its side.
   await mediaPieces();
+  // (0.6.614) The window of a take with every kind of take, its keys, the bars of conversations of 1, 24 and 25 takes.
+  await mediaKinds();
   await send('Fetch.disable');
   laidOut = false;
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);

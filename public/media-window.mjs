@@ -576,7 +576,7 @@ export function setupMediaWindow({
     viewController = null;
     $('media-download').onclick = null;
     const video = $('original-video');
-    video.onloadedmetadata = video.onerror = video.ontimeupdate = null;
+    video.onloadedmetadata = video.onloadeddata = video.onerror = video.ontimeupdate = null;
     video.onplay = video.onpause = video.onended = null;
     video.removeAttribute('poster');
     video.classList?.remove('is-audio');
@@ -1162,6 +1162,16 @@ export function setupMediaWindow({
     video.onerror = () => {
       if (version === viewVersion)
         $('media-error').textContent = 'Vidéo indisponible ou codec non pris en charge par le navigateur.';
+    };
+    // (0.6.614) A clip without a thumbnail yet: the scene lit by its own first picture, once the browser has it.
+    video.onloadeddata = () => {
+      const key = takeKey(record, shown?.index ?? 0);
+      if (version !== viewVersion || lights.has(key)) return;
+      const channels = channelsOf({ picture: video });
+      if (!channels) return;
+      const pixels = lightPixels(channels, { side: LIGHT_SIDE });
+      lights.set(key, pixels);
+      paintLight($('media-light'), pixels);
     };
     player.attach(video, { length: known.seconds });
     download(output.originalUrl, output.source.filename);
