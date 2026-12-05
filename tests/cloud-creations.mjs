@@ -84,7 +84,8 @@ const ask = (api, args) =>
     arguments: { prompt: 'A red fox runs through snow.', workflow: 'Seedance 2.0 Mini', duration: 5, ...args },
   });
 async function finished(api) {
-  for (let i = 0; i < 400; i++) {
+  // (Sous la charge de la suite complète : jusqu'à 30 s.)
+  for (const until = Date.now() + 30000; Date.now() < until; ) {
     const job = (await api('/api/tools/job')).body;
     if (job && ['done', 'error', 'cancelled'].includes(job.state)) return job;
     await new Promise(resolve => setTimeout(resolve, 10));

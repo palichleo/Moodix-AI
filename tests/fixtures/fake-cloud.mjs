@@ -8,7 +8,9 @@ import { readFileSync } from 'node:fs';
  * jamais une clé vers une autre adresse que celle du service.
  *
  * Le prompt décide du scénario : « CREDIT » (402), « PERSON » (vraie personne refusée), « BOOM » (panne à l'envoi),
- * « FAIL » (la tâche échoue chez le fournisseur).
+ * « FAIL » (la tâche échoue chez le fournisseur), « HANG » (la connexion coupée après l'envoi), « SLOW » (aucune
+ * réponse), « HTML » (une page à la place du fichier), « REJECT » (Runware : refus dans `errors`).
+ * `fake.delay` : le catalogue répond après tant de millisecondes.
  */
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -56,7 +58,8 @@ async function listen(handler) {
 export async function fakeOpenRouter({ polls = 1 } = {}) {
   const catalog = JSON.parse(readFileSync(new URL('./cloud-openrouter-catalog.json', import.meta.url), 'utf8'));
   const log = [],
-    jobs = new Map();
+    jobs = new Map(),
+    state = { delay: 0 };
   let origin = '';
   const handler = async (req, res) => {
     const url = new URL(req.url, origin),
@@ -64,6 +67,7 @@ export async function fakeOpenRouter({ polls = 1 } = {}) {
       body = req.method === 'POST' ? await read(req) : null,
       authorized = req.headers.authorization === 'Bearer sk-or-test';
     log.push({ method: req.method, path, auth: req.headers.authorization ?? null, body, headers: req.headers });
+    if (state.delay && path.endsWith('/models')) await new Promise(resolve => setTimeout(resolve, state.delay));
     if (path === '/api/v1/videos/models') return json(res, 200, catalog.videos);
     if (path === '/api/v1/images/models') return json(res, 200, catalog.images);
     const endpoints = /^\/api\/v1\/images\/models\/(.+)\/endpoints$/.exec(path);
@@ -80,13 +84,18 @@ export async function fakeOpenRouter({ polls = 1 } = {}) {
       return json(res, 400, { error: { code: 400, message: 'Input image may contain real person' } });
     if (req.method === 'POST' && /BOOM/.test(prompt))
       return json(res, 502, { error: { code: 502, message: 'Bad gateway' } });
+    if (req.method === 'POST' && /HANG/.test(prompt)) return req.socket.destroy();
+    if (req.method === 'POST' && /SLOW/.test(prompt)) return;
     if (req.method === 'POST' && path === '/api/v1/videos') {
       const id = `gen-vid-${jobs.size + 1}`;
-      jobs.set(id, { polls: 0, fail: /FAIL/.test(prompt) });
+      jobs.set(id, { polls: 0, fail: /FAIL/.test(prompt), html: /HTML/.test(prompt) });
       return json(res, 202, { id, polling_url: `${origin}/api/v1/videos/${id}`, status: 'pending' });
     }
     const content = /^\/api\/v1\/videos\/([^/]+)\/content$/.exec(path);
-    if (content) return bytes(res, 'video/mp4', MP4);
+    if (content)
+      return jobs.get(content[1])?.html
+        ? bytes(res, 'text/html', Buffer.from('<html>oops</html>'))
+        : bytes(res, 'video/mp4', MP4);
     const poll = /^\/api\/v1\/videos\/([^/]+)$/.exec(path);
     if (poll) {
       const job = jobs.get(poll[1]);
@@ -126,7 +135,7 @@ export async function fakeOpenRouter({ polls = 1 } = {}) {
   };
   const server = await listen(handler);
   origin = server.origin;
-  return { ...server, base: `${origin}/api/v1`, log, jobs };
+  return Object.assign(state, { ...server, base: `${origin}/api/v1`, log, jobs });
 }
 
 /** Un faux Runware : `/v1` (tâches, clé `rw-test`), `/docs/models/...` (catalogue public), `/files/...` (sorties). */
@@ -154,13 +163,24 @@ export async function fakeRunware({ polls = 1 } = {}) {
       if (/CREDIT/.test(prompt))
         return json(res, 402, { errors: [{ code: 'insufficientCredits', message: 'Insufficient' }] });
       if (task.taskType === 'videoInference') {
-        tasks.set(task.taskUUID, { polls: 0, fail: /FAIL/.test(prompt) });
+        if (/REFUSE/.test(prompt))
+          return json(res, 200, {
+            data: [],
+            errors: [{ taskUUID: task.taskUUID, code: 'invalidPrompt', message: 'Refused' }],
+          });
+        tasks.set(task.taskUUID, { polls: 0, fail: /FAIL/.test(prompt), reject: /REJECT/.test(prompt) });
         answers.push({ taskType: 'videoInference', taskUUID: task.taskUUID, status: 'processing' });
       } else if (task.taskType === 'getResponse') {
         const kept = tasks.get(task.taskUUID);
         kept.polls++;
         if (kept.polls <= polls)
           answers.push({ taskType: 'videoInference', taskUUID: task.taskUUID, status: 'processing' });
+        // Ce que dit la documentation (Task Polling) : une tâche ratée revient dans `errors`, pas dans `data`.
+        else if (kept.reject)
+          return json(res, 200, {
+            data: [],
+            errors: [{ taskUUID: task.taskUUID, code: 'contentModeration', message: 'Blocked by moderation' }],
+          });
         else if (kept.fail)
           answers.push({
             taskUUID: task.taskUUID,

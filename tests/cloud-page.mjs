@@ -94,3 +94,48 @@ test('la fenêtre d’une création CLOUD : prix, compte, accord au clic seuleme
     globalThis.document = previous;
   }
 });
+
+test('une image CLOUD, « confirmée » (chat) ou par « Générer » (Studio) : toujours la fenêtre du prix', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const options of [{ confirmed: true }, { approve: async () => 'once' }]) {
+    const nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element()]));
+    const previous = globalThis.document;
+    globalThis.document = { getElementById: id => nodes.get(id), querySelector: () => new Element() };
+    const calls = [];
+    let approved = 0;
+    try {
+      const ui = setupGenerationRuntime({
+        api: async (route, body) => {
+          calls.push({ route, body });
+          if (route === 'tools/execute') return Response.json({ id: 'job', state: 'error', error: 'refusé' });
+          return Response.json({});
+        },
+        state: { conversationId: 'c' },
+        node: (tag, className, text) => new Element(tag, className, text),
+        notice: () => {},
+        confirmDelay: 30,
+      });
+      const request = {
+        requestId: 'r2',
+        approvalToken: 'a2',
+        autoAllow: false,
+        workflowName: 'Seedream 5.5',
+        args: { prompt: 'A red fox.' },
+        cloud: { accountName: 'OpenRouter', priceLabel: '≈ 0,02 $ l’image', agreement: { token: 'accord', usd: 0.02 } },
+      };
+      const asked = options.approve ? { approve: async () => (approved++, 'once') } : options;
+      const result = ui.requestTool(request, new AbortController().signal, () => {}, () => {}, asked);
+      await new Promise(resolve => setTimeout(resolve, 80));
+      assert.equal(calls.length, 0, 'rien ne part sans la fenêtre');
+      assert.equal(nodes.get('tool-once').textContent, 'Payer et créer · ≈ 0,02 $ l’image');
+      nodes.get('tool-once').onclick();
+      await result;
+      const execute = calls.find(call => call.route === 'tools/execute');
+      assert.equal(execute.body.approvalToken, 'a2');
+      assert.deepEqual(execute.body.cloudAgreement, { token: 'accord', usd: 0.02 });
+      assert.equal(approved, 0, 'le « Générer » du Studio ne vaut pas l’accord');
+    } finally {
+      globalThis.document = previous;
+    }
+  }
+});
