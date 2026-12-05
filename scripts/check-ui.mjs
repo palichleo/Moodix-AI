@@ -1074,6 +1074,39 @@ try {
         ask: document.querySelector('#bobine-view .bobine-ask-field')?.dataset.state + ':' + document.querySelector('#bobine-view .bobine-ask-send')?.dataset.tip + ':' + document.querySelector('#bobine-view .bobine-ask-words')?.getClientRects().length,
       })`)));
   }
+  // (0.6.830) The sign in the middle of a tile of the Archives (▶ of a clip, the cube of an object in 3D): its
+  // drawing, its size, how far from the middle of its tile, whether a click goes through it to the take, the opacity
+  // of its disc; and what its tile still writes at its foot.
+  const signsSeen = media => `JSON.stringify([...document.querySelectorAll(
+      '#library-view .library-tile[data-media="${media}"]')].map(tile => {
+    const sign = tile.querySelector('.library-sign svg'), box = tile.getBoundingClientRect(),
+      own = sign?.getBoundingClientRect();
+    if (!own?.width) return { sign: '' };
+    const x = own.left + own.width / 2, y = own.top + own.height / 2, look = getComputedStyle(sign);
+    return {
+      sign: sign.querySelector('use')?.getAttribute('href') ?? '',
+      words: tile.querySelector('.library-foot').textContent,
+      type: Boolean(tile.querySelector('.library-type')),
+      size: [own.width, own.height].map(Math.round),
+      off: [x - (box.left + box.width / 2), y - (box.top + box.height / 2)].map(value => Math.round(value * 10) / 10),
+      through: document.elementFromPoint(x, y)?.closest('.library-pick') === tile.querySelector('.library-pick'),
+      alpha: Number(look.backgroundColor.match(/[\\d.]+(?=\\)$)/)?.[0] ?? 1),
+      moved: look.transform,
+      hidden: sign.closest('[aria-hidden="true"]') !== null,
+    };
+  }))`;
+  /** What is wrong with the sign of a tile (signsSeen), in words; `icon`: the drawing it must be. */
+  const signWrong = (tile, icon) => {
+    if (tile.sign !== icon || tile.type || tile.words) return ['ce que dit la tuile : ' + JSON.stringify(tile)];
+    const wrong = [];
+    if (tile.size[0] > 30 || tile.size[0] !== tile.size[1]) wrong.push('sa taille : ' + tile.size.join(' × '));
+    if (Math.abs(tile.off[0]) > 1 || Math.abs(tile.off[1]) > 1) wrong.push('pas au milieu : ' + tile.off.join(', '));
+    if (!tile.through) wrong.push('le signe prend le clic');
+    if (!(tile.alpha > 0.2 && tile.alpha < 0.6)) wrong.push('son fond : opacité ' + tile.alpha);
+    if (tile.moved !== 'none') wrong.push('centré par un déplacement : ' + tile.moved);
+    if (!tile.hidden) wrong.push('lu par un lecteur d’écran');
+    return wrong;
+  };
   const view = name => () => js(`document.body.dataset.view === ${JSON.stringify(name)}`);
   const dialog = name => () => js(`[...document.querySelectorAll('dialog[open]')].map(d => d.id).includes(${JSON.stringify(name)})`);
   const noDialog = () => js(`!document.querySelector('dialog[open]')`);
@@ -1397,6 +1430,15 @@ try {
     await run('Chat depuis le Studio (clips)', () => click('#chat-open'), view('chat'));
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
+    // (0.6.830, « je ne veux plus ça en bas à gauche […] un bouton play au milieu […] pas trop gros ») A clip in the
+    // sheet: no « ▶ 05.04 S » at its foot any more; ▶ in the middle of its tile, 30 px at most, half clear, without a
+    // word; the pointer goes through it (a click there opens the take). Its length is in its fiche.
+    await run('Archives : un clip, ▶ au milieu de sa tuile, plus de durée écrite dessus', () => true, async () => {
+      const seen = JSON.parse(await js(signsSeen('video'))),
+        wanted = seen.flatMap(tile => signWrong(tile, '#i-play'));
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return seen.length === 2 && wanted.length === 0;
+    });
     await run('Chat depuis les Archives (clips)', () => click('#chat-open'), view('chat'));
   }
   /**
@@ -1666,15 +1708,26 @@ try {
       // (0.6.555) Its viewer in the window gone; the one of the screen of the Studio (« Objet 3D ») stays.
       js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
     // (0.6.622) In the Archives, its thumbnail made from its picture (never the picture itself, which may be large,
-    // never its GLB), « 3D » and the cube at its bottom left.
-    await run('Archives : un objet 3D, sa miniature faite de son image et « 3D »', () => click('#library-open'), () =>
-      js(`(() => {
-        const tile = document.querySelector('#library-view .library-tile[data-media="object"]'), shown = tile?.querySelector('img'),
-          kind = tile?.querySelector('.library-type');
-        return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/thumbs\\//.test(shown.src)
-          && kind?.textContent === '3D' && kind.querySelector('use[href="#i-cube"]') && !tile.querySelector('video')
-          && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
-      })()`), { within: 6000 });
+    // never its GLB); (0.6.830) the cube alone in the middle of its tile, half clear, which a click goes through.
+    await run(
+      'Archives : un objet 3D, sa miniature faite de son image, le cube au milieu',
+      () => click('#library-open'),
+      async () => {
+        const shown = await js(`(() => {
+          const tile = document.querySelector('#library-view .library-tile[data-media="object"]'),
+            shown = tile?.querySelector('img');
+          return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/thumbs\\//.test(shown.src)
+            && !/3D/.test(tile.textContent) && !tile.querySelector('video')
+            && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
+        })()`);
+        if (!shown) return false;
+        const seen = JSON.parse(await js(signsSeen('object'))),
+          wanted = seen.flatMap(tile => signWrong(tile, '#i-cube'));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return seen.length > 0 && wanted.length === 0;
+      },
+      { within: 6000 },
+    );
     const searchArchives = words => js(`(() => {
       const field = document.getElementById('library-search');
       field.value = ${JSON.stringify(words)};
@@ -1743,6 +1796,32 @@ try {
         { persist: true },
       );
     }
+    // (0.6.830) Three upright takes numbered in six digits, the oldest (at the foot of the sheet): a number never goes
+    // under its star.
+    for (let n = 0; n < 3; n++)
+      await gallery.put(
+        {
+          id: randomUUID(),
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Grand numéro ' + n,
+          parameters: { width: 768, height: 1344 },
+          createdAt: new Date(at - (401 + n) * 60000).toISOString(),
+          outputs: [
+            {
+              source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
+              width: 768,
+              height: 1344,
+              take: 123456 + n,
+              ...(n === 0 ? { favorite: true } : {}),
+            },
+          ],
+        },
+        { persist: true },
+      );
     // (0.6.624) Three versions of one request of the Studio (« − 1 + »), made after the tenth take: one pile.
     for (let n = 0; n < 3; n++)
       await gallery.put(
@@ -1931,8 +2010,8 @@ try {
       'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
       async () => {
         await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
-        // Its picture, its number, « Je n'aime pas », its star; then the next take.
-        for (let n = 0; n < 4; n++) await key('Tab', 'Tab', 9);
+        // Its picture, its number, its star, (0.6.830) « J'aime », « Je n'aime pas »; then the next take.
+        for (let n = 0; n < 5; n++) await key('Tab', 'Tab', 9);
         return true;
       },
       async () => {
@@ -2063,7 +2142,384 @@ try {
         });
       return true;
     };
-    // (0.6.624) A pile: one tile, two edges of cards above it (4 and 8 px), « ▣ 3 » at its bottom right; a click on it
+    // (0.6.830, his remarks on 0.6.780: « bouton like et dislike en bas à droite, le bouton favori en haut à droite »,
+    // a number that went under the star) What is written over a take: its number at its top left, its star at its top
+    // right, « J'aime » and « Je n'aime pas » at its bottom right, « ▣ 3 » at its bottom left. On every tile of the
+    // sheet, at every height of row: each inside its tile, none on another (seen or not: under the pointer all of them
+    // are); a number cut says itself whole in its bubble.
+    const marksSeen = `(() => {
+      const parts = ['.library-number', '.library-star', '.library-like', '.library-dislike', '.library-pile',
+        '.library-sign svg', '.library-sound-name', '.library-wave', '.library-type'];
+      const out = { tiles: 0, narrowest: 1e9, wrong: [], cut: 0 };
+      for (const tile of document.querySelectorAll('#library-grid .library-tile:not(.is-bobine):not(.is-waiting)')) {
+        const box = tile.getBoundingClientRect(), seen = [];
+        if (!box.width) continue;
+        // (« J'aime » and « Je n'aime pas » are made when the pointer comes: it comes, and goes before the fiche.)
+        // Nothing of the tile moves when they come: their room was kept.
+        const places = () => ['.library-pile', '.library-sign svg', '.library-type', '.library-wave']
+          .map(selector => tile.querySelector(selector)?.getBoundingClientRect())
+          .map(rect => (rect ? [rect.left, rect.top, rect.width, rect.height].map(Math.round).join() : ''))
+          .join(' | ');
+        const before = places();
+        tile.dispatchEvent(new PointerEvent('pointerenter'));
+        tile.dispatchEvent(new PointerEvent('pointerleave'));
+        if (places() !== before) out.wrong.push('la tuile bouge quand « J’aime » vient : ' + before + ' → ' + places());
+        out.tiles++;
+        out.narrowest = Math.min(out.narrowest, Math.round(box.width));
+        const said = Math.round(box.width) + ' × ' + Math.round(box.height);
+        for (const selector of parts) {
+          const part = tile.querySelector(selector);
+          if (!part || part.hidden) continue;
+          const look = getComputedStyle(part), rect = part.getBoundingClientRect();
+          if (look.display === 'none' || !rect.width || !rect.height) continue;
+          // (The sign of the middle that has no room goes to a second column, out of what its box shows.)
+          const clip = selector === '.library-sign svg' ? part.parentElement.getBoundingClientRect() : null;
+          if (clip && (rect.left >= clip.right - 0.5 || rect.right <= clip.left + 0.5)) continue;
+          seen.push({ selector, rect });
+          if (rect.left < box.left - 0.5 || rect.right > box.right + 0.5
+            || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)
+            out.wrong.push(selector + ' hors de sa tuile de ' + said);
+        }
+        for (let a = 0; a < seen.length; a++)
+          for (let b = a + 1; b < seen.length; b++) {
+            const p = seen[a].rect, q = seen[b].rect,
+              wide = Math.min(p.right, q.right) - Math.max(p.left, q.left),
+              high = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+            if (wide > 0.5 && high > 0.5)
+              out.wrong.push(seen[a].selector + ' sur ' + seen[b].selector + ' dans une tuile de ' + said);
+          }
+        const text = tile.querySelector('.library-number-text'), number = tile.querySelector('.library-number');
+        if (text && number && !number.hidden && text.scrollWidth > text.clientWidth + 0.5) {
+          out.cut++;
+          if (!(number.dataset.tip ?? '').endsWith(' ' + text.textContent))
+            out.wrong.push('numéro coupé sans bulle : ' + text.textContent);
+        }
+        for (const name of ['star', 'like', 'dislike']) {
+          const button = tile.querySelector('.library-' + name);
+          if (button && !(button.dataset.tip && button.getAttribute('aria-label')))
+            out.wrong.push('.library-' + name + ' sans bulle');
+        }
+      }
+      return JSON.stringify(out);
+    })()`;
+    /** The whole sheet gone through, a screen at a time: its tiles, the narrowest, what is wrong on them. */
+    const sweep = async () => {
+      const total = { tiles: 0, narrowest: 1e9, cut: 0, wrong: new Set() };
+      await js(`${sheet}.scrollTop = 0`);
+      for (let n = 0; n < 80; n++) {
+        await js(frames);
+        const seen = JSON.parse(await js(marksSeen));
+        total.tiles += seen.tiles;
+        total.cut += seen.cut;
+        total.narrowest = Math.min(total.narrowest, seen.narrowest);
+        for (const what of seen.wrong) total.wrong.add(what);
+        const end = await js(`(() => { const box = ${sheet}, before = box.scrollTop;
+          box.scrollTop += Math.round(box.clientHeight * 0.8); return box.scrollTop === before; })()`);
+        if (end) break;
+      }
+      await js(`${sheet}.scrollTop = 0`);
+      await js(frames);
+      return { ...total, wrong: [...total.wrong] };
+    };
+    const sayMarks = async (seen, most) => {
+      const wanted = seen.wrong.slice(0, 6);
+      if (seen.tiles < 400) wanted.push('seulement ' + seen.tiles + ' tuiles vues');
+      if (!(seen.narrowest <= most))
+        wanted.push('la plus étroite fait ' + seen.narrowest + ' px : rien d’étroit n’a été vu');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    };
+    /** The takes as the server keeps them (their marks). */
+    const libraryRuns = async () => {
+      const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+        answer = await fetch(app.url + '/api/library?images=0', { headers: { Authorization: 'Bearer ' + token } });
+      return (await answer.json()).runs;
+    };
+    await run(
+      'Archives : sur chaque tuile, numéro, étoile, « J’aime », « Je n’aime pas » et « ▣ 3 » sans se toucher',
+      () => js(`${sheet}.scrollTop = 0`).then(() => true),
+      async () => sayMarks(await sweep(), 110),
+    );
+    // A take in 9:16 under the pointer: its star at its top right, « J'aime » then « Je n'aime pas » at its bottom
+    // right, each with its bubble; without the pointer, none of them is seen (no opinion on it yet).
+    const upright = `[...document.querySelectorAll('#library-grid .library-tile[data-media="image"]')].find(tile => {
+        const box = tile.getBoundingClientRect(), said = tile.querySelector('.library-pick').getAttribute('aria-label');
+        return box.height > box.width * 1.5 && /Planche \\d+/.test(said);
+      })`,
+      cornersSeen = `(() => {
+        const tile = ${upright}, box = tile.getBoundingClientRect(),
+          part = name => {
+            const button = tile.querySelector('.library-' + name);
+            // (Not made yet: « J'aime » and « Je n'aime pas » come with the pointer, the keyboard or an opinion.)
+            if (!button) return { absent: true, opacity: 0, pressed: 'false' };
+            const rect = button.getBoundingClientRect();
+            return { right: Math.round(box.right - rect.right), top: Math.round(rect.top - box.top),
+              bottom: Math.round(box.bottom - rect.bottom), left: Math.round(rect.left - box.left),
+              size: Math.round(rect.width),
+              opacity: Number(getComputedStyle(button).opacity), pressed: button.getAttribute('aria-pressed'),
+              tip: button.dataset.tip, label: button.getAttribute('aria-label'),
+              icon: button.querySelector('use')?.getAttribute('href') };
+          };
+        return JSON.stringify({ id: tile.dataset.id, wide: Math.round(box.width), star: part('star'),
+          like: part('like'), dislike: part('dislike'), number: part('number') });
+      })()`,
+      opinionKept = async id => {
+        const output = (await libraryRuns()).find(item => item.id === id)?.outputs?.[0];
+        return [output?.favorite === true, output?.opinion ?? null].join();
+      };
+    let uprightId = '';
+    await run(
+      'Archives : sous le pointeur, l’étoile en haut à droite, « J’aime » et « Je n’aime pas » en bas à droite',
+      async () => {
+        const rest = JSON.parse(await js(cornersSeen));
+        uprightId = rest.id;
+        if (rest.star.opacity !== 0 || rest.like.opacity !== 0 || rest.dislike.opacity !== 0) return false;
+        const at = JSON.parse(
+          await js(`(() => { const box = ${upright}.getBoundingClientRect();
+            return JSON.stringify({ x: Math.round(box.left + box.width / 2),
+              y: Math.round(box.top + box.height / 2) }); })()`),
+        );
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        return true;
+      },
+      async () => {
+        const seen = JSON.parse(await js(cornersSeen)),
+          marks = [seen.star, seen.like, seen.dislike],
+          near = (value, most) => value >= 0 && value <= most,
+          wanted = [];
+        if (marks.some(part => part.opacity < 0.99)) return false;
+        if (!near(seen.star.right, 6) || !near(seen.star.top, 8))
+          wanted.push('l’étoile : ' + JSON.stringify(seen.star));
+        if (!near(seen.dislike.right, 6) || !near(seen.dislike.bottom, 8))
+          wanted.push('« Je n’aime pas » : ' + JSON.stringify(seen.dislike));
+        if (seen.like.bottom !== seen.dislike.bottom || seen.like.left + seen.like.size !== seen.dislike.left)
+          wanted.push('« J’aime » à sa gauche : ' + JSON.stringify([seen.like, seen.dislike]));
+        if (seen.number.left + seen.number.size > seen.star.left) wanted.push('le numéro sous l’étoile');
+        if (marks.some(part => part.size < 22)) wanted.push('un bouton de moins de 22 px');
+        const names = marks.map(part => [part.icon, part.label, part.tip].join(' ')).join(' | ');
+        if (
+          names !==
+          '#i-star Mettre en favori Mettre en favori | #i-like J’aime J’aime | ' +
+            '#i-dislike Je n’aime pas Je n’aime pas'
+        )
+          wanted.push('leurs noms : ' + names);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 2000 },
+    );
+    const uprightTile = () => `#library-grid .library-tile[data-id="${uprightId}"]`;
+    await run(
+      'Archives : « J’aime » sur une tuile, gardé avec la prise, visible au repos',
+      () => clickAt(uprightTile() + ' .library-like'),
+      async () => {
+        if ((await opinionKept(uprightId)) !== 'false,like') return false;
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+        await wait(300);
+        const seen = JSON.parse(await js(cornersSeen)),
+          shown = [seen.star, seen.like, seen.dislike].map(part => part.opacity);
+        return seen.like.pressed === 'true' && shown.join() === '0,1,0';
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : « Je n’aime pas » prend la place de « J’aime »',
+      () => clickAt(uprightTile() + ' .library-dislike'),
+      async () => {
+        if ((await opinionKept(uprightId)) !== 'false,dislike') return false;
+        const seen = JSON.parse(await js(cornersSeen));
+        return seen.like.pressed === 'false' && seen.dislike.pressed === 'true';
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : « Je n’aime pas » retiré, plus rien sur la tuile au repos',
+      () => clickAt(uprightTile() + ' .library-dislike'),
+      async () => {
+        if ((await opinionKept(uprightId)) !== 'false,') return false;
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+        await wait(300);
+        const seen = JSON.parse(await js(cornersSeen));
+        return [seen.star, seen.like, seen.dislike].every(part => part.pressed === 'false' && part.opacity === 0);
+      },
+      { within: 3000 },
+    );
+    // Numbers in six digits, on the three upright takes at the foot of the sheet (one a favorite): written whole
+    // where they fit, cut by « … » otherwise, whole in their bubble; never under the star.
+    await run(
+      'Archives : un numéro à six chiffres, jamais sous l’étoile, entier dans sa bulle',
+      () =>
+        js(`(async () => { const box = ${sheet}; box.scrollTop = box.scrollHeight; await ${frames}; return true; })()`),
+      async () => {
+        const seen = JSON.parse(
+          await js(`JSON.stringify([...document.querySelectorAll('#library-grid .library-tile')].filter(tile =>
+            /Grand numéro/.test(tile.querySelector('.library-pick').getAttribute('aria-label'))).map(tile => {
+              const box = tile.getBoundingClientRect(), number = tile.querySelector('.library-number'),
+                text = number.querySelector('.library-number-text'), own = number.getBoundingClientRect(),
+                star = tile.querySelector('.library-star'), mark = star.getBoundingClientRect();
+              return { text: text.textContent, tip: number.dataset.tip,
+                cut: text.scrollWidth > text.clientWidth + 0.5, ellipsis: getComputedStyle(text).textOverflow,
+                inside: own.left >= box.left && own.right <= box.right,
+                clear: own.right <= mark.left + 0.5, pressed: star.getAttribute('aria-pressed'),
+                opacity: Number(getComputedStyle(star).opacity), wide: Math.round(box.width) };
+            }))`),
+          ),
+          wanted = [];
+        if (seen.length !== 3) return false;
+        for (const tile of seen) {
+          const said = JSON.stringify(tile);
+          if (!/^12345[678]$/.test(tile.text) || tile.tip !== 'Choisir la prise ' + tile.text)
+            wanted.push('son numéro et sa bulle : ' + said);
+          if (tile.ellipsis !== 'ellipsis') wanted.push('coupé sans « … » : ' + said);
+          if (!tile.inside || !tile.clear) wanted.push('le numéro sort de la tuile ou passe sous l’étoile : ' + said);
+        }
+        if (!seen.some(tile => tile.pressed === 'true' && tile.opacity === 1))
+          wanted.push('l’étoile du favori ne se voit pas au repos');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 3000 },
+    );
+    // (0.6.830, « j'aimerais bien qu'on puisse zoomer dans les archives, mais tu me le mets en haut à droite, un petit
+    // slider ») The cursor of the height of the rows: at the right end of the line above the sheet, over the right
+    // edge of the takes, without a word, named by its bubble. Ctrl + the wheel over the sheet does the same and the
+    // page itself is not zoomed; the take under the pointer keeps its row there. Kept by the browser. At its smallest
+    // and at its largest, nothing touches anything on a tile.
+    const zoomSeen = `(() => {
+      const zoom = document.getElementById('library-zoom'), box = zoom.getBoundingClientRect(),
+        line = zoom.parentElement.getBoundingClientRect(),
+        tiles = [...document.querySelectorAll('#library-grid .library-tile')].map(tile => tile.getBoundingClientRect()),
+        rows = [...new Set(tiles.map(tile => Math.round(tile.height)))];
+      return JSON.stringify({ value: zoom.value, said: zoom.getAttribute('aria-valuetext'), tip: zoom.dataset.tip,
+        label: zoom.getAttribute('aria-label'),
+        words: zoom.parentElement.textContent.replace(/\\d+ prises?/, '').trim(),
+        right: Math.round(Math.max(...tiles.map(tile => tile.right)) - box.right),
+        inLine: box.top >= line.top && box.bottom <= line.bottom,
+        wide: Math.round(box.width), kept: localStorage.getItem('moodix.archives.zoom'), tiles: tiles.length,
+        low: Math.min(...rows), high: Math.max(...rows),
+        ratio: devicePixelRatio, scale: visualViewport.scale, inner: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth });
+    })()`;
+    let atRest = null;
+    await run(
+      'Archives : le curseur de la taille des vignettes, en haut à droite, sans mot, sa bulle',
+      () => js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; return true; })()`),
+      async () => {
+        const seen = (atRest = JSON.parse(await js(zoomSeen))),
+          wanted = [];
+        if (seen.value !== '160' || seen.said !== '100 %' || seen.kept !== null)
+          wanted.push('son réglage : ' + JSON.stringify(seen));
+        if (seen.right !== 0 || !seen.inLine || seen.wide > 120) wanted.push('sa place : ' + JSON.stringify(seen));
+        if (seen.words || !/Ctrl \+ molette/.test(seen.tip ?? '') || seen.label !== 'Taille des vignettes')
+          wanted.push('un mot à côté, ou pas de bulle : ' + JSON.stringify([seen.words, seen.tip, seen.label]));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    let held = null;
+    const underPointer = (x, y) => `(() => {
+      const tile = document.elementFromPoint(${x}, ${y})?.closest('.library-tile');
+      return tile ? tile.dataset.id : '';
+    })()`;
+    await run(
+      'Archives : Ctrl + molette agrandit les vignettes, la page n’est pas zoomée, la prise sous le pointeur y reste',
+      async () => {
+        await js(`(async () => { const box = ${sheet}; box.scrollTop = 3000; await ${frames}; return true; })()`);
+        const spot = JSON.parse(
+          await js(`(() => { const view = ${sheet}.getBoundingClientRect();
+            return JSON.stringify({ x: Math.round(view.left + view.width / 2),
+              y: Math.round(view.top + view.height / 2) }); })()`),
+        );
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: spot.x, y: spot.y });
+        const id = await js(underPointer(spot.x, spot.y));
+        if (!id) return false;
+        held = { ...spot, id };
+        // Two notches up, Ctrl held.
+        const notch = { type: 'mouseWheel', x: spot.x, y: spot.y, deltaX: 0, deltaY: -100, modifiers: 2 };
+        for (let n = 0; n < 2; n++) {
+          await send('Input.dispatchMouseEvent', notch);
+          await wait(120);
+        }
+        return true;
+      },
+      async () => {
+        const seen = JSON.parse(await js(zoomSeen));
+        if (seen.value !== '192') return false;
+        const wanted = [],
+          row = JSON.parse(
+            await js(`(() => {
+              const box = document.querySelector('#library-grid .library-tile[data-id="${held.id}"]')
+                ?.getBoundingClientRect();
+              return JSON.stringify(box ? [box.top, box.bottom] : null); })()`),
+          );
+        if (seen.kept !== '192' || seen.said !== '120 %')
+          wanted.push('retenu : ' + JSON.stringify([seen.kept, seen.said]));
+        if (seen.ratio !== atRest.ratio || seen.scale !== 1 || seen.inner !== atRest.inner || seen.overflow)
+          wanted.push('la page est zoomée : ' + JSON.stringify(seen));
+        if (!(seen.low >= 150 && seen.high <= 235))
+          wanted.push('ses rangées : de ' + seen.low + ' à ' + seen.high + ' px');
+        if (!row || !(row[0] <= held.y && row[1] >= held.y))
+          wanted.push('la prise qui était sous le pointeur n’y est plus : ' + JSON.stringify(row) + ' pour ' + held.y);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : la molette sans Ctrl fait défiler, sans changer la taille',
+      async () => {
+        const before = await js(`${sheet}.scrollTop`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: held.x, y: held.y, deltaX: 0, deltaY: 200 });
+        await wait(400);
+        return (await js(`${sheet}.scrollTop`)) > before;
+      },
+      async () => JSON.parse(await js(zoomSeen)).value === '192',
+    );
+    for (const [end, keyName, code, value, least, most, narrow] of [
+      ['au plus petit', 'Home', 36, '120', 80, 150, 80],
+      // (0.6.831) Up to 440 px: on a sheet 820 to 1 000 px wide, justify gives rows of 320 px up to 431 px with some
+      // sets of takes (measured over 200 sheets a width); 400 px was passed by one pixel once the lots were merged.
+      ['au plus grand', 'End', 35, '320', 190, 440, 215],
+    ])
+      await run(
+        `Archives : ${end} (${value} px), au clavier, rien ne se touche sur les tuiles`,
+        async () => {
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+          await js(`document.getElementById('library-zoom').focus()`);
+          await press(keyName, keyName, code);
+          return true;
+        },
+        async () => {
+          const seen = JSON.parse(await js(zoomSeen));
+          if (seen.value !== value || seen.kept !== value) return false;
+          await js(`(async () => { ${sheet}.scrollTop = 600; await ${frames}; return true; })()`);
+          const middle = JSON.parse(await js(zoomSeen));
+          if (!(middle.low >= least && middle.high <= most)) {
+            problems.push([step, 'état', 'ses rangées : de ' + middle.low + ' à ' + middle.high + ' px']);
+            return false;
+          }
+          if (middle.overflow) problems.push([step, 'état', 'la page déborde en largeur']);
+          return (await sayMarks(await sweep(), narrow)) && !middle.overflow;
+        },
+        { within: 3000 },
+      );
+    await run(
+      'Archives : le curseur remis à 160 px, plus rien de retenu, chaque prise à sa place',
+      () =>
+        js(`(() => { const zoom = document.getElementById('library-zoom'); zoom.value = '160';
+          zoom.dispatchEvent(new Event('input', { bubbles: true })); zoom.blur(); return true; })()`),
+      async () => {
+        const seen = JSON.parse(await js(zoomSeen));
+        if (seen.value !== '160' || seen.kept !== null) return false;
+        await js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; return true; })()`);
+        const wrong = (await js(placed)) ?? ['rien de mesuré'];
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 3000 },
+    );
+    // (0.6.624) A pile: one tile, two edges of cards above it (4 and 8 px), « ▣ 3 » (0.6.830) at its bottom left (its
+    // bottom right is that of « J'aime » and « Je n'aime pas »); a click on it
     // unfolds the tries in place, after it, a fine line under them, « Replier les 3 essais » under the last one, 22 px
     // more under their row; « Replier » folds them again. By the mouse, then by the keys. (The three « Essai » of the
     // sheet of 400 takes, one request of the Studio.)
@@ -2087,7 +2543,7 @@ try {
           id: tile.dataset.id,
           near: edge('is-near'),
           far: edge('is-far'),
-          button: [box.right - spot.right, box.bottom - spot.bottom].map(Math.round),
+          button: [spot.left - box.left, box.bottom - spot.bottom].map(Math.round),
           words: button.textContent,
           label: button.getAttribute('aria-label'),
           reached: over?.closest('.library-pile') === button,
@@ -2118,7 +2574,7 @@ try {
         });
       })()`;
     await run(
-      'Archives : une pile, deux bords de cartes au-dessus, « ▣ 3 » en bas à droite',
+      'Archives : une pile, deux bords de cartes au-dessus, « ▣ 3 » en bas à gauche',
       () =>
         js(`(() => {
           const tile = [...document.querySelectorAll('#library-grid .library-tile.is-pile')]
@@ -2133,7 +2589,7 @@ try {
         pileOf = seen.id;
         if (seen.near?.join() !== '-4,5,5' || seen.far?.join() !== '-8,10,10')
           wanted.push('les bords : ' + JSON.stringify([seen.near, seen.far]));
-        if (seen.button.join() !== '6,6' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
+        if (seen.button.join() !== '6,5' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
           wanted.push('« ▣ 3 » : ' + JSON.stringify(seen));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -2200,7 +2656,9 @@ try {
       ),
       tileOf = id => `#library-grid .library-tile[data-id="${id}"]`,
       choice = `(() => {
-        const bar = document.getElementById('library-bar'), box = bar.getBoundingClientRect();
+        const bar = document.getElementById('library-bar'), box = bar.getBoundingClientRect(),
+          takes = document.getElementById('library-grid').getBoundingClientRect(),
+          panel = document.getElementById('library-filters').getBoundingClientRect();
         return JSON.stringify({
           chosen: [...document.querySelectorAll('#library-grid .library-tile.is-chosen')].map(tile => tile.dataset.id),
           choosing: document.getElementById('library-grid').classList.contains('is-choosing'),
@@ -2210,8 +2668,9 @@ try {
           shown: !bar.hidden && box.width > 0,
           names: [...bar.querySelectorAll('.library-act')]
             .map(button => button.textContent || button.getAttribute('aria-label')),
-          centred: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2,
-          inside: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+          // (0.6.830) In the middle of the takes, never on the panel of filters.
+          centred: Math.abs(box.left + box.width / 2 - (takes.left + takes.width / 2)) < 2,
+          inside: box.top >= 0 && box.bottom <= innerHeight && box.left >= panel.right && box.right <= innerWidth,
           fiche: Boolean(document.querySelector('#library-grid .library-fiche')),
         });
       })()`;
@@ -2358,7 +2817,8 @@ try {
         });
       })()`,
       seePanel = async () => JSON.parse(await js(panelSeen)),
-      everything = [['all'], ['all'], ['all'], ['all']].join('|');
+      // (0.6.830) AVIS has no « Tout »: its three lines lit.
+      everything = [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']].join('|');
     let panelTotal = '';
     await run(
       'Archives : le panneau des filtres, 248 px à 20 px des bords, la planche à 32 px',
@@ -2432,6 +2892,156 @@ try {
         return seen.ticked.join('|') === everything && seen.reset && seen.shown && seen.total === panelTotal && !search;
       },
       { within: 2000 },
+    );
+    // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: three lines, all lit the first
+    // time, no « Tout ». The three lit: every take, those without an opinion too. One off: only the takes of the lines
+    // still lit. The last one lit stays lit. Kept by the browser; « Tout remettre » lights the three again.
+    const avisSeen = `(() => {
+        const section = document.querySelector('#library-sections [data-section="opinions"]'),
+          rows = [...section.querySelectorAll('[data-value]')],
+          count = value =>
+            Number(section.querySelector('[data-value="' + value + '"] .library-choice-count')?.textContent),
+          tiles = [...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')];
+        return JSON.stringify({
+          values: rows.map(row => row.dataset.value).join(),
+          lit: rows.filter(row => row.getAttribute('aria-checked') === 'true').map(row => row.dataset.value).join(),
+          names: rows.map(row => row.querySelector('.library-choice-name')?.textContent).join(' · '),
+          counts: [count('favorite'), count('like'), count('dislike')],
+          total: document.getElementById('library-total').textContent,
+          kept: localStorage.getItem('moodix.archives.avis'),
+          reset: document.getElementById('library-reset').hidden,
+          tip: section.querySelector('[data-value="favorite"]')?.dataset.tip ?? '',
+          ids: tiles.map(tile => tile.dataset.id),
+          marked: tiles.every(tile => ['star', 'like', 'dislike']
+            .some(name => tile.querySelector('.library-' + name)?.getAttribute('aria-pressed') === 'true')),
+          pale: tiles.filter(tile => tile.classList.contains('is-disliked')).map(tile => tile.dataset.id),
+        });
+      })()`,
+      seeAvis = async () => JSON.parse(await js(avisSeen)),
+      opinionsKept = async () => {
+        const outputs = (await libraryRuns()).flatMap(item => item.outputs ?? []),
+          many = test => outputs.filter(test).length;
+        return {
+          favorite: many(output => output.favorite === true),
+          like: many(output => output.opinion === 'like'),
+          dislike: many(output => output.opinion === 'dislike'),
+          either: many(output => output.favorite === true || output.opinion === 'like'),
+        };
+      },
+      takes = count => count + (count > 1 ? ' prises' : ' prise'),
+      // The star of the first take of the sheet, « J'aime » of the second, « Je n'aime pas » of the third: pressed.
+      pressThree = () =>
+        ['star', 'like', 'dislike']
+          .map((name, at) => `document.querySelector('${tileOf(firsts[at])} .library-${name}').click();`)
+          .join(' ');
+    let avis = null;
+    await run(
+      'Archives : AVIS, trois pastilles allumées, plus de « Tout », toutes les prises',
+      () => js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; ${pressThree()} return true; })()`),
+      async () => {
+        avis = await opinionsKept();
+        const seen = await seeAvis(),
+          wanted = [];
+        if (seen.counts.join() !== [avis.favorite, avis.like, avis.dislike].join()) return false;
+        if (!avis.like || !avis.dislike) return false;
+        if (seen.values !== 'favorite,like,dislike' || seen.lit !== seen.values)
+          wanted.push('ses lignes : ' + JSON.stringify(seen));
+        if (seen.names !== 'Favoris · J’aime · Je n’aime pas') wanted.push('leurs noms : ' + seen.names);
+        if (seen.total !== panelTotal || seen.kept !== null || !seen.reset)
+          wanted.push('tout n’est pas montré : ' + seen.total);
+        if (!seen.pale.includes(firsts[2]) || !seen.ids.includes(firsts[2]))
+          wanted.push('la prise « Je n’aime pas » : ' + seen.pale.join());
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 4000 },
+    );
+    await run(
+      'Archives : « Je n’aime pas » éteinte, seulement les favoris et les « J’aime », retenu',
+      () => click(lineOf('opinions', 'dislike')),
+      async () => {
+        const seen = await seeAvis(),
+          wanted = [];
+        if (seen.lit !== 'favorite,like') return false;
+        if (seen.total !== takes(avis.either))
+          wanted.push('le nombre en haut : ' + seen.total + ' pour ' + avis.either);
+        if (!seen.marked || seen.ids.includes(firsts[2]) || !firsts.slice(0, 2).every(id => seen.ids.includes(id)))
+          wanted.push('les prises montrées : ' + seen.ids.length);
+        if (seen.kept !== '["favorite","like"]' || seen.reset)
+          wanted.push('retenu : ' + seen.kept + ', « Tout remettre » ' + seen.reset);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : « Favoris » seule, uniquement les favoris ; la dernière pastille allumée ne s’éteint pas',
+      async () => {
+        await click(lineOf('opinions', 'like'));
+        const one = await seeAvis();
+        if (one.lit !== 'favorite' || one.total !== takes(avis.favorite)) return false;
+        return click(lineOf('opinions', 'favorite'));
+      },
+      async () => {
+        const seen = await seeAvis();
+        return (
+          seen.lit === 'favorite' &&
+          seen.total === takes(avis.favorite) &&
+          seen.kept === '["favorite"]' &&
+          seen.tip === 'Un avis reste toujours affiché.' &&
+          seen.ids.includes(firsts[0]) &&
+          !seen.ids.includes(firsts[1])
+        );
+      },
+    );
+    await run(
+      'Archives : AVIS gardé en quittant les Archives ; « Tout remettre » rallume les trois',
+      async () => {
+        await click('#chat-open');
+        await wait(300);
+        await click('#library-open');
+        await wait(300);
+        if ((await seeAvis()).lit !== 'favorite') return false;
+        return click('#library-reset');
+      },
+      async () => {
+        const seen = await seeAvis();
+        return seen.lit === 'favorite,like,dislike' && seen.total === panelTotal && seen.kept === null && seen.reset;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : les avis retirés des trois prises',
+      () => js(`(() => { ${pressThree()} return true; })()`),
+      async () => {
+        const kept = await opinionsKept();
+        return kept.favorite === avis.favorite - 1 && kept.like === avis.like - 1 && kept.dislike === avis.dislike - 1;
+      },
+      { within: 4000 },
+    );
+    // (0.6.830, capture 30) The field of the search, clicked or reached by the keys: one outline, that of the whole
+    // rounded field; the ring every field of the page draws for itself made a rectangle inside it.
+    await run(
+      'Archives : la recherche, un seul contour, celui du champ entier',
+      () => clickAt('#library-search'),
+      async () => {
+        const seen = JSON.parse(
+          await js(`(() => {
+            const field = document.getElementById('library-search'), own = getComputedStyle(field),
+              around = getComputedStyle(field.closest('.library-find'));
+            return JSON.stringify({ focus: document.activeElement === field, ring: field.matches(':focus-visible'),
+              inner: [own.outlineStyle, own.boxShadow, own.borderTopWidth].join(),
+              outer: [around.outlineStyle, around.outlineWidth, around.borderTopLeftRadius].join() });
+          })()`),
+        );
+        await js(`document.getElementById('library-search').blur()`);
+        const wanted = [];
+        if (!seen.focus || !seen.ring) return false;
+        if (seen.inner !== 'none,none,0px') wanted.push('un contour dans le champ : ' + seen.inner);
+        if (seen.outer !== 'solid,2px,9px') wanted.push('le contour du champ : ' + seen.outer);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
     );
     await run(
       'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',
