@@ -13838,7 +13838,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 /* À droite de « Cloud », le montant du mois, toujours (Léo, 05/12) ; le nombre trouvé pendant une recherche. */
 #settings :is(.settings-tab-amount, .settings-tab-count) {
   margin-left: auto;
-  font: 400 11px/1 var(--font-mono);
+  font: 400 12px/1 var(--font-mono);
 }
 #settings .settings-tab-amount {
   color: var(--text-3);
@@ -14276,6 +14276,353 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border-color: rgba(238, 232, 222, 0.32);
   background: rgba(238, 232, 222, 0.1);
   color: var(--text-1);
+}
+/* (0.6.661-0.6.663) Application et « Ordinateur et moteurs » (planches « Application », « Systeme ») : une ligne
+   pour les moteurs, « Tout fonctionne » ou ce qui ne va pas ; dans la sous-page, l'ordinateur en direct (quatre cases,
+   trois courbes, la bande de qui tenait la carte), puis ce qui fait tourner Moodix. */
+#settings .settings-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+#settings .settings-row-name {
+  min-width: 0;
+}
+#settings button.settings-small-accent {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 13px/1 var(--font-ui);
+}
+#settings button.settings-small-accent svg {
+  width: 14px;
+  height: 14px;
+}
+#settings .settings-card button.secondary.is-danger {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
+}
+#settings .settings-card button.secondary svg {
+  width: 15px;
+  height: 15px;
+}
+#settings .settings-card button.secondary:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+/* « ● Tout fonctionne » : le point vert ; ambre quand quelque chose ne va pas. */
+#settings .engines-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .engines-state i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+#settings .engines-state[data-state='problem'] i {
+  background: var(--warning);
+}
+#settings .settings-badge {
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
+  color: var(--text-2);
+  font: 400 9.5px/1.2 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+/* La corbeille : sa liste dans sa carte. */
+#settings .history-trash .history-trash-empty {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--text-3);
+  font: 400 13px/1.4 var(--font-ui);
+}
+/* Votre ordinateur, en direct. */
+#settings .live-settings > .live-mark {
+  flex: none;
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: var(--set-group) 4px 6px auto;
+  color: var(--text-3);
+  font: 400 10px/22px var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .live-mark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+#settings .live-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 14px 0 12px;
+}
+#settings .live-tile {
+  min-width: 0;
+  padding: 0 14px;
+  border-left: 1px solid var(--set-rule);
+}
+#settings .live-tile:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+#settings .live-tile p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .live-tile-name {
+  margin-bottom: 5px !important;
+  color: var(--text-3);
+  font: 400 9.5px/1.2 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .live-tile-value {
+  color: var(--text-1);
+  font: 400 16px/1.3 var(--font-ui);
+}
+#settings .live-tile-sub {
+  color: var(--text-3);
+  font: 400 12px/1.5 var(--font-mono);
+}
+#settings .live-graphs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 12px 0 6px;
+  border-top: 1px solid var(--set-rule);
+}
+/* Sans carte NVIDIA : la mémoire de l'ordinateur seule, rien d'inventé pour la carte. */
+#settings .live-graphs[data-card='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings .live-graphs[data-card='false'] > .live-graph:not(:last-child) {
+  display: none;
+}
+#settings .live-graph-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font: 400 12.5px/1.2 var(--font-ui);
+}
+#settings .live-graph-head > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings .live-graph-value {
+  color: var(--text-1);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .live-graph-frame {
+  height: 104px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--set-field);
+}
+#settings .live-graph-frame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#settings .live-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+#settings .live-area {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+#settings .live-limit {
+  stroke: color-mix(in srgb, var(--ivory) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+#settings .live-band {
+  position: relative;
+  height: 3px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+#settings .live-band-piece,
+#settings .live-keys i {
+  background: var(--text-3);
+}
+#settings .live-band-piece {
+  position: absolute;
+  top: 0;
+  height: 3px;
+  opacity: 0.85;
+}
+#settings :is(.live-band-piece, .live-keys i)[data-who='ai'] {
+  background: var(--accent);
+}
+#settings :is(.live-band-piece, .live-keys i)[data-who='creation'] {
+  background: var(--ivory);
+}
+#settings .live-graph-foot {
+  display: flex;
+  justify-content: space-between;
+  margin: 5px 0 0;
+  color: var(--text-4);
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#settings .live-keys {
+  display: flex;
+  gap: 18px;
+  margin: 0;
+  padding: 0 0 10px;
+  color: var(--text-3);
+  font: 400 12px/1.2 var(--font-ui);
+}
+#settings .live-keys span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#settings .live-keys i {
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+/* Ce qui fait tourner Moodix : une ligne par moteur, sa version en mono, « À jour » ou son bouton. */
+#settings .engine-line {
+  min-height: 46px;
+}
+#settings .engine-line .settings-row-name small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .engine-version {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+#settings .engine-version:not(:empty) + span:not(:empty)::before {
+  content: ' · ';
+}
+#settings .engine-status:empty {
+  display: none;
+}
+#settings .engine-name .runtime-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-ui);
+}
+#settings .engine-name .runtime-status .dot {
+  width: 6px;
+  height: 6px;
+}
+#settings input#engine-path {
+  width: 100%;
+  min-height: 0;
+  height: 20px;
+  margin-top: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font: 400 12px/20px var(--font-mono);
+}
+#settings input#engine-path:focus-visible {
+  padding: 0 6px;
+  background: var(--set-field);
+  color: var(--text-1);
+}
+#settings .engine-ok {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font: 400 12.5px/1 var(--font-ui);
+}
+#settings .engine-ok:empty {
+  display: none;
+}
+#settings .engine-ok[data-state='ok']::before {
+  content: '✓';
+  color: var(--success);
+}
+#settings .engine-ok[data-state='problem'] {
+  color: var(--warning);
+}
+/* Les journaux : le texte du moteur défile en lui-même, dans sa carte. */
+#settings .engine-logs {
+  max-height: min(440px, calc(100dvh - 330px));
+  margin: 12px 0;
+  overflow: auto;
+  color: var(--text-2);
+  font: 400 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+}
+@media (max-height: 760px) {
+  #settings .live-tiles {
+    padding: 6px 0 4px;
+  }
+  #settings .live-tile-name {
+    margin-bottom: 2px !important;
+  }
+  #settings .live-graph-head {
+    margin-bottom: 3px;
+  }
+  #settings .live-settings > .live-mark,
+  #settings .live-settings > h3 {
+    margin-bottom: 2px;
+  }
+  #settings .live-tile-value {
+    font-size: 14.5px;
+  }
+  #settings .live-graphs {
+    padding: 8px 0 4px;
+  }
+  #settings .live-graph-frame {
+    height: 56px;
+  }
+  #settings .live-graph-foot {
+    margin-top: 3px;
+  }
+  #settings .live-keys {
+    padding-bottom: 4px;
+  }
+  #settings .engine-line {
+    min-height: 38px;
+  }
 }
 /* (0.6.653) Les pièces de la salle (room-pieces.mjs), les mêmes dans Paramètres › Interface et au premier
    lancement. FOND : chaque salle est un petit écran de Moodix dans ses couleurs, celles de la salle elle-même

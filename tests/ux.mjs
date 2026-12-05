@@ -645,11 +645,11 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     for (const where of said) assert.equal(where, token.path, name);
   }
   assert.ok((await read('README.md')).includes(`(**${token.path}**)`), 'README');
-  // Their own llama-server: « Localiser le mien », on the same page as its field (0.6.650), opens its picker.
-  const app = await read('public/app.js'),
-    own = app.slice(app.indexOf("'Localiser le mien'"), app.indexOf('line.append(text, go, own)'));
-  assert.ok(own.includes("own.title = 'Utiliser votre propre llama-server';"), own);
-  assert.ok(own.includes(`document.querySelector('[data-file-kind="engine"]')?.click()`), own);
+  // Their own llama-server: « Localiser le mien » on the line of llama.cpp (0.6.662), beside its field, opens its
+  // picker (the buttons `data-file-kind` of app.js).
+  const row = html.slice(html.indexOf('id="llama-row"'), html.indexOf('</div>', html.indexOf('id="llama-row"')));
+  assert.match(row, /<input id="engine-path"/);
+  assert.match(row, /data-file-kind="engine"[^>]*title="Utiliser votre propre llama-server">.*Localiser le mien<\/button>/);
   // « Moodix Agent » nowhere on a screen: the assistant is « Moodix AI », two lines further too.
   const { readdir } = await import('node:fs/promises');
   for (const name of (await readdir(new URL('../public/', import.meta.url))).filter(file => /\.(m?js|html)$/.test(file)))

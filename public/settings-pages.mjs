@@ -2,7 +2,8 @@
  * (0.6.650) The sub-pages of the settings (parametres-refonte-maquette.md, « Les sous-pages s'ouvrent dans la
  * fenêtre, avec « ‹ Modèles » devant le titre »): in a panel, its pages (`data-settings-page`, '' the tab itself),
  * one shown at a time. A button `data-settings-open="name"` opens one of its panel; `data-settings-back` comes back
- * to the tab, the focus on the button that had opened it. `data-settings-go="tab"` leads to another tab (onGo).
+ * to the tab (or to the sub-page it names, 0.6.662: « Journaux » back to « Ordinateur et moteurs »), the focus on the
+ * button that had opened it. `data-settings-go="tab"` leads to another tab (onGo).
  * onChange(panel, page): told after each change.
  */
 export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} }) {
@@ -18,9 +19,9 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     onChange(panel.dataset.settingsPanel, name);
     if (!focus) return;
     // In a sub-page, the focus on « ‹ onglet »; back, on the button that had opened it.
-    const target = name
-      ? panel.querySelector(`[data-settings-page="${name}"] [data-settings-back]`)
-      : panel.querySelector(`[data-settings-open="${from}"]`);
+    const target =
+      panel.querySelector(`[data-settings-page="${name}"] [data-settings-open="${from}"]`) ||
+      (name ? panel.querySelector(`[data-settings-page="${name}"] [data-settings-back]`) : null);
     target?.focus?.();
   }
 
@@ -29,7 +30,7 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     if (!control || control.disabled) return;
     if (control.dataset.settingsGo) return void onGo(control.dataset.settingsGo);
     const panel = control.closest('[data-settings-panel]');
-    show(panel, 'settingsOpen' in control.dataset ? control.dataset.settingsOpen : '', { focus: true });
+    show(panel, control.dataset.settingsOpen ?? control.dataset.settingsBack ?? '', { focus: true });
   });
 
   return {

@@ -15,6 +15,7 @@ import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
+import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './interface-settings.mjs';
 import { setupHelpTips } from './help-tips.mjs';
 import { HELD_TIP, HELD_WORDS, madeHeld, setupGenerationUI } from './generation-ui.mjs';
@@ -1434,6 +1435,8 @@ function updateControls() {
     state.generating ||
     !state.connected;
   $('settings-stop').hidden = !running;
+  // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
+  if ($('settings').open) showEngines();
   $('settings-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
   $('toggle-engine').disabled =
     state.generationSettingsWorking ||
@@ -1820,64 +1823,102 @@ async function saveToken(token) {
 const COMPONENT_STATES = { missing: 'Manquant', error: 'Problème', off: 'Non utilisé' };
 const LLAMA_WORKING = ['checking', 'downloading', 'unpacking', 'trying', 'switching'];
 const megabytes = bytes => Math.max(1, Math.round((bytes || 0) / 1048576)).toLocaleString('fr-FR') + ' Mo';
-/** The line under the llama.cpp row of the components (made once, filled again). */
+/** (0.6.662) The line of llama.cpp in Application › Ordinateur et moteurs: what it says, and its button. */
 function llamaLine() {
-  const row = $('components-list').querySelector('[data-id="llama"]');
-  if (!row) return null;
-  let line = row.querySelector('.llama-install');
-  if (!line) {
-    line = node('div', 'llama-install');
-    const text = node('span', 'llama-install-text'),
-      go = node('button', 'secondary llama-install-go'),
-      own = node('button', 'text-button llama-install-own', 'Localiser le mien');
-    go.type = 'button';
-    go.hidden = true;
-    // Their own llama-server stays theirs to choose (0.6.650: its field is on the same page, Application ›
-    // Ordinateur et moteurs): the same « Localiser » as the field's.
-    own.type = 'button';
-    own.title = 'Utiliser votre propre llama-server';
-    own.onclick = () => document.querySelector('[data-file-kind="engine"]')?.click();
-    line.append(text, go, own);
-    row.append(line);
+  return { line: $('llama-row'), text: $('llama-note'), go: $('llama-go') };
+}
+/** « b13010 » before « b12977 »: the number of a build of llama.cpp, or 0. */
+const buildNumber = tag => Number(/^b(\d+)$/.exec(String(tag || ''))?.[1] || 0);
+/**
+ * (0.6.662) Whether a llama.cpp more recent than the one in use exists (Léo, 05/12: « ne jamais oublier le bouton »):
+ * then « Mettre à jour » is on its line, on the line « Ordinateur et moteurs » of Application, and a dot at the right
+ * of the tab. Its version is the one of the build Moodix installed, or the one its `--version` said; one that does
+ * not say it (Ollama's) is never compared. Without llama.cpp at all, « Installer ». GitHub is asked at most once an
+ * hour by the server, and a refusal there says nothing here.
+ */
+async function checkLlamaNews() {
+  try {
+    const news = await (await api('llama/news')).json(),
+      installed = state.components?.llama?.version || news.installed || '',
+      missing = state.components?.llama ? state.components.llama.state === 'missing' : !news.engine;
+    state.llamaNews = {
+      ...news,
+      installed,
+      missing,
+      newer: Boolean(news.latest) && buildNumber(news.latest) > buildNumber(installed) && buildNumber(installed) > 0,
+    };
+  } catch {
+    state.llamaNews = null;
   }
-  return { line, text: line.querySelector('.llama-install-text'), go: line.querySelector('.llama-install-go') };
+  const news = state.llamaNews,
+    wanted = Boolean(news && (news.newer || (news.missing && news.latest)));
+  $('engines-llama').hidden = !wanted;
+  $('engines-llama-label').textContent = news?.newer ? 'Mettre à jour llama.cpp' : 'Installer llama.cpp';
+  settingsTabs.mark('application', wanted);
+  showEngines();
 }
 /**
- * Under the llama.cpp row: the official build that fits this computer (its system, its
- * processor, its graphics card), installed or brought up to date in one click: downloaded,
- * checked, tried on the card, then used by the chat model.
+ * The line of llama.cpp: its version, « À jour » or what is newer, and « Mettre à jour » or « Installer »: the
+ * official build that fits this computer (its system, its processor, its graphics card), downloaded, checked, tried
+ * on the card, then used by the chat model.
  */
 async function showLlama() {
-  const parts = llamaLine();
-  if (!parts) return;
-  const { text, go } = parts,
-    current = $('components-list').querySelector('[data-id="llama"] .component-version')?.textContent || '';
+  const { text, go } = llamaLine();
   try {
     const job = await (await api('llama')).json();
     if (LLAMA_WORKING.includes(job.state)) return void followLlama();
     // Just installed (followLlama): what was done stays said, in place of « À jour ».
     const done = state.llamaDone;
     state.llamaDone = '';
-    text.textContent = done || 'Recherche de la version officielle pour cet ordinateur…';
+    await checkLlamaNews();
+    const news = state.llamaNews;
     go.hidden = true;
-    const offer = await (await api('llama/check', {})).json(),
-      best = offer.candidates[0];
-    if (!best) {
-      text.textContent = 'llama.cpp ne publie aucune version pour ce système.';
+    if (!news?.latest) {
+      text.textContent = done || (news?.error ? 'Versions officielles indisponibles pour l’instant' : '');
       return;
     }
-    const upToDate = job.ours && current === offer.tag;
-    text.textContent = upToDate
-      ? done || `À jour : version officielle ${offer.tag}.`
-      : job.ours
-        ? `Version officielle plus récente : ${offer.tag} · ${best.label} (${megabytes(best.size)}).`
-        : `Version officielle pour cet ordinateur : ${offer.tag} · ${best.label} (${megabytes(best.size)}). « Installer » la met à la place du moteur actuel.`;
-    go.textContent = job.ours ? 'Mettre à jour' : 'Installer';
-    go.hidden = upToDate;
+    text.textContent =
+      done ||
+      (news.newer
+        ? `la version ${news.latest} est disponible`
+        : news.missing
+          ? `version officielle pour cet ordinateur : ${news.latest}`
+          : buildNumber(news.installed) >= buildNumber(news.latest)
+            ? 'à jour'
+            : '');
+    go.textContent = job.ours || news.newer ? 'Mettre à jour' : 'Installer';
+    go.title = news.label ? `${news.latest} · ${news.label}${news.size ? ' (' + megabytes(news.size) + ')' : ''}` : '';
+    go.hidden = !(news.newer || news.missing);
     go.onclick = () => void installLlama();
   } catch (error) {
     text.textContent = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
   }
+}
+/**
+ * (0.6.661) The line « Ordinateur et moteurs » of Application: « Tout fonctionne », or what does not, in one line;
+ * under it the card of this computer, and that a llama.cpp more recent is out. « Arrêté » is no problem.
+ */
+function showEngines() {
+  const rows = state.components ?? {},
+    s = state.status ?? {},
+    problems = [];
+  if (s.state === 'error') problems.push('Moodix AI : ' + (s.error || 'son moteur s’est arrêté'));
+  for (const [id, name] of [
+    ['llama', 'llama.cpp'],
+    ['python', 'Moteur de génération'],
+    ['torch', 'PyTorch'],
+  ])
+    if (['missing', 'error'].includes(rows[id]?.state)) problems.push(`${name} : ${rows[id].detail || 'à vérifier'}`);
+  if (s.runner?.state === 'unavailable' && s.runner.error) problems.push('Moteur de génération : ' + s.runner.error);
+  $('engines-state').dataset.state = problems.length ? 'problem' : 'ok';
+  $('engines-said').textContent = problems[0]?.replace(/\.$/, '') || 'Tout fonctionne';
+  const gpu = state.systemInfo?.gpu;
+  $('engines-sub').textContent = [
+    gpu && `${gpu.name} · ${Math.round(gpu.memory / 1024 ** 3)} Go`,
+    state.llamaNews?.newer && 'une mise à jour de llama.cpp est sortie',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 async function installLlama() {
   const parts = llamaLine();
@@ -1935,40 +1976,69 @@ async function followLlama() {
     state.followingLlama = false;
   }
 }
-/** The versions of the programs Atelier runs on (GET /api/components), once per opening of the tab. */
+/**
+ * The versions of the programs Moodix runs on (GET /api/components), once per opening of the settings, when
+ * Application shows (0.6.661): « Ce qui fait tourner Moodix », one line an engine (llama.cpp, the one of the
+ * dictation, the generation engine and its libraries, Moodix), and the line « Ordinateur et moteurs ».
+ */
 async function checkComponents({ again = false } = {}) {
   if (state.checkingComponents || (!again && state.componentsSession === state.settingsSession)) return;
   state.componentsSession = state.settingsSession;
   state.checkingComponents = true;
-  $('components-status').textContent = 'Lecture des versions…';
+  $('components-status').hidden = true;
   try {
     // Versions read for an earlier opening are still true: they are shown all the same.
-    const result = await (await api('components')).json();
+    const result = await (await api('components')).json(),
+      rows = (state.components = Object.fromEntries(result.components.map(row => [row.id, row])));
     if (!state.updateAvailable) $('settings-version').textContent = result.version;
-    $('components-list').replaceChildren(
-      ...result.components.map(component => {
-        const row = node('li', 'component-row');
-        row.dataset.state = component.state;
-        row.dataset.id = component.id;
-        const name = node('div', 'component-name');
-        name.append(node('strong', '', component.name));
-        if (component.detail) name.append(node('span', 'component-detail', component.detail));
-        const version = node('span', 'component-version', component.version || '—');
-        row.append(name, version);
-        if (COMPONENT_STATES[component.state])
-          row.append(node('span', 'component-state', COMPONENT_STATES[component.state]));
-        return row;
-      }),
-    );
-    const problems = result.components.filter(component => ['missing', 'error'].includes(component.state)).length;
-    $('components-status').textContent = problems
-      ? problems + (problems > 1 ? ' composants demandent' : ' composant demande') + ' votre attention.'
-      : '';
+    const said = row => COMPONENT_STATES[row?.state] || '';
+    // llama.cpp: its version (or what is wrong with it); « Localiser le mien » and « Mettre à jour » on its line.
+    $('llama-version').textContent = rows.llama?.version || '';
+    $('llama-note').textContent = rows.llama?.version ? '' : rows.llama?.detail || '';
+    // The generation engine: Python and its libraries in one line, which follow the version of Moodix.
+    const python = rows.python,
+      versions = [
+        python?.version && 'Python ' + python.version,
+        rows.torch?.version && 'PyTorch ' + rows.torch.version,
+        /^CUDA /.test(rows.torch?.detail || '') && rows.torch.detail,
+        rows.diffusers?.version && 'Diffusers ' + rows.diffusers.version,
+        rows.transformers?.version && 'Transformers ' + rows.transformers.version,
+      ].filter(Boolean);
+    $('python-versions').textContent = versions.length ? versions.join(' · ') : python?.detail || '';
+    const engineRows = [python, rows.torch, rows.diffusers, rows.transformers].filter(Boolean),
+      wrong = engineRows.find(row => ['missing', 'error'].includes(row.state));
+    $('python-state').textContent = wrong ? said(wrong) : engineRows.length ? 'À jour' : '';
+    $('python-state').dataset.state = wrong ? 'problem' : 'ok';
+    if (wrong && versions.length) $('python-state').title = `${wrong.name} : ${wrong.detail || said(wrong)}`;
+    // Moodix: its version, Node.js; its update is at the bottom left.
+    $('moodix-versions').textContent = [result.version, rows.node?.version && 'Node.js ' + rows.node.version]
+      .filter(Boolean)
+      .join(' · ');
+    $('moodix-state').textContent = state.updateAvailable ? 'Mise à jour en bas à gauche' : 'À jour';
+    $('moodix-state').dataset.state = state.updateAvailable ? 'news' : 'ok';
+    void showDictationEngine();
+    showEngines();
     void showLlama();
   } catch (error) {
     $('components-status').textContent = error.message;
+    $('components-status').hidden = false;
   } finally {
     state.checkingComponents = false;
+  }
+}
+/** (0.6.662) The llama.cpp of the dictation, its own: its build, where it runs, or that its model is not here. */
+async function showDictationEngine() {
+  try {
+    const said = await (await api('dictation')).json(),
+      place = { cpu: 'processeur', gpu: 'carte graphique' }[said.engine?.place] || '';
+    $('dictation-engine').textContent = said.installed
+      ? [said.engine?.build, said.model?.name, place ? 'en marche sur le ' + place : 'arrêté'].filter(Boolean).join(' · ')
+      : 'Pas encore installé : Paramètres › Moodix AI › Dictée';
+    $('dictation-engine-state').textContent = said.engine?.error ? 'Problème' : said.installed ? 'À jour' : '';
+    $('dictation-engine-state').dataset.state = said.engine?.error ? 'problem' : 'ok';
+    if (said.engine?.error) $('dictation-engine-state').title = said.engine.error;
+  } catch {
+    /* Said again at the next opening. */
   }
 }
 
@@ -2343,6 +2413,10 @@ async function refreshTrash() {
     }),
   );
   $('history-trash-empty').hidden = items.length > 0;
+  // (0.6.661) On its line of Application, how many wait there.
+  $('history-trash-count').textContent = items.length
+    ? `${items.length} ${items.length > 1 ? 'conversations' : 'conversation'} · vidées après 30 jours`
+    : 'Vide';
 }
 async function restoreFromTrash(item) {
   try {
@@ -2388,6 +2462,8 @@ function openSettings() {
   // for at the launch, and again here when the last look is ten minutes old.
   void showCloudAmount();
   if (Date.now() - (state.updatesChecked || 0) > 600000) void checkUpdates({ refresh: true });
+  // (0.6.662) A llama.cpp more recent: a dot at the right of Application, its button on the line of the engines.
+  void checkLlamaNews();
   // The bin of the history, read each time (0.6.103).
   void refreshTrash();
   // (0.6.479) The Hugging Face token: its field is in « Modèles › Fichiers » since 0.6.119, and its state (« Jeton
@@ -5504,6 +5580,11 @@ const settingsTabs = setupSettingsTabs({
     // (0.6.650) A tab chosen shows its own page, never a sub-page left open in it.
     settingsPages.open(name);
     $('settings').dataset.tab = name;
+    // (0.6.661) Application: the line of the engines says how they are (the versions read once a session).
+    if (name === 'application' && $('settings').open) {
+      void checkComponents();
+      void loadSystemInfo();
+    }
   },
   // A tab chosen while searching: the search is left for it.
   onLeaveSearch: () => settingsSearch.reset(),
@@ -5519,9 +5600,25 @@ const settingsPages = setupSettingsPages({
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
     if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
+    // (0.6.663) The computer, live, measured only while its page is open.
+    if (panel === 'application' && page === 'systeme' && $('settings').open) void computerLive.open();
+    else if (computerLive.running) computerLive.close();
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
 });
+// (0.6.663) « Votre ordinateur · en direct » (computer-live.mjs).
+const computerLive = setupComputerLive({ $, node, api });
+/** (0.6.661) What this computer is (its card for the line of the engines): read once a session. */
+async function loadSystemInfo() {
+  if (state.systemSession === state.settingsSession) return;
+  state.systemSession = state.settingsSession;
+  try {
+    state.systemInfo = await (await api('system?brief=1')).json();
+    showEngines();
+  } catch {
+    /* Said again at the next opening. */
+  }
+}
 const settingsSearch = setupSettingsSearch({
   dialog: $('settings'),
   input: $('settings-search'),
@@ -5566,6 +5663,8 @@ const interfaceUI = setupInterfaceSettings({ $, node, api });
 $('settings').addEventListener('close', () => interfaceUI.revert());
 // Closed during a work (0.6.81): the miniature leaves their foot for its corner at once.
 $('settings').addEventListener('close', () => state.miniature && syncMiniature());
+// (0.6.663) Closed: the computer is no longer measured.
+$('settings').addEventListener('close', () => computerLive.close());
 const projectUI = setupProjectNavigation({
   $,
   state,
@@ -6321,6 +6420,11 @@ $('settings-form').onsubmit = event => {
 };
 $('toggle-engine').onclick = () => toggleEngine();
 $('settings-stop').onclick = () => toggleEngine(true);
+// (0.6.662) « Mettre à jour llama.cpp » on the line of the engines: on the line of llama.cpp, where it goes on.
+$('engines-llama').onclick = () => {
+  settingsPages.open('application', 'systeme');
+  void installLlama();
+};
 $('notice-close').onclick = () => notice('');
 $('prompt').oninput = resizePrompt;
 $('prompt').onkeydown = event => {

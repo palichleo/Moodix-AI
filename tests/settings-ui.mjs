@@ -155,6 +155,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     // (0.6.650) The sub-pages and the amount of the cloud.
     setupSettingsPages: () => ({ open() {}, reset() {}, page: () => '' }),
     cloudAmount: async () => '0,00 $',
+    // (0.6.663) The computer, live: never measured here.
+    setupComputerLive: () => ({ open: async () => {}, close() {}, running: false }),
     setupInterfaceSettings: () => ({ load() {}, dirty: () => false, save: async () => {}, revert() {} }),
     // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
     DICTATING,
