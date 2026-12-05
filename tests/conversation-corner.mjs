@@ -224,12 +224,32 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   const { readFile } = await import('node:fs/promises');
   const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
-  // Its slot in the top bar, between the logo and Chat · Studio · Archives; the Archives keep theirs.
+  // Its slot in the top bar, between the logo and Chat · Studio · Archives. (0.6.810, Léo le 05/12) The Archives use it
+  // too: the same place, the same size, the same look as in the Studio (it was lower there, 34 px, in their head).
   assert.match(html, /<\/a><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
-  assert.match(app, /const slot = \$\(state\.view === 'library' \? 'library-agent' : 'top-agent'\);/);
-  // Shown in the Studio only; in the window of Moodix (the logo of the page hidden), at the edge of the blocks.
-  assert.match(css, /body:not\(\[data-view='studio'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/);
+  assert.match(app, /function placeCorner\(\) \{\n  const slot = \$\('top-agent'\);\n/);
+  assert.doesNotMatch(app, /\$\([^)]*'library-agent'/);
+  // Shown in the Studio and in the Archives, never in the Chat; in the window of Moodix (the logo of the page hidden),
+  // at the edge of the blocks. The head of the Archives, which holds nothing any more, takes no room.
+  assert.match(
+    css,
+    /body:not\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/,
+  );
+  assert.match(
+    css,
+    /html\[data-fenetre\] body:is\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-brand \{\n  display: none;/,
+  );
+  assert.match(css, /#library-view > \.library-head:has\(> #library-agent:empty\) \{\n  display: none;/);
   assert.match(css, /html\[data-fenetre\] \.top-bar > \.top-agent \{\n  max-width: calc\(100% \+ 12px\);\n  margin-left: -12px;/);
+  // (0.6.810) No rule gives the pill another size out of the bar: one look, wherever the page is.
+  assert.doesNotMatch(css, /\.library-head[^{]*\.conv-(pill|dictate)/);
+  // (0.6.810) The microphone alone in the middle of its button (it sat 2 px to the right: 11 px at its left, 7 at its
+  // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
+  assert.match(
+    css,
+    /\.top-agent \.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.top-agent \.conv-dictate:has\(> :nth-child\(2\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
+  );
+  assert.doesNotMatch(css, /\.conv-(dictate|pill)[^{]*svg[^{]*\{[^}]*(translate|transform)/);
   // 36 px high as the capsule at the right, the words in 14 px (the planche).
   assert.match(css, /\.top-agent :is\(\.conv-pill, \.conv-dictate, \.conv-dictate-cancel\) \{\n  height: 36px;/);
   assert.match(css, /\.top-agent \.conv-pill \{\n  gap: 10px;\n  min-width: 0;\n  padding: 0 14px 0 11px;\n  font-size: 14px;/);

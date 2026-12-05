@@ -3698,23 +3698,47 @@ try {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // (0.6.711, planche ConvPastille) In the Studio, in the row of Chat · Studio · Archives, after the logo, 36 px as the
-    // capsule at the right; in the Archives, at the top left of the page, 34 px.
-    const corner = (view, high = 34) => `(() => {
-      const pill = document.querySelector('#${view} .conv-corner > .conv-pill#agent-open'),
+    // capsule at the right. (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the
+    // Archives the same to the pixel: its place, its size, its look, read in both and compared; the microphone in the
+    // middle of its button when it is alone (it sat 2 px to the right), at 11 px of its edge with its picture.
+    const CORNER = `(() => {
+      const pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open'),
         mic = pill?.parentElement.querySelector('.conv-dictate');
-      if (!pill || !mic || !pill.getClientRects().length) return 'pas de pastille';
-      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect(), places = document.querySelector('.top-places').getBoundingClientRect();
-      if (a.left > 110 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
-      if (${high} === 36 && (Math.abs(a.top + a.height / 2 - (places.top + places.height / 2)) > 1 || b.right >= places.left))
-        return 'la pastille n’est pas dans la rangée de Chat · Studio · Archives';
-      if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write')) return 'le champ de l’arrangeur est encore dans le fil';
-      if (Math.round(a.height) !== ${high} || Math.round(b.height) !== ${high}) return 'la pastille ou la dictée ne fait pas ${high} px';
-      if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) return 'sans nom';
-      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
-      return '';
+      if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
+      const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic),
+        places = box(document.querySelector('.top-places')), capsule = box(document.querySelector('.top-capsule')),
+        icon = box(mic.firstElementChild), look = mic.children[1] ? box(mic.children[1]) : null,
+        middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
+        style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
+      let wrong = '';
+      if (a.left > 110 || b.left < a.right) wrong = 'la pastille n’est pas en haut à gauche';
+      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1 || b.right >= places.left)
+        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, face au modèle';
+      else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
+        wrong = 'le champ de l’arrangeur est encore dans le fil';
+      else if (Math.round(a.height) !== 36 || Math.round(b.height) !== 36) wrong = 'la pastille ou la dictée ne fait pas 36 px';
+      else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
+      else if (Math.abs(middle(icon) - middle(b)) > 0.5) wrong = 'le micro n’est pas au milieu de la hauteur de son bouton';
+      else if (!look && Math.abs(centre(icon) - centre(b)) > 0.5)
+        wrong = 'le micro seul est à ' + (centre(icon) - centre(b)) + ' px du milieu de son bouton';
+      else if (look && (Math.abs(icon.left - b.left - 12) > 0.5 || Math.abs(b.right - look.right - 8) > 0.5 ||
+        Math.abs(middle(look) - middle(b)) > 0.5))
+        wrong = 'le micro et son image ne sont pas à leur place dans le bouton';
+      else if (document.documentElement.scrollHeight > innerHeight + 1) wrong = 'la page défile';
+      const round = value => Math.round(value * 100) / 100;
+      return {
+        wrong,
+        look: Boolean(look),
+        at: [a.left, a.top, a.width, a.height, b.left, b.top, b.width, b.height, icon.left, icon.top].map(round).join(' ') + ' · ' +
+          [style.fontSize, style.borderRadius, style.backgroundColor, style.borderTopColor, style.color, style.padding,
+            micStyle.backgroundColor, micStyle.borderRadius, micStyle.borderTopColor].join(' '),
+      };
     })()`;
+    /** The page shown is `name`, its move over. */
+    const arrived = name =>
+      until(() => js(`document.body.dataset.view === '${name}' && !document.documentElement.dataset.viewMove`), 4000);
     await run(
-      'Conversation : la pastille et la dictée en haut à gauche du Studio et des Archives, pas dans le Chat',
+      'Conversation : la pastille et la dictée à la même place dans le Studio et les Archives, pas dans le Chat',
       async () => {
         // (A window of a take left open by the steps before: closed, as Échap would.)
         await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
@@ -3724,19 +3748,38 @@ try {
         await wait(300);
       },
       async () => {
-        const wrong = [];
-        for (const [width, height] of sizes) {
-          await viewport(width, height);
-          await wait(250);
-          const said = await js(corner('top-agent', 36));
-          if (said) wrong.push(`Studio ${width} × ${height} : ${said}`);
-        }
-        await click('#library-open');
-        await wait(700);
-        const archives = await js(corner('library-agent'));
-        if (archives) wrong.push('Archives : ' + archives);
+        const wrong = [],
+          framed = await js(`document.documentElement.dataset.fenetre ?? ''`);
+        // (The pointer away from the bar: under it, the pill is lighter.)
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        // In a browser, then in the window of Moodix (its logo hidden); at the sizes of the screens and of his window.
+        for (const frame of ['', 'cadre'])
+          for (const [width, height] of [[1280, 720], [1270, 675], [1158, 675], [1912, 1020]]) {
+            await js(`(() => { const root = document.documentElement;
+              if (${JSON.stringify(frame)}) root.dataset.fenetre = ${JSON.stringify(frame)}; else delete root.dataset.fenetre; })()`);
+            await viewport(width, height);
+            const where = `${frame ? 'fenêtre de Moodix, ' : ''}${width} × ${height}`,
+              seen = {};
+            for (const [name, button] of [['studio', '#studio-open'], ['library', '#library-open']]) {
+              await click(button);
+              await arrived(name);
+              await wait(200);
+              seen[name] = await js(CORNER);
+              if (seen[name].wrong) wrong.push(`${name === 'studio' ? 'Studio' : 'Archives'}, ${where} : ${seen[name].wrong}`);
+            }
+            if (seen.studio.look === seen.library.look && seen.studio.at !== seen.library.at)
+              wrong.push(`${where} : la pastille et la dictée changent du Studio (${seen.studio.at}) aux Archives (${seen.library.at})`);
+            // The Archives under the bar: their panel of filters where the head was, whole in the page.
+            const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
+              return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
+            if (filters[0] < 72 || filters[0] > 100 || filters[1] < 0)
+              wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
+          }
+        await js(`(() => { const root = document.documentElement;
+          if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; })()`);
+        await viewport(1280, 720);
         await click('#chat-open');
-        await wait(600);
+        await arrived('chat');
         if (await js(`Boolean(document.querySelector('#agent-open')?.getClientRects().length)`))
           wrong.push('la pastille se voit dans le Chat');
         for (const what of wrong) problems.push([step, 'état', what]);
@@ -3860,7 +3903,7 @@ try {
           const iris = shown('.room-iris');
           root.dataset.lighting = before;
           return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
-            && !document.querySelector('#library-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
+            && !document.querySelector('#top-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
             && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
             && !iris && shown('.room-archives') && shown('.room-grain');
         })()`),
@@ -4366,7 +4409,8 @@ try {
           await js(`(async () => {
             const view = document.getElementById('library-view'),
               sheet = view.querySelector(':scope > .library-creations'),
-              head = () => Math.round(view.querySelector(':scope > .library-head').getBoundingClientRect().top),
+              // (0.6.810) Its head is the panel of filters and the line above the sheet: the pill is in the top bar.
+              head = () => Math.round(view.querySelector(':scope > .library-line').getBoundingClientRect().top),
               before = head();
             sheet.scrollTop = sheet.scrollHeight;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

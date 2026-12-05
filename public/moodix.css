@@ -28227,11 +28227,16 @@ html[data-fenetre] .top-bar > .top-agent {
   max-width: calc(100% + 12px);
   margin-left: -12px;
 }
-html[data-fenetre] body[data-view='studio'] .top-bar > .top-brand {
+html[data-fenetre] body:is([data-view='studio'], [data-view='library']) .top-bar > .top-brand {
   display: none;
 }
-body:not([data-view='studio']) .top-bar > .top-agent,
+/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; jamais dans le Chat. */
+body:not([data-view='studio'], [data-view='library']) .top-bar > .top-agent,
 .top-bar > .top-agent:empty {
+  display: none;
+}
+/* La tête des Archives ne tient plus rien : sa place rendue au panneau des filtres et à la planche. */
+#library-view > .library-head:has(> #library-agent:empty) {
   display: none;
 }
 .top-agent .conv-corner {
@@ -28246,8 +28251,15 @@ body:not([data-view='studio']) .top-bar > .top-agent,
   padding: 0 14px 0 11px;
   font-size: 14px;
 }
+/* (0.6.810) Le micro seul, au milieu de son carré (il était 2 px à droite) ; avec l'image de ce qu'on regarde, le
+   micro à 11 px du bord, l'image à 7 px de l'autre. Centré par la mise en page, jamais déplacé. */
 .top-agent .conv-dictate {
+  justify-content: center;
   gap: 9px;
+  min-width: 36px;
+  padding: 0;
+}
+.top-agent .conv-dictate:has(> :nth-child(2)) {
   padding: 0 7px 0 11px;
 }
 .top-agent .conv-dictate-cancel {

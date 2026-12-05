@@ -7452,9 +7452,10 @@ let done = null,
 /**
  * (0.6.602) The pill and the dictation in the corner of the page shown: the Studio, the Archives. (0.6.711, planche
  * ConvPastille, Léo le 05/12) In the Studio, at the top left, in the row of Chat · Studio · Archives (#top-agent).
+ * (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the Archives too: the same place.
  */
 function placeCorner() {
-  const slot = $(state.view === 'library' ? 'library-agent' : 'top-agent');
+  const slot = $('top-agent');
   if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
 }
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
