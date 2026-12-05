@@ -6,9 +6,10 @@
  *   old for it, the download started once it is updated. Nothing advised (the table holds only what its publisher puts
  *   out): the block is not shown.
  * - three gestures (0.6.790), each a row clicked whole: « Un fichier .gguf » (app.js, addLLM: the window of the
- *   system, the file added at once), its folder an icon beside it; « Un compte », leading to Paramètres › Cloud where
- *   an account is connected (0.6.730), whose « ‹ » comes back here; « Un serveur à une adresse » (the editor of
- *   « Autre service », remote-llm-ui.mjs). What is connected already is in « Vos LLM », not repeated here.
+ *   system, the file added at once), its folder an icon beside it; « Un compte », a sub-page of Moodix AI where an
+ *   account is connected (0.6.791, app.js openAccountPage: the fiches of remote-llm-ui.mjs; before, a page of
+ *   Paramètres › Cloud), whose « ‹ » comes back here; « Un serveur à une adresse » (the editor of « Autre service »,
+ *   remote-llm-ui.mjs). What is connected already is in « Vos LLM », not repeated here.
  */
 const POLL_MS = 700;
 const LLAMA_WORKING = ['checking', 'downloading', 'unpacking', 'trying', 'switching'];
@@ -167,7 +168,7 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
     void follow();
   }
 
-  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Un compte » leads there.
+  // (0.6.791) « Un compte »: the page of the accounts, in Moodix AI (the page says where: app.js).
   if ($('llm-add-account')) $('llm-add-account').onclick = () => onAddAccount();
 
   return { load, paint, view: () => view };

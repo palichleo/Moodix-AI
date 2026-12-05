@@ -35,7 +35,15 @@ const deferred = () => {
   return { promise, resolve, reject };
 };
 
-async function settingsUI({ request, refresh = async () => {}, saved = () => {}, confirm = () => true, miniature = null } = {}) {
+async function settingsUI({
+  request,
+  refresh = async () => {},
+  saved = () => {},
+  confirm = () => true,
+  miniature = null,
+  // (0.6.791) A test's own pieces of the page, in place of those below (the sub-pages, the remote models).
+  pieces = {},
+} = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const nodes = new Map();
   const $ = id => {
@@ -63,6 +71,7 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
         replaceChildren(...children) {
           this.children = children;
         },
+        contains: () => false,
         focus() {},
         close() {
           this.open = false;
@@ -255,11 +264,12 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       if (call.route === 'gallery/persist') return Response.json({});
       throw new Error('Unexpected route ' + call.route);
     },
+    ...pieces,
   };
   const application = source.slice(0, source.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(
     application +
-      '\nthis.app = { state, tokenKnown, openSettings, saveConfiguration, changePreferences, persistConversation, refreshHistory, updateControls, refreshStatus, applyModelLibrary, addLLM, saveLLM, removeLLM, cancelLLM, modelDraft, modelEditorDirty, chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication: typeof shutdownApplication === "function" ? shutdownApplication : null };',
+      '\nthis.app = { state, tokenKnown, openSettings, saveConfiguration, changePreferences, persistConversation, refreshHistory, updateControls, refreshStatus, applyModelLibrary, addLLM, saveLLM, removeLLM, cancelLLM, modelDraft, modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication: typeof shutdownApplication === "function" ? shutdownApplication : null };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -782,6 +792,108 @@ test('(0.6.790) « Un fichier .gguf » asks for the file and adds it at once: no
   for (const route of ['models/add', 'models/select', 'settings']) assert.equal(asked(route).length, 0, route);
   ui.$('settings-close').onclick();
   assert.equal(ui.$('settings-unsaved').open, false, 'nothing waits for « Enregistrer »');
+});
+test('(0.6.791) the page of an account is a page of Moodix AI: no gesture there leads to another tab', async () => {
+  const accounts = [
+    { id: 'chatgpt', name: 'ChatGPT', connected: false },
+    { id: 'openrouter', name: 'OpenRouter', connected: false },
+  ];
+  const shown = [],
+    tabs = [];
+  let page = '',
+    remote,
+    pages;
+  const ui = await settingsUI({
+    pieces: {
+      setupSettingsPages: options => {
+        pages = options;
+        return {
+          open(panel, name = '') {
+            shown.push([panel, name]);
+            page = name;
+          },
+          reset() {},
+          page: () => page,
+        };
+      },
+      setupSettingsTabs: () => ({
+        select: name => tabs.push(name),
+        matches() {},
+        mark() {},
+        opened() {},
+        current: () => 'ai',
+      }),
+      setupRemoteModels: options => {
+        remote = options;
+        return {
+          load: async () => ({}),
+          rows: () => [],
+          dirty: () => false,
+          save: async () => true,
+          select: async () => true,
+          lock() {},
+          accounts: () => accounts,
+          // The fiches of remote-llm-ui.mjs: those still to connect, or the one named.
+          fiches: id =>
+            accounts
+              .filter(item => (id ? item.id === id : !item.connected))
+              .map(item => ({ dataset: { account: item.id } })),
+        };
+      },
+    },
+  });
+  await ui.open();
+  ui.$('settings').dataset.tab = 'ai';
+  const cards = () => ui.$('llm-account-cards').children.map(item => item.dataset.account),
+    head = () => [ui.$('account-title').textContent, ui.$('account-back-name').textContent, ui.$('account-back').title];
+
+  // « Un compte » of Ajouter un LLM: a page of Moodix AI, the accounts still to connect, « ‹ Ajouter un LLM ».
+  ui.openAccountPage();
+  assert.deepEqual(shown.at(-1), ['ai', 'compte']);
+  assert.deepEqual(head(), ['Un compte', 'Ajouter un LLM', 'Revenir à Ajouter un LLM']);
+  assert.deepEqual(cards(), ['chatgpt', 'openrouter']);
+  // A sign-in begun, a key asked: the fiches drawn again, the page stays.
+  const before = ui.$('llm-account-cards').children[0];
+  remote.onChange();
+  assert.deepEqual([page, cards()], ['compte', ['chatgpt', 'openrouter']]);
+  assert.notEqual(ui.$('llm-account-cards').children[0], before);
+  // Connected there: back to « Vos LLM », its line the one shown.
+  accounts[1].connected = true;
+  remote.onChange();
+  assert.deepEqual(shown.at(-1), ['ai', '']);
+  assert.equal(ui.state.llmFound.key, 'openrouter');
+  assert.equal(ui.state.accountPage, null);
+
+  // « Réglages » of a LLM CLOUD of the list: its fiche alone, in Moodix AI, « ‹ Moodix AI ».
+  remote.onAccount('openrouter');
+  assert.deepEqual(shown.at(-1), ['ai', 'compte']);
+  assert.deepEqual(head(), ['OpenRouter', 'Moodix AI', 'Revenir à Moodix AI']);
+  assert.deepEqual(cards(), ['openrouter']);
+  // Another account connected meanwhile is not what was asked there: its fiche stays.
+  ui.state.llmFound = null;
+  accounts[0].connected = true;
+  remote.onChange();
+  assert.deepEqual([page, cards(), ui.state.llmFound], ['compte', ['openrouter'], null]);
+  accounts[0].connected = false;
+  // The account left from its fiche (« Se déconnecter »): its line is gone, back to the list.
+  accounts[1].connected = false;
+  remote.onChange();
+  assert.deepEqual(shown.at(-1), ['ai', '']);
+  assert.equal(ui.state.accountPage, null);
+  // A name that is no account opens nothing.
+  const count = shown.length;
+  remote.onAccount('service:s1');
+  assert.equal(shown.length, count);
+
+  // The page left for another tab: an account connected there afterwards (Paramètres › Cloud) leads nowhere.
+  ui.openAccountPage();
+  pages.onChange('cloud', '');
+  ui.state.llmFound = null;
+  accounts[0].connected = true;
+  remote.onChange();
+  assert.equal(ui.state.llmFound, null);
+  assert.deepEqual(tabs, [], 'no tab chosen by any of these gestures');
+  assert.equal(shown.every(([panel]) => panel === 'ai'), true);
 });
 test('saving an LLM retains unrelated global drafts and uses the edited name and paths', async () => {
   let pair;

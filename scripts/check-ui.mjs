@@ -6756,20 +6756,37 @@ try {
     js(`${aiPage('')} && [...document.querySelectorAll('#llm-list > .llm-row .llm-name')].filter(name => name.textContent === 'Essai-Q4').length === 1 &&
       Boolean(document.querySelector('#llm-list > .llm-row.is-found'))`), { within: 4000 });
   await reached();
-  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Un compte » leads to its page there. (0.6.790)
-  // That page then holds the accounts that bring a LLM only, and its « ‹ » is named « Ajouter un LLM » and leads back
-  // to the row clicked: never to a page of Cloud that was not passed by.
-  await run('Moodix AI : « Un compte » mène à Cloud › Ajouter un compte, « ‹ Ajouter un LLM »', async () => {
+  // (0.6.791) « Un compte » opens a sub-page of Moodix AI (before, a page of Paramètres › Cloud: the bar at the left
+  // went to another tab): the fiches of the accounts still to connect (remote-llm-ui.mjs, the pieces Cloud takes too),
+  // a name, a few words and its button each, no round, no field; its « ‹ » named « Ajouter un LLM » leads back to the
+  // row clicked. None of its buttons is clicked here (they open the browser, or install a library).
+  const aiTab = `document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'ai'`;
+  await run('Moodix AI : « Un compte » ouvre sa page dans Moodix AI, les trois comptes, « ‹ Ajouter un LLM »', async () => {
     await click('#llm-add-open');
     return click('#llm-add-account');
   }, () =>
-    js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'cloud' &&
-      document.getElementById('settings-panel-cloud').dataset.page === 'add' &&
-      /ChatGPT/.test(document.getElementById('cloud-add').textContent) && !/Runware|Hugging Face/.test(document.getElementById('cloud-add').textContent) &&
-      document.activeElement?.matches('#cloud-add .settings-back') && document.activeElement.textContent.trim() === 'Ajouter un LLM'`), { within: 2500 });
-  await run('Moodix AI : « ‹ Ajouter un LLM » ramène à la ligne « Un compte »', () => click('#cloud-add .settings-back'), () =>
-    js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'ai' && ${aiPage('ajout')} &&
-      document.activeElement?.id === 'llm-add-account'`), { within: 2500 });
+    js(`(() => {
+      const cards = document.getElementById('llm-account-cards'), fiches = [...cards.children], back = document.getElementById('account-back');
+      return ${aiTab} && ${aiPage('compte')} && document.getElementById('account-title').textContent === 'Un compte' &&
+        fiches.map(fiche => fiche.dataset.account).join() === 'chatgpt,claude,openrouter' &&
+        fiches.map(fiche => fiche.querySelector('.llm-fiche-name').textContent).join('|') === 'ChatGPT|Claude|OpenRouter' &&
+        fiches.every(fiche => fiche.querySelector('.llm-fiche-said').textContent.length > 10 &&
+          fiche.querySelectorAll('.provider-actions button').length === 1 &&
+          Math.round(fiche.querySelector('.provider-actions button').getBoundingClientRect().height) === 32) &&
+        !cards.querySelector('.llm-pick, input') && !cards.classList.contains('is-one') &&
+        back.textContent.trim() === 'Ajouter un LLM' && back.getAttribute('aria-label') === 'Revenir à Ajouter un LLM' &&
+        document.activeElement === back;
+    })()`), { within: 2500 });
+  await run('Moodix AI : « ‹ Ajouter un LLM » ramène à la ligne « Un compte », sans quitter l’onglet', () => click('#account-back'), () =>
+    js(`${aiTab} && ${aiPage('ajout')} && document.activeElement?.id === 'llm-add-account' &&
+      document.getElementById('settings-panel-cloud').hidden`), { within: 2500 });
+  // Échap leaves it as its « ‹ ». (Paramètres › Cloud keeps its own pages, « ‹ Cloud », everything that is added:
+  // « Cloud : sans compte… » above, and tests/cloud-settings.mjs.)
+  await run('Moodix AI : Échap dans la page d’un compte, retour à Ajouter un LLM', async () => {
+    if (!(await click('#llm-add-account')) || !(await js(aiPage('compte')))) return false;
+    await key('Escape', 'Escape', 27);
+    return true;
+  }, () => js(`${aiTab} && ${aiPage('ajout')} && document.activeElement?.id === 'llm-add-account'`), { within: 2500 });
   await run('Moodix AI : un serveur à une adresse, sa liste habillée', () => click('#add-api'), () =>
     js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
       Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select')) &&
@@ -6842,6 +6859,8 @@ try {
     ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],
     ['ajout', `document.getElementById('llm-add-open').click();`],
     ['adresse', `document.getElementById('llm-add-open').click(); document.getElementById('add-api').click();`],
+    // (0.6.791) The page of the accounts, a sub-page of Moodix AI.
+    ['compte', `document.getElementById('llm-add-open').click(); document.getElementById('llm-add-account').click();`],
     ['dictee', `document.getElementById('dictation-open').click();`],
   ];
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
