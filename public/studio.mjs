@@ -441,6 +441,8 @@ const FRAME = { width: 264, height: 176 };
 const TOOLS_TTL_MS = 60000;
 // (0.6.773) The cases and the Caméra under the prompt: they scroll in themselves when the panel is too short.
 const INPUTS = '#studio-view .studio-block.is-input .studio-inputs';
+// (0.6.775) The text of the prompt, which fades at its foot only while text is left under it.
+const PROMPT_TEXT = '#studio-view .studio-block.is-input .studio-prompt-field > textarea';
 // (0.6.102) What scrolls in itself in the Studio, kept where it was from one drawing to the next:
 // the column of Entrée (the block, moodix.css) and the body of Réglages (0.6.98).
 const SCROLLED = [
@@ -11267,17 +11269,21 @@ export function setupStudio({
    * (moodix.css, is-more), said again as they scroll and as the panel changes height. Said at once on each drawing, so
    * that nothing blinks while a take is made.
    */
-  let inputsWatch = null;
-  function moreBelow(zone) {
-    inputsWatch?.disconnect();
-    inputsWatch = null;
+  // (0.6.775) The text of the prompt too: its foot fades only while text is left under it (moodix.css), said again as
+  // it is written in (the keys, the dictation, a prompt improved, a proposal set), as it scrolls and changes height.
+  const moreWatches = new Map();
+  function moreBelow(zone, key = 'inputs') {
+    moreWatches.get(key)?.disconnect();
+    moreWatches.delete(key);
     if (!zone?.classList) return;
     const say = () => zone.classList.toggle('is-more', zone.scrollTop + zone.clientHeight < zone.scrollHeight - 1);
     say();
     zone.addEventListener?.('scroll', say, { passive: true });
+    if (key === 'prompt') zone.addEventListener?.('input', say);
     if (typeof ResizeObserver === 'function') {
-      inputsWatch = new ResizeObserver(say);
-      inputsWatch.observe(zone);
+      const watch = new ResizeObserver(say);
+      watch.observe(zone);
+      moreWatches.set(key, watch);
     }
   }
   function render() {
@@ -11376,6 +11382,7 @@ export function setupStudio({
       if (block) block.scrollTop = tops[at];
     });
     moreBelow(document.querySelector?.(INPUTS));
+    moreBelow(document.querySelector?.(PROMPT_TEXT), 'prompt');
     if (working) progress();
     // Nothing made any more: the Flux leaves with its frame.
     else if (flux) {

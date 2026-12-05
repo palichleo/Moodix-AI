@@ -375,6 +375,11 @@ const PANEL_FIT = `(() => {
       inner = prompt.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
     if (inner < 2 * parseFloat(style.lineHeight) - 1)
       found.push('le prompt n’a que ' + Math.round(inner) + ' px de texte');
+    // (0.6.775) Its text at full ink while all of it is in sight; its foot fades only while text is left under it.
+    const mask = style.maskImage || style.webkitMaskImage || 'none',
+      more = prompt.scrollTop + prompt.clientHeight < prompt.scrollHeight - 1;
+    if (!prompt.parentElement.matches('.is-folded.is-cut') && (mask !== 'none') !== more)
+      found.push(more ? 'le prompt sans fondu, du texte caché dessous' : 'le prompt estompé, tout son texte en vue');
   }
   const overlaps = (where, list) => {
     const boxes = list.filter(seen).map(item => [named(item), item.getBoundingClientRect()]);
@@ -7035,6 +7040,36 @@ try {
         return found.length === 0;
       },
     );
+  // (0.6.775) A prompt that scrolls: its foot fades while text is left under it, and no longer once at its end; a short
+  // one at full ink (PANEL_FIT). The draft emptied after it.
+  await run('Studio : un long prompt s’efface en bas tant qu’il reste du texte, plus une fois au bout (1270 × 675)',
+    async () => {
+      const [width, height] = [1270, 675];
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await click('#studio-kinds .kind-tab[aria-label="Image"]');
+      return js(`(() => {
+        const area = document.getElementById('studio-prompt');
+        if (!area) return false;
+        area.value = Array.from({ length: 12 }, (_, at) => 'Ligne ' + (at + 1) + ' d’un long prompt.').join('\\n');
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+    }, async () => {
+      const said = await js(`(async () => {
+        // (Looked for again each time: the Studio may draw its field anew.)
+        const area = () => document.getElementById('studio-prompt'), mask = () => getComputedStyle(area()).maskImage;
+        const top = mask();
+        area().scrollTop = area().scrollHeight;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const end = mask();
+        area().value = '';
+        area().dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 50));
+        return [top !== 'none', end === 'none', mask() === 'none'];
+      })()`);
+      if (said.join() !== 'true,true,true') problems.push([step, 'état', 'fondu en haut, au bout, vide : ' + said]);
+      return said.join() === 'true,true,true';
+    });
   // (Back to the size of the last look above, which the steps after it are made for.)
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cameraKeys();
