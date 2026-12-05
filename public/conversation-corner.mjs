@@ -43,10 +43,13 @@ export function lookedWords(looked, view = 'studio') {
  * then, and under a grey veil once it no longer is. `looked.from`: where it was clicked. A take of the Studio: while
  * the Studio is the page and its screen shows it (`studioShows(looked)`: neither its bobine, nor a creation being
  * made, nor another take). A take opened in the Archives: while the Archives are the page. Never in the Chat.
+ * (0.6.841) Wherever it was opened, while the window of a media shows it (`windowShows(looked)`): in the Chat too.
  */
-export function lookedOnScreen(looked, view, studioShows = () => false) {
+export function lookedOnScreen(looked, view, studioShows = () => false, windowShows = () => false) {
   if (!looked) return false;
+  if (windowShows(looked)) return true;
   if (looked.from === 'library') return view === 'library';
+  if (looked.from === 'chat') return false;
   return view === 'studio' && Boolean(studioShows(looked));
 }
 

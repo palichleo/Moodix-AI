@@ -450,8 +450,11 @@ test('the Pellicule keeps the current messages and draft', async () => {
     },
     projectUI: { render: () => renders++ },
     libraryUI: { show: () => shows++ },
+    // (0.6.841) The words of the small window, kept open over the Archives, are said for the page that comes.
+    sayInput: () => said++,
   };
-  let shows = 0;
+  let shows = 0,
+    said = 0;
   runInNewContext(
     source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +
       ';this.show=showLibrary;',
@@ -461,6 +464,7 @@ test('the Pellicule keeps the current messages and draft', async () => {
   await pending;
   assert.equal(state.view, 'library');
   assert.equal(shows, 1);
+  assert.equal(said, 1);
   assert.deepEqual(state.messages, [{ role: 'user', content: 'Keep' }]);
   assert.equal(prompt.value, 'An unsent draft');
   assert.equal(saves, 1);
@@ -572,7 +576,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     // The controls follow the view at each switch (0.6.92: no « ● Studio » of the message box to sync).
     synced = 0;
   // (0.6.600) What is drawn in the page by id: the bobine under the Studio, its desk with its fil.
-  const drawn = [];
+  const drawn = [],
+    said = [];
   const tools = new Promise(resolve => {
       loaded = resolve;
     }),
@@ -584,6 +589,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       $: id => ({ id, setAttribute() {}, focus() {}, replaceChildren: (...nodes) => drawn.push([id, ...nodes]) }),
       updateControls: () => synced++,
       showLastReply() {},
+      // (0.6.841) The words of the small window are those of the Studio as it comes.
+      sayInput: () => said.push(state.view),
       scrollToBottom() {},
       notice() {},
       assetsUI: { flush: async () => true },
@@ -611,6 +618,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     assert.equal(state.view, 'studio');
     assert.equal(opened, undefined, 'the tools load without locking the page');
     assert.equal(synced, 1);
+    assert.deepEqual(said, ['studio']);
     // (0.6.600) The bobine under it, drawn at once, its fil in the head of the page.
     assert.deepEqual(drawn, [['bobine-body', { desk: 'bobine', fil: 'bobine-fil' }]]);
     context.chat();
@@ -655,6 +663,8 @@ test('a deferred library action opens the Pellicule though an answer began meanw
       },
       projectUI: { render() {} },
       libraryUI: { show: () => shown++ },
+      // (0.6.841) The words of the small window for the page that comes.
+      sayInput() {},
     };
     runInNewContext(
       source.slice(source.indexOf('function showLibrary('), source.indexOf('async function newConversation(')) +

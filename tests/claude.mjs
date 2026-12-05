@@ -316,7 +316,8 @@ test(
     ]);
     await assert.rejects(
       claude.models('sk-ant-wrong'),
-      error => error.status === 502 && /La clé d’API Claude est refusée/.test(error.message),
+      // (0.6.842) `gone`: the key itself is refused (the bar of the chat greys its model with these words).
+      error => error.status === 502 && error.gone === true && /La clé d’API Claude est refusée/.test(error.message),
     );
     const response = await claude.respond(
       { messages: [{ role: 'user', content: 'bonjour' }], stream: true },
@@ -429,3 +430,34 @@ test(
     assert.deepEqual([gone.connections.length, gone.status.remote], [0, null]);
   },
 );
+
+// (0.6.842, Léo le 05/12) Stand-ins for the classes of the library: this test runs without it.
+test('a key of Claude refused is a refusal of the account (`gone`); a model unknown or a limit reached is not', () => {
+  class APIError extends Error {}
+  const Anthropic = { APIError };
+  for (const name of [
+    'APIConnectionError',
+    'APIUserAbortError',
+    'AuthenticationError',
+    'PermissionDeniedError',
+    'NotFoundError',
+    'RateLimitError',
+    'BadRequestError',
+    'InternalServerError',
+  ])
+    Anthropic[name] = class extends APIError {};
+  const claude = new ClaudeAccess({ root }),
+    said = name => claude.explain(new Anthropic[name]('refused'), { model: 'claude-x', Anthropic });
+  // The bar of the chat greys the model of a connection whose listing is refused that way (ChatModel.options).
+  assert.deepEqual(
+    ['AuthenticationError', 'PermissionDeniedError'].map(name => [said(name).gone, said(name).status]),
+    [
+      [true, 502],
+      [true, 502],
+    ],
+  );
+  assert.match(said('AuthenticationError').message, /^La clé d’API Claude est refusée\./);
+  assert.match(said('PermissionDeniedError').message, /^Claude refuse l’accès avec cette clé/);
+  for (const name of ['NotFoundError', 'RateLimitError', 'BadRequestError', 'InternalServerError', 'APIConnectionError'])
+    assert.equal(said(name).gone, undefined, name);
+});

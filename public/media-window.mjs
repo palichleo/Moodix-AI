@@ -27,6 +27,7 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
+import { keepMark, marked, sameTake, watchMarks } from './take-tile.mjs';
 
 /** The size of the window at its full size: 64 + 6 + 720 + 20 + 360 + 6 + 64, and 720 high. */
 export const WINDOW = { width: 1240, height: 720 };
@@ -220,6 +221,18 @@ export const TAKE_ACTIONS = {
     busy: 'Animation en cours',
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
+  // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project: its sheet opens in the Studio.
+  person: {
+    name: 'Personnage',
+    tip:
+      'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    glyph: 'person',
+  },
+  place: {
+    name: 'Lieu',
+    tip: 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    glyph: 'place',
+  },
   remake: {
     name: 'Refaire',
     tip: 'Refaire avec les mêmes réglages et une nouvelle seed',
@@ -230,7 +243,7 @@ export const TAKE_ACTIONS = {
 };
 /** The actions of each kind of take, in their order; Refaire at the right of each one. */
 export const ACTION_ROWS = {
-  image: ['turn', 'upscale', 'animate'],
+  image: ['turn', 'upscale', 'animate', 'person', 'place'],
   video: ['extend', 'refilm', 'interpolate', 'upscale'],
   audio: [],
   object: [],
@@ -555,8 +568,9 @@ export function setupMediaWindow({
       event.preventDefault();
       return void playSound();
     }
+    // (0.6.841) Nor from the small window of the conversation, held here while both are open (app.js, hostChat).
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
-      own = event.target?.closest?.('.media-wave, .object-viewer');
+      own = event.target?.closest?.('.media-wave, .object-viewer, #chat-panel');
     if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
     // (0.6.613) A clip one picture at a time: « , » back, « . » forward.
     if ((event.key === ',' || event.key === '.') && stepFrame(event.key === ',' ? -1 : 1))
@@ -1467,6 +1481,15 @@ export function setupMediaWindow({
       ['rect', { x: 3.5, y: 5, width: 12, height: 14, rx: 2 }],
       ['path', { d: 'M18 8.5l3-1.5v10l-3-1.5M8 10l4 2-4 2z' }],
     ],
+    // (0.6.843) A person, a place: the drawings of the Distribution (#i-person, #i-place).
+    person: [
+      ['circle', { cx: 12, cy: 8, r: 3.6 }],
+      ['path', { d: 'M4.5 20.5c1.2-4 4.1-6 7.5-6s6.3 2 7.5 6' }],
+    ],
+    place: [
+      ['path', { d: 'M3 18.5 9 10l4 5.2 2.6-3.2L21 18.5z' }],
+      ['circle', { cx: 16.5, cy: 6.5, r: 1.8 }],
+    ],
     remake: [
       ['path', { d: 'M4 12a8 8 0 1 0 2.3-5.6' }],
       ['path', { d: 'M4 4v4.5h4.5' }],
@@ -1535,40 +1558,27 @@ export function setupMediaWindow({
     $('media-like').setAttribute('aria-pressed', String(output.opinion === 'like'));
     $('media-dislike').setAttribute('aria-pressed', String(output.opinion === 'dislike'));
   }
-  /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
-  function marked(output, change) {
-    if (!output) return;
-    if (change.favorite === true) output.favorite = true;
-    else if (change.favorite === false) delete output.favorite;
-    if (change.opinion) output.opinion = change.opinion;
-    else if (change.opinion === null) delete output.opinion;
-  }
-  async function mark(record, index, change) {
-    const output = record.outputs?.[index];
-    if (!output) return;
-    const before = {
-        favorite: output.favorite === true,
-        opinion: output.opinion ?? null,
-      },
-      here = () => shown?.record === record && shown.index === index;
-    marked(output, change);
-    if (here()) paintMarks(output);
-    try {
-      await api('gallery/mark', { conversationId: record.conversationId, id: record.id, index, ...change });
-      // The same take in the listings read while the window is open.
-      for (const listing of [...projects.values(), ...loose.values()])
-        void listing.then(runs =>
-          (runs ?? []).forEach(run => {
-            if (run !== record && run.id === record.id && run.conversationId === record.conversationId)
-              marked(run.outputs?.[index], change);
-          }),
-        );
-    } catch (error) {
-      marked(output, before);
-      if (here()) paintMarks(output);
-      notice(error.message);
+  /**
+   * (0.6.841) By the piece the tiles of the Archives and of the Studio keep theirs with (take-tile.mjs, keepMark): a
+   * mark pressed here is on them at once, and one pressed on them is here.
+   */
+  const mark = (record, index, change) => keepMark(api, record, index, change, notice);
+  watchMarks(told => {
+    // The take shown, the same object or another copy of it (read by another view).
+    if (shown && sameTake(shown.record, told) && shown.index === told.index) {
+      const output = shown.record.outputs?.[shown.index];
+      if (output && output !== told.output) marked(output, told.change);
+      if (output) paintMarks(output);
     }
-  }
+    // The same take in the listings read while the window is open.
+    for (const listing of [...projects.values(), ...loose.values()])
+      void listing.then(runs =>
+        (runs ?? []).forEach(run => {
+          const output = run.outputs?.[told.index];
+          if (sameTake(run, told) && output && output !== told.output) marked(output, told.change);
+        }),
+      );
+  });
   // ------------------------------------------------------------------ looking closer (0.6.613)
   /**
    * (Plan § 8) An image double-clicked: at 100 % (one pixel of the image, one pixel of the screen) where it was

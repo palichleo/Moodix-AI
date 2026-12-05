@@ -98,6 +98,24 @@ const ACTIONS = [
     missing: () => 'Aucun modèle ne fait d’objet 3D ici.',
   },
   {
+    // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project, from its card of the Chat
+    // (`card`: never under the screen of the Studio, where its tile and its menu have them).
+    id: 'person',
+    label: 'En faire un personnage',
+    tip: 'En faire un personnage : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    icon: 'person',
+    media: ['image'],
+    card: true,
+  },
+  {
+    id: 'place',
+    label: 'En faire un lieu',
+    tip: 'En faire un lieu : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
+    icon: 'place',
+    media: ['image'],
+    card: true,
+  },
+  {
     id: 'studio',
     label: 'Afficher dans le Studio',
     tip: 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
@@ -174,7 +192,7 @@ export function outputActions({
     const buttons = [];
     for (const action of ACTIONS.filter(item => item.media.includes(media))) {
       if ((action.id === 'studio' && !onShow) || (action.id === 'details' && !onDetails)) continue;
-      if (action.rail && !rail) continue;
+      if ((action.rail && !rail) || (action.card && rail)) continue;
       const button = node('button', 'output-action output-action-' + action.id);
       // (0.6.261) In the column of the Studio, a greyed one still answers (`greyable`: its `disabled` said by
       // aria-disabled), as « Générer »: the keys reach it, its reason is shown at its focus and said (`onGreyed`) at

@@ -136,6 +136,55 @@
 #bobine-view .cast-grid.is-places .cast-card {
   aspect-ratio: 16 / 10;
 }
+/* (0.6.843, « Pas assez mis en valeur ») La case d'une carte : la carte, et « Planche » en haut à gauche de celle d'un
+   personnage qui n'a pas encore la sienne (le geste de sa fiche), grisé avec sa raison quand elle ne peut pas être
+   faite. */
+#bobine-view .cast-cell {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+#bobine-view .cast-cell > .cast-card {
+  width: 100%;
+}
+#bobine-view .cast-card-sheet {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: calc(100% - 10px);
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(7, 6, 9, 0.7);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  color: var(--text-1);
+  font: 500 10.5px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#bobine-view .cast-card-sheet svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+}
+#bobine-view .cast-card-sheet:hover,
+#bobine-view .cast-card-sheet:focus-visible {
+  background: rgba(30, 28, 34, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.34);
+  outline: none;
+}
+#bobine-view .cast-card-sheet.is-off {
+  color: var(--text-4);
+  cursor: default;
+}
 #bobine-view .cast-card-picture {
   display: block;
   width: 100%;
@@ -786,6 +835,11 @@ span.cast-sheet-picture {
 .cast-describe-cancel {
   background: none;
   color: var(--text-3);
+}
+/* (0.6.843) « Faire sa planche », le bouton principal de la fiche d'un personnage qui n'a pas encore la sienne. */
+.cast-sheet-action.is-main {
+  background: var(--text-1);
+  color: #111;
 }
 .cast-describe-go[aria-disabled='true'],
 .cast-sheet-action.is-off {

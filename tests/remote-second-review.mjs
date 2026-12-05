@@ -16,7 +16,7 @@ import { ChatGPTAccount, responseChunks, responsesRequest } from '../lib/chatgpt
 import { ClaudeAccess, claudeChunks, claudeMessages, claudeRequest } from '../lib/claude.mjs';
 import { OpenRouterSignIn } from '../lib/openrouter.mjs';
 import { setupRemoteModels } from '../public/remote-llm-ui.mjs';
-import { setupModelChoice } from '../public/model-choice.mjs';
+import { setupModelChoice, unusableOf } from '../public/model-choice.mjs';
 
 /**
  * The second review of the remote chat model (0.6.40): the settings and the menu of the model in
@@ -1284,4 +1284,125 @@ data: ${JSON.stringify(event)}
   let told;
   for await (const chunk of claudeChunks(claudeEvents())) told = chunk.usage ?? told;
   assert.deepEqual([told.prompt_tokens, told.prompt_tokens_details], [9500, { cached_tokens: 9400 }]);
+});
+
+// ——— (0.6.842, Léo le 05/12) Un LLM qui ne peut plus servir : grisé avec sa raison ; le modèle dans la petite fenêtre ———
+
+test('a model that can no longer serve: the pill, the two lines, each model and each level greyed with why; the settings one press away', async () => {
+  const reason = 'Votre compte ChatGPT ne peut pas servir ici : il faut un abonnement ChatGPT Plus ou Pro.',
+    models = [
+      { id: 'm1', name: 'Modèle 1', efforts: ['low', 'medium'] },
+      { id: 'm2', name: 'Modèle 2', efforts: [] },
+    ],
+    settings = [];
+  let gone = reason;
+  const ui = modelMenu({
+    status: { state: 'ready', remote: { ...remoteOf('m1'), name: 'ChatGPT' } },
+    options: () => Response.json({ options: optionsOf('m1', models, gone ? { error: gone, unusable: gone } : {}) }),
+    choice: () => assert.fail('nothing is chosen while it cannot serve'),
+    openModels: () => settings.push('ai'),
+  });
+  await settled();
+  // The pill: its name still said, greyed, the reason in its bubble and for who hears it (in the place of its level).
+  assert.deepEqual([ui.said(), ui.level()], ['Modèle 1', 'Medium']);
+  assert.equal(ui.button.classList.contains('is-off'), true);
+  assert.equal(ui.button.dataset.tip, 'Modèle : Modèle 1 · ChatGPT · ' + reason);
+  assert.equal(ui.button.getAttribute('aria-label'), 'Modèle : Modèle 1 · ChatGPT. ' + reason);
+  assert.equal(ui.button.disabled, false, 'greyed, never shut: its menu still opens');
+  // Its menu: the two lines greyed, each list says why.
+  ui.button.onclick();
+  await settled();
+  assert.deepEqual(['model', 'effort'].map(key => ui.row(key).classList.contains('is-off')), [true, true]);
+  ui.hover('model');
+  const offered = ui.models.buttons().filter(item => item.attributes.role === 'menuitemradio');
+  assert.deepEqual(
+    offered.map(item => [item.textContent, item.attributes['aria-disabled'], item.dataset.tip, item.disabled]),
+    [
+      ['Modèle 1', 'true', reason, false],
+      ['Modèle 2', 'true', reason, false],
+    ],
+  );
+  // (The reason once in words, not twice: it is also what stopped the listing.)
+  assert.equal(ui.models.texts().filter(text => text === reason).length, 1);
+  // A press on a greyed model changes nothing and closes nothing.
+  ui.models.click('Modèle 2');
+  await settled();
+  assert.deepEqual(ui.shown(), [true, true, false]);
+  assert.equal(ui.asked.some(([path]) => path === 'remote/choice'), false);
+  ui.hover('effort');
+  assert.deepEqual(
+    ui.efforts.buttons().map(item => [item.textContent, item.attributes['aria-disabled'], item.dataset.tip]),
+    [
+      ['Low', 'true', reason],
+      ['Medium', 'true', reason],
+    ],
+  );
+  assert.equal(ui.efforts.texts().filter(text => text === reason).length, 1);
+  // « Changer de service… » is not greyed: the settings, where another LLM is chosen.
+  ui.hover('model');
+  const elsewhere = ui.models.buttons().find(item => item.textContent === 'Changer de service…');
+  assert.equal(elsewhere.attributes['aria-disabled'], undefined);
+  elsewhere.onclick();
+  assert.deepEqual([settings, ui.shown()], [['ai'], [false, false, false]]);
+  // It serves again (signed in again): read again, nothing greyed is left.
+  gone = '';
+  await ui.control.refresh();
+  await settled();
+  assert.equal(ui.button.classList.contains('is-off'), false);
+  assert.equal(ui.button.dataset.tip, 'Modèle : Modèle 1 · ChatGPT · Réflexion : Medium');
+  ui.button.onclick();
+  await settled();
+  ui.hover('model');
+  assert.deepEqual(
+    ui.models.buttons().filter(item => item.attributes.role === 'menuitemradio').map(item => item.attributes['aria-disabled']),
+    [undefined, undefined],
+  );
+  assert.deepEqual(['model', 'effort'].map(key => ui.row(key).classList.contains('is-off')), [false, false]);
+  // The local model is never « unusable » here, whatever was read before.
+  assert.equal(unusableOf({ remote: null }, { unusable: reason }), '');
+  assert.equal(unusableOf({ remote: remoteOf('m1') }, { unusable: reason }), reason);
+  assert.equal(unusableOf({ remote: remoteOf('m1') }, { error: 'Pas de réseau.' }), '');
+});
+
+test('the model in the small window of the conversation: the pill of the Chat, reduced to its name; greyed as there', async () => {
+  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    small = "html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel",
+    rule = selector => {
+      const at = css.indexOf('\n' + selector + ' {\n');
+      assert.notEqual(at, -1, selector);
+      return css.slice(at, css.indexOf('\n}\n', at));
+    };
+  // One pill in the page, in the form of the conversation: the same in the Chat and in the small window.
+  assert.equal(html.split('id="model-choice"').length, 2);
+  assert.match(html, /<form class="composer" id="chat-form">[\s\S]*id="model-choice"[\s\S]*<\/form>/);
+  // No longer hidden there (the gauge, the sentence and the welcome still are).
+  const hidden = rule(small + ' :is(#welcome,\n  .tool-separator, #context-meter, #compose-state, #prompt-example)');
+  assert.match(hidden, /display: none !important;/);
+  assert.doesNotMatch(css, /:is\(#welcome, #model-choice,/);
+  // « Très minimaliste »: its name alone, cut by « … » (`.model-choice-text`), lower and without a ground; no level.
+  const pill = rule(small + ' #model-choice');
+  assert.match(pill, /max-width: 132px;\n  height: 26px;[\s\S]*background: none;[\s\S]*font-size: 12px;/);
+  assert.match(rule(small + '\n  #model-choice .model-choice-effort'), /display: none;/);
+  assert.match(rule('.model-choice-text'), /overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;/);
+  // Greyed in both places, and in its lists.
+  assert.match(
+    rule(
+      '#chat-form #model-choice.is-off,\n#chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron),\n' +
+        // (Its level and its chevron too, which the Chat draws lighter by a longer rule.)
+        ":root:not([data-theme='light']) body\n  #chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron)",
+    ),
+    /color: var\(--grey-3, #615e67\);/,
+  );
+  assert.match(rule(small + '\n  #model-choice.is-off'), /color: var\(--grey-3, #615e67\);/);
+  assert.match(
+    css,
+    /\.model-choice-menu \.glass-menu-item\[aria-disabled='true'\],\n[^{]*\{\n  background: none;\n  color: var\(--grey-3, #615e67\);/,
+  );
+  // After a turn with a remote model, its models are read again: refused for its account, the pill greys.
+  assert.match(
+    app,
+    /await refreshStatus\(\);\n(?:    \/\/[^\n]*\n)+    if \(state\.status\?\.remote\) void state\.modelChoice\?\.refresh\(\);/,
+  );
 });

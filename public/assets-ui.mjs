@@ -100,6 +100,8 @@ export function setupAssets({
     viewOutput: (record, index, blob, around) => mediaWindow.view(record, index, blob, around),
     /** The take its window shows, or null. */
     shownTake: () => mediaWindow.shown(),
+    /** (0.6.841) Its window closed, when it is open. */
+    closeWindow: () => mediaWindow.close(),
     /** Waits for the references being kept. */
     async flush() {
       await activity;

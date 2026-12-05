@@ -268,6 +268,8 @@ export const sheetPrompt = (always = '') => {
   const said = String(always ?? '').replace(/\s+/g, ' ').trim();
   return said ? `${SHEET_PROMPT} ${/[.!?…]$/.test(said) ? said : said + '.'}` : SHEET_PROMPT;
 };
+/** (0.6.843) Une prise faite par « Planche » : son texte commence par celui d'une planche. */
+export const isSheet = record => String(record?.prompt ?? '').startsWith(SHEET_PROMPT);
 /**
  * (0.6.760) Ce que « Planche » demande pour un personnage : son nom, sa ligne « Toujours », le modèle (Qwen-Image-Edit)
  * et son image de référence. Sans largeur ni hauteur : la planche a le format de son image de départ. Mesuré le 05/12

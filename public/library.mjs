@@ -37,6 +37,23 @@ import { OBJECT_KIND } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
+import {
+  castOf as tileCast,
+  keepMark,
+  lengthText,
+  marked,
+  opinionsOf as tileOpinions,
+  paintMarks as paintTile,
+  paintWave as paintBars,
+  saidMark,
+  sameTake,
+  sizeTile,
+  SMALL,
+  soundOf,
+  takeTile,
+  tileParts,
+  watchMarks,
+} from './take-tile.mjs';
 
 /**
  * (0.6.625, maquette « Deux projets choisis ») The panel of filters: TYPE, AVIS, FORMAT and PROJETS, each « Tout »
@@ -115,14 +132,9 @@ export function rowOf(value) {
  */
 export const NARROWEST = 64,
   LOWEST = 96;
-const NARROW = 96,
-  SHORT = 96,
-  SLIM = 50,
-  FLAT = 60,
-  SMALL = 140;
-/** (0.6.622) A sound: a square tile; its wave in as many bars (lib/wave-levels.mjs gives as many levels). */
-const SOUND = 1,
-  BARS = 40;
+// (0.6.841) These sizes are those of the tile of a take, the same in the Studio (take-tile.mjs).
+/** (0.6.622) A sound: a square tile (its wave and its bars: take-tile.mjs). */
+const SOUND = 1;
 /**
  * (0.6.622) A bobine: a strip of film with three of its pictures, square, as high as the row but 10 px above and under
  * them (its holes), 3 px apart, 6 px from its ends. (0.6.830) At the height of the rows as they are now.
@@ -203,15 +215,8 @@ export function filtered(runs, chosen = {}) {
   });
 }
 
-/** A length as everywhere (« 06.04 S » under a minute, « 1:45 » beyond). */
-export function lengthText(seconds) {
-  if (!(seconds > 0)) return '';
-  const shown = Math.round(seconds * 100) / 100;
-  if (shown < 60) return shown.toFixed(2).padStart(5, '0') + ' S';
-  // Rounded before it is cut in minutes (0.6.280): 119.6 s is « 2:00 », not « 1:60 ».
-  const total = Math.round(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
+// (0.6.841) A length as everywhere: written by the tile of a take (take-tile.mjs), said here as before.
+export { lengthText };
 /**
  * (0.6.596) The file a tile shows: a run of several takes (a batch) is shown take by take, each with its place in
  * the run (`outputIndex`, refresh). Only the first was shown, « 1 prise » for two, the second never opened.
@@ -426,6 +431,8 @@ export function setupLibrary({
   // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
   // bobine »).
   toBobine = null,
+  // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `cast(record, kind)`.
+  cast = null,
   // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
   // or null).
   thumbnail = missingThumbnail,
@@ -701,15 +708,12 @@ export function setupLibrary({
         ? 'MUSIQUE'
         : 'BRUITAGE'
       : KIND_WORDS[media];
-  /** (0.6.622) The name of a sound, the only words on a tile: the first line of its prompt (never laid out). */
-  const soundName = record => String(layoutCaption(record.prompt) ?? '').split('\n')[0].trim().slice(0, 60) || 'Son';
   /**
    * (0.6.622) What a tile says of its kind. (0.6.830, « tu enlèves le temps et tu mets juste un bouton play au
    * milieu ») A clip: ▶ in its middle, small and half clear, nothing written; an object: the cube there, the same
    * way; a sound, which has no picture: the wave and its length at its bottom left, as before; nothing for an image.
    * The length of a clip is in its fiche and in its window.
    */
-  const SIGNS = { video: 'play', object: 'cube' };
   /** (0.6.830) The length of a clip or of a sound, as its fiche and the tile of a sound write it ('' for others). */
   const lengthOf = (record, media) =>
     media === 'video' || media === 'audio' ? lengthText(secondsOf(record)) : '';
@@ -728,26 +732,15 @@ export function setupLibrary({
    * of the takes that scroll by. Until then the foot keeps their room (moodix.css): nothing moves when they come.
    */
   function opinionsOf(kept) {
-    if (kept.like || !kept.foot) return;
-    const opinions = node('div', 'library-opinions'),
-      given = outputOf(kept.record).opinion;
-    opinions.setAttribute('role', 'group');
-    opinions.setAttribute('aria-label', 'Votre avis');
-    for (const [name, words] of [
-      ['like', 'J’aime'],
-      ['dislike', 'Je n’aime pas'],
-    ]) {
-      const button = (kept[name] = node('button', 'library-' + name));
-      button.type = 'button';
-      button.append(icon(name));
-      button.setAttribute('aria-label', words);
-      button.dataset.tip = words;
-      button.setAttribute('aria-pressed', String(given === name));
-      button.onclick = () => void mark(kept, { opinion: outputOf(kept.record).opinion === name ? null : name });
-      opinions.append(button);
-    }
-    kept.foot.append(opinions);
-    kept.foot.classList.add('has-opinions');
+    // (0.6.843) With them, on an image: « En faire un personnage », « En faire un lieu », at the left of its foot.
+    if (cast) tileCast(kept, { node, icon, press: kind => cast(kept.record, kind) });
+    // (0.6.841) The same buttons as on a take of the Studio (take-tile.mjs).
+    tileOpinions(kept, {
+      node,
+      icon,
+      given: outputOf(kept.record).opinion,
+      press: name => void mark(kept, { opinion: outputOf(kept.record).opinion === name ? null : name }),
+    });
   }
   /**
    * (0.6.622, maquette D1) A tile, the same for every kind of take: its picture, nothing written on it but, each at its
@@ -757,14 +750,14 @@ export function setupLibrary({
    * number. A click opens the take in its window; half a second under the pointer, its fiche comes under it.
    */
   function build(record) {
+    // (0.6.841) Its pieces are those of a take of the Studio (take-tile.mjs): one tile for both.
     const media = mediaOf(record),
       output = outputOf(record),
-      card = node('article', 'library-tile' + (media === 'audio' ? ' is-sound' : '')),
-      kept = { card, record, media };
+      // (A sound: its name, its wave and its length, as the tile lays them.)
+      sound = media === 'audio' ? soundOf(record) : null,
+      kept = Object.assign(takeTile({ node, icon, media, sound, chooses: true }), { record }),
+      { card, pick } = kept;
     card.dataset.id = record.id;
-    card.dataset.media = media;
-    const pick = node('button', 'library-pick');
-    pick.type = 'button';
     // (0.6.623) Maj + clic: every take from the last chosen; Ctrl + clic, or a click while takes are chosen: this one
     // chosen or let go; else it opens.
     pick.onclick = event => {
@@ -772,21 +765,12 @@ export function setupLibrary({
       if (event?.ctrlKey || event?.metaKey || choosing()) return void toggle(kept);
       openTake(kept);
     };
-    kept.pick = pick;
     // (0.6.830) Between its number and its foot, over its picture and never taking the pointer from it: the name and
     // the wave of a sound, ▶ of a clip, the cube of an object. Laid out by the tile (moodix.css): nothing of it can
     // stand on what is around it; ▶ and the cube go when there is no room left for them.
-    let middle = null;
-    if (media === 'audio') {
-      // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
-      const name = node('span', 'library-sound-name', soundName(record)),
-        wave = node('span', 'library-wave');
-      middle = node('span', 'library-sound');
-      kept.bars = Array.from({ length: BARS }, () => node('i'));
-      wave.append(...kept.bars);
-      middle.append(name, wave);
-      kept.lacks = Boolean(output.waveUrl);
-    } else {
+    // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
+    if (media === 'audio') kept.lacks = Boolean(output.waveUrl);
+    else {
       // (0.6.598) Its thumbnail, never its original nor a player of the browser: until it comes, the gradient of the
       // tile (moodix.css), which it covers in a tenth of a second. Without one, it is made from the file, off the page,
       // once the tile is on screen (`lacks`). (0.6.622) An object in 3D: from the picture beside its GLB.
@@ -800,39 +784,16 @@ export function setupLibrary({
       if (url) show(kept, url);
       else kept.lacks = wanting(record, media);
     }
-    if (SIGNS[media]) {
-      middle = node('span', 'library-sign');
-      middle.append(icon(SIGNS[media]));
-    }
-    middle?.setAttribute('aria-hidden', 'true');
     // (0.6.830) Its foot: « ▣ 3 » of a pile (paintPile) and the kind of a sound at its left, « J'aime » and « Je n'aime
     // pas » at its right (opinionsOf), as in the window of a take; what does not fit beside them goes to a line above.
-    const foot = (kept.foot = node('div', 'library-foot'));
-    if (media === 'audio') {
-      const label = node('span', 'library-type');
-      label.setAttribute('aria-hidden', 'true');
-      label.append(icon('wave'), node('span', 'library-type-words', lengthOf(record, media)));
-      foot.append(label);
-    }
     // (Its number written by tile, at each reading: it may change, its conversation moved to another project.)
     // (0.6.623) A button: « Choisir la prise 147 ». While takes are chosen, its small box shows, ticked once chosen.
-    kept.number = node('button', 'library-number');
-    kept.number.type = 'button';
-    const tick = node('span', 'library-box');
-    tick.setAttribute('aria-hidden', 'true');
-    tick.append(icon('check'));
-    kept.numberText = node('span', 'library-number-text');
-    kept.number.append(tick, kept.numberText);
-    kept.number.setAttribute('aria-pressed', 'false');
     kept.number.onclick = event => (event?.shiftKey ? stretch(kept) : toggle(kept));
     // (0.6.830, « bouton like et dislike en bas à droite, le bouton favori en haut à droite, dans tous les médias »)
     // The star, « J'aime » and « Je n'aime pas » of the window of a take (media-window.mjs): the same drawings, the
     // same names, the same marks kept with the take (one opinion at most).
-    kept.star = node('button', 'library-star');
-    kept.star.type = 'button';
-    kept.star.append(icon('star'));
     kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
-    card.append(...[pick, kept.number, kept.star, middle, foot].filter(Boolean));
+    card.append(...tileParts(kept));
     if (ALWAYS_SEEN) opinionsOf(kept);
     // (0.6.623) No bin on the take any more: it is chosen, then « Supprimer » in the bar of the choice.
     // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
@@ -940,63 +901,45 @@ export function setupLibrary({
   /** Its levels (from 0 to 1) in its bars, as many as it has; none known: a flat wave. */
   function paintWave(kept, levels) {
     kept.levels = levels;
-    kept.bars.forEach((bar, at) => {
-      const level = levels?.length ? Number(levels[Math.floor((at * levels.length) / kept.bars.length)]) || 0 : 0;
-      setVar(bar, '--level', String(Math.round(Math.max(0, Math.min(1, level)) * 100) / 100));
-    });
+    paintBars(kept, levels);
   }
   // (0.6.622) ------------------------------------------------- the star and « Je n'aime pas » of a tile
   /** As its take says them (kept with it: lib/gallery.mjs, mark); the star stays in sight on a favorite. */
   function paintMarks(kept) {
     if (!kept.star) return;
-    const output = outputOf(kept.record),
-      favorite = output.favorite === true,
-      said = favorite ? 'Retirer des favoris' : 'Mettre en favori';
-    if (kept.star.getAttribute('aria-label') !== said) {
-      kept.star.setAttribute('aria-label', said);
-      kept.star.dataset.tip = said;
-    }
-    kept.star.setAttribute('aria-pressed', String(favorite));
+    const output = outputOf(kept.record);
     // (0.6.830) An opinion given is seen: its buttons made now, if they were not.
     if (output.opinion) opinionsOf(kept);
-    kept.like?.setAttribute('aria-pressed', String(output.opinion === 'like'));
-    kept.dislike?.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
-    kept.card.classList.toggle('is-favorite', favorite);
     // (0.6.625) « Je n'aime pas » shown among other takes: paler; (0.6.830) not when AVIS shows them alone.
-    kept.card.classList.toggle('is-disliked', output.opinion === 'dislike' && filter.opinions?.size !== 1);
-  }
-  /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
-  function marked(output, change) {
-    if (change.favorite === true) output.favorite = true;
-    else if (change.favorite === false) delete output.favorite;
-    if (change.opinion) output.opinion = change.opinion;
-    else if (change.opinion === null) delete output.opinion;
+    paintTile(kept, output, { pale: filter.opinions?.size !== 1 });
   }
   /**
    * A star or « Je n'aime pas » pressed on a tile: shown at once, kept with the take (POST /api/gallery/mark, as the
-   * window of a take keeps it), put back as it was when the server refuses it, the refusal said.
+   * window of a take keeps it), put back as it was when the server refuses it, the refusal said. (0.6.841) By the
+   * piece the Studio and the window of a take keep theirs with (take-tile.mjs, keepMark): each says it to the others.
    */
-  async function mark(kept, change) {
-    const record = kept.record,
-      output = outputOf(record),
-      before = { favorite: output.favorite === true, opinion: output.opinion ?? null };
-    marked(output, change);
-    paintMarks(kept);
-    remarked(kept);
-    try {
-      await api('gallery/mark', {
-        conversationId: record.conversationId,
-        id: record.id,
-        index: record.outputIndex ?? 0,
-        ...change,
-      });
-    } catch (error) {
-      marked(output, before);
-      paintMarks(kept);
-      remarked(kept);
-      notice(error.message);
+  const mark = (kept, change) => keepMark(api, kept.record, kept.record.outputIndex ?? 0, change, notice);
+  /**
+   * (0.6.841) A mark given or taken back, here or elsewhere (a take of the Studio, the window of a take): the take of
+   * the sheet that is the same one says it at once, its tile drawn again, AVIS counted again.
+   */
+  let own = false;
+  watchMarks(told => {
+    // (The takes chosen marked together: drawn once by who marks them, markAll.)
+    if (own) return;
+    for (const record of runs) {
+      if (!sameTake(record, told) || (record.outputIndex ?? 0) !== told.index) continue;
+      const output = outputOf(record);
+      if (output !== told.output) marked(output, told.change);
+      // (Shown elsewhere meanwhile: the sheet is drawn from its takes when the Archives come back.)
+      if (state.view && state.view !== 'library') continue;
+      const kept = cards.get(keyOf(record));
+      if (kept?.record === record) {
+        paintMarks(kept);
+        remarked(kept);
+      } else paintGrid({ keep: true });
     }
-  }
+  });
   /**
    * (0.6.624) A pile folded shows its favorite, else its newest: a star given or taken on it may show another one.
    * (0.6.625) The numbers of AVIS follow the marks, and a take « Je n'aime pas » leaves « Tout »: the sheet is drawn
@@ -1286,13 +1229,8 @@ export function setupLibrary({
       TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
       // (0.6.830) What is written over it follows its size: smaller on a narrow or a low one, its number alone on what
       // is left of a row the sheet nearly never makes; a small sound leaves its length to its fiche.
-      const slim = cell.w < SLIM || line.height < FLAT,
-        look = slim ? 'slim' : cell.w < NARROW || line.height < SHORT ? 'narrow' : '';
-      if (kept.look !== look) {
-        kept.look = look;
-        kept.card.classList.toggle('is-narrow', look === 'narrow');
-        kept.card.classList.toggle('is-slim', slim);
-      }
+      // (0.6.841) By the rule of the tile, the same in the Studio (take-tile.mjs).
+      sizeTile(kept, cell.w, line.height);
       if (kept.media === 'audio') kept.card.classList.toggle('is-small', cell.w < SMALL);
     }
     if (kept.position !== cell.item.position || kept.size !== sheet.size) {
@@ -1947,7 +1885,13 @@ export function setupLibrary({
         kind === 'favorite' ? outputOf(record).favorite === true : outputOf(record).opinion === 'dislike',
       ),
       change = kind === 'favorite' ? { favorite: !all } : { opinion: all ? null : 'dislike' };
-    for (const record of records) marked(outputOf(record), change);
+    // (0.6.841) Said to the other places that show these takes (the Prises of the Studio); drawn here once for all.
+    own = true;
+    for (const record of records) {
+      marked(outputOf(record), change);
+      saidMark(record, record.outputIndex ?? 0, change);
+    }
+    own = false;
     for (const kept of inPage.values()) paintMarks(kept);
     // (0.6.624) A pile shows its favorite, else its newest; (0.6.625) the numbers of AVIS, the takes « Je n'aime pas »
     // out of « Tout »: the sheet drawn again.

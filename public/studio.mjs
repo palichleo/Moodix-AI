@@ -162,8 +162,9 @@ const ADD_CHOICES = [
   { name: 'Vidéo d’entrée', kinds: ['follow'] },
 ];
 const NOT_HERE = 'Pas pour cette prise';
-// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600.
-const ADD_TIP = 'Ajouter une image, une référence ou une vidéo';
+// (0.6.820) What the bubble of « + » says: its word is out of sight since 0.6.600. (0.6.843) A character and a place
+// too.
+const ADD_TIP = 'Ajouter une image, une référence, une vidéo, un personnage ou un lieu';
 const ADD = {
   source: 'Ajouter l’image à modifier',
   start_image: 'Ajouter l’image de début',
@@ -554,6 +555,26 @@ export function proposedValues(request, offered = []) {
   };
 }
 
+/**
+ * (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… ». Its
+ * number is the one of the take its words end by (« ↳ Suite de la 86 », « ↳ Après la 97 »: montage.mjs, elementOf),
+ * null when they name none (« ↳ Début de la bobine », « ↳ Après la prise à créer »).
+ * (0.6.841) Its expression had lost its backslashes since 0.6.602 (`/(d+)s*$/`): it found no number, and the words
+ * of the input said « Et la prise à créer ? » for every one. Written again for the number of a take only: the
+ * instant of a sound (« ↳ À 0:12 ») and the name of a file brought (« ↳ Après IMG_2031 ») end by figures too.
+ */
+export function lookOfElement(element) {
+  const number = Number(/(?:^|\s)la (\d+)\s*$/.exec(element?.words ?? '')?.[1]) || null;
+  return {
+    todo: true,
+    media: element?.sound ? 'audio' : 'video',
+    take: null,
+    suite: element?.suite ? number : null,
+    after: element?.suite ? null : number,
+    id: element?.id ?? '',
+    thumb: '',
+  };
+}
 export function setupStudio({
   api,
   node,
@@ -620,6 +641,8 @@ export function setupStudio({
   // (0.6.811) What its screen shows may have changed (a take, the bobine, a creation being made): what was looked at is
   // on it or no longer (showsLook()).
   onScreen = () => {},
+  // (0.6.841) A take deleted (its record): what looked at it lets it go (its picture beside the dictation).
+  onRemoved = () => {},
   // (0.6.540) « ‹ Chat » of the summary of a proposal: the Chat of the conversation (as « Chat » of the top bar).
   openConversation = () => {},
   // Brings the Studio on screen (as « Studio » of the top bar does): a mode chosen from elsewhere.
@@ -1155,10 +1178,14 @@ export function setupStudio({
     refresh: () => refresh(),
     ensureConversation: () => ensureConversation(),
     // (0.6.600) A click on a take of the Prises or of the bobine: on the screen of the page (watchTake), « Ouvrir » in
-    // its menu (takeMenu, a right click).
+    // its menu (takeMenu, a right click). (0.6.841, « on s'attend à ce qu'il s'ouvre en grand ») A take of the Prises
+    // clicked opens in the window of a take (openTake), as in the Archives; it comes on the screen of the page by
+    // being dropped there (showTake still, and for a click on a take of the bobine).
     showTake: record => watchTake(record),
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
-    takeMenu: (record, anchor) => takeMenu(record, anchor),
+    takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
+    // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
+    castTake: (record, kind) => castFromTake(record, kind),
     // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
@@ -3348,6 +3375,13 @@ export function setupStudio({
     // Réglages.
     const draft = drafts[mode],
       own = kindsOf(workflow);
+    // (0.6.843, « Pas assez mis en valeur ») Under a rule, « Nouveau personnage » and « Nouveau lieu »: the
+    // Distribution of the project, the sheet of the new one open.
+    const cast = [
+      null,
+      { name: 'Nouveau personnage', run: () => castFromTake(null, 'character') },
+      { name: 'Nouveau lieu', run: () => castFromTake(null, 'place') },
+    ];
     return ADD_CHOICES.map(({ name, kinds }) => {
       const pieces = own.filter(piece => kinds.includes(piece.kind));
       // (A continuation goes on from its own clip: no other video, as one dropped is refused.)
@@ -3359,7 +3393,7 @@ export function setupStudio({
         if (free !== undefined) return { name, run: () => openPicker(piece.role, free, piece.media) };
       }
       return { name, off: cloudStudio.cloudAddOff(workflow, name) || NOT_HERE };
-    });
+    }).concat(cast);
   }
   /**
    * (0.6.203, captures 93 and 94) « Ajouter », the last piece of the plateau: a case with its « + », which opens
@@ -8237,6 +8271,7 @@ export function setupStudio({
     const where = record.conversationId ?? conversation(), index = record.outputIndex;
     // A creation of another conversation of the project leaves that conversation.
     await api('studio/delete', { id: record.id, conversationId: where, ...(index !== undefined ? { outputIndex: index } : {}) });
+    onRemoved(record);
     try {
       // A later reply of the chat that names it no longer draws it from what was read before.
       forgetCitedTakes();
@@ -8492,12 +8527,32 @@ export function setupStudio({
    * closes it.
    */
   let takePopup = null;
-  function takeMenu(record, anchor) {
+  /**
+   * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image (its tile, its
+   * menu), « Nouveau personnage », « Nouveau lieu » of « + » (no `record`): the Distribution beside the Prises, the
+   * sheet of the new one open (distribution.fromTake).
+   */
+  function castFromTake(record, kind) {
+    montage.showSide('cast');
+    void distribution.fromTake(record, kind);
+  }
+  /** (0.6.843) The same, asked from the window of an image, the Archives or the Chat: the takes read first. */
+  async function castFromAfar(record, kind) {
+    try {
+      if (!info) await load();
+      if (runsStale || runsFor !== where()) await refresh();
+    } catch {
+      // Its takes unread, the gesture is made all the same.
+    }
+    if (project()) distribution.projectChanged();
+    castFromTake(record, kind);
+  }
+  function takeMenu(record, anchor, focus = anchor) {
     closeTakeMenu();
+    // (0.6.841) Its tile is no button any more: the focus goes back to the button of its picture (`focus`).
     const menu = node('div', 'glass-menu studio-take-menu'),
       take = record.outputs?.[0]?.take,
-      name = Number.isInteger(take) ? 'Prise ' + take : 'Création',
-      focus = anchor;
+      name = Number.isInteger(take) ? 'Prise ' + take : 'Création';
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Actions · ' + name);
     const back = () => {
@@ -8514,8 +8569,7 @@ export function setupStudio({
         ]) {
           const entry = button('glass-menu-item studio-take-cast', label, () => {
             closeTakeMenu();
-            montage.showSide('cast');
-            void distribution.fromTake(record, kind);
+            castFromTake(record, kind);
           });
           entry.setAttribute('role', 'menuitem');
           entry.dataset.tip = 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image';
@@ -10432,19 +10486,6 @@ export function setupStudio({
   function lookAt(next) {
     regarded = next ? JSON.parse(JSON.stringify(next)) : null;
     onLooked(regarded);
-  }
-  /** (0.6.602) A take to create of the bobine set in the panel: « Et la suite de la 86 ? », « Et le son après… » */
-  function lookOfElement(element) {
-    const number = Number(/(d+)s*$/.exec(element?.words ?? '')?.[1]) || null;
-    return {
-      todo: true,
-      media: element?.sound ? 'audio' : 'video',
-      take: null,
-      suite: element?.suite ? number : null,
-      after: element?.suite ? null : number,
-      id: element?.id ?? '',
-      thumb: '',
-    };
   }
   /** (0.6.602) A take as the context of what is said: its kind, its number, its picture. */
   function lookOf(record) {
@@ -12496,6 +12537,9 @@ export function setupStudio({
     // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
     // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
     turn: record => actFromAfar(record, 'reangle'),
+    // (0.6.843) « En faire un personnage », « En faire un lieu » of an image, asked from its window, the Archives or
+    // the Chat.
+    cast: (record, kind) => castFromAfar(record, kind),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

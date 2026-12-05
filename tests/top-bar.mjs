@@ -69,12 +69,11 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (0.6.621) Its line of the page, whole: the month of the sheet is its last element.
   const page = html.match(/<section id="library-view"[^\r\n]*/)?.[0] ?? '';
   // Its name for a screen reader only: no title, no pills any more (pellicule-fil-maquette.md).
-  assert.match(page, /^<section id="library-view" class="library-view" aria-labelledby="library-heading"><h1 id="library-heading" class="sr-only">Archives<\/h1><header class="library-head">/);
+  assert.match(page, /^<section id="library-view" class="library-view" aria-labelledby="library-heading"><h1 id="library-heading" class="sr-only">Archives<\/h1><aside id="library-filters"/);
   // Its head (the pill of the conversation); (0.6.625) the panel of filters: its title, « Tout remettre », the search,
   // its sections; (0.6.621) then the line above the sheet (the projects shown, the number of takes), the bar of the
   // choice, the sheet, and the month that follows the handle of its bar.
   const order = [
-    'id="library-agent"',
     'id="library-filters"',
     'id="library-reset"',
     'id="library-search"',
@@ -101,14 +100,20 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.match(css, /\.library-find:focus-within \{\s*outline: 2px solid #eee8de;/);
   assert.match(css, /\.library-find \.library-find-words:is\(:focus, :focus-visible\) \{\s*outline: none;\s*box-shadow: none;/);
   // (0.6.830) The play of a clip and the cube of an object in the middle of their tile: never the pointer's.
-  assert.match(css, /#library-view \.library-sign \{[^}]*grid-row: 2;[^}]*justify-self: center;[^}]*pointer-events: none;/);
-  assert.doesNotMatch(css.match(/#library-view \.library-sign[^{]*\{[^}]*\}/g).join('\n'), /translate/);
+  // (0.6.841) The rules of the tile of a take are written for the Archives and for the Prises of the Studio at once:
+  // one tile, one CSS.
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-sign \{[^}]*grid-row: 2;[^}]*justify-self: center;[^}]*pointer-events: none;/);
+  assert.doesNotMatch(css.match(/:is\(#library-view, #bobine-view\) \.library-sign[^{]*\{[^}]*\}/g).join('\n'), /translate/);
   // What is written over a take asks nothing of each tile as the sheet scrolls: no container to question; « J'aime »
   // and « Je n'aime pas » made when they can be seen, their room kept until then.
-  assert.doesNotMatch(css.match(/#library-view \.library-(sign|sound)[^{]*\{[^}]*\}/g).join('\n'), /container-type/);
-  assert.match(css, /#library-view \.library-foot:not\(\.has-opinions\)::after \{[^}]*width: calc\(2 \* var\(--mark\)\);/);
+  assert.doesNotMatch(css.match(/:is\(#library-view, #bobine-view\) \.library-(sign|sound)[^{]*\{[^}]*\}/g).join('\n'), /container-type/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-foot:not\(\.has-opinions\)::after \{[^}]*width: calc\(2 \* var\(--mark\)\);/);
   // (0.6.830) The marks of a tile: under the pointer or the keyboard, never left in sight by a click of the mouse.
-  assert.match(css, /\.library-tile:is\(:hover, :has\(:focus-visible\)\) :is\(\.library-star, \.library-like, \.library-dislike\),/);
+  // (0.6.843) « En faire un personnage » and « En faire un lieu » of an image come with them.
+  assert.match(
+    css,
+    /\.library-tile:is\(:hover, :has\(:focus-visible\)\)\s+:is\(\.library-star, \.library-like, \.library-dislike, \.library-cast-mark\),/,
+  );
   assert.doesNotMatch(css, /\.library-tile:is\(:hover, :focus-within\)/);
   assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
   // (0.6.625) « FILTRES », « Tout remettre » hidden until a filter is on, then the search (« Prompt, numéro… »).
@@ -152,7 +157,8 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
     css,
     /body\[data-view='library'\] #library-view \{\n {2}overflow-y: hidden;\n {2}padding: 18px 0 0 20px;\n[^}]*display: grid;\n {2}grid-template-columns: 248px minmax\(0, 1fr\);\n {2}grid-template-rows: auto auto minmax\(0, 1fr\);\n {2}column-gap: 32px;\n\}/,
   );
-  assert.match(css, /#library-view > \.library-head \{\n {2}grid-column: 1 \/ -1;\n {2}margin: 0 36px 16px 16px;\n\}/);
+  // (0.6.841) No head any more (it held the pill of the conversation until 0.6.810): its first row is empty.
+  assert.doesNotMatch(css + html, /library-head\b/);
   assert.match(css, /#library-view > \.library-filters \{\n {2}grid-column: 1;\n {2}grid-row: 2 \/ 4;\n {2}margin-bottom: 20px;\n\}/);
   assert.match(
     css,
@@ -169,9 +175,9 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
   // (0.6.622, maquette D1) Its filet ivory at 16 %, at 42 % under the pointer, corners of 8; its focus ring 2 px ivory.
-  assert.match(css, /#library-view \.library-tile::after \{[^}]*border-radius: 8px;[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
-  assert.match(css, /#library-view \.library-tile:hover::after \{\n {2}box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.42\);/);
-  assert.match(css, /#library-view \.library-pick:focus-visible \{\n {2}outline: 2px solid #eee8de;/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-tile::after \{[^}]*border-radius: 8px;[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-tile:hover::after \{\n {2}box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.42\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-pick:focus-visible \{\n {2}outline: 2px solid #eee8de;/);
   // (0.6.621) Each take at the place the sheet gives it (library.mjs, justify): no row of the page sizes them any more.
   assert.doesNotMatch(css, /\.library-row|\.library-day|flex: var\(--ratio, 1\) 1 calc\(/);
   assert.match(css, /#library-view #library-grid \.library-tile \{[^}]*position: absolute;[^}]*width: var\(--tile-w, 160px\);/);
@@ -211,7 +217,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
   // when it was made in its fiche, under it.
   assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
-  assert.match(css, /#library-view \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
   assert.match(css, /#library-view \.library-fiche \{[^}]*width: min\(320px, 100%\);[^}]*pointer-events: none;/);
   assert.match(css, /\.library-fiche-prompt \{[^}]*-webkit-line-clamp: 3;/);
   assert.doesNotMatch(css, /library-words|library-top|project-empty/);
@@ -232,6 +238,7 @@ test('a page of its own: the conversation kept first, then the library on screen
     $: () => ({ setAttribute() {} }),
     updateControls() {},
     notice() {},
+    sayInput() {},
     assetsUI: { flush: async () => true },
     persistConversation: async () => true,
     requestSettingsClose: action => action(),
@@ -257,6 +264,14 @@ test('a page of its own: the conversation kept first, then the library on screen
     shown.map(options => options.project),
     [undefined, 'p1'],
   );
+  // (0.6.841, Léo le 05/12) From the Studio, the small window of the conversation stays open over the Archives (it
+  // was folded on the way); from the Chat, above, there is none.
+  state.view = 'studio';
+  context.document.body.dataset.chat = 'open';
+  await context.page();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(state.view, 'library');
+  assert.equal(context.document.body.dataset.chat, 'open');
 });
 
 test('the model in its capsule: one icon ⏻ whatever its state, a dot says it, its name beside; the gear wears the update', async () => {

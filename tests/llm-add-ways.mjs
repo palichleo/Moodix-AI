@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { modelId } from '../lib/models.mjs';
 import { ChatGPTAccount } from '../lib/chatgpt.mjs';
+import { ChatModel } from '../lib/chat-model.mjs';
 import { createApplication } from '../server.mjs';
 import { setupRemoteModels } from '../public/remote-llm-ui.mjs';
 import { accountsOf } from '../public/cloud-settings.mjs';
@@ -282,6 +283,111 @@ test('a session of ChatGPT that expired is said expired, and stays so until sign
     status: 409,
     message: 'Connectez-vous d’abord à ChatGPT dans Paramètres › Cloud.',
   });
+});
+
+// (0.6.842, Léo le 05/12) The bar of the chat says it too: the model of an account that can no longer serve is
+// « unusable », with the reason the list of the settings says on its line (the same call to the account).
+test('the bar of the chat: the model of an account of ChatGPT that can no longer serve is unusable, with why', async t => {
+  const { models, dataDir } = await fixture(t),
+    fake = await fakeChatGPT(t),
+    { request } = await application(t, { dataDir, modelsDir: models, chatgpt: await fake.account(dataDir) });
+  const read = async (again = false) => (await request('remote/options' + (again ? '?again=1' : ''))).options;
+  // Chosen while it served: nothing to say.
+  await request('remote/provider', { provider: 'chatgpt' });
+  let options = await read();
+  assert.deepEqual([options.model, options.unusable, options.error], ['gpt-test', '', '']);
+  const reasons = {
+    plan: 'Votre compte ChatGPT ne peut pas servir ici : il faut un abonnement ChatGPT Plus ou Pro.',
+    401: 'ChatGPT n’accepte plus cette connexion : reconnectez-vous dans Paramètres › Cloud.',
+    403: 'ChatGPT refuse l’accès (Forbidden).',
+  };
+  for (const [mode, reason] of Object.entries(reasons)) {
+    // Its subscription ended since: asked again, its models are refused. The model kept is still named, greyed.
+    fake.mode = mode;
+    options = await read(true);
+    assert.deepEqual(
+      [options.unusable, options.error, options.models.map(item => [item.id, item.name])],
+      // (Named as it was listed while it served, not by its identifier.)
+      [reason, reason, [['gpt-test', 'GPT Test']]],
+      mode,
+    );
+    // The models it listed before are no longer its models: read without « again », the same answer; and nothing can
+    // be chosen (before, the list kept ten minutes let the choice go through).
+    assert.equal((await read()).unusable, reason, mode);
+    await assert.rejects(request('remote/choice', { model: 'gpt-test' }), /rien n’a été changé/, mode);
+    // The same words as on its line of the settings, where it is chosen again.
+    await request('remote/select', { id: null });
+    await assert.rejects(request('remote/provider', { provider: 'chatgpt' }), { message: reason }, mode);
+    fake.mode = 'ok';
+    await request('remote/provider', { provider: 'chatgpt' });
+    assert.equal((await read(true)).unusable, '', mode);
+  }
+  // A listing that only fails for now (no model listed is no refusal of the account): not greyed.
+  fake.mode = 'empty';
+  assert.equal((await read(true)).unusable, '');
+});
+
+test('the bar of the chat: a session of ChatGPT that expired is unusable, in the same words, without a call', async t => {
+  const { models, dataDir } = await fixture(t),
+    fake = await fakeChatGPT(t),
+    account = await fake.account(dataDir, { stale: true }),
+    { request } = await application(t, { dataDir, modelsDir: models, chatgpt: account });
+  await request('remote/provider', { provider: 'chatgpt' });
+  const record = JSON.parse(await readFile(join(dataDir, 'chatgpt-account.json'), 'utf8'));
+  await writeFile(join(dataDir, 'chatgpt-account.json'), JSON.stringify({ ...record, expires_at: Date.now() - 1000 }));
+  fake.mode = 'expired';
+  const expired = 'La connexion à ChatGPT a expiré : reconnectez-vous dans Paramètres › Cloud.';
+  // The renewal refused for good while it is the model of the chat: said, the model kept still named.
+  let { options } = await request('remote/options?again=1');
+  assert.deepEqual([options.unusable, options.models.map(item => item.id)], [expired, ['gpt-test']]);
+  assert.equal((await request('remote')).chatgpt.expired, true);
+  // Read again: the same words (before, « Connectez-vous d'abord », as if it had never been connected), no call.
+  const asked = fake.asked.length;
+  ({ options } = await request('remote/options'));
+  assert.equal(options.unusable, expired);
+  assert.equal(fake.asked.length, asked);
+  await assert.rejects(account.models(), { message: expired, status: 409, gone: true });
+});
+
+test('a message refused for the account of its model: its models are asked again at the next reading', async () => {
+  let listings = 0,
+    served = true;
+  const refusal = Object.assign(new Error('Votre compte ChatGPT ne peut pas servir ici.'), { status: 502, gone: true }),
+    chat = new ChatModel({
+      engine: {},
+      remotes: {},
+      chatgpt: {
+        models: async () => {
+          listings++;
+          if (!served) throw refusal;
+          return [{ id: 'gpt-test', name: 'GPT Test', efforts: ['low', 'high'] }];
+        },
+        respond: async () => {
+          if (!served) throw refusal;
+          return Response.json({});
+        },
+      },
+    });
+  chat.connection = { id: 'c1', preset: 'chatgpt', model: 'gpt-test', effort: 'high', baseUrl: 'https://chatgpt.com' };
+  // Listed once, kept: a second reading asks nothing.
+  assert.equal((await chat.options()).unusable, '');
+  assert.deepEqual([(await chat.options()).efforts, listings], [['low', 'high'], 1]);
+  await chat.request({ messages: [] });
+  assert.equal(listings, 1);
+  // The plan ended since: the message is refused, and the next reading asks the account again, which says why.
+  served = false;
+  await assert.rejects(chat.request({ messages: [] }), refusal);
+  const options = await chat.options();
+  assert.deepEqual([options.unusable, options.model, listings], [refusal.message, 'gpt-test', 2]);
+  // A refusal of the request alone (a model that takes no such effort) changes nothing of what is kept.
+  served = true;
+  await chat.options();
+  chat.chatgpt.respond = async () => {
+    throw Object.assign(new Error('Ce modèle ne prend pas la force choisie.'), { status: 502 });
+  };
+  await assert.rejects(chat.request({ messages: [] }), /force choisie/);
+  await chat.options();
+  assert.equal(listings, 3);
 });
 
 // ------------------------------------------------------------------ la page : « Vos LLM », le serveur à une adresse

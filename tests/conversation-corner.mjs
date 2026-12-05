@@ -88,6 +88,19 @@ test('(0.6.811) what was looked at last: on the screen now or no longer, its bub
   assert.equal(lookedOnScreen(archives, 'studio', shows), false);
   assert.equal(lookedOnScreen(archives, 'chat'), false);
   assert.equal(lookedOnScreen(null, 'studio', () => true), false);
+  // (0.6.841) Opened in the window of a media, from the Studio or from the Chat: on the screen while that window
+  // shows it, wherever the page is; the window closed, a take of the Chat is never on the screen, one of the Studio
+  // is when the screen of the Studio shows it.
+  const chat = { media: 'image', take: 12, id: 'r12', from: 'chat', thumb: '/t/12' },
+    inWindow = id => look => look.id === id;
+  assert.equal(lookedOnScreen(chat, 'chat', () => false, inWindow('r12')), true);
+  assert.equal(lookedOnScreen(chat, 'chat', () => true, inWindow('r13')), false, 'another take in the window');
+  assert.equal(lookedOnScreen(chat, 'chat', () => true), false, 'the window closed');
+  assert.equal(lookedOnScreen(chat, 'studio', () => true), false, 'opened over the Chat: never the screen of the Studio');
+  assert.equal(lookedOnScreen(studio, 'studio', () => false, inWindow('r186')), true);
+  assert.equal(lookedOnScreen(studio, 'studio', () => false, inWindow('r1')), false);
+  assert.equal(lookedOnScreen(archives, 'studio', () => false, inWindow('r65')), true);
+  assert.equal(lookedOnScreen(null, 'studio', () => true, () => true), false);
   // Its bubble: few words, both states.
   assert.equal(lookedBubble(studio, true), 'Vous regardez l’image 186');
   assert.equal(lookedBubble(studio, false), 'Vous regardiez l’image 186');
@@ -282,7 +295,8 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   // too: the same place, the same size, the same look as in the Studio (it was lower there, 34 px, in their head).
   assert.match(html, /<\/a><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
   assert.match(app, /function placeCorner\(\) \{\n  const slot = \$\('top-agent'\);\n/);
-  assert.doesNotMatch(app, /\$\([^)]*'library-agent'/);
+  // (0.6.841) The head of the Archives, which held it until 0.6.810, is gone from the page and from its styles.
+  assert.doesNotMatch(app + html + css, /library-agent|library-head\b/);
   // Shown in the Studio and in the Archives, never in the Chat; in the window of Moodix (the logo of the page hidden),
   // at the edge of the blocks. The head of the Archives, which holds nothing any more, takes no room.
   assert.match(
@@ -293,10 +307,9 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
     css,
     /html\[data-fenetre\] body:is\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-brand \{\n  display: none;/,
   );
-  assert.match(css, /#library-view > \.library-head:has\(> #library-agent:empty\) \{\n  display: none;/);
   assert.match(css, /html\[data-fenetre\] \.top-bar > \.top-agent \{\n  max-width: calc\(100% \+ 12px\);\n  margin-left: -12px;/);
   // (0.6.810) No rule gives the pill another size out of the bar: one look, wherever the page is.
-  assert.doesNotMatch(css, /\.library-head[^{]*\.conv-(pill|dictate)/);
+  assert.doesNotMatch(css, /\.library-[a-z-]+[^{]*\.conv-(pill|dictate)/);
   // (0.6.810) The microphone alone in the middle of its button (it sat 2 px to the right: 11 px at its left, 7 at its
   // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
   assert.match(
@@ -325,12 +338,16 @@ test('(0.6.811) the picture of what was looked at follows in every page: in colo
   const [app, css, studio, media] = await Promise.all([read('app.js'), read('moodix.css'), read('studio.mjs'), read('media-window.mjs')]);
   // Arriving in the Archives no longer forgets it: said again (under its veil), never set to nothing.
   assert.doesNotMatch(app, /if \(arriving\) state\.corner\?\.looked\(null\)/);
-  assert.match(app, /delete document\.body\.dataset\.chat;\n        projectUI\.render\(\);\n(?:        \/\/[^\n]*\n)+        state\.corner\?\.screen\(\);\n        void libraryUI\.show/);
+  assert.match(
+    app,
+    /        projectUI\.render\(\);\n(?:        \/\/[^\n]*\n)+        state\.corner\?\.screen\(\);\n(?:        \/\/[^\n]*\n)+        sayInput\(\);\n        void libraryUI\.show/,
+  );
   // Where it was clicked: the Studio says so; a take shown by the window of a media in the Archives (opened, ‹ ›).
   assert.match(app, /onLooked: looked => state\.corner\?\.looked\(looked && \{ \.\.\.looked, from: 'studio' \}\),/);
   assert.match(app, /onScreen: \(\) => state\.corner\?\.screen\(\),/);
-  assert.match(app, /onShown: \(record, index\) => \{\n    if \(state\.view !== 'library'\) return;/);
-  assert.match(app, /from: 'library',\n    \}\);\n  \},/);
+  // (0.6.841) And from the Studio or the Chat: `from` says the page it was opened over.
+  assert.match(app, /onShown: \(record, index\) => \{\n    const output = record\?\.outputs\?\.\[index \?\? 0\] \?\? \{\},/);
+  assert.match(app, /from: \['library', 'studio'\]\.includes\(state\.view\) \? state\.view : 'chat',\n    \}\);\n  \},/);
   assert.match(media, /shown = \{ record, index, key: entry\.key, media \};\n    onShown\(record, index\);/);
   // The Studio: each click said (the page tells the same one from another), what its screen shows asked each time it
   // changes, and no take said on the screen while the bobine is there.
@@ -450,11 +467,61 @@ test('(0.6.812, Léo le 05/12) the small window opens a tenth smaller and holds 
   // The strip of a dictation keeps its time and its levels there, without « Échap annule » (it was cut).
   assert.match(
     css,
-    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
+    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #messages/,
+  );
+  // (0.6.842) « Libérer le GPU » as its icon alone under 500 px: the choice of the model, at its left, keeps its name.
+  assert.match(
+    css,
+    /@container conv \(width < 500px\) \{\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
   );
   assert.match(css, /\.card-open > \.card-open-word \{\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset\(50%\);/);
   // (Nothing of it moves an icon to centre it.)
   const added = css.slice(css.indexOf('/* (0.6.812, Léo le 05/12) La petite fenêtre tient'), css.indexOf('/* (0.6.685) Paramètres › Cloud'));
   assert.ok(added.length > 1000);
   assert.doesNotMatch(added, /translate/);
+});
+
+test('(0.6.841, Léo le 05/12) the small window follows: to the Archives, over the window of a media; a take opened there is looked at', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [app, css, media, assets, studio] = await Promise.all(
+    ['app.js', 'moodix.css', 'media-window.mjs', 'assets-ui.mjs', 'studio.mjs'].map(read),
+  );
+  // Open, the same node is held beside the page, and by the window of a media while that one is open: moved, never
+  // made again (its lines, what is being written, its place and its size are its own).
+  assert.match(app, /host = !open \? chatHome : mediaDialog\.open \? mediaDialog : document\.body;/);
+  assert.match(app, /host\.moveBefore\(panel, before\);/);
+  assert.match(app, /if \(!moved\) host\.insertBefore\(panel, before\);/);
+  // Heard as the dialog opens or closes and as the window opens or folds, in the same turn (no picture without it).
+  assert.match(app, /\}\)\.observe\(mediaDialog, \{ attributes: true, attributeFilter: \['open'\] \}\);/);
+  assert.match(app, /new MutationObserver\(hostChat\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \['data-chat'\] \}\);/);
+  // From the Studio to the Archives the window is no longer folded; from the Chat there is none.
+  assert.match(app, /if \(!\['studio', 'library'\]\.includes\(state\.view\)\) delete document\.body\.dataset\.chat;\n        state\.view = 'library';/);
+  // « Ouvrir dans Chat » over a media: that window closes first.
+  assert.match(app, /\$\('conv-to-chat'\)\.onclick = \(\) => \{\n  assetsUI\.closeWindow\(\);\n  void closeChat\(\)\.then\(\(\) => showChat\(\)\);/);
+  assert.match(assets, /closeWindow: \(\) => mediaWindow\.close\(\),/);
+  // Its rules are those of the small window wherever it is held; the outline the window of a media gives to what it
+  // holds is not given to it, and its keys (the arrows, from one take to the next) are not taken from it.
+  assert.ok(
+    css.includes(
+      "html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] > #chat-panel#chat-panel,\n" +
+        "html body:is([data-view='studio'], [data-view='library'])[data-chat='open']\n" +
+        '  :is(.workspace, #original-dialog) > #chat-panel#chat-panel {\n  position: fixed;\n  z-index: 66;',
+    ),
+  );
+  assert.match(css, /#original-dialog :focus-visible:where\(:not\(#chat-panel \*\)\) \{/);
+  assert.match(media, /own = event\.target\?\.closest\?\.\('\.media-wave, \.object-viewer, #chat-panel'\);/);
+  // Behind another window (the settings), it steps back with the page, as before.
+  assert.match(css, /body\[data-chat='open'\]:has\(dialog:modal:not\(#original-dialog\)\) #chat-panel#chat-panel \{\n  filter: blur\(8px\);/);
+  // A take shown in the window of a media is looked at from any page (it was in the Archives alone), on the screen
+  // while that window shows it.
+  assert.doesNotMatch(app, /onShown: \(record, index\) => \{\n    if \(state\.view !== 'library'\) return;/);
+  assert.match(app, /from: \['library', 'studio'\]\.includes\(state\.view\) \? state\.view : 'chat',/);
+  assert.match(app, /lookedOnScreen\(looked, state\.view, look => state\.studio\?\.showsLook\?\.\(look\), windowShows\);/);
+  // A take deleted is no longer the one looked at (its picture stayed, broken once drawn again); a picture that cannot
+  // be read is taken away.
+  assert.match(studio, /await api\('studio\/delete', [^\n]+\n    onRemoved\(record\);/);
+  assert.match(app, /onRemoved: record => state\.corner\?\.removed\(record\),/);
+  assert.match(app, /function lookedGone\(record\) \{\n  if \(!looked \|\| looked\.todo \|\| looked\.id !== record\?\.id\) return;/);
+  assert.match(app, /picture\.onerror = \(\) => \{\n      if \(looked !== of\) return;\n      looked = \{ \.\.\.of, thumb: '' \};/);
 });
