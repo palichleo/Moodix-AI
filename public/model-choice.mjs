@@ -12,6 +12,11 @@ import { closePopup, openPopup } from './glass-menu.mjs';
  *   French of Moodix), or with the local model, On or Off. Its list says why there is none to choose, or why the
  *   service refuses the one chosen; the line of the menu is greyed then.
  * The pill says what goes with the next message as soon as the page opens; a choice closes the menu.
+ * (0.6.842, Léo le 05/12) The same pill in the small window of the conversation, reduced to the name of the model
+ * (moodix.css); and a model that can no longer serve (`options.unusable`: an account of ChatGPT whose plan ended, a
+ * session expired, a key refused) is greyed with that reason: the pill (its bubble), the two lines, each model and
+ * each level (their bubble), and once in words in the list. Greyed, never hidden: the menu still opens, « Changer de
+ * service… » still leads to the settings.
  */
 export const EFFORT_NAMES = Object.freeze({
   none: 'None',
@@ -31,6 +36,11 @@ export const SHOWN = 200;
 const GAP = 6,
   MARGIN = 8;
 
+/**
+ * (0.6.842) Why the remote model in use can no longer serve, '' when it can: the words of its service, read by the
+ * server with its models (`options.unusable`), the ones the list of the settings says on its line.
+ */
+export const unusableOf = (status, options) => (status?.remote && options?.unusable) || '';
 /** What the pill says of the model: the remote model by its name in the listing, or the local one. */
 export function modelLabel(status, options, localName = '') {
   if (!status?.remote) return localName || 'Aucun LLM';
@@ -230,11 +240,14 @@ export function setupModelChoice({
   function fillRows() {
     if (!rows.model) return;
     const status = getStatus(),
-      reflection = effortState(status, options, getThinking());
+      reflection = effortState(status, options, getThinking()),
+      gone = Boolean(unusableOf(status, options));
     values.model.textContent = modelLabel(status, options, getLocalName());
     // No level to choose: the line greyed, its list says why.
     values.effort.textContent = reflection.label || (reflection.why && reflection.off ? '—' : 'Auto');
-    rows.effort.classList.toggle('is-off', reflection.off && !reflection.label);
+    rows.effort.classList.toggle('is-off', gone || (reflection.off && !reflection.label));
+    // (0.6.842) A model that can no longer serve: its line greyed as well, its list says why.
+    rows.model.classList.toggle('is-off', gone);
     for (const line of [rows.model, rows.effort]) line.disabled = working;
   }
   async function open() {
@@ -254,7 +267,7 @@ export function setupModelChoice({
   button.onclick = () => (root.hidden ? void open() : close());
   root.addEventListener('keydown', event => walk(event, root));
 
-  function item(label, chosen, onclick, { note = '', key = '' } = {}) {
+  function item(label, chosen, onclick, { note = '', key = '', off = '' } = {}) {
     const element = node('button', 'glass-menu-item' + (chosen ? ' is-chosen' : ''), label);
     element.type = 'button';
     element.setAttribute('role', 'menuitemradio');
@@ -262,7 +275,12 @@ export function setupModelChoice({
     element.dataset.key = key;
     if (note) element.append(node('span', 'glass-menu-note', note));
     element.disabled = working;
-    element.onclick = onclick;
+    // (0.6.842) `off`: why it cannot be chosen. Greyed, its reason in its bubble, still reached by the keys.
+    if (off) {
+      element.setAttribute('aria-disabled', 'true');
+      element.dataset.tip = off;
+    }
+    element.onclick = off ? () => {} : onclick;
     return element;
   }
   /** « Changer de service… », « Changer de modèle… »: Paramètres › Moodix AI. */
@@ -315,7 +333,8 @@ export function setupModelChoice({
       if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de modèle…'));
       return parts;
     }
-    const all = options?.models ?? [];
+    const all = options?.models ?? [],
+      gone = unusableOf(status, options);
     if (all.length > FILTER_FROM) {
       const field = node('input', 'glass-menu-filter');
       field.type = 'search';
@@ -340,7 +359,7 @@ export function setupModelChoice({
           model.name,
           model.id === options?.model,
           () => (model.id === options?.model ? close({ refocus: true }) : void choose({ model: model.id }, models)),
-          { note: model.id.endsWith(':free') ? 'gratuit' : '', key: `model:${model.id}` },
+          { note: model.id.endsWith(':free') ? 'gratuit' : '', key: `model:${model.id}`, off: gone },
         ),
       ),
     );
@@ -352,7 +371,8 @@ export function setupModelChoice({
     if (!shown.length && !options?.error)
       lines.append(node('p', 'glass-menu-empty', options ? 'Aucun modèle trouvé.' : 'Lecture des modèles…'));
     parts.push(lines);
-    if (options?.error) parts.push(node('p', 'glass-menu-error', options.error));
+    // (What stopped the listing; an account that can no longer serve says so in its words, once.)
+    if (gone || options?.error) parts.push(node('p', 'glass-menu-error', gone || options.error));
     if (openModels) parts.push(node('hr', 'glass-menu-rule'), elsewhere('Changer de service…'));
     return parts;
   });
@@ -378,14 +398,15 @@ export function setupModelChoice({
         );
       return parts;
     }
-    const levels = options?.efforts ?? [];
+    const levels = options?.efforts ?? [],
+      gone = unusableOf(status, options);
     parts.push(
       ...levels.map(level =>
         item(
           EFFORT_NAMES[level] ?? level,
           level === options.effort,
           () => (level === options.effort ? close({ refocus: true }) : void choose({ effort: level }, efforts)),
-          { key: `effort:${level}` },
+          { key: `effort:${level}`, off: gone },
         ),
       ),
     );
@@ -393,8 +414,8 @@ export function setupModelChoice({
     else if (!levels.length && !options.error)
       parts.push(node('p', 'glass-menu-empty', 'Ce modèle ne propose pas de réglage de la réflexion.'));
     if (options?.ignored) parts.push(node('p', 'glass-menu-empty', REFUSED));
-    // The models not read: no level to offer, and why.
-    if (options?.error && !levels.length) parts.push(node('p', 'glass-menu-error', options.error));
+    // The models not read: no level to offer, and why; a model that can no longer serve, why.
+    if (gone || (options?.error && !levels.length)) parts.push(node('p', 'glass-menu-error', gone || options.error));
     return parts;
   });
   const lists = [models, efforts],
@@ -414,14 +435,18 @@ export function setupModelChoice({
       modelTip = status?.remote
         ? `Modèle : ${name}${status.remote.name ? ' · ' + status.remote.name : ''}`
         : `Modèle local : ${name}`,
-      effortTip = reflection.why || `Réflexion : ${reflection.label}`;
+      effortTip = reflection.why || `Réflexion : ${reflection.label}`,
+      // (0.6.842) It can no longer serve: the pill greyed, why in its bubble, in the place of its level.
+      gone = unusableOf(status, options),
+      after = gone || effortTip;
     nameText.textContent = name;
     levelText.textContent = reflection.label;
     levelText.hidden = !reflection.label;
+    button.classList.toggle('is-off', Boolean(gone));
     // The name and the level for whoever hears it, the reason when no level goes.
-    button.setAttribute('aria-label', `${modelTip}. ${effortTip}`);
+    button.setAttribute('aria-label', `${modelTip}. ${after}`);
     // No tip over the menu open over the pill.
-    if (root.hidden) button.dataset.tip = `${modelTip} · ${effortTip}`;
+    if (root.hidden) button.dataset.tip = `${modelTip} · ${after}`;
     else delete button.dataset.tip;
     fillRows();
   }

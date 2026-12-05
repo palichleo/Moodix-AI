@@ -18488,6 +18488,14 @@ button.glass-select::after {
 #chat-form #model-choice[aria-expanded='true'] {
   background: rgba(238, 232, 222, 0.12);
 }
+/* (0.6.842, Léo le 05/12) A model that can no longer serve (its account ended, its session expired): the pill greyed,
+   the reason in its bubble. It still opens its menu, where « Changer de service… » is. */
+#chat-form #model-choice.is-off,
+#chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron),
+:root:not([data-theme='light']) body
+  #chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron) {
+  color: var(--grey-3, #615e67);
+}
 .model-choice-text {
   min-width: 0;
   overflow: hidden;
@@ -18571,6 +18579,13 @@ button.glass-select::after {
 /* No level to choose: greyed, its list says why. */
 .model-choice-row.is-off .model-choice-row-value {
   color: var(--grey-3, #615e67);
+}
+/* (0.6.842) A model, a level that cannot be chosen (the model can no longer serve): greyed, why in its bubble. */
+.model-choice-menu .glass-menu-item[aria-disabled='true'],
+.model-choice-menu .glass-menu-item[aria-disabled='true']:is(:hover, :focus-visible) {
+  background: none;
+  color: var(--grey-3, #615e67);
+  cursor: default;
 }
 .model-choice-row-chevron {
   flex: none;
@@ -28100,10 +28115,41 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   flex: none;
   padding: 6px 10px 10px;
 }
-/* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni modèle, ni jauge, ni accueil. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel :is(#welcome, #model-choice,
+/* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni jauge, ni accueil. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel :is(#welcome,
   .tool-separator, #context-meter, #compose-state, #prompt-example) {
   display: none !important;
+}
+/* (0.6.842, Léo le 05/12 : « très minimaliste ») The model in the small window: the pill of the bar of the Chat (the
+   same one: its menu, its choice kept the same way), reduced to the name of the model, cut by « … » (whole in its
+   bubble, with its reflection). No level, no ground until the pointer comes. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #model-choice {
+  max-width: 132px;
+  height: 26px;
+  margin-left: 2px;
+  padding: 0 6px;
+  gap: 4px;
+  background: none;
+  color: var(--grey-2, #8b8891);
+  font-size: 12px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  #model-choice:is(:hover:enabled, [aria-expanded='true']) {
+  background: rgba(238, 232, 222, 0.07);
+  color: #d6d2cc;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  #model-choice .model-choice-effort {
+  display: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  #model-choice .model-choice-chevron {
+  width: 9px;
+  height: 9px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  #model-choice.is-off {
+  color: var(--grey-3, #615e67);
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
   min-height: 0;
@@ -28662,12 +28708,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     margin-left: 0;
   }
 }
-/* Sous 372 px, « Ouvrir » d'un reçu n'est plus que son triangle et « Libérer le GPU » que sa puce ; leur nom reste
-   dans leur bulle. La bande d'une dictée garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
-@container conv (width < 372px) {
-  #chat-form .dictation-strip > .dictation-hint {
-    display: none;
-  }
+/* (0.6.842) Sous 500 px, « Libérer le GPU » n'est plus que sa puce, son nom dans sa bulle (sous 372 px avant) : le
+   choix du modèle, à sa gauche, garde son nom (« + » et lui : 166 px ; « Libérer le GPU », la dictée et l'envoi :
+   233 px ; à l'ouverture de la fenêtre, 378 px, le nom du modèle n'avait plus que 6 px). */
+@container conv (width < 500px) {
   #chat-form .composer-recover {
     justify-content: center;
     width: 32px;
@@ -28682,6 +28726,13 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+/* Sous 372 px, « Ouvrir » d'un reçu n'est plus que son triangle ; son nom reste dans sa bulle. La bande d'une dictée
+   garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
+@container conv (width < 372px) {
+  #chat-form .dictation-strip > .dictation-hint {
+    display: none;
   }
   #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
     gap: 0 10px;

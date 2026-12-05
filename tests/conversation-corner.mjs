@@ -467,7 +467,12 @@ test('(0.6.812, Léo le 05/12) the small window opens a tenth smaller and holds 
   // The strip of a dictation keeps its time and its levels there, without « Échap annule » (it was cut).
   assert.match(
     css,
-    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
+    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #messages/,
+  );
+  // (0.6.842) « Libérer le GPU » as its icon alone under 500 px: the choice of the model, at its left, keeps its name.
+  assert.match(
+    css,
+    /@container conv \(width < 500px\) \{\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
   );
   assert.match(css, /\.card-open > \.card-open-word \{\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset\(50%\);/);
   // (Nothing of it moves an icon to centre it.)

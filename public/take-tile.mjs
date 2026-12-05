@@ -17,11 +17,11 @@ import { takeSeconds } from './take-length.mjs';
  * A sound under SMALL px wide leaves its name and its length to its fiche and shows one bar of its wave in two
  * (`is-small`).
  */
-export const NARROW = 96,
-  SHORT = 96,
-  SLIM = 50,
-  FLAT = 60,
-  SMALL = 140;
+export const NARROW = 96;
+export const SHORT = 96;
+export const SLIM = 50;
+export const FLAT = 60;
+export const SMALL = 140;
 /** What a tile says of its kind in its middle: ▶ for a clip, the cube for an object in 3D. */
 export const SIGNS = { video: 'play', object: 'cube' };
 

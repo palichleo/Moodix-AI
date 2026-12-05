@@ -5857,6 +5857,9 @@ async function sendMessage(event) {
     turnActions();
     resizePrompt();
     await refreshStatus();
+    // (0.6.842) A remote model refused for its account during this turn (its plan ended, its session expired): its
+    // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
+    if (state.status?.remote) void state.modelChoice?.refresh();
     contextMeter.schedule();
     showLastReply();
     // The message box is that of the conversation shown: the keyboard goes there only if it is this one.

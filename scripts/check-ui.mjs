@@ -4997,7 +4997,22 @@ try {
       const names = ['conv-title', 'conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
         document.getElementById(id)?.textContent.trim());
       if (names.join('|') !== document.getElementById('conv-title-text').textContent + '|Ouvrir dans Chat|Réduire') return 'en-tête : ' + names.join(', ');
-      if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'le choix du modèle dans la fenêtre';
+      // (0.6.842, Léo le 05/12 : « très minimaliste ») Le modèle dans la fenêtre : la pastille du Chat, réduite à son
+      // nom (26 px de haut, sans sa réflexion), entre « + » et la dictée, sans rien toucher ; son nom entier dans sa
+      // bulle.
+      const pill = document.getElementById('model-choice'), at = pill.getBoundingClientRect(),
+        form = document.getElementById('chat-form').getBoundingClientRect(),
+        left = document.getElementById('attach').getBoundingClientRect(),
+        right = document.getElementById('dictate').getBoundingClientRect(),
+        named = document.getElementById('model-choice-text').textContent,
+        level = document.getElementById('effort-choice-text');
+      if (getComputedStyle(pill).display === 'none' || !at.width) return 'pas de choix du modèle dans la fenêtre';
+      if (Math.round(at.height) !== 26 || at.width > 132.5)
+        return 'le choix du modèle fait ' + Math.round(at.width) + ' × ' + Math.round(at.height);
+      if (at.left < left.right || at.right > right.left || at.left < form.left || at.bottom > form.bottom)
+        return 'le choix du modèle touche ses voisins';
+      if (getComputedStyle(level).display !== 'none') return 'la réflexion écrite dans la fenêtre';
+      if (!(pill.dataset.tip || '').includes(named)) return 'le choix du modèle sans sa bulle';
       if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
       // (0.6.712, planches ConvEtapes) « Joindre un média », « Ouvrir dans Chat » en deux flèches, la saisie basse.
       if (document.getElementById('attach').getAttribute('aria-label') !== 'Joindre un média') return 'le nom du « + »';
@@ -5060,6 +5075,59 @@ try {
         for (const what of said) problems.push([step, 'état', what]);
         return said.length === 0 && (await inRooms([CAPSULE_GLASS]));
       },
+    );
+    // (0.6.842, Léo le 05/12) The model is chosen in the small window too, by the pill and the menu of the Chat (the
+    // same ones): the menu over the pill, its list beside it, whole in the page; a choice made there is the choice of
+    // the Chat (here the reflection of the local model, changed then put back), the window still open.
+    await run(
+      'Conversation : le modèle se choisit dans la petite fenêtre, par le menu du Chat (0.6.842)',
+      async () => {
+        await click('#model-choice');
+        await wait(200);
+        return click('[data-key="row:effort"]');
+      },
+      async () => {
+        const wrong = [],
+          level = () => js(`document.getElementById('effort-choice-text').textContent`),
+          choose = async on => {
+            if (await js(`document.getElementById('model-choice-menu').hidden`)) {
+              await click('#model-choice');
+              await wait(200);
+              await click('[data-key="row:effort"]');
+              await wait(200);
+            }
+            await click(`#effort-choice-menu [data-key="thinking:${on}"]`);
+            await wait(200);
+          };
+        await wait(200);
+        const menu = await js(`(() => {
+          const menu = document.getElementById('model-choice-menu'), box = menu.getBoundingClientRect(),
+            list = document.getElementById('effort-choice-menu').getBoundingClientRect(),
+            pill = document.getElementById('model-choice').getBoundingClientRect();
+          if (menu.hidden || menu.querySelectorAll('.model-choice-row').length !== 2)
+            return 'pas de menu sur la pastille';
+          if (box.bottom > pill.top + 0.5) return 'le menu couvre la pastille';
+          for (const at of [box, list])
+            if (!at.width || at.left < 0 || at.top < 0 || at.right > innerWidth || at.bottom > innerHeight)
+              return 'le menu ou sa liste sort de la page';
+          return '';
+        })()`);
+        if (menu) wrong.push(menu);
+        const was = await level(),
+          other = was === 'On' ? 'Off' : 'On';
+        await choose(other === 'On');
+        const now = await js(`[document.getElementById('effort-choice-text').textContent,
+          document.getElementById('model-choice-menu').hidden, document.body.dataset.chat,
+          document.getElementById('model-choice').dataset.tip].join(' | ')`);
+        // (Its level is not written in the small window: its bubble says it.)
+        if (!now.startsWith(other + ' | true | open | ') || !now.endsWith('Réflexion : ' + other))
+          wrong.push('« ' + other + ' » choisi dans la fenêtre : ' + now);
+        await choose(was === 'On');
+        if ((await level()) !== was) wrong.push('la réflexion n’est pas remise à « ' + was + ' »');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
     );
     // (0.6.841, Léo le 05/12) A take of the Prises clicked opens in the window of a media, as in the Archives, and
     // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
