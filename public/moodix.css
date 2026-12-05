@@ -11569,7 +11569,6 @@ body[data-view='library'] .library-view {
   color: #eee8de;
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
-  pointer-events: none;
 }
 #library-view .library-number[hidden] {
   display: none;
@@ -11693,53 +11692,222 @@ body[data-view='library'] .library-view {
     transition: none;
   }
 }
-/* (0.6.566, his word of 1/12: « retire les boutons de la galerie, à part le bouton supprimer ») No action on a take
-   of the Archives any more: they are at the foot of the take once opened (a click). Its bin alone stays.
-   (0.6.147) The bin of a take, under the pointer or the keyboard, as in the Sortie of the Studio
-   (pellicule-suppression-maquette.md, B); (0.6.622) at its bottom right, until the choice of several takes. */
-#library-view .library-del {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
+/* (0.6.623, maquette D4) The choice of several takes. The box above the sheet (empty, half, full); its number a button
+   (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square in its label. A take
+   chosen: its label in lilac, the tick in dark ink, a lilac filet of 2 px. */
+.library-all {
+  flex: none;
+  box-sizing: border-box;
   width: 30px;
   height: 30px;
   min-height: 0;
   padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
-  background: rgba(18, 17, 22, 0.86);
-  color: var(--text-1);
-  opacity: 0;
-  transition: opacity 0.15s ease;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #171320;
 }
-/* (0.6.566) 16 px in the 28 px inside its line: 6 px on each side. At 15 px it sat half a pixel off, drawn up
-   and to the left (« la corbeille, elle va un peu vers le haut à gauche »). */
-#library-view .library-del svg {
-  display: block;
+.library-all:hover {
+  background: rgba(238, 232, 222, 0.06);
+}
+.library-all:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.library-all[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.library-all-box {
+  box-sizing: border-box;
   width: 16px;
   height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1.5px rgba(238, 232, 222, 0.45);
+}
+.library-all:is([aria-checked='true'], [aria-checked='mixed']) .library-all-box {
+  background: #d0cadd;
+  box-shadow: none;
+}
+.library-all svg {
+  display: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-all[aria-checked='true'] .library-all-tick,
+.library-all[aria-checked='mixed'] .library-all-dash {
+  display: block;
+}
+#library-view .library-number {
+  min-height: 0;
   margin: 0;
+  border: 0;
+  cursor: pointer;
 }
-#library-view .library-tile:is(:hover, :focus-within) .library-del {
-  opacity: 1;
+#library-view .library-number:hover {
+  background: rgba(30, 28, 36, 0.86);
 }
-@media (hover: none) {
-  #library-view .library-del {
-    opacity: 1;
-  }
+#library-view .library-number:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
 }
-#library-view .library-del:hover,
-#library-view .library-del:focus-visible {
-  background: rgba(11, 12, 15, 0.95);
-  color: #ffffff;
+#library-view .library-box {
+  display: none;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  place-items: center;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.3px rgba(238, 232, 222, 0.85);
+  color: transparent;
 }
-/* During a generation: greyed, why under the pointer. */
-#library-view .library-del[aria-disabled='true'] {
-  color: var(--text-3);
-  cursor: not-allowed;
+#library-view .library-box svg {
+  width: 9px;
+  height: 9px;
+  stroke-width: 2.6;
+}
+#library-grid.is-choosing .library-number {
+  display: flex;
+}
+#library-grid.is-choosing .library-box {
+  display: grid;
+}
+#library-view .library-tile.is-chosen .library-number {
+  background: #d0cadd;
+  box-shadow: none;
+  color: #171320;
+}
+#library-view .library-tile.is-chosen .library-box {
+  background: #171320;
+  box-shadow: none;
+  color: #d0cadd;
+}
+#library-view .library-tile.is-chosen::after {
+  box-shadow: inset 0 0 0 2px #d0cadd;
+}
+/* (0.6.623) The bar of the choice, at the foot of the page in its middle, in opaque glass: how many are chosen, the
+   actions each with its icon and its name, a × that lets go of all. Greyed: why under the pointer. */
+.library-bar {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  z-index: 6;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 8px 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 13px;
+  background: #16151a;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 20px 50px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  translate: -50% 0;
+}
+.library-bar[hidden] {
+  display: none;
+}
+.library-bar-count {
+  margin-right: 10px;
+  color: #eee8de;
+  font: 400 14px/1 var(--font-ui);
+}
+.library-bar-rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: rgba(238, 232, 222, 0.1);
+}
+.library-act {
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: #e6e1d9;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+.library-act svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-act:hover {
+  background: rgba(238, 232, 222, 0.08);
+}
+.library-act:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.library-act[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.library-act[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.library-act[aria-disabled='true']:hover {
+  background: none;
+}
+.library-act.is-close {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+  color: #aaa7af;
+}
+/* « Supprimer ces 4 prises ? » above the bar: the question of the Studio, on its own glass. */
+.library-bar .studio-item-confirm {
+  position: absolute;
+  inset: auto 0 calc(100% + 10px) auto;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 420px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 12px;
+  background: #16151a;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 20px 50px rgba(0, 0, 0, 0.6);
+  white-space: normal;
+}
+.library-bar .studio-confirm-text {
+  color: #eee8de;
+  font: 400 14px/1.3 var(--font-ui);
+}
+.library-bar .studio-confirm-note {
+  color: #aaa7af;
+  font: 400 12.5px/1.35 var(--font-ui);
+}
+.library-bar .studio-confirm-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 /* (0.6.622) The fiche of a take, under its tile after half a second (maquette « Survol »): 320 px wide, without a
    button; « PRISE 147 » in the hollow label of the window of a take, its kind, model and format in grey mono, its

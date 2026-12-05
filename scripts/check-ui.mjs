@@ -1670,7 +1670,7 @@ try {
       'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
       async () => {
         await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
-        // Its picture, « Je n'aime pas », its star, its bin; then the next take.
+        // Its picture, its number, « Je n'aime pas », its star; then the next take.
         for (let n = 0; n < 4; n++) await key('Tab', 'Tab', 9);
         return true;
       },
@@ -1779,6 +1779,153 @@ try {
       },
       { within: 3000 },
     );
+    // (0.6.623) Choosing takes: by their number, Ctrl + clic, Maj + clic (as a person clicks), the box above the sheet;
+    // Échap and Ctrl + A while the sheet has the focus; the bar at the foot of the page, in its middle, its question
+    // before a deletion; × lets all go.
+    const clickAt = async (selector, modifiers = 0) => {
+      const spot = JSON.parse(
+        await js(`(() => {
+          const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+          if (!box) return 'null';
+          return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+        })()`),
+      );
+      if (!spot) return false;
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        await send('Input.dispatchMouseEvent', {
+          type,
+          x: spot.x,
+          y: spot.y,
+          button: 'left',
+          clickCount: type === 'mouseMoved' ? 0 : 1,
+          modifiers,
+        });
+      return true;
+    };
+    const firsts = JSON.parse(
+        await js(`JSON.stringify([...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')]
+          .slice(0, 6).map(tile => tile.dataset.id))`),
+      ),
+      tileOf = id => `#library-grid .library-tile[data-id="${id}"]`,
+      choice = `(() => {
+        const bar = document.getElementById('library-bar'), box = bar.getBoundingClientRect();
+        return JSON.stringify({
+          chosen: [...document.querySelectorAll('#library-grid .library-tile.is-chosen')].map(tile => tile.dataset.id),
+          choosing: document.getElementById('library-grid').classList.contains('is-choosing'),
+          all: document.getElementById('library-all').getAttribute('aria-checked'),
+          count: bar.querySelector('.library-bar-count')?.textContent ?? '',
+          total: parseInt(document.getElementById('library-total').textContent, 10),
+          shown: !bar.hidden && box.width > 0,
+          names: [...bar.querySelectorAll('.library-act')]
+            .map(button => button.textContent || button.getAttribute('aria-label')),
+          centred: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2,
+          inside: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+          fiche: Boolean(document.querySelector('#library-grid .library-fiche')),
+        });
+      })()`;
+    const seeChoice = async () => JSON.parse(await js(choice));
+    await run(
+      'Archives : choisir une prise par son numéro, la barre au pied de la page',
+      () => clickAt(tileOf(firsts[1]) + ' .library-number'),
+      async () => {
+        const seen = await seeChoice(),
+          wanted = [];
+        if (seen.chosen.join() !== firsts[1] || !seen.choosing || seen.all !== 'mixed')
+          wanted.push('le choix : ' + JSON.stringify(seen));
+        if (seen.count !== '1 prise choisie' || !seen.shown || !seen.centred || !seen.inside)
+          wanted.push('la barre : ' + JSON.stringify(seen));
+        const names = 'Télécharger · Mettre dans une bobine · Favoris · Je n’aime pas · Supprimer · ' +
+          'Tout désélectionner';
+        if (seen.names.join(' · ') !== names)
+          wanted.push('ses actions : ' + seen.names.join(' · '));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    await run(
+      'Archives : Ctrl + clic, puis Maj + clic, sans ouvrir de prise ni de fiche',
+      async () => {
+        await clickAt(tileOf(firsts[3]) + ' .library-pick', 2);
+        await wait(100);
+        return clickAt(tileOf(firsts[5]) + ' .library-pick', 8);
+      },
+      async () => {
+        const seen = await seeChoice(),
+          range = JSON.parse(
+            await js(`(() => {
+              const tiles = [...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')]
+                .map(tile => tile.dataset.id);
+              const from = tiles.indexOf(${JSON.stringify(firsts[3])}),
+                to = tiles.indexOf(${JSON.stringify(firsts[5])});
+              return JSON.stringify(tiles.slice(from, to + 1));
+            })()`),
+          ),
+          wanted = [firsts[1], ...range];
+        await wait(700);
+        const later = await seeChoice();
+        const opened = await js(`Boolean(document.querySelector('dialog[open]'))`);
+        return seen.chosen.join() === wanted.join() && !opened && !later.fiche;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : la case du haut désélectionne tout, puis choisit tout',
+      async () => {
+        await click('#library-all');
+        const none = await seeChoice();
+        if (none.chosen.length || none.choosing || none.shown) return false;
+        return click('#library-all');
+      },
+      async () => {
+        const seen = await seeChoice();
+        return seen.all === 'true' && seen.count === seen.total + ' prises choisies' && seen.chosen.length > 6;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : Échap sur la planche désélectionne tout, Ctrl + A choisit tout',
+      async () => {
+        await js(`document.querySelector('#library-grid .library-tile:not(.is-bobine) .library-pick').focus()`);
+        await key('Escape', 'Escape', 27);
+        const none = await seeChoice();
+        if (none.chosen.length || none.choosing) return false;
+        await key('a', 'KeyA', 65, 2);
+        return true;
+      },
+      async () => {
+        const seen = await seeChoice();
+        return seen.all === 'true' && seen.count === seen.total + ' prises choisies';
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : « Supprimer » demande d’abord, combien de prises partent ; Échap les garde',
+      async () => {
+        await click('#library-view .library-act.is-close');
+        await clickAt(tileOf(firsts[0]) + ' .library-number');
+        await clickAt(tileOf(firsts[2]) + ' .library-number');
+        return js(`(() => {
+          const button = [...document.querySelectorAll('#library-bar .library-act')]
+            .find(item => item.textContent === 'Supprimer');
+          button?.click();
+          return Boolean(button);
+        })()`);
+      },
+      async () => {
+        const said = await js(`document.querySelector('#library-bar .studio-confirm-text')?.textContent ?? ''`);
+        if (said !== 'Supprimer ces 2 prises ?') return false;
+        await key('Escape', 'Escape', 27);
+        await wait(200);
+        const seen = await seeChoice();
+        const asked = await js(`Boolean(document.querySelector('#library-bar .studio-item-confirm'))`);
+        return !asked && seen.chosen.length === 2;
+      },
+      { within: 2000 },
+    );
+    await run('Archives : × désélectionne tout', () => click('#library-view .library-act.is-close'), async () => {
+      const seen = await seeChoice();
+      return !seen.chosen.length && !seen.choosing && !seen.shown;
+    });
     await run(
       'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',
       async () => {

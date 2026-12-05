@@ -83,7 +83,12 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
     'id="library-when"',
   ].map(mark => page.indexOf(mark));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
-  assert.match(page, /<div class="library-line"><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><\/div>/);
+  // (0.6.623) First on it, the box that chooses every take shown, or lets all go: three states; after it, the bar of
+  // the choice (its place in the order of the keys, before the sheet; at the foot of the page for the eyes).
+  assert.match(
+    page,
+    /<div class="library-line"><button id="library-all" class="library-all" type="button" role="checkbox" aria-checked="false" aria-label="Tout choisir ou tout désélectionner" data-tip="Tout choisir ou tout désélectionner">[^]*?<\/button><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><\/div><div id="library-bar" class="library-bar" hidden><\/div><section class="library-creations"/,
+  );
   assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
   assert.match(page, /<div id="library-kinds" class="library-kinds" role="radiogroup" aria-label="Type de création">/);
   assert.doesNotMatch(page, /<select|library-pill|library-projects|library-conversations|library-title/, 'no more pills nor title');
@@ -141,10 +146,12 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   // « Tous les projets » alone; the number of takes of a line of the menus in mono.
   assert.match(css, /\.thread\[data-scope='all'\] :is\(\.thread-slash, \.thread-conversation\) \{\n {2}display: none;/);
   assert.match(css, /\.thread-choice-count \{[^}]*font: 400 12px\/1 var\(--font-mono\);/);
-  // (0.6.566) Its bin, 16 px in the 28 px inside its line: centred to the pixel (15 px sat half a pixel up and to the
-  // left). (0.6.622) At its bottom right: its number holds its top left.
-  assert.match(css, /#library-view \.library-del \{[^}]*right: 6px;\s+bottom: 6px;[^}]*width: 30px;\s+height: 30px;/);
-  assert.match(css, /#library-view \.library-del svg \{\n {2}display: block;\n {2}width: 16px;\n {2}height: 16px;\n {2}margin: 0;/);
+  // (0.6.623) No bin on a take any more: it is chosen, then « Supprimer » in the bar of the choice; a take chosen, its
+  // label in lilac and a lilac filet of 2 px.
+  assert.doesNotMatch(css, /\.library-del\b/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen \.library-number \{\n {2}background: #d0cadd;/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen::after \{\n {2}box-shadow: inset 0 0 0 2px #d0cadd;/);
+  assert.match(css, /\.library-bar \{[^}]*bottom: 28px;[^}]*height: 52px;[^}]*background: #16151a;/);
   // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
   // when it was made in its fiche, under it.
   assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);

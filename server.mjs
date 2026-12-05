@@ -67,6 +67,7 @@ import { GenerationService, generationConfig } from './lib/generation-service.mj
 import { setupView } from './lib/first-launch.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
 import { waveLevels } from './lib/wave-levels.mjs';
+import { ZIP_FILES, ZIP_LIMIT, writeZip, zipLength, zipNames } from './lib/takes-zip.mjs';
 import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
@@ -1138,6 +1139,9 @@ export async function createApplication({
   const waves = new Map(),
     WAVES = 4000,
     WAVE_BYTES = 96 * 1024 * 1024;
+  // (0.6.623) The archives of takes asked for download (POST /api/takes/zip): id → { files, at }, kept a few minutes.
+  const zips = new Map(),
+    ZIPS_KEPT = 30;
   async function waveOf(conversationId, runId, index) {
     const key = Thumbnails.key(conversationId, runId, index);
     if (waves.has(key)) return waves.get(key);
@@ -1514,6 +1518,35 @@ export async function createApplication({
       }
       // (0.6.622) The wave of a sound for its tile in the Archives (waveOf): { levels } from 0 to 1, or { levels: null }
       // when its file cannot be read (gone, of another kind), said so without an error: the tile keeps a flat wave.
+      // (0.6.623) The ZIP of the takes chosen in the Archives (POST /api/takes/zip): written as it is sent, each file
+      // read in its turn, its length said first.
+      const zip = path.match(/^\/media\/zips\/([0-9a-f-]{36})$/);
+      if (zip) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        checkKey(requestURL, zip[1], 'zip');
+        const kept = zips.get(zip[1]);
+        if (!kept) throw problem('Cette archive n’est plus là : choisissez de nouveau les prises.', 404);
+        const name = `Moodix · ${kept.files.length} ${kept.files.length > 1 ? 'prises' : 'prise'}.zip`;
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': zipLength(kept.files),
+          // (Its name in plain letters for an old browser, whole in UTF-8 for the others.)
+          'Content-Disposition':
+            `attachment; filename="${name.replace('·', '-')}"; filename*=UTF-8''` + encodeURIComponent(name),
+          'Cache-Control': 'no-store',
+        });
+        if (req.method === 'HEAD') return res.end();
+        try {
+          const sent = bytes => new Promise(resolve => (res.write(bytes) ? resolve() : res.once('drain', resolve)));
+          await writeZip(kept.files, sent);
+          res.end();
+        } catch (error) {
+          // (Half sent: cut, the browser says the download failed.)
+          console.error('Archive des prises :', error.message);
+          res.destroy();
+        }
+        return;
+      }
       const wave = path.match(/^\/media\/waves\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9]{1,3})$/);
       if (wave) {
         if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
@@ -3112,6 +3145,38 @@ export async function createApplication({
           ...(body.opinion !== undefined ? { opinion: body.opinion } : {}),
         });
         return send(200, galleryView(marked));
+      }
+      // (0.6.623) « Télécharger » several takes chosen in the Archives: one ZIP of their files as they are
+      // (lib/takes-zip.mjs), at an address of its own the browser downloads (/media/zips/…), kept ZIPS_KEPT minutes. A
+      // take without its file here (gone, of ComfyUI) is left out; none: refused.
+      if (path === '/api/takes/zip') {
+        const asked = Array.isArray(body.takes) ? body.takes.slice(0, ZIP_FILES) : [],
+          files = [];
+        for (const take of asked) {
+          try {
+            const index = Number.isInteger(take?.index) ? take.index : 0,
+              record = await gallery.get(take?.conversationId, take?.id, { includeImages: false }),
+              output = record.outputs[index];
+            if (record.provider !== 'native' || !output?.source || output.removed) continue;
+            const { path: file } = await generatedFile(outputDir, output.source),
+              info = await stat(file);
+            if (info.isFile())
+              files.push({ name: output.source.filename, path: file, size: info.size, date: new Date(record.createdAt) });
+          } catch {
+            // Gone, or not a take: left out.
+          }
+        }
+        if (!files.length) throw problem('Aucun fichier à télécharger.', 404);
+        zipNames(files.map(file => file.name)).forEach((name, at) => (files[at].name = name));
+        if (zipLength(files) > ZIP_LIMIT)
+          throw problem('Trop lourd pour une seule archive : choisissez moins de prises.', 413);
+        const id = randomUUID();
+        zips.set(id, { files, at: Date.now() });
+        for (const [kept, { at }] of zips) if (Date.now() - at > ZIPS_KEPT * 60000) zips.delete(kept);
+        return send(200, {
+          url: `/media/zips/${id}?key=${mediaKey(id, 'zip')}`,
+          name: `Moodix · ${files.length} ${files.length > 1 ? 'prises' : 'prise'}.zip`,
+        });
       }
       if (path === '/api/gallery/analysis' || path === '/api/gallery/review') {
         if ((runtime.active && !runtime.gpuBlocked) || clearingHistory || disablingHistory || persistingGallery)

@@ -2174,6 +2174,30 @@ test('a line of « À créer » and its take on the track light up together; a c
   );
 });
 
+test('(0.6.623) takes chosen in the Archives go at the end of the bobine, in one step; never an object', async () => {
+  const f = await setup({ width: 2000 }).open();
+  const [clip, , image, sound] = f.runs,
+    object = take(9, 'object'),
+    // The second take of a run of two (a batch, as the Archives give it): that one, not the first.
+    batch = { ...take(8, 'image'), outputs: [{ take: 7 }, { take: 8, thumbUrl: '/thumb/8' }], outputIndex: 1 };
+  f.ui.bring([clip, object, image, sound, batch]);
+  await f.later();
+  const { montage, past } = f.ui.state();
+  assert.deepEqual(montage.plans.map(plan => [plan.source.runId, plan.source.output, plan.kind]), [
+    [clip.id, 0, 'video'],
+    [image.id, 0, 'image'],
+    [batch.id, 1, 'image'],
+  ]);
+  assert.deepEqual(montage.sounds.map(item => item.source.runId), [sound.id]);
+  assert.equal(past, 1, 'one step of « Annuler »');
+  assert.equal(f.saves().length, 1, 'kept');
+  // Only objects: nothing laid, nothing to say.
+  const said = f.notices.length;
+  f.ui.bring([object]);
+  await f.later();
+  assert.deepEqual([f.ui.state().montage.plans.length, f.notices.length], [3, said]);
+});
+
 // ---- 0.6.154, lot 5 de la Bobine : Annuler, Rétablir, Enregistrer, Exporter à deux choix ----------------
 
 test('« Annuler » and « Rétablir » in the fil, Ctrl+Z and Ctrl+Maj+Z: each gesture is one step (0.6.154)', async () => {

@@ -181,7 +181,7 @@ test('Archives search the current output of each batch by number, prompt and mod
   assert.deepEqual(tiles(grid), ['r1', 'r2']);
   // (0.6.622) Its number alone, at the top left of its tile, always there.
   const numbers = walk(grid).filter(item => item.className === 'library-number');
-  assert.deepEqual(numbers.map(item => item.textContent), ['81', '810']);
+  assert.deepEqual(numbers.map(item => find(item, 'library-number-text').textContent), ['81', '810']);
   assert.ok(numbers.every(item => item.parent.className.startsWith('library-tile') && !item.hidden));
   find(grid, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['r1', 1]]);
@@ -306,10 +306,14 @@ test('archives show, count, open and confirm deletion of the selected output of 
   assert.equal(opened.index, 1);
   assert.equal(opened.record.outputs[opened.index].originalUrl, '/second.png');
   assert.equal(opened.around.at(), 1);
-  walk(grid).filter(item => item.className === 'library-del')[1].onclick();
-  assert.equal(find(grid, 'studio-confirm-text').textContent, 'Supprimer la prise 8 ?');
-  assert.equal(find(grid, 'studio-confirm-note').textContent, 'Elle sert dans la bobine « Le second plan »');
-  find(grid, 'studio-confirm-yes').onclick();
+  // (0.6.623) Chosen by its number, then « Supprimer » in the bar of the choice: the Studio's question, its deletion.
+  walk(grid).filter(item => item.className === 'library-number')[1].onclick({});
+  const bar = f.$('library-bar');
+  bar.children.find(item => item.children?.[1]?.textContent === 'Supprimer').onclick();
+  assert.equal(find(bar, 'studio-confirm-text').textContent, 'Supprimer la prise 8 ?');
+  assert.equal(find(bar, 'studio-confirm-note').textContent, 'Elle sert dans la bobine « Le second plan »');
+  find(bar, 'studio-confirm-yes').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual([removed.id, removed.outputIndex], [batch.id, 1]);
 });
 
@@ -896,135 +900,6 @@ test('(0.6.147) the question of a take: its number, else what it is; the montage
   ]);
 });
 
-test('(0.6.147) every take has the bin of the Studio: asked on the take, ✕ and Échap keep it, the light bin deletes it by the Studio’s deletion', async () => {
-  // Takes of every kind, of a conversation never saved and of the Studio of before too.
-  const list = [
-      { ...RUNS[0], outputs: [output('c1', 'r1', { take: 12 })], montages: ['Le pêcheur'] },
-      { ...RUNS[1], outputs: [output('c2', 'r2', { take: 3 })] },
-      { ...RUNS[2], outputs: [output('open', 'r3', { take: 4 })] },
-      RUNS[3],
-      { id: 'u1', conversationId: 'gone', projectId: 'inbox', unsaved: true, prompt: 'Un renard', outputs: [output('gone', 'u1')] },
-    ],
-    removed = [],
-    notices = [];
-  let answer = true,
-    why = '';
-  const f = fixture({
-    runs: list,
-    remove: async record => {
-      removed.push([record.id, record.conversationId]);
-      // Gone from the server: no longer listed.
-      if (answer) list.splice(list.findIndex(run => run.id === record.id), 1);
-      return answer;
-    },
-    busy: () => why,
-    notice: text => notices.push(text),
-  });
-  await f.library.show();
-  const bin = id => find(card(f, id), 'library-del'),
-    asked = id => find(card(f, id), 'studio-item-confirm'),
-    open = () => walk(f.$('library-grid')).filter(item => item.className === 'studio-item-confirm'),
-    answered = () => new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(
-    ['r1', 'r2', 'r3', 'r4', 'u1'].map(id => [bin(id).attributes['aria-label'], bin(id).attributes['aria-disabled']]),
-    [
-      // (0.6.198) « Prise 12 », as everywhere else (« Image #12 », « Clip #3 », « Son #4 » before).
-      ['Supprimer · Prise 12', 'false'],
-      ['Supprimer · Prise 3', 'false'],
-      ['Supprimer · Prise 4', 'false'],
-      ['Supprimer · Image', 'false'],
-      ['Supprimer · Image', 'false'],
-    ],
-  );
-  // Its name read by a screen reader begins so too (« Image · Une plage · … » before), what it is without one.
-  assert.deepEqual(
-    ['r1', 'r2', 'r4'].map(id => find(card(f, id), 'library-pick').attributes['aria-label'].split(' · ')[0]),
-    ['Prise 12', 'Prise 3', 'Image'],
-  );
-  assert.equal(bin('r1').title, 'Supprimer de sa conversation (le fichier reste dans le dossier output)');
-  assert.equal(bin('r1').children[0].className, 'icon-trash');
-  // The question of the Studio, on the take: its number, the montage that uses it, ✕ and the light bin.
-  bin('r1').onclick();
-  const ask = asked('r1');
-  assert.equal(ask.attributes.role, 'alertdialog');
-  assert.deepEqual(
-    ask.children.map(item => [item.className, item.textContent]),
-    [
-      ['studio-confirm-text', 'Supprimer la prise 12\u00a0?'],
-      ['studio-confirm-note', 'Elle sert dans la bobine « Le pêcheur »'],
-      ['studio-confirm-row', ''],
-    ],
-  );
-  assert.deepEqual(
-    find(ask, 'studio-confirm-row').children.map(item => [item.className, item.children[0].className]),
-    [
-      ['studio-confirm-no', 'icon-close'],
-      ['studio-confirm-yes', 'icon-trash'],
-    ],
-  );
-  // One at a time: another bin closes it.
-  bin('r2').onclick();
-  assert.deepEqual(open().map(item => item.parent.dataset.id), ['r2']);
-  assert.equal(find(asked('r2'), 'studio-confirm-text').textContent, 'Supprimer la prise 3\u00a0?');
-  assert.equal(find(asked('r2'), 'studio-confirm-note'), undefined, 'in no montage: no line');
-  // ✕ keeps it; Échap too. Without a number: what it is.
-  find(asked('r2'), 'studio-confirm-no').onclick();
-  assert.deepEqual(open(), []);
-  assert.equal(Element.focused, bin('r2'), 'the focus back on its bin');
-  bin('r4').onclick();
-  assert.equal(find(asked('r4'), 'studio-confirm-text').textContent, 'Supprimer cette image\u00a0?');
-  let stopped = 0;
-  asked('r4').onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation: () => stopped++ });
-  assert.deepEqual([open(), stopped], [[], 1]);
-  assert.deepEqual(removed, []);
-  // The light bin: the Studio's deletion, then the sheet read again without it.
-  const reads = f.asked.length;
-  bin('r2').onclick();
-  find(asked('r2'), 'studio-confirm-yes').onclick();
-  await answered();
-  assert.deepEqual(removed, [['r2', 'c2']]);
-  assert.deepEqual(open(), []);
-  assert.equal(f.asked.length, reads + 1);
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3', 'r4', 'u1']);
-  assert.equal(Element.focused, find(card(f, 'r3'), 'library-pick'), 'the focus on the take after it');
-  // One of a conversation never saved goes the same way; the last one: the focus on the one before it.
-  bin('u1').onclick();
-  find(asked('u1'), 'studio-confirm-yes').onclick();
-  await answered();
-  assert.deepEqual(removed.at(-1), ['u1', 'gone']);
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3', 'r4']);
-  assert.equal(Element.focused, find(card(f, 'r4'), 'library-pick'));
-  // Refused (the Studio says why): the take stays, the sheet is not read again.
-  answer = false;
-  bin('r4').onclick();
-  find(asked('r4'), 'studio-confirm-yes').onclick();
-  await answered();
-  assert.deepEqual(removed.at(-1), ['r4', STUDIO_ID]);
-  assert.equal(f.asked.length, reads + 2);
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3', 'r4']);
-  assert.deepEqual(open(), []);
-  // During a generation: greyed, why under the pointer and said when it is pressed; nothing asked.
-  why = 'Attendez la fin de la génération en cours pour supprimer.';
-  const count = removed.length;
-  bin('r1').onclick();
-  assert.deepEqual(open(), []);
-  assert.deepEqual(notices, [why]);
-  assert.equal(bin('r1').attributes['aria-disabled'], 'true');
-  assert.equal(bin('r1').title, 'Supprimer de sa conversation (le fichier reste dans le dossier output)\n' + why);
-  assert.equal(removed.length, count);
-  // Another filter closes a question left open.
-  why = '';
-  bin('r1').onclick();
-  assert.equal(open().length, 1);
-  f.library.choose({ media: 'image' });
-  assert.deepEqual(open(), []);
-});
-
-test('(0.6.147) without the Studio’s deletion given, no bin', async () => {
-  const f = fixture();
-  await f.library.show();
-  assert.equal(walk(f.$('library-grid')).some(item => item.className === 'library-del'), false);
-});
 
 test('(0.6.147) GET /api/library and the Sortie: each take with the montages of its project that use it; deleted, it leaves them, its file stays', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'atelier-library-montages-')),
@@ -1205,19 +1080,21 @@ test('a take numbered again (its conversation moved) is said with its new number
     f = fixture({ runs, remove: async () => true });
   await f.library.show();
   const said = () => {
-    const tile = card(f, 'r3');
-    return [find(tile, 'library-number').textContent, find(tile, 'library-del').attributes['aria-label']];
+    const number = find(card(f, 'r3'), 'library-number');
+    return [find(number, 'library-number-text').textContent, number.attributes['aria-label']];
   };
-  assert.deepEqual(said(), ['7', 'Supprimer · Prise 7']);
+  assert.deepEqual(said(), ['7', 'Choisir la prise 7']);
   const first = card(f, 'r3');
   runs[0] = { ...sound, projectId: 'inbox', outputs: [output('c1', 'r3', { take: 12 })] };
   f.library.choose({ project: 'all' });
   await f.library.refresh();
-  assert.deepEqual(said(), ['12', 'Supprimer · Prise 12']);
-  // The same card, and its question says it so too.
+  assert.deepEqual(said(), ['12', 'Choisir la prise 12']);
+  // The same card, and the question of its deletion says it so too.
   assert.equal(card(f, 'r3'), first);
-  find(card(f, 'r3'), 'library-del').onclick();
-  assert.equal(find(card(f, 'r3'), 'studio-confirm-text').textContent, 'Supprimer la prise 12 ?');
+  find(card(f, 'r3'), 'library-number').onclick({});
+  const bar = f.$('library-bar');
+  bar.children.find(item => item.children?.[1]?.textContent === 'Supprimer').onclick();
+  assert.equal(find(bar, 'studio-confirm-text').textContent, 'Supprimer la prise 12 ?');
 });
 
 
@@ -1639,4 +1516,187 @@ test('(0.6.598) a take without a date, or with one that is not, is shown all the
   await f.library.show();
   assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
   assert.equal(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage');
+});
+
+test('(0.6.623) choosing takes: their number, Ctrl + clic, Maj + clic, the box above the sheet; Échap and Ctrl + A on the sheet', async () => {
+  const bobines = [{ id: 'b1', name: 'Le phare', format: '9:16', project: 'p1', archived: { at: '2026-11-15T09:00:00.000Z', seconds: 4, plans: 1, pictures: [] } }],
+    opened = [];
+  const g = fixture({
+    runs: squares(6),
+    sheet: { width: 1180, height: 700 },
+    api: async () => Response.json({ runs: squares(6), bobines }),
+    openBobine: asked => opened.push(asked),
+  });
+  await g.library.show();
+  const grid = g.$('library-grid'),
+    all = g.$('library-all'),
+    bar = g.$('library-bar'),
+    number = id => find(card(g, id), 'library-number'),
+    pick = id => find(card(g, id), 'library-pick'),
+    chosen = () => walk(grid).filter(item => item.marks?.has('is-chosen')).map(item => item.dataset.id);
+  // Nothing chosen: no box, no bar, the box above empty; a click opens; its number says what it does.
+  assert.deepEqual([grid.marks.has('is-choosing'), bar.hidden, all.attributes['aria-checked']], [false, true, 'false']);
+  assert.deepEqual(
+    [number('m0').tag, number('m0').attributes['aria-label'], number('m0').dataset.tip, number('m0').attributes['aria-pressed']],
+    ['button', 'Choisir la prise 6', 'Choisir la prise 6', 'false'],
+  );
+  assert.equal(find(number('m0'), 'library-number-text').textContent, '6');
+  pick('m0').onclick({});
+  assert.deepEqual(g.viewed, [['m0', 0]]);
+  // Its number: chosen, the choice begins (its box shows, the bar comes).
+  number('m1').onclick({});
+  assert.deepEqual([chosen(), grid.marks.has('is-choosing'), bar.hidden, all.attributes['aria-checked']], [['m1'], true, false, 'mixed']);
+  assert.equal(number('m1').attributes['aria-pressed'], 'true');
+  assert.equal(find(bar, 'library-bar-count').textContent, '1 prise choisie');
+  // A simple click chooses instead of opening; Maj + clic: every take from the last chosen to it; a bobine is never one.
+  pick('m3').onclick({});
+  pick('m5').onclick({ shiftKey: true });
+  assert.deepEqual(chosen(), ['m1', 'm3', 'm4', 'm5']);
+  find(card(g, 'b1'), 'library-pick').onclick({});
+  assert.deepEqual([g.viewed.length, opened], [1, []]);
+  // Ctrl + clic lets one go; its number too.
+  pick('m4').onclick({ ctrlKey: true });
+  number('m5').onclick({});
+  assert.deepEqual(chosen(), ['m1', 'm3']);
+  assert.equal(find(bar, 'library-bar-count').textContent, '2 prises choisies');
+  // The box above: some chosen, it lets all go (the choice ends); none, every take shown.
+  all.onclick();
+  assert.deepEqual([chosen(), bar.hidden, grid.marks.has('is-choosing'), all.attributes['aria-checked']], [[], true, false, 'false']);
+  all.onclick();
+  assert.deepEqual([chosen().length, all.attributes['aria-checked']], [6, 'true']);
+  // Échap on the sheet lets all go; Ctrl + A there chooses all.
+  let stopped = 0;
+  g.scroller.listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation: () => stopped++ });
+  assert.deepEqual([chosen(), stopped], [[], 1]);
+  g.scroller.listeners.keydown({ key: 'a', ctrlKey: true, preventDefault() {} });
+  assert.equal(chosen().length, 6);
+  // Échap with nothing chosen is not the sheet's: left to the page.
+  g.scroller.listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation: () => stopped++ });
+  g.scroller.listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation: () => stopped++ });
+  assert.equal(stopped, 2);
+  // Those no longer shown let go: never acted on unseen.
+  g.scroller.listeners.keydown({ key: 'a', ctrlKey: true, preventDefault() {} });
+  g.$('library-search').value = '4';
+  g.$('library-search').oninput();
+  assert.deepEqual([chosen(), find(bar, 'library-bar-count').textContent], [['m2'], '1 prise choisie']);
+  // No fiche while takes are chosen.
+  card(g, 'm2').listeners.pointerenter();
+  await new Promise(resolve => setTimeout(resolve, 520));
+  assert.equal(grid.children.some(item => item.className === 'library-fiche'), false);
+});
+
+test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Favoris, Je n’aime pas, Supprimer, ×', async () => {
+  const list = [
+      { ...RUNS[0], provider: 'native', outputs: [output('c1', 'r1', { take: 12, montages: ['Le pêcheur'] })] },
+      { ...RUNS[1], provider: 'native', outputs: [output('c2', 'r2', { take: 3 })] },
+      { ...RUNS[3], mediaType: 'object', conversationId: 'c1', projectId: 'p1', legacy: false, outputs: [output('c1', 'r4', { take: 13 })] },
+    ],
+    calls = [],
+    made = [],
+    brought = [],
+    removed = [];
+  let why = '';
+  const f = fixture({
+    runs: list,
+    node: (...args) => {
+      const element = new Element(...args);
+      if (args[0] === 'a') made.push(Object.assign(element, { click: () => calls.push(['download', element.href, element.download]) }));
+      return element;
+    },
+    api: async (route, body) => {
+      if (route.startsWith('library')) return Response.json({ runs: list });
+      calls.push([route, body]);
+      if (route === 'takes/zip') return Response.json({ url: '/media/zips/z?key=k', name: 'Moodix · 2 prises.zip' });
+      return Response.json({});
+    },
+    toBobine: records => brought.push(records.map(record => record.id)),
+    removeAll: async records => {
+      removed.push(records.map(record => record.id));
+      for (const record of records) list.splice(list.findIndex(run => run.id === record.id), 1);
+      return records;
+    },
+    busy: () => why,
+  });
+  await f.library.show();
+  const bar = f.$('library-bar'),
+    number = id => find(card(f, id), 'library-number'),
+    act = name => bar.children.find(item => item.className?.startsWith('library-act') && item.children[1]?.textContent === name),
+    tip = name => [act(name).attributes['aria-disabled'], act(name).dataset.tip];
+  number('r1').onclick({});
+  // Its words, each action with its icon and its name, then × that lets all go.
+  assert.deepEqual(
+    bar.children.map(item => item.className === 'library-act is-close' ? item.attributes['aria-label'] : item.children[1]?.textContent ?? item.textContent),
+    ['1 prise choisie', '', 'Télécharger', 'Mettre dans une bobine', 'Favoris', 'Je n’aime pas', 'Supprimer', '', 'Tout désélectionner'],
+  );
+  assert.deepEqual([bar.attributes.role, bar.attributes['aria-label']], ['toolbar', 'Prises choisies']);
+  assert.deepEqual(
+    ['download', 'reel', 'star', 'dislike', 'trash'].map((name, at) => act(['Télécharger', 'Mettre dans une bobine', 'Favoris', 'Je n’aime pas', 'Supprimer'][at]).children[0].className),
+    ['icon-download', 'icon-reel', 'icon-star', 'icon-dislike', 'icon-trash'],
+  );
+  // One take: its file, downloaded by the browser.
+  act('Télécharger').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.at(-1), ['download', '/media/generated/c1/r1/0?key=k', '']);
+  // Several of two projects: one ZIP; no bobine for them (why under the pointer); an object alone: none either.
+  number('r2').onclick({});
+  assert.deepEqual(tip('Mettre dans une bobine'), ['true', 'Choisissez des prises d’un seul projet.']);
+  act('Télécharger').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.slice(-2), [
+    ['takes/zip', { takes: [{ conversationId: 'c1', id: 'r1', index: 0 }, { conversationId: 'c2', id: 'r2', index: 0 }] }],
+    ['download', '/media/zips/z?key=k', 'Moodix · 2 prises.zip'],
+  ]);
+  number('r2').onclick({});
+  number('r1').onclick({});
+  number('r4').onclick({});
+  assert.deepEqual(tip('Mettre dans une bobine'), ['true', 'Un objet 3D ne va pas sur une bobine.']);
+  // Greyed, pressed: why said, nothing done.
+  act('Mettre dans une bobine').onclick();
+  assert.deepEqual(brought, []);
+  number('r1').onclick({});
+  assert.deepEqual(tip('Mettre dans une bobine'), ['false', undefined]);
+  act('Mettre dans une bobine').onclick();
+  assert.deepEqual(brought, [['r1', 'r4']]);
+  // Favoris: on all of them, then taken from all of them; kept with each take.
+  act('Favoris').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(
+    [act('Favoris').attributes['aria-pressed'], find(card(f, 'r1'), 'library-star').attributes['aria-pressed']],
+    ['true', 'true'],
+  );
+  assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').map(call => [call[1].id, call[1].favorite]), [['r1', true], ['r4', true]]);
+  act('Favoris').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(act('Favoris').attributes['aria-pressed'], 'false');
+  act('Je n’aime pas').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), ['dislike', 'dislike']);
+  // Supprimer: asked first, how many go, the bobines that use them; ✕ keeps them.
+  act('Supprimer').onclick();
+  const asked = () => bar.children.find(item => item.className === 'studio-item-confirm');
+  assert.deepEqual(
+    asked().children.slice(0, 2).map(item => item.textContent),
+    ['Supprimer ces 2 prises ?', 'Dans la bobine « Le pêcheur »'],
+  );
+  find(asked(), 'studio-confirm-no').onclick();
+  assert.equal(asked(), undefined);
+  // During a generation: greyed, why under the pointer; nothing asked.
+  why = 'Attendez la fin de la génération en cours pour supprimer.';
+  number('r1').onclick({});
+  number('r1').onclick({});
+  assert.deepEqual(tip('Supprimer'), ['true', why]);
+  act('Supprimer').onclick();
+  assert.deepEqual([asked(), removed], [undefined, []]);
+  // The light bin: the Studio's deletion of both, the sheet read again without them.
+  why = '';
+  number('r1').onclick({});
+  number('r1').onclick({});
+  act('Supprimer').onclick();
+  find(asked(), 'studio-confirm-yes').onclick();
+  for (let n = 0; n < 20 && tiles(f.$('library-grid')).length > 1; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], ['r2'], true]);
+  // ×: every take let go.
+  number('r2').onclick({});
+  bar.children.at(-1).onclick();
+  assert.equal(bar.hidden, true);
 });
