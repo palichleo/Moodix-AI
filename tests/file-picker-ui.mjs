@@ -39,6 +39,8 @@ async function pickerUI() {
     // (0.6.800) The settings save themselves: nothing waits here, and a file chosen is kept at once.
     settingsAutosave: { flush: () => Promise.resolve() },
     keepSetting: name => kept.push(name),
+    // (0.6.802) A button greyed with its reason (« Localiser le mien » while the LLM runs) opens nothing.
+    isGreyed: button => button.greyed === true,
     showPathEnds() {},
     applyModelLibrary() {
       $('model-path').value = state.config.modelPath;
@@ -135,6 +137,15 @@ test('opening already visible settings preserves unsaved paths and duplicate bro
   assert.equal(requests.length, 1);
   requests[0].resolve(null);
   await pending;
+  // (0.6.802) Greyed with its reason (the LLM runs), « Localiser le mien » opens no picker; in reach again, it does.
+  buttons[0].greyed = true;
+  await buttons[0].onclick();
+  assert.equal(requests.length, 1);
+  buttons[0].greyed = false;
+  const again = buttons[0].onclick();
+  assert.equal(requests.length, 2);
+  requests[1].resolve(null);
+  await again;
 });
 
 test('a delayed close event from the old dialog cannot cancel a new file selection', async () => {

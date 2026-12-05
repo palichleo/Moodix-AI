@@ -154,6 +154,8 @@ test('download failure keeps configuration, file selection and composer controls
     assetsUI: { setBusy() {} },
     // (0.6.800) The settings close and keep what they hold in hand before an update: nothing here.
     leaveSettings: async () => {},
+    // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
+    engineControls() {},
     compactSession: module.compactSession,
     state,
     $: get,

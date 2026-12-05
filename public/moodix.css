@@ -14288,8 +14288,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   overflow: hidden;
   border-radius: 2px;
 }
-#settings .live-band-piece,
-#settings .live-keys i {
+#settings .live-band-piece {
   background: var(--text-3);
 }
 #settings .live-band-piece {
@@ -14298,10 +14297,28 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 3px;
   opacity: 0.85;
 }
-#settings :is(.live-band-piece, .live-keys i)[data-who='ai'] {
+#settings .live-band-piece[data-who='ai'] {
   background: var(--accent);
 }
-#settings :is(.live-band-piece, .live-keys i)[data-who='creation'] {
+#settings .live-band-piece[data-who='creation'] {
+  background: var(--ivory);
+}
+/* (0.6.802) La légende sous les courbes est partie : la bulle de la courbe dit qui tenait la carte, une ligne par
+   couleur de la bande (help-tips.mjs, data-tip-lines). */
+.help-line[class*='is-who-']::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: var(--text-3);
+  vertical-align: middle;
+}
+.help-line.is-who-ai::before {
+  background: var(--accent);
+}
+.help-line.is-who-creation::before {
   background: var(--ivory);
 }
 #settings .live-graph-foot {
@@ -14313,72 +14330,44 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-#settings .live-keys {
-  display: flex;
-  gap: 18px;
-  margin: 0;
-  padding: 0 0 10px;
-  color: var(--text-3);
-  font: 400 12px/1.2 var(--font-ui);
-}
-#settings .live-keys span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-#settings .live-keys i {
-  width: 10px;
-  height: 3px;
-  border-radius: 2px;
-}
-/* Ce qui fait tourner Moodix : une ligne par moteur, sa version en mono, « À jour » ou son bouton. */
+/* Ce qui fait tourner Moodix : une ligne par moteur. (0.6.802) Son nom, sa version en mono à la suite, son état en
+   un mot à droite ; le reste (chemin, bibliothèques, état de l'environnement) dans la bulle du nom. */
 #settings .engine-line {
   min-height: 46px;
 }
+#settings .engine-name {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  border-radius: 4px;
+}
+#settings .engine-version {
+  margin-left: 10px;
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .engine-version:empty {
+  display: none;
+}
+/* Le rond du LLM (prêt, arrêté, en charge) : un signe, son mot dans la bulle. */
+#settings .engine-name .runtime-status {
+  display: inline-flex;
+  align-self: center;
+  margin-left: 10px;
+}
+#settings .engine-name .runtime-status .dot {
+  width: 6px;
+  height: 6px;
+}
+/* Ce que llama.cpp fait en ce moment (une installation, ce qu'elle a donné) : sous son nom, sur une ligne. */
 #settings .engine-line .settings-row-name small {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#settings .engine-version {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-#settings .engine-version:not(:empty) + span:not(:empty)::before {
-  content: ' · ';
-}
-#settings .engine-status:empty {
+#settings .engine-line .settings-row-name small:empty {
   display: none;
-}
-#settings .engine-name .runtime-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 10px;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-}
-#settings .engine-name .runtime-status .dot {
-  width: 6px;
-  height: 6px;
-}
-#settings input#engine-path {
-  width: 100%;
-  min-height: 0;
-  height: 20px;
-  margin-top: 1px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-3);
-  font: 400 12px/20px var(--font-mono);
-}
-#settings input#engine-path:focus-visible {
-  padding: 0 6px;
-  background: var(--set-field);
-  color: var(--text-1);
 }
 #settings .engine-ok {
   display: inline-flex;
@@ -14397,6 +14386,20 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 #settings .engine-ok[data-state='problem'] {
   color: var(--warning);
+}
+#settings .engine-ok[data-state='off'] {
+  color: var(--text-3);
+}
+#settings .engine-ok[data-state='news'] {
+  color: var(--accent);
+}
+/* (0.6.802) Grisé avec sa raison (app.js, greyed) : le bouton reste sous le pointeur et au clavier, pour sa bulle. */
+#settings :is(.settings-row-actions, .settings-head-actions) > button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+#settings .settings-head-button[aria-disabled='true']:hover {
+  color: var(--text-2);
 }
 /* Les journaux : le texte du moteur défile en lui-même, dans sa carte. */
 #settings .engine-logs {
@@ -14432,9 +14435,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   }
   #settings .live-graph-foot {
     margin-top: 3px;
-  }
-  #settings .live-keys {
-    padding-bottom: 4px;
   }
   #settings .engine-line {
     min-height: 38px;

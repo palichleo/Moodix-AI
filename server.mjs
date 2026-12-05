@@ -1263,6 +1263,48 @@ export async function createApplication({
     toolJob: runtime.active ? runtime.status() : null,
     runner: generation.status(),
   });
+  /**
+   * What Moodix holds in memory and on the card, given back (« Arrêter », and « Libérer la mémoire » since 0.6.802):
+   * the chat model stopped (its llama.cpp leaves memory and the card), what a creation left on the card, the image
+   * and video models the engine keeps between two creations, the engines of the dictation and of the voice. The
+   * engine of the creations itself stays started, with its libraries: it has nothing to give them back but its stop.
+   * Says what left (`freed`).
+   */
+  async function releaseMemory({ stopChat = true } = {}) {
+    const freed = { chat: false, card: false, models: false, dictation: false, voice: false };
+    if (stopChat) {
+      freed.chat = ['loading', 'ready'].includes(chat.state);
+      await chat.stop();
+    }
+    // Stopped by hand: the image and video models kept between generations leave RAM and VRAM too.
+    freed.card = (await runtime.yieldGpu()) === true;
+    freed.models = await generation.unload().then(
+      result => Number(result?.freedRamGiB) > 0 || Number(result?.allocatedGiB) > 0,
+      error => (console.error('Déchargement des modèles :', error.message), false),
+    );
+    // (0.6.454) And the engine of the dictation (3 GB on the processor, 3.6 GB on the card), started again at
+    // the next click on the microphone.
+    freed.dictation = await dictation.unload().then(
+      () => true,
+      error => (console.error('Arrêt de la dictée :', error.message), false),
+    );
+    freed.voice = await voice.unload().then(
+      () => true,
+      error => (console.error('Arrêt de la voix :', error.message), false),
+    );
+    return freed;
+  }
+  /** (0.6.802) Why the memory cannot be given back now ('' when it can): a work goes on, never cut. */
+  const memoryHeld = () =>
+    runtime.active
+      ? 'Attendez la fin de la création en cours.'
+      : chat.busy
+        ? 'Attendez la fin de la réponse en cours.'
+        : exporting
+          ? 'La Bobine exporte un film. Attendez sa fin.'
+          : savingSettings || ['loading', 'stopping'].includes(chat.state)
+            ? 'Le modèle change. Attendez un instant.'
+            : '';
   // The official builds of llama.cpp the application installs (Réglages, Composants).
   const llamaBuilds = givenLlamaBuilds ?? new LlamaBuilds({ root: join(dataDir, 'engines', 'llama.cpp') });
   // (0.6.451) La dictée (Paramètres › Moodix AI › Dictée): a llama-server of its own, on the processor, or on the
@@ -3887,15 +3929,18 @@ export async function createApplication({
       if (path === '/api/stop') {
         if (savingSettings) throw problem('Changement de modèle en cours.', 409);
         if (runtime.active) throw problem('Annule la génération avec le bouton d’interruption.', 409);
-        await chat.stop();
-        // Stopped by hand: the image and video models kept between generations leave RAM and VRAM too.
-        await runtime.yieldGpu();
-        await generation.unload().catch(error => console.error('Déchargement des modèles :', error.message));
-        // (0.6.454) And the engine of the dictation (3 GB on the processor, 3.6 GB on the card), started again at
-        // the next click on the microphone.
-        await dictation.unload().catch(error => console.error('Arrêt de la dictée :', error.message));
-        await voice.unload().catch(error => console.error('Arrêt de la voix :', error.message));
+        await releaseMemory();
         return send(200, status());
+      }
+      // (0.6.802) « Libérer la mémoire » (Paramètres › Application › Ordinateur et moteurs): everything Moodix holds
+      // in memory and on the card given back, by what « Arrêter » already does. Never under a work: a creation, an
+      // answer, a film being assembled, a change of model are said, and nothing is touched.
+      if (path === '/api/memory/free') {
+        const held = memoryHeld();
+        if (held) throw problem(held, 409);
+        // A remote model of the chat holds nothing here: it stays chosen and ready.
+        const freed = await releaseMemory({ stopChat: chat.local });
+        return send(200, { ...status(), freed });
       }
       if (path === '/api/context') {
         const payload = chatPayload(

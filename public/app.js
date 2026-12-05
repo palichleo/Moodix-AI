@@ -1433,15 +1433,12 @@ function updateControls() {
     state.operation ||
     state.generating ||
     !state.connected;
-  // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not; the engine of
-  // llama.cpp (Application › Ordinateur et moteurs), the same for every LLM, while one runs.
+  // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not.
   $('config-fields').disabled = settingsLocked || (running && llmPageIsActive());
-  if ($('llm-stop')) {
-    $('llm-stop').hidden = !(running && llmPageIsActive());
-    $('llm-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
-  }
-  // (0.6.650) The engine of the chat, in Application › Ordinateur et moteurs: locked as the rest of its settings.
-  $('engine-fields').disabled = settingsLocked || running;
+  if ($('llm-stop')) $('llm-stop').hidden = !(running && llmPageIsActive());
+  // (0.6.802) The engine of the chat, in Application › Ordinateur et moteurs: its group is no longer locked as a
+  // whole (« Arrêter » was in it, and could never be pressed); each button is greyed for its own reason, said in
+  // its bubble (engineControls, below).
   $('shutdown-app').disabled =
     state.projectWorking ||
     state.resourceWorking ||
@@ -1459,7 +1456,7 @@ function updateControls() {
   $('settings-stop').hidden = !running;
   // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
   if ($('settings').open) showEngines();
-  $('settings-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
+  engineControls({ running });
   $('toggle-engine').disabled =
     state.generationSettingsWorking ||
     toolBusy ||
@@ -1948,31 +1945,33 @@ async function showLlama() {
   try {
     const job = await (await api('llama')).json();
     if (LLAMA_WORKING.includes(job.state)) return void followLlama();
-    // Just installed (followLlama): what was done stays said, in place of « À jour ».
+    // Just installed (followLlama): what was done stays said on the line, until the settings are opened again.
     const done = state.llamaDone;
     state.llamaDone = '';
     await checkLlamaNews();
     const news = state.llamaNews;
     go.hidden = true;
+    // (0.6.802) On the line, only what was just done: « À jour » is its word, the rest is in the bubble of its name.
+    text.textContent = done || '';
+    state.llamaFresh = false;
     if (!news?.latest) {
-      text.textContent = done || (news?.error ? 'Versions officielles indisponibles pour l’instant' : '');
+      state.llamaWords = news?.error ? 'Versions officielles indisponibles pour l’instant.' : '';
       return;
     }
-    text.textContent =
-      done ||
-      (news.newer
-        ? `la version ${news.latest} est disponible`
-        : news.missing
-          ? `version officielle pour cet ordinateur : ${news.latest}`
-          : buildNumber(news.installed) >= buildNumber(news.latest)
-            ? 'à jour'
-            : '');
+    state.llamaWords = news.newer
+      ? `La version ${news.latest} est disponible.`
+      : news.missing
+        ? `Version officielle pour cet ordinateur : ${news.latest}.`
+        : '';
+    state.llamaFresh = !news.newer && !news.missing && buildNumber(news.installed) >= buildNumber(news.latest);
     go.textContent = job.ours || news.newer ? 'Mettre à jour' : 'Installer';
     go.title = news.label ? `${news.latest} · ${news.label}${news.size ? ' (' + megabytes(news.size) + ')' : ''}` : '';
     go.hidden = !(news.newer || news.missing);
     go.onclick = () => void installLlama();
   } catch (error) {
-    text.textContent = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
+    state.llamaWords = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
+  } finally {
+    llamaSaid();
   }
 }
 /**
@@ -2000,6 +1999,160 @@ function showEngines() {
   ]
     .filter(Boolean)
     .join(' · ');
+}
+/**
+ * (0.6.802) A line of « Ce qui fait tourner Moodix » says its name, its version and its state in one word (Léo,
+ * 05/12, on 0.6.780: « trop de texte »); the rest is in the bubble of its name, a line a thing (`look`: « mono » for
+ * a path or versions, « warn » for what is wrong). `id`: the name of the line.
+ */
+function engineSaid(id, lines) {
+  const name = $(id);
+  if (!name?.dataset) return;
+  const said = lines.filter(([text]) => text);
+  if (said.length) {
+    name.dataset.tip = said.map(([text]) => text).join('\n');
+    name.dataset.tipLines = said.map(([, look]) => look || 'plain').join(' ');
+  } else {
+    delete name.dataset.tip;
+    delete name.dataset.tipLines;
+  }
+}
+/** The state of a line in one word (`kind`: ok, problem, news, off), or none. */
+function engineWord(id, word, kind = 'ok') {
+  const state = $(id);
+  if (!state) return;
+  state.textContent = word || '';
+  if (state.dataset) state.dataset.state = kind;
+}
+/**
+ * The line of the llama.cpp of Moodix AI: « À jour » when it is, « Manquant » or « Problème »; in its bubble,
+ * whether its model runs (« Prêt à discuter » left the line), where its file is, and what is newer.
+ */
+function llamaSaid() {
+  const s = state.status ?? {},
+    row = state.components?.llama,
+    wrong = ['missing', 'error'].includes(row?.state);
+  engineSaid('llama-said', [
+    [state.connected ? labels[s.state] || '' : 'Connexion interrompue'],
+    [state.config?.enginePath || 'Aucun moteur choisi', 'mono'],
+    [wrong && (row.detail || COMPONENT_STATES[row.state]), 'warn'],
+    [state.llamaWords || ''],
+  ]);
+  if (wrong) engineWord('llama-state', COMPONENT_STATES[row.state], 'problem');
+  else engineWord('llama-state', state.llamaFresh ? 'À jour' : '');
+}
+/**
+ * The line of the generation engine: Python on it; its libraries and what its environment says (« Environnement de
+ * génération : Prêt », kept for screen readers in #generation-status) in its bubble. Its word: « À jour », what is
+ * wrong, or, once « Vérifier l'environnement » was pressed, what the environment answered.
+ */
+function pythonSaid() {
+  const rows = state.components ?? {},
+    engineRows = [rows.python, rows.torch, rows.diffusers, rows.transformers].filter(Boolean),
+    wrong = engineRows.find(row => ['missing', 'error'].includes(row.state)),
+    libraries = [
+      rows.torch?.version && 'PyTorch ' + rows.torch.version,
+      /^CUDA /.test(rows.torch?.detail || '') && rows.torch.detail,
+      rows.diffusers?.version && 'Diffusers ' + rows.diffusers.version,
+      rows.transformers?.version && 'Transformers ' + rows.transformers.version,
+    ].filter(Boolean),
+    environment = ($('generation-status')?.textContent || '').trim(),
+    answer = /^Environnement de génération : ([^·]+?)(?: ·|$)/.exec(environment)?.[1] || '';
+  $('python-versions').textContent = rows.python?.version ? 'Python ' + rows.python.version : '';
+  engineSaid('python-said', [
+    [libraries.join(' · '), 'mono'],
+    // (What is wrong is said once: by its own line, in the look of a warning.)
+    [!wrong && !rows.python?.version && rows.python?.detail],
+    [wrong && `${wrong.name} : ${wrong.detail || COMPONENT_STATES[wrong.state]}`, 'warn'],
+    [environment],
+  ]);
+  const word = (said, kind) => engineWord('python-state', said, kind);
+  if (wrong) return word(COMPONENT_STATES[wrong.state] || 'Problème', 'problem');
+  if (answer === 'Indisponible' || (environment && !answer)) return word('Indisponible', 'problem');
+  if (state.environmentAsked && state.generationSettingsWorking) return word('Vérification…', 'off');
+  if (state.environmentAsked && answer) return word(answer.split(' ')[0], answer === 'Prêt' ? 'ok' : 'off');
+  word(engineRows.length ? 'À jour' : '');
+}
+/**
+ * (0.6.802) A button greyed says why in its bubble (Léo, 05/12: « grisé = raison dite, jamais muet »): it stays
+ * within reach of the pointer and of the keyboard (`aria-disabled`), and does nothing. '' : in reach, its own bubble
+ * back.
+ */
+function greyed(button, reason) {
+  if (!button?.dataset) return;
+  button.setAttribute?.('aria-disabled', String(Boolean(reason)));
+  if (reason) {
+    button.dataset.idleTip ??= button.dataset.tip || button.getAttribute?.('title') || '';
+    button.removeAttribute?.('title');
+    button.dataset.tip = reason;
+  } else if (button.dataset.idleTip !== undefined) {
+    if (button.dataset.idleTip) button.dataset.tip = button.dataset.idleTip;
+    else delete button.dataset.tip;
+    delete button.dataset.idleTip;
+  }
+}
+const isGreyed = button => button?.getAttribute?.('aria-disabled') === 'true';
+/**
+ * (0.6.802) The buttons of « Ordinateur et moteurs ». Before, the whole group was locked as soon as the LLM ran:
+ * « Arrêter », which shows only then, could never be pressed, and « Localiser le mien » was greyed without a word.
+ * Each is greyed for what really holds it, and says it.
+ */
+function engineControls({ running }) {
+  const s = state.status ?? {},
+    work = !state.connected
+      ? 'Connexion interrompue.'
+      : s.toolJob
+        ? 'Attendez la fin de la création en cours.'
+        : s.busy || state.generating
+          ? 'Attendez la fin de la réponse en cours.'
+          : state.freeingMemory
+            ? 'Moodix rend la mémoire.'
+            : s.state === 'stopping'
+              ? 'Le modèle s’arrête.'
+              : state.operation || state.generationSettingsWorking
+                ? 'Une autre opération est en cours. Attendez un instant.'
+                : '';
+  greyed($('settings-stop'), work);
+  // (« Arrêter le LLM », in the page of a LLM of Moodix AI: the same button, the same reasons.)
+  greyed($('llm-stop'), work);
+  // The engine of a LLM that runs does not change under it (the server refuses it): stopped first.
+  greyed(
+    $('engine-locate'),
+    work ||
+      (running
+        ? 'Arrêtez d’abord le LLM : son moteur ne change pas pendant qu’il tourne.'
+        : state.settingsLoading || state.settingsReady === false
+          ? 'Les réglages se chargent.'
+          : ''),
+  );
+  greyed($('memory-free'), work || (s.state === 'loading' ? 'Le modèle se charge. Attendez un instant.' : ''));
+  if ($('settings')?.open) {
+    llamaSaid();
+    pythonSaid();
+  }
+}
+/**
+ * (0.6.802) « Libérer la mémoire » (Application › Ordinateur et moteurs): everything Moodix holds in memory and on
+ * the card is given back, by what « Arrêter » already did (POST /api/memory/free): the local LLM stops, the image and
+ * video models, the dictation and the voice are unloaded. Never under a work: greyed then, with its reason. Nothing is
+ * written on the page: the curves just under show it.
+ */
+async function freeMemory() {
+  const button = $('memory-free');
+  if (isGreyed(button) || state.freeingMemory || state.operation) return;
+  state.freeingMemory = state.operation = true;
+  $('config-error').hidden = true;
+  updateControls();
+  try {
+    // (Its answer is the status, with what left: read again just below.)
+    state.status = await (await api('memory/free', {})).json();
+    $('live-status').textContent = 'Mémoire libérée.';
+  } catch (error) {
+    settingsRefused(error);
+  } finally {
+    state.freeingMemory = state.operation = false;
+    await refreshStatus();
+  }
 }
 async function installLlama() {
   const parts = llamaLine();
@@ -2069,31 +2222,19 @@ async function checkComponents({ again = false } = {}) {
     const result = await (await api('components')).json(),
       rows = (state.components = Object.fromEntries(result.components.map(row => [row.id, row])));
     if (!state.updateAvailable) $('settings-version').textContent = result.version;
-    const said = row => COMPONENT_STATES[row?.state] || '';
-    // llama.cpp: its version (or what is wrong with it); « Localiser le mien » and « Mettre à jour » on its line.
+    // (0.6.802) A line: its name, its version, its state in one word; the rest in the bubble of its name.
+    // llama.cpp: « Localiser le mien » and « Mettre à jour » on its line.
     $('llama-version').textContent = rows.llama?.version || '';
-    $('llama-note').textContent = rows.llama?.version ? '' : rows.llama?.detail || '';
-    // The generation engine: Python and its libraries in one line, which follow the version of Moodix.
-    const python = rows.python,
-      versions = [
-        python?.version && 'Python ' + python.version,
-        rows.torch?.version && 'PyTorch ' + rows.torch.version,
-        /^CUDA /.test(rows.torch?.detail || '') && rows.torch.detail,
-        rows.diffusers?.version && 'Diffusers ' + rows.diffusers.version,
-        rows.transformers?.version && 'Transformers ' + rows.transformers.version,
-      ].filter(Boolean);
-    $('python-versions').textContent = versions.length ? versions.join(' · ') : python?.detail || '';
-    const engineRows = [python, rows.torch, rows.diffusers, rows.transformers].filter(Boolean),
-      wrong = engineRows.find(row => ['missing', 'error'].includes(row.state));
-    $('python-state').textContent = wrong ? said(wrong) : engineRows.length ? 'À jour' : '';
-    $('python-state').dataset.state = wrong ? 'problem' : 'ok';
-    if (wrong && versions.length) $('python-state').title = `${wrong.name} : ${wrong.detail || said(wrong)}`;
-    // Moodix: its version, Node.js; its update is at the bottom left.
-    $('moodix-versions').textContent = [result.version, rows.node?.version && 'Node.js ' + rows.node.version]
-      .filter(Boolean)
-      .join(' · ');
-    $('moodix-state').textContent = state.updateAvailable ? 'Mise à jour en bas à gauche' : 'À jour';
-    $('moodix-state').dataset.state = state.updateAvailable ? 'news' : 'ok';
+    llamaSaid();
+    // The generation engine: Python on its line, its libraries and its environment in its bubble.
+    pythonSaid();
+    // Moodix: its version; Node.js in its bubble; its update is at the bottom left.
+    $('moodix-versions').textContent = result.version || '';
+    engineSaid('moodix-said', [
+      [rows.node?.version && 'Node.js ' + rows.node.version, 'mono'],
+      [state.updateAvailable && `La version ${state.updateVersion} est disponible : en bas à gauche des Paramètres.`],
+    ]);
+    engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'ok');
     void showDictationEngine();
     showEngines();
     void showLlama();
@@ -2109,12 +2250,22 @@ async function showDictationEngine() {
   try {
     const said = await (await api('dictation')).json(),
       place = { cpu: 'processeur', gpu: 'carte graphique' }[said.engine?.place] || '';
-    $('dictation-engine').textContent = said.installed
-      ? [said.engine?.build, said.model?.name, place ? 'en marche sur le ' + place : 'arrêté'].filter(Boolean).join(' · ')
-      : 'Pas encore installé : Paramètres › Moodix AI › Dictée';
-    $('dictation-engine-state').textContent = said.engine?.error ? 'Problème' : said.installed ? 'À jour' : '';
-    $('dictation-engine-state').dataset.state = said.engine?.error ? 'problem' : 'ok';
-    if (said.engine?.error) $('dictation-engine-state').title = said.engine.error;
+    $('dictation-engine').textContent = said.installed ? said.engine?.build || '' : '';
+    engineSaid(
+      'dictation-said',
+      said.installed
+        ? [
+            [said.model?.name, 'mono'],
+            [place ? 'En marche sur le ' + place : 'Arrêté : il démarre au clic sur le micro'],
+            [said.engine?.error, 'warn'],
+          ]
+        : [['Pas encore installé : Paramètres › Moodix AI › Dictée']],
+    );
+    engineWord(
+      'dictation-engine-state',
+      said.engine?.error ? 'Problème' : said.installed ? 'À jour' : 'Non installé',
+      said.engine?.error ? 'problem' : said.installed ? 'ok' : 'off',
+    );
   } catch {
     /* Said again at the next opening. */
   }
@@ -2844,6 +2995,7 @@ function openSettings() {
   const session = (state.settingsSession = (state.settingsSession || 0) + 1);
   state.settingsLoading = true;
   state.settingsReady = false;
+  state.environmentAsked = false;
   $('config-error').hidden = true;
   settingsSearch.reset();
   $('settings').showModal();
@@ -6523,7 +6675,8 @@ const workflowsUI = setupNativeWorkflows({
   onGoToken: () => openCloudAccount('huggingface', true),
   onHelpChange: target => helpTips.refresh(target),
   // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Ajouter un modèle ».
-  onShowPage: page => settingsPages.open('workflows', page),
+  // (0.6.802) Its pages lead their own way back (« ‹ Modèles », « ‹ Krea 2 »): no way kept for them by the frame.
+  onShowPage: page => settingsPages.open('workflows', page, { way: false }),
   // (0.6.683) « Ajouter un compte »: the tab of the accounts.
   // (0.6.730) Cloud › Ajouter un compte itself, as « Ajouter un LLM › Un compte ».
   onGoAccounts: () => openCloudAdd(),
@@ -6678,7 +6831,6 @@ settingsAutosave.part('dictation', {
 const settingsFields = watchSettingsFields(
   [
     [$('global-instructions'), 'instructions'],
-    [$('engine-path'), 'engine'],
     ...GENERATION_FOLDERS.map(id => [$(id), 'generation']),
     [$('llm-name'), 'llm'],
     [$('model-path'), 'llm'],
@@ -6733,7 +6885,8 @@ state.cloudUI = setupCloudSettings({
   node,
   icon,
   remoteUI: state.remoteUI,
-  show: name => settingsPages.open('cloud', name),
+  // (0.6.802) Its pages lead their own way back (« ‹ Cloud », cloud-settings.mjs): no way kept for them by the frame.
+  show: name => settingsPages.open('cloud', name, { way: false }),
   onAmount: (label, summary) => {
     $('settings-cloud-amount').textContent = label;
     // (0.6.730) Génération: « Une création cloud · Jamais sans votre accord », only while an account creates.
@@ -6856,7 +7009,7 @@ $('settings').addEventListener('close', () => {
 });
 for (const button of document.querySelectorAll('[data-file-kind]'))
   button.onclick = async () => {
-    if (state.operation || button.disabled || !$('settings').open) return;
+    if (state.operation || button.disabled || isGreyed(button) || !$('settings').open) return;
     const kind = button.dataset.fileKind,
       id = kind === 'engine' ? 'engine-path' : kind === 'model' ? 'model-path' : 'projector-path';
     const controller = new AbortController();
@@ -6921,7 +7074,7 @@ $('compute-segments').addEventListener('click', () => queueMicrotask(() => keepL
 $('llm-name').addEventListener('input', () => {
   if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';
 });
-$('llm-stop').onclick = () => toggleEngine(true);
+$('llm-stop').onclick = () => (isGreyed($('llm-stop')) ? undefined : toggleEngine(true));
 $('api-remove').onclick = async () => {
   const item = state.addressItem;
   if (!item || (await state.remoteUI?.remove(item.id)) === false) return;
@@ -6960,7 +7113,21 @@ $('settings-close').onclick = () => requestSettingsClose();
 // (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
 $('settings-form').onsubmit = event => event.preventDefault();
 $('toggle-engine').onclick = () => toggleEngine();
-$('settings-stop').onclick = () => toggleEngine(true);
+// (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
+$('settings-stop').onclick = () => (isGreyed($('settings-stop')) ? undefined : toggleEngine(true));
+$('memory-free').onclick = () => freeMemory();
+// « Vérifier l'environnement » (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
+// its line says it in one word, its bubble in full.
+$('generation-test').addEventListener('click', () => {
+  state.environmentAsked = true;
+  pythonSaid();
+});
+if (typeof MutationObserver === 'function')
+  new MutationObserver(() => pythonSaid()).observe($('generation-status'), {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
 // (0.6.662) « Mettre à jour llama.cpp » on the line of the engines: on the line of llama.cpp, where it goes on.
 $('engines-llama').onclick = () => {
   settingsPages.open('application', 'systeme');

@@ -56,8 +56,17 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
         addEventListener(name, fn) {
           (this.listeners[name] ||= []).push(fn);
         },
-        setAttribute() {},
-        getAttribute: () => null,
+        // (0.6.802) Its attributes are kept: a button greyed says so (aria-disabled) and why (its bubble).
+        attributes: {},
+        setAttribute(name, value) {
+          this.attributes[name] = String(value);
+        },
+        getAttribute(name) {
+          return this.attributes[name] ?? null;
+        },
+        removeAttribute(name) {
+          delete this.attributes[name];
+        },
         append(...children) {
           this.children.push(...children);
         },
@@ -274,8 +283,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     application +
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
       ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, refreshHistory, updateControls,' +
-      ' refreshStatus, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft, modelEditorDirty,' +
-      ' chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication };',
+      ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
+      ' modelEditorDirty, chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -302,6 +311,9 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     /** A field changed then left, as the browser says it (`change`); awaited until what it asked is kept or refused. */
     async leave(id, value) {
       if (value !== undefined) $(id).value = value;
+      // (0.6.802) The path of the engine is no longer typed: « Localiser le mien » writes it and keeps it (app.js,
+      // the buttons `data-file-kind`).
+      if (id === 'engine-path') void context.app.keepSetting('engine');
       for (const listener of $(id).listeners.change || []) listener({ target: $(id) });
       await tick();
       await context.app.settingsAutosave.flush();
@@ -430,7 +442,13 @@ test('settings fields remain locked until every settings load succeeds', async (
   pending.reject(new Error('Cannot read generation settings'));
   await tick();
   // Never read: still locked, and nothing of what the fields show is kept over what Moodix holds.
-  for (const id of ['config-fields', 'global-instructions', 'engine-fields']) assert.equal(ui.$(id).disabled, true, id);
+  for (const id of ['config-fields', 'global-instructions']) assert.equal(ui.$(id).disabled, true, id);
+  // (0.6.802) The group of the engine is no longer locked as a whole: « Localiser le mien » says what it waits for.
+  assert.equal(ui.$('engine-fields').disabled, false);
+  assert.deepEqual(
+    [ui.$('engine-locate').getAttribute('aria-disabled'), ui.$('engine-locate').dataset.tip],
+    ['true', 'Les réglages se chargent.'],
+  );
   await ui.leave('global-instructions', 'Typed over settings never read');
   await ui.leave('engine-path', 'D:/llama/llama-server.exe');
   ui.$('generation-auto').listeners.change[0]();
@@ -473,17 +491,21 @@ test('(0.6.800) a field of text is kept once it is left, never at each key; and 
 });
 
 test('(0.6.800) Entrée in a field keeps it; back to what is kept, nothing is sent', async () => {
-  const ui = await settingsUI();
+  // (0.6.802) A folder of Génération: the path of the engine is no longer typed (« Localiser le mien » chooses it).
+  const ui = await settingsUI(),
+    id = 'generation-upscale-root';
   await ui.open();
-  ui.$('engine-path').value = 'D:/llama/llama-server.exe';
+  ui.generationFields[id] = 'D:/modèles/upscale';
   // Entrée is the field's own: it never submits the form of the settings.
-  assert.equal(await ui.enter('engine-path'), true);
-  assert.deepEqual(ui.kept(), [{ config: { ...savedConfig, enginePath: 'D:/llama/llama-server.exe' } }]);
-  assert.equal(ui.state.config.enginePath, 'D:/llama/llama-server.exe');
-  ui.$('engine-path').value = 'draft';
-  ui.$('engine-path').value = 'D:/llama/llama-server.exe';
-  await ui.leave('engine-path');
+  assert.equal(await ui.enter(id), true);
   assert.equal(ui.kept().length, 1);
+  assert.equal(ui.kept()[0].generation[id], 'D:/modèles/upscale');
+  ui.generationFields[id] = 'draft';
+  ui.generationFields[id] = 'D:/modèles/upscale';
+  await ui.leave(id);
+  assert.equal(ui.kept().length, 1);
+  // The path of the engine has no field to leave any more: nothing listens to it.
+  assert.deepEqual(Object.keys(ui.$('engine-path').listeners), []);
 });
 
 test('(0.6.800) the settings reopened while a setting is still being kept are read once it is kept, never before', async () => {
@@ -847,9 +869,10 @@ test('(0.6.800) the settings closed with a field still in hand: closed at once, 
 test('(0.6.800) closed with nothing changed, or with what waits for the close: nothing sent, and it goes on', async () => {
   const ui = await settingsUI();
   await ui.open();
-  ui.$('engine-path').value = 'draft';
-  ui.$('engine-path').value = savedConfig.enginePath;
-  ui.page.activeElement = ui.$('engine-path');
+  const before = ui.$('global-instructions').value;
+  ui.$('global-instructions').value = 'draft';
+  ui.$('global-instructions').value = before;
+  ui.page.activeElement = ui.$('global-instructions');
   let after = 0;
   ui.requestSettingsClose(() => after++);
   assert.deepEqual([ui.$('settings').open, after], [false, 1]);
@@ -1335,4 +1358,150 @@ test('the miniature of a work over leaves with its conversation when the history
   miniature.running = true;
   await ui.clearHistory();
   assert.deepEqual(forgotten, [shown]);
+});
+
+test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed in « Ordinateur et moteurs » says why', async () => {
+  // (Léo, 05/12, on 0.6.780: « Arrêter » and « Localiser le mien » greyed without a word. The whole group was locked
+  // as soon as the LLM ran: « Arrêter », which shows only then, could never be pressed.)
+  const ui = await settingsUI();
+  await ui.open();
+  const off = id => [ui.$(id).getAttribute('aria-disabled'), ui.$(id).dataset.tip ?? ''],
+    status = more => {
+      ui.state.status = { state: 'stopped', logs: [], ...more };
+      ui.updateControls();
+    };
+  ui.$('engine-locate').dataset.tip = 'Utiliser votre propre llama-server';
+  // Stopped: « Localiser le mien » and « Libérer la mémoire » in reach; « Arrêter » is not shown.
+  status();
+  assert.equal(ui.$('settings-stop').hidden, true);
+  assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
+  assert.deepEqual(off('memory-free'), ['false', '']);
+  // The LLM runs: « Arrêter » shows and can be pressed; « Localiser le mien » says what it waits for.
+  status({ state: 'ready' });
+  assert.equal(ui.$('settings-stop').hidden, false);
+  assert.deepEqual(off('settings-stop'), ['false', '']);
+  assert.deepEqual(off('engine-locate'), [
+    'true',
+    'Arrêtez d’abord le LLM : son moteur ne change pas pendant qu’il tourne.',
+  ]);
+  assert.deepEqual(off('memory-free'), ['false', '']);
+  // The group itself is never locked: nothing in it is greyed without its own reason.
+  assert.equal(ui.$('engine-fields').disabled, false);
+  // A creation, then an answer under way: each button says it.
+  status({ state: 'ready', toolJob: { id: 'creation' } });
+  for (const id of ['settings-stop', 'engine-locate', 'memory-free'])
+    assert.deepEqual(off(id), ['true', 'Attendez la fin de la création en cours.'], id);
+  status({ state: 'ready', busy: true });
+  for (const id of ['settings-stop', 'engine-locate', 'memory-free'])
+    assert.deepEqual(off(id), ['true', 'Attendez la fin de la réponse en cours.'], id);
+  status({ state: 'loading' });
+  assert.deepEqual(off('memory-free'), ['true', 'Le modèle se charge. Attendez un instant.']);
+  // Free again: in reach, its own bubble back.
+  status();
+  assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
+  assert.deepEqual(off('memory-free'), ['false', '']);
+  // Greyed, « Arrêter » does nothing; in reach, it stops the LLM.
+  status({ state: 'ready', toolJob: { id: 'creation' } });
+  const before = ui.calls.length;
+  await ui.$('settings-stop').onclick();
+  assert.deepEqual(ui.calls.slice(before).map(call => call.route), []);
+  status({ state: 'ready' });
+  await ui.$('settings-stop').onclick();
+  assert.equal(ui.calls.slice(before)[0]?.route, 'stop');
+});
+
+test('(0.6.802) « Libérer la mémoire » asks the server once and writes nothing; greyed, it asks nothing; refused, it is said', async () => {
+  let answer = () => Response.json({ state: 'stopped', logs: [], freed: { chat: true } });
+  const ui = await settingsUI({ request: call => (call.route === 'memory/free' ? answer() : undefined) });
+  await ui.open();
+  const asked = () => ui.calls.filter(call => call.route === 'memory/free').length;
+  ui.state.status = { state: 'ready', logs: [] };
+  ui.updateControls();
+  await ui.$('memory-free').onclick();
+  assert.equal(asked(), 1);
+  assert.equal(ui.$('live-status').textContent, 'Mémoire libérée.');
+  assert.equal(ui.$('config-error').hidden, true);
+  assert.equal(ui.state.operation, false);
+  assert.equal(ui.$('memory-free').getAttribute('aria-disabled'), 'false');
+  // Under a creation or an answer: greyed, and a click asks nothing.
+  for (const more of [{ toolJob: { id: 'creation' } }, { busy: true }]) {
+    ui.state.status = { state: 'ready', logs: [], ...more };
+    ui.updateControls();
+    await ui.$('memory-free').onclick();
+    assert.equal(asked(), 1, JSON.stringify(more));
+  }
+  // Refused by the server all the same (a film being exported, which the page does not follow): said, nothing else.
+  ui.state.status = { state: 'stopped', logs: [] };
+  ui.updateControls();
+  answer = () => Response.json({ error: 'La Bobine exporte un film. Attendez sa fin.' }, { status: 409 });
+  await ui.$('memory-free').onclick();
+  assert.equal(asked(), 2);
+  assert.equal(ui.$('config-error').hidden, false);
+  assert.equal(ui.$('config-error').textContent, 'La Bobine exporte un film. Attendez sa fin.');
+  assert.equal(ui.state.operation, false);
+});
+
+test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a version, a state; the rest is in its bubble', async () => {
+  const components = {
+    version: '0.6.802',
+    components: [
+      { id: 'llama', name: 'llama.cpp', version: 'b13010', state: 'ok' },
+      { id: 'python', name: 'Python', version: '3.12.4', state: 'ok' },
+      { id: 'torch', name: 'PyTorch', version: '2.9.0', state: 'ok', detail: 'CUDA 13.0' },
+      { id: 'diffusers', name: 'Diffusers', version: '0.36.0', state: 'ok' },
+      { id: 'transformers', name: 'Transformers', version: '4.57.0', state: 'ok' },
+      { id: 'node', name: 'Node.js', version: '24.1.0', state: 'ok' },
+    ],
+  };
+  const dictation = {
+    installed: true,
+    engine: { build: 'b12977', place: 'cpu' },
+    model: { name: 'whisper-large-v3-turbo' },
+  };
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'components'
+        ? Response.json(components)
+        : call.route === 'dictation'
+          ? Response.json(dictation)
+          : call.route === 'llama'
+            ? Response.json({ state: 'idle' })
+            : call.route === 'llama/news'
+              ? Response.json({ latest: 'b13010', installed: 'b13010', engine: true })
+              : undefined,
+  });
+  await ui.open();
+  ui.state.config.enginePath = 'D:/llama/llama-server.exe';
+  ui.$('generation-status').textContent = 'Environnement de génération : Prêt';
+  await ui.checkComponents({ again: true });
+  for (let turns = 0; turns < 20; turns++) await tick();
+  const line = name => [ui.$(name + '-said').dataset.tip, ui.$(name + '-said').dataset.tipLines];
+  // On the lines: a version each, a word each.
+  assert.deepEqual(
+    ['llama-version', 'dictation-engine', 'python-versions', 'moodix-versions'].map(id => ui.$(id).textContent),
+    ['b13010', 'b12977', 'Python 3.12.4', '0.6.802'],
+  );
+  assert.deepEqual(
+    ['llama-state', 'dictation-engine-state', 'python-state', 'moodix-state'].map(id => ui.$(id).textContent),
+    ['À jour', 'À jour', 'À jour', 'À jour'],
+  );
+  assert.equal(ui.$('llama-note').textContent, '');
+  // In the bubbles: whether the LLM runs and where its engine is; the model of the dictation and where it runs; the
+  // libraries and the environment; Node.js.
+  assert.deepEqual(line('llama'), ['Moteur arrêté\nD:/llama/llama-server.exe', 'plain mono']);
+  assert.deepEqual(line('dictation'), ['whisper-large-v3-turbo\nEn marche sur le processeur', 'mono plain']);
+  assert.deepEqual(line('python'), [
+    'PyTorch 2.9.0 · CUDA 13.0 · Diffusers 0.36.0 · Transformers 4.57.0\nEnvironnement de génération : Prêt',
+    'mono plain',
+  ]);
+  assert.deepEqual(line('moodix'), ['Node.js 24.1.0', 'mono']);
+  // « Vérifier l'environnement » pressed: the word of the line is what the environment answered.
+  for (const listener of ui.$('generation-test').listeners.click || []) listener();
+  ui.updateControls();
+  assert.equal(ui.$('python-state').textContent, 'Prêt');
+  // An environment that is not there says so on the line, its reason in the bubble.
+  ui.$('generation-status').textContent = 'Environnement de génération : Indisponible · Python introuvable';
+  ui.updateControls();
+  assert.deepEqual([ui.$('python-state').textContent, ui.$('python-state').dataset.state], ['Indisponible', 'problem']);
+  assert.match(ui.$('python-said').dataset.tip, /Python introuvable/);
 });

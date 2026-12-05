@@ -5298,7 +5298,7 @@ try {
     }, () =>
       js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' &&
         document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
-        document.activeElement === document.getElementById('engine-path') && document.getElementById('settings-search').value === ''`), { within: 1500 });
+        document.activeElement === document.getElementById('engine-locate') && document.getElementById('settings-search').value === ''`), { within: 1500 });
     await run('Paramètres : « ‹ Application » ramène à l’onglet, le focus sur « Ouvrir »', () =>
       click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'), () =>
       js(`document.getElementById('settings-panel-application').dataset.page === '' &&
@@ -5490,7 +5490,9 @@ try {
   /**
    * (0.6.661-0.6.663) Application: Conversations, Démarrage, one line for the engines (« Tout fonctionne » or what
    * does not), L'application. « Ordinateur et moteurs »: the computer live (four boxes, the curves filled by the
-   * server's measures), then what runs Moodix; its « Journaux » a page of its own, whose « ‹ » comes back to it.
+   * server's measures), then what runs Moodix. (0.6.802) A line there says a name, a version and a state, the rest in
+   * its bubble; no button is greyed without its reason; « Libérer la mémoire »; « Journaux » is a sub-page of the tab,
+   * and a sub-page opened from another one comes back to it.
    */
   async function settingsApplication() {
     await run('Application : quatre groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
@@ -5507,14 +5509,124 @@ try {
         return values.length === 4 && values.every(value => value && value !== '—' || value === 'Aucune carte NVIDIA') &&
           Boolean(document.querySelector('#live-ramline svg polyline')) &&
           document.querySelectorAll('#settings-panel-application [data-settings-page="systeme"] .engine-line').length === 4 &&
-          document.getElementById('moodix-versions').textContent.includes('Node.js') && !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
+          /^\\d+\\.\\d+\\.\\d+$/.test(document.getElementById('moodix-versions').textContent) &&
+          !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
-    await run('Ordinateur et moteurs : « Journaux », puis « ‹ Ordinateur et moteurs »', async () => {
-      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-open="journaux"]'))) return false;
+    // (0.6.802) A line says its name, its version and its state in one word; the rest is in the bubble of its name
+    // (Léo, 05/12: « trop de texte »). No legend under the curves, no badge, no « Prêt à discuter », no path.
+    await run('Ordinateur et moteurs : une ligne dit un nom, une version, un état ; le reste dans sa bulle', async () => true, () =>
+      js(`(() => {
+        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
+          lines = [...page.querySelectorAll('.engine-line')],
+          shown = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden' &&
+            !element.closest('.sr-only'),
+          words = lines.map(line => [...line.querySelectorAll('.engine-name, .engine-ok, #llama-note, button')].filter(shown)
+            .map(piece => piece.innerText.trim()).filter(Boolean).join(' | ')),
+          names = lines.map(line => line.querySelector('.engine-name').firstChild.textContent.trim()),
+          tips = Object.fromEntries(['llama', 'dictation', 'python', 'moodix'].map(name => [name, document.getElementById(name + '-said').dataset.tip || '']));
+        // What the page shows (what is kept for screen readers alone is not on screen).
+        let seen = page.innerText;
+        for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
+        return names.join('|') === 'llama.cpp de Moodix AI|llama.cpp de la dictée|Moteur de génération|Moodix' &&
+          !page.querySelector('.live-keys, .settings-badge, [data-settings-open="journaux"]') &&
+          !/Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
+          words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 47) &&
+          getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
+          // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
+          /Moteur arrêté|Vérifier le moteur|Prêt à discuter|Chargement/.test(tips.llama) && tips.llama.split('\\n').length >= 2 &&
+          tips.moodix.includes('Node.js') && tips.dictation.length > 0 &&
+          lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
+      })()`), { within: 6000 });
+    await run('Ordinateur et moteurs : la bulle de la courbe dit qui tenait la carte', async () => {
+      const at = await js(`(() => { const box = document.getElementById('live-card').getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2), shown: box.width > 0 }; })()`);
+      // (Without a card NVIDIA its curve is not shown: its bubble is read where it is kept.)
+      if (!at.shown) return true;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x - 6, y: at.y - 6 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      return true;
+    }, () =>
+      js(`(() => {
+        const card = document.getElementById('live-card'), lines = [...document.querySelectorAll('.help-line')].filter(line => line.getClientRects().length);
+        return card.dataset.tip === 'Sous la courbe, qui tenait la carte\\nMoodix AI\\nUne création' &&
+          card.dataset.tipLines === 'plain who-ai who-creation' &&
+          (card.getClientRects().length === 0 || (lines.length === 3 && lines[1].classList.contains('is-who-ai') &&
+            getComputedStyle(lines[1], '::before').width === '10px' &&
+            getComputedStyle(lines[1], '::before').backgroundColor !== getComputedStyle(lines[2], '::before').backgroundColor));
+      })()`), { within: 3000 });
+    // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Arrêter » is not shown, « Localiser
+    // le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a whole.
+    await run('Ordinateur et moteurs : aucun bouton grisé sans sa raison', async () => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+      return true;
+    }, () =>
+      js(`(() => {
+        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
+          buttons = [...page.querySelectorAll('button')].filter(button => button.getClientRects().length),
+          off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
+        return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').hidden &&
+          off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
+          ['engine-locate', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
+          document.getElementById('memory-free').textContent === 'Libérer la mémoire';
+      })()`), { within: 3000 });
+    const freedBefore = {};
+    await run('Ordinateur et moteurs : « Libérer la mémoire » rend la mémoire, rien ne s’écrit ni ne bouge', async () => {
+      freedBefore.box = await js(`JSON.stringify(document.getElementById('memory-free').getBoundingClientRect())`);
+      freedBefore.page = await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`);
+      await js(`(() => { window.__freeAsked = []; const reach = window.fetch;
+        window.fetch = (address, options) => { if (/\\/api\\/memory\\/free/.test(String(address?.url ?? address))) { window.fetch = reach;
+          return reach(address, options).then(answer => (answer.clone().json().then(said => window.__freeAsked.push([answer.status, said.freed])), answer)); }
+          return reach(address, options); }; return true; })()`);
+      return click('#memory-free');
+    }, async () =>
+      (await js(`(() => {
+        const asked = window.__freeAsked ?? [], button = document.getElementById('memory-free');
+        return asked.length === 1 && asked[0][0] === 200 && typeof asked[0][1]?.dictation === 'boolean' &&
+          button.getAttribute('aria-disabled') === 'false' && document.getElementById('live-status').textContent === 'Mémoire libérée.' &&
+          JSON.stringify(button.getBoundingClientRect()) === ${JSON.stringify(freedBefore.box)};
+      })()`)) &&
+      (await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`)) === freedBefore.page,
+      { within: 8000 });
+    // (0.6.802) « Journaux » is a sub-page of Application: opened from the tab, its « ‹ » says « Application » and
+    // comes back there, the focus on its button. (It was filed under « Ordinateur et moteurs ».)
+    await run('Application : « Journaux », une sous-page de l’onglet, puis « ‹ Application »', async () => {
+      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'))) return false;
+      if (!(await click('#settings-panel-application [data-settings-page=""] [data-settings-open="journaux"]'))) return false;
+      const said = await js(`(() => { const back = document.querySelector('#settings-panel-application [data-settings-page="journaux"] .settings-back');
+        return document.getElementById('settings-panel-application').dataset.page + '|' + back.textContent.trim() + '|' + back.getAttribute('aria-label'); })()`);
+      if (said !== 'journaux|Application|Revenir à Application') return false;
       return click('#settings-panel-application [data-settings-page="journaux"] [data-settings-back]');
     }, () =>
-      js(`document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
-        document.activeElement?.dataset.settingsOpen === 'journaux' && document.activeElement.closest('[data-settings-page="systeme"]')`), { within: 1500 });
+      js(`document.getElementById('settings-panel-application').dataset.page === '' &&
+        document.activeElement?.dataset.settingsOpen === 'journaux' && Boolean(document.activeElement.closest('[data-settings-page=""]'))`), { within: 1500 });
+    // (0.6.802) A sub-page opened from another one comes back to it, and says so: « Vos comptes » from « Ajouter un
+    // LLM » (it said « ‹ Moodix AI », a page one had not come from). Shown here by the page itself: without an account
+    // its button is not there.
+    let ways = '';
+    await run('Paramètres : une sous-page ouverte depuis une autre y revient, et le dit', async () => {
+      await js(`document.getElementById('settings-tab-ai').click()`);
+      // (In one turn of the page: without an account, the page sends « Vos comptes » back as soon as it draws again.)
+      ways = await js(`(() => {
+        const panel = document.getElementById('settings-panel-ai'),
+          back = name => panel.querySelector('[data-settings-page="' + name + '"] .settings-back'),
+          said = name => [panel.dataset.page, back(name).textContent.trim(), back(name).getAttribute('aria-label')].join('|');
+        panel.querySelector('[data-settings-page=""] [data-settings-open="ajout"]').click();
+        const first = said('ajout'),
+          open = panel.querySelector('[data-settings-page="ajout"] [data-settings-open="compte"]');
+        open.click();
+        const second = said('compte');
+        back('compte').click();
+        const third = said('ajout');
+        back('ajout').click();
+        return [first, second, third, panel.dataset.page].join(' > ');
+      })()`);
+      return true;
+    }, async () => ways === ['ajout|Moodix AI|Revenir à Moodix AI', 'compte|Ajouter un LLM|Revenir à Ajouter un LLM',
+      'ajout|Moodix AI|Revenir à Moodix AI', ''].join(' > '), { within: 1500 });
+    await run('Paramètres : de retour dans Application › Ordinateur et moteurs', async () => {
+      await js(`document.getElementById('settings-tab-application').click()`);
+      return click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]');
+    }, () => js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`), { within: 1500 });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
