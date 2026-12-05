@@ -7704,6 +7704,39 @@ export function setupStudio({
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
   /**
+   * (0.6.612) « Changer la caméra » of an image, asked from the window of a take (media-window.mjs): « la même scène,
+   * vue d'un autre angle ». The model that shows an image again from another angle (its camera `turn`:
+   * Qwen-Image-Edit) in hand, the image its image to modify, its camera on and its ball open: the angle is set there,
+   * « Générer » makes it. Its tools and the takes of the conversation read first, as for actFromAfar.
+   */
+  async function turnImage(record) {
+    try {
+      if (!info) await load();
+      if (runsStale || runsFor !== where()) await refresh();
+    } catch {
+      // Its takes unread, the gesture is made all the same; its tools unread, nothing (open says why).
+    }
+    if (!info) return;
+    if (settle()) render();
+    const model = offered('create_image').find(
+      item => !item.unavailable && item.camera === 'turn' && takesImages(item, 'source'),
+    );
+    if (!model) return notice('Aucun modèle ne sait montrer une image sous un autre angle.');
+    if (working) return notice(whyNot() || BUSY_HERE);
+    if (proposal) return notice('Moodix AI est en train de proposer');
+    finishing = null;
+    setMode('image');
+    if (current()?.id !== model.id) choose(model.id);
+    putCreation(record, 'source', 0);
+    if (!drafts.image.camera) setCamera(drafts.image.cameraLast ?? { ball: ballOf(null) }, 'turn');
+    cameraMenu = true;
+    addOpen = false;
+    pieceOpen = null;
+    advanced = false;
+    render();
+    $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+  /**
    * (0.6.555, capture 1f) « En objet 3D »: the image in the case of the page Objet 3D, which opens; « Générer » there
    * makes the object. Its model is the first of that page (TRELLIS), greyed with why when it cannot run here.
    */
@@ -10742,6 +10775,8 @@ export function setupStudio({
     show,
     // (0.6.240) « Changer la caméra » of a take, asked from the Chat or the Archives.
     refilm: record => actionsOf(record).find(action => action.id === 'refilm')?.run(),
+    // (0.6.612) « Changer la caméra » of an image, asked from the window of a take.
+    turn: record => turnImage(record),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

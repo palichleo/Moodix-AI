@@ -4920,7 +4920,7 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
       ['output-action-object', 'Objet 3D', true, 'Aucun modèle ne fait d’objet 3D ici.'],
     ]);
     // Its words are still said to a screen reader.
-    assert.equal(buttons()[0].attributes['aria-label'], 'Agrandir et affiner ce résultat');
+    assert.equal(buttons()[0].attributes['aria-label'], 'Upscale : agrandir et affiner les détails');
     // (0.6.261) Greyed, it still answers, as « Générer »: by aria-disabled (Tab reaches it), its reason in its bubble
     // at its click, nothing done (« Animer » went to Vidéo meanwhile).
     assert.deepEqual([buttons()[1].attributes['aria-disabled'], buttons()[0].attributes['aria-disabled']], ['true', undefined]);
@@ -12308,7 +12308,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     const [held] = second(page.body);
     assert.deepEqual(
       [held.className, held.attributes['aria-disabled'], held.title],
-      ['studio-item-main studio-item-second is-off', 'true', 'Changer la caméra : la même vidéo, filmée d’un autre angle\nFichier absent : crossview-warp.safetensors.'],
+      ['studio-item-main studio-item-second is-off', 'true', 'Changer la caméra : la même scène, vue d’un autre angle\nFichier absent : crossview-warp.safetensors.'],
     );
     held.onclick();
     assert.deepEqual([page.notices.at(-1), page.body.find('studio-refilm').length], ['Fichier absent : crossview-warp.safetensors.', 0]);
@@ -12339,7 +12339,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     page.mode(1);
     // Its button on the clip, beside « Prolonger »: its sign, its name and the clip's, its words under the pointer.
     const [button] = second(body);
-    assert.deepEqual([button.className, button.children[0].glyph, button.title], ['studio-item-main studio-item-second', 'camera', 'Changer la caméra : la même vidéo, filmée d’un autre angle']);
+    assert.deepEqual([button.className, button.children[0].glyph, button.title], ['studio-item-main studio-item-second', 'camera', 'Changer la caméra : la même scène, vue d’un autre angle']);
     assert.match(button.attributes['aria-label'], /^Changer la caméra · /);
     assert.equal(body.find('studio-item').find(tile => tile.dataset.id === 'fox').find('studio-item-second').length, 0, 'none on an image');
     button.onclick();

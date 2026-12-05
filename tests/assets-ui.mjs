@@ -55,6 +55,14 @@ class Element {
     for (const child of children) child.parent = this;
     this.children.unshift(...children);
   }
+  // (0.6.612) Put before this one in its parent (a bar drawn again at the head of the row).
+  before(...children) {
+    const parent = this.parent;
+    if (!parent) return;
+    for (const child of children) child.parent?.children && child.remove();
+    for (const child of children) child.parent = parent;
+    parent.children.splice(parent.children.indexOf(this), 0, ...children);
+  }
   remove() {
     if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
     this.parent = null;
@@ -115,8 +123,12 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 /**
  * (0.6.598) `gallery(route, options)`: the originals of the takes, as the server gives them. (0.6.611) `projects`: the
  * takes of each project as /api/project-gallery lists them ({ [project]: runs }); `describe`: where a take was made.
+ * (0.6.612) `actions`: what the bar of the actions does (app.js); `verbs`: what GET /api/tools/actions says.
  */
-async function fixture(t, { gallery = null, projects = null, describe = () => null } = {}) {
+async function fixture(
+  t,
+  { gallery = null, projects = null, describe = () => null, actions = null, verbs = null } = {},
+) {
   const previous = globalThis.document,
     html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -165,6 +177,7 @@ async function fixture(t, { gallery = null, projects = null, describe = () => nu
       return Response.json({ runs: structuredClone(projects[project] ?? []) });
     }
     if (gallery && route.startsWith('gallery/')) return gallery(route, options);
+    if (verbs && route === 'tools/actions') return Response.json(verbs);
     throw Error('Unexpected ' + route);
   };
   const state = { resourceWorking: false };
@@ -176,6 +189,7 @@ async function fixture(t, { gallery = null, projects = null, describe = () => nu
     notice: text => notices.push(text),
     prepare: async file => ({ mime: file.type, width: 1, height: 1, frames: [] }),
     describe,
+    actions,
   });
   await ui.refresh();
   return { ui, $, calls, state, notices };
@@ -564,8 +578,16 @@ test('(0.6.611) the words of what a take was made from: « Sujet », never « R�
   assert.deepEqual(pieces, ['Image de début 1', 'Sujet 2']);
   pieces = await open('MiniMax H3 Omni', [from('reference_image', 2), from('reference_image', 3)]);
   assert.deepEqual(pieces, ['Sujet 2', 'Sujet 3']);
-  pieces = await open('Wan 2.1 SCAIL-2', [from('driving_video', 5), from('reference_image', 2)]);
-  assert.deepEqual(pieces, ['Vidéo suivie 5', 'Sujet 2']);
+  pieces = await open('Wan 2.1 SCAIL-2', [from('driving_video', 5), from('reference_image', 2)], 'video', 'wan_scail2');
+  assert.deepEqual(pieces, ['Vidéo suivie 5', 'Personnage 2']);
+  // (0.6.612) The image Qwen-Image-Edit modifies, and the others it is given.
+  pieces = await open(
+    'Qwen-Image-Edit',
+    [from('edit_image', 1), from('reference_image', 2)],
+    'image',
+    'qwen_image_edit',
+  );
+  assert.deepEqual(pieces, ['Image modifiée 1', 'Image de référence 2']);
   assert.deepEqual(await open('Krea 2', [from('img2img', 3)], 'image'), ['Image modifiée 3']);
   assert.deepEqual(await open('Upscale SeedVR2', [from('source_image', 1)], 'image', 'seedvr2'), ['Image agrandie 1']);
   assert.deepEqual(await open('Interpoler', [from('source_video', 5)], 'video', 'rife'), ['Vidéo de départ 5']);
@@ -1073,4 +1095,235 @@ test('(0.6.611) the window: its CSS keeps the scene, the panel and the arrows in
   assert.match(rule('#original-dialog .media-panel-foot'), /height: 64px;/);
   // Nothing of the window of before is left in the sheet.
   assert.doesNotMatch(css, /media-information|media-details-layout|\.media-stage\b|media-take-actions/);
+});
+
+// ------------------------------------------------------------------ (0.6.612) the bar of the actions
+/** The buttons of the bar of the actions, in their order: those of its kind, then Refaire. */
+const actionsOf = bar => bar.children.flatMap(item => (item.className === 'media-actions' ? item.children : [item]));
+const nameOf = button => button.children[1]?.textContent;
+const native = (id, more = {}) => ({
+  id,
+  conversationId: 'a',
+  provider: 'native',
+  workflowName: 'Krea 2',
+  prompt: 'Un phare',
+  createdAt: '2026-12-05T10:00:00Z',
+  parameters: { seed: 1, width: 1024, height: 1024, replay_args: { workflow_id: 'krea2', prompt: 'Un phare' } },
+  outputs: [{ source: { filename: id + '.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
+  ...more,
+});
+
+test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at the right; why greyed', async t => {
+  const acted = [];
+  let held = '';
+  const { ui, $, notices } = await fixture(t, {
+    verbs: {
+      upscale: ['image'],
+      interpolate: ['video'],
+      extend_video: ['video'],
+      refilm_video: [],
+      animate: ['image'],
+      turn: [],
+      engine: {},
+    },
+    actions: {
+      act: (record, index, id) => acted.push([record.id, index, id]),
+      held: () => held,
+      make: async () => null,
+    },
+  });
+  const blob = () => new Blob(['x'], { type: 'image/png' }),
+    bar = $('media-take-actions');
+  await ui.viewOutput(native('image'), 0, blob());
+  await tick();
+  // An image: Changer la caméra · Upscale · Animer, then Refaire at the right, a little lighter.
+  let buttons = actionsOf(bar);
+  assert.deepEqual(buttons.map(nameOf), ['Changer la caméra', 'Upscale', 'Animer', 'Refaire']);
+  assert.deepEqual(bar.children.map(item => item.className), ['media-actions', 'media-action is-again']);
+  assert.deepEqual(
+    buttons.map(button => button.title),
+    [
+      'Changer la caméra : la même scène, vue d’un autre angle\n' +
+        'Aucun modèle ne sait montrer une image sous un autre angle.',
+      'Upscale : agrandir et affiner les détails',
+      'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
+      'Refaire avec les mêmes réglages et une nouvelle seed',
+    ],
+  );
+  // Greyed, not hidden: still a button the keys reach, which says why when pressed.
+  assert.deepEqual(
+    buttons.map(button => button.attributes['aria-disabled']),
+    ['true', 'false', 'false', 'false'],
+  );
+  assert.equal(buttons[0].marks.has('is-off'), true);
+  buttons[0].onclick();
+  await tick();
+  assert.equal(notices.at(-1), 'Aucun modèle ne sait montrer une image sous un autre angle.');
+  // Upscale opens its page (the Studio): the window gives the take, its output and the action.
+  buttons[1].onclick();
+  await tick();
+  assert.deepEqual(acted, [['image', 0, 'upscale']]);
+  // A clip: Prolonger · Changer la caméra · Interpoler · Upscale · Refaire; no model here to upscale a clip.
+  await ui.viewOutput(
+    native('clip', {
+      mediaType: 'video',
+      outputs: [{ source: { filename: 'clip.mp4' }, originalUrl: '/clip.mp4', take: 4 }],
+    }),
+    0,
+  );
+  await tick();
+  buttons = actionsOf(bar);
+  assert.deepEqual(buttons.map(nameOf), ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire']);
+  assert.deepEqual(
+    buttons.filter(button => button.attributes['aria-disabled'] === 'true').map(button => button.title.split('\n')[1]),
+    ['Aucun modèle ne sait changer la caméra d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
+  );
+  assert.equal(buttons[0].title, 'Prolonger : créer la suite de cette vidéo');
+  assert.equal(buttons[2].title, 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images');
+  // An object in 3D: Refaire alone.
+  const object = native('object', { mediaType: 'object', outputs: [{ source: { filename: 'o.glb' }, take: 5 }] });
+  await ui.viewOutput(object, 0);
+  assert.deepEqual(actionsOf(bar).map(nameOf), ['Refaire']);
+  // A sound: its time and its ▶, Refaire at the right.
+  await ui.viewOutput(
+    native('sound', {
+      mediaType: 'audio',
+      outputs: [{ source: { filename: 's.wav' }, originalUrl: '/s.wav', take: 6 }],
+    }),
+    0,
+  );
+  assert.deepEqual(
+    bar.children.map(item => item.className),
+    ['media-sound-time', 'media-sound-play', 'media-action is-again'],
+  );
+  // Refaire greyed with why: a take of before (its settings not all kept), one guided by the maquette of the Studio.
+  const again = async record => {
+    await ui.viewOutput(record, 0, blob());
+    return actionsOf(bar).at(-1);
+  };
+  let remake = await again(native('old', { provider: 'comfyui' }));
+  assert.deepEqual(
+    [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
+    ['true', 'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.'],
+  );
+  remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true } }));
+  assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.');
+  // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before.
+  held = 'Moodix AI répond : attendez la fin de sa réponse.';
+  await ui.viewOutput(native('image'), 0, blob());
+  buttons = actionsOf(bar);
+  assert.deepEqual(
+    buttons.map(button => button.attributes['aria-disabled']),
+    ['true', 'false', 'true', 'true'],
+  );
+  assert.equal(buttons[2].title.split('\n')[1], 'Moodix AI répond : attendez la fin de sa réponse.');
+  $('original-dialog').close();
+});
+
+test('(0.6.612) Animer from the window: its round fills, its take heads the bars in Flux, then its place', async t => {
+  const run = (id, minute, take) => ({
+    ...native(id),
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  const runs = [run('a9', 30, 9), run('a8', 20, 8)];
+  let finish = null,
+    progress = null;
+  const asked = [];
+  const { ui, $, notices } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
+    verbs: { animate: ['image'], upscale: ['image'], turn: ['image'], engine: {} },
+    actions: {
+      act() {},
+      held: () => '',
+      make: (kind, record, index, options) => {
+        asked.push([kind, record.id, index]);
+        progress = options.onProgress;
+        return new Promise(resolve => (finish = resolve));
+      },
+    },
+  });
+  const bars = () => $('media-bars-row').children,
+    bar = $('media-take-actions');
+  await ui.viewOutput(runs[0], 0, undefined, { list: () => runs, at: () => 0 });
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
+  const animate = actionsOf(bar).find(button => button.dataset.action === 'animate');
+  animate.onclick();
+  await tick();
+  assert.deepEqual(asked, [['animate', 'a9', 0]]);
+  // Its button: the round that fills in the place of its icon, busy; Refaire waits meanwhile, and says why.
+  assert.deepEqual(
+    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
+    [true, 'true', 'Animation en cours'],
+  );
+  assert.equal(animate.children[0].children[0].className, 'media-ring');
+  const remake = actionsOf(bar).at(-1);
+  assert.deepEqual(
+    [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
+    ['true', 'Attendez la fin de la génération en cours.'],
+  );
+  progress('Génération…', 0.5);
+  // Its take at the head of the bars, in the colours of Flux; ‹ does not go to it, a press says it is coming.
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise en cours', 'Prise 9', 'Prise 8']);
+  assert.equal(bars()[0].marks.has('is-making'), true);
+  assert.equal(bars()[1].marks.has('is-shown'), true);
+  assert.equal($('media-prev').attributes['aria-label'], 'Aucune autre prise');
+  bars()[0].onclick();
+  assert.equal(notices.at(-1), 'Cette prise est en cours.');
+  animate.onclick();
+  await tick();
+  assert.equal(notices.at(-1), 'Animation en cours.');
+  assert.equal(asked.length, 1, 'one making at a time');
+  // Made: listed again, the new take in the place of its bar; the button as it was.
+  runs.unshift(run('a10', 40, 10));
+  finish(runs[0]);
+  await tick();
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 10', 'Prise 9', 'Prise 8']);
+  assert.equal(bars()[1].marks.has('is-shown'), true, 'the take shown stays the one shown');
+  assert.deepEqual(
+    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
+    [false, undefined, 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander'],
+  );
+  assert.equal(animate.children[0].children[0].className, 'media-glyph');
+  $('original-dialog').close();
+});
+
+test('(0.6.612) Refaire from the window, and a refusal said in the bubble of the page', async t => {
+  const asked = [];
+  let refusal = null;
+  const { ui, $, notices } = await fixture(t, {
+    verbs: { upscale: [], animate: [], turn: [], engine: {} },
+    actions: {
+      act() {},
+      held: () => '',
+      make: async (kind, record, index) => {
+        asked.push([kind, record.id, index]);
+        if (refusal) throw new Error(refusal);
+        return null;
+      },
+    },
+  });
+  const record = native('image', {
+    outputs: [{ source: { filename: 'a.png' }, take: 3 }, { source: { filename: 'b.png' }, take: 4 }],
+  });
+  await ui.viewOutput(record, 1, new Blob(['x'], { type: 'image/png' }));
+  const remake = () => actionsOf($('media-take-actions')).at(-1);
+  remake().onclick();
+  await tick();
+  await tick();
+  assert.deepEqual(asked, [['remake', 'image', 1]]);
+  // Nothing made (stopped): the button as it was, nothing said.
+  assert.deepEqual([remake().marks.has('is-making'), notices.length], [false, 0]);
+  refusal = 'Krea 2 n’est plus là : cette prise ne peut pas être refaite.';
+  remake().onclick();
+  await tick();
+  await tick();
+  assert.equal(notices.at(-1), refusal);
+  $('original-dialog').close();
 });

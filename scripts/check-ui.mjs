@@ -1598,6 +1598,12 @@ try {
         scene: at('#media-stage'), panel: at('#media-panel'), prev: at('#media-prev'), next: at('#media-next'),
         bar: at('#media-take-actions'), foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
         bars: document.querySelectorAll('#media-bars-row .media-bars-take').length,
+        // (0.6.612) The buttons of the bar of the actions: where each is, its name.
+        actions: [...document.querySelectorAll('#media-take-actions .media-action')].map(button => {
+          const box = button.getBoundingClientRect();
+          return { name: button.querySelector('.media-action-name')?.textContent || '', left: box.left,
+            right: box.right, height: box.height, again: button.classList.contains('is-again') };
+        }),
         shown: document.querySelector('#media-bars-row .media-bars-take.is-shown')?.getAttribute('aria-label') || '',
         take: document.getElementById('media-take').textContent, width: innerWidth, height: innerHeight,
         page: document.documentElement.scrollWidth > innerWidth + 1 ||
@@ -1620,6 +1626,16 @@ try {
         wanted.push('les flèches ne sont pas à leur place');
       if (!near(read.bar.top, read.foot.top))
         wanted.push(`le trait des actions (${read.bar.top}) et celui du pied (${read.foot.top})`);
+      // (0.6.612) Each action in the bar, 36 px high; Refaire the last one, against its right edge (14 px).
+      for (const action of read.actions ?? []) {
+        if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
+          wanted.push(`« ${action.name} » sort de la barre des actions`);
+        if (!near(action.height, 36 * scale)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
+      }
+      const again = read.actions?.at(-1);
+      if (!again?.again || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas la dernière action');
+      else if (!near(read.bar.right - again.right, 14 * scale))
+        wanted.push('« Refaire » n’est pas contre le bord droit');
       const boxes = { scène: read.scene, panneau: read.panel, '‹': read.prev, '›': read.next };
       for (const [name, box] of Object.entries(boxes))
         if (box.left < -0.5 || box.top < -0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
@@ -1645,6 +1661,31 @@ try {
       dialog('original-dialog'),
       { within: 3000 },
     );
+    // (0.6.612) The bar under it: each action its icon and its name, Refaire at the right; this take, made before the
+    // record of its settings, says why it cannot be made again (greyed, still reached by the keys).
+    await run('Fenêtre d’une prise : la barre des actions, chacune son nom', async () => true, async () => {
+      const read = JSON.parse(
+          (await js(`JSON.stringify([...document.querySelectorAll('#media-take-actions .media-action')].map(button => ({
+            name: button.querySelector('.media-action-name')?.textContent || '',
+            title: button.dataset.tip || button.getAttribute('title') || '',
+            greyed: button.getAttribute('aria-disabled'), disabled: button.disabled,
+            icon: Boolean(button.querySelector('.media-action-mark svg')) })))`)) || '[]',
+        ),
+        names = read.map(item => item.name).join(' · '),
+        wanted = [];
+      const rows = [
+        'Prolonger · Changer la caméra · Interpoler · Upscale · Refaire',
+        'Changer la caméra · Upscale · Animer · Refaire',
+      ];
+      if (!rows.includes(names)) wanted.push('les actions : ' + names);
+      if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
+        wanted.push('une action sans icône, sans phrase, ou hors d’atteinte du clavier');
+      const again = read.at(-1);
+      if (again?.greyed !== 'true' || !again.title.endsWith('ses réglages n’ont pas tous été gardés.'))
+        wanted.push('« Refaire » d’une prise sans ses réglages : ' + JSON.stringify(again));
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
     // « Plus de détails », opened once: it stays open from one take to the next.
     await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', () => click('#media-more-toggle'), () =>
       js(`!document.getElementById('media-more-list').hidden &&

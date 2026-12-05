@@ -3159,7 +3159,7 @@ const MISSING_FOR = {
   replace_character: 'Pour remplacer un personnage',
   create_audio: 'Pour composer ce son',
   create_sound: 'Pour créer ce son',
-  upscale: 'Pour agrandir et affiner',
+  upscale: 'Pour cet upscale',
   interpolate: 'Pour rendre la vidéo plus fluide',
 };
 /**
@@ -3353,7 +3353,7 @@ async function runOutputAction(record, index, action) {
   const video = record.mediaType === 'video',
     text =
       action === 'upscale'
-        ? `Agrandir et affiner ${reference}.`
+        ? `Upscale de ${reference}.`
         : `Interpoler ${reference} pour une vidéo plus fluide.`,
     history = [...state.messages, { role: 'user', content: text }];
   state.generating = true;
@@ -5510,8 +5510,18 @@ const assetsUI = setupAssets({
       open: () => requestSettingsClose(() => loadConversation(record.conversationId)),
     };
   },
-  // Its actions at the foot of its panel, as in the conversation; done there, the take closed.
-  takeActions: (record, index) => viewerActions(record, index),
+  // (0.6.612) The actions of the bar of its window: those that open their page in the Studio, the window closed, as
+  // before (actOnTake; « Changer la caméra » of an image: turnInStudio); Animer and Refaire made at once, the window
+  // open (makeFromWindow).
+  actions: {
+    act: (record, index, id) => {
+      $('original-dialog').close();
+      if (id === 'turn') turnInStudio(record, index);
+      else actOnTake(record, index, id);
+    },
+    held: kind => windowMakeHeld(kind),
+    make: (kind, record, index, options) => makeFromWindow(kind, record, index, options),
+  },
 });
 // The library: every creation; a click shows it whole, its conversation opens it.
 const libraryUI = setupLibrary({
@@ -5549,19 +5559,6 @@ const citedTakes = setupCitedTakes({
   project: () => state.projectId || 'inbox',
   references: () => projectReferences(),
   viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
-});
-const viewerActions = outputActions({
-  api,
-  node,
-  onDetails: null,
-  onAction: (record, index, action) => {
-    $('original-dialog').close();
-    actOnTake(record, index, action);
-  },
-  onShow: record => {
-    $('original-dialog').close();
-    showInStudio(record);
-  },
 });
 // Leaving the Pellicule (switchView): its sound stops.
 state.hushLibrary = () => libraryUI.hush();
@@ -5617,6 +5614,100 @@ function actInStudio(record, action) {
   return closeChat()
     .then(() => revealStudio())
     .then(() => studioUI.act(record, action));
+}
+/**
+ * (0.6.612) « Changer la caméra » of an image, from the window of a take: in the Studio of its conversation (opened
+ * first, as for Prolonger), the model that shows it from another angle in hand, its ball open (studioUI.turn).
+ */
+function turnInStudio(record, index) {
+  if (index > 0 && record.outputIndex !== index) record = { ...record, outputIndex: index };
+  const busy = studioUI.finishBlocked?.();
+  if (busy) return void notice(busy);
+  const go = () =>
+    closeChat()
+      .then(() => revealStudio())
+      .then(() => studioUI.turn(record));
+  if (!record.conversationId || record.conversationId === state.conversationId) return void go();
+  requestSettingsClose(async () => {
+    await loadConversation(record.conversationId);
+    if (state.conversationId === record.conversationId) await go();
+  });
+}
+/** (0.6.612) Whether the chat model sees images: its projector of vision, or its connection (remote-llm-ui.mjs). */
+const seesImages = () =>
+  state.status?.remote ? state.status.remote.vision === true : Boolean(state.config?.projectorPath);
+/**
+ * (0.6.612) Why « Animer » or « Refaire » of the window of a take waits now, '' when it can go: one creation at a time,
+ * never under an answer of Moodix AI; Animer with a chat model that sees images (it writes the prompt from the image).
+ */
+function windowMakeHeld(kind) {
+  const job = state.status?.toolJob;
+  if (state.generating && !job && !state.work) return 'Moodix AI répond : attendez la fin de sa réponse.';
+  if (state.generating || job || state.work || state.studio?.holds?.())
+    return workHeld() || 'Attendez la fin de la génération en cours.';
+  if (state.preparing || state.loadingHistory || state.updating || state.closingApp)
+    return 'Attendez la fin de l’opération en cours.';
+  if (kind === 'animate' && !seesImages())
+    return 'Le modèle de chat ne voit pas les images : choisissez-en un qui les voit pour animer.';
+  return '';
+}
+/**
+ * (0.6.612) « Animer » and « Refaire » of the window of a take (media-window.mjs; claude_design/fenetre-media-plan.md,
+ * § 4 and § 5): made at once, without a question, in the conversation of the take (opened behind the window when it is
+ * not the one shown), written there as a creation of the Studio (runInStudio); the window stays open and follows it
+ * (`onProgress`). Animer first brings the chat model back when the Studio let it go: it writes the prompt from the
+ * image. Resolves with the take made, null when nothing was made (stopped); a refusal is thrown in the user's words.
+ */
+async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {}) {
+  const held = windowMakeHeld(kind);
+  if (held) throw Error(held);
+  const talkId = record.conversationId;
+  if (!talkId) throw Error('Cette prise n’est dans aucune conversation.');
+  if (!shownHere(talkId)) {
+    await loadConversation(talkId);
+    if (!shownHere(talkId)) throw Error('Ouvrez d’abord la conversation de cette prise.');
+  }
+  if (!mayBeginBeside()) return null;
+  state.generating = true;
+  const work = beginWork('action', talkId);
+  state.controller = new AbortController();
+  const signal = state.controller.signal;
+  turnActions();
+  updateControls();
+  try {
+    if (kind === 'animate') {
+      onProgress('Moodix AI regarde l’image…', null);
+      await waitForModel(api, signal, status => {
+        state.status = status;
+        updateControls();
+      });
+    }
+    const proposal = await (
+      await api(
+        kind === 'animate' ? 'tools/animate' : 'tools/remake',
+        { conversationId: talkId, project: state.projectId || 'inbox', id: record.id, ...(index ? { index } : {}) },
+        { signal },
+      )
+    ).json();
+    if (proposal.missing)
+      throw Error(`${proposal.workflowName || 'Son modèle'} n’est pas sur cet ordinateur : téléchargez-le d’abord.`);
+    const result = await runInStudio(proposal, { signal, conversationId: talkId, onProgress });
+    if (result.record || result.failed) state.status = await (await api('status')).json();
+    if (result.record) return result.record;
+    if (result.cancelled || signal.aborted) return null;
+    throw Error(result.error || 'La génération a échoué.');
+  } catch (error) {
+    if (signal.aborted) return null;
+    throw error;
+  } finally {
+    state.generating = false;
+    // Its controller ends with it, as after an action on a take (runOutputAction).
+    state.controller = null;
+    endWork(work);
+    state.studio?.invalidate?.();
+    turnActions();
+    updateControls();
+  }
 }
 const actionButtons = outputActions({
   api,

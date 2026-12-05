@@ -1,8 +1,8 @@
 /**
  * The actions on a take, the same everywhere, the same icons and the same help (chat, Studio,
  * Pellicule; claude_design/maquettes/reference-maquettes.md):
- * - image: Ouvrir · Agrandir et affiner · Animer · Afficher dans le Studio;
- * - video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Agrandir et affiner · Afficher dans le
+ * - image: Ouvrir · Upscale · Animer · Afficher dans le Studio;
+ * - video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Upscale · Afficher dans le
  *   Studio;
  * - sound: Ouvrir · Afficher dans le Studio.
  * Icons only (claude_design/icones-actions: their drawing and the words under the pointer, which are
@@ -27,7 +27,8 @@ const ACTIONS = [
     id: 'extend',
     verb: 'extend_video',
     label: 'Prolonger',
-    tip: 'Prolonger : la suite de cette vidéo',
+    // (0.6.612) The phrases of the window of a take (planche Vidéo), the same everywhere.
+    tip: 'Prolonger : créer la suite de cette vidéo',
     icon: 'act-extend',
     media: ['video'],
     missing: () => 'Aucun modèle ne sait prolonger une vidéo.',
@@ -36,7 +37,7 @@ const ACTIONS = [
     id: 'refilm',
     verb: 'refilm_video',
     label: 'Changer la caméra',
-    tip: 'Changer la caméra : la même vidéo, filmée d’un autre angle',
+    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
     icon: 'camera',
     media: ['video'],
     missing: () => 'Aucun modèle ne sait changer la caméra d’une vidéo.',
@@ -45,7 +46,7 @@ const ACTIONS = [
     id: 'interpolate',
     verb: 'interpolate',
     label: 'Interpoler',
-    tip: 'Interpoler : des images en plus, un mouvement plus fluide',
+    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
     icon: 'act-interpolate',
     media: ['video'],
     missing: () => 'Aucun modèle d’interpolation actif.',
@@ -53,10 +54,12 @@ const ACTIONS = [
   {
     id: 'upscale',
     verb: 'upscale',
-    label: 'Agrandir et affiner',
+    // (0.6.612) « Agrandir et affiner » is « Upscale » everywhere (his word of 05/12).
+    label: 'Upscale',
     // (0.6.255) Its name under its icon in the column of the Studio (lot 3).
+    // (Its short name in the column of the Studio stays the word of its page there, « ▶ Agrandir ».)
     name: 'Agrandir',
-    tip: 'Agrandir et affiner ce résultat',
+    tip: 'Upscale : agrandir et affiner les détails',
     icon: 'act-upscale',
     media: ['image', 'video'],
     missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,

@@ -11,6 +11,10 @@
  * and « PRISE n », its prompt folded at seven lines, its essential, what it was made from, « Plus de détails », and
  * at its foot Télécharger. ‹ › and the arrows of the keyboard go through the takes of its conversation, then to the
  * conversation beside it. Échap or a click beside it closes it; the page behind stays in « mise au point ».
+ *
+ * (0.6.612) The bar of its actions (planches Image, Vidéo, Animer): each its icon and its name, its phrase under the
+ * pointer, Refaire at the right; Animer and Refaire are made from the window itself, which stays open: the button
+ * shows the round that fills, the take being made heads the bars in the colours of Flux.
  */
 import { comparedSource, imageCompare, loadSource } from './image-compare.mjs';
 import { dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -22,6 +26,7 @@ import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
+import { remakeHeld } from './take-remake.mjs';
 
 /** The size of the window at its full size: 64 + 6 + 720 + 20 + 360 + 6 + 64, and 720 high. */
 export const WINDOW = { width: 1240, height: 720 };
@@ -95,6 +100,8 @@ const ROLE_WORDS = {
   msr_image: 'Sujet',
   reference_image: 'Sujet',
   img2img: 'Image modifiée',
+  // (0.6.612) The image Qwen-Image-Edit modifies.
+  edit_image: 'Image modifiée',
   source_image: 'Image agrandie',
   driving_video: 'Vidéo suivie',
   refilm_source: 'Vidéo refilmée',
@@ -102,12 +109,82 @@ const ROLE_WORDS = {
 /** The words of a piece by its role, in a take of `media` made by `pipeline`. */
 export function roleWord(role, media, pipeline = '') {
   if (media === 'object' && role === 'source_image') return 'Image de départ';
+  // (0.6.612) The other images of Qwen-Image-Edit, and the character SCAIL-2 puts in a clip.
+  if (role === 'reference_image' && pipeline === 'qwen_image_edit') return 'Image de référence';
+  if (role === 'reference_image' && pipeline === 'wan_scail2') return 'Personnage';
   // What an interpolation or the upscale of a clip was made from: the clip itself.
   if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
   return ROLE_WORDS[role] ?? 'Entrée';
 }
 const KIND_OF = { image: 'image', video: 'video', audio: 'wave', object: 'cube' };
 const mediaOf = record => (['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image');
+/**
+ * (0.6.612) The actions of a take (planches Image, Vidéo, Animer): their name, their phrase under the pointer, their
+ * drawing, the verb the server says a model here can do (GET /api/tools/actions), and why they are greyed when none
+ * does. `made`: made from the window itself (Animer, Refaire), `busy` said while it is; the others open their page.
+ */
+export const TAKE_ACTIONS = {
+  turn: {
+    name: 'Changer la caméra',
+    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
+    glyph: 'lens',
+    verb: 'turn',
+    missing: () => 'Aucun modèle ne sait montrer une image sous un autre angle.',
+  },
+  refilm: {
+    name: 'Changer la caméra',
+    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
+    glyph: 'lens',
+    verb: 'refilm_video',
+    missing: () => 'Aucun modèle ne sait changer la caméra d’une vidéo.',
+  },
+  extend: {
+    name: 'Prolonger',
+    tip: 'Prolonger : créer la suite de cette vidéo',
+    glyph: 'extend',
+    verb: 'extend_video',
+    missing: () => 'Aucun modèle ne sait prolonger une vidéo.',
+  },
+  interpolate: {
+    name: 'Interpoler',
+    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
+    glyph: 'interpolate',
+    verb: 'interpolate',
+    missing: () => 'Aucun modèle d’interpolation actif.',
+  },
+  upscale: {
+    name: 'Upscale',
+    tip: 'Upscale : agrandir et affiner les détails',
+    glyph: 'upscale',
+    verb: 'upscale',
+    missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,
+  },
+  animate: {
+    name: 'Animer',
+    tip: 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
+    glyph: 'animate',
+    verb: 'animate',
+    made: true,
+    busy: 'Animation en cours',
+    missing: () => 'Aucun modèle vidéo ne part d’une image.',
+  },
+  remake: {
+    name: 'Refaire',
+    tip: 'Refaire avec les mêmes réglages et une nouvelle seed',
+    glyph: 'remake',
+    made: true,
+    busy: 'Nouvelle prise en cours',
+  },
+};
+/** The actions of each kind of take, in their order; Refaire at the right of each one. */
+export const ACTION_ROWS = {
+  image: ['turn', 'upscale', 'animate'],
+  video: ['extend', 'refilm', 'interpolate', 'upscale'],
+  audio: [],
+  object: [],
+};
+/** A model whose files are here waits for the engine of a new installation alone: said as output-actions.mjs does. */
+const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
 
 export function setupMediaWindow({
   api,
@@ -117,8 +194,11 @@ export function setupMediaWindow({
   state = {},
   // Where a take was made ({ project, title, projectId, open }), null when unknown.
   describe = () => null,
-  // (0.6.611, until the actions of step 3) The row of the actions of a take, as the conversation has it.
-  takeActions = null,
+  // (0.6.612) What the actions of a take do: `act(record, index, id)` opens the page of one (Prolonger, Changer la
+  // caméra, Interpoler, Upscale: the Studio); `held(kind, record, index)` says why Animer or Refaire waits now ('' when
+  // it can go); `make(kind, record, index, { onProgress })` makes it at once, the window open, and resolves with the
+  // take made (null when nothing was). Without them, the bar of the actions stays empty.
+  actions = null,
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -141,7 +221,12 @@ export function setupMediaWindow({
     loose = new Map(),
     detailsOpen = false,
     promptOpen = false,
-    openedAt = 0;
+    openedAt = 0,
+    // (0.6.612) The buttons of the bar of the actions of the take shown: { id, button, mark, record, index, media }.
+    actionButtons = [],
+    // (0.6.612) What Animer or Refaire makes from this window until its take is made, kept when the window closes:
+    // { kind, key (the take it is made from), conversationId, project, fraction }.
+    making = null;
   const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
   // ------------------------------------------------------------------ its size
   /** The window made smaller in the same proportions when the page is smaller (plan § 2). */
@@ -249,6 +334,7 @@ export function setupMediaWindow({
     const row = $('media-bars-row'),
       nav = $('media-bars');
     if (!row || !bars) return;
+    placeMaking();
     const count = bars.takes.length,
       shared = count <= SHARED_BARS;
     nav.classList?.toggle('is-sliding', !shared);
@@ -274,12 +360,24 @@ export function setupMediaWindow({
       let element = bars.drawn.get(at);
       if (!element) {
         element = node('button', 'media-bars-take');
+        element.classList?.toggle('is-making', Boolean(entry.making));
         element.type = 'button';
         element.dataset.key = entry.key;
         element.append(node('span', 'media-bars-line'));
         element.onclick = () => {
-          if (bars?.takes[at]?.key === element.dataset.key) show(bars.takes[at]);
+          const shownAt = bars?.takes[at];
+          if (shownAt?.key !== element.dataset.key) return;
+          // (0.6.612) The take being made: nothing to show yet.
+          if (shownAt.making) return void notice('Cette prise est en cours.');
+          show(shownAt);
         };
+        // (0.6.612) Its bar comes as the mock-up has it, growing from nothing at the head of the row.
+        if (entry.making && bars.shared) {
+          element.classList?.add('is-arriving');
+          const frame = globalThis.requestAnimationFrame;
+          if (frame) frame(() => frame(() => element.classList?.remove('is-arriving')));
+          else element.classList?.remove('is-arriving');
+        }
         // In their order in the page (Tab and the screen readers).
         const after = [...bars.drawn.keys()].filter(key => key > at).sort((a, b) => a - b)[0],
           next = after === undefined ? null : bars.drawn.get(after);
@@ -287,7 +385,7 @@ export function setupMediaWindow({
         if (next?.before) next.before(element);
         else row.append(element);
       }
-      const name = barName(entry);
+      const name = entry.making ? 'Prise en cours' : barName(entry);
       element.setAttribute('aria-label', name);
       element.title = name;
       element.style?.setProperty?.('--bar-at', String(at));
@@ -298,6 +396,20 @@ export function setupMediaWindow({
       element.tabIndex = at === bars.at ? 0 : -1;
     }
     if (focused) bars.drawn.get(bars.at)?.focus?.({ preventScroll: true });
+  }
+  /**
+   * (0.6.612) The bar of the take Animer or Refaire is making (planche Animer): at the head of the bars of its
+   * conversation, the newest, until its take is listed in its place. Not a take: ‹ › pass it by.
+   */
+  function placeMaking() {
+    const own = Boolean(making) && making.conversationId === bars.id,
+      head = Boolean(bars.takes[0]?.making);
+    if (own === head) return;
+    bars.takes = own
+      ? [{ making: true, key: 'making:' + making.key }, ...bars.takes]
+      : bars.takes.filter(entry => !entry.making);
+    const at = bars.takes.findIndex(entry => entry.key === shown?.key);
+    bars.at = at >= 0 ? at : 0;
   }
   /** The row of the bars at its place at once (a conversation shown for the first time): it does not slide to it. */
   function still() {
@@ -345,7 +457,10 @@ export function setupMediaWindow({
   /** Where ‹ (-1) or › (1) leads: { entry } in the conversation, { entry, conversation, name } beyond it; null. */
   function targetOf(by) {
     if (!bars) return null;
-    const next = bars.takes[bars.at + by];
+    let to = bars.at + by;
+    // (0.6.612) The take being made is not one to go to yet.
+    while (bars.takes[to]?.making) to += by;
+    const next = bars.takes[to];
     if (next) return { entry: next };
     const order = bars.order ?? [],
       at = order.indexOf(bars.id),
@@ -718,8 +833,7 @@ export function setupMediaWindow({
     barsFor(record, index);
     // The scene: its light, its take, its actions.
     void light(record, index, version);
-    $('media-take-actions').replaceChildren(...(takeActions ? [takeActions(record, index)] : []));
-    $('media-take-actions').dataset.media = media;
+    actionBar(record, index, media, version);
     // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.)
     if (media === 'object') return showObject(record, output, version);
     if (media === 'image') return showImage(record, index, output, known, version, blob);
@@ -769,10 +883,14 @@ export function setupMediaWindow({
     }
     drawBars();
     arrows();
+    relist(record);
+  }
+  /** The bars of the conversation of `record` as the server lists them (read once while the window is open). */
+  function relist(record) {
     const asked = bars;
     void neighbourhood(record).then(({ runs, takes, order }) => {
       if (bars !== asked || !dialog.open) return;
-      if (takes.some(entry => entry.key === key)) bars.takes = takes;
+      if (takes.some(entry => entry.key === shown?.key)) bars.takes = takes;
       bars.runs = runs;
       bars.order = order;
       bars.at = bars.takes.findIndex(entry => entry.key === shown?.key);
@@ -1162,10 +1280,40 @@ export function setupMediaWindow({
     spin = null;
   }
   // ------------------------------------------------------------------ small drawings
-  const PATHS = {
+  const DRAWINGS = {
     // Recentrer: a point in a sight; Tourner tout seul: a turn around (planche Objet 3D).
-    recentre: ['M12 3v3M12 18v3M3 12h3M18 12h3', { circle: [12, 12, 3] }],
-    orbit: ['M17 8.5l2.5-.5-.5 2.5', { ellipse: [12, 12, 9, 4] }],
+    recentre: [
+      ['circle', { cx: 12, cy: 12, r: 3 }],
+      ['path', { d: 'M12 3v3M12 18v3M3 12h3M18 12h3' }],
+    ],
+    orbit: [
+      ['ellipse', { cx: 12, cy: 12, rx: 9, ry: 4 }],
+      ['path', { d: 'M17 8.5l2.5-.5-.5 2.5' }],
+    ],
+    // (0.6.612) The actions (planches Image, Vidéo): a lens, a clip that goes on, two pictures with one between them,
+    // corners that open, a clip that plays, a round that comes back.
+    lens: [
+      ['circle', { cx: 12, cy: 12, r: 8 }],
+      ['circle', { cx: 12, cy: 12, r: 2.5 }],
+    ],
+    extend: [
+      ['rect', { x: 3, y: 6, width: 10, height: 12, rx: 2 }],
+      ['path', { d: 'M16 12h5M18.5 9.5L21 12l-2.5 2.5' }],
+    ],
+    interpolate: [
+      ['rect', { x: 3, y: 7, width: 7, height: 10, rx: 1.5 }],
+      ['rect', { x: 14, y: 7, width: 7, height: 10, rx: 1.5 }],
+      ['path', { d: 'M11.5 12h1' }],
+    ],
+    upscale: [['path', { d: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' }]],
+    animate: [
+      ['rect', { x: 3.5, y: 5, width: 12, height: 14, rx: 2 }],
+      ['path', { d: 'M18 8.5l3-1.5v10l-3-1.5M8 10l4 2-4 2z' }],
+    ],
+    remake: [
+      ['path', { d: 'M4 12a8 8 0 1 0 2.3-5.6' }],
+      ['path', { d: 'M4 4v4.5h4.5' }],
+    ],
   };
   /** A small drawing of the maquette (stroke 1.5, 24 × 24); an empty mark in a page that draws none. */
   function glyph(name) {
@@ -1175,16 +1323,11 @@ export function setupMediaWindow({
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('class', 'media-glyph');
-    const [d, shapes] = PATHS[name] ?? [''];
-    for (const [tag, values] of Object.entries(shapes ?? {})) {
-      const shape = document.createElementNS(svgNS, tag),
-        names = tag === 'circle' ? ['cx', 'cy', 'r'] : ['cx', 'cy', 'rx', 'ry'];
-      names.forEach((key, at) => shape.setAttribute(key, String(values[at])));
+    for (const [tag, values] of DRAWINGS[name] ?? []) {
+      const shape = document.createElementNS(svgNS, tag);
+      for (const [key, value] of Object.entries(values)) shape.setAttribute(key, String(value));
       svg.append(shape);
     }
-    const path = document.createElementNS(svgNS, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
     return svg;
   }
   /** The small round that fills (12 px): what has come of a file, of a creation. */
@@ -1208,6 +1351,168 @@ export function setupMediaWindow({
     const set = fraction => front.style?.setProperty?.('--ring', String(Math.max(0, Math.min(1, fraction || 0))));
     set(0.04);
     return { element: svg, set };
+  }
+  // ------------------------------------------------------------------ the bar of its actions (0.6.612)
+  // What the models here can do (GET /api/tools/actions): read again after 5 s at most, kept between two openings.
+  let verbs = null,
+    verbsRead = 0,
+    verbsAsked = null;
+  function availability() {
+    if (!verbsAsked || Date.now() - verbsRead > 5000) {
+      verbsRead = Date.now();
+      verbsAsked = Promise.resolve()
+        .then(() => api('tools/actions'))
+        .then(response => response.json())
+        .then(read => (verbs = read && typeof read === 'object' ? read : {}))
+        .catch(() => verbs);
+    }
+    return verbsAsked;
+  }
+  /**
+   * The bar under the take (planches Image, Vidéo): its actions, each its icon and its name; Refaire at the right, a
+   * little lighter. An object in 3D has Refaire alone, a sound its time and its ▶ beside it (showSound). Drawn at once
+   * with what is known, painted again once the server says what the models here can do, and when the pointer comes.
+   */
+  function actionBar(record, index, media, version) {
+    const bar = $('media-take-actions');
+    bar.replaceChildren();
+    bar.dataset.media = media;
+    actionButtons = [];
+    if (!actions) return;
+    const row = ACTION_ROWS[media] ?? [];
+    if (row.length) {
+      const group = node('div', 'media-actions');
+      for (const id of row) group.append(actionButton(id, record, index, media));
+      bar.append(group);
+    }
+    bar.append(actionButton('remake', record, index, media));
+    paintActions();
+    void availability().then(() => version === viewVersion && paintActions());
+    bar.onpointerenter = () => void availability().then(() => version === viewVersion && paintActions());
+  }
+  function actionButton(id, record, index, media) {
+    const action = TAKE_ACTIONS[id],
+      button = node('button', 'media-action' + (id === 'remake' ? ' is-again' : '')),
+      mark = node('span', 'media-action-mark');
+    button.type = 'button';
+    button.dataset.action = id;
+    mark.append(glyph(action.glyph));
+    button.append(mark, node('span', 'media-action-name', action.name));
+    button.onclick = () => void press(id, record, index, media);
+    actionButtons.push({ id, button, mark, record, index, media, ring: null });
+    return button;
+  }
+  /**
+   * Why an action cannot be done now, '' when it can: one creation at a time from the window; a take whose record does
+   * not let it be made again; no model here for it; the page busy (an answer, a generation: `held`).
+   */
+  function whyNot(id, record, index, media) {
+    const action = TAKE_ACTIONS[id];
+    if (action.made && making) return 'Attendez la fin de la génération en cours.';
+    if (id === 'remake') {
+      const refused = remakeHeld(record);
+      if (refused) return refused;
+    }
+    if (action.verb && verbs) {
+      const can = (verbs[action.verb] ?? []).includes(media) || Boolean(verbs.engine?.[action.verb]?.[media]);
+      if (!can) return action.missing(media);
+    }
+    return action.made ? (actions?.held?.(id, record, index) ?? '') : '';
+  }
+  /**
+   * Each button as it is now: greyed with why under the pointer (« griser, pas cacher »: still reached by the keys, it
+   * says why when pressed); the one making its take shows the round that fills in the place of its icon.
+   */
+  function paintActions() {
+    for (const item of actionButtons) {
+      const { id, button, mark, record, index, media } = item,
+        action = TAKE_ACTIONS[id],
+        mine = Boolean(making) && making.kind === id && making.key === takeKey(record, index),
+        why = mine ? '' : whyNot(id, record, index, media),
+        engine = action.verb && !why ? verbs?.engine?.[action.verb]?.[media] : '',
+        said = mine
+          ? action.busy
+          : why
+            ? `${action.tip}\n${why}`
+            : engine
+              ? `${action.tip}\n${lacksEngine(engine)}`
+              : action.tip;
+      button.title = said;
+      button.setAttribute(
+        'aria-label',
+        mine ? `${action.name} : ${action.busy.toLowerCase()}` : said.replace('\n', '. '),
+      );
+      button.setAttribute('aria-disabled', String(Boolean(why) || mine));
+      button.classList?.toggle('is-off', Boolean(why));
+      button.classList?.toggle('is-making', mine);
+      if (mine) button.setAttribute('aria-busy', 'true');
+      else button.removeAttribute('aria-busy');
+      if (mine) {
+        if (!item.ring) {
+          item.ring = progressRing();
+          mark.replaceChildren(item.ring.element);
+        }
+        item.ring.set(Math.max(0.04, making.fraction || 0));
+      } else if (item.ring) {
+        item.ring = null;
+        mark.replaceChildren(glyph(action.glyph));
+      }
+    }
+  }
+  /** An action pressed: said why when it cannot be done; its page opened; Animer and Refaire made from here. */
+  async function press(id, record, index, media) {
+    const action = TAKE_ACTIONS[id];
+    if (making && making.kind === id && making.key === takeKey(record, index)) return void notice(action.busy + '.');
+    // A press before the server said what the models can do: it is asked first, the press is not lost.
+    if (action.verb && !verbs) await availability();
+    const why = whyNot(id, record, index, media);
+    if (why) return void notice(why);
+    if (!action.made) return void actions?.act?.(record, index, id);
+    await make(id, record, index);
+  }
+  /**
+   * Animer or Refaire, made at once (claude_design/fenetre-media-plan.md, § 4 and § 5), the window open: its button
+   * shows the round that fills, its take heads the bars of its conversation in the colours of Flux until it is made
+   * and listed in its place. Made or not, the window is free again; a refusal is said in the bubble of the page.
+   */
+  async function make(kind, record, index) {
+    const key = takeKey(record, index);
+    making = { kind, key, conversationId: record.conversationId, project: projectOf(record), fraction: 0 };
+    paintMaking();
+    let made = null;
+    try {
+      made = await actions.make(kind, record, index, {
+        onProgress: (label, fraction) => {
+          if (making?.key !== key || !Number.isFinite(fraction)) return;
+          making.fraction = fraction;
+          paintActions();
+        },
+      });
+    } catch (error) {
+      if (error?.name !== 'AbortError' && error?.message) notice(error.message);
+    } finally {
+      const done = making;
+      making = null;
+      // Its project and its conversation read again: the take made comes in the place of its bar.
+      projects.delete(done.project);
+      loose.delete(done.conversationId);
+      paintActions();
+      if (dialog.open && bars) {
+        if (made && bars.id === done.conversationId && shown) relist(shown.record);
+        else {
+          drawBars();
+          arrows();
+        }
+      }
+    }
+    return made;
+  }
+  /** The window as the making of a take begins: its button, its bar at the head of the conversation. */
+  function paintMaking() {
+    paintActions();
+    if (!dialog.open || !bars) return;
+    drawBars();
+    arrows();
   }
   // ------------------------------------------------------------------ opening
   /**

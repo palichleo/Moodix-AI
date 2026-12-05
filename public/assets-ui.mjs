@@ -18,8 +18,8 @@ export function setupAssets({
   prepare = prepareResource,
   // Where a take was made ({ project, title, projectId, open }); null when unknown.
   describe = () => null,
-  // The actions of a take, as in the conversation (output-actions.mjs), in the bar under it.
-  takeActions = null,
+  // (0.6.612) What the actions of the bar of the window do (media-window.mjs, `actions`).
+  actions = null,
 }) {
   let items = [],
     working = 0,
@@ -84,7 +84,7 @@ export function setupAssets({
     return imported;
   }
   // (0.6.611) The window of a take, wherever a take is opened.
-  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, takeActions });
+  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions });
   sync();
   ready = true;
   return {

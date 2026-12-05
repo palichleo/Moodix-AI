@@ -132,6 +132,8 @@ const staticFiles = new Map([
   ['/media-window.mjs', ['media-window.mjs', 'text/javascript; charset=utf-8']],
   ['/media-light.mjs', ['media-light.mjs', 'text/javascript; charset=utf-8']],
   ['/media-details.mjs', ['media-details.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.612) Why a take cannot be made again (« Refaire »), the same words on its button and from the server.
+  ['/take-remake.mjs', ['take-remake.mjs', 'text/javascript; charset=utf-8']],
   ['/resource-preparation.mjs', ['resource-preparation.mjs', 'text/javascript; charset=utf-8']],
   ['/copy.mjs', ['copy.mjs', 'text/javascript; charset=utf-8']],
   ['/thumbnails.mjs', ['thumbnails.mjs', 'text/javascript; charset=utf-8']],
@@ -2634,6 +2636,92 @@ export async function createApplication({
         // (0.6.144) `size`: a plan of a montage, made at the size of its film (ToolRuntime.sized).
         const sized = studio && body.size !== undefined ? await runtime.sized(proposed, body.size) : proposed;
         return send(200, estimate ? await runtime.foreseen(sized) : sized);
+      }
+      // (0.6.612) « Refaire » and « Animer » of the window of a take (public/media-window.mjs): proposed here, made
+      // at once by the page in the conversation of the take, as a creation of the Studio
+      // (claude_design/fenetre-media-plan.md, § 4 and § 5). Never under an answer or another generation.
+      if (path === '/api/tools/remake' || path === '/api/tools/animate') {
+        if (clearingHistory || savingGeneration || savingSettings || pickingFile)
+          throw problem('Une opération est en cours.', 409);
+        if (chat.busy) throw problem('Moodix AI répond : attendez la fin de sa réponse.', 409);
+        if (runtime.active) throw problem('Attendez la fin de la génération en cours.', 409);
+        const taken = {
+          conversationId: typeof body.conversationId === 'string' ? body.conversationId : '',
+          id: typeof body.id === 'string' ? body.id : '',
+          index: Number.isInteger(body.index) && body.index >= 0 && body.index < 64 ? body.index : 0,
+        };
+        const identifier = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+        if (!identifier.test(taken.conversationId) || !identifier.test(taken.id)) throw problem('Prise invalide.');
+        // Its takes are numbered in its project (« PRISE n »).
+        if (body.project !== undefined) namedProjects.set(taken.conversationId, projectOf(body.project));
+        if (path === '/api/tools/remake') return send(200, await runtime.remake(taken));
+        // « Animer »: Moodix AI looks at the image, writes what happens in the video and chooses how long it lasts
+        // (lib/plan-prompt.mjs, the request that writes the plans of the Bobine, held as it is); the video is
+        // proposed with the image as its start, made by the model the « Animer » of the Studio takes, at the format of
+        // the image.
+        const target = await runtime.tools.animation();
+        if (!target) throw problem('Aucun modèle vidéo ne part d’une image.');
+        const record = await gallery.get(taken.conversationId, taken.id, { includeImages: false });
+        if (record.mediaType || !record.outputs?.[taken.index] || record.outputs[taken.index].removed)
+          throw problem('Seule une image de cette conversation s’anime ici.');
+        const source = { output: taken.id, ...(taken.index ? { index: taken.index } : {}) };
+        const held = holdChat(res);
+        let written;
+        try {
+          written = await planPrompt(
+            {
+              start: source,
+              seconds: target.seconds,
+              lengths: target.lengths,
+              verb: 'create_video',
+              previous: '',
+              preferences: instructions,
+            },
+            {
+              engine: chat,
+              resources,
+              thumbnails,
+              outputFrames,
+              original: outputPicture,
+              conversationId: taken.conversationId,
+              signal: held.signal,
+              timeoutMs: enrichTimeoutMs,
+            },
+          );
+        } catch (error) {
+          if (error.name === 'TimeoutError') {
+            const seconds = Math.round(enrichTimeoutMs / 1000);
+            throw problem(`Le modèle de chat n’a pas répondu en ${seconds} secondes. Réessayez dans un moment.`, 504);
+          }
+          throw error;
+        } finally {
+          held.release();
+        }
+        if (!written.prompt) throw problem(written.reason, 502);
+        const call = {
+          id: 'action' + randomUUID().replaceAll('-', '').slice(0, 24),
+          type: 'function',
+          function: {
+            name: 'create_video',
+            arguments: JSON.stringify({
+              prompt: written.prompt,
+              start_image: source,
+              workflow: target.id,
+              // (The length it chose, when it wrote one: else the model's own.)
+              ...(Number.isFinite(written.seconds) ? { duration: written.seconds } : {}),
+              intention: 'Image animée par Moodix AI, depuis sa fenêtre.',
+            }),
+          },
+        };
+        return send(
+          200,
+          await runtime.request([call], {
+            conversationId: taken.conversationId,
+            turnId: randomUUID(),
+            messages: [],
+            byHand: true,
+          }),
+        );
       }
       // A Studio mode is opened: the chat model leaves the GPU before the first generation, whether
       // it is loaded or still loading. Never under an answer, a generation or a change of model, and
