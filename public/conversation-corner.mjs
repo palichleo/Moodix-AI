@@ -229,9 +229,15 @@ export function fitWindow(box, room) {
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 
-/** The first place of the window: under the pill, at the left, down to the foot of the page (ConvPastille). */
+/**
+ * The first place of the window: under the pill, at the left (ConvPastille). (0.6.812, Léo le 05/12: « elle s’ouvre
+ * un peu trop grande ») A tenth less than the plate in width (378 for 420) and in height (nine tenths of the way
+ * down to the foot of the page). A size the user gave it is kept as it is (setupConvWindow).
+ */
+export const FIRST = { width: 378, share: 0.9 };
 export function firstWindow(room, under = 108) {
-  return fitWindow({ x: 24, y: under, width: 420, height: room.height - under - 24 }, room);
+  const height = Math.round((room.height - under - 24) * FIRST.share);
+  return fitWindow({ x: 24, y: under, width: FIRST.width, height }, room);
 }
 
 /** Where `box` goes when its edge `edge` (n, s, e, w, ne, nw, se, sw) is pulled by `dx`, `dy`. */

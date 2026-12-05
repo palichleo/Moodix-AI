@@ -239,7 +239,11 @@ test('the pill: its words, its ring, its « ? », its name for screen readers', 
 
 test('the small window keeps its place and its size, inside the page, never smaller than its input', () => {
   const room = { width: 1280, height: 720 };
-  assert.deepEqual(firstWindow(room, 120), { x: 24, y: 120, width: 420, height: 576 });
+  // (0.6.812, Léo le 05/12 : « un peu trop grande ») A tenth less than the plate: 378 for 420, 518 for 576.
+  assert.deepEqual(firstWindow(room, 120), { x: 24, y: 120, width: 378, height: 518 });
+  assert.deepEqual(firstWindow({ width: 1270, height: 675 }, 62), { x: 24, y: 62, width: 378, height: 530 });
+  // (Never smaller than what it holds, in a page too low for it.)
+  assert.deepEqual(firstWindow({ width: 1270, height: 380 }, 62), { x: 24, y: 62, width: 378, height: 300 });
   assert.deepEqual(fitWindow({ x: 2000, y: -50, width: 5000, height: 100 }, room), { x: 8, y: 8, width: 1264, height: 300 });
   assert.deepEqual(fitWindow({ x: 900, y: 500, width: 420, height: 560 }, room), { x: 852, y: 152, width: 420, height: 560 });
   // Its edges: the left one moves its left side, the corner its size.
@@ -305,7 +309,13 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   assert.match(css, /\.top-agent \.conv-pill \{\n  gap: 10px;\n  min-width: 0;\n  padding: 0 14px 0 11px;\n  font-size: 14px;/);
   // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
-  assert.match(app, /\$\('conv-title-text'\)\.textContent = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  pill\.show\(/);
+  assert.match(app, /  sayConvTitle\(\);\n  pill\.show\(/);
+  // (0.6.812) That name whole in the bubble of the head: a narrow window cuts it by « … ».
+  assert.match(
+    app,
+    /function sayConvTitle\(\) \{\n  const name = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  \$\('conv-title-text'\)\.textContent = name;\n/,
+  );
+  assert.match(app, /\$\('conv-title'\)\.title = 'Changer de conversation · ' \+ name;/);
   assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
 });
 
@@ -382,4 +392,69 @@ test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, i
   // The name of a conversation begun in it: its words, not the marks of the page.
   const { conversationTitle } = await import('../public/transcript.mjs');
   assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');
+});
+
+test('(0.6.812, Léo le 05/12) the small window opens a tenth smaller and holds from 320 × 300 to the whole page', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const [css, corner] = await Promise.all([read('moodix.css'), read('conversation-corner.mjs')]);
+  const { FIRST } = await import('../public/conversation-corner.mjs');
+  // Opened a tenth smaller than the plate; a size the user gave it is read first and kept (setupConvWindow, above).
+  assert.deepEqual(FIRST, { width: 378, share: 0.9 });
+  assert.match(corner, /box = kept \? fitted\(kept\) : firstWindow\(room\(\), under\);/);
+  // The smallest it takes is unchanged: 320 × 300, by its edges as by a size kept.
+  assert.match(corner, /const LEAST = \{ width: 320, height: 300 \};/);
+  assert.deepEqual(resized({ x: 24, y: 62, width: 378, height: 530 }, 'se', -900, -900), { x: 24, y: 62, width: 320, height: 300 });
+  assert.deepEqual(fitWindow({ x: 24, y: 62, width: 10, height: 10 }, { width: 1270, height: 675 }), { x: 24, y: 62, width: 320, height: 300 });
+  assert.deepEqual(fitWindow({ x: 0, y: 0, width: 9000, height: 9000 }, { width: 1270, height: 675 }), { x: 8, y: 8, width: 1254, height: 659 });
+  const window = "html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel";
+  // It is its own measure: what it holds gives way by its width and its height, not by those of the page.
+  assert.ok(css.includes(window + ' {\n  container: conv / size;\n}'));
+  // Under 420 px its margins tighten little by little, on whole pixels, without a jump; its input in its middle.
+  assert.ok(css.includes(window + ' #messages {\n  padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);\n}'));
+  assert.ok(
+    css.includes(
+      window +
+        ' .composer-region {\n  width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));\n  transform: none;\n}',
+    ),
+  );
+  // The foot of the input: « + » alone at the left, so the dictation, the picture looked at and Envoyer stay in.
+  assert.ok(css.includes(window + ' #chat-form\n  .composer-tools {\n  --bar-left: 40px;\n}'));
+  // A long text leaves the conversation in sight: a quarter of the height at most, in whole lines.
+  assert.ok(css.includes(window + ' #prompt {\n  max-height: round(down, min(180px, 25cqh), 22px);\n}'));
+  // « MOODIX · RÉFLEXION · 2:12 » goes to the line rather than under the time of the turn, which keeps its room.
+  assert.ok(
+    css.includes(
+      window +
+        ' #messages\n  .message.assistant .message-header {\n  flex-wrap: wrap;\n  gap: 0 10px;\n  height: auto;\n  min-height: 24px;\n  padding-left: 32px;\n}',
+    ),
+  );
+  assert.match(css, /:has\(> \.message-note\.is-time\):not\(:has\(> \.generation-grid\[data-takes\]\[data-time\]\)\)\n  \.message-header \{\n  padding-right: 52px;/);
+  // Narrower than it opens: the reflection always on a line of its own, under « MOODIX », without its dot (at its
+  // opening width the longest times hold on the line: nothing changes when the time of the turn comes).
+  assert.match(
+    css,
+    /@container conv \(width < 376px\) \{\n  #messages \.message-header > \.reasoning-label \{\n    flex-basis: 100%;\n  \}\n  #messages \.message-header > \.reasoning-label > \.reasoning-dot \{\n    display: none;/,
+  );
+  // The foot of a « Compris »: « Lancer directement » on a line of its own in a narrow window, never folded in two.
+  assert.ok(css.includes(window + ' .compris-foot {\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px 10px;\n}'));
+  assert.ok(css.includes(window + ' .compris-auto {\n  white-space: nowrap;\n}'));
+  assert.match(css, /@container conv \(width < 440px\) \{\n  \.compris-foot > \.compris-auto:not\(\[hidden\]\) \{\n    flex: 1 0 100%;/);
+  // The words of a receipt go to the line rather than being cut without a bubble.
+  assert.ok(
+    css.includes(window + ' #messages\n  .generation-card.is-receipt :is(.card-title, .card-meta) {\n  white-space: normal;\n  overflow-wrap: anywhere;\n}'),
+  );
+  // Narrower: the cards as wide as the conversation, then « Ouvrir » and « Libérer le GPU » as their icon alone,
+  // their word kept for a screen reader and in their bubble.
+  assert.match(css, /@container conv \(width < 418px\) \{\n  #messages#messages \.message\.assistant > \.generation-grid \{\n    margin-left: 0;/);
+  // The strip of a dictation keeps its time and its levels there, without « Échap annule » (it was cut).
+  assert.match(
+    css,
+    /@container conv \(width < 372px\) \{\n  #chat-form \.dictation-strip > \.dictation-hint \{\n    display: none;\n  \}\n  #chat-form \.composer-recover \{\n    justify-content: center;\n    width: 32px;/,
+  );
+  assert.match(css, /\.card-open > \.card-open-word \{\n    position: absolute;\n    width: 1px;\n    height: 1px;\n    overflow: hidden;\n    clip-path: inset\(50%\);/);
+  // (Nothing of it moves an icon to centre it.)
+  const added = css.slice(css.indexOf('/* (0.6.812, Léo le 05/12) La petite fenêtre tient'), css.indexOf('/* (0.6.685) Paramètres › Cloud'));
+  assert.ok(added.length > 1000);
+  assert.doesNotMatch(added, /translate/);
 });
