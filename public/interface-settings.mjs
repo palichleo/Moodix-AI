@@ -71,6 +71,18 @@ export function setupInterfaceSettings({
     );
     box.setAttribute('aria-disabled', String(off));
   }
+  /** The picture of a watermark: the same dusk, the watermark laid on it as the engine lays it (none on « Aucun »). */
+  function picture(id) {
+    const frame = node('span', 'watermark-frame');
+    if (id !== 'aucun') {
+      const laid = node('img', 'watermark-mark');
+      laid.src = `/assets/watermark-${id}.svg`;
+      laid.alt = '';
+      laid.draggable = false;
+      frame.append(laid);
+    }
+    return frame;
+  }
   function paint() {
     // FOND: the six rooms, each a small screen of Moodix in its colours, its name under it.
     $('room-choices').replaceChildren(
@@ -121,6 +133,22 @@ export function setupInterfaceSettings({
       const box = $('watermark-choices');
       segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
       [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
+      // (0.6.801) Under that line, its three examples (Léo, 05/12, on 0.6.780: « remets les trois exemples »): the
+      // picture of each, in the order of the words above. A click on one chooses it, as its word does; pressed or
+      // not, never a second group of choices for a screen reader.
+      $('watermark-examples')?.replaceChildren(
+        ...WATERMARKS.map(id => {
+          const example = node('button', 'watermark-example');
+          example.type = 'button';
+          example.dataset.watermark = id;
+          example.setAttribute('aria-label', 'Exemple : ' + WATERMARK_NAMES[id]);
+          example.setAttribute('aria-pressed', String(mark === id));
+          example.title = WATERMARK_NAMES[id];
+          example.append(picture(id));
+          example.onclick = () => change({}, id);
+          return example;
+        }),
+      );
       return;
     }
     // (0.6.187) On the first launch, the three watermarks, each on its picture, its name under it (moodix.css,
@@ -128,18 +156,11 @@ export function setupInterfaceSettings({
     $('watermark-choices').replaceChildren(
       ...WATERMARKS.map(id => {
         const choice = node('button', 'watermark-choice'),
-          frame = node('span', 'watermark-frame');
+          frame = picture(id);
         choice.type = 'button';
         choice.dataset.watermark = id;
         choice.setAttribute('role', 'radio');
         choice.setAttribute('aria-checked', String(mark === id));
-        if (id !== 'aucun') {
-          const laid = node('img', 'watermark-mark');
-          laid.src = `/assets/watermark-${id}.svg`;
-          laid.alt = '';
-          laid.draggable = false;
-          frame.append(laid);
-        }
         choice.append(frame, node('span', 'watermark-name', WATERMARK_NAMES[id]));
         choice.onclick = () => change({}, id);
         return choice;
@@ -153,8 +174,9 @@ export function setupInterfaceSettings({
    */
   function held() {
     const active = globalThis.document?.activeElement;
-    for (const id of ['room-choices', 'room-lighting', 'room-light', 'room-grain', 'room-motion', 'room-filters', 'watermark-choices']) {
-      const at = active ? [...($(id).children ?? [])].indexOf(active) : -1;
+    const groups = ['room-choices', 'room-lighting', 'room-light', 'room-grain', 'room-motion', 'room-filters'];
+    for (const id of [...groups, 'watermark-choices', 'watermark-examples']) {
+      const at = active ? [...($(id)?.children ?? [])].indexOf(active) : -1;
       if (at >= 0) return () => $(id).children[at]?.focus?.();
     }
     return null;

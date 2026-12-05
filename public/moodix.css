@@ -14824,6 +14824,52 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+/* (0.6.801) Sous la ligne du Watermark de Paramètres › Génération, ses trois exemples (Léo, 05/12) : la même image,
+   le watermark posé comme le moteur le pose, celui choisi cerné de l'accent ; un clic sur un exemple le choisit.
+   Aucun mot dessous : la ligne au-dessus les dit, dans le même ordre, et ils sont alignés sous elle. Fenêtre
+   basse : l'image plus petite, et plus encore quand les Paramètres disent deux choses au-dessus de la page (une
+   création en cours et un refus), pour que la page ne défile jamais. */
+#settings .watermark-examples {
+  --example: 112px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 2px 0 14px;
+}
+#settings .watermark-example {
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  line-height: 0;
+}
+#settings .watermark-example .watermark-frame {
+  --s: var(--example);
+  width: calc(var(--s) * 16 / 9);
+}
+#settings .watermark-example[data-watermark='eclipse-nom'] .watermark-mark {
+  right: calc(var(--s) * 0.04);
+  bottom: calc(var(--s) * 0.035);
+  width: calc(var(--s) * 0.21);
+}
+#settings .watermark-example:hover .watermark-frame {
+  border-color: rgba(238, 232, 222, 0.34);
+}
+#settings .watermark-example[aria-pressed='true'] .watermark-frame {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+@media (max-height: 760px) {
+  #settings .watermark-examples {
+    --example: 92px;
+    padding-bottom: 12px;
+  }
+  #settings-body:has(> #config-error:not([hidden])):has(> #settings-held:not([hidden])) .watermark-examples {
+    --example: 60px;
+  }
+}
 .room-dose {
   display: flex;
   align-items: center;

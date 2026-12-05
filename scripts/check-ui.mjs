@@ -5547,6 +5547,45 @@ try {
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
       })()`), { within: 2500 });
+    // (0.6.801) Under the line of the Watermark, its three examples (Léo, 05/12, on 0.6.780: « remets les trois
+    // exemples »): a picture each, its watermark laid on it, the one chosen outlined; a click on one chooses it, as its
+    // word does, and it is kept. With them the page still shows whole (FRAME_PAGES looks at it at four sizes, before).
+    let markBefore = '';
+    const { token: key801 } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      markKept = async () =>
+        (await (await fetch(app.url + '/api/bootstrap', { headers: { Authorization: 'Bearer ' + key801 } })).json())
+          .preferences?.watermark;
+    await run('Génération : sous le Watermark, ses trois exemples ; un clic sur un exemple le choisit', async () => {
+      markBefore = await js(`document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark`);
+      return click(`#watermark-examples > [data-watermark="${markBefore === 'eclipse-nom' ? 'eclipse' : 'eclipse-nom'}"]`);
+    }, async () => {
+      const chosen = await js(`(() => {
+        const examples = [...document.querySelectorAll('#watermark-examples > button.watermark-example')],
+          line = document.getElementById('watermark-choices').closest('.settings-row').getBoundingClientRect(),
+          card = document.getElementById('watermark-examples').closest('.settings-card').getBoundingClientRect(),
+          body = document.getElementById('settings-body'),
+          chosen = document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark,
+          boxes = examples.map(example => example.getBoundingClientRect()),
+          frames = examples.map(example => example.querySelector('.watermark-frame').getBoundingClientRect());
+        return examples.map(example => example.dataset.watermark).join('|') === 'aucun|eclipse|eclipse-nom' &&
+          examples.filter(example => example.getAttribute('aria-pressed') === 'true').map(example => example.dataset.watermark).join() === chosen &&
+          // Under the line, one beside the other, in the card; a picture in 16:9 each, the same size.
+          boxes.every(box => box.top >= line.bottom - 1 && box.bottom <= card.bottom + 0.5 && box.left >= card.left && box.right <= card.right + 0.5) &&
+          boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left &&
+          frames.every(frame => frame.height >= 60 && Math.abs(frame.width / frame.height - 16 / 9) < 0.06 && Math.abs(frame.width - frames[0].width) < 0.5) &&
+          // Its watermark on each (none on « Aucun »), drawn, in the bottom right corner of its picture.
+          examples.map(example => example.querySelectorAll('img.watermark-mark').length).join('') === '011' &&
+          examples.slice(1).every((example, at) => { const mark = example.querySelector('img').getBoundingClientRect(), frame = frames[at + 1];
+            return example.querySelector('img').naturalWidth > 0 && mark.width > 3 && mark.right <= frame.right && mark.bottom <= frame.bottom &&
+              mark.left > frame.left + frame.width / 2 && mark.top > frame.top + frame.height / 2; }) &&
+          body.scrollHeight <= body.clientHeight + 1 && document.getElementById('settings').open ? chosen : '';
+      })()`);
+      return Boolean(chosen) && chosen !== markBefore && (await markKept()) === chosen;
+    }, { within: 4000 });
+    await run('Génération : le choix du Watermark par son mot, et l’exemple suit', () =>
+      click(`#watermark-choices > [data-watermark="${markBefore}"]`), async () =>
+      (await js(`[...document.querySelectorAll('#watermark-examples > [aria-pressed="true"]')].map(example => example.dataset.watermark).join()`)) === markBefore &&
+      (await markKept()) === markBefore, { within: 4000 });
   }
   /**
    * (0.6.664) Each setting keeps its value. (0.6.800) The settings save themselves: no « Enregistrer », no « Annuler »,

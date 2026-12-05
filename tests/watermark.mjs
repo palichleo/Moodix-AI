@@ -83,6 +83,46 @@ test('Paramètres › Génération, « Ce qui sort de Moodix » (0.6.653): the t
   assert.equal(ui.dirty(), false);
 });
 
+test('(0.6.801) under the line of the Watermark, its three examples: each shows its watermark, the one chosen marked, a click chooses it', t => {
+  // (Léo, 05/12, on 0.6.780: the three examples had left with the pictures of Interface; back under the line.)
+  const { ui, $, told, choices, chosen } = settings(t);
+  ui.load({});
+  const examples = () => $('watermark-examples').children,
+    marked = () => examples().map(item => item.attributes['aria-pressed']);
+  assert.deepEqual(
+    examples().map(item => [item.tag, item.type, item.dataset.watermark, item.attributes['aria-label']]),
+    [
+      ['button', 'button', 'aucun', 'Exemple : Aucun'],
+      ['button', 'button', 'eclipse', 'Exemple : L’Éclipse'],
+      ['button', 'button', 'eclipse-nom', 'Exemple : L’Éclipse et le nom'],
+    ],
+  );
+  // The picture of each, with its watermark laid on it (none on « Aucun »), and no word under it: the choice says them.
+  assert.deepEqual(
+    examples().map(item => [item.children.length, item.children[0].className, item.children[0].children.map(laid => laid.src)]),
+    [
+      [1, 'watermark-frame', []],
+      [1, 'watermark-frame', ['/assets/watermark-eclipse.svg']],
+      [1, 'watermark-frame', ['/assets/watermark-eclipse-nom.svg']],
+    ],
+  );
+  assert.deepEqual(marked(), ['false', 'true', 'false']);
+  // The choice stays, in its three words; the examples are not a second group of choices for a screen reader.
+  assert.deepEqual(choices().map(item => item.attributes.role), ['radio', 'radio', 'radio']);
+  assert.equal(examples().some(item => item.attributes.role === 'radio'), false);
+  // A click on an example chooses it, as its word does: told at once (the settings keep it then).
+  examples()[2].onclick();
+  assert.deepEqual([chosen(), marked(), told], [['eclipse-nom'], ['false', 'false', 'true'], ['eclipse-nom']]);
+  choices()[0].onclick();
+  assert.deepEqual([chosen(), marked()], [['aucun'], ['true', 'false', 'false']]);
+  // Made on the keyboard, the choice keeps the focus on the example drawn in its place.
+  const last = examples()[1];
+  last.focus();
+  last.onclick();
+  assert.notEqual(examples()[1], last, 'drawn again');
+  assert.equal(globalThis.document.activeElement, examples()[1]);
+});
+
 test('the first launch keeps them on their pictures, each its name under it; L’Éclipse chosen when none is kept', t => {
   const { ui, choices, chosen } = settings(t, { watermarks: 'pictures' });
   ui.load({});
