@@ -7773,6 +7773,17 @@ button.message-cited-item:focus-visible {
   /* Le verre fumé (direction-artistique.md, « Matière »). */
   --glass: rgba(var(--room-glass), 0.5);
   --glass-line: rgba(238, 232, 222, 0.05);
+  /* (0.6.640) Le verre sombre du Chat (demande du 05/12 : la conversation ne se détachait pas de la lumière) : le
+     fond de la salle à moitié (chaque canal × 0,5), à 45 % ; la bulle de l'utilisateur, le verre de la salle à 80 %
+     (chaque canal × 0,8), à 55 %. Calculés ici depuis la salle choisie, pour les six : Lavande, #110F18 et 28, 25, 38,
+     donne 8,5 / 7,5 / 12 à 45 % et 22,4 / 20 / 30,4 à 55 %. Flou de 15 px, liseré ivoire à 10 %. */
+  --room-shade: color-mix(in srgb, var(--room-bg) 50%, black);
+  --chat-glass: color-mix(in srgb, var(--room-shade) 45%, transparent);
+  --chat-bubble: color-mix(in srgb, color-mix(in srgb, rgb(var(--room-glass)) 80%, black) 55%, transparent);
+  --chat-glass-line: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  --chat-glass-blur: blur(15px);
+  /* Le flou des bulles à part : le premier à retirer si une longue conversation accrochait (la teinte resterait). */
+  --chat-bubble-blur: var(--chat-glass-blur);
 }
 html:not([data-theme='light']) {
   background: var(--room-bg);
@@ -9364,6 +9375,106 @@ body:not([data-view='chat']) .resume {
 #chat-form .cancel-button {
   background: rgba(238, 232, 222, 0.08);
   color: var(--text-1);
+}
+
+/* ------------------------------------------------------------------ the dark glass of the Chat (0.6.640) */
+/* (0.6.640) Les surfaces du Chat en verre sombre (claude_design/chat-contraste-plan.md) : la lumière passe encore à
+   travers, assombrie, et chaque surface se détache comme une vitre teintée posée dessus. La lumière ne change pas.
+   Seulement dans la page Chat (la petite fenêtre du Studio et des Archives garde son fond) et hors du mode Jour.
+   La pastille du moteur est dans la barre du haut, la même partout : elle le prend sur toutes les pages. */
+:root:not([data-theme='light']) .top-capsule {
+  background: var(--chat-glass);
+  -webkit-backdrop-filter: var(--chat-glass-blur);
+  backdrop-filter: var(--chat-glass-blur);
+  box-shadow: var(--chat-glass-line);
+}
+/* La saisie : son filet de 1 px est le liseré (à 17 % quand on écrit, comme avant). */
+:root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer {
+  border-color: rgba(238, 232, 222, 0.1);
+  background: var(--chat-glass);
+  -webkit-backdrop-filter: var(--chat-glass-blur);
+  backdrop-filter: var(--chat-glass-blur);
+}
+:root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer:focus-within {
+  border-color: rgba(238, 232, 222, 0.17);
+}
+/* Les cartes des prises, la carte d'une proposition (et le reçu d'un film), celle d'un modèle à télécharger (pas
+   celle qui est dans une proposition : pas de verre dans le verre). */
+:root:not([data-theme='light']) body[data-view='chat'] :is(
+    #messages .generation-grid > .generation-card.is-compact.is-receipt,
+    #messages .proposal-card,
+    #messages .missing-card:not(.proposal-offer .missing-card)) {
+  background: var(--chat-glass);
+  -webkit-backdrop-filter: var(--chat-glass-blur);
+  backdrop-filter: var(--chat-glass-blur);
+  box-shadow: var(--chat-glass-line);
+}
+:root:not([data-theme='light']) body[data-view='chat'] #messages .generation-grid >
+  .generation-card.is-compact.is-receipt:hover {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
+}
+/* La bulle de l'utilisateur, un peu plus claire que la saisie pour qu'on ne les confonde pas. */
+:root:not([data-theme='light']) body[data-view='chat'] #messages .message.user .message-body {
+  background: var(--chat-bubble);
+  -webkit-backdrop-filter: var(--chat-bubble-blur);
+  backdrop-filter: var(--chat-bubble-blur);
+  box-shadow: var(--chat-glass-line);
+}
+/* Les conversations récentes ; au survol, le ton de la bulle. */
+:root:not([data-theme='light']) body[data-view='chat'] .resume-item {
+  border-color: rgba(238, 232, 222, 0.1);
+  background: var(--chat-glass);
+  -webkit-backdrop-filter: var(--chat-glass-blur);
+  backdrop-filter: var(--chat-glass-blur);
+}
+:root:not([data-theme='light']) body[data-view='chat'] .resume-item:hover:enabled {
+  border-color: rgba(238, 232, 222, 0.18);
+  background: var(--chat-bubble);
+}
+/* L'icône de l'exemple sous la saisie : le film et l'image ont une boîte, qui prend le verre. Ses 75 % passent du
+   bloc à ses dessins : une opacité sur le bloc cacherait la lumière au flou de la boîte. Son tour de 1,5 px reste
+   le seul filet. */
+:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon {
+  opacity: 1;
+}
+:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon > :not(.pi-film, .pi-picture) {
+  opacity: 0.75;
+}
+:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon > :is(.pi-film, .pi-picture) {
+  color: color-mix(in srgb, var(--grey-1) 75%, transparent);
+  background: var(--chat-glass);
+  -webkit-backdrop-filter: var(--chat-glass-blur);
+  backdrop-filter: var(--chat-glass-blur);
+}
+:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon .pi-frames span {
+  background: rgba(238, 232, 222, 0.12);
+}
+/* Envoyer, quand il y a quelque chose à envoyer : ivoire à 14 %, flèche ivoire. Vide, comme avant. */
+:root:not([data-theme='light']) body[data-view='chat'] #chat-form #send:enabled {
+  background: rgba(238, 232, 222, 0.14);
+  color: var(--ivory);
+}
+:root:not([data-theme='light']) body[data-view='chat'] #chat-form #send:hover:enabled {
+  background: rgba(238, 232, 222, 0.2);
+}
+/* Les petites lignes et les étiquettes, au gris secondaire de la salle (l'invite de la saisie est déjà au gris
+   tertiaire). L'état d'une carte échouée reste ambre, celui d'une proposition qui attend reste à l'accent. */
+:root:not([data-theme='light']) body[data-view='chat'] :is(
+    #messages .message-step,
+    #messages .generation-card.is-receipt:not(.is-failed) .card-status,
+    #messages .proposal-card:not([data-phase='waiting']) .proposal-status,
+    #messages .missing-head,
+    #messages .message-ref figcaption,
+    #messages .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
+    #messages .message.assistant > .message-note.is-time,
+    .resume-date,
+    #thread .thread-project,
+    #thread .thread-button svg,
+    #chat-form #model-choice :is(.model-choice-effort, .model-choice-chevron)) {
+  color: var(--grey-1);
+}
+:root:not([data-theme='light']) body[data-view='chat'] #messages .generation-grid[data-takes][data-time]::after {
+  color: var(--grey-1);
 }
 
 /* ------------------------------------------------------------------ the takes in the chat (phase 2) */
