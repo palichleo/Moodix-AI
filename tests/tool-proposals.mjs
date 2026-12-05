@@ -2386,3 +2386,95 @@ test('(0.6.690) the « Toujours » of the Distribution of a take of the bobine: 
   await assert.rejects(runtime.request([call('create_video', { ...asked, cast: [{ name: '', always: 'x' }] }, 'call-x')], { ...place, turnId: uid(4) }), /Distribution, nom/);
   await assert.rejects(runtime.request([call('create_video', { ...asked, cast: 'Mia' }, 'call-y')], { ...place, turnId: uid(5) }), /Distribution : valeur invalide/);
 });
+
+test('(0.6.697) the optional width and height of Qwen-Image-Edit: given by the Planche only; an ordinary creation, the Studio and the tools of Moodix AI as before', async () => {
+  const list = shipped(),
+    qwen = of(list, 'qwen_image_edit'),
+    jobs = [],
+    IMAGE = uid(8),
+    client = {
+      status: async () => ({ idle: true }),
+      stage: async () => ({ path: join(tmpdir(), 'staged') }),
+      upload: async () => ({ path: join(tmpdir(), 'uploaded.png') }),
+      preflight: async () => {},
+      run: async job => {
+        jobs.push(structuredClone(job.parameters));
+        return { outputs: [{ filename: 'made.png', subfolder: '', type: 'output' }], metadata: { parameters: job.parameters } };
+      },
+      free: async () => ({}),
+    },
+    { runtime } = world({ workflows: list, client, resources: { [IMAGE]: picture('mia.png', 768, 1024) } });
+  // The shipped model declares them apart from its parameters; no other shipped model has any.
+  assert.deepEqual(Object.keys(qwen.optional), ['width', 'height']);
+  assert.deepEqual(list.filter(workflow => workflow !== qwen && workflow.optional).map(workflow => workflow.name), []);
+  let turns = 0;
+  const ask = (args, byHand = true) =>
+      runtime.request([call('create_image', { intention: 'Création.', ...args }, 'call-optional-' + ++turns)], {
+        conversationId: A,
+        turnId: randomUUID(),
+        messages: [],
+        byHand,
+      }),
+    made = async request => {
+      await runtime.execute({ requestId: request.requestId, permission: 'once', approvalToken: request.approvalToken });
+      await runtime.finished;
+      assert.equal(runtime.status().state, 'done', runtime.status().error);
+      return jobs.at(-1);
+    },
+    sized = job => ['width', 'height'].filter(key => Object.hasOwn(job, key));
+  // An ordinary creation by hand (the Studio): no width, no height; the engine makes the format of the image given.
+  const plain = await made(await ask({ prompt: 'Le phare la nuit', workflow: qwen.id, source: { resource: IMAGE } }));
+  assert.deepEqual(sized(plain), []);
+  // Exactly the job made before they existed (the model without them), but for its seed, drawn each time.
+  {
+    const before = [],
+      { optional: _optional, ...old } = qwen,
+      { runtime: earlier } = world({
+        workflows: list.map(workflow => (workflow === qwen ? old : workflow)),
+        client: { ...client, run: async job => (before.push(structuredClone(job.parameters)), client.run(job)) },
+        resources: { [IMAGE]: picture('mia.png', 768, 1024) },
+      });
+    const asked = await earlier.request([call('create_image', { intention: 'Création.', prompt: 'Le phare la nuit', workflow: qwen.id, source: { resource: IMAGE } }, 'call-before')], { conversationId: A, turnId: randomUUID(), messages: [], byHand: true });
+    await earlier.execute({ requestId: asked.requestId, permission: 'once', approvalToken: asked.approvalToken });
+    await earlier.finished;
+    const unseeded = ({ seed: _seed, ...rest }) => rest;
+    assert.deepEqual(unseeded(plain), unseeded(before.at(-1)));
+  }
+  // The Planche: 2048 × 848.
+  const sheet = await made(await ask({ prompt: 'A character sheet', workflow: qwen.id, source: { resource: IMAGE }, width: 2048, height: 848 }));
+  assert.deepEqual([sheet.width, sheet.height], [2048, 848]);
+  // Moodix AI (not by hand): never given them, left aside with a note as any setting this model does not take.
+  const chat = await ask({ prompt: 'Le phare la nuit', workflow: qwen.id, source: { resource: IMAGE }, width: 2048, height: 848 }, false);
+  assert.ok((chat.notes ?? []).some(note => /Largeur : valeur ignorée/.test(note)), JSON.stringify(chat.notes));
+  assert.deepEqual(sized(await made(chat)), []);
+  // Given wrong: refused in words, nothing made.
+  const count = jobs.length;
+  for (const [width, height, said] of [
+    ['grand', 848, /Largeur : un nombre entier/],
+    [0, 848, /Largeur/],
+    [4096, 848, /Largeur/],
+    [1000, 848, /multiple de 16/],
+    [2048, undefined, /ensemble/],
+  ])
+    await assert.rejects(ask({ prompt: 'x', workflow: qwen.id, source: { resource: IMAGE }, width, ...(height === undefined ? {} : { height }) }), said, `${width} × ${height}`);
+  assert.equal(jobs.length, count);
+  // The tools of Moodix AI and the Studio: as they were without the optional inputs.
+  const without = list.map(workflow => (workflow === qwen ? (({ optional: _optional, ...rest }) => rest)(workflow) : workflow)),
+    catalog = items => new ToolCatalog({ list: async () => items }),
+    plainly = value => JSON.parse(JSON.stringify(value, (key, item) => (key === 'digest' ? undefined : item)));
+  assert.deepEqual(plainly(await catalog(list).definitions()), plainly(await catalog(without).definitions()));
+  assert.deepEqual(plainly(await catalog(list).studio()), plainly(await catalog(without).studio()));
+});
+
+test('(0.6.697) an optional input is checked when the workflow is read: a family setting, not one of its parameters, within its bounds', () => {
+  const qwen = of(shipped(), 'qwen_image_edit'),
+    { digest: _digest, ready: _ready, ...stored } = qwen,
+    read = optional => validateNativeWorkflow({ ...stored, optional });
+  assert.deepEqual(read({ width: { type: 'integer', min: 512 } }).optional, { width: { type: 'integer', min: 512 } });
+  assert.throws(() => read({ frames: { type: 'integer' } }), /optional parameters/);
+  assert.throws(() => read({ prompt: { type: 'string' } }), /already a parameter/);
+  assert.throws(() => read({ width: { type: 'number' } }), /Invalid width type/);
+  assert.throws(() => read({ width: { min: 64 } }), /width min range/);
+  assert.throws(() => read({ width: { policy: 'model' } }), /optional width/);
+  assert.throws(() => read([]), /Invalid optional parameters/);
+});

@@ -7,7 +7,7 @@
  * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `count()`, `carried()` (la carte
  * qu'on glisse), `body()` (le panneau), `fromTake(record, kind)` (« En faire un personnage », « En faire un lieu »).
  */
-import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetPrompt } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, SHEET_SIZE, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetPrompt } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 
 /** Une prise que la Distribution prend pour image : une image (pas une vidéo, un son ni un objet 3D). */
@@ -680,10 +680,9 @@ export function setupDistribution({
           (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
           busyWith() ||
           (create ? '' : 'La création d’images n’est pas disponible ici.'),
-        // (0.6.696) Au format de son image (un mégapixel environ), pas en 2048 × 848 : le modèle Qwen-Image-Edit de Moodix
-        // ne prend ni largeur ni hauteur, et les lui ajouter casserait une création ordinaire (aucune valeur par défaut
-        // possible) et les ferait exiger de Moodix AI (tests/distribution.mjs le garde). À reprendre avec une largeur et
-        // une hauteur facultatives dans lib/native-workflows.mjs.
+        // (0.6.697) En 2048 × 848 : quatre vues en pied côte à côte (mesuré le 05/12 : 46 s, les quatre nettes). La largeur
+        // et la hauteur sont des entrées facultatives de Qwen-Image-Edit (lib/native-workflows.mjs) : seule la Planche les
+        // donne, une création ordinaire reste au format de son image.
         sheetButton = button('cast-sheet-action' + (why ? ' is-off' : ''), 'Planche', () => {
           if (why) return notice(why);
           void makePicture(member.id, {
@@ -693,6 +692,8 @@ export function setupDistribution({
               intention: `Planche de ${member.name} : quatre vues en pied, pour la distribution.`,
               workflow: tool.id,
               source: inputOf(recordOf(reference)),
+              width: SHEET_SIZE.width,
+              height: SHEET_SIZE.height,
             },
           }, 'Création de sa planche…');
         }, 'grid');
