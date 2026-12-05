@@ -5331,7 +5331,79 @@ try {
         }
         return true;
       });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    // (0.6.803) The block of the update keeps its size and its place in every state (Léo, 05/12: « rien autour ne
+    // bouge »): up to date, looking, available, installing (its button greyed), a look that failed. Measured: the
+    // block, its two rows and the last tab above it, to the pixel. `/api/updates` answered by the page for each state.
+    {
+      const measure = `(() => {
+          const box = document.getElementById('settings-update'), at = box.getBoundingClientRect(),
+            tab = document.getElementById('settings-tab-application').getBoundingClientRect(),
+            name = box.querySelector('.settings-update-name').getBoundingClientRect(),
+            seen = [...box.querySelectorAll('small, button')].filter(item => item.getClientRects().length && getComputedStyle(item).visibility !== 'hidden'),
+            inside = seen.every(item => { const r = item.getBoundingClientRect();
+              return r.left >= at.left - 0.5 && r.right <= at.right + 0.5 && r.top >= at.top - 0.5 && r.bottom <= at.bottom + 0.5; }),
+            side = document.querySelector('#settings .settings-side');
+          return { state: box.dataset.state, box: [at.left, at.top, at.width, at.height].map(Math.round).join(' '),
+            tab: Math.round(tab.bottom), name: Math.round(name.top), inside, lines: Math.round(name.height),
+            still: side.scrollHeight <= side.clientHeight + 1, said: document.getElementById('settings-update-checked').textContent,
+            shown: seen.map(item => item.id).join(' ') };
+        })()`,
+        answer = body => js(`(() => {
+          window.__updatesReach ??= window.fetch;
+          const reach = window.__updatesReach, body = ${JSON.stringify(body)};
+          window.fetch = (address, options) => !/\\/api\\/updates(\\?|$)/.test(String(address?.url ?? address))
+            ? reach(address, options)
+            : body === 'wait' ? new Promise(() => {})
+            : body === 'fail' ? Promise.reject(new TypeError('hors ligne'))
+            : Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          const check = document.getElementById('settings-update-check');
+          check.disabled = false;
+          check.click();
+          return true;
+        })()`),
+        seen = {};
+      const states = [
+        ['à jour', { available: false }, 'current'],
+        ['recherche', 'wait', 'checking'],
+        ['échec', 'fail', 'current'],
+        ['disponible', { available: true, version: '9.9.999' }, 'available'],
+      ];
+      for (const [width, height] of [[1270, 675], [1158, 675], [1912, 1020]])
+        await run(`Paramètres : le bloc de la mise à jour garde sa taille et sa place dans tous ses états (${width} × ${height})`, async () => {
+          await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+          await js(`document.getElementById('settings-tab-ai').click()`);
+          for (const [name, body, state] of states) {
+            await answer(body);
+            await until(() => js(`document.getElementById('settings-update').dataset.state === '${state}' &&
+              (${JSON.stringify(body)} !== 'fail' || /impossible/.test(document.getElementById('settings-update-checked').textContent + (document.getElementById('settings-update-checked').dataset.tip || '')))`), 2000);
+            await wait(120);
+            seen[name] = await js(measure);
+            if (name === 'disponible') {
+              // Installing: its button greyed, as the page greys it while the update is fetched.
+              await js(`(() => { document.getElementById('settings-update-install').disabled = true; return true; })()`);
+              seen['téléchargement'] = await js(measure);
+              await js(`(() => { document.getElementById('settings-update-install').disabled = false; return true; })()`);
+            }
+          }
+          return true;
+        }, async () => {
+          const all = Object.entries(seen),
+            first = all[0][1];
+          const wrong = all.filter(([, at]) => at.box !== first.box || at.tab !== first.tab || at.name !== first.name ||
+            at.lines !== first.lines || !at.inside || !at.still);
+          for (const [name, at] of wrong)
+            problems.push([step, 'état', `le bloc de la mise à jour change (${name}) : ${JSON.stringify(at)} au lieu de ${JSON.stringify(first)}`]);
+          return all.length === 5 && wrong.length === 0 && /^\d+ \d+ \d+ \d+$/.test(first.box) &&
+            seen['disponible'].shown === 'settings-update-install' && seen['téléchargement'].shown === 'settings-update-install' &&
+            ['à jour', 'recherche', 'échec'].every(name => seen[name].shown === 'settings-update-checked settings-update-check') &&
+            seen['recherche'].said === 'Recherche…' && seen['échec'].said === 'Vérification impossible' && /^À jour · vérifié à /.test(seen['à jour'].said);
+        });
+      // As it was: the real answer of the server again, the window at its size.
+      await js(`(() => { if (window.__updatesReach) window.fetch = window.__updatesReach; delete window.__updatesReach;
+        const check = document.getElementById('settings-update-check'); check.disabled = false; check.click(); return true; })()`);
+      await until(() => js(`document.getElementById('settings-update').dataset.state === 'current'`), 4000);
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    }
     await settingsInterface();
     await settingsApplication();
     await settingsGeneration();

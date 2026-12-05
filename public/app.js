@@ -1836,9 +1836,16 @@ async function showCloudAmount() {
  */
 async function checkUpdates({ refresh = false } = {}) {
   const box = $('settings-update');
+  // (0.6.803) Its second row is one line, whatever it says: a few words, the whole sentence in its bubble.
+  const say = (words, whole = '') => {
+    const line = $('settings-update-checked');
+    line.textContent = words;
+    if (whole && line.dataset) line.dataset.tip = whole;
+    else if (line.dataset) delete line.dataset.tip;
+  };
   if (refresh) {
     box.dataset.state = 'checking';
-    $('settings-update-checked').textContent = 'Recherche d’une mise à jour…';
+    say('Recherche…', 'Recherche d’une mise à jour de Moodix…');
     $('settings-update-check').disabled = true;
   }
   try {
@@ -1849,7 +1856,7 @@ async function checkUpdates({ refresh = false } = {}) {
     state.updateVersion = state.updateAvailable ? update.version : '';
     const at = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    $('settings-update-checked').textContent = state.updateAvailable ? '' : 'À jour · vérifié à ' + at;
+    say(state.updateAvailable ? '' : 'À jour · vérifié à ' + at);
     $('settings-update-status').textContent = state.updateAvailable ? ' est disponible' : '';
     $('settings-version').textContent = state.updateAvailable ? update.version : state.version || '';
     $('settings-update-offer').hidden = !state.updateAvailable;
@@ -1867,7 +1874,7 @@ async function checkUpdates({ refresh = false } = {}) {
   } catch {
     // Offline: said under the version, quietly (nothing else changes).
     box.dataset.state = state.updateAvailable ? 'available' : 'current';
-    $('settings-update-checked').textContent = 'Vérification impossible (hors ligne ?)';
+    say('Vérification impossible', 'Vérification impossible (hors ligne ?)');
   } finally {
     $('settings-update-check').disabled = false;
   }

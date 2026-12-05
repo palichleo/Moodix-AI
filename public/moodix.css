@@ -13705,6 +13705,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   max-width: none;
   margin: 8px 0 0;
 }
+/* (0.6.803) Le bloc garde sa taille et sa place dans tous ses états (Léo, 05/12 : « rien autour ne bouge ») : deux
+   rangées fixes. La première, « Moodix 0.6.803 » sur une ligne (et « est disponible », son point d'accent à la
+   suite). La seconde, 32 px : « À jour · vérifié à 06:40 » et le bouton rond, ou « Mettre à jour Moodix » à leur
+   place, dans la même case. Avant : 58 px à jour, 74 px pendant la recherche (son texte passait à la ligne), 83 px
+   quand une mise à jour était disponible. Un texte trop long est coupé d'une ellipse, entier dans sa bulle. */
 #settings .settings-update {
   margin-top: 10px;
   padding: 12px;
@@ -13712,41 +13717,57 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   background: var(--set-field);
   box-shadow: inset 0 0 0 1px var(--set-pick);
 }
-#settings .settings-update-line {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    'dot name check'
-    'dot when check';
-  align-items: center;
-  column-gap: 8px;
-}
-#settings .settings-update-dot {
-  grid-area: dot;
-  display: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 #settings .settings-update-name {
-  grid-area: name;
+  height: 17px;
   margin: 0;
+  overflow: hidden;
   color: var(--text-1);
-  font: 400 13px/1.3 var(--font-ui);
+  font: 400 13px/17px var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 #settings .settings-update-version {
   font: 400 12px/1 var(--font-mono);
 }
+#settings .settings-update-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  visibility: hidden;
+}
+#settings .settings-update[data-state='available'] .settings-update-dot {
+  visibility: visible;
+}
+#settings .settings-update-row {
+  display: grid;
+  grid-template: 32px / minmax(0, 1fr);
+  margin-top: 10px;
+}
+#settings .settings-update-row > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+#settings .settings-update-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 #settings .settings-update-line small {
-  grid-area: when;
-  margin-top: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-3);
   font: 400 12px/1.3 var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 #settings .settings-update-check {
-  grid-area: check;
   display: grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -13773,14 +13794,9 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
     transform: rotate(360deg);
   }
 }
-#settings .settings-update[data-state='available'] .settings-update-line {
-  grid-template-areas: 'dot name name';
-}
-#settings .settings-update[data-state='available'] .settings-update-dot {
-  display: block;
-}
-#settings .settings-update[data-state='available'] :is(.settings-update-line small, .settings-update-check) {
-  display: none;
+/* « Mettre à jour Moodix » prend la place de la seconde rangée, qui reste là sans se voir. */
+#settings .settings-update:has(#settings-update-offer:not([hidden])) .settings-update-line {
+  visibility: hidden;
 }
 #settings .settings-update-install {
   display: flex;
@@ -13790,7 +13806,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 100%;
   height: 32px;
   min-height: 0;
-  margin-top: 10px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
