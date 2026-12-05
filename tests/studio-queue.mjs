@@ -282,6 +282,8 @@ async function chatOfPage() {
     queueMicrotask,
     // (0.6.514) What « Envoyer » says while the dictation is held (public/dictation.mjs).
     DICTATING,
+    // (0.6.657) No page of a LLM open here (Paramètres › Moodix AI).
+    llmPageIsActive: () => false,
   };
   runInNewContext(
     [

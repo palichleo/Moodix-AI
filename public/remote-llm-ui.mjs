@@ -9,7 +9,14 @@
  * Under « Autre service (adresse) », discreet, any server « compatible OpenAI » (OpenAI by key,
  * Mistral, Groq, Ollama, LM Studio…): its address, its key, its model, whether it sees images.
  * Choosing a line chooses it for the chat; what leaves the computer is said under the list.
+ *
+ * (0.6.656) Paramètres › Moodix AI, refait : « Vos LLM » ne montre un service que connecté (`lines`, un compte apporte
+ * des modèles), sous le badge CLOUD, avec ce qui le relie et son état, jamais l'adresse e-mail du compte. Les fiches
+ * de connexion d'aujourd'hui (`cards`) sont un composant à part, montré dans « Ajouter un LLM › Un compte » et, plus
+ * tard, dans l'onglet Cloud. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
+import { addressBadge } from './llm-lines.mjs';
+
 const POLL_MS = 1500;
 /** Said before the page of OpenRouter opens: what the key is, where it stays, what it may spend. */
 export const OPENROUTER_NOTICE =
@@ -39,6 +46,10 @@ export function setupRemoteModels({
   confirmFn = text => confirm(text),
   onStatus = () => {},
   onChange = () => {},
+  // (0.6.656) The icon Réglages of a line of « Vos LLM »: the account of a service (`onAccount(id)`), the editor of a
+  // server at an address (`onAddress()`, the editor already open on it).
+  onAccount = () => {},
+  onAddress = () => {},
 }) {
   let view = { connections: [], active: null, presets: {}, chatgpt: {}, openrouter: {}, claude: {} },
     editing = null,
@@ -373,11 +384,9 @@ export function setupRemoteModels({
     if (id === 'chatgpt') {
       const account = view.chatgpt ?? {};
       if (account.pending) return 'Terminez la connexion dans la page de ChatGPT ouverte dans votre navigateur.';
+      // (0.6.656) The e-mail address of the account is never shown.
       if (account.connected)
-        return (
-          `Connecté${account.email ? ` · ${account.email}` : ''}` +
-          (account.plan ? '' : ' · usage de l’abonnement non autorisé')
-        );
+        return 'Abonnement · connecté' + (account.plan ? '' : ' · usage de l’abonnement non autorisé');
       return 'Votre abonnement Plus ou Pro, sans clé d’API';
     }
     if (id === 'claude') {
@@ -529,7 +538,91 @@ export function setupRemoteModels({
     row.append(pick, edit, removing);
     return row;
   }
-  /** The lines of « Vos LLM » after the local ones; `busy`: the list is locked. */
+  /**
+   * (0.6.656) What a line of « Vos LLM » says of a service connected, in mono under its name: how it is linked and its
+   * state, never the e-mail address of the account.
+   */
+  function lineOf(id) {
+    if (id === 'chatgpt')
+      return 'Abonnement · connecté' + (view.chatgpt?.plan ? '' : ' · usage de l’abonnement non autorisé');
+    if (id === 'claude')
+      return view.claude?.library === 'ready' ? 'Clé · enregistrée' : 'Clé · bibliothèque à installer';
+    return 'Compte · connecté';
+  }
+  /** An icon Réglages at the end of a line (its name said, its tip the same). */
+  function settingsButton(name, onclick, busy) {
+    const button = node('button', 'llm-edit llm-settings');
+    button.type = 'button';
+    button.append(icon('sliders'));
+    button.title = 'Réglages de ' + name;
+    button.setAttribute('aria-label', 'Réglages de ' + name);
+    button.disabled = busy || off;
+    button.onclick = onclick;
+    return button;
+  }
+  /** A line of « Vos LLM »: the round to choose it, its name, its badge, its mono line, its icon Réglages. */
+  function line({ name, badge, said: text, lit, busy, pick, settings, className = '' }) {
+    const row = node('div', 'llm-row is-line' + (lit ? ' is-chosen' : '') + className),
+      choose = node('button', 'llm-pick'),
+      head = node('span', 'llm-head');
+    choose.type = 'button';
+    choose.setAttribute('role', 'radio');
+    choose.setAttribute('aria-checked', String(lit));
+    head.append(node('span', 'llm-name', name), node('span', 'llm-badge', badge));
+    choose.append(node('span', 'llm-radio'), head, node('span', 'llm-path', text));
+    choose.disabled = busy || off;
+    choose.onclick = pick;
+    row.append(choose, settings);
+    return row;
+  }
+  /**
+   * (0.6.656) The lines of « Vos LLM » after the local ones: the services connected (CLOUD), then the servers at an
+   * address (LOCAL or CLOUD by their address). A service not connected is not listed: it is offered in « Ajouter un
+   * LLM › Un compte ».
+   */
+  function lines(busy) {
+    const linked = PROVIDER_LINES.filter(provider => associated(provider.id)).map(provider => {
+      const chosen = ofProvider(provider.id);
+      return line({
+        name: provider.name,
+        badge: 'CLOUD',
+        said: lineOf(provider.id),
+        lit: Boolean(chosen) && chosen.id === view.active,
+        busy,
+        pick: () => choose(provider.id),
+        settings: settingsButton(provider.name, () => onAccount(provider.id), busy),
+        className: ' is-provider',
+      });
+    });
+    const servers = others().map(item =>
+      line({
+        name: item.name,
+        badge: addressBadge(item.baseUrl),
+        said: `${host(item.baseUrl)} · ${item.model}`,
+        lit: item.id === view.active,
+        busy,
+        pick: () => void select(item.id),
+        settings: settingsButton(
+          item.name,
+          () => {
+            if (editing?.id !== item.id) {
+              if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
+              open(item);
+            }
+            onAddress(item);
+          },
+          busy,
+        ),
+        className: ' is-api',
+      }),
+    );
+    return [...linked, ...servers];
+  }
+  /** (0.6.656) The cards of the three services, connected or not: to connect them, change their key, leave them. */
+  function cards(busy) {
+    return PROVIDER_LINES.map(provider => providerRow(provider, busy));
+  }
+  /** The cards of the services, then the servers at an address (the block of Moodix AI before 0.6.656). */
   function rows(busy) {
     const rest = others();
     return [
@@ -549,6 +642,20 @@ export function setupRemoteModels({
       $('api-remove-key'),
     ])
       control.disabled = value;
+  }
+  /** (0.6.656) The editor of a server at an address opened on a new one (`preset`: its service, Mistral…). */
+  function openAddress(preset = '') {
+    if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return false;
+    open(null);
+    if (preset && view.presets[preset]) {
+      fields.preset.value = preset;
+      fields.url.value = presetOf(preset).baseUrl;
+      former = preset;
+      privacy();
+      baseline = JSON.stringify(draft());
+    }
+    onAddress(null);
+    return true;
   }
   /** The services of « Autre service », as the server knows them (the three providers apart). */
   function renderPresets() {
@@ -587,6 +694,7 @@ export function setupRemoteModels({
     if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return;
     open(null);
     former = fields.preset.value;
+    onAddress(null);
     fields.url.focus?.();
   };
   $('api-cancel').onclick = () => cancel();
@@ -598,6 +706,15 @@ export function setupRemoteModels({
   return {
     load,
     rows,
+    lines,
+    cards,
+    openAddress,
+    /** Whether `id` (chatgpt, claude, openrouter) is connected: its line is in « Vos LLM ». */
+    connected: id => associated(id),
+    /** The editor of a server at an address is open (its sub-page shows it). */
+    editing: () => Boolean(editing),
+    remove: id => remove(id),
+    close: () => cancel(),
     dirty,
     save,
     select,

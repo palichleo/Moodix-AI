@@ -49,6 +49,8 @@ import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } 
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
+import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
+import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice } from './model-choice.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
 import { runSeries } from './image-series.mjs';
@@ -1400,17 +1402,23 @@ function updateControls() {
   $('history-delete-cancel').disabled = state.clearingHistory;
   // To the bin, 30 days (0.6.103): « Supprimer définitivement » is the bin's own, for one conversation.
   $('history-delete-confirm').textContent = state.clearingHistory ? 'Mise à la corbeille…' : 'Mettre à la corbeille';
-  $('config-fields').disabled =
+  const settingsLocked =
     state.settingsLoading ||
     state.settingsReady === false ||
     state.generationSettingsWorking ||
     toolBusy ||
-    running ||
     state.operation ||
     state.generating ||
     !state.connected;
+  // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not; the engine of
+  // llama.cpp (Application › Ordinateur et moteurs), the same for every LLM, while one runs.
+  $('config-fields').disabled = settingsLocked || (running && llmPageIsActive());
+  if ($('llm-stop')) {
+    $('llm-stop').hidden = !(running && llmPageIsActive());
+    $('llm-stop').disabled = toolBusy || state.generating || s.state === 'stopping' || state.operation;
+  }
   // (0.6.650) The engine of the chat, in Application › Ordinateur et moteurs: locked as the rest of its settings.
-  $('engine-fields').disabled = $('config-fields').disabled;
+  $('engine-fields').disabled = settingsLocked || running;
   $('shutdown-app').disabled =
     state.projectWorking ||
     state.resourceWorking ||
@@ -1628,7 +1636,7 @@ function updateControls() {
   $('remove-llm').disabled =
     $('detected-model').disabled ||
     state.modelAdding ||
-    !state.detectedModels?.some(item => item.id === $('detected-model').value && item.id !== 'current');
+    !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
   if (
     state.llmListKey &&
     state.llmListKey !== [$('detected-model').disabled, !!state.modelAdding, $('detected-model').value, (state.detectedModels || []).length].join('|')
@@ -2016,11 +2024,16 @@ async function refreshStatus() {
   updateControls();
 }
 
+/**
+ * (0.6.657) The page of a LLM (Paramètres › Moodix AI › ⚙ of its line): its name and its files (`modelDraft`, what
+ * « Enregistrer » would save of them), its memory and its computing (its own, `state.llmDrafts`). The round of a line
+ * chooses the LLM of the chat (the hidden select keeps the choice): opening the page of another changes nothing of it.
+ */
 function modelDraft() {
   return {
     id: state.modelEditId || '',
     adding: !!state.modelAdding,
-    selection: $('detected-model').value,
+    page: state.llmPageId || '',
     name: $('llm-name').value,
     modelPath: $('model-path').value,
     projectorPath: $('projector-path').value,
@@ -2031,6 +2044,7 @@ function modelEditorDirty() {
 }
 function loadModelDraft(item, { adding = false } = {}) {
   state.modelAdding = adding;
+  state.llmPageId = adding ? '' : item?.id || '';
   state.modelEditId = !adding && state.models.some(saved => saved.id === item?.id) ? item.id : '';
   $('llm-name').value = item?.name || '';
   $('model-path').value = item?.modelPath || '';
@@ -2043,8 +2057,38 @@ function activeModel() {
     item => item.modelPath === state.config.modelPath && item.projectorPath === (state.config.projectorPath || ''),
   );
 }
+/** The id the server gives a LLM: that of the LLM config.json runs for the line « current » (listed nowhere). */
+const llmServerId = item => (item?.id === 'current' ? state.llmActiveId || '' : item?.id || '');
+const memoryOf = values => ({
+  contextSize: values?.contextSize,
+  maxOutputTokens: values?.maxOutputTokens,
+  gpuLayers: values?.gpuLayers,
+});
+const sameMemory = (one, other) => JSON.stringify(memoryOf(one)) === JSON.stringify(memoryOf(other));
+/** The memory and the computing of a LLM as the page shows them: changed and not saved, else its own. */
+function llmValues(item) {
+  const id = llmServerId(item);
+  return state.llmDrafts?.[id] ?? state.llmValues?.[id] ?? memoryOf(state.config);
+}
+/** The page of a LLM shows the one config.json runs (its memory is locked while it runs). */
+function llmPageIsActive() {
+  if (state.modelAdding) return false;
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId);
+  return (
+    Boolean(item) &&
+    item.modelPath === state.config.modelPath &&
+    item.projectorPath === (state.config.projectorPath || '')
+  );
+}
 function applyModelLibrary(library) {
   state.models = library.models || [];
+  // (0.6.656) What each LLM holds of its own, what its file says, where the LLMs are searched.
+  state.llmValues = library.settings || {};
+  state.llmFacts = library.facts || {};
+  state.llmActiveId = library.active || '';
+  state.llmFolders = library.folders || null;
+  state.llmDrafts = {};
+  state.llmNewValues = null;
   state.detectedModels = [
     ...state.models,
     ...(library.detected || []).filter(item => !state.models.some(saved => saved.id === item.id)),
@@ -2083,12 +2127,21 @@ function applyModelLibrary(library) {
   $('model-paths').open = false;
   $('models-status').textContent = (library.errors || []).map(item => item.name + ' : ' + item.error).join('\n');
   $('models-status').hidden = !$('models-status').textContent;
+  // Cut from its start when it is too long (its end, LLMs, is what matters): written left to right in a line that
+  // runs right to left (moodix.css, .llm-home).
+  if ($('llm-home')) {
+    $('llm-home').textContent = state.llmFolders?.home ? '‎' + state.llmFolders.home + '‎' : '';
+    $('llm-home').title = state.llmFolders?.home || '';
+  }
+  state.llmFollowChosen = true;
   renderLLMList();
 }
 /**
- * « Vos LLM » (capture 40): one line per LLM, the chosen one lit; its name, « VISION » when it reads
- * images, the path of its file in mono; Modifier opens its editor under the list, Retirer takes it
- * off the list (its files stay). Local LLMs only for now. The hidden select keeps the choice.
+ * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat lit. The round, its name, one badge
+ * (LOCAL or CLOUD), in mono what it is (« 35 B (3 B actifs) · Q4_K_M · 20,1 Go », or how a service is linked), its
+ * icon Réglages. The services connected and the servers at an address after the local LLMs (remote-llm-ui.mjs). A list
+ * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
+ * scrolls.
  */
 function renderLLMList() {
   const list = $('llm-list'),
@@ -2097,89 +2150,184 @@ function renderLLMList() {
   state.llmListKey = [off, !!state.modelAdding, chosen, (state.detectedModels || []).length].join('|');
   const rows = (state.detectedModels || []).map(item => {
     // A remote model in use: its own line is lit, not the local one kept in the configuration.
-    const lit = item.id === chosen && !state.modelAdding && !state.status?.remote,
-      row = node('div', 'llm-row' + (lit ? ' is-chosen' : '')),
+    const lit = item.id === chosen && !state.status?.remote,
+      name = item.name || 'Sans nom',
+      row = node('div', 'llm-row is-line' + (lit ? ' is-chosen' : '')),
       pick = node('button', 'llm-pick'),
       head = node('span', 'llm-head'),
-      edit = node('button', 'llm-edit'),
-      remove = node('button', 'llm-remove');
-    pick.type = edit.type = remove.type = 'button';
+      settings = node('button', 'llm-edit llm-settings');
+    pick.type = settings.type = 'button';
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
-    head.append(node('span', 'llm-name', item.name || 'Sans nom'));
-    if (item.projectorPath) head.append(node('span', 'llm-tag', 'Vision'));
-    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', item.modelPath || ''));
+    head.append(node('span', 'llm-name', name), node('span', 'llm-badge', 'LOCAL'));
+    const said = localLine(item, state.llmFacts?.[llmServerId(item)]);
+    pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', said));
     pick.disabled = off;
     // Chosen while a remote model answers: the chat comes back to the local model at once.
     pick.onclick = () =>
       state.status?.remote ? void state.remoteUI?.select(null).then(done => done && chooseLLM(item.id)) : chooseLLM(item.id);
-    edit.append(icon('edit'));
-    edit.title = 'Modifier';
-    edit.setAttribute('aria-label', 'Modifier ' + (item.name || 'ce LLM'));
-    edit.disabled = off;
-    edit.onclick = () => {
-      if (!chooseLLM(item.id)) return;
-      $('model-paths').open = true;
-      $('llm-name').focus();
-    };
-    remove.append(icon('trash'));
-    remove.title = 'Retirer de la liste (les fichiers restent)';
-    remove.setAttribute('aria-label', 'Retirer ' + (item.name || 'ce LLM') + ' de la liste');
-    remove.disabled = off || state.modelAdding || item.id === 'current';
-    remove.onclick = () => void removeLLM(item.id);
-    row.append(pick, edit, remove);
+    settings.append(icon('sliders'));
+    settings.title = 'Réglages de ' + name;
+    settings.setAttribute('aria-label', 'Réglages de ' + name);
+    settings.onclick = () => openLLMPage(item.id);
+    row.append(pick, settings);
     return row;
   });
-  // The APIs after the local LLMs, in the same list (parametres-maquette.md).
-  const remote = state.remoteUI?.rows(off) ?? [];
-  list.replaceChildren(
-    ...(rows.length || remote.length
-      ? [...rows, ...remote]
-      : [node('p', 'settings-note', 'Aucun LLM pour l’instant : ajoutez le fichier GGUF du vôtre, ou une API.')]),
-  );
+  const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
+  state.llmLines = lines;
+  // « Vos comptes » (Ajouter un LLM › Un compte): the cards of the three services, connected or not.
+  if ($('llm-accounts')) $('llm-accounts').replaceChildren(...(state.remoteUI?.cards?.(off) ?? []));
+  if (!lines.length) {
+    list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
+    if ($('llm-pages')) $('llm-pages').hidden = true;
+    return;
+  }
+  // The page of the line lit, when the list is drawn anew.
+  const per = Math.max(1, state.llmPerPage || lines.length);
+  if (state.llmFollowChosen) {
+    const at = lines.findIndex(line => line.classList?.contains?.('is-chosen'));
+    state.llmListPage = at > 0 ? Math.floor(at / per) : 0;
+  }
+  const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
+  state.llmListPage = page;
+  list.replaceChildren(...lines.slice(from, to));
+  if ($('llm-pages')) {
+    $('llm-pages').hidden = pages < 2;
+    $('llm-page-count').textContent = `${page + 1} / ${pages}`;
+    $('llm-page-prev').disabled = page === 0;
+    $('llm-page-next').disabled = page === pages - 1;
+  }
+  scheduleLLMFit();
 }
-/** A line of « Vos LLM » chosen: its paths in the editor (true once it is the one chosen). */
+/** Another page of « Vos LLM » (`step`: -1 or 1). */
+function turnLLMPage(step) {
+  const per = Math.max(1, state.llmPerPage || (state.llmLines || []).length),
+    { page, pages } = listPage((state.llmLines || []).length, per, (state.llmListPage || 0) + step);
+  if (pages < 2 || page === state.llmListPage) return false;
+  state.llmFollowChosen = false;
+  state.llmListPage = page;
+  renderLLMList();
+  return true;
+}
+/**
+ * How many lines of « Vos LLM » hold in the room the page leaves them (the window, its other groups): measured once
+ * drawn, the list drawn again only when that number changes. Nothing to measure in a page not shown.
+ */
+let llmFitting = 0;
+function scheduleLLMFit() {
+  if (llmFitting || typeof requestAnimationFrame !== 'function') return;
+  llmFitting = requestAnimationFrame(() => {
+    llmFitting = 0;
+    fitLLMList();
+  });
+}
+function fitLLMList() {
+  const list = $('llm-list'),
+    body = $('settings-body'),
+    page = list?.closest?.('[data-settings-page]') || $('settings-panel-ai'),
+    lines = state.llmLines || [];
+  if (!$('settings').open || !body?.getBoundingClientRect || !page?.getClientRects?.().length || !lines.length) return;
+  // In layout pixels (offsetHeight): the window may still be scaled by its opening.
+  const style = getComputedStyle(body),
+    inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+    pager = $('llm-pages'),
+    pagerHeight = pager && !pager.hidden ? pager.offsetHeight : 0,
+    row = list.firstElementChild?.offsetHeight || 47,
+    slack = inner - page.offsetHeight,
+    room = list.offsetHeight + pagerHeight + slack;
+  const per = linesThatHold(lines.length, room, row, pagerHeight || 40);
+  if (per === state.llmPerPage) return;
+  state.llmPerPage = per;
+  renderLLMList();
+}
+/** A line of « Vos LLM » chosen: the LLM of the chat from « Enregistrer » (true once it is the one chosen). */
 function chooseLLM(id) {
-  if ($('detected-model').value !== id || state.modelAdding) {
+  if ($('detected-model').value !== id) {
     $('detected-model').value = id;
-    if (state.modelAdding) {
-      if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) {
-        $('detected-model').value = '';
-        return false;
-      }
-      state.modelAdding = false;
-      state.modelDraftBaseline = JSON.stringify({ ...modelDraft(), adding: false });
-    }
     chooseDetectedModel();
-    // Another line chosen: its editor stays closed until Modifier.
-    if ($('detected-model').value === id) $('model-paths').open = false;
   }
   return $('detected-model').value === id;
 }
 function chooseDetectedModel() {
-  const item = state.detectedModels.find(item => item.id === $('detected-model').value);
-  if (!item) return;
-  const previous = JSON.parse(state.modelDraftBaseline || '{}');
-  const edited = ['name', 'modelPath', 'projectorPath'].some(key => modelDraft()[key] !== previous[key]);
-  if (edited && !confirm('Abandonner les modifications de ce LLM ?')) {
-    $('detected-model').value = previous.selection || '';
-    return;
-  }
-  loadModelDraft(item);
   settingsSearch.refresh();
   updateControls();
   renderLLMList();
 }
+/** What the page of a LLM shows: its name, its files, its memory and its computing, what can be done there. */
+function paintLLMPage() {
+  const item = state.modelAdding ? null : (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
+    facts = state.modelAdding ? null : state.llmFacts?.[llmServerId(item)];
+  const title = state.modelAdding ? $('llm-name').value.trim() || 'Nouveau LLM' : item?.name || '';
+  if ($('llm-page-title')) $('llm-page-title').textContent = title;
+  const values = state.modelAdding ? (state.llmNewValues ?? memoryOf(state.config)) : llmValues(item);
+  try {
+    tokenControls.setValues(values);
+    computeControls.setValues(values);
+  } catch {
+    // Values the page cannot show (written by hand): those of the configuration.
+    tokenControls.setValues(state.config);
+    computeControls.setValues(state.config);
+  }
+  // (0.6.657) A model Moodix places itself (Qwen4): « Carte graphique (automatique) », not « tout ».
+  const names = computeNames(Boolean(facts?.automatic));
+  for (const choice of $('compute-segments')?.children ?? [])
+    if (names[choice.dataset.value]) choice.textContent = names[choice.dataset.value];
+  $('remove-llm').hidden = state.modelAdding || !item || item.id === 'current';
+  updateControls();
+}
+/** The page of the LLM `id` opened (its line's icon Réglages). */
+function openLLMPage(id) {
+  const item = (state.detectedModels || []).find(entry => entry.id === id);
+  if (!item) return false;
+  if (state.llmPageId !== id || state.modelAdding) {
+    if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return false;
+    loadModelDraft(item);
+  }
+  paintLLMPage();
+  $('model-paths').open = true;
+  settingsPages?.open?.('ai', 'llm', { focus: true });
+  showPathEnds();
+  return true;
+}
+/** The paths of the files at their end in their fields: the name of the file is what is read. */
+function showPathEnds() {
+  for (const id of ['model-path', 'projector-path']) {
+    const field = $(id);
+    if (field && typeof field.scrollWidth === 'number') field.scrollLeft = field.scrollWidth;
+  }
+}
+/** Its memory or its computing changed in the page: kept for that LLM until « Enregistrer ». */
+function rememberLLMValues() {
+  let values;
+  try {
+    values = { ...tokenControls.values(), ...computeControls.values() };
+  } catch (error) {
+    // Said by « Enregistrer » (a number of layers that is none).
+    return error;
+  }
+  if (state.modelAdding) return void (state.llmNewValues = values);
+  const item = (state.detectedModels || []).find(entry => entry.id === state.llmPageId),
+    id = llmServerId(item);
+  if (!id) return;
+  state.llmDrafts ??= {};
+  if (sameMemory(values, state.llmValues?.[id] ?? memoryOf(state.config))) delete state.llmDrafts[id];
+  else state.llmDrafts[id] = values;
+}
+/** « Localiser un fichier .gguf » (Ajouter un LLM): the page of a new LLM, the file asked at once. */
 function addLLM() {
   if ($('add-llm').disabled) return;
   if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
   settingsSearch.reset();
-  $('detected-model').value = '';
   loadModelDraft(null, { adding: true });
+  state.llmNewValues = null;
+  paintLLMPage();
   $('model-paths').open = true;
+  settingsPages?.open?.('ai', 'llm', { focus: true });
   $('llm-name').focus();
   updateControls();
   renderLLMList();
+  // The file first: the rest of the page fills from it (its name from its folder).
+  $('model-pick')?.click?.();
 }
 function cancelLLM() {
   if (modelEditorDirty() && !confirm('Abandonner les modifications de ce LLM ?')) return;
@@ -2188,17 +2336,16 @@ function cancelLLM() {
     state.detectedModels.find(
       item => item.modelPath === state.config.modelPath && item.projectorPath === (state.config.projectorPath || ''),
     );
-  $('detected-model').value = current?.id || state.detectedModels[0]?.id || '';
   loadModelDraft(current || state.detectedModels[0]);
   $('model-paths').open = false;
+  settingsPages?.open?.('ai', '');
   updateControls();
   renderLLMList();
 }
-/** Takes a LLM off the list (`id`: a line of « Vos LLM », else the one chosen); its files stay. */
-async function removeLLM(id = $('detected-model').value) {
-  if (typeof id !== 'string') id = $('detected-model').value;
-  const chosen = id === $('detected-model').value;
-  if ((chosen && $('remove-llm').disabled) || state.operation || state.modelAdding || id === 'current') return;
+/** Takes a LLM off the list (`id`: the LLM of the page open, else that line); its files stay. */
+async function removeLLM(id = state.llmPageId) {
+  if (typeof id !== 'string') id = state.llmPageId;
+  if ($('remove-llm').disabled || state.operation || state.modelAdding || !id || id === 'current') return;
   const item = state.detectedModels.find(item => item.id === id);
   if (!item) return;
   if (
@@ -2221,9 +2368,20 @@ async function removeLLM(id = $('detected-model').value) {
     state.status = result.status;
     state.models = result.models;
     if (session === state.settingsSession && $('settings').open) {
-      applyModelLibrary(result);
+      // What was set for the others and not saved yet stays.
+      const kept = state.llmDrafts;
+      // The list as the server says it now; what each LLM holds of its own, as it was.
+      applyModelLibrary({
+        ...result,
+        settings: state.llmValues,
+        facts: state.llmFacts,
+        folders: state.llmFolders,
+        active: result.config?.modelPath ? state.llmActiveId : '',
+      });
+      state.llmDrafts = kept || {};
       settingsGuard.markPartSaved('llm');
       settingsSearch.refresh();
+      settingsPages?.open?.('ai', '', { focus: true });
     }
     contextMeter.schedule();
   } catch (error) {
@@ -2233,12 +2391,18 @@ async function removeLLM(id = $('detected-model').value) {
     await refreshStatus();
   }
 }
+/**
+ * « Enregistrer », for the LLMs: the name and the files edited in the page of a LLM (or of a new one) saved, then the
+ * LLM chosen by its round made the one of the chat. False when something stops it: the page says what.
+ */
 async function saveLLM({ withinSettingsSave = false } = {}) {
   if (!withinSettingsSave && ($('save-llm').disabled || state.operation)) return false;
   const session = state.settingsSession,
-    draft = modelDraft();
-  if (!draft.name.trim()) {
+    draft = modelDraft(),
+    edited = state.modelAdding || modelEditorDirty();
+  if (edited && !draft.name.trim()) {
     $('model-paths').open = true;
+    settingsPages?.open?.('ai', 'llm');
     $('llm-error').textContent = 'Indiquez un nom.';
     $('llm-error').hidden = false;
     $('llm-name').focus();
@@ -2249,37 +2413,71 @@ async function saveLLM({ withinSettingsSave = false } = {}) {
     updateControls();
   }
   $('llm-error').hidden = true;
+  let chosenId = $('detected-model').value;
   try {
-    const result = await (
-      await api('models/add', {
-        ...(draft.id ? { id: draft.id } : {}),
-        name: draft.name,
-        modelPath: draft.modelPath,
-        projectorPath: draft.projectorPath,
-      })
-    ).json();
-    state.models = result.models;
-    if (session === state.settingsSession && $('settings').open) state.modelEditId = result.profile.id;
-    const selected = await (await api('models/select', { id: result.profile.id })).json();
-    state.config = selected.config;
-    state.modelName = selected.modelName;
-    state.status = selected.status;
-    if (selected.warning || selected.status?.state === 'error')
-      throw Error(selected.warning || selected.status.error || 'Le modèle n’a pas démarré.');
-    if (session === state.settingsSession && $('settings').open) {
-      state.detectedModels = [
-        result.profile,
-        ...state.detectedModels.filter(item => item.id !== draft.id && item.id !== result.profile.id),
-      ];
-      const select = $('detected-model');
-      select.replaceChildren();
-      for (const item of state.detectedModels) {
-        const option = node('option', '', item.name);
-        option.value = item.id;
-        select.append(option);
+    if (edited) {
+      const result = await (
+        await api('models/add', {
+          ...(draft.id ? { id: draft.id } : {}),
+          name: draft.name,
+          modelPath: draft.modelPath,
+          projectorPath: draft.projectorPath,
+        })
+      ).json();
+      state.models = result.models;
+      const before = state.modelAdding ? '' : draft.page,
+        beforeId = before ? llmServerId({ id: before }) : '';
+      // Its own memory follows it under its new id (its files changed).
+      state.llmDrafts ??= {};
+      if (beforeId && beforeId !== result.profile.id && state.llmDrafts[beforeId]) {
+        state.llmDrafts[result.profile.id] = state.llmDrafts[beforeId];
+        delete state.llmDrafts[beforeId];
       }
-      select.value = result.profile.id;
-      loadModelDraft(result.profile);
+      if (state.modelAdding && state.llmNewValues) state.llmDrafts[result.profile.id] = state.llmNewValues;
+      if (state.modelAdding || before === chosenId) chosenId = result.profile.id;
+      if (session === state.settingsSession && $('settings').open) {
+        state.modelEditId = result.profile.id;
+        state.detectedModels = [
+          result.profile,
+          ...state.detectedModels.filter(item => item.id !== before && item.id !== result.profile.id),
+        ];
+        const select = $('detected-model');
+        select.replaceChildren();
+        for (const item of state.detectedModels) {
+          const option = node('option', '', item.name);
+          option.value = item.id;
+          select.append(option);
+        }
+        select.value = chosenId;
+        loadModelDraft(result.profile);
+      }
+    }
+    const chosen = (state.detectedModels || []).find(item => item.id === chosenId),
+      differs =
+        chosen &&
+        (chosen.modelPath !== (state.config.modelPath || '') ||
+          chosen.projectorPath !== (state.config.projectorPath || ''));
+    if (chosen && chosen.id !== 'current' && (differs || (edited && chosen.id === state.modelEditId))) {
+      // A LLM found in a folder is saved first, as its round chose it.
+      if (!state.models.some(item => item.id === chosen.id))
+        state.models = (
+          await (
+            await api('models/add', {
+              name: chosen.name,
+              modelPath: chosen.modelPath,
+              projectorPath: chosen.projectorPath,
+            })
+          ).json()
+        ).models;
+      const selected = await (await api('models/select', { id: chosen.id })).json();
+      state.config = selected.config;
+      state.modelName = selected.modelName;
+      state.status = selected.status;
+      state.llmActiveId = chosen.id;
+      if (selected.warning || selected.status?.state === 'error')
+        throw Error(selected.warning || selected.status.error || 'Le modèle n’a pas démarré.');
+    }
+    if (session === state.settingsSession && $('settings').open) {
       settingsGuard.markPartSaved('llm');
       $('model-paths').open = false;
       $('models-status').hidden = true;
@@ -2290,6 +2488,7 @@ async function saveLLM({ withinSettingsSave = false } = {}) {
   } catch (error) {
     if (session === state.settingsSession && $('settings').open) {
       $('model-paths').open = true;
+      settingsPages?.open?.('ai', 'llm');
       $('llm-error').textContent = error.message;
       $('llm-error').hidden = false;
     }
@@ -2398,6 +2597,8 @@ function openSettings() {
   void refreshToken();
   // (0.6.452) The dictation: its model, a download under way, its settings.
   void dictationUI.load();
+  // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
+  void state.llmAdd?.load();
   Promise.all([
     api('bootstrap').then(response => response.json()),
     workflowsUI.refresh(),
@@ -2453,25 +2654,36 @@ async function saveConfiguration() {
   try {
     // An API being written is saved (and chosen) first, as a local LLM being written is.
     if (state.remoteUI?.dirty() && !(await state.remoteUI.save())) return false;
-    const selectionChanged =
-      $('model-path').value !== (state.config.modelPath || '') ||
-      $('projector-path').value !== (state.config.projectorPath || '');
+    // (0.6.657) The LLM chosen by its round, the files of the one whose page was edited.
+    const chosen = (state.detectedModels || []).find(item => item.id === $('detected-model').value),
+      selectionChanged =
+        Boolean(chosen) &&
+        chosen.id !== 'current' &&
+        (chosen.modelPath !== (state.config.modelPath || '') ||
+          chosen.projectorPath !== (state.config.projectorPath || ''));
     if ((state.modelAdding || modelEditorDirty() || selectionChanged) && !(await saveLLM({ withinSettingsSave: true })))
       return false;
-    const config = {
-      enginePath: $('engine-path').value,
-      modelPath: state.config.modelPath,
-      projectorPath: state.config.projectorPath,
-      ...tokenControls.values(),
-      ...computeControls.values(),
-    };
+    // (0.6.657) The memory and the computing of each LLM, set in its page: those of the LLM the chat runs go to its
+    // engine as well.
+    const invalid = rememberLLMValues();
+    if (invalid) throw invalid;
+    const llms = { ...(state.llmDrafts || {}) },
+      config = {
+        enginePath: $('engine-path').value,
+        modelPath: state.config.modelPath,
+        projectorPath: state.config.projectorPath,
+        ...memoryOf(llms[state.llmActiveId] ?? state.llmValues?.[state.llmActiveId] ?? state.config),
+      };
     const saved = await (
       await api('settings', {
         config,
         instructions: $('global-instructions').value,
         generation: workflowsUI.values(),
+        ...(Object.keys(llms).length ? { llms } : {}),
       })
     ).json();
+    state.llmValues = { ...(state.llmValues || {}), ...llms };
+    state.llmDrafts = {};
     // The room (Interface) goes with the other preferences.
     await interfaceUI.save();
     // (0.6.452) The language, the place and the words of the dictation; its microphone, in this browser.
@@ -5542,6 +5754,8 @@ const settingsPages = setupSettingsPages({
     $('settings').dataset.page = page;
     if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
     if (panel === 'cloud') state.cloudUI?.shown(page);
+    // (0.6.656) « Vos LLM » shown: as many lines as its room holds.
+    if (panel === 'ai' && !page) scheduleLLMFit();
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
 });
@@ -6143,17 +6357,20 @@ const settingsGuard = setupSettingsGuard({
   saveButton: $('settings-save-close'),
   save: saveConfiguration,
   readDraft: () => ({
-    llm: modelDraft(),
+    // (0.6.657) The LLM chosen, and the files of the page of a LLM once edited (opening the page of another changes
+    // nothing); the memory and the computing set for each LLM.
+    llm: {
+      selection: $('detected-model').value,
+      adding: !!state.modelAdding,
+      edited: modelEditorDirty() ? modelDraft() : null,
+    },
+    llms: JSON.stringify(state.llmDrafts || {}),
     // An API being written, a key of Claude typed (remote-llm-ui.mjs): closing asks before they are
     // lost. Whether something changed, not what the editor holds: opened and left as it was, nothing is.
     api: state.remoteUI?.dirty() ?? false,
     fields: [
       'global-instructions',
       'engine-path',
-      'context-size',
-      'output-tokens',
-      'compute-mode',
-      'gpu-layers',
       'generation-enabled',
       'generation-auto',
       'generation-auto-video',
@@ -6196,6 +6413,16 @@ state.remoteUI = setupRemoteModels({
     renderLLMList();
     // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud.
     state.cloudUI?.render();
+    // The editor of a server at an address saved or left: back to the tab.
+    if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) settingsPages.open('ai', '');
+  },
+  // (0.6.656) The icon Réglages of a service in « Vos LLM »: its card (« Vos comptes ») ; of a server at an address:
+  // its editor, in its sub-page.
+  onAccount: id => openAccounts(id),
+  onAddress: item => {
+    $('api-remove').hidden = !item;
+    state.addressItem = item;
+    settingsPages?.open?.('ai', 'adresse', { focus: true });
   },
 });
 /**
@@ -6214,6 +6441,27 @@ state.cloudUI = setupCloudSettings({
   onGo: name => settingsTabs.select(name, { focus: true }),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
+/** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
+state.llmAdd = setupLlmAdd({
+  $,
+  api,
+  node,
+  icon,
+  onAccount: id => openAccounts(id),
+  onAddress: preset => state.remoteUI?.openAddress(preset),
+  // Downloaded: « Vos LLM » finds it.
+  onDone: () =>
+    void api('models')
+      .then(response => response.json())
+      .then(library => $('settings').open && applyModelLibrary(library))
+      .catch(() => {}),
+});
+/** (0.6.656) « Vos comptes » (the cards of ChatGPT, Claude, OpenRouter), the one of `id` in sight. */
+function openAccounts(id) {
+  settingsPages?.open?.('ai', 'compte', { focus: true });
+  const index = ['chatgpt', 'claude', 'openrouter'].indexOf(id);
+  $('llm-accounts')?.children?.[index]?.scrollIntoView?.({ block: 'nearest' });
+}
 const contextMeter = setupContextMeter({
   $,
   api,
@@ -6294,7 +6542,15 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       const result = await (
         await api('files/choose', { kind, initialPath: $(id).value }, { signal: controller.signal })
       ).json();
-      if (!controller.signal.aborted && $('settings').open && result.path) $(id).value = result.path;
+      if (!controller.signal.aborted && $('settings').open && result.path) {
+        $(id).value = result.path;
+        // (0.6.659) A new LLM takes the name of the folder of its file, as the list names those it finds.
+        if (kind === 'model' && state.modelAdding && !$('llm-name').value.trim()) {
+          $('llm-name').value = result.path.split(/[\\/]/).slice(-2, -1)[0] || '';
+          $('llm-page-title').textContent = $('llm-name').value || 'Nouveau LLM';
+        }
+        showPathEnds();
+      }
     } catch (error) {
       if (!controller.signal.aborted && $('settings').open) {
         $('config-error').textContent = error.message;
@@ -6314,6 +6570,30 @@ $('add-llm').onclick = addLLM;
 $('save-llm').onclick = () => saveLLM();
 $('cancel-llm').onclick = cancelLLM;
 $('remove-llm').onclick = removeLLM;
+// (0.6.656) « Vos LLM » by pages: the two arrows, and Page précédente / suivante in the list.
+$('llm-page-prev').onclick = () => turnLLMPage(-1);
+$('llm-page-next').onclick = () => turnLLMPage(1);
+$('llm-list').addEventListener('keydown', event => {
+  const step = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
+  if (step && turnLLMPage(step)) {
+    event.preventDefault();
+    $('llm-list').querySelector('button')?.focus();
+  }
+});
+globalThis.addEventListener?.('resize', () => scheduleLLMFit());
+// (0.6.657) The memory and the computing of the LLM whose page is open, kept for it as they change.
+for (const id of ['context-size', 'output-tokens', 'gpu-layers'])
+  $(id).addEventListener('input', () => rememberLLMValues());
+$('compute-segments').addEventListener('click', () => queueMicrotask(() => rememberLLMValues()));
+$('llm-name').addEventListener('input', () => {
+  if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';
+});
+$('llm-stop').onclick = () => toggleEngine(true);
+$('api-remove').onclick = async () => {
+  const item = state.addressItem;
+  if (!item || (await state.remoteUI?.remove(item.id)) === false) return;
+  if (!state.remoteUI?.editing?.()) settingsPages?.open?.('ai', '');
+};
 $('settings-update-install').onclick = installUpdate;
 // (0.6.651) The round button of the bottom left: Moodix looks for a version at once (16/11 removed it; 05/12 wants it).
 $('settings-update-check').onclick = () => void checkUpdates({ refresh: true });
