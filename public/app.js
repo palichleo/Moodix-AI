@@ -167,17 +167,23 @@ function modelLoading(
   let timer = null,
     since = 0;
   const tick = () => {
-    const seconds = Math.floor((performance.now() - since) / 1000);
-    label.textContent = `Le modèle se charge · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const seconds = Math.floor((performance.now() - since) / 1000),
+      // (0.6.630) How far it is, when the engine can tell (the share of what it takes on the card that is
+      // there), and what it says of a model that will be slow on this computer, in place of the line.
+      { progress, notice } = state.status ?? {};
+    label.textContent =
+      `Le modèle se charge · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` +
+      (Number.isInteger(progress) ? ` · ${progress} %` : '');
+    if (!line.classList.contains('is-failed')) line.textContent = notice || waiting;
   };
   return {
     show() {
       if (timer) return;
       since = performance.now();
+      line.textContent = waiting;
       tick();
       timer = setInterval(tick, 1000);
       view.article.querySelector('.message-header')?.append(label);
-      line.textContent = waiting;
       view.body.replaceChildren(line);
     },
     stop() {
