@@ -2348,6 +2348,43 @@ try {
           document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Que créer ?'`),
       { within: 1500 },
     );
+    // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
+    // says so (« Que voulez-vous faire ? »), the dictation is the microphone alone. The room has neither the light of
+    // the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its neutral halo at the top,
+    // its grain.
+    await run(
+      'Archives : rien de cliqué en arrivant, le micro seul, la lumière neutre',
+      async () => {
+        if (!(await click('#library-open'))) return false;
+        await wait(600);
+        return click('#agent-open');
+      },
+      () =>
+        js(`(() => {
+          const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
+            root = document.documentElement,
+            before = root.dataset.lighting;
+          root.dataset.lighting = 'irisee';
+          const iris = shown('.room-iris');
+          root.dataset.lighting = before;
+          return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
+            && !document.querySelector('#library-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
+            && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
+            && !iris && shown('.room-archives') && shown('.room-grain');
+        })()`),
+      { within: 1500 },
+    );
+    await run(
+      'Archives : Échap replie la petite fenêtre',
+      async () => {
+        await js(`document.getElementById('prompt').focus()`);
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+      },
+      () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
+      { within: 1500 },
+    );
   }
   async function stillInPlace() {
     const viewport = (width, height) =>

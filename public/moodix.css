@@ -8037,6 +8037,36 @@ html:not([data-theme='light']) {
     transition: none;
   }
 }
+/* (0.6.620) La lumière des Archives : on y juge des couleurs. Ni la lumière de la dernière prise, ni l'irisée (même
+   choisie), ni les halos de l'accent, ni le vignettage ; le fond de la salle, le grain et le tramage restent, avec un
+   très léger halo neutre en haut : ivoire à 3,5 % au plus, en cosinus sur dix paliers, sans flou (« Dégradés sans
+   bandes »). */
+.room-archives {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 300px;
+  display: none;
+  background: radial-gradient(
+    ellipse 50% 100% at 50% 0%,
+    rgba(238, 232, 222, 0.035) 0%,
+    rgba(238, 232, 222, 0.0341) 7%,
+    rgba(238, 232, 222, 0.0317) 14%,
+    rgba(238, 232, 222, 0.0278) 21%,
+    rgba(238, 232, 222, 0.0229) 28%,
+    rgba(238, 232, 222, 0.0175) 35%,
+    rgba(238, 232, 222, 0.0121) 42%,
+    rgba(238, 232, 222, 0.0072) 49%,
+    rgba(238, 232, 222, 0.0033) 56%,
+    rgba(238, 232, 222, 0.0009) 63%,
+    transparent 70%
+  );
+}
+:root body[data-view='library'] .room-archives {
+  display: block;
+}
+:root body[data-view='library'] :is(.room-veil, .room-glow, .room-halos, .room-reel, .room-iris, .room-vignette) {
+  display: none;
+}
 /* Le vignettage, en S : 0,55 avec plusieurs sources, 0,32 avec une, 0,18 discret. */
 .room-vignette {
   position: absolute;

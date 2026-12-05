@@ -6246,10 +6246,14 @@ function showLibrary({ project } = {}) {
       const held = state.status?.toolJob && (!state.historyDirty || state.work?.conversationId === state.conversationId);
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
+        const arriving = state.view !== 'library';
         state.view = 'library';
         state.libraryProject = project ?? state.libraryProject ?? 'all';
         delete document.body.dataset.chat;
         projectUI.render();
+        // (0.6.620) Nothing is clicked in the Archives as one arrives: the dictation is the microphone alone (the take
+        // looked at in the Studio is no longer on screen). A take opened here becomes the one looked at, as before.
+        if (arriving) state.corner?.looked(null);
         void libraryUI.show({ project });
       });
     } catch (error) {
