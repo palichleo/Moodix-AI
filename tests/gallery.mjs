@@ -353,3 +353,47 @@ test('video kind persists; timestamped reduced frames stay in session memory', a
     /vidéo|video|time|image/i,
   );
 });
+
+test('(0.6.613) the star and the opinion of a take: kept with it, kept when saved again, never invented', async t => {
+  const { historyDir } = await fixture(t);
+  const run = record({
+    outputs: [
+      { source: { filename: 'a.png', subfolder: 'boats/2026', type: 'output' } },
+      { source: { filename: 'b.png', subfolder: 'boats/2026', type: 'output' } },
+    ],
+  });
+  const gallery = new Gallery({ historyDir });
+  await gallery.put(run, { persist: true });
+  const marked = await gallery.mark(run.conversationId, run.id, 1, { favorite: true, opinion: 'like' });
+  assert.deepEqual(marked.outputs.map(output => [output.favorite, output.opinion]), [
+    [undefined, undefined],
+    [true, 'like'],
+  ]);
+  // On the disk, read again by another object; saved again without them, the take keeps them.
+  const again = new Gallery({ historyDir });
+  assert.deepEqual((await again.get(run.conversationId, run.id)).outputs[1], {
+    ...run.outputs[1],
+    favorite: true,
+    opinion: 'like',
+  });
+  await again.put(run, { persist: true });
+  assert.deepEqual((await again.get(run.conversationId, run.id)).outputs[1].opinion, 'like');
+  // Taken back: none.
+  const plain = await gallery.mark(run.conversationId, run.id, 1, { favorite: false, opinion: null });
+  assert.deepEqual(plain.outputs[1], run.outputs[1]);
+  // Only what the window says: a star, « J'aime », « Je n'aime pas ».
+  await assert.rejects(gallery.mark(run.conversationId, run.id, 0, { opinion: 'love' }), /Avis invalide/);
+  await assert.rejects(gallery.mark(run.conversationId, run.id, 0, { favorite: 'yes' }), /Favori invalide/);
+  await assert.rejects(gallery.mark(run.conversationId, run.id, 2, { favorite: true }), /Sortie introuvable/);
+  await assert.rejects(gallery.mark(run.conversationId, run.id, -1, { favorite: true }), /Index de sortie invalide/);
+  // A manifest written by hand: only those two words of the opinion are read.
+  const hand = record({ outputs: [{ source: run.outputs[0].source, favorite: 'oui', opinion: 'love' }] });
+  await gallery.put(hand, { persist: true });
+  assert.deepEqual((await gallery.get(hand.conversationId, hand.id)).outputs[0], { source: run.outputs[0].source });
+  // History off: the copy in memory is the take.
+  const memory = record();
+  await gallery.put(memory);
+  const disliked = await gallery.mark(memory.conversationId, memory.id, 0, { opinion: 'dislike' });
+  assert.equal(disliked.outputs[0].opinion, 'dislike');
+  assert.equal((await gallery.get(memory.conversationId, memory.id)).outputs[0].opinion, 'dislike');
+});

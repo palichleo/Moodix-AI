@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setupAssets } from '../public/assets-ui.mjs';
+import {
+  SHARED_BARS,
+  barsInSight,
+  barsOffset,
+  childrenOf,
+  conversationsOf,
+  fitted,
+  givenWord,
+  roleWord,
+  takeKey,
+  takesOf,
+  windowScale,
+} from '../public/media-window.mjs';
 class Element {
   constructor(tag = 'div', className = '', text = '') {
     Object.assign(this, {
@@ -36,9 +49,29 @@ class Element {
     ]);
   }
   append(...children) {
+    for (const child of children) child.parent?.children && child.remove();
+    for (const child of children) child.parent = this;
     this.children.push(...children);
   }
+  prepend(...children) {
+    for (const child of children) child.parent = this;
+    this.children.unshift(...children);
+  }
+  // (0.6.612) Put before this one in its parent (a bar drawn again at the head of the row).
+  before(...children) {
+    const parent = this.parent;
+    if (!parent) return;
+    for (const child of children) child.parent?.children && child.remove();
+    for (const child of children) child.parent = parent;
+    parent.children.splice(parent.children.indexOf(this), 0, ...children);
+  }
+  remove() {
+    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
+    this.parent = null;
+    this.removed = true;
+  }
   replaceChildren(...children) {
+    for (const child of children) child.parent = this;
     this.children = [...children];
   }
   setAttribute(name, value) {
@@ -68,8 +101,36 @@ class Element {
     return false;
   }
 }
-// (0.6.598) `gallery(route, options)`: the originals of the takes, as the server gives them.
-async function fixture(t, { gallery = null } = {}) {
+/**
+ * (0.6.610) What a line of the panel says: its text, or for the pieces of a take (small pictures with their number,
+ * which go to the line) the numbers of their takes, « PRISE 2, PRISE 3 », as the line said them before.
+ */
+const said = item =>
+  item.className === 'media-pieces'
+    ? item.children
+        .map(chip => chip.children[1].textContent)
+        .map(number => (number === '·' ? 'Une création' : 'PRISE ' + number))
+        .join(', ')
+    : item.className.includes('has-copy')
+      ? item.children[0].textContent
+      : item.className === 'media-lines'
+        ? item.children.map(line => line.textContent).join('\n')
+        : item.textContent;
+/** The lines of a list of the panel, by their name. */
+const linesOf = list => {
+  const texts = list.children.map(said);
+  return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
+};
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+/**
+ * (0.6.598) `gallery(route, options)`: the originals of the takes, as the server gives them. (0.6.611) `projects`: the
+ * takes of each project as /api/project-gallery lists them ({ [project]: runs }); `describe`: where a take was made.
+ * (0.6.612) `actions`: what the bar of the actions does (app.js); `verbs`: what GET /api/tools/actions says.
+ */
+async function fixture(
+  t,
+  { gallery = null, projects = null, describe = () => null, actions = null, verbs = null } = {},
+) {
   const previous = globalThis.document,
     html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     nodes = new Map([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element()]));
@@ -92,6 +153,8 @@ async function fixture(t, { gallery = null } = {}) {
       frames: [],
       originalUrl: '/original',
       previewUrl: '/preview',
+      reference: 3,
+      label: '#ref3',
     },
   ];
   const calls = [],
@@ -113,7 +176,12 @@ async function fixture(t, { gallery = null } = {}) {
       stored.push(record);
       return Response.json(record);
     }
-    if (gallery && route.startsWith('gallery/')) return gallery(route, options);
+    if (projects && route.startsWith('project-gallery/')) {
+      const project = decodeURIComponent(route.slice('project-gallery/'.length).split('?')[0]);
+      return Response.json({ runs: structuredClone(projects[project] ?? []) });
+    }
+    if (gallery && route.startsWith('gallery/')) return gallery(route, options, body);
+    if (verbs && route === 'tools/actions') return Response.json(verbs);
     throw Error('Unexpected ' + route);
   };
   const state = { resourceWorking: false };
@@ -121,9 +189,11 @@ async function fixture(t, { gallery = null } = {}) {
     api,
     state,
     node: (...args) => new Element(...args),
-    icon: () => new Element('svg'),
+    icon: name => Object.assign(new Element('svg'), { icon: name }),
     notice: text => notices.push(text),
     prepare: async file => ({ mime: file.type, width: 1, height: 1, frames: [] }),
+    describe,
+    actions,
   });
   await ui.refresh();
   return { ui, $, calls, state, notices };
@@ -136,7 +206,10 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
   assert.equal(kept.id, 'two');
   const upload = calls.find(call => call.route === 'resources/upload');
   assert.equal(upload.options.headers['X-Resource-Project'], 'p');
-  assert.deepEqual(calls.at(-1).body, { id: 'two', patch: { prepared: { mime: 'image/png', width: 1, height: 1, frames: [] } } });
+  assert.deepEqual(calls.at(-1).body, {
+    id: 'two',
+    patch: { prepared: { mime: 'image/png', width: 1, height: 1, frames: [] } },
+  });
   assert.equal(ui.resource('two').id, 'two');
   assert.equal(state.resourceWorking, false);
   // Busy (a reply, a generation): nothing is kept meanwhile.
@@ -146,62 +219,583 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
   assert.equal(await ui.flush(), true);
   assert.equal(ui.hasDraft(), false);
 });
-test('output details expose full prompts, workflow, seed and available parameters', async t => {
-  const { ui, $ } = await fixture(t);
+
+// ------------------------------------------------------------------ (0.6.611) the window of a take
+test('(0.6.611) the window keeps its size: 1 240 × 720, made smaller in the same proportions', () => {
+  // The four sizes of the page it must hold in (plan § 2), and a large one.
+  assert.equal(windowScale(1440, 900), 1);
+  assert.equal(windowScale(1912, 948), 1);
+  assert.equal(windowScale(1280, 720).toFixed(3), '0.956');
+  assert.equal(windowScale(1168, 788).toFixed(3), '0.916');
+  // Never smaller than 0,6: the window scrolls then.
+  assert.equal(windowScale(500, 300), 0.6);
+  // The take at its format in the zone of 680 × 608, centred: a square, 16:9, 9:16.
+  assert.deepEqual(fitted(1), { width: 608, height: 608 });
+  assert.deepEqual(fitted(16 / 9), { width: 680, height: 383 });
+  assert.deepEqual(fitted(9 / 16), { width: 342, height: 608 });
+  assert.deepEqual(fitted(0), { width: 680, height: 608 });
+});
+
+test('(0.6.611) the bars of a conversation: the newest at the left; beyond 24, a row of 28 px that slides', () => {
+  const run = (id, at, takes) => ({
+    id,
+    conversationId: 'c',
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, at)).toISOString(),
+    outputs: takes.map(take => ({ source: { filename: id + take }, take })),
+  });
+  // A run of two outputs: the newest output first; an output removed or whose file is gone left out.
+  const other = { ...run('x', 7, [9]), conversationId: 'd' },
+    runs = [run('old', 1, [1]), run('new', 9, [4, 5]), run('mid', 5, [2, 3]), other];
+  runs[2].outputs[1].gone = true;
+  assert.deepEqual(takesOf(runs, 'c').map(entry => entry.take), [5, 4, 2, 1]);
+  assert.equal(takesOf(runs, 'c')[0].key, takeKey(runs[1], 1));
+  assert.deepEqual(conversationsOf(runs), ['c', 'd']);
+  // Up to 24 they share the row; beyond, the take shown in the middle (340 px), the row never leaving an empty end.
+  assert.equal(SHARED_BARS, 24);
+  assert.equal(barsOffset(86, 0), 0);
+  assert.equal(barsOffset(86, 48), 340 - (48 * 32 + 14));
+  assert.equal(barsOffset(86, 85), 680 + 4 - 86 * 32);
+  // Only those in sight and two more each side: a thirty at most, whatever the count.
+  for (const [count, at] of [[86, 48], [400, 0], [400, 199], [400, 399], [5000, 2500]]) {
+    const { first, last } = barsInSight(count, barsOffset(count, at));
+    assert.ok(first <= at && at <= last, `${count} ${at}`);
+    assert.ok(last - first + 1 <= 31, `${count} ${at}: ${last - first + 1}`);
+  }
+  // The words of a piece by its role.
+  assert.equal(roleWord('start_image', 'video'), 'Image de début');
+  assert.equal(roleWord('source_image', 'object'), 'Image de départ');
+  assert.equal(roleWord('source_image', 'image'), 'Image agrandie');
+  assert.equal(roleWord('msr_image', 'video'), 'Sujet');
+  assert.equal(roleWord('mask_image', 'image'), 'Entrée');
+});
+
+test('(0.6.611) an image: where it was made, « PRISE n » in its cartouche, its prompt, its lines', async t => {
+  const opened = [];
+  const { ui, $ } = await fixture(t, {
+    describe: record =>
+      record.conversationId === 'conversation'
+        ? { project: 'Space', title: 'Est-ce que tu es là ?', projectId: 'space', open: () => opened.push(record.id) }
+        : null,
+  });
   const record = {
     id: 'run',
     conversationId: 'conversation',
-    workflowName: 'Portrait workflow',
+    workflowName: 'Bruitages (MOSS-SoundEffect v2)',
     prompt: 'A full prompt with details',
     createdAt: '2026-01-02T12:00:00Z',
-    parameters: { seed: 42, width: 1024, height: 768 },
-    outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 12 }],
+    parameters: {
+      seed: 42,
+      width: 1024,
+      height: 1024,
+      pipeline: 'krea2',
+      steps: 8,
+      cfg: 4.5,
+      denoise: 1,
+      generation_time: { total_ms: 28000, prepare_ms: 2000, engine_ms: 26000 },
+      replay_args: { prompt: 'x' },
+      native_components: ['a'],
+    },
+    outputs: [
+      {
+        source: { filename: 'result.png', subfolder: 'image' },
+        analysisDataUrl: 'data:image/png;base64,AA==',
+        take: 12,
+      },
+    ],
   };
-  const list = [{ ...record, id: 'newer' }, record, { ...record, id: 'older' }];
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
+  await ui.viewOutput(record, 0, new Blob(['x'.repeat(1500000)], { type: 'image/png' }));
   assert.equal($('original-dialog').open, true);
-  // Its head (capture 33): « PRISE 12 · IMAGE » and « 2 / 3 »; ‹ › to the takes beside it.
-  assert.equal($('media-title').textContent, 'PRISE 12 · IMAGE');
-  assert.equal($('media-position').textContent, '2 / 3');
-  assert.deepEqual([$('media-prev').hidden, $('media-next').hidden], [false, false]);
-  // The next one, then back: where it stands follows the take shown, not the one first opened.
-  $('media-next').onclick();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal($('media-position').textContent, '3 / 3');
-  assert.equal($('media-next').hidden, true);
-  $('media-prev').onclick();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal($('media-position').textContent, '2 / 3');
-  // The prompt whole, with Copier; then Modèle, Format, Résolution, Seed, Date and how long it took.
-  assert.equal($('media-prompt').textContent, record.prompt);
-  const texts = $('media-metadata').children.map(item => item.textContent);
-  assert.deepEqual(texts.filter((_, at) => at % 2 === 0), ['Modèle', 'Format', 'Résolution', 'Seed', 'Date', 'Temps de génération']);
-  assert.ok(texts.includes(record.workflowName));
-  assert.ok(texts.includes('42'));
-  assert.ok(texts.includes('1024 × 768'));
-  // The rest under « Plus de détails »: its file, its id, its parameters.
-  const more = $('media-more-list').children.map(item => item.textContent);
-  assert.ok(more.includes('result.png'));
-  assert.ok(more.includes('run'));
-  assert.ok(more.some(text => text.includes('1024')));
-  assert.match($('media-error').textContent, /Aperçu compressé/);
-  $('original-close').onclick();
-  assert.equal($('original-dialog').open, false);
+  // Its head: « Space / Est-ce que tu es là ? » (a click opens the conversation), « PRISE 12 » in its cartouche.
+  const where = $('media-conversation');
+  assert.equal(where.hidden, false);
+  assert.deepEqual(where.children.slice(1).map(item => item.textContent), ['Space', '/', 'Est-ce que tu es là ?']);
+  assert.equal(where.children[0].icon, 'bubble');
+  assert.equal($('media-take').textContent, 'PRISE 12');
+  assert.equal($('original-name').textContent, 'Prise 12');
+  // Its prompt whole, Copier beside it; nothing written on the take.
+  assert.deepEqual([$('media-prompt').textContent, $('media-prompt-row').hidden], [record.prompt, false]);
+  // The essential: the short name of the model (its whole name in its bubble), its format and its size on one line.
+  const meta = linesOf($('media-metadata'));
+  assert.deepEqual(Object.keys(meta), ['Modèle', 'Format', 'Date']);
+  assert.equal(meta['Modèle'], 'Bruitages');
+  assert.equal($('media-metadata').children[1].title, 'Bruitages (MOSS-SoundEffect v2)');
+  assert.equal(meta['Format'], '1:1 · 1024 × 1024');
+  // « Plus de détails », folded: Seed (copied by its button), its time (its parts in its bubble), the settings of its
+  // model in words, its file (« PNG · 1,4 Mo », its place in its bubble). Never its JSON, nor a denoise at 1.
+  assert.equal($('media-more-list').hidden, true);
+  $('media-more-toggle').onclick();
+  assert.deepEqual([$('media-more-list').hidden, $('media-more-toggle').attributes['aria-expanded']], [false, 'true']);
+  const more = linesOf($('media-more-list'));
+  assert.deepEqual(Object.keys(more), ['Seed', 'Temps de génération', 'Étapes', 'Guidage', 'Fichier']);
+  assert.deepEqual(
+    [more['Seed'], more['Temps de génération'], more['Étapes'], more['Guidage']],
+    ['42', '28 s', '8', '4,5'],
+  );
+  assert.equal(more['Fichier'], 'PNG · 1,4 Mo');
+  const items = $('media-more-list').children;
+  assert.equal(items[3].title, 'Préparation 2 s · Moteur 26 s');
+  assert.equal(items.at(-1).title, 'image/result.png');
+  assert.equal(items[1].children[1].attributes['aria-label'], 'Copier la seed');
+  // Another take: « Plus de détails » stays as it was left.
+  await ui.viewOutput({ ...record, id: 'other' }, 0, new Blob(['y'], { type: 'image/png' }));
+  assert.equal($('media-more-list').hidden, false);
+  where.onclick();
+  assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
 
-// (0.6.477, B32, B33) Its caption, « Boîtes · 3 », each of its boxes under « Plus de détails », its eye.
-test('(0.6.477) the page of a take made with boxes', async t => {
+test('(0.6.611) the bars of its conversation; ‹ › and ← → go through it, then to the next one', async t => {
+  const run = (conversationId, id, minute, take) => ({
+    id,
+    conversationId,
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + take,
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters: { width: 1024, height: 1024 },
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  // Conversation A, the newest: takes 9, 8, 7; B, older: 5 and 4.
+  const runs = [
+    run('a', 'a9', 30, 9),
+    run('a', 'a8', 20, 8),
+    run('a', 'a7', 10, 7),
+    run('b', 'b5', 5, 5),
+    run('b', 'b4', 4, 4),
+  ];
+  const titles = { a: 'Des phares', b: 'Une forêt' };
+  const { ui, $ } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: record => ({ project: 'P', title: titles[record.conversationId], projectId: 'p', open() {} }),
+  });
+  const dialog = $('original-dialog'),
+    press = key => dialog.listeners.keydown.forEach(fn => fn({ key, target: dialog, preventDefault() {} })),
+    bars = () => $('media-bars-row').children,
+    lit = () => bars().findIndex(bar => bar.marks.has('is-shown')),
+    shown = () => $('media-take').textContent;
+  // Opened from a list that has the middle take alone: its bar alone, then the three of its conversation.
+  await ui.viewOutput(runs[1], 0, undefined, { list: () => [runs[1]], at: () => 0 });
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 9', 'Prise 8', 'Prise 7']);
+  assert.equal(lit(), 1);
+  assert.deepEqual(
+    bars().map(bar => [bar.marks.has('is-before'), bar.tabIndex]),
+    [
+      [true, -1],
+      [false, 0],
+      [false, -1],
+    ],
+  );
+  assert.equal(bars()[1].attributes['aria-current'], 'true');
+  assert.deepEqual(
+    [$('media-prev').attributes['aria-label'], $('media-next').attributes['aria-label']],
+    ['Prise précédente', 'Prise suivante'],
+  );
+  // ›: to the older take; at the end of the conversation, › says the next one and its name, under its chevron.
+  press('ArrowRight');
+  await tick();
+  assert.deepEqual([shown(), lit()], ['PRISE 7', 2]);
+  assert.equal($('media-next').attributes['aria-label'], 'Conversation suivante : Une forêt');
+  assert.deepEqual($('media-next-note').children.map(item => item.textContent), ['Conversation suivante', 'Une forêt']);
+  // Past it: the newest take of the next conversation, the bars its own.
+  $('media-next').onclick();
+  await tick();
+  assert.equal(shown(), 'PRISE 5');
+  assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 5', 'Prise 4']);
+  assert.equal($('media-prev').attributes['aria-label'], 'Conversation précédente : Des phares');
+  // The last of all: › says and does nothing, its column still there (a click on it never closes the window).
+  press('ArrowRight');
+  await tick();
+  assert.equal(shown(), 'PRISE 4');
+  assert.deepEqual(
+    [$('media-next').attributes['aria-disabled'], $('media-next').marks.has('is-none'), $('media-next').tabIndex],
+    ['true', true, -1],
+  );
+  $('media-next').onclick();
+  assert.equal(shown(), 'PRISE 4');
+  for (const name of ['pointerdown', 'click'])
+    dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: $('media-next'), detail: 1 }));
+  assert.equal(dialog.open, true);
+  // ‹ back across the conversations: the oldest take of the newer one.
+  press('ArrowLeft');
+  press('ArrowLeft');
+  await tick();
+  assert.equal(shown(), 'PRISE 7');
+  // A bar pressed opens its take.
+  bars()[0].onclick();
+  await tick();
+  assert.equal(shown(), 'PRISE 9');
+  // A click beside the window closes it.
+  for (const name of ['pointerdown', 'click'])
+    dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: $('media-box'), detail: 1 }));
+  assert.equal(dialog.open, false);
+});
+
+test('(0.6.611) a conversation of 400 takes: bars of 28 px, about thirty in the page', async t => {
+  const runs = Array.from({ length: 400 }, (_, at) => ({
+    id: 'r' + at,
+    conversationId: 'big',
+    workflowName: 'Krea 2',
+    prompt: 'Planche ' + at,
+    createdAt: new Date(Date.UTC(2026, 11, 5, 0, 0, 400 - at)).toISOString(),
+    parameters: {},
+    outputs: [{ source: { filename: at + '.png' }, take: 400 - at }],
+  }));
+  const { ui, $ } = await fixture(t, {
+    projects: { inbox: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+  });
+  await ui.viewOutput(runs[199], 0, new Blob(['x'], { type: 'image/png' }));
+  await tick();
+  await tick();
+  const drawn = $('media-bars-row').children;
+  assert.equal($('media-bars').marks.has('is-sliding'), true);
+  assert.ok(drawn.length <= 31 && drawn.length >= 20, String(drawn.length));
+  assert.equal($('media-bars-row').style['--bars-offset'], barsOffset(400, 199) + 'px');
+  const shown = drawn.find(bar => bar.marks.has('is-shown'));
+  assert.deepEqual([shown.attributes['aria-label'], shown.style['--bar-at']], ['Prise 201', '199']);
+  // One more to the right: the row slides by one bar, still about thirty in the page.
+  const right = { key: 'ArrowRight', target: $('original-dialog'), preventDefault() {} };
+  $('original-dialog').listeners.keydown.forEach(fn => fn(right));
+  await tick();
+  assert.equal($('media-bars-row').style['--bars-offset'], barsOffset(400, 200) + 'px');
+  assert.ok($('media-bars-row').children.length <= 31);
+  $('original-dialog').close();
+});
+
+test('(0.6.611) « Vient de »: a small picture each with its number and its role', async t => {
+  // A take made from a start image, an end image and three subjects: five pieces that go to the line; each opens its
+  // take. One that is not among those shown is read from its conversation, once.
+  const read = [];
+  const made = (n, conversationId = 'conversation') => ({
+    id: 'take-' + n,
+    conversationId,
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + n,
+    parameters: {},
+    outputs: [{ source: { filename: n + '.png' }, thumbUrl: '/thumb/' + n, take: n }],
+  });
+  const { ui, $ } = await fixture(t, {
+    gallery: route => {
+      read.push(route);
+      const runs = [made(4, 'elsewhere'), made(5, 'elsewhere')];
+      return route.includes('?') ? Response.json({ runs }) : new Response('png');
+    },
+  });
+  const from = (role, n, conversation) => ({
+      role,
+      output_id: 'take-' + n,
+      ...(conversation ? { output_conversation: conversation } : {}),
+    }),
+    shown = {
+      id: 'shown',
+      conversationId: 'conversation',
+      mediaType: 'video',
+      workflowName: 'LTX 2.5',
+      prompt: 'Un phare',
+      createdAt: '2026-12-05T10:00:00Z',
+      parameters: {
+        seed: 7,
+        width: 1344,
+        height: 768,
+        references: [
+          from('start_image', 1),
+          from('end_image', 2),
+          from('msr_image', 3),
+          from('msr_image', 4, 'elsewhere'),
+          from('msr_image', 5, 'elsewhere'),
+        ],
+      },
+      outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 9 }],
+    },
+    list = [shown, made(1), made(2), made(3)];
+  await ui.viewOutput(shown, 0, undefined, { list: () => list, at: () => 0 });
+  for (let n = 0; n < 4; n++) await tick();
+  const [title, pieces] = $('media-lineage').children;
+  assert.equal(title.textContent, 'Vient de');
+  assert.equal(said(pieces), 'PRISE 1, PRISE 2, PRISE 3, PRISE 4, PRISE 5');
+  const chips = pieces.children;
+  assert.deepEqual(
+    chips.map(chip => [chip.children[0].src, chip.children[2].children.at(-1).textContent, chip.disabled]),
+    [
+      ['/thumb/1', 'Image de début', false],
+      ['/thumb/2', 'Image de fin', false],
+      ['/thumb/3', 'Sujet', false],
+      ['/thumb/4', 'Sujet', false],
+      ['/thumb/5', 'Sujet', false],
+    ],
+  );
+  assert.deepEqual(
+    [chips[0].title, chips[0].attributes['aria-label']],
+    ['Prise 1 · Image de début', 'Ouvrir la prise 1 (Image de début)'],
+  );
+  // The icon of its kind before its role.
+  assert.equal(chips[0].children[2].children[0].icon, 'image');
+  // Read once, for the two subjects of the other conversation.
+  assert.deepEqual(read.filter(route => route.startsWith('gallery/elsewhere?')), ['gallery/elsewhere?images=0']);
+  // A click opens the take of the piece: the subject of the other conversation, its own window.
+  chips[3].onclick();
+  await tick();
+  assert.equal($('media-take').textContent, 'PRISE 4');
+  // Each part of the panel stays within its width: the pieces go to the line (moodix.css).
+  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
+  const body = css.slice(css.indexOf('#original-dialog .media-panel-body {')).replace(/\r/g, '').split('\n');
+  assert.deepEqual(body.slice(1, 4), ['  flex: 1 1 auto;', '  min-height: 0;', '  overflow-x: hidden;']);
+  assert.match(css, /#original-dialog \.media-rows > dd\.media-pieces \{\r?\n  flex-wrap: wrap;/);
+  $('original-dialog').close();
+});
+
+test('(0.6.611) the words of what a take was made from: « Sujet », never « Référence » (0.6.190)', async t => {
+  const { ui, $ } = await fixture(t);
+  const made = (n, mediaType = 'image') => ({
+    id: 'take-' + n,
+    conversationId: 'conversation',
+    mediaType,
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + n,
+    parameters: {},
+    outputs: [{ source: { filename: n + '.png' }, take: n }],
+  });
+  const list = [made(1), made(2), made(3), made(5, 'video')];
+  const open = async (workflowName, references, mediaType = 'video', pipeline = '') => {
+    const shown = {
+      id: 'shown',
+      conversationId: 'conversation',
+      mediaType,
+      workflowName,
+      prompt: 'Un phare',
+      createdAt: '2026-11-21T10:00:00Z',
+      parameters: { seed: 7, width: 1344, height: 768, references, pipeline },
+      outputs: [
+        mediaType === 'video'
+          ? { source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 9 }
+          : { source: { filename: 'image.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 9 },
+      ],
+    };
+    const blob = new Blob(['x'], { type: 'image/png' });
+    await ui.viewOutput(shown, 0, blob, { list: () => [shown, ...list], at: () => 0 });
+    const chips = $('media-lineage').children[1]?.children ?? [];
+    return chips.map(chip => `${chip.children[2].children.at(-1).textContent} ${chip.children[1].textContent}`);
+  };
+  const from = (role, n) => ({ role, output_id: 'take-' + n });
+  let pieces = await open('LTX 2.5', [from('start_image', 1), from('msr_image', 2)]);
+  assert.deepEqual(pieces, ['Image de début 1', 'Sujet 2']);
+  pieces = await open('MiniMax H3 Omni', [from('reference_image', 2), from('reference_image', 3)]);
+  assert.deepEqual(pieces, ['Sujet 2', 'Sujet 3']);
+  pieces = await open('Wan 2.1 SCAIL-2', [from('driving_video', 5), from('reference_image', 2)], 'video', 'wan_scail2');
+  assert.deepEqual(pieces, ['Vidéo suivie 5', 'Personnage 2']);
+  // (0.6.612) The image Qwen-Image-Edit modifies, and the others it is given.
+  pieces = await open(
+    'Qwen-Image-Edit',
+    [from('edit_image', 1), from('reference_image', 2)],
+    'image',
+    'qwen_image_edit',
+  );
+  assert.deepEqual(pieces, ['Image modifiée 1', 'Image de référence 2']);
+  assert.deepEqual(await open('Krea 2', [from('img2img', 3)], 'image'), ['Image modifiée 3']);
+  assert.deepEqual(await open('Upscale SeedVR2', [from('source_image', 1)], 'image', 'seedvr2'), ['Image agrandie 1']);
+  assert.deepEqual(await open('Interpoler', [from('source_video', 5)], 'video', 'rife'), ['Vidéo de départ 5']);
+  assert.deepEqual(await open('Autre', [from('mask_image', 1)], 'image'), ['Entrée 1']);
+  $('original-dialog').close();
+});
+
+test('(0.6.611) a clip: its length, its player over it, the full screen too, at its format', async t => {
+  const { ui, $ } = await fixture(t);
+  const take = parameters => ({
+    id: 'run',
+    conversationId: 'conversation',
+    mediaType: 'video',
+    workflowName: 'LTX 2.5',
+    prompt: 'Un escalier au-dessus des nuages',
+    createdAt: '2026-11-18T18:12:00Z',
+    parameters: {
+      ...{ seed: 7, width: 1088, height: 1920, frames: 593, fps: 24, pipeline: 'ltx25', stage: 'final', audio: true },
+      ...parameters,
+    },
+    outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 44 }],
+  });
+  await ui.viewOutput(take({ generation_time: { total_ms: 125400, prepare_ms: 3100, engine_ms: 122300 } }), 0);
+  const meta = linesOf($('media-metadata'));
+  assert.deepEqual(Object.keys(meta), ['Modèle', 'Format', 'Durée', 'Date']);
+  assert.deepEqual([meta['Format'], meta['Durée']], ['9:16 · 1088 × 1920', '24.71 S']);
+  const more = linesOf($('media-more-list'));
+  assert.deepEqual(
+    [more['Temps de génération'], more['Version'], more['Images par seconde'], more['Son']],
+    ['2 min 05 s', 'Vidéo finale', '24', 'Gardé'],
+  );
+  // At its format in the zone, its player over it, the ▶ of its bar and the full screen too.
+  const size = $('media-frame').style;
+  assert.deepEqual([size['--frame-width'], size['--frame-height']], ['345px', '608px']);
+  const player = $('take-player');
+  assert.equal(player.hidden, false);
+  const bar = player.children[1];
+  assert.deepEqual(
+    bar.children.map(item => item.className),
+    ['take-player-small', 'take-player-seek', 'take-player-time', 'take-player-sound', 'take-player-whole'],
+  );
+  assert.equal(bar.children.at(-1).attributes['aria-label'], 'Plein écran');
+  assert.equal($('original-video').src, '/clip.mp4');
+  // A take of before: the engine's time alone was kept, said as such, never as the whole of it.
+  await ui.viewOutput(take({ generation_duration_ms: 116300 }), 0);
+  assert.equal(linesOf($('media-more-list'))['Temps du moteur'], '1 min 56 s');
+  // (0.6.141) A clip continued: « Durée » is that of its file, the clip it continues counted.
+  await ui.viewOutput(take({ frames: 241, continuation: { overlapFrames: 9, sourceFrames: 121, newFrames: 232 } }), 0);
+  assert.equal(linesOf($('media-metadata'))['Durée'], '14.71 S');
+  // Nothing measured: said so.
+  await ui.viewOutput(take({}), 0);
+  assert.equal(linesOf($('media-more-list'))['Temps de génération'], 'Non mesuré');
+  $('original-dialog').close();
+  assert.equal(player.hidden, true);
+});
+
+test('(0.6.611) a sound: its wave on the scene is a slider, its time and its ▶ in the bar under it', async t => {
+  const { ui, $ } = await fixture(t);
+  const sound = {
+    id: 'sound',
+    conversationId: 'conversation',
+    mediaType: 'audio',
+    workflowName: 'Bruitages (MOSS-SoundEffect v2)',
+    prompt: 'son de mouche',
+    createdAt: '2026-12-04T23:01:00Z',
+    parameters: { seed: 5, seconds: 10, pipeline: 'moss_sfx', guidance_scale: 4 },
+    outputs: [{ source: { filename: 'mouche.wav', subfolder: 'son' }, originalUrl: '/mouche.wav', take: 63 }],
+  };
+  await ui.viewOutput(sound, 0);
+  assert.deepEqual(Object.keys(linesOf($('media-metadata'))), ['Modèle', 'Durée', 'Date']);
+  assert.equal(linesOf($('media-metadata'))['Durée'], '10.00 S');
+  assert.equal($('media-stage').dataset.media, 'audio');
+  const wave = $('media-wave');
+  assert.deepEqual(
+    [wave.hidden, wave.attributes.role, wave.attributes['aria-label']],
+    [false, 'slider', 'Position dans le son'],
+  );
+  assert.equal(wave.children[0].children.length, 120);
+  // In the bar: the time at the left, the round ▶ in the middle.
+  const bar = $('media-take-actions');
+  assert.equal(bar.marks.has('is-sound'), true);
+  assert.deepEqual(bar.children.slice(0, 2).map(item => item.className), ['media-sound-time', 'media-sound-play']);
+  assert.equal(bar.children[1].attributes['aria-label'], 'Lire');
+  assert.equal(linesOf($('media-more-list'))['Guidage'], '4');
+  // Another take: the wave and its controls go.
+  await ui.viewOutput({ ...sound, mediaType: 'image', id: 'image' }, 0, new Blob(['x'], { type: 'image/png' }));
+  assert.deepEqual([wave.hidden, bar.marks.has('is-sound'), wave.children.length], [true, false, 0]);
+  $('original-dialog').close();
+});
+
+test('(0.6.611) the prompt: long, folded at seven lines; short, no button; an object, none', async t => {
+  const { ui, $ } = await fixture(t);
+  const take = (id, prompt, mediaType = 'image') => ({
+    id,
+    conversationId: 'conversation',
+    mediaType,
+    workflowName: 'Krea 2',
+    prompt,
+    createdAt: '2026-01-02T12:00:00Z',
+    parameters: { seed: 1, width: 1024, height: 1024 },
+    outputs: [{ source: { filename: id + '.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 19 }],
+  });
+  const more = $('media-prompt-more'),
+    fold = $('media-prompt-fold'),
+    row = $('media-prompt-row'),
+    blob = () => new Blob(['x'], { type: 'image/png' });
+  // A long prompt: taller than seven lines of 23 px (what the page measures).
+  Object.assign($('media-prompt'), { scrollHeight: 456 });
+  await ui.viewOutput(take('long', 'The clip starts on the supplied vertical view. '.repeat(12)), 0, blob());
+  assert.deepEqual([fold.hidden, row.marks.has('is-folded')], [false, true]);
+  assert.deepEqual([more.attributes['aria-expanded'], more.attributes['aria-label']], ['false', 'Lire tout le prompt']);
+  more.onclick();
+  assert.deepEqual(
+    [row.marks.has('is-folded'), row.marks.has('is-open'), fold.marks.has('is-open')],
+    [false, true, true],
+  );
+  assert.deepEqual([more.attributes['aria-expanded'], more.attributes['aria-label']], ['true', 'Réduire le prompt']);
+  // Left open, another take comes folded.
+  await ui.viewOutput(take('again', 'Another long one. '.repeat(30)), 0, blob());
+  assert.equal(more.attributes['aria-expanded'], 'false');
+  // A short prompt: no button.
+  Object.assign($('media-prompt'), { scrollHeight: 23 });
+  await ui.viewOutput(take('short', 'A fox.'), 0, blob());
+  assert.deepEqual([fold.hidden, row.marks.has('is-folded')], [true, false]);
+  // An object in 3D, an upscale: no block of prompt at all.
+  await ui.viewOutput({ ...take('object', 'Objet 3D · #ref18', 'object'), parameters: { detail: 'normal' } }, 0);
+  assert.equal(row.hidden, true);
+  await ui.viewOutput({ ...take('big', 'Agrandissement · PRISE 3'), parameters: { pipeline: 'seedvr2' } }, 0, blob());
+  assert.equal(row.hidden, true);
+  $('original-dialog').close();
+});
+
+test('(0.6.611) « Plus de détails » in words, model by model: never the JSON, nor the inside of a model', async t => {
+  const { ui, $ } = await fixture(t);
+  const take = (parameters, mediaType = 'image', prompt = 'Un phare') => ({
+    id: 'run',
+    conversationId: 'conversation',
+    mediaType,
+    workflowName: 'X',
+    prompt,
+    createdAt: '2026-11-21T10:00:00Z',
+    parameters: { seed: 7, width: 1024, height: 1024, ...parameters },
+    outputs: [{ source: { filename: 'image.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
+  });
+  const more = () => linesOf($('media-more-list')),
+    blob = () => new Blob(['x'], { type: 'image/png' });
+  // Krea 2: « Prompt enrichi » and « Enrichir le prompt » (0.6.198); a denoise only with an image to modify.
+  const enriched = { expandPrompt: true, expanded_prompt: 'A white lighthouse at dusk.' };
+  await ui.viewOutput(
+    take({ pipeline: 'krea2', ...enriched, denoise: 0.6, references: [{ role: 'img2img', output_id: 'x' }] }),
+    0,
+    blob(),
+  );
+  let shown = more();
+  assert.deepEqual(
+    [shown['Prompt enrichi (utilisé pour l’image)'], shown['Enrichir le prompt'], shown['Débruitage']],
+    ['A white lighthouse at dusk.', 'Activé', '0,6'],
+  );
+  const labels = Object.keys(shown);
+  assert.ok(!labels.some(label => /amélioré|enhance|Paramètres|Identifiant/i.test(label)), labels.join(' | '));
+  await ui.viewOutput(take({ pipeline: 'krea2', expandPrompt: false, denoise: 1 }), 0, blob());
+  shown = more();
+  assert.deepEqual(
+    [shown['Prompt enrichi (utilisé pour l’image)'], shown['Enrichir le prompt'], shown['Débruitage']],
+    [undefined, 'Désactivé', undefined],
+  );
+  // LoRA: one a line, each whole in its bubble.
+  const styles = [
+    { name: 'styles\\70sSCiFiKrea2Raw.safetensors', strength: 0.8 },
+    { name: 'krea2_detail_slider.safetensors', strength: 1 },
+  ];
+  await ui.viewOutput(take({ pipeline: 'krea2', styles }), 0, blob());
+  assert.equal(more()['LoRA'], '70sSCiFiKrea2Raw · 0,8\nkrea2_detail_slider · 1');
+  const lora = $('media-more-list').children.find(item => item.className === 'media-lines');
+  assert.deepEqual(lora.children.map(line => line.title), ['70sSCiFiKrea2Raw · 0,8', 'krea2_detail_slider · 1']);
+  // TRELLIS.2: its quality, its texture, its steps and its guidance; « Finesse » in the essential.
+  const trellis = { pipeline: 'trellis2', quality: 512, texture: 2048, steps: 12, cfg: 7.5, detail: 'max' };
+  await ui.viewOutput(take(trellis, 'object'), 0);
+  assert.deepEqual(Object.keys(linesOf($('media-metadata'))), ['Modèle', 'Finesse', 'Date']);
+  assert.equal(linesOf($('media-metadata'))['Finesse'], 'Maximale');
+  shown = more();
+  assert.deepEqual(
+    [shown['Qualité'], shown['Texture'], shown['Étapes'], shown['Guidage']],
+    ['512', '2048 px', '12', '7,5'],
+  );
+  // (0.6.211) A camera: its line, and the sentence added to the prompt.
+  const camera = { move: 'dolly_in', speed: 'slow' };
+  await ui.viewOutput(take({ pipeline: 'ltx25', camera, camera_prompt: 'The camera slowly moves in.' }, 'video'), 0);
+  shown = more();
+  assert.deepEqual(
+    [shown['Caméra'], shown['Ajouté au prompt (caméra)']],
+    ['Travelling avant, lent', 'The camera slowly moves in.'],
+  );
+  // (0.6.244) A clip filmed again from another camera.
+  const refilm = { camera: { azimuth: 30, elevation: 10, distance: 1 } };
+  await ui.viewOutput(take({ pipeline: 'ltx25_refilm', refilm }, 'video'), 0);
+  assert.deepEqual([more()['Caméra changée'], 'Ajouté au prompt (caméra)' in more()], ['Fixe, 30° · 10°', false]);
+  $('original-dialog').close();
+});
+
+// (0.6.477, B32, B33) Its caption, each of its boxes under « Plus de détails », its eye.
+test('(0.6.477) the window of a take made with boxes: its caption, its boxes in words, its eye', async t => {
   const { ui, $ } = await fixture(t);
   const { layoutBoxes, layoutPrompt } = await import('../public/layout-boxes.mjs');
-  // (The elements of this page are taken away as the browser takes them: the eye of the take before goes.)
-  const remove = Element.prototype.remove;
-  Element.prototype.remove = function () {
-    this.removed = true;
-  };
-  t.after(() => {
-    if (remove) Element.prototype.remove = remove;
-    else delete Element.prototype.remove;
-  });
   const title = { label: 'text', caption: 'Large dark-blue uppercase title.', text: 'EXPLORE' },
     boxes = layoutBoxes([
       { x: 0.25, y: 0.0625, w: 0.5, h: 0.125, ...title },
@@ -216,558 +810,46 @@ test('(0.6.477) the page of a take made with boxes', async t => {
       workflowName: 'MOSS Image',
       prompt,
       createdAt: '2026-11-21T14:51:00Z',
-      parameters: { seed: 418920355, width: 1024, height: 1024, replay_args: { prompt, seed: 418920355 } },
+      parameters: {
+        ...{ seed: 418920355, width: 1024, height: 1024, pipeline: 'moss' },
+        replay_args: { prompt, seed: 418920355 },
+      },
       outputs: [{ source: { filename: 'moss.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 6 }],
     },
     blob = () => new Blob(['x'], { type: 'image/png' });
-  // The lines of a list of the page: [its name, its value], as they are read.
-  const pairs = id =>
-    $(id).children.reduce((all, item, at) => {
-      if (at % 2) all.at(-1).push(item.textContent);
-      else all.push([item.textContent]);
-      return all;
-    }, []);
   await ui.viewOutput(record, 0, blob());
   // Its prompt is its caption, and « Copier » copies it; never the JSON.
-  assert.deepEqual([$('media-prompt').textContent, $('media-copy').hidden], ['A minimalist travel poster.', false]);
-  // B32: « Boîtes : 3 », after « Résolution ».
-  const lines = pairs('media-metadata'),
-    names = ['Modèle', 'Format', 'Résolution', 'Seed', 'Date', 'Temps de génération'];
-  assert.deepEqual(lines.map(([name]) => name), [...names.slice(0, 3), 'Boîtes', ...names.slice(3)]);
-  assert.deepEqual(lines[3], ['Boîtes', '3']);
-  // B33: under « Plus de détails », first a line for each box (its type, its words, its description), then their
-  // prompt as the model read it; « Paramètres » without that JSON a second time.
-  const more = pairs('media-more-list'),
-    nbsp = String.fromCharCode(0xa0);
-  assert.deepEqual(more.slice(0, 4), [
-    ['Boîte 1 · Texte', `«${nbsp}EXPLORE${nbsp}» · Large dark-blue uppercase title.`],
-    ['Boîte 2 · Objet', 'A flat blue mountain illustration.'],
-    ['Boîte 3 · Personnage', 'A small hiker with a red backpack.'],
-    ['Prompt des boîtes (lu par le modèle)', prompt],
-  ]);
-  const [, settings] = more.find(([name]) => name === 'Paramètres');
-  assert.deepEqual(JSON.parse(settings), { width: 1024, height: 1024, replay_args: { seed: 418920355 } });
-  // Its eye at the top right of the picture, over the stage at its size: pressed, the three boxes in thin lines.
-  const eyes = () => $('media-stage').children.filter(child => child.className === 'take-eye' && !child.removed),
-    [eye] = eyes(),
-    button = eye.children.at(-1);
-  assert.equal(eyes().length, 1);
+  assert.equal($('media-prompt').textContent, 'A minimalist travel poster.');
+  // Its boxes under « Plus de détails »: their number, each in words, then their prompt as the model read it.
+  const nbsp = String.fromCharCode(0xa0),
+    more = linesOf($('media-more-list'));
+  assert.equal(more['Boîtes'], '3');
   assert.deepEqual(
-    [button.className, button.attributes['aria-label'], button.attributes['aria-pressed'], button.title],
     [
-      'take-eye-button',
-      'Ce que le modèle a reçu',
-      'true',
-      'Ce que le modèle a reçu : les 3 boîtes. Cliquez pour voir l’image seule.',
+      more['Boîte 1 · Texte'],
+      more['Boîte 2 · Objet'],
+      more['Boîte 3 · Personnage'],
+      more['Prompt des boîtes (lu par le modèle)'],
+    ],
+    [
+      `«${nbsp}EXPLORE${nbsp}» · Large dark-blue uppercase title.`,
+      'A flat blue mountain illustration.',
+      'A small hiker with a red backpack.',
+      prompt,
     ],
   );
-  const place = line => [line.className, ...['left', 'top', 'width', 'height'].map(side => line.style[side])];
-  assert.deepEqual(eye.children.slice(0, -1).map(place), [
-    ['take-eye-box', '25%', '6.25%', '50%', '12.5%'],
-    ['take-eye-box', '31.25%', '31.25%', '37.5%', '50%'],
-    ['take-eye-box', '6.25%', '62.5%', '12.5%', '18.75%'],
-  ]);
-  // Another take, made without boxes: the eye of this one goes, nor « Boîtes » nor lines of boxes.
-  const plain = { ...record, id: 'plain', prompt: 'a cat', parameters: { seed: 1, width: 1024, height: 1024 } };
-  await ui.viewOutput(plain, 0, blob());
-  assert.deepEqual([eye.removed, eyes().length], [true, 0]);
-  assert.deepEqual(pairs('media-metadata').map(([name]) => name), names);
-  assert.equal(pairs('media-more-list').some(([name]) => /^(Boîte|Prompt des boîtes)/.test(name)), false);
-  // A video is never read for boxes.
-  const clip = { ...record, id: 'clip', mediaType: 'video', outputs: [{ source: { filename: 'c.mp4' }, take: 7 }] };
-  await ui.viewOutput(clip, 0);
-  assert.deepEqual([eyes().length, pairs('media-metadata').some(([name]) => name === 'Boîtes')], [0, false]);
-  $('original-close').onclick();
-  assert.equal(eye.removed, true);
+  // Its eye over the take: pressed, the three boxes in thin lines.
+  const eyes = () => $('media-frame').children.filter(child => child.className === 'take-eye' && !child.removed),
+    [eye] = eyes();
+  assert.equal(eyes().length, 1);
+  assert.equal(eye.children.at(-1).attributes['aria-label'], 'Ce que le modèle a reçu');
+  // Another take, made without boxes: the eye of this one goes.
+  await ui.viewOutput({ ...record, id: 'plain', prompt: 'a cat', parameters: { seed: 1 } }, 0, blob());
+  assert.deepEqual([eye.removed, eyes().length, 'Boîtes' in linesOf($('media-more-list'))], [true, 0, false]);
+  $('original-dialog').close();
 });
 
-test('the archive viewer steps between the numbered outputs of one generation', async t => {
-  const { ui, $ } = await fixture(t);
-  const record = { id: 'batch', conversationId: 'c1', outputs: [
-    { source: { filename: 'one.png' }, take: 7 },
-    { source: { filename: 'two.png' }, take: 8 },
-  ] };
-  const list = [0, 1].map(outputIndex => ({ ...record, outputIndex }));
-  await ui.viewOutput(list[0], 0, undefined, { list: () => list, at: () => 0 });
-  $('media-next').onclick();
-  assert.equal($('media-title').textContent, 'PRISE 8 · IMAGE');
-  assert.equal($('media-position').textContent, '2 / 2');
-  $('media-prev').onclick();
-  assert.equal($('media-title').textContent, 'PRISE 7 · IMAGE');
-});
-
-test('the arrow that had the focus gone (the first take, the last): the take itself takes it, the keys still move', async t => {
-  const { ui, $ } = await fixture(t),
-    record = {
-      id: 'run',
-      conversationId: 'conversation',
-      workflowName: 'Workflow',
-      prompt: 'Prompt',
-      parameters: {},
-      outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 2 }],
-    },
-    list = [{ ...record, id: 'newer' }, record, { ...record, id: 'older' }],
-    dialog = $('original-dialog'),
-    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
-    press = key => dialog.listeners.keydown.forEach(fn => fn({ key, target: document.activeElement }));
-  // As in a page: what is hidden no longer has the focus, the page has it (seen in Brave: read after
-  // the arrow was hidden, `activeElement` was already the body).
-  let focused = dialog;
-  const body = new Element('body');
-  Object.defineProperty(document, 'activeElement', { get: () => (focused.hidden ? body : focused), set: element => (focused = element) });
-  dialog.focus = () => (focused = dialog);
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
-  // ‹ clicked (it has the focus) up to the first take: hidden there. Its focus fell on the page,
-  // and the keys of the keyboard no longer reached the window of the take.
-  document.activeElement = $('media-prev');
-  $('media-prev').onclick();
-  await tick();
-  assert.equal($('media-position').textContent, '1 / 3');
-  assert.equal($('media-prev').hidden, true);
-  assert.equal(document.activeElement, dialog);
-  press('ArrowRight');
-  await tick();
-  assert.equal($('media-position').textContent, '2 / 3');
-  // An arrow that stays shown keeps the focus it has.
-  document.activeElement = $('media-prev');
-  $('media-next').onclick();
-  await tick();
-  assert.equal($('media-position').textContent, '3 / 3');
-  assert.equal($('media-next').hidden, true);
-  assert.equal(document.activeElement, $('media-prev'));
-  // › with the focus, on the last take: the same.
-  $('media-prev').onclick();
-  await tick();
-  document.activeElement = $('media-next');
-  $('media-next').onclick();
-  await tick();
-  assert.equal($('media-next').hidden, true);
-  assert.equal(document.activeElement, dialog);
-  $('original-close').onclick();
-});
-
-test('› clicked up to the last take then once more at the same place: the take stays open; its margins still close it', async t => {
-  const { ui, $ } = await fixture(t),
-    record = {
-      id: 'run',
-      conversationId: 'conversation',
-      workflowName: 'Workflow',
-      prompt: 'Prompt',
-      parameters: {},
-      outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 2 }],
-    },
-    list = [{ ...record, id: 'newer' }, record, { ...record, id: 'older' }],
-    dialog = $('original-dialog'),
-    layout = { classList: { contains: name => name === 'media-details-layout' } },
-    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
-    // A press and its click at one point, on the window itself unless said otherwise.
-    press = (x, y, target = dialog) => {
-      for (const name of ['pointerdown', 'click']) dialog.listeners[name].forEach(fn => fn({ clientX: x, clientY: y, target }));
-    };
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
-  // The window is 500 px wide and high here: › stands 4 px from its right edge, at mid-height.
-  $('media-next').onclick();
-  await tick();
-  assert.equal($('media-next').hidden, true);
-  // › is no longer there: the click falls on the padding of the window, where it stood.
-  press(476, 250);
-  press(458, 268);
-  assert.equal(dialog.open, true);
-  // The same for ‹, back at the first take.
-  $('media-prev').onclick();
-  await tick();
-  $('media-prev').onclick();
-  await tick();
-  assert.equal($('media-prev').hidden, true);
-  press(24, 250);
-  assert.equal(dialog.open, true);
-  // The place of an arrow that is shown is not a margin either (a click between its edge and its picture).
-  press(476, 250);
-  assert.equal(dialog.open, true);
-  // Above the arrow, the margin of the window closes the take, as the grid around the take does.
-  press(476, 120);
-  assert.equal(dialog.open, false);
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
-  press(120, 250, layout);
-  assert.equal(dialog.open, false);
-  // Outside the window, at the height of the arrows: closed too.
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
-  dialog.getBoundingClientRect = () => ({ left: 100, top: 0, right: 500, bottom: 500 });
-  press(60, 250);
-  assert.equal(dialog.open, false);
-});
-
-test('where ‹ and › stand is read from the arrows themselves while they are shown: a change of their style is followed', async t => {
-  const { ui, $ } = await fixture(t),
-    record = {
-      id: 'run',
-      conversationId: 'conversation',
-      workflowName: 'Workflow',
-      prompt: 'Prompt',
-      parameters: {},
-      outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 2 }],
-    },
-    list = [{ ...record, id: 'newer' }, record, { ...record, id: 'older' }],
-    dialog = $('original-dialog'),
-    tick = () => new Promise(resolve => setTimeout(resolve, 0)),
-    press = (x, y) => {
-      for (const name of ['pointerdown', 'click']) dialog.listeners[name].forEach(fn => fn({ clientX: x, clientY: y, target: dialog }));
-    };
-  // As if moodix.css had changed: 56 px wide and high, 20 px from a side of the window (500 px
-  // wide and high here), where it said 40 px and 4 px.
-  let box = { left: 0, top: 0, right: 500, bottom: 500 };
-  const arrow = from => () => {
-    const left = from === 'left' ? box.left + 20 : box.right - 76,
-      top = (box.top + box.bottom) / 2 - 28;
-    return { left, right: left + 56, top, bottom: top + 56, width: 56, height: 56 };
-  };
-  dialog.getBoundingClientRect = () => box;
-  $('media-prev').getBoundingClientRect = arrow('left');
-  $('media-next').getBoundingClientRect = arrow('right');
-  await ui.viewOutput(record, 0, undefined, { list: () => list, at: () => 1 });
-  $('media-next').onclick();
-  await tick();
-  assert.equal($('media-next').hidden, true);
-  // Where › stood, 4 px more around: not a margin (the 48 px and 24 px of before stopped at 452 and 274).
-  press(430, 250);
-  press(478, 280);
-  assert.equal(dialog.open, true);
-  // The window moved since: counted from its sides and the middle of its height, not from where
-  // the arrow was on the screen.
-  box = { left: 100, top: 100, right: 600, bottom: 600 };
-  press(530, 350);
-  assert.equal(dialog.open, true);
-  press(430, 250);
-  assert.equal(dialog.open, false);
-  // Beside where it stood, the margin of the window closes the take as before.
-  await ui.viewOutput(list[2], 0, undefined, { list: () => list, at: () => 2 });
-  press(510, 350);
-  assert.equal(dialog.open, false);
-  // ‹ too, from its own side.
-  await ui.viewOutput(list[0], 0, undefined, { list: () => list, at: () => 0 });
-  assert.equal($('media-prev').hidden, true);
-  press(178, 350);
-  assert.equal(dialog.open, true);
-  press(190, 350);
-  assert.equal(dialog.open, false);
-});
-
-test('the file of a take opened is said with its sub-folder of the output folder; it is downloaded under its name alone', async t => {
-  const { ui, $ } = await fixture(t),
-    take = source => ({
-      id: 'run',
-      conversationId: 'conversation',
-      workflowName: 'Workflow',
-      prompt: 'Prompt',
-      parameters: {},
-      outputs: [{ source, width: 1024, height: 1024 }],
-    }),
-    file = () => {
-      const more = $('media-more-list').children.map(item => item.textContent);
-      return more[more.indexOf('Fichier') + 1];
-    },
-    saved = [],
-    click = Element.prototype.click;
-  // The link « Télécharger » makes and clicks: the name it gives the file.
-  Element.prototype.click = function () {
-    saved.push(this.download);
-  };
-  t.after(() => {
-    Element.prototype.click = click;
-  });
-  // A take of today: in « image/ », « video/ » or « son/ » of the output folder.
-  await ui.viewOutput(take({ filename: 'Moodix_00012_.png', subfolder: 'image' }), 0, new Blob(['x'], { type: 'image/png' }));
-  assert.equal(file(), 'image/Moodix_00012_.png');
-  $('media-download').onclick();
-  assert.deepEqual(saved, ['Moodix_00012_.png']);
-  // A folder written as the disk writes it: one forward slash all the same.
-  await ui.viewOutput(take({ filename: 'clip.mp4', subfolder: 'video\\' }), 0, new Blob(['x'], { type: 'image/png' }));
-  assert.equal(file(), 'video/clip.mp4');
-  // A take of before the sub-folders: its name alone.
-  for (const source of [{ filename: 'ancien.png', subfolder: '' }, { filename: 'ancien.png' }]) {
-    await ui.viewOutput(take(source), 0, new Blob(['x'], { type: 'image/png' }));
-    assert.equal(file(), 'ancien.png');
-  }
-  $('original-close').onclick();
-});
-
-test('chat details reuse the displayed original blob and persisted original dimensions', async t => {
-  const { ui, $, calls } = await fixture(t),
-    original = new Blob(['Original'], { type: 'image/png' }),
-    record = {
-      id: 'run',
-      conversationId: 'conversation',
-      workflowName: 'Workflow',
-      prompt: 'Prompt',
-      createdAt: '2026-01-02T12:00:00Z',
-      parameters: {},
-      outputs: [{ source: { filename: 'original.png' }, width: 1448, height: 1448 }],
-    };
-  const count = calls.length;
-  await ui.viewOutput(record, 0, original);
-  assert.equal(calls.length, count);
-  assert.equal($('media-download').disabled, false);
-  assert.ok($('media-metadata').children.some(item => item.textContent === '1448 × 1448'));
-  assert.equal(await (await fetch($('original-image').src)).text(), 'Original');
-  $('original-close').onclick();
-});
-
-test('a take made with LoRAs of the user names them among its settings, by their file and their strength', async t => {
-  const { ui, $ } = await fixture(t);
-  const record = {
-    id: 'run',
-    conversationId: 'conversation',
-    workflowName: 'Krea 2',
-    prompt: 'un phare',
-    createdAt: '2026-01-02T12:00:00Z',
-    parameters: {
-      seed: 42,
-      width: 1024,
-      height: 1024,
-      styles: [
-        { name: 'styles\\70sSCiFiKrea2Raw.safetensors', strength: 0.8 },
-        { name: 'krea2_detail_slider.safetensors', strength: 1 },
-      ],
-    },
-    outputs: [{ source: { filename: 'result.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
-  };
-  await ui.viewOutput(record, 0, undefined, { list: () => [record], at: () => 0 });
-  const texts = $('media-metadata').children.map(item => item.textContent);
-  assert.deepEqual(texts.filter((_, at) => at % 2 === 0), ['Modèle', 'Format', 'Résolution', 'LoRA', 'Seed', 'Date', 'Temps de génération']);
-  assert.equal(texts[texts.indexOf('LoRA') + 1], '70sSCiFiKrea2Raw · 0,8\nkrea2_detail_slider · 1');
-});
-
-test('the window of a take names what it was made from by the role it played: « Sujet », no more « Référence » (0.6.190)', async t => {
-  // (0.6.190, capture 107) A subject is the case that receives a character, an object or a place. What a take
-  // modifies, enlarges or follows says so; a role the page does not know is an « Entrée », never a guess.
-  const { ui, $ } = await fixture(t);
-  const made = (n, mediaType = 'image') => ({
-    id: 'take-' + n,
-    conversationId: 'conversation',
-    mediaType,
-    workflowName: 'Krea 2',
-    prompt: 'Prise ' + n,
-    parameters: {},
-    outputs: [{ source: { filename: n + '.png' }, take: n }],
-  });
-  const list = [made(1), made(2), made(3), made(5, 'video')];
-  const lines = () => {
-    const texts = $('media-metadata').children.map(item => item.textContent);
-    return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
-  };
-  const open = async (workflowName, references, mediaType = 'video') => {
-    const shown = {
-      id: 'shown',
-      conversationId: 'conversation',
-      mediaType,
-      workflowName,
-      prompt: 'Un phare',
-      createdAt: '2026-11-21T10:00:00Z',
-      parameters: { seed: 7, width: 1344, height: 768, references },
-      outputs: [
-        mediaType === 'video'
-          ? { source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 9 }
-          : { source: { filename: 'image.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 9 },
-      ],
-    };
-    await ui.viewOutput(shown, 0, undefined, { list: () => [shown, ...list], at: () => 0 });
-    return lines();
-  };
-  const from = (role, n) => ({ role, output_id: 'take-' + n });
-  // LTX 2.5: its start image, then its subject.
-  let shown = await open('LTX 2.5', [from('start_image', 1), from('msr_image', 2)]);
-  assert.deepEqual([shown['Image de début'], shown['Sujet'], 'Référence' in shown], ['PRISE 1', 'PRISE 2', false]);
-  // MiniMax H3: its two subjects on one line.
-  shown = await open('MiniMax H3 Omni', [from('reference_image', 2), from('reference_image', 3)]);
-  assert.equal(shown['Sujet'], 'PRISE 2, PRISE 3');
-  // SCAIL-2: the video it follows, and who it puts in it.
-  shown = await open('Wan 2.1 SCAIL-2', [from('driving_video', 5), from('reference_image', 2)]);
-  assert.deepEqual([shown['Vidéo suivie'], shown['Sujet']], ['PRISE 5', 'PRISE 2']);
-  // Krea 2 modifies an image, SeedVR2 enlarges one: neither is a subject.
-  shown = await open('Krea 2', [from('img2img', 3)], 'image');
-  assert.deepEqual([shown['Image modifiée'], 'Sujet' in shown], ['PRISE 3', false]);
-  shown = await open('Upscale SeedVR2', [from('source_image', 1)], 'image');
-  assert.deepEqual([shown['Image agrandie'], 'Sujet' in shown], ['PRISE 1', false]);
-  // A role it does not know: an input, without a guess.
-  shown = await open('Autre', [from('mask_image', 1)], 'image');
-  assert.deepEqual([shown['Entrée'], 'Sujet' in shown, 'Référence' in shown], ['PRISE 1', false, false]);
-  $('original-close').onclick();
-});
-
-test('the window of a take says how long it took to make, apart from « Durée », the length of its clip (0.6.93)', async t => {
-  const { ui, $ } = await fixture(t);
-  const take = parameters => ({
-    id: 'run',
-    conversationId: 'conversation',
-    mediaType: 'video',
-    workflowName: 'LTX 2.5',
-    prompt: 'Un escalier au-dessus des nuages',
-    createdAt: '2026-11-18T18:12:00Z',
-    parameters: { seed: 7, width: 1088, height: 1920, frames: 593, fps: 24, ...parameters },
-    outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 44 }],
-  });
-  // Its lines as the window shows them, by their label.
-  const lines = id => {
-    const texts = $(id).children.map(item => item.textContent);
-    return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
-  };
-  await ui.viewOutput(take({ generation_time: { total_ms: 125400, prepare_ms: 3100, engine_ms: 122300 }, generation_duration_ms: 122300 }), 0);
-  let shown = lines('media-metadata');
-  assert.deepEqual(Object.keys(shown), ['Modèle', 'Format', 'Résolution', 'Durée', 'Seed', 'Date', 'Temps de génération']);
-  // How long it lasts, and how long it took to make: two lines, two ways of writing them.
-  assert.deepEqual([shown['Durée'], shown['Temps de génération']], ['24.71 S', '2 min 05 s']);
-  // Its detail under « Plus de détails »: what came before the engine, and the engine itself; not
-  // again among its other parameters.
-  const more = lines('media-more-list');
-  assert.deepEqual([more['Temps de préparation'], more['Temps du moteur']], ['3 s', '2 min 02 s']);
-  assert.doesNotMatch(more['Paramètres'], /generation_time/);
-  // A take of before: the engine's time alone was kept, said as such, never as the whole of it.
-  await ui.viewOutput(take({ generation_duration_ms: 116300, runner_duration_ms: 116300 }), 0);
-  shown = lines('media-metadata');
-  assert.deepEqual([shown['Temps du moteur'], shown['Temps de génération']], ['1 min 56 s', undefined]);
-  // (0.6.141) A clip continued: « Durée » is that of its file, the clip it continues counted (121
-  // frames, then 232 more: 14,71 s; « 10.04 S » was read from the 241 it generated).
-  await ui.viewOutput(take({ frames: 241, continuation: { overlapFrames: 9, sourceFrames: 121, newFrames: 232 } }), 0);
-  assert.equal(lines('media-metadata')['Durée'], '14.71 S');
-  // Nothing measured: said so.
-  await ui.viewOutput(take({}), 0);
-  assert.equal(lines('media-metadata')['Temps de génération'], 'Non mesuré');
-  $('original-close').onclick();
-});
-
-test('(0.6.198) the page of a take says « Prompt enrichi » and « Enrichir le prompt », as the Studio and the page of a model do', async t => {
-  // (Vérification du 21/11, C1 and C2) « Prompt amélioré (utilisé pour l’image) » and « Prompt enhance : Activé »
-  // under « Plus de détails ». Only an image is ever enriched (the text encoder of Krea 2 rewrites its prompt).
-  const { ui, $ } = await fixture(t);
-  const take = parameters => ({
-    id: 'run',
-    conversationId: 'conversation',
-    workflowName: 'Krea 2',
-    prompt: 'Un phare',
-    createdAt: '2026-11-21T10:00:00Z',
-    parameters: { seed: 7, width: 1024, height: 1024, ...parameters },
-    outputs: [{ source: { filename: 'image.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
-  });
-  const lines = () => {
-    const texts = $('media-more-list').children.map(item => item.textContent);
-    return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
-  };
-  await ui.viewOutput(take({ expandPrompt: true, expanded_prompt: 'A white lighthouse at dusk, its lamp lit.' }), 0);
-  let more = lines();
-  assert.deepEqual(
-    [more['Prompt enrichi (utilisé pour l’image)'], more['Enrichir le prompt']],
-    ['A white lighthouse at dusk, its lamp lit.', 'Activé'],
-  );
-  assert.ok(!Object.keys(more).some(label => /amélioré|enhance/i.test(label)), Object.keys(more).join(' | '));
-  await ui.viewOutput(take({ expandPrompt: false }), 0);
-  more = lines();
-  assert.deepEqual([more['Prompt enrichi (utilisé pour l’image)'], more['Enrichir le prompt']], [undefined, 'Désactivé']);
-  $('original-close').onclick();
-});
-
-test('the prompt of a take opened: cut, a round arrow shows it whole and folds it again; short, no arrow; folded again at another take', async t => {
-  const { ui, $ } = await fixture(t);
-  const take = (id, prompt) => ({
-    id,
-    conversationId: 'conversation',
-    workflowName: 'Krea 2',
-    prompt,
-    createdAt: '2026-01-02T12:00:00Z',
-    parameters: { seed: 1, width: 1024, height: 1024 },
-    outputs: [{ source: { filename: id + '.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 19 }],
-  });
-  const more = $('media-prompt-more'),
-    row = $('media-prompt-row'),
-    prompt = $('media-prompt');
-  // A long prompt: taller than the room its panel leaves it (what the page measures).
-  Object.assign(prompt, { scrollHeight: 456 });
-  Object.assign(row, { clientHeight: 100 });
-  const long = take('long', 'The clip starts on the supplied vertical view. '.repeat(12));
-  await ui.viewOutput(long, 0, undefined, { list: () => [long], at: () => 0 });
-  assert.equal(more.hidden, false);
-  assert.deepEqual([more.attributes['aria-expanded'], more.attributes['aria-label']], ['false', 'Voir tout le prompt']);
-  // The arrow shows it whole (the panel scrolls, its actions staying at its foot: moodix.css), then folds it.
-  more.onclick();
-  assert.deepEqual([more.hidden, more.attributes['aria-expanded'], more.attributes['aria-label']], [false, 'true', 'Replier le prompt']);
-  more.onclick();
-  assert.deepEqual([more.hidden, more.attributes['aria-expanded']], [false, 'false']);
-  // Left open, another take comes folded.
-  more.onclick();
-  await ui.viewOutput(long, 0, undefined, { list: () => [long], at: () => 0 });
-  assert.equal(more.attributes['aria-expanded'], 'false');
-  // A short prompt has the room it needs: no arrow.
-  Object.assign(prompt, { scrollHeight: 24 });
-  Object.assign(row, { clientHeight: 24 });
-  const short = take('short', 'A fox.');
-  await ui.viewOutput(short, 0, undefined, { list: () => [short], at: () => 0 });
-  assert.equal(more.hidden, true);
-  // The actions are a part of the panel that stays at its foot, the prompt the part that gives way.
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  assert.match(css, /#original-dialog \.media-information > \.media-actions \{\r?\n  position: sticky;\r?\n  bottom: 0;/);
-  assert.match(css, /#original-dialog \.media-information > \.media-prompt-row \{\r?\n  position: relative;\r?\n  flex: 0 1 auto;/);
-});
-
-test('(0.6.211) the window of a take names its camera after what it was made from, and says the sentence added to its prompt under « Plus de détails »', async t => {
-  // (LOTS.md, lot 14; capture 107) « Caméra : Travelling avant, lent ». Its prompt is shown as it was written: the
-  // sentence the application added after it for the camera is said apart, as the prompt enriched of an image is.
-  const { ui, $ } = await fixture(t);
-  const take = parameters => ({
-    id: 'run',
-    conversationId: 'conversation',
-    mediaType: 'video',
-    workflowName: 'LTX 2.5',
-    prompt: 'Le pêcheur lève les yeux',
-    createdAt: '2026-11-22T10:00:00Z',
-    parameters: { seed: 7, width: 1344, height: 768, frames: 121, fps: 24, ...parameters },
-    outputs: [{ source: { filename: 'clip.mp4', subfolder: 'video' }, originalUrl: '/clip.mp4', take: 4 }],
-  });
-  const lines = id => {
-    const texts = $(id).children.map(item => item.textContent);
-    return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
-  };
-  const first = { id: 'take-1', conversationId: 'conversation', mediaType: 'image', workflowName: 'Krea 2', prompt: 'x', parameters: {}, outputs: [{ source: { filename: '1.png' }, take: 1 }] },
-    // (Its sentence as the take keeps it: what its model was given then, were the table to say it otherwise since.)
-    filmed = take({ camera: { move: 'dolly_in', speed: 'slow' }, camera_prompt: 'The camera slowly moves in.', references: [{ role: 'start_image', output_id: 'take-1' }] });
-  await ui.viewOutput(filmed, 0, undefined, { list: () => [filmed, first], at: () => 0 });
-  const shown = lines('media-metadata');
-  assert.deepEqual(Object.keys(shown), ['Modèle', 'Format', 'Résolution', 'Durée', 'Image de début', 'Caméra', 'Seed', 'Date', 'Temps de génération']);
-  assert.equal(shown['Caméra'], 'Travelling avant, lent');
-  assert.equal($('media-prompt').textContent, 'Le pêcheur lève les yeux');
-  assert.equal(lines('media-more-list')['Ajouté au prompt (caméra)'], 'The camera slowly moves in.');
-  // A sheet that keeps the choice alone (a file from elsewhere): the sentence of the table for that choice.
-  await ui.viewOutput(take({ camera: { move: 'crane_up', speed: 'fast' } }), 0);
-  assert.deepEqual([lines('media-metadata')['Caméra'], lines('media-more-list')['Ajouté au prompt (caméra)']], ['Grue montante, rapide', 'The camera quickly cranes up.']);
-  // (0.6.222) A take of a model that reads the camera itself (Wan 2.2 Caméra) keeps it as two settings: named
-  // the same way, and nothing was added to its prompt.
-  await ui.viewOutput(take({ camera: 'orbit_left', camera_speed: 2 }), 0);
-  assert.deepEqual([lines('media-metadata')['Caméra'], 'Ajouté au prompt (caméra)' in lines('media-more-list')], ['Orbite gauche, rapide', false]);
-  await ui.viewOutput(take({ camera: 'static', camera_speed: 1 }), 0);
-  assert.equal(lines('media-metadata')['Caméra'], 'Fixe');
-  // (0.6.244) A clip filmed again from another camera (« Changer la caméra »): the camera placed by hand, as its
-  // tool names it. It is no camera of a new video: no line « Caméra », nothing added to a prompt.
-  await ui.viewOutput(take({ refilm: { camera: { azimuth: 30, elevation: 10, distance: 1 } } }), 0);
-  assert.deepEqual(Object.keys(lines('media-metadata')), ['Modèle', 'Format', 'Résolution', 'Durée', 'Caméra changée', 'Seed', 'Date', 'Temps de génération']);
-  assert.deepEqual([lines('media-metadata')['Caméra changée'], 'Ajouté au prompt (caméra)' in lines('media-more-list')], ['Fixe, 30° · 10°', false]);
-  await ui.viewOutput(take({ refilm: { camera: { azimuth: 40, elevation: 0, distance: 1 }, camera_start: { azimuth: -10, elevation: 5, distance: 1 } } }), 0);
-  assert.equal(lines('media-metadata')['Caméra changée'], '-10° · 5° → 40° · 0°');
-  // (0.6.245) Its clip is named: « Vidéo refilmée », by the number of its take (« Entrée » before).
-  const clip = { ...take({}), id: 'clip-1', outputs: [{ source: { filename: 'c.mp4', subfolder: 'video' }, originalUrl: '/c.mp4', take: 3 }] },
-    again = take({ refilm: { camera: { azimuth: 30, elevation: 10, distance: 1 } }, references: [{ role: 'refilm_source', output_id: 'clip-1' }] });
-  await ui.viewOutput(again, 0, undefined, { list: () => [again, clip], at: () => 0 });
-  assert.deepEqual([lines('media-metadata')['Vidéo refilmée'], 'Entrée' in lines('media-metadata'), lines('media-metadata')['Caméra changée']], ['PRISE 3', false, 'Fixe, 30° · 10°']);
-  for (const refilm of [undefined, null, {}, { camera: 'orbit_left' }]) {
-    await ui.viewOutput(take(refilm === undefined ? {} : { refilm }), 0);
-    assert.equal('Caméra changée' in lines('media-metadata'), false, JSON.stringify(refilm));
-  }
-  // No camera, or a choice that is none of the list: no line of it, above nor under « Plus de détails ».
-  for (const camera of [undefined, null, { move: 'spin' }, 'none', 'spin']) {
-    await ui.viewOutput(take(camera === undefined ? {} : { camera, camera_prompt: 'x' }), 0);
-    assert.deepEqual(['Caméra' in lines('media-metadata'), 'Ajouté au prompt (caméra)' in lines('media-more-list')], [false, false], JSON.stringify(camera));
-  }
-  $('original-close').onclick();
-});
-
-test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its picture, its GLB to download', async t => {
+test('(0.6.611) an object in 3D: its lines, « Vient de » its image, its tools, its GLB to download', async t => {
   const { ui, $ } = await fixture(t),
     saved = [],
     click = Element.prototype.click;
@@ -776,12 +858,8 @@ test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its pictur
   Element.prototype.click = function () {
     saved.push([this.href, this.download]);
   };
-  Element.prototype.remove = function () {
-    this.removed = true;
-  };
   t.after(() => {
     Element.prototype.click = click;
-    delete Element.prototype.remove;
   });
   const image = {
       id: 'picture',
@@ -796,9 +874,12 @@ test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its pictur
       conversationId: 'conversation',
       mediaType: 'object',
       workflowName: 'TRELLIS',
-      prompt: 'Une lampe',
+      prompt: 'Objet 3D · #ref18',
       createdAt: '2026-11-30T10:00:00Z',
-      parameters: { seed: 7, detail: 'normal', references: [{ role: 'source_image', output_id: 'picture' }] },
+      parameters: {
+        ...{ seed: 7, detail: 'normal', pipeline: 'trellis' },
+        references: [{ role: 'source_image', output_id: 'picture' }],
+      },
       outputs: [
         {
           source: { filename: 'lampe.glb', subfolder: 'objet' },
@@ -810,37 +891,44 @@ test('(0.6.528) the window of an object in 3D: its rows (capture 2a), its pictur
       ],
     };
   await ui.viewOutput(object, 0, undefined, { list: () => [object, image], at: () => 0 });
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal($('media-title').textContent, 'PRISE 4 · OBJET 3D');
-  const texts = $('media-metadata').children.map(item => item.textContent),
-    rows = Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
-  // Capture 2a: Modèle, Image de départ, Finesse; never a format, a size in pixels nor a length.
-  assert.deepEqual([rows['Modèle'], rows['Image de départ'], rows['Finesse'], rows['Seed']], [
-    'TRELLIS',
-    'PRISE 3',
-    'Normale',
-    '7',
-  ]);
-  for (const label of ['Format', 'Résolution', 'Durée', 'Image agrandie']) assert.equal(label in rows, false, label);
+  await tick();
+  assert.equal($('media-take').textContent, 'PRISE 4');
+  const rows = linesOf($('media-metadata'));
+  assert.deepEqual(Object.keys(rows), ['Modèle', 'Finesse', 'Date']);
+  assert.deepEqual([rows['Modèle'], rows['Finesse']], ['TRELLIS', 'Normale']);
+  assert.equal(said($('media-lineage').children[1]), 'PRISE 3');
+  assert.equal($('media-lineage').children[1].children[0].children[2].children.at(-1).textContent, 'Image de départ');
+  // No prompt of its own: no block of prompt.
+  assert.equal($('media-prompt-row').hidden, true);
   // Its picture shown, never its GLB; this browser cannot turn it: said, the picture stays.
   assert.deepEqual([$('original-image').src, $('original-image').hidden], ['/media/pictures/lampe', false]);
   assert.equal($('media-error').textContent, 'Ce navigateur ne sait pas montrer un objet 3D.');
+  // Its tools on the take: the loading, the hint, Recentrer and Tourner tout seul (greyed: nothing to turn).
+  const tools = $('media-frame').children.find(child => child.className === 'media-object-tools');
+  assert.deepEqual(
+    tools.children.map(child => child.className),
+    ['media-object-loading', 'media-object-hint', 'media-object-button', 'media-object-button'],
+  );
+  assert.deepEqual(tools.children.slice(2).map(button => [button.attributes['aria-label'], button.disabled]), [
+    ['Recentrer la vue', true],
+    ['Tourner tout seul', true],
+  ]);
   // « Télécharger » gives its GLB, under its name.
   assert.equal($('media-download').disabled, false);
   $('media-download').onclick();
   assert.deepEqual(saved, [['/media/generated/lampe.glb', 'lampe.glb']]);
-  $('original-close').onclick();
+  $('original-dialog').close();
+  assert.equal(tools.removed, true);
 });
 
-test('(0.6.598) a take opened: its thumbnail at once, its original once decoded; ‹ › keeps the originals', async t => {
+test('(0.6.598) a take opened: its thumbnail at once, its original once decoded; those beside it ahead', async t => {
   // A browser that decodes when it is told to.
   const decoding = [],
     images = [],
     previous = globalThis.Image,
     revoke = URL.revokeObjectURL,
     revoked = [],
-    asked = [],
-    tick = () => new Promise(resolve => setTimeout(resolve, 0));
+    asked = [];
   globalThis.Image = class {
     constructor() {
       images.push(this);
@@ -854,6 +942,12 @@ test('(0.6.598) a take opened: its thumbnail at once, its original once decoded;
       );
     }
   };
+  const flush = async () => {
+    for (let round = 0; round < 6; round++) {
+      while (decoding.length) decoding.shift()();
+      await tick();
+    }
+  };
   URL.revokeObjectURL = url => revoked.push(url);
   t.after(() => {
     globalThis.Image = previous;
@@ -861,71 +955,661 @@ test('(0.6.598) a take opened: its thumbnail at once, its original once decoded;
   });
   const { ui, $ } = await fixture(t, {
     gallery: (route, options) => {
-      asked.push([route, options.priority]);
+      if (route.includes('?')) return Response.json({ runs: [] });
+      asked.push([route, options?.priority]);
       return new Response(new Blob(['png ' + route], { type: 'image/png' }));
     },
   });
-  const take = (id, extra = {}) => ({
+  const take = (id, minute, extra = {}) => ({
       id,
       conversationId: 'c',
       workflowName: 'Krea 2',
       prompt: 'Prise ' + id,
+      createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
       parameters: { width: 1024, height: 768 },
       outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/media/thumbs/' + id, take: 1, ...extra }],
     }),
     tinted = { thumbUrl: undefined, colors: ['#101010', '#202020', '#303030', '#404040'] },
-    list = [take('a'), take('b'), take('c', tinted)],
-    around = { list: () => list, at: () => 0 },
-    stage = $('media-stage'),
+    list = [take('a', 3), take('b', 2), take('c', 1, tinted)],
+    frame = $('media-frame'),
     image = $('original-image');
-  const opening = ui.viewOutput(list[0], 0, undefined, around);
+  const opening = ui.viewOutput(list[0], 0, undefined, { list: () => list, at: () => 0 });
   await tick();
-  // At once, its thumbnail as the picture of the stage; its original asked first, not shown before it is decoded.
-  assert.deepEqual([stage.style['--media-still'], stage.marks.has('has-still')], ['url("/media/thumbs/a")', true]);
-  assert.deepEqual(asked, [['gallery/c/a/0', 'high']]);
+  // At once, its thumbnail in its frame; its original asked first, not shown before it is decoded.
+  assert.deepEqual([frame.style['--media-still'], frame.marks.has('has-still')], ['url("/media/thumbs/a")', true]);
+  assert.deepEqual(asked[0], ['gallery/c/a/0', 'high']);
   assert.deepEqual([image.hidden, image.src], [true, undefined]);
-  // The thumbnail of the take after it, read ahead.
-  assert.deepEqual(images.filter(item => /thumbs/.test(item.src)).map(item => item.src), ['/media/thumbs/b']);
-  decoding.shift()();
+  await flush();
   await opening;
   const first = image.src;
   assert.match(first, /^blob:/);
   assert.deepEqual([image.hidden, image.marks.has('is-coming'), $('media-download').disabled], [false, false, false]);
-  assert.ok($('media-metadata').children.some(item => item.textContent === '1024 × 768'));
-  // ›: its thumbnail at once, the picture of the take before gone.
+  assert.equal(linesOf($('media-metadata'))['Format'], '4:3 · 1024 × 768');
+  // The take beside it, read ahead: its original (asked after the one shown, low), its thumbnail.
+  assert.ok(asked.some(([route, priority]) => route === 'gallery/c/b/0' && priority === 'low'), JSON.stringify(asked));
+  assert.ok(images.some(item => item.src === '/media/thumbs/b'));
+  // ›: its thumbnail at once, its original already there (not asked again).
+  const before = asked.length;
   $('media-next').onclick();
   await tick();
-  assert.deepEqual([stage.style['--media-still'], image.hidden], ['url("/media/thumbs/b")', true]);
-  decoding.shift()();
-  await tick();
-  await tick();
+  assert.equal(frame.style['--media-still'], 'url("/media/thumbs/b")');
+  await flush();
   assert.match(image.src, /^blob:/);
+  assert.equal(asked.filter(([route]) => route === 'gallery/c/b/0').length, 1);
   // ‹: the original of the first, kept, not read again.
   $('media-prev').onclick();
-  await tick();
-  await tick();
-  assert.deepEqual([image.src, asked.length, decoding.length], [first, 2, 0]);
-  // A take without a thumbnail: the gradient of its colors, under the grain, while it comes.
+  await flush();
+  assert.deepEqual([image.src, asked.filter(([route]) => route === 'gallery/c/a/0').length], [first, 1]);
+  assert.ok(asked.length >= before);
+  // A take without a thumbnail: the gradient of its colors while it comes.
   const opened = ui.viewOutput(list[2], 0, undefined, { list: () => list, at: () => 2 });
   await tick();
   assert.deepEqual(
-    [stage.marks.has('is-tinted'), stage.marks.has('has-still'), stage.style['--media-still']],
+    [frame.marks.has('is-tinted'), frame.marks.has('has-still'), frame.style['--media-still']],
     [true, false, undefined],
   );
-  assert.deepEqual([1, 2, 3, 4].map(at => stage.style['--tint-' + at]), ['#101010', '#202020', '#303030', '#404040']);
-  decoding.shift()();
+  assert.deepEqual([1, 2, 3, 4].map(at => frame.style['--tint-' + at]), ['#101010', '#202020', '#303030', '#404040']);
+  await flush();
   await opened;
   // A clip: its thumbnail as its poster.
   const clip = {
-    ...take('v'),
+    ...take('v', 0),
     mediaType: 'video',
     outputs: [{ source: { filename: 'v.mp4' }, originalUrl: '/v.mp4', thumbUrl: '/media/thumbs/v', take: 2 }],
   };
   await ui.viewOutput(clip, 0);
   assert.equal($('original-video').poster, '/media/thumbs/v');
-  assert.equal(stage.marks.has('is-tinted'), false);
+  assert.equal(frame.marks.has('is-tinted'), false);
   // Closed: the originals kept are given up.
-  $('original-close').onclick();
-  assert.equal(revoked.length, 3);
+  $('original-dialog').close();
   assert.ok(revoked.includes(first));
+});
+
+test('the file of a take: « PNG », its place in its bubble; downloaded under its name alone', async t => {
+  const { ui, $ } = await fixture(t),
+    take = source => ({
+      id: 'run',
+      conversationId: 'conversation',
+      workflowName: 'Workflow',
+      prompt: 'Prompt',
+      parameters: {},
+      outputs: [{ source, width: 1024, height: 1024 }],
+    }),
+    file = () => $('media-more-list').children.find(item => item.dataset.line === 'file'),
+    saved = [],
+    click = Element.prototype.click;
+  // The link « Télécharger » makes and clicks: the name it gives the file.
+  Element.prototype.click = function () {
+    saved.push(this.download);
+  };
+  t.after(() => {
+    Element.prototype.click = click;
+  });
+  const png = new Blob(['x'], { type: 'image/png' });
+  await ui.viewOutput(take({ filename: 'Moodix_00012_.png', subfolder: 'image' }), 0, png);
+  assert.deepEqual([file().textContent, file().title], ['PNG · 1 Ko', 'image/Moodix_00012_.png']);
+  $('media-download').onclick();
+  assert.deepEqual(saved, ['Moodix_00012_.png']);
+  // A folder written as the disk writes it: one forward slash all the same.
+  await ui.viewOutput(take({ filename: 'clip.png', subfolder: 'video\\' }), 0, new Blob(['x'], { type: 'image/png' }));
+  assert.equal(file().title, 'video/clip.png');
+  // A take of before the sub-folders: its name alone.
+  for (const source of [{ filename: 'ancien.png', subfolder: '' }, { filename: 'ancien.png' }]) {
+    await ui.viewOutput(take(source), 0, new Blob(['x'], { type: 'image/png' }));
+    assert.equal(file().title, 'ancien.png');
+  }
+  $('original-dialog').close();
+});
+
+test('chat details reuse the displayed original blob and persisted original dimensions', async t => {
+  const { ui, $, calls } = await fixture(t),
+    original = new Blob(['Original'], { type: 'image/png' }),
+    record = {
+      id: 'run',
+      conversationId: 'conversation',
+      workflowName: 'Workflow',
+      prompt: 'Prompt',
+      createdAt: '2026-01-02T12:00:00Z',
+      parameters: {},
+      outputs: [{ source: { filename: 'original.png' }, width: 1448, height: 1448 }],
+    };
+  await ui.viewOutput(record, 0, original);
+  // Its original was not asked again (only the takes of its conversation, for its bars).
+  assert.equal(calls.filter(call => /^gallery\/conversation\/run/.test(call.route)).length, 0);
+  assert.equal($('media-download').disabled, false);
+  assert.equal(linesOf($('media-metadata'))['Format'], '1:1 · 1448 × 1448');
+  assert.equal(await (await fetch($('original-image').src)).text(), 'Original');
+  $('original-dialog').close();
+});
+
+test('(0.6.611) the window: its CSS keeps the scene, the panel and the arrows in place, at their sizes', async () => {
+  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
+  const rule = selector => {
+    const at = css.indexOf(selector + ' {');
+    assert.ok(at >= 0, selector);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  assert.match(rule('#original-dialog .media-box'), /grid-template-columns: 64px 6px 720px 20px 360px 6px 64px;/);
+  assert.match(rule('#original-dialog .media-box'), /translate\(-50%, -50%\) scale\(var\(--media-scale, 1\)\);/);
+  assert.match(rule('#original-dialog .media-scene'), /width: 720px;\r?\n  height: 720px;/);
+  assert.match(rule('#original-dialog .media-panel'), /width: 360px;\r?\n  height: 720px;/);
+  assert.match(rule('#original-dialog .media-zone'), /width: 680px;\r?\n  height: 608px;/);
+  // The foot of the panel and the bar of the actions: 64 px each, their line at the same height.
+  assert.match(rule('#original-dialog .media-bar'), /height: 64px;/);
+  assert.match(rule('#original-dialog .media-panel-foot'), /height: 64px;/);
+  // Nothing of the window of before is left in the sheet.
+  assert.doesNotMatch(css, /media-information|media-details-layout|\.media-stage\b|media-take-actions/);
+});
+
+// ------------------------------------------------------------------ (0.6.612) the bar of the actions
+/** The buttons of the bar of the actions, in their order: those of its kind, then Refaire. */
+const actionsOf = bar => bar.children.flatMap(item => (item.className === 'media-actions' ? item.children : [item]));
+const nameOf = button => button.children[1]?.textContent;
+const native = (id, more = {}) => ({
+  id,
+  conversationId: 'a',
+  provider: 'native',
+  workflowName: 'Krea 2',
+  prompt: 'Un phare',
+  createdAt: '2026-12-05T10:00:00Z',
+  parameters: { seed: 1, width: 1024, height: 1024, replay_args: { workflow_id: 'krea2', prompt: 'Un phare' } },
+  outputs: [{ source: { filename: id + '.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 3 }],
+  ...more,
+});
+
+test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at the right; why greyed', async t => {
+  const acted = [];
+  let held = '';
+  const { ui, $, notices } = await fixture(t, {
+    verbs: {
+      upscale: ['image'],
+      interpolate: ['video'],
+      extend_video: ['video'],
+      refilm_video: [],
+      animate: ['image'],
+      turn: [],
+      engine: {},
+    },
+    actions: {
+      act: (record, index, id) => acted.push([record.id, index, id]),
+      held: () => held,
+      make: async () => null,
+    },
+  });
+  const blob = () => new Blob(['x'], { type: 'image/png' }),
+    bar = $('media-take-actions');
+  await ui.viewOutput(native('image'), 0, blob());
+  await tick();
+  // An image: Changer la caméra · Upscale · Animer, then Refaire at the right, a little lighter.
+  let buttons = actionsOf(bar);
+  assert.deepEqual(buttons.map(nameOf), ['Changer la caméra', 'Upscale', 'Animer', 'Refaire']);
+  assert.deepEqual(bar.children.map(item => item.className), ['media-actions', 'media-action is-again']);
+  assert.deepEqual(
+    buttons.map(button => button.title),
+    [
+      'Changer la caméra : la même scène, vue d’un autre angle\n' +
+        'Aucun modèle ne sait montrer une image sous un autre angle.',
+      'Upscale : agrandir et affiner les détails',
+      'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
+      'Refaire avec les mêmes réglages et une nouvelle seed',
+    ],
+  );
+  // Greyed, not hidden: still a button the keys reach, which says why when pressed.
+  assert.deepEqual(
+    buttons.map(button => button.attributes['aria-disabled']),
+    ['true', 'false', 'false', 'false'],
+  );
+  assert.equal(buttons[0].marks.has('is-off'), true);
+  buttons[0].onclick();
+  await tick();
+  assert.equal(notices.at(-1), 'Aucun modèle ne sait montrer une image sous un autre angle.');
+  // Upscale opens its page (the Studio): the window gives the take, its output and the action.
+  buttons[1].onclick();
+  await tick();
+  assert.deepEqual(acted, [['image', 0, 'upscale']]);
+  // A clip: Prolonger · Changer la caméra · Interpoler · Upscale · Refaire; no model here to upscale a clip.
+  await ui.viewOutput(
+    native('clip', {
+      mediaType: 'video',
+      outputs: [{ source: { filename: 'clip.mp4' }, originalUrl: '/clip.mp4', take: 4 }],
+    }),
+    0,
+  );
+  await tick();
+  buttons = actionsOf(bar);
+  assert.deepEqual(buttons.map(nameOf), ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire']);
+  assert.deepEqual(
+    buttons.filter(button => button.attributes['aria-disabled'] === 'true').map(button => button.title.split('\n')[1]),
+    ['Aucun modèle ne sait changer la caméra d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
+  );
+  assert.equal(buttons[0].title, 'Prolonger : créer la suite de cette vidéo');
+  assert.equal(buttons[2].title, 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images');
+  // An object in 3D: Refaire alone.
+  const object = native('object', { mediaType: 'object', outputs: [{ source: { filename: 'o.glb' }, take: 5 }] });
+  await ui.viewOutput(object, 0);
+  assert.deepEqual(actionsOf(bar).map(nameOf), ['Refaire']);
+  // A sound: its time and its ▶, Refaire at the right.
+  await ui.viewOutput(
+    native('sound', {
+      mediaType: 'audio',
+      outputs: [{ source: { filename: 's.wav' }, originalUrl: '/s.wav', take: 6 }],
+    }),
+    0,
+  );
+  assert.deepEqual(
+    bar.children.map(item => item.className),
+    ['media-sound-time', 'media-sound-play', 'media-action is-again'],
+  );
+  // Refaire greyed with why: a take of before (its settings not all kept), one guided by the maquette of the Studio.
+  const again = async record => {
+    await ui.viewOutput(record, 0, blob());
+    return actionsOf(bar).at(-1);
+  };
+  let remake = await again(native('old', { provider: 'comfyui' }));
+  assert.deepEqual(
+    [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
+    ['true', 'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.'],
+  );
+  remake = await again(native('guided', { parameters: { ...native('x').parameters, maquette: true } }));
+  assert.equal(remake.title.split('\n')[1], 'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.');
+  // The page busy (an answer of Moodix AI): Animer and Refaire say it; the others open their page as before.
+  held = 'Moodix AI répond : attendez la fin de sa réponse.';
+  await ui.viewOutput(native('image'), 0, blob());
+  buttons = actionsOf(bar);
+  assert.deepEqual(
+    buttons.map(button => button.attributes['aria-disabled']),
+    ['true', 'false', 'true', 'true'],
+  );
+  assert.equal(buttons[2].title.split('\n')[1], 'Moodix AI répond : attendez la fin de sa réponse.');
+  $('original-dialog').close();
+});
+
+test('(0.6.612) Animer from the window: its round fills, its take heads the bars in Flux, then its place', async t => {
+  const run = (id, minute, take) => ({
+    ...native(id),
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  const runs = [run('a9', 30, 9), run('a8', 20, 8)];
+  let finish = null,
+    progress = null;
+  const asked = [];
+  const { ui, $, notices } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
+    verbs: { animate: ['image'], upscale: ['image'], turn: ['image'], engine: {} },
+    actions: {
+      act() {},
+      held: () => '',
+      make: (kind, record, index, options) => {
+        asked.push([kind, record.id, index]);
+        progress = options.onProgress;
+        return new Promise(resolve => (finish = resolve));
+      },
+    },
+  });
+  const bars = () => $('media-bars-row').children,
+    bar = $('media-take-actions');
+  await ui.viewOutput(runs[0], 0, undefined, { list: () => runs, at: () => 0 });
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
+  const animate = actionsOf(bar).find(button => button.dataset.action === 'animate');
+  animate.onclick();
+  await tick();
+  assert.deepEqual(asked, [['animate', 'a9', 0]]);
+  // Its button: the round that fills in the place of its icon, busy; Refaire waits meanwhile, and says why.
+  assert.deepEqual(
+    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
+    [true, 'true', 'Animation en cours'],
+  );
+  assert.equal(animate.children[0].children[0].className, 'media-ring');
+  const remake = actionsOf(bar).at(-1);
+  assert.deepEqual(
+    [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
+    ['true', 'Attendez la fin de la génération en cours.'],
+  );
+  progress('Génération…', 0.5);
+  // Its take at the head of the bars, in the colours of Flux; ‹ does not go to it, a press says it is coming.
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise en cours', 'Prise 9', 'Prise 8']);
+  assert.equal(bars()[0].marks.has('is-making'), true);
+  assert.equal(bars()[1].marks.has('is-shown'), true);
+  assert.equal($('media-prev').attributes['aria-label'], 'Aucune autre prise');
+  bars()[0].onclick();
+  assert.equal(notices.at(-1), 'Cette prise est en cours.');
+  animate.onclick();
+  await tick();
+  assert.equal(notices.at(-1), 'Animation en cours.');
+  assert.equal(asked.length, 1, 'one making at a time');
+  // (0.6.613) « A donné »: the take being made, in the colours of Flux.
+  const given = () => $('media-lineage').children.slice(-2);
+  assert.deepEqual(
+    [given()[0].textContent, given()[0].hidden, given()[1].children.map(chip => chip.attributes['aria-label'])],
+    ['A donné', false, ['Prise en cours (Animée)']],
+  );
+  assert.equal(given()[1].children[0].marks.has('is-making'), true);
+  // Made: listed again, the new take in the place of its bar; the button as it was.
+  runs.unshift({
+    ...run('a10', 40, 10),
+    mediaType: 'video',
+    parameters: { ...native('a10').parameters, references: [{ role: 'start_image', output_id: 'a9' }] },
+  });
+  finish(runs[0]);
+  await tick();
+  await tick();
+  await tick();
+  assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 10', 'Prise 9', 'Prise 8']);
+  assert.equal(bars()[1].marks.has('is-shown'), true, 'the take shown stays the one shown');
+  assert.deepEqual(
+    [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
+    [false, undefined, 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander'],
+  );
+  assert.equal(animate.children[0].children[0].className, 'media-glyph');
+  assert.deepEqual(
+    given()[1].children.map(chip => [chip.children[1].textContent, chip.children[2].children.at(-1).textContent]),
+    [['10', 'Animée']],
+  );
+  $('original-dialog').close();
+});
+
+test('(0.6.612) Refaire from the window, and a refusal said in the bubble of the page', async t => {
+  const asked = [];
+  let refusal = null;
+  const { ui, $, notices } = await fixture(t, {
+    verbs: { upscale: [], animate: [], turn: [], engine: {} },
+    actions: {
+      act() {},
+      held: () => '',
+      make: async (kind, record, index) => {
+        asked.push([kind, record.id, index]);
+        if (refusal) throw new Error(refusal);
+        return null;
+      },
+    },
+  });
+  const record = native('image', {
+    outputs: [{ source: { filename: 'a.png' }, take: 3 }, { source: { filename: 'b.png' }, take: 4 }],
+  });
+  await ui.viewOutput(record, 1, new Blob(['x'], { type: 'image/png' }));
+  const remake = () => actionsOf($('media-take-actions')).at(-1);
+  remake().onclick();
+  await tick();
+  await tick();
+  assert.deepEqual(asked, [['remake', 'image', 1]]);
+  // Nothing made (stopped): the button as it was, nothing said.
+  assert.deepEqual([remake().marks.has('is-making'), notices.length], [false, 0]);
+  refusal = 'Krea 2 n’est plus là : cette prise ne peut pas être refaite.';
+  remake().onclick();
+  await tick();
+  await tick();
+  assert.equal(notices.at(-1), refusal);
+  $('original-dialog').close();
+});
+
+// ------------------------------------------------------------------ (0.6.613) lineage, marks, looking closer
+test('(0.6.613) what a take gave: by the role it played in each take made from it, the oldest first', () => {
+  const take = (id, minute, parameters = {}, more = {}) => ({
+    id,
+    conversationId: 'a',
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters,
+    outputs: [{ source: { filename: id }, take: minute }],
+    ...more,
+  });
+  const image = take('img', 1),
+    from = (role, more = {}) => ({ references: [{ role, output_id: 'img', ...more }] });
+  const runs = [
+    take('suite', 9, { pipeline: 'ltx25', ...from('start_image') }, { mediaType: 'video' }),
+    take('big', 3, { pipeline: 'seedvr2', ...from('source_image') }),
+    take('object', 4, { pipeline: 'trellis2', ...from('source_image') }, { mediaType: 'object' }),
+    take('turned', 5, { pipeline: 'qwen_image_edit', ...from('edit_image') }),
+    take('again', 6, { remade_from: { output_id: 'img' } }),
+    // Its second output, another conversation's take of the same name, a take of the user's project: none of it.
+    take('second', 7, from('img2img', { output_index: 1 })),
+    take('elsewhere', 8, from('img2img', { output_conversation: 'b' })),
+    { ...take('gone', 2, from('img2img')), outputs: [{ removed: true }] },
+    image,
+  ];
+  assert.deepEqual(
+    childrenOf(runs, image, 0).map(item => [item.take, item.role]),
+    [
+      [3, 'Upscale'],
+      [4, 'Objet 3D'],
+      [5, 'Modifiée'],
+      [6, 'Refaite'],
+      [9, 'Animée'],
+    ],
+  );
+  // A clip of another conversation that names this one's take: given too.
+  const there = {
+    ...take('there', 10, from('end_image', { output_conversation: 'a' }), { mediaType: 'video' }),
+    conversationId: 'b',
+  };
+  assert.deepEqual(childrenOf([there], image).map(item => item.role), ['Vidéo']);
+  // The words of each role (plan § 6).
+  const word = (role, pipeline, mediaType) => givenWord(role, { mediaType, parameters: { pipeline } });
+  assert.deepEqual(
+    [
+      word('source_video', 'ltx25', 'video'),
+      word('source_video', 'rife', 'video'),
+      word('source_video', 'realesrgan_video', 'video'),
+      word('msr_image', 'ltx25', 'video'),
+      word('reference_image', 'wan_scail2', 'video'),
+      word('driving_video', 'wan_scail2', 'video'),
+      word('refilm_source', 'ltx25_refilm', 'video'),
+      word('reference_image', 'qwen_image_edit'),
+    ],
+    ['Suite', 'Interpolée', 'Upscale', 'Sujet', 'Personnage', 'Personnage remplacé', 'Caméra changée', 'Référence'],
+  );
+});
+
+test('(0.6.613) « Vient de » and « A donné » in the panel; the draft, the take made again, « #ref3 »', async t => {
+  const made = (id, minute, take, { mediaType, parameters = {} } = {}) => ({
+    id,
+    conversationId: 'a',
+    ...(mediaType ? { mediaType } : {}),
+    provider: 'native',
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + take,
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters: { width: 1024, height: 1024, ...parameters },
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  const runs = [
+    made('img', 1, 1),
+    made('clip', 2, 2, {
+      mediaType: 'video',
+      parameters: { pipeline: 'ltx25', references: [{ role: 'start_image', output_id: 'img' }] },
+    }),
+    made('big', 3, 3, {
+      parameters: { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: 'img' }] },
+    }),
+    made('again', 4, 4, { parameters: { remade_from: { output_id: 'img' } } }),
+    made('final', 5, 5, { mediaType: 'video', parameters: { reused_from: 'clip' } }),
+    made('ref', 6, 6, { parameters: { references: [{ role: 'img2img', resource_id: 'one' }] } }),
+  ];
+  const { ui, $ } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
+  });
+  const rows = () => {
+    const list = $('media-lineage').children,
+      read = {};
+    for (let at = 0; at < list.length; at += 2)
+      if (!list[at].hidden)
+        read[list[at].textContent] = list[at + 1].children.map(
+          chip => `${chip.children[1].textContent} ${chip.children[2].children.at(-1).textContent}`,
+        );
+    return read;
+  };
+  const open = async run => {
+    await ui.viewOutput(run, 0, new Blob(['x'], { type: 'image/png' }), { list: () => runs, at: () => 0 });
+    await tick();
+    await tick();
+    return rows();
+  };
+  assert.deepEqual(await open(runs[0]), { 'A donné': ['2 Animée', '3 Upscale', '4 Refaite'] });
+  // A chip opens its take: the clip, made from the image, made final since.
+  $('media-lineage').children[1].children[0].onclick();
+  await tick();
+  await tick();
+  assert.deepEqual(rows(), { 'Vient de': ['1 Image de début'], 'A donné': ['5 Version finale'] });
+  assert.deepEqual(await open(runs[4]), { 'Vient de': ['2 Brouillon'] });
+  assert.deepEqual(await open(runs[3]), { 'Vient de': ['1 Refaite'] });
+  // A reference of the project: its name and its picture, nothing to open.
+  assert.deepEqual(await open(runs[5]), { 'Vient de': ['#ref3 Image modifiée'] });
+  const chip = $('media-lineage').children[1].children[0];
+  assert.deepEqual([chip.disabled, chip.children[0].src, chip.title], [true, '/preview', 'Image modifiée · #ref3']);
+  $('original-dialog').close();
+});
+
+test('(0.6.613) the star, « J’aime » and « Je n’aime pas »: kept with the take, put back when refused', async t => {
+  const asked = [];
+  let refuse = false;
+  const { ui, $, notices } = await fixture(t, {
+    gallery: async (route, options, body) => {
+      if (route !== 'gallery/mark') return new Response(new Blob(['png'], { type: 'image/png' }));
+      asked.push(body);
+      if (refuse) throw new Error('Attendez la fin de l’opération en cours.');
+      return Response.json({});
+    },
+  });
+  const blob = () => new Blob(['x'], { type: 'image/png' }),
+    take = native('image');
+  await ui.viewOutput(take, 0, blob());
+  const star = $('media-favorite'),
+    like = $('media-like'),
+    dislike = $('media-dislike'),
+    pressed = () => [star, like, dislike].map(button => button.attributes['aria-pressed']);
+  assert.deepEqual([pressed(), star.attributes['aria-label']], [['false', 'false', 'false'], 'Mettre en favori']);
+  star.onclick();
+  await tick();
+  assert.deepEqual(asked.at(-1), { conversationId: 'a', id: 'image', index: 0, favorite: true });
+  assert.deepEqual([pressed(), star.attributes['aria-label'], take.outputs[0].favorite], [
+    ['true', 'false', 'false'],
+    'Retirer des favoris',
+    true,
+  ]);
+  // One opinion at most; pressed again, none.
+  like.onclick();
+  await tick();
+  assert.deepEqual(asked.at(-1), { conversationId: 'a', id: 'image', index: 0, opinion: 'like' });
+  dislike.onclick();
+  await tick();
+  assert.deepEqual(pressed(), ['true', 'false', 'true']);
+  dislike.onclick();
+  await tick();
+  assert.deepEqual(
+    [asked.at(-1).opinion, take.outputs[0].opinion, pressed()],
+    [null, undefined, ['true', 'false', 'false']],
+  );
+  // Refused by the server: as it was, and why.
+  refuse = true;
+  star.onclick();
+  await tick();
+  assert.deepEqual([pressed()[0], take.outputs[0].favorite, notices.at(-1)], [
+    'true',
+    true,
+    'Attendez la fin de l’opération en cours.',
+  ]);
+  // Another take: its own.
+  const liked = native('liked', {
+    outputs: [{ source: { filename: 'l.png' }, take: 9, favorite: true, opinion: 'dislike' }],
+  });
+  await ui.viewOutput(liked, 0, blob());
+  assert.deepEqual(pressed(), ['true', 'false', 'true']);
+  $('original-dialog').close();
+});
+
+test('(0.6.613) looking closer: an image at 100 %, moved, whole again; a clip picture by picture', async t => {
+  const { ui, $ } = await fixture(t);
+  await ui.viewOutput(native('big'), 0, new Blob(['x'], { type: 'image/png' }));
+  const frame = $('media-frame'),
+    image = $('original-image'),
+    dialog = $('original-dialog');
+  Object.assign(image, { naturalWidth: 2048, naturalHeight: 2048 });
+  frame.offsetWidth = 608;
+  frame.getBoundingClientRect = () => ({ left: 100, top: 50, right: 708, bottom: 658, width: 608, height: 608 });
+  const dblclick = (clientX, clientY) =>
+    frame.listeners.dblclick.forEach(fn => fn({ clientX, clientY, target: frame, preventDefault() {} }));
+  // In its middle: the middle of the image under the pointer.
+  dblclick(404, 354);
+  assert.equal(frame.marks.has('is-zoomed'), true);
+  assert.deepEqual(
+    [image.style['--zoom-width'], image.style['--zoom-x'], image.style['--zoom-y'], frame.tabIndex],
+    ['2048.0px', '-720.0px', '-720.0px', 0],
+  );
+  // The arrows move it while it has the focus, never to another take; never past its edges.
+  let stopped = 0;
+  const key = name =>
+    frame.listeners.keydown.forEach(fn => fn({ key: name, preventDefault() {}, stopPropagation: () => stopped++ }));
+  key('ArrowLeft');
+  assert.deepEqual([image.style['--zoom-x'], stopped], ['-672.0px', 1]);
+  for (let n = 0; n < 20; n++) key('ArrowLeft');
+  assert.equal(image.style['--zoom-x'], '0.0px');
+  // Échap: the whole image again, the window still open (its closing held back once).
+  let held = 0;
+  const escape = () => dialog.listeners.cancel.forEach(fn => fn({ preventDefault: () => held++ }));
+  escape();
+  assert.deepEqual(
+    [held, frame.marks.has('is-zoomed'), dialog.open, image.style['--zoom-x']],
+    [1, false, true, undefined],
+  );
+  escape();
+  assert.equal(held, 1, 'the image whole, Échap closes the window as before');
+  // Near its corner: that corner kept under the pointer; double-clicked again, whole.
+  dblclick(120, 70);
+  assert.deepEqual([image.style['--zoom-x'], image.style['--zoom-y']], ['-47.4px', '-47.4px']);
+  dblclick(120, 70);
+  assert.equal(frame.marks.has('is-zoomed'), false);
+  // A clip: « , » and « . » one picture back and forward, at the rate it was made at, paused.
+  const clip = native('clip', {
+    mediaType: 'video',
+    parameters: { ...native('x').parameters, fps: 25 },
+    outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
+  });
+  await ui.viewOutput(clip, 0);
+  const video = $('original-video');
+  let paused = 0;
+  Object.assign(video, { paused: false, currentTime: 1, duration: 5, pause: () => ((video.paused = true), paused++) });
+  const press = name => dialog.listeners.keydown.forEach(fn => fn({ key: name, target: dialog, preventDefault() {} }));
+  press(',');
+  assert.deepEqual([paused, video.currentTime], [1, 0.96]);
+  press('.');
+  press('.');
+  assert.equal(video.currentTime.toFixed(2), '1.04');
+  dialog.close();
+});
+
+test('(0.6.614) a clip without a thumbnail lights the scene with its own first picture, read once', async t => {
+  const { ui, $ } = await fixture(t);
+  const drawn = [],
+    painted = [];
+  const context = {
+    drawImage: picture => drawn.push(picture),
+    getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4).fill(140) }),
+    createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: data => painted.push(data),
+    clearRect: () => painted.push(null),
+  };
+  globalThis.document.createElement = () => ({ getContext: () => context });
+  $('media-light').getContext = () => context;
+  const clip = native('clip', {
+    mediaType: 'video',
+    outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
+  });
+  await ui.viewOutput(clip, 0);
+  await tick();
+  // Nothing to light it with yet: the ground of the scene alone.
+  assert.equal(painted.at(-1), null);
+  const video = $('original-video');
+  Object.assign(video, { videoWidth: 54, videoHeight: 96 });
+  video.onloadeddata();
+  assert.deepEqual([drawn.at(-1), painted.at(-1) !== null], [video, true]);
+  const count = painted.length;
+  video.onloadeddata();
+  assert.equal(painted.length, count, 'its light kept, not read again');
+  $('original-dialog').close();
 });

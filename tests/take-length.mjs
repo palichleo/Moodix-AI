@@ -44,7 +44,7 @@ test('every screen reads the length of a take in the same place (0.6.141)', asyn
     });
   }
   assert.deepEqual(own, []);
-  for (const name of ['generation-ui.mjs', 'library.mjs', 'assets-ui.mjs', 'montage-model.mjs'])
+  for (const name of ['generation-ui.mjs', 'library.mjs', 'media-details.mjs', 'montage-model.mjs'])
     assert.match(await readFile(new URL(name, folder), 'utf8'), /from '\.\/take-length\.mjs'/, name);
   // The page is served it.
   assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/take-length\.mjs', \['take-length\.mjs',/);

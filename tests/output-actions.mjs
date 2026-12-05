@@ -42,18 +42,25 @@ test('the same actions on a take everywhere: icons only, their name and help und
     sound = { id: 'sound', mediaType: 'audio' };
   const videoRow = actions(video, 0),
     imageRow = actions(image, 0);
-  // Video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Agrandir et affiner · Afficher dans le Studio.
-  assert.deepEqual(videoRow.children.map(label), ['Ouvrir', 'Prolonger', 'Changer la caméra', 'Interpoler', 'Agrandir et affiner', 'Afficher dans le Studio']);
-  // Image: Ouvrir · Agrandir et affiner · Animer · Afficher dans le Studio; a sound: Ouvrir and the Studio.
-  assert.deepEqual(imageRow.children.map(label), ['Ouvrir', 'Agrandir et affiner', 'Animer', 'Afficher dans le Studio']);
+  // Video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Upscale (0.6.612) · Afficher dans le Studio.
+  assert.deepEqual(videoRow.children.map(label), [
+    'Ouvrir',
+    'Prolonger',
+    'Changer la caméra',
+    'Interpoler',
+    'Upscale',
+    'Afficher dans le Studio',
+  ]);
+  // Image: Ouvrir · Upscale · Animer · Afficher dans le Studio; a sound: Ouvrir and the Studio.
+  assert.deepEqual(imageRow.children.map(label), ['Ouvrir', 'Upscale', 'Animer', 'Afficher dans le Studio']);
   assert.deepEqual(actions(sound, 0).children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
   // Icons only (claude_design/icones-actions): their words under the pointer are their name too.
   assert.deepEqual(videoRow.children.map(button => button.attributes['aria-label']), [
     'Ouvrir : l’original, ses paramètres, Télécharger',
-    'Prolonger : la suite de cette vidéo',
-    'Changer la caméra : la même vidéo, filmée d’un autre angle',
-    'Interpoler : des images en plus, un mouvement plus fluide',
-    'Agrandir et affiner ce résultat',
+    'Prolonger : créer la suite de cette vidéo',
+    'Changer la caméra : la même scène, vue d’un autre angle',
+    'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
+    'Upscale : agrandir et affiner les détails',
     'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
   ]);
   assert.equal(imageRow.children[3].title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
@@ -64,11 +71,11 @@ test('the same actions on a take everywhere: icons only, their name and help und
   await new Promise(setImmediate);
   const [details, extend, refilm, interpolate, upscale, studio] = videoRow.children;
   // (0.6.240) « Changer la caméra »: lit when a model can film a video again, and it tells its own name.
-  assert.deepEqual([refilm.disabled, refilm.title], [false, 'Changer la caméra : la même vidéo, filmée d’un autre angle']);
+  assert.deepEqual([refilm.disabled, refilm.title], [false, 'Changer la caméra : la même scène, vue d’un autre angle']);
   assert.equal(upscale.disabled, false);
   assert.equal(interpolate.disabled, false);
   assert.equal(extend.disabled, true);
-  assert.match(extend.title, /^Prolonger : la suite de cette vidéo\nAucun modèle ne sait prolonger une vidéo\.$/);
+  assert.match(extend.title, /^Prolonger : créer la suite de cette vidéo\nAucun modèle ne sait prolonger une vidéo\.$/);
   assert.equal(imageRow.children[1].disabled, true, 'no image upscaler is active');
   assert.match(imageRow.children[1].title, /agrandir une image/);
   assert.equal(imageRow.children[2].disabled, false, 'a video workflow starts from an image');
@@ -86,11 +93,11 @@ test('the same actions on a take everywhere: icons only, their name and help und
   ]);
   // Without a way to show it in the Studio (in the Studio itself), that action is not offered.
   const plain = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
-  assert.deepEqual(plain(image, 0).children.map(label), ['Ouvrir', 'Agrandir et affiner', 'Animer']);
+  assert.deepEqual(plain(image, 0).children.map(label), ['Ouvrir', 'Upscale', 'Animer']);
 });
 
 test('(0.6.198) a greyed action says why in the words of the application: « modèle », « agrandir », never « workflow » nor « upscale »', async () => {
-  // The application says « modèle » everywhere else (Paramètres › Modèles), and the button « Agrandir et affiner ».
+  // The application says « modèle » everywhere else (Paramètres › Modèles). (0.6.612) The button: « Upscale ».
   const actions = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
   const video = actions({ id: 'run', mediaType: 'video' }, 0),
     image = actions({ id: 'still' }, 0);
@@ -100,10 +107,10 @@ test('(0.6.198) a greyed action says why in the words of the application: « mod
     ['Prolonger', 'Aucun modèle ne sait prolonger une vidéo.'],
     ['Changer la caméra', 'Aucun modèle ne sait changer la caméra d’une vidéo.'],
     ['Interpoler', 'Aucun modèle d’interpolation actif.'],
-    ['Agrandir et affiner', 'Aucun modèle ne sait agrandir une vidéo.'],
+    ['Upscale', 'Aucun modèle ne sait agrandir une vidéo.'],
   ]);
   assert.deepEqual(reasons(image), [
-    ['Agrandir et affiner', 'Aucun modèle ne sait agrandir une image.'],
+    ['Upscale', 'Aucun modèle ne sait agrandir une image.'],
     ['Animer', 'Aucun modèle vidéo ne part d’une image.'],
   ]);
 });
@@ -137,13 +144,13 @@ test('(0.6.255) in the column of the Studio (rail): the short name under each ic
     let image = [];
     const actions = outputActions({ api: async () => Response.json({ upscale: image, animate: ['image'] }), node, onDetails: null, onAction() {}, rail: true });
     const row = actions({ id: 'still' }, 0);
-    // No « Ouvrir » in the Studio; « Agrandir », not « Agrandir et affiner »; their words said all the same.
+    // No « Ouvrir » in the Studio; « Agrandir », the word of its page there; their words said all the same.
     // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11). (0.6.600)
     // « Changer la caméra » of an image first, under the screen of the Studio only too.
     assert.deepEqual(row.children.map(label), ['Changer la caméra', 'Agrandir', 'Animer', 'Objet 3D']);
     assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
       'Changer la caméra : la même image, vue d’un autre angle',
-      'Agrandir et affiner ce résultat',
+      'Upscale : agrandir et affiner les détails',
       'Animer : une vidéo qui part de cette prise',
       'En objet 3D : un objet à tourner, fait de cette image',
     ]);
@@ -209,6 +216,7 @@ test('the server lists which media each output button can act on', async () => {
     refilm_video: [],
     create_object: [],
     animate: [],
+    turn: [],
     engine: {},
   });
   // With the model of « Changer la caméra » ready: its button is lit on a video.
@@ -220,6 +228,7 @@ test('the server lists which media each output button can act on', async () => {
     refilm_video: ['video'],
     create_object: [],
     animate: [],
+    turn: [],
     engine: {},
   });
 });
@@ -268,13 +277,13 @@ test('(0.6.506) a model of Agrandir there, waiting only for the engine: its butt
     chat = outputActions({ api: answer, node, onDetails() {}, onAction: (...args) => calls.push(args) }),
     row = chat({ id: 'still' }, 0);
   await new Promise(setImmediate);
-  const upscale = row.children.find(button => label(button) === 'Agrandir et affiner');
-  assert.deepEqual([upscale.disabled, upscale.title], [false, 'Agrandir et affiner ce résultat\n' + lacks]);
+  const upscale = row.children.find(button => label(button) === 'Upscale');
+  assert.deepEqual([upscale.disabled, upscale.title], [false, 'Upscale : agrandir et affiner les détails\n' + lacks]);
   upscale.onclick();
   assert.deepEqual(calls, [[{ id: 'still' }, 0, 'upscale']]);
   // Drawn again from what the server said last: lit at once, the same words.
-  const again = chat({ id: 'other' }, 1).children.find(button => label(button) === 'Agrandir et affiner');
-  assert.deepEqual([again.disabled, again.title], [false, 'Agrandir et affiner ce résultat\n' + lacks]);
+  const again = chat({ id: 'other' }, 1).children.find(button => label(button) === 'Upscale');
+  assert.deepEqual([again.disabled, again.title], [false, 'Upscale : agrandir et affiner les détails\n' + lacks]);
   // In the column of the Studio: lit, no bubble (its page says it); a video, still greyed with its reason.
   const rail = outputActions({ api: answer, node, onDetails: null, onAction() {}, rail: true }),
     column = rail({ id: 'still' }, 0);

@@ -332,6 +332,31 @@ const STUDIO_LAYOUT = `(async () => {
  * (0.6.528) A cube in a GLB, as runner/objects/glb.py writes an object: POSITION, NORMAL, COLOR_0 (bytes), indices of
  * 32 bits; a colour per face, for a drag to change what is seen. Written by this check, never kept in the repository.
  */
+/** (0.6.614) One second of sound, a tone that comes and goes: a WAV of 16 bits at 22 050 Hz, made here. */
+function toneWav() {
+  const rate = 22050,
+    data = Buffer.alloc(rate * 2);
+  for (let at = 0; at < rate; at++) {
+    const time = at / rate,
+      level = Math.sin(Math.PI * time) * 0.5;
+    data.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 440 * time) * level * 32767), at * 2);
+  }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + data.length, 4);
+  head.write('WAVE', 8);
+  head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 function cubeGlb() {
   const faces = [
       [[1, 0, 0], [0, 1, 0], [0, 0, 1], [201, 143, 122]],
@@ -1347,7 +1372,9 @@ try {
         y: Math.round(box.top + box.height / 2) });
     })()`;
     let before = null;
-    const rowsOf = `[...document.querySelectorAll('#media-metadata > *')].map(item => item.textContent).join(' | ')`;
+    // (0.6.611) Its essential and what it was made from (« Vient de »), as the panel of its window says them.
+    const rowsOf = `[...document.querySelectorAll('#media-metadata > *, #media-lineage > *')]
+      .map(item => item.textContent).join(' | ')`;
     // (0.6.600) « Ouvrir » in the menu of its take (a right click on it in the Prises).
     const opening = () =>
       js(`(() => {
@@ -1365,13 +1392,13 @@ try {
         return false;
       }
       const rows = await js(rowsOf),
-        title = await js(`document.getElementById('media-title').textContent`),
+        title = await js(`document.getElementById('media-take').textContent`),
         wanted = [];
       for (const word of ['Image de départ', 'Finesse', 'Normale'])
         if (!rows.includes(word)) wanted.push('la fenêtre ne dit pas « ' + word + ' » : ' + rows);
       for (const word of ['Format', 'Résolution', 'Durée'])
         if (rows.includes(word)) wanted.push('la fenêtre dit « ' + word + ' »');
-      if (title !== 'PRISE 2 · OBJET 3D') wanted.push('son titre : ' + title);
+      if (title !== 'PRISE 2') wanted.push('son numéro : ' + title);
       if (!(await js(`document.documentElement.scrollHeight <= innerHeight + 1`))) wanted.push('la page défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
@@ -1635,7 +1662,7 @@ try {
               .find(item => item.querySelector('img.is-shown'));
             if (!pick) return 'null';
             pick.click();
-            const stage = document.getElementById('media-stage');
+            const stage = document.getElementById('media-frame');
             return JSON.stringify({
               still: stage.classList.contains('has-still'),
               url: stage.style.getPropertyValue('--media-still'),
@@ -1659,8 +1686,661 @@ try {
         })()`),
       { within: 4000 },
     );
+    // (0.6.611) Its conversation has 400 takes: its bars keep 28 px, about thirty of them in the page; thirteen takes
+    // further, the one shown is in the middle of the row, which slid there (no line of position under it).
+    await run(
+      'Fenêtre d’une prise : 400 prises, une trentaine de barres, la prise montrée au milieu',
+      async () => {
+        await js(`document.getElementById('original-dialog').focus()`);
+        for (let n = 0; n < 13; n++) await press('ArrowRight', 'ArrowRight', 39);
+        await wait(600);
+      },
+      () =>
+        js(`(() => {
+          const nav = document.getElementById('media-bars'),
+            bars = [...nav.querySelectorAll('.media-bars-take')],
+            shown = nav.querySelector('.media-bars-take.is-shown');
+          if (!nav.classList.contains('is-sliding') || !shown || bars.length > 31 || bars.length < 20) return false;
+          const box = nav.getBoundingClientRect(), own = shown.getBoundingClientRect();
+          return Math.abs(own.left + own.width / 2 - (box.left + box.width / 2)) <= 2;
+        })()`),
+      { within: 3000 },
+    );
     await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog);
     await run('Chat après la planche', () => click('#chat-open'), view('chat'));
+  }
+  /**
+   * (0.6.610) The panel of a take with many pieces: a take made from a start image, an end image and five subjects,
+   * with a LoRA of a very long name, opened from the Archives at four sizes of the window. Nothing goes past the side
+   * of its panel, which scrolls down only; the subjects are small pictures with their number that go to the line; the
+   * long name is cut by « … », whole in its bubble. The pictures are drawn by the page (nothing of the user's); the
+   * take is the clip of the steps of the clips when the browser recorded one, else an image.
+   */
+  async function mediaPieces() {
+    const picture = await js(`(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }),
+        context = canvas.getContext('2d');
+      context.fillStyle = '#3d5a6b';
+      context.fillRect(0, 0, 64, 64);
+      context.fillStyle = '#e2b866';
+      context.fillRect(16, 16, 32, 32);
+      return canvas.toDataURL('image/png').split(',')[1] || null;
+    })()`).catch(() => null);
+    if (!picture) return void console.log('Pièces d’une prise sautées : ce navigateur ne dessine pas d’image.');
+    const conversation = randomUUID(),
+      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      pieces = Array.from({ length: 7 }, () => randomUUID()),
+      shown = randomUUID(),
+      clip = existsSync(join(data, 'output', 'video', 'verification-tall.webm')),
+      at = Date.now() + 60000,
+      lora = 'un-nom-de-lora-vraiment-tres-long-pour-voir-si-le-panneau-de-la-prise-deborde-encore.safetensors',
+      file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
+      screen = (width, height) =>
+        send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-piece.png'), Buffer.from(picture, 'base64'));
+    for (const [n, id] of pieces.entries())
+      await gallery.put(
+        {
+          id,
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Pièce ' + (n + 1),
+          parameters: { width: 64, height: 64 },
+          createdAt: new Date(at - (10 - n) * 1000).toISOString(),
+          outputs: [{ source: file('verification-piece.png', 'image'), take: 501 + n, width: 64, height: 64 }],
+        },
+        { persist: true },
+      );
+    const roles = ['start_image', 'end_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image', 'msr_image'];
+    await gallery.put(
+      {
+        id: shown,
+        conversationId: conversation,
+        provider: 'native',
+        ...(clip ? { mediaType: 'video' } : {}),
+        workflowId: 'verification',
+        workflowName: 'Vérification d’un nom de modèle beaucoup trop long pour tenir sur la ligne du panneau',
+        prompt: 'Une prise faite de sept pièces',
+        parameters: {
+          seed: 7,
+          width: 432,
+          height: 768,
+          ...(clip ? { frames: 12, fps: 12 } : {}),
+          references: pieces.map((id, n) => ({ role: roles[n], output_id: id })),
+          styles: [{ name: lora, strength: 0.8 }],
+        },
+        createdAt: new Date(at).toISOString(),
+        outputs: [
+          clip
+            ? { source: file('verification-tall.webm', 'video'), take: 508, width: 432, height: 768 }
+            : { source: file('verification-piece.png', 'image'), take: 508, width: 64, height: 64 },
+        ],
+      },
+      { persist: true },
+    );
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: conversation, messages: [{ role: 'user', content: 'Une prise de sept pièces' }] }),
+      });
+    if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    // (0.6.611) Its panel as the screen shows it: what goes past its side, what its body scrolls sideways, its pieces
+    // (« Vient de ») and their lines, the long name of its LoRA under « Plus de détails », the long name of its model.
+    const panel = `(() => {
+      const panel = document.querySelector('#original-dialog[open] .media-panel'),
+        body = panel?.querySelector('.media-panel-body');
+      if (!panel || !body) return null;
+      const box = panel.getBoundingClientRect(), out = [];
+      for (const element of panel.querySelectorAll('*')) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5))
+          out.push((element.getAttribute('class') || element.tagName) + ' ' + Math.round(rect.right - box.right));
+      }
+      const chips = [...panel.querySelectorAll('#media-lineage .media-piece')],
+        subjects = chips.filter(chip => chip.querySelector('.media-piece-role')?.textContent === 'Sujet'),
+        lines = new Set(subjects.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
+        named = panel.querySelector('#media-more-list dd.media-lines > span'),
+        model = panel.querySelector('#media-metadata dd.media-value');
+      return JSON.stringify({
+        sideways: body.scrollWidth - body.clientWidth,
+        out: out.slice(0, 4),
+        chips: chips.length,
+        drawn: chips.filter(chip => chip.querySelector('img')?.naturalWidth > 0 && !chip.disabled).length,
+        subjects: subjects.length,
+        lines,
+        cut: named ? named.scrollWidth > named.clientWidth : null,
+        tip: named?.dataset.tip || named?.getAttribute('title') || '',
+        modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
+      });
+    })()`;
+    // Where the scene, the panel, the arrows, the bar under the take and the foot of the panel are on the screen.
+    const geometry = `(() => {
+      const at = selector => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width,
+          height: box.height } : null;
+      };
+      return JSON.stringify({
+        scene: at('#media-stage'), panel: at('#media-panel'), prev: at('#media-prev'), next: at('#media-next'),
+        bar: at('#media-take-actions'), foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
+        bars: document.querySelectorAll('#media-bars-row .media-bars-take').length,
+        // (0.6.612) The buttons of the bar of the actions: where each is, its name.
+        actions: [...document.querySelectorAll('#media-take-actions .media-action')].map(button => {
+          const box = button.getBoundingClientRect();
+          return { name: button.querySelector('.media-action-name')?.textContent || '', left: box.left,
+            right: box.right, height: box.height, again: button.classList.contains('is-again') };
+        }),
+        shown: document.querySelector('#media-bars-row .media-bars-take.is-shown')?.getAttribute('aria-label') || '',
+        take: document.getElementById('media-take').textContent, width: innerWidth, height: innerHeight,
+        page: document.documentElement.scrollWidth > innerWidth + 1 ||
+          document.documentElement.scrollHeight > innerHeight + 1,
+      });
+    })()`;
+    /** What is wrong in the places read by `geometry` for a page of `width` × `height` (plan § 2). */
+    const misplaced = (read, width, height) => {
+      const scale = Math.max(0.6, Math.min(1, (width - 32) / 1240, (height - 32) / 720)),
+        near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
+        wanted = [];
+      if (!read.scene || !read.panel) return ['pas de fenêtre'];
+      if (!near(read.scene.width, 720 * scale) || !near(read.scene.height, 720 * scale))
+        wanted.push(`la scène mesure ${read.scene.width} × ${read.scene.height}`);
+      if (!near(read.panel.width, 360 * scale) || !near(read.panel.height, 720 * scale))
+        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}`);
+      if (!near(read.panel.left - read.scene.right, 20 * scale)) wanted.push('pas 20 px entre la scène et le panneau');
+      if (!near(read.prev.width, 64 * scale) || !near(read.prev.height, 720 * scale)) wanted.push('la colonne de ‹');
+      if (!near(read.next.left - read.panel.right, 6 * scale) || !near(read.scene.left - read.prev.right, 6 * scale))
+        wanted.push('les flèches ne sont pas à leur place');
+      if (!near(read.bar.top, read.foot.top))
+        wanted.push(`le trait des actions (${read.bar.top}) et celui du pied (${read.foot.top})`);
+      // (0.6.612) Each action in the bar, 36 px high; Refaire the last one, against its right edge (14 px).
+      for (const action of read.actions ?? []) {
+        if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
+          wanted.push(`« ${action.name} » sort de la barre des actions`);
+        if (!near(action.height, 36 * scale)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
+      }
+      const again = read.actions?.at(-1);
+      if (!again?.again || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas la dernière action');
+      else if (!near(read.bar.right - again.right, 14 * scale))
+        wanted.push('« Refaire » n’est pas contre le bord droit');
+      const boxes = { scène: read.scene, panneau: read.panel, '‹': read.prev, '›': read.next };
+      for (const [name, box] of Object.entries(boxes))
+        if (box.left < -0.5 || box.top < -0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
+          wanted.push(name + ' sort de la page');
+      if (read.page) wanted.push('la page défile');
+      return wanted;
+    };
+    await run(
+      'Prise de sept pièces : ouverte depuis les Archives',
+      async () => {
+        await screen(1280, 720);
+        await wait(200);
+        if (!(await click('#library-open'))) return false;
+        await wait(300);
+        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
+        await click('#library-kinds [data-kind="all"]');
+        // The newest take of all: at the top of the sheet, once it is laid out there.
+        await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
+        const tile = `#library-grid .library-tile[data-id="${shown}"] .library-pick`;
+        if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 3000))) return false;
+        return click(tile);
+      },
+      dialog('original-dialog'),
+      { within: 3000 },
+    );
+    // (0.6.612) The bar under it: each action its icon and its name, Refaire at the right; this take, made before the
+    // record of its settings, says why it cannot be made again (greyed, still reached by the keys).
+    await run('Fenêtre d’une prise : la barre des actions, chacune son nom', async () => true, async () => {
+      const read = JSON.parse(
+          (await js(`JSON.stringify([...document.querySelectorAll('#media-take-actions .media-action')].map(button => ({
+            name: button.querySelector('.media-action-name')?.textContent || '',
+            title: button.dataset.tip || button.getAttribute('title') || '',
+            greyed: button.getAttribute('aria-disabled'), disabled: button.disabled,
+            icon: Boolean(button.querySelector('.media-action-mark svg')) })))`)) || '[]',
+        ),
+        names = read.map(item => item.name).join(' · '),
+        wanted = [];
+      const rows = [
+        'Prolonger · Changer la caméra · Interpoler · Upscale · Refaire',
+        'Changer la caméra · Upscale · Animer · Refaire',
+      ];
+      if (!rows.includes(names)) wanted.push('les actions : ' + names);
+      if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
+        wanted.push('une action sans icône, sans phrase, ou hors d’atteinte du clavier');
+      const again = read.at(-1);
+      if (again?.greyed !== 'true' || !again.title.endsWith('ses réglages n’ont pas tous été gardés.'))
+        wanted.push('« Refaire » d’une prise sans ses réglages : ' + JSON.stringify(again));
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    // « Plus de détails », opened once: it stays open from one take to the next.
+    await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', () => click('#media-more-toggle'), () =>
+      js(`!document.getElementById('media-more-list').hidden &&
+        document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true'`));
+    for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
+      await run(
+        `Prise de sept pièces : rien ne dépasse du panneau, tout à sa place (${width} × ${height})`,
+        () => screen(width, height),
+        async () => {
+          // (Its pictures once they are read.)
+          const whole = seen => (seen && JSON.parse(seen).drawn === 7 ? seen : false),
+            read = JSON.parse((await until(() => js(panel).then(whole), 3000)) || (await js(panel)) || 'null'),
+            places = JSON.parse((await js(geometry)) || 'null'),
+            wanted = places ? misplaced(places, width, height) : ['pas de fenêtre'];
+          if (!read) wanted.push('pas de panneau');
+          else {
+            if (read.sideways > 0) wanted.push('le panneau défile de côté : ' + read.sideways + ' px');
+            if (read.out.length) wanted.push('dépasse du panneau : ' + read.out.join(', '));
+            if (read.chips !== 7 || read.drawn !== 7) wanted.push(`pièces : ${read.drawn} dessinées sur ${read.chips}`);
+            if (read.subjects !== 5 || read.lines < 2)
+              wanted.push(`les cinq sujets ne vont pas à la ligne (${read.lines} ligne)`);
+            if (read.cut !== true) wanted.push('le nom du LoRA n’est pas coupé');
+            if (!read.tip.startsWith('un-nom-de-lora-vraiment-tres-long'))
+              wanted.push('le nom entier du LoRA manque à sa bulle');
+            if (read.modelCut !== true) wanted.push('le nom du modèle n’est pas coupé, ou sa bulle manque');
+          }
+          for (const what of wanted) problems.push([step, 'état', what]);
+          return wanted.length === 0;
+        },
+      );
+    // From one take to the next with → and ←: the scene, the panel and the arrows do not move; the bars of the
+    // conversation (eight takes) share the row, the take shown lit.
+    await screen(1440, 900);
+    let first = null;
+    await run('Fenêtre d’une prise : → ne déplace rien', async () => {
+      first = JSON.parse(await js(geometry));
+      await js(`document.getElementById('original-dialog').focus()`);
+      return press('ArrowRight', 'ArrowRight', 39);
+    }, async () => {
+      const after = JSON.parse(await js(geometry)),
+        wanted = [];
+      if (after.take === first.take) wanted.push('→ n’a pas changé de prise : ' + after.take);
+      for (const part of ['scene', 'panel', 'prev', 'next', 'zone', 'bar', 'foot'])
+        if (JSON.stringify(after[part]) !== JSON.stringify(first[part])) wanted.push(part + ' a bougé');
+      if (after.bars !== 8) wanted.push(after.bars + ' barres pour 8 prises');
+      if (after.shown !== after.take.replace('PRISE', 'Prise')) wanted.push('la barre allumée : ' + after.shown);
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    await run('Fenêtre d’une prise : ← revient', () => press('ArrowLeft', 'ArrowLeft', 37), () =>
+      js(`document.getElementById('media-take').textContent === ${JSON.stringify(first.take)}`), { within: 2000 });
+    // (0.6.613) The star (lilac), then « J'aime » and « Je n'aime pas » (one at most), kept by the server with the
+    // take; taken back after.
+    const marks = `JSON.stringify(['media-favorite', 'media-like', 'media-dislike'].map(id =>
+      document.getElementById(id).getAttribute('aria-pressed')).concat(
+      getComputedStyle(document.getElementById('media-favorite')).color))`;
+    const kept = async () => {
+      const listed = await fetch(`${app.url}/api/gallery/${conversation}?images=0`, {
+          headers: { Authorization: 'Bearer ' + token },
+        }),
+        output = (await listed.json()).runs?.find(item => item.id === shown)?.outputs?.[0] ?? {};
+      return [output.favorite ?? null, output.opinion ?? null];
+    };
+    await run('Fenêtre d’une prise : l’étoile et l’avis, gardés avec la prise', async () => {
+      await click('#media-favorite');
+      await click('#media-like');
+      await wait(200);
+      return click('#media-dislike');
+    }, async () => {
+      const read = JSON.parse((await js(marks)) || '[]'),
+        server = await kept(),
+        wanted = [];
+      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(208, 202, 221)']))
+        wanted.push('étoile et avis à l’écran : ' + read.join(', '));
+      if (JSON.stringify(server) !== JSON.stringify([true, 'dislike'])) wanted.push('gardés : ' + server.join(', '));
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    await run('Fenêtre d’une prise : l’étoile et l’avis retirés', async () => {
+      await click('#media-favorite');
+      return click('#media-dislike');
+    }, async () => {
+      const read = JSON.parse((await js(marks)) || '[]').slice(0, 3);
+      return JSON.stringify(read) === JSON.stringify(['false', 'false', 'false']) &&
+        JSON.stringify(await kept()) === JSON.stringify([null, null]);
+    });
+    // (0.6.613) A piece of it, an image, opened from « Vient de », then double-clicked: at 100 %, the focus on it;
+    // Échap gives the whole image back and the window stays.
+    const twice = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (const clickCount of [1, 2]) {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount });
+      }
+      return true;
+    };
+    await run('Fenêtre d’une prise : une image à 100 % au double-clic', async () => {
+      if (!(await click('#media-lineage .media-piece:not(:disabled)'))) return false;
+      const middle = await until(() => js(`(() => {
+        const image = document.getElementById('original-image'), box = image.getBoundingClientRect();
+        if (image.hidden || !image.naturalWidth || !box.width) return false;
+        return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+      })()`), 3000);
+      if (!middle) return false;
+      const at = JSON.parse(middle);
+      return twice(at.x, at.y);
+    }, () => js(`document.getElementById('media-frame').classList.contains('is-zoomed') &&
+      document.activeElement === document.getElementById('media-frame')`), { within: 2000 });
+    await run(
+      'Fenêtre d’une prise : Échap rend l’image entière, la fenêtre reste',
+      () => key('Escape', 'Escape', 27),
+      () =>
+        js(`!document.getElementById('media-frame').classList.contains('is-zoomed') &&
+          document.getElementById('original-dialog').open`),
+      { within: 2000 },
+    );
+    await screen(1280, 720);
+    await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
+    await run('Chat après les pièces', () => click('#chat-open'), view('chat'));
+  }
+  /**
+   * (0.6.614, étape 5 of the window of a take) Every kind of take in one conversation, opened from the Archives: a
+   * square image, an image in 16:9, a clip in 9:16 and an object in 3D (those of the steps of the clips and of the
+   * objects, when they were made), a sound, a take without prompt (an upscale). From one to the next with →: the
+   * scene, the panel, the arrows, the bar and the foot never move; each take at its format in its zone, the bar of its
+   * kind, no prompt where there is none; the page never scrolls; the light of the scene without bands. The keys
+   * reach every control of the window. Then the bars of conversations of 1, 24 and 25 takes: shared by the row up to
+   * 24, 28 px beyond, which slide. All the pictures and the sound are made here (nothing of the user's).
+   */
+  async function mediaKinds() {
+    const drawn = await js(`(() => {
+      const draw = (width, height) => {
+        const canvas = Object.assign(document.createElement('canvas'), { width, height }),
+          context = canvas.getContext('2d'),
+          sky = context.createLinearGradient(0, 0, width, height);
+        sky.addColorStop(0, '#1d2b3a');
+        sky.addColorStop(1, '#c47a4e');
+        context.fillStyle = sky;
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = '#e9d8a6';
+        context.beginPath();
+        context.arc(width * 0.62, height * 0.42, Math.min(width, height) * 0.16, 0, 7);
+        context.fill();
+        return canvas.toDataURL('image/png').split(',')[1] || null;
+      };
+      const square = draw(256, 256), wide = draw(320, 180);
+      return square && wide ? JSON.stringify({ square, wide }) : null;
+    })()`).catch(() => null);
+    if (!drawn) return void console.log('Sortes de prises sautées : ce navigateur ne dessine pas d’image.');
+    const pictures = JSON.parse(drawn),
+      gallery = new Gallery({ historyDir: join(data, 'history') }),
+      // (Later than every take made before: at the head of the Archives.)
+      at = Date.now() + 3600000,
+      file = (filename, subfolder) => ({ filename, subfolder, type: 'output' }),
+      conversation = randomUUID(),
+      wide = randomUUID();
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await mkdir(join(data, 'output', 'son'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'verification-carre.png'), Buffer.from(pictures.square, 'base64'));
+    await writeFile(join(data, 'output', 'image', 'verification-large.png'), Buffer.from(pictures.wide, 'base64'));
+    await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
+    // The newest first. `frame`: the size of the take in its zone of 680 × 608 at 1440 × 900; `actions`: its bar.
+    const image = ['Changer la caméra', 'Upscale', 'Animer', 'Refaire'];
+    const kinds = [
+      {
+        name: 'image carrée',
+        size: [256, 256],
+        output: file('verification-carre.png', 'image'),
+        frame: [608, 608],
+        actions: image,
+        prompt: true,
+      },
+      {
+        id: wide,
+        name: 'image 16:9',
+        size: [320, 180],
+        output: file('verification-large.png', 'image'),
+        frame: [680, 383],
+        actions: image,
+        prompt: true,
+      },
+      ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
+        ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
+            output: file('verification-tall.webm', 'video'), frame: [342, 608],
+            actions: ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
+        : []),
+      ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
+        ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [680, 608],
+            actions: ['Refaire'], prompt: false }]
+        : []),
+      {
+        name: 'son',
+        mediaType: 'audio',
+        output: file('verification-son.wav', 'son'),
+        actions: ['Refaire'],
+        prompt: true,
+      },
+      { name: 'sans prompt', size: [320, 180], output: file('verification-large.png', 'image'), frame: [680, 383],
+        actions: image, prompt: false, pipeline: 'seedvr2', from: wide },
+    ];
+    for (const [n, kind] of kinds.entries()) {
+      kind.id ??= randomUUID();
+      kind.take = 901 + kinds.length - n;
+      await gallery.put(
+        {
+          id: kind.id,
+          conversationId: conversation,
+          provider: 'native',
+          ...(kind.mediaType ? { mediaType: kind.mediaType } : {}),
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: kind.prompt ? 'Une prise de chaque sorte : ' + kind.name : 'Upscale de la prise ' + kinds[1].take,
+          parameters: {
+            seed: 11 + n,
+            ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+            ...(kind.fps ? { frames: 12, fps: kind.fps } : {}),
+            ...(kind.mediaType === 'audio' ? { seconds: 1, pipeline: 'moss_sfx' } : {}),
+            ...(kind.pipeline ? { pipeline: kind.pipeline } : {}),
+            ...(kind.from ? { references: [{ role: 'source_image', output_id: kind.from }] } : {}),
+          },
+          createdAt: new Date(at - n * 1000).toISOString(),
+          outputs: [
+            {
+              source: kind.output,
+              take: kind.take,
+              ...(kind.size ? { width: kind.size[0], height: kind.size[1] } : {}),
+            },
+          ],
+        },
+        { persist: true },
+      );
+    }
+    // Conversations of 1, 24 and 25 takes, each with its newest take at the head of the Archives too.
+    const counted = {};
+    for (const [n, count] of [1, 24, 25].entries()) {
+      const id = randomUUID(),
+        runs = Array.from({ length: count }, () => randomUUID());
+      counted[count] = { conversation: id, newest: runs[0] };
+      for (const [k, run] of runs.entries())
+        await gallery.put(
+          {
+            id: run,
+            conversationId: id,
+            provider: 'native',
+            workflowId: 'verification',
+            workflowName: 'Vérification',
+            prompt: `Une conversation de ${count} prises`,
+            parameters: { width: 256, height: 256 },
+            createdAt: new Date(at + 60000 - n * 1000 - (k ? 600000 + k * 1000 : 0)).toISOString(),
+            outputs: [
+              { source: file('verification-carre.png', 'image'), take: 1000 + n * 100 + k, width: 256, height: 256 },
+            ],
+          },
+          { persist: true },
+        );
+    }
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
+    for (const [id, words] of [
+      [conversation, 'Une prise de chaque sorte'],
+      ...Object.entries(counted).map(([count, item]) => [item.conversation, `Une conversation de ${count} prises`]),
+    ]) {
+      const saved = await fetch(app.url + '/api/history/save', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, messages: [{ role: 'user', content: words }] }),
+      });
+      if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    /** Opens the window on take `id` from the Archives (its tile at the head of the sheet). */
+    const openTile = async id => {
+      if (!(await click('#library-open'))) return false;
+      await wait(300);
+      await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
+      await click('#library-kinds [data-kind="all"]');
+      await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
+      const tile = `#library-grid .library-tile[data-id="${id}"] .library-pick`;
+      if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 4000))) return false;
+      return click(tile);
+    };
+    // Where each part of the window is, the take in its zone, its bar, the prompt, the page, the light of the scene.
+    const reading = `(() => {
+      const at = selector => {
+        const box = document.querySelector(selector)?.getBoundingClientRect();
+        return box ? [box.left, box.top, box.width, box.height].map(value => Math.round(value * 10) / 10) : null;
+      };
+      const canvas = document.getElementById('media-light'),
+        pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data,
+        side = canvas.width;
+      let longest = 0, lit = 0;
+      for (let y = Math.round(side * 0.3); y < side * 0.7; y += 6) {
+        let run = 1;
+        for (let x = 1; x < side; x++) {
+          const here = (y * side + x) * 4, before = here - 4;
+          const same = pixels[here] === pixels[before] && pixels[here + 1] === pixels[before + 1] &&
+            pixels[here + 2] === pixels[before + 2];
+          run = same ? run + 1 : 1;
+          longest = Math.max(longest, run);
+        }
+      }
+      for (let here = 0; here < pixels.length; here += 4)
+        if (pixels[here] + pixels[here + 1] + pixels[here + 2] > 45) lit++;
+      const body = document.getElementById('media-panel-body'), page = document.documentElement;
+      return JSON.stringify({
+        places: ['#media-stage', '#media-panel', '#media-prev', '#media-next', '#media-zone', '#media-take-actions',
+          '#media-panel .media-panel-foot'].map(at),
+        frame: at('#media-frame'),
+        take: document.getElementById('media-take').textContent,
+        actions: [...document.querySelectorAll('#media-take-actions .media-action-name')].map(name => name.textContent),
+        prompt: !document.getElementById('media-prompt-row').hidden,
+        wave: !document.getElementById('media-wave').hidden,
+        play: Boolean(document.querySelector('#media-take-actions .media-sound-play')),
+        sideways: body.scrollWidth - body.clientWidth,
+        scrolls: page.scrollWidth > innerWidth + 1 || page.scrollHeight > innerHeight + 1,
+        longest,
+        lit,
+      });
+    })()`;
+    let first = null;
+    for (const [n, kind] of kinds.entries())
+      await run(
+        `Fenêtre d’une prise, chaque sorte : ${kind.name}`,
+        async () => {
+          if (n === 0) return openTile(kind.id);
+          await js(`document.getElementById('original-dialog').focus()`);
+          return press('ArrowRight', 'ArrowRight', 39);
+        },
+        async () => {
+          const wanted = [],
+            // (Its light once it is drawn: a few lit texels at least; a sound lights the scene with a glow.)
+            read = JSON.parse(
+              (await until(
+                () =>
+                  js(reading).then(seen => {
+                    const now = JSON.parse(seen),
+                      // (A clip without a thumbnail is lit once the browser has its first picture: not waited for.)
+                      lit = kind.mediaType === 'video' || now.lit > 30;
+                    return now.take === 'PRISE ' + kind.take && lit ? seen : false;
+                  }),
+                4000,
+              )) || (await js(reading)),
+            );
+          first ??= read;
+          if (read.take !== 'PRISE ' + kind.take) wanted.push('la prise montrée : ' + read.take);
+          if (JSON.stringify(read.places) !== JSON.stringify(first.places))
+            wanted.push('la fenêtre a bougé : ' + JSON.stringify([first.places, read.places]));
+          const off = (value, wanted) => Math.abs(value - wanted) > 1.5;
+          if (kind.frame && (off(read.frame[2], kind.frame[0]) || off(read.frame[3], kind.frame[1])))
+            wanted.push(`la prise mesure ${read.frame[2]} × ${read.frame[3]}, pas ${kind.frame.join(' × ')}`);
+          if (read.actions.join(' · ') !== kind.actions.join(' · '))
+            wanted.push('les actions : ' + read.actions.join(' · '));
+          if (read.prompt !== kind.prompt)
+            wanted.push(kind.prompt ? 'pas de prompt' : 'un prompt alors qu’il n’y en a pas');
+          if (kind.mediaType === 'audio' && (!read.wave || !read.play)) wanted.push('ni forme d’onde ni lecture');
+          if (read.sideways > 0) wanted.push('le panneau défile de côté');
+          if (read.scrolls) wanted.push('la page défile');
+          if (read.lit > 30 && read.longest >= 12)
+            wanted.push(`une bande dans la lumière : ${read.longest} texels de la même couleur`);
+          if (read.lit <= 30 && kind.mediaType !== 'video') wanted.push('la scène n’est pas éclairée');
+          for (const what of wanted) problems.push([step, 'état', what]);
+          return wanted.length === 0;
+        },
+      );
+    // The keys reach every control of the window, the focus kept in it.
+    await run('Fenêtre d’une prise : Tab atteint tout', async () => {
+      await js(`document.getElementById('original-dialog').focus()`);
+      return true;
+    }, async () => {
+      const seen = new Set();
+      let outside = false;
+      for (let n = 0; n < 40; n++) {
+        await key('Tab', 'Tab', 9);
+        const where = JSON.parse(await js(`JSON.stringify((() => {
+          const element = document.activeElement;
+          // (The browser itself, past the last control, is not out of the window: the page has no focus then.)
+          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog')),
+            name: element?.id || (element?.className?.baseVal ?? element?.className ?? '').split(' ')[0] };
+        })())`));
+        if (!where.inside) outside = true;
+        seen.add(where.name);
+      }
+      const wanted = [];
+      for (const name of ['media-bars-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
+        'media-like', 'media-dislike', 'media-prev'])
+        if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
+      if (outside) wanted.push('le focus sort de la fenêtre');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    // (Past its last control the focus went to the browser itself, which keeps Échap: given back to the window first.)
+    await run(
+      'Échap (chaque sorte de prise)',
+      async () => {
+        await js(`document.getElementById('original-dialog').focus()`);
+        return key('Escape', 'Escape', 27);
+      },
+      noDialog,
+    );
+    // The bars: up to 24 they share the row (24 bars of 24,5 px), at 25 each keeps 28 px and the row slides.
+    for (const [count, width] of [[1, 680], [24, 24.5], [25, 28]]) {
+      await run(`Fenêtre d’une prise : une conversation de ${count} prise${count > 1 ? 's' : ''}`, () =>
+        openTile(counted[count].newest), async () => {
+        const read = JSON.parse(
+          (await until(() => js(`(() => {
+            const nav = document.getElementById('media-bars'), bars = [...nav.querySelectorAll('.media-bars-take')];
+            if (bars.length !== Math.min(${count}, 24 + 2) && !(${count} > 24 && bars.length >= 20)) return false;
+            return JSON.stringify({ count: bars.length, sliding: nav.classList.contains('is-sliding'),
+              widths: [...new Set(bars.map(bar => Math.round(bar.getBoundingClientRect().width * 10) / 10))] });
+          })()`), 4000)) || 'null',
+        );
+        const wanted = [];
+        if (!read) wanted.push('les barres ne sont pas là');
+        else {
+          if (read.sliding !== count > 24) wanted.push(read.sliding ? 'la rangée glisse' : 'la rangée ne glisse pas');
+          if (read.widths.length !== 1 || Math.abs(read.widths[0] - width) > 0.6)
+            wanted.push(`des barres de ${read.widths.join(', ')} px, pas ${width}`);
+        }
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      });
+      await run(`Échap (conversation de ${count})`, () => key('Escape', 'Escape', 27), noDialog);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await run('Chat après chaque sorte de prise', () => click('#chat-open'), view('chat'));
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
@@ -4609,6 +5289,10 @@ try {
   // (The Archives after it: a take opened there is what the small window would look at.)
   // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
   await archivesSheet();
+  // (0.6.610) The panel of a take with many pieces and a long name of LoRA: nothing past its side.
+  await mediaPieces();
+  // (0.6.614) The window of a take with every kind of take, its keys, the bars of conversations of 1, 24 and 25 takes.
+  await mediaKinds();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.601) The start in the window of Moodix, then the first launch decided once.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pictureOf, planMessages, planPrompt, sameWords } from '../lib/plan-prompt.mjs';
+import { lengthOf, pictureOf, planMessages, planPrompt, sameWords } from '../lib/plan-prompt.mjs';
 
 // (0.6.146) Étape 2 du Montage, lot 4: « le modèle s'occupe de combler les trous ». What happens in a plan
 // to make is written by the chat model from the pictures of that plan, in a request that does nothing
@@ -168,4 +168,30 @@ test('two prompts say the same thing when most runs of three words of one are in
   assert.equal(sameWords(one, one + ' The camera stays still while the mist rises over the water.'), 1);
   assert.equal(sameWords(one, 'A red car drives fast through a city at night under the rain.'), 0);
   for (const none of ['', null, undefined, 'two words']) assert.equal(sameWords(one, none), 0);
+});
+
+test('(0.6.612) « Animer »: the length is the model’s to choose, on a last line, within its bounds', async () => {
+  const lengths = { min: 2, max: 20, standard: 5 };
+  const messages = planMessages({ start: A, seconds: 5, lengths });
+  assert.deepEqual(text(messages), [
+    'The picture the shot starts on:',
+    'The shot lasts between 2 and 20 seconds: choose.\nWrite the prompt now.',
+  ]);
+  assert.ok(
+    messages[0].content.includes(
+      'Choose how long the shot lasts, between 2 and 20 seconds, for the action to be seen whole (about 5 seconds ' +
+        'suits most actions), and write it after the prompt on a last line of its own: "Seconds: <number>".',
+    ),
+  );
+  // Never asked of the plans of the Bobine.
+  assert.doesNotMatch(planMessages({ start: A, seconds: 5 })[0].content, /Choose how long/);
+  // Its answer: the prompt without that line; the length within the bounds; none written, none.
+  assert.deepEqual(lengthOf(`${LONG}\nSeconds: 7`, lengths), { prompt: LONG, seconds: 7 });
+  assert.deepEqual(lengthOf(`${LONG} Seconds: 45`, lengths), { prompt: LONG, seconds: 20 });
+  assert.deepEqual(lengthOf(`${LONG}\n(Durée : 6,5 s)`, lengths), { prompt: LONG, seconds: 6.5 });
+  assert.deepEqual(lengthOf(LONG, lengths), { prompt: LONG, seconds: null });
+  const chat = engine(answer(`"${LONG}"\nSeconds: 8\n`));
+  const asked = { start: { output: 'photo' }, seconds: 5, lengths, verb: 'create_video' };
+  assert.deepEqual(await planPrompt(asked, { ...places, engine: chat }), { prompt: LONG, seconds: 8 });
+  assert.deepEqual(await planPrompt(asked, { ...places, engine: engine() }), { prompt: LONG });
 });

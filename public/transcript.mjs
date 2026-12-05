@@ -224,11 +224,13 @@ export function callNote(call, result) {
 }
 
 // What the application writes for the user when a button under a creation is pressed (app.js,
-// runOutputAction): « Agrandir et affiner la prise 4. », « Interpoler la sortie 1a2b… pour une vidéo
-// plus fluide. »; « Upscale de la sortie … » before 0.6.0. Not a message to take back or send again.
+// runOutputAction): « Upscale de la prise 4. » (0.6.612; « Agrandir et affiner la prise 4. » before), « Interpoler
+// la sortie 1a2b… pour une vidéo plus fluide. »; « Upscale de la sortie … » before 0.6.0. Not a message to take back
+// or send again.
 const TAKEN = '(?:la prise \\d+|la sortie [0-9a-f]{8}-)';
 const DIRECT_ACTION = new RegExp(
-  `^(?:(?:Upscale|Interpolation) de la sortie [0-9a-f]{8}-|Agrandir et affiner ${TAKEN}|Interpoler ${TAKEN})`,
+  `^(?:(?:Upscale|Interpolation) de la sortie [0-9a-f]{8}-|` +
+    `(?:Agrandir et affiner|Upscale de) ${TAKEN}|Interpoler ${TAKEN})`,
 );
 // What it writes for the model when the user makes something in the Studio, or (0.6.180) in the Bobine:
 // « Studio · Image : un renard », « Bobine · Vidéo : il lève les yeux ».

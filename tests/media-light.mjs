@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LIGHT_SIDE, blurred, lightPixels } from '../public/media-light.mjs';
+
+// (0.6.611) The light of the scene of the window of a take (direction-artistique.md, « Dégradés sans bandes »).
+const side = LIGHT_SIDE,
+  at = (pixels, x, y) => [...pixels.slice((y * side + x) * 4, (y * side + x) * 4 + 3)],
+  luma = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+/** The longest run of the same colour along a row of texels, in the middle of the light (what makes a band). */
+function longestRun(pixels) {
+  let longest = 0;
+  for (let y = side * 0.2; y < side * 0.8; y++) {
+    let run = 1;
+    for (let x = 1; x < side; x++) {
+      const same = at(pixels, x, y).join() === at(pixels, x - 1, y).join();
+      run = same ? run + 1 : 1;
+      longest = Math.max(longest, run);
+    }
+  }
+  return longest;
+}
+
+test('(0.6.611) a blur in floating point keeps the light of a picture and spreads it', () => {
+  const channel = new Float32Array(32 * 32);
+  channel[16 * 32 + 16] = 1;
+  const soft = blurred(channel, 32, 3);
+  const total = soft.reduce((sum, value) => sum + value, 0);
+  assert.ok(Math.abs(total - 1) < 1e-3, String(total));
+  assert.ok(soft[16 * 32 + 16] < 0.1 && soft[16 * 32 + 20] > 0);
+});
+
+test('(0.6.611) a sound lights the scene with a neutral glow, the vignette darkens its edges, no band', () => {
+  const pixels = lightPixels(null, { side });
+  assert.equal(pixels.length, side * side * 4);
+  // Opaque everywhere.
+  for (let index = 3; index < pixels.length; index += 4) assert.equal(pixels[index], 255);
+  // Near the ground of the scene (#0f0e12): a glow of 6 % at most, lighter in the middle than at the edges.
+  const middle = luma(at(pixels, side / 2, Math.round(side * 0.48))),
+    edge = luma(at(pixels, Math.round(side * 0.2), Math.round(side * 0.2)));
+  assert.ok(middle > edge, `${middle} ${edge}`);
+  assert.ok(middle < 40, String(middle));
+});
+
+test('(0.6.611) a take lights the scene with itself, dark, never stepping by bands: each texel is dithered', () => {
+  // A plain picture of a mid grey: the light is its colour, half as bright, 70 % over the ground, under the vignette.
+  // (The same noise at each run: a fixed sequence, as random as the page's.)
+  let seed = 7;
+  const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    },
+    flat = [0, 1, 2].map(() => new Float32Array(side * side).fill(0.6)),
+    pixels = lightPixels(flat, { side, random });
+  const middle = at(pixels, side / 2, Math.round(side * 0.45));
+  // 0.6 × 0.5 × 0.7 + ground × 0.3, then 15 % of the ground over it: about 52 on 255.
+  assert.ok(middle.every(value => value > 45 && value < 60), middle.join());
+  // The vignette: darker towards the edges of the scene.
+  assert.ok(luma(at(pixels, side / 2, Math.round(side * 0.88))) < luma(middle));
+  // Without dithering a gradient this dark would hold one colour over many texels; with it, short runs only.
+  assert.ok(longestRun(pixels) < 8, String(longestRun(pixels)));
+  const plain = lightPixels(flat, { side, random: () => 0.5 });
+  assert.ok(longestRun(plain) > longestRun(pixels), `${longestRun(plain)} ${longestRun(pixels)}`);
+});
