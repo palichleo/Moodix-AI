@@ -24,6 +24,7 @@ import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
 import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
+import { CHOICE_TOOL, REMARKS_TOOL, takeToolRequest, takeToolsFor } from './lib/remarks-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { refusedCall } from './lib/refused-call.mjs';
@@ -168,6 +169,7 @@ const staticFiles = new Map([
   ['/camera-orbit.mjs', ['camera-orbit.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-ball.mjs', ['camera-ball.mjs', 'text/javascript; charset=utf-8']],
   ['/conversation-corner.mjs', ['conversation-corner.mjs', 'text/javascript; charset=utf-8']],
+  ['/compris.mjs', ['compris.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-gesture.mjs', ['camera-gesture.mjs', 'text/javascript; charset=utf-8']],
   ['/formats.mjs', ['formats.mjs', 'text/javascript; charset=utf-8']],
   ['/output-actions.mjs', ['output-actions.mjs', 'text/javascript; charset=utf-8']],
@@ -1286,6 +1288,9 @@ export async function createApplication({
       // (Offered with the videos alone: where no model makes one, there is no film to lay.)
       if (inChat && made.some(item => item.function.name === 'create_video'))
         definitions.push(filmToolFor({ capable: wording === CAPABLE, longest: made.longest }));
+      // (0.6.603, l'atelier, étape 3) A message that names takes (« [Prise 183] »): what Moodix AI understood of each,
+      // or a question between two of them, answered in a block « Compris » of the page (lib/remarks-tool.mjs).
+      definitions.push(...takeToolsFor(body.messages, { capable: wording === CAPABLE }));
     }
     // A capable model reads by number, with the same two definitions at every request of every
     // conversation (the cache of its provider); the server answers a number or a run_id that is none.
@@ -2536,6 +2541,21 @@ export async function createApplication({
           saving = false;
         }
       }
+      // (0.6.603, l'atelier, étape 3) « Lancer directement » of a block « Compris »: the setting « lancer seules » of
+      // Paramètres for images or videos, the same data, saved alone. Allowed while a proposal waits (the chat is busy
+      // then): it counts from the next creation, and never stops what runs.
+      if (path === '/api/auto-launch') {
+        const key = body?.media === 'image' ? 'autoAllow' : body?.media === 'video' ? 'autoAllowVideos' : null;
+        if (!key || typeof body.on !== 'boolean') throw problem('Réglage invalide.');
+        if (pickingFile || savingSettings || savingGeneration) throw problem('Attendez la fin de l’opération en cours.', 409);
+        savingGeneration = true;
+        try {
+          await generation.save({ ...generation.config, [key]: body.on });
+        } finally {
+          savingGeneration = false;
+        }
+        return send(200, { generation: generation.config });
+      }
       if (path === '/api/tools/recover') return send(200, await runtime.recover());
       if (path === '/api/tools/cancel') {
         if (
@@ -3451,6 +3471,14 @@ export async function createApplication({
                 workflowName: selected.map(item => item.label + ' · ' + item.name).join(', '),
               },
             });
+          } else if ([REMARKS_TOOL, CHOICE_TOOL].includes(calls[0].function.name)) {
+            // (0.6.603) Nothing is made: the page asks the user in a block « Compris », the answer is the result.
+            const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
+            try {
+              await emit({ local_tool_request: takeToolRequest(call) });
+            } catch (error) {
+              await rejectCall(call, error);
+            }
           } else if (calls[0].function.name === FILM_TOOL) {
             // (0.6.510) A film handed over to the Bobine: nothing is made here, the page shows its card.
             const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];

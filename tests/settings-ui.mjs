@@ -117,6 +117,9 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     DONE_MS: 1000,
     TIP: '',
     TIP_KEY: 'moodix.dictation.atelierTip',
+    setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
+    setupRemarks: () => ({ element: $('remarks'), answer() {} }),
+    setupChoice: () => ({ element: $('choice'), answer() {} }),
     // What the page finds of a creation made while no page followed it (0.6.82): nothing here.
     setupTakeRecovery: () => ({
       waiting: () => new Set(),

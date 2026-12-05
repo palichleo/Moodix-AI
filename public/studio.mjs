@@ -4286,6 +4286,63 @@ export function setupStudio({
     if (Number.isInteger(nextTake) && nextTake > 0) return nextTake;
     return 1 + Math.max(0, ...runs.flatMap(record => (record.outputs ?? []).map(output => output.take ?? 0)));
   }
+  /** (0.6.603) « 0:05 » of a length in seconds. */
+  const clockOf = seconds => {
+    const whole = Math.round(Number(seconds) || 0);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+  };
+  /**
+   * (0.6.603) The settings of the proposal in hand (proposalSettings): « LTX 2.5 » (the models of its kind ready or
+   * not, those not here greyed with why), « 16:9 » (the formats its model makes; none when it keeps the one of its
+   * picture or clip), « 0:05 » (the lengths it makes, for a video).
+   */
+  function proposalSettings() {
+    const workflow = current();
+    if (!workflow) return [];
+    const draft = drafts[mode],
+      list = [
+        {
+          key: 'model',
+          name: 'Modèle',
+          text: workflow.name,
+          choices: offered().map(item => ({ value: item.id, text: item.name, off: item.unavailable || '' })),
+        },
+      ];
+    if (mode === 'video' || mode === 'image') {
+      const held = shapeHeld(workflow),
+        formats = held ? [] : sizing(workflow).formats.map(format => format.id);
+      if (draft.format && formats.length)
+        list.push({
+          key: 'format',
+          name: 'Format',
+          text: draft.format,
+          choices: formats.map(id => ({ value: id, text: id })),
+        });
+    }
+    const lengths = mode === 'video' ? (workflow.lengths?.seconds ?? []) : [],
+      length = Number(draft[extending ? 'extension' : 'length']);
+    if (lengths.length && Number.isFinite(length) && length > 0)
+      list.push({
+        key: 'length',
+        name: 'Durée',
+        text: clockOf(length),
+        choices: lengths.map(value => ({ value, text: clockOf(value) })),
+      });
+    return list;
+  }
+  /** (0.6.603) A choice of the block « Compris », as the panel sets it (choose, chooseFormat, the length). */
+  function setProposalSetting(key, value) {
+    if (!answering()) return false;
+    const workflow = current();
+    if (key === 'model' && offered().some(item => item.id === value && !item.unavailable)) choose(value);
+    else if (key === 'format' && workflow) chooseFormat(workflow, value);
+    else if (key === 'length' && mode === 'video' && Number.isFinite(Number(value))) {
+      drafts.video[extending ? 'extension' : 'length'] = Number(value);
+      render();
+    } else return false;
+    onChange();
+    return true;
+  }
   /** (0.6.602) What a proposal of Moodix AI would make, in a few words: « une image », « une vidéo de 0:05 ». */
   function proposedWords() {
     const kind = proposal?.mode ?? mode,
@@ -12063,6 +12120,13 @@ export function setupStudio({
     },
     /** (0.6.602) What the user looks at: the last take clicked here, or the take of the bobine set in the panel. */
     looking: () => regarded,
+    /**
+     * (0.6.603, l'atelier, étape 3) The settings of a proposal of Moodix AI waiting here, for the block « Compris » of
+     * the conversation (compris.mjs): its model, its format, its length; each with its choices. [] without proposal.
+     */
+    proposalSettings: () => (answering() ? proposalSettings() : []),
+    /** (0.6.603) A choice made in the block « Compris »: set here as by the panel; nothing else is asked. */
+    setProposalSetting: (key, value) => setProposalSetting(key, value),
     /**
      * (0.6.602) What the Studio does, for the pill of the conversation (conversation-corner.mjs, pillView): a creation
      * under way (its step, how far), Moodix AI writing the takes of the bobine, a proposal or a question waiting, a

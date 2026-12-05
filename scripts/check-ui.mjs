@@ -3489,6 +3489,52 @@ try {
       return wrong?.length === 0;
     },
   );
+  // (0.6.603, l'atelier, étape 3) In the small window opened by the pill, what Moodix AI understood in place of its
+  // receipt: its words, its settings underlined (LTX 2.5, the length), « Lancer directement », « Annuler », « Valider ».
+  const compris = `document.querySelector('#chat-panel .compris')`;
+  await run(
+    'Compris : dans la petite fenêtre, ce que Moodix AI a compris, ses réglages soulignés, Annuler · Valider',
+    async () => true,
+    () =>
+      js(`(() => {
+        const block = ${compris}, receipt = document.querySelector('#chat-panel .generation-card.is-receipt');
+        if (document.body.dataset.chat !== 'open' || !block?.getClientRects().length) return false;
+        if (receipt?.getClientRects().length) return false;
+        const settings = [...block.querySelectorAll('button.compris-setting')].map(item => item.textContent),
+          shown = name => Boolean(block.querySelector('.' + name)?.getClientRects().length);
+        return block.dataset.state === 'waiting' && settings.includes('LTX 2.5') && settings.some(text => /^\\d+:\\d\\d$/.test(text)) &&
+          shown('compris-validate') && shown('compris-cancel') && shown('compris-auto') && !shown('compris-stop') &&
+          block.querySelector('.compris-auto')?.getAttribute('role') === 'switch';
+      })()`),
+    { within: 3000 },
+  );
+  await run(
+    'Compris : un réglage souligné ouvre son petit menu, un choix change le Studio sans nouveau message',
+    async () => {
+      const opened = await js(`(() => {
+        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
+        window.__comprisLength = length?.textContent;
+        window.__comprisMessages = document.querySelectorAll('#messages > article').length;
+        length?.click();
+        return Boolean(length);
+      })()`);
+      if (!opened) return false;
+      await wait(200);
+      return js(`(() => {
+        const items = [...document.querySelectorAll('.compris-menu:popover-open .glass-menu-item')],
+          other = items.find(item => item.getAttribute('aria-checked') === 'false');
+        other?.click();
+        return Boolean(other);
+      })()`);
+    },
+    () =>
+      js(`(() => {
+        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
+        return Boolean(length) && length.textContent !== window.__comprisLength && !document.querySelector('.compris-menu:popover-open') &&
+          document.querySelectorAll('#messages > article').length === window.__comprisMessages;
+      })()`),
+    { within: 2000 },
+  );
   await run('prompt déplié', () => click('#studio-view .studio-prompt-more'), () =>
     js(`!document.querySelector('#studio-view .studio-prompt-field.is-folded') && document.querySelector('#studio-view .studio-prompt-more')?.getAttribute('aria-expanded') === 'true'`), { within: 1500 });
   // (0.6.539) The user writes in the prompt Moodix AI set: its light goes at once, the kind keeps its own.

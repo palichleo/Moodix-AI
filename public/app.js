@@ -40,6 +40,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
+import { setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -4433,6 +4434,22 @@ async function sendMessage(event) {
         finishReason = '';
         continue;
       }
+      if (request.kind === 'remarks' || request.kind === 'choice') {
+        // (0.6.603, l'atelier, étape 3) Remarks about several takes, or a doubt between two: a block « Compris » in the
+        // conversation (compris.mjs), whose answer is the result of the call; then Moodix AI goes on.
+        iterations++;
+        view.generation = true;
+        const said = (await state.corner?.askTakes({ view, request, signal })) ?? {
+          status: 'cancelled',
+          message: 'Pas de réponse de l’utilisateur.',
+        };
+        history.push({ role: 'tool', tool_call_id: request.call.id, content: JSON.stringify(said) });
+        talk().archiveSnapshot = { messages: [...archiveMessages(history)], incomplete: true };
+        await persistConversation(talkId);
+        view = assistantMessage(view);
+        finishReason = '';
+        continue;
+      }
       if (request.kind === 'film') {
         // (0.6.510) A film longer than one clip: nothing is made here. Its card proposes to put it together in the
         // Bobine and waits without holding the turn, which ends there; what the conversation keeps of it draws the
@@ -4780,6 +4797,10 @@ async function sendMessage(event) {
       // Studio); the page goes there only as mayLead allows.
       const viaStudio = setInStudio(request, talkId);
       const generation = generationUI.mount(view.generations, request, { compact: viaStudio });
+      // (0.6.603, l'atelier, étape 3) What Moodix AI understood, in the small window, in place of its receipt.
+      const compris = viaStudio
+        ? (state.corner?.compris({ view, request, words: saidFor(history, request.call) }) ?? null)
+        : null;
       // A video is commented by the model only when the user chose it in the settings: the
       // reload and the analysis take about a minute. An image too, by its own choice. Otherwise
       // the creation ends the turn; a sound always does. Never the images of a series: every copy
@@ -4802,6 +4823,7 @@ async function sendMessage(event) {
           (progress, fraction, preview, time) => {
             // (With how long it has been in the making, as the server counts it: 0.6.93.)
             card.progress(progress, fraction, preview, time);
+            compris?.progress(progress, fraction);
             // Made at once while the user was elsewhere, it is followed by its Studio once that is on
             // screen again, as after a reload (0.6.88), with the settings it is made with (0.6.96).
             if (viaStudio && away && shownHere(talkId) && state.view === 'studio' && state.studio.followAgain?.(proposal))
@@ -4862,9 +4884,13 @@ async function sendMessage(event) {
                     // Not brought on screen when the user was elsewhere: it waits there for its receipt.
                     const said = saidFor(history, request.call),
                       answer = state.studio.propose(proposal, abort, { said, show: lead });
+                    compris?.waiting(proposal);
                     updateControls();
                     try {
-                      return await answer;
+                      const decision = await answer;
+                      if (decision === 'deny') compris?.finished({ denied: true });
+                      else compris?.running();
+                      return decision;
                     } finally {
                       card.waiting?.(false);
                       updateControls();
@@ -4903,6 +4929,7 @@ async function sendMessage(event) {
       try {
         result = await runOn(request, generation);
         generation.finish(result);
+        compris?.finished(result);
         settle(result);
         // Several images asked in one call: the others now, one after another, without the model.
         if (request.series && result.record && !result.denied && !result.failed)
@@ -4940,6 +4967,7 @@ async function sendMessage(event) {
         // take repeated it in the browser's words); failed: the take veiled, to make again (52).
         if (signal.aborted) generation.withdraw();
         else generation.failed(error.message);
+        compris?.failed(signal.aborted ? '' : error.message);
         history.push({
           role: 'tool',
           tool_call_id: request.call.id,
@@ -6711,6 +6739,7 @@ function placeCorner() {
 }
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
+  sayCompris();
   if (state.view === 'chat') return;
   placeCorner();
   pill.show(
@@ -6718,7 +6747,7 @@ function sayPill() {
       title: $('conversation-title')?.textContent || '',
       answering: Boolean(state.generating),
       step: state.waitingForModel ? 'Le modèle se charge…' : 'Moodix AI répond',
-      activity: state.studio?.activity?.() ?? {},
+      activity: takesAsked(state.studio?.activity?.() ?? {}),
       done,
       seenFailure,
     }),
@@ -6732,6 +6761,17 @@ function sayPill() {
 }
 let pillTimer = null;
 
+/** (0.6.603) A block « Compris » asking in the conversation lights the pill, as a proposal does. */
+function takesAsked(activity) {
+  if (!askingTakes || activity.proposing) return activity;
+  return {
+    ...activity,
+    proposing:
+      askingTakes.kind === 'remarks'
+        ? { words: 'vos remarques' }
+        : { question: askingTakes.question, take: askingTakes.takes?.[0] ?? null },
+  };
+}
 /** (0.6.602) A take made: « Prise 184 créée », the four colours of Moodix for a second (moodix.css). */
 function madeNow(record) {
   const take = record?.outputs?.[0]?.take;
@@ -6904,7 +6944,145 @@ function windowOpened(open) {
   sayInput();
   sayPill();
 }
+// ------------------------------------------------------------------ (0.6.603) l'atelier, étape 3: « Compris »
+// What Moodix AI understood before a creation it set in the Studio, in the small window, in place of its receipt
+// (compris.mjs; the page Chat keeps its receipt, moodix.css). Its settings are those of the Studio, which it changes.
+const comprisShown = new Set();
+/** « Lancer directement »: the setting « lancer seules » of Paramètres for that kind; a sound always asks. */
+function autoOf(kind) {
+  if (kind === 'image') return { on: state.generation?.autoAllow === true, tip: 'Pour toutes vos créations' };
+  if (kind === 'video') return { on: state.generation?.autoAllowVideos !== false, tip: 'Pour toutes vos créations' };
+  const off = kind === 'audio' ? 'Un son demande toujours votre accord.' : 'Elle demande toujours votre accord.';
+  return { on: false, off };
+}
+/** Switched in a block: the same data as Paramètres; it counts from the next creation, never stops what runs. */
+async function setAuto(kind, on) {
+  try {
+    const saved = await (await api('auto-launch', { media: kind, on })).json();
+    if (saved.generation) state.generation = saved.generation;
+    if ($('generation-auto')) $('generation-auto').checked = state.generation?.autoAllow === true;
+    if ($('generation-auto-video')) $('generation-auto-video').checked = state.generation?.autoAllowVideos !== false;
+  } catch (error) {
+    notice(error.message);
+  }
+  for (const entry of comprisShown) entry.block.update({ auto: autoOf(entry.kind) });
+}
+function comprisFor({ view, request, words }) {
+  const kind = request.mediaType || 'image',
+    entry = { kind, live: true, said: '' };
+  entry.block = setupCompris({
+    node,
+    icon,
+    words: words || request.call?.function?.arguments?.prompt || 'Une création dans le Studio',
+    question: request.question || '',
+    auto: autoOf(kind),
+    onSetting: (key, value) => {
+      state.studio?.setProposalSetting?.(key, value);
+      sayCompris();
+    },
+    onAuto: on => void setAuto(kind, on),
+    onCancel: () => state.studio?.decline?.(),
+    onValidate: () => void state.studio?.go?.(),
+    onStop: () => state.studio?.stopQueue?.(),
+  });
+  const receipt = view.generations.lastElementChild;
+  view.generations.insertBefore(entry.block.element, receipt ?? null);
+  comprisShown.add(entry);
+  const done = () => {
+    entry.live = false;
+    comprisShown.delete(entry);
+  };
+  return {
+    waiting: proposal => {
+      entry.block.update({
+        state: proposal?.question || request.question ? 'question' : 'waiting',
+        settings: state.studio?.proposalSettings?.() ?? [],
+        auto: autoOf(kind),
+      });
+      entry.said = '';
+    },
+    running: () => entry.block.update({ state: 'running', fraction: null, step: '' }),
+    progress: (step, fraction) =>
+      entry.block.update({
+        state: 'running',
+        step: [step, Number.isFinite(fraction) ? Math.round(fraction * 100) + ' %' : ''].filter(Boolean).join(' · '),
+        fraction,
+      }),
+    finished: result => {
+      entry.block.update({
+        state: result?.denied ? 'declined' : result?.record ? 'done' : 'failed',
+        why: result?.failed ? String(result.failed) : '',
+      });
+      done();
+    },
+    failed: why => {
+      entry.block.update({ state: why ? 'failed' : 'stopped', why });
+      done();
+    },
+  };
+}
+/** The settings of the blocks that wait follow the Studio (a choice made there, or in their menu). */
+function sayCompris() {
+  const settings = state.studio?.proposalSettings?.() ?? [],
+    said = JSON.stringify(settings);
+  for (const entry of comprisShown) {
+    if (!['waiting', 'question'].includes(entry.block.state) || entry.said === said) continue;
+    entry.said = said;
+    entry.block.update({ settings });
+  }
+}
+/**
+ * (0.6.603) A block « Compris » that asks (remarks about several takes, a doubt between two): drawn in the conversation
+ * with the pictures of those takes; its answer, as the model reads it. The pill lights meanwhile.
+ */
+let askingTakes = null;
+async function askTakes({ view, request, signal }) {
+  const runs = await projectTakes().catch(() => []),
+    byTake = new Map();
+  for (const run of runs)
+    for (const output of run.outputs ?? [])
+      if (Number.isInteger(output.take))
+        byTake.set(output.take, { thumb: output.thumbUrl || output.previewUrl || '', media: run.mediaType || 'image' });
+  askingTakes = request;
+  sayPill();
+  try {
+    const answer = await new Promise(resolve => {
+      const block =
+        request.kind === 'remarks'
+          ? setupRemarks({
+              node,
+              items: request.items.map(item => ({ ...item, ...byTake.get(item.take) })),
+              onAnswer: resolve,
+            })
+          : setupChoice({
+              node,
+              question: request.question,
+              takes: request.takes.map(take => ({ take, ...byTake.get(take) })),
+              onAnswer: resolve,
+            });
+      view.generations.append(block.element);
+      const gone = () => block.answer(request.kind === 'remarks' ? false : null);
+      signal?.addEventListener?.('abort', gone, { once: true });
+      scrollToBottom();
+    });
+    if (request.kind === 'remarks')
+      return answer.validated
+        ? { status: 'validated', items: answer.items, message: 'L’utilisateur a validé : agis selon ces lignes.' }
+        : {
+            status: 'cancelled',
+            message: 'L’utilisateur a annulé : ne fais rien de ces remarques, demande-lui ce qu’il veut.',
+          };
+    return Number.isInteger(answer.take)
+      ? { status: 'chosen', take: answer.take, message: `L’utilisateur a choisi la prise ${answer.take}.` }
+      : { status: 'cancelled', message: 'L’utilisateur n’a pas choisi.' };
+  } finally {
+    askingTakes = null;
+    sayPill();
+  }
+}
 state.corner = {
+  askTakes,
+  compris: comprisFor,
   place: placeCorner,
   made: madeNow,
   looked: lookedNow,
