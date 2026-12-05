@@ -728,3 +728,53 @@ test('(0.6.436) a workflow imported before 0.6.132 is still read: listed as a dr
   const lacking = { ...draft, enabled: true, importDraft: { ...draft.importDraft, blockers: ['Pas de VAE.'] } };
   assert.throws(() => validateNativeWorkflow(lacking), /ne peut pas encore être exécuté : Pas de VAE\./);
 });
+
+// (0.6.751) Measured on 05/12 (claude_design/relecture/OPTIMISATION.md): the settings open with /api/generation,
+// /api/capabilities and /api/model-licenses at once, and each listed the workflows, checking the files of each. The
+// licences need only the files a workflow names: definitions() reads the workflows as list() does, checks nothing,
+// and the licences come out the same.
+test('definitions(): the workflows as list() reads them, no file checked; the same licences (0.6.751)', async () => {
+  const { licensesByWorkflow } = await import('../lib/model-license-list.mjs');
+  const root = await mkdtemp(join(tmpdir(), 'atelier-native-'));
+  try {
+    const builtin = join(root, 'shipped'),
+      user = join(root, 'workflow');
+    await mkdir(builtin);
+    await mkdir(user);
+    const named = (workflow, files) => {
+      for (const [role, file] of Object.entries(files)) workflow.components[role].file = file;
+      return workflow;
+    };
+    const shipped = named(fixture(), { model: 'krea2.safetensors', vae: 'flux.safetensors' }),
+      edited = named(fixture(), { model: 'krea2-int8.safetensors', vae: 'flux.safetensors' }),
+      other = named({ ...fixture(), id: 'paysage', name: 'Paysage' }, { model: 'other.safetensors' });
+    edited.description = 'Mes portraits';
+    await writeFile(join(builtin, 'portrait.json'), JSON.stringify(shipped));
+    await writeFile(join(user, 'portrait.json'), JSON.stringify(edited));
+    await writeFile(join(user, 'paysage.json'), JSON.stringify(other));
+    let checked = 0;
+    const counted = { resolve: async (...args) => (checked++, assets.resolve(...args)) };
+    const capabilities = { krea2: { ready: true } },
+      catalog = new NativeWorkflowCatalog(user, { assets: counted, capabilities, builtin });
+    const listed = await catalog.list();
+    assert.ok(checked > 0, 'list() checks the files');
+    checked = 0;
+    const written = await catalog.definitions();
+    assert.equal(checked, 0, 'definitions() checks none');
+    assert.deepEqual(written.map(workflow => workflow.id), listed.map(workflow => workflow.id));
+    assert.deepEqual(written.map(workflow => workflow.components), listed.map(workflow => workflow.components));
+    const licence = name => ({ license: { name, url: 'https://example.test/' + name, limits: '', restricted: false } });
+    const files = {
+      'krea2.safetensors': licence('A'),
+      'krea2-int8.safetensors': licence('B'),
+      'flux.safetensors': licence('C'),
+      'other.safetensors': licence('D'),
+    };
+    const licences = licensesByWorkflow(written, files);
+    assert.deepEqual(licences, licensesByWorkflow(listed, files));
+    assert.deepEqual(Object.keys(licences).sort(), ['paysage', 'portrait']);
+    assert.deepEqual(licences.portrait.map(item => item.name).sort(), ['B', 'C']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
