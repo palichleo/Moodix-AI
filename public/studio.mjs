@@ -66,7 +66,7 @@ import { DETAILS, OBJECT_KIND, OBJECT_MARK, OBJECT_REFUSED, objectPicture } from
 import { mountViewer } from './object-viewer.mjs';
 import { createMaquette } from './maquette.mjs';
 import { setupDistribution } from './distribution.mjs';
-import { sameTake } from './distribution-model.mjs';
+import { castSentence, sameTake } from './distribution-model.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -1728,6 +1728,19 @@ export function setupStudio({
     pane.append(node('p', 'studio-window-title', label));
     // (0.6.207) `about`: what a continuation continues, in the words of its banner of before.
     if (about) pane.append(node('p', 'studio-window-about', about));
+    // (0.6.690) Un sujet de la Distribution : d'où il vient, et sa ligne « Toujours » telle qu'elle est ajoutée au prompt,
+    // comme la caméra dit la sienne dans sa fenêtre.
+    const member = role === 'reference' ? castOfInput(value) : null;
+    if (member)
+      pane.append(
+        node(
+          'p',
+          'studio-window-about',
+          (member.kind === 'place' ? 'Lieu' : 'Personnage') +
+            ' de la distribution' +
+            (member.always ? ' · Ajouté au prompt : ' + castSentence([member]) : ' · aucune ligne « Toujours »'),
+        ),
+      );
     pane.append(...windowLines(workflow, role), foot);
     return pane;
   }

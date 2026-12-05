@@ -595,3 +595,10 @@ span.cast-sheet-picture {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
+/* (Une fenêtre basse, 1295 × 733 : la ligne « Ajouté au prompt » laisse sa place à la caméra ; chaque sujet de la
+   Distribution la dit dans sa petite fenêtre, comme la caméra.) */
+@media (max-height: 800px) {
+  #studio-view .studio-cast-said {
+    display: none;
+  }
+}

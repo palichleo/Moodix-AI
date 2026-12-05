@@ -3109,10 +3109,12 @@ export async function createApplication({
             const record = takes.find(run => run.id === source?.runId && run.conversationId === source?.conversationId);
             return record ? takeSeconds(record) : null;
           };
+        // (0.6.690) The characters and places of the project: the texts it writes name them, their pictures join.
+        const cast = (await distribution.read(project).catch(() => ({ members: [] }))).members;
         const held = holdChat(res);
         try {
           const made = await arrangePlan(
-            { montage, takes, lengthOf, request, previous, preferences: instructions },
+            { montage, takes, lengthOf, request, previous, preferences: instructions, cast },
             { engine: chat, signal: held.signal, timeoutMs: enrichTimeoutMs },
           );
           if (!made.arrangement) throw problem(made.reason, 502);

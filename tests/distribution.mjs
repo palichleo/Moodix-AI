@@ -251,3 +251,15 @@ test('the start image composed by Qwen-Image-Edit: the place first, the characte
   );
   assert.equal(composePrompt('', { name: 'Cuisine', always: '' }), 'Keep the place of the first image, Cuisine. One still picture, the first frame of the shot.');
 });
+
+test('the arrangeur is told the names of the Distribution, to write them in the texts of the takes', async () => {
+  const { arrangeMessages, castText } = await import('../lib/arrange-prompt.mjs');
+  assert.equal(castText([]), '');
+  const said = castText(cast);
+  assert.match(said, /- Mia \(character, also called the keeper\): young lighthouse keeper, red raincoat/);
+  assert.match(said, /- Léon \(character\)\n/);
+  assert.match(said, /- Phare \(place, also called lighthouse\): white tower on black rocks/);
+  const [, user] = arrangeMessages({ montage: { plans: [] }, request: 'un film', cast });
+  assert.ok(user.content.includes(said));
+  assert.ok(!arrangeMessages({ montage: { plans: [] }, request: 'un film' })[1].content.includes('characters and places'));
+});
