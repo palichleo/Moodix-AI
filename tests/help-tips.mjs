@@ -392,3 +392,42 @@ test('(0.6.189) a browser that knows no popover still shows the bubble, in its d
   body.fire('focusin', { target: help });
   assert.deepEqual([bubble.parentNode, bubble.textContent, bubble.hidden], [dialog, 'Le dossier des modèles.', false]);
 });
+
+test('(0.6.742, relecture) Échap closes the bubble first only when it is seen; otherwise it is let go at once', () => {
+  // (Decision of the project, 06/12: the small window of the conversation folds back at the first Échap unless a
+  // bubble is on the screen.)
+  const { document, body } = page();
+  const list = new Element('div', { className: 'glass-menu' }),
+    choice = new Element('button', { attributes: { 'data-tip': 'LTX 2.5' } }),
+    other = new Element('button', { attributes: { 'data-tip': 'Réduire' } });
+  list.popoverOpen = true;
+  list.append(choice);
+  body.append(list, other);
+  setupHelpTips(body);
+  const bubble = body.children.find(child => child.className === 'help-bubble'),
+    escape = () => {
+      const event = { key: 'Escape', prevented: false, preventDefault: () => (event.prevented = true) };
+      for (const handler of document.listeners.keydown) handler(event);
+      return event.prevented;
+    };
+  // Seen: it takes the first Échap, and goes.
+  body.fire('focusin', { target: other });
+  assert.equal(bubble.hidden, false);
+  assert.equal(escape(), true);
+  assert.equal(bubble.hidden, true);
+  // In a list that closed and took its choices with it: not seen. Échap goes on at once; the bubble is put away.
+  body.fire('focusin', { target: choice });
+  assert.equal(bubble.parentNode, list);
+  list.popoverOpen = false;
+  bubble.isConnected = false;
+  assert.equal(escape(), false);
+  assert.deepEqual([bubble.hidden, bubble.parentNode], [true, body]);
+  // Out of the window: the same.
+  bubble.isConnected = true;
+  other.box = { left: 100, top: -400, right: 140, bottom: -364 };
+  body.fire('focusin', { target: other });
+  bubble.getBoundingClientRect = () => ({ left: 60, top: -500, width: 120, height: 26 });
+  assert.equal(escape(), false);
+  // Nothing shown: nothing taken.
+  assert.equal(escape(), false);
+});

@@ -26,6 +26,10 @@ import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/
 import { HINT } from '../public/prompt-examples.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// (0.6.742) Whether the bubble of the page is on the screen (public/help-tips.mjs, seenNow): then only it takes the
+// first Échap.
+const BUBBLE_SEEN = `(() => { const b = document.getElementById('help-bubble');
+  return Boolean(b && !b.hidden && b.isConnected && b.checkVisibility({ visibilityProperty: true })); })()`;
 const local = process.env.LOCALAPPDATA || '';
 const BROWSERS = [
   process.env.MOODIX_BROWSER,
@@ -3735,10 +3739,12 @@ try {
         // first.)
         await emptied('#prompt');
         await js(`document.getElementById('prompt').focus()`);
-        // (Its bubble, shown at its focus, takes the first Échap: help-tips.mjs.)
+        // (A bubble seen on the screen takes the first Échap: help-tips.mjs. 0.6.742: only then is a second one
+        // pressed; a bubble not seen lets the window fold back at the first.)
+        const seen = await js(BUBBLE_SEEN);
         await key('Escape', 'Escape', 27);
         await wait(150);
-        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+        if (seen && (await js(`document.body.dataset.chat === 'open'`))) await key('Escape', 'Escape', 27);
       },
       () =>
         js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
@@ -3775,9 +3781,10 @@ try {
       'Archives : Échap replie la petite fenêtre',
       async () => {
         await js(`document.getElementById('prompt').focus()`);
+        const seen = await js(BUBBLE_SEEN);
         await key('Escape', 'Escape', 27);
         await wait(150);
-        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+        if (seen && (await js(`document.body.dataset.chat === 'open'`))) await key('Escape', 'Escape', 27);
       },
       () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
       { within: 1500 },
