@@ -1635,6 +1635,12 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
       },
       ball = () => opened().find('camera-block-globe')[0],
       name = () => block().find('camera-block-name')[0],
+      // (0.6.773) Its bubble says its name whole first (cut in the line of the block at 1270 px), then why.
+      why = () => {
+        const tip = name().dataset.tip ?? '';
+        assert.ok(tip.startsWith(name().textContent), 'la bulle dit le nom entier : ' + tip);
+        return tip.slice(name().textContent.length).replace(/^. /, '');
+      },
       chips = () => opened().find('camera-block-effects')[0].children,
       keys = (key, times, more = {}) => {
         for (let step = 0; step < times; step++) ball().onkeydown({ key, ...more, preventDefault() {} });
@@ -1659,7 +1665,7 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
       ['Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.'],
     ]);
     drag(-60 * DEG, 0);
-    assert.deepEqual([name().textContent, name().dataset.state, name().dataset.tip ?? ''], ['Orbite gauche', 'ok', '']);
+    assert.deepEqual([name().textContent, name().dataset.state, why()], ['Orbite gauche', 'ok', '']);
     // « Générer »: the prompt as written, no argument of the camera; its two settings go as the user's own change,
     // and the engine reads them (twice as far as a normal turn: fast, 2). Nothing is added to its prompt.
     const job = await page.generate(),
@@ -1693,7 +1699,7 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
     // why in its bubble; « Générer » makes the video without it (warned, not refused: his rule of 30/11).
     model('LTX 2.5');
     write(page, 'Le pêcheur lève les yeux');
-    assert.deepEqual([block().className.includes('is-refused'), name().dataset.state, name().dataset.tip], [
+    assert.deepEqual([block().className.includes('is-refused'), name().dataset.state, why()], [
       true,
       'off',
       'LTX 2.5 ne sait pas tourner autour du sujet : la vidéo partira sans ce mouvement. Wan 2.2 Caméra le sait.',
@@ -1707,7 +1713,7 @@ test('(0.6.222) Studio · a model that reads the camera itself (Wan 2.2 Caméra)
     assert.deepEqual([name().textContent, name().dataset.state], ['Zoom avant', 'ok']);
     model('Wan 2.2 Caméra');
     write(page, 'Le pêcheur lève les yeux');
-    assert.deepEqual([name().textContent, name().dataset.state, name().dataset.tip], [
+    assert.deepEqual([name().textContent, name().dataset.state, why()], [
       'Zoom avant',
       'off',
       'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.',

@@ -366,3 +366,63 @@ test('deux comptes : la table a le prix dès l’ajout, la fenêtre du prix ne d
   assert.ok(proposal.cloud.limits.length > 0);
   assert.ok(!proposal.cloud.limits.some(line => /Runware/.test(line)), proposal.cloud.limits.join(' | '));
 });
+
+test('un compte retiré : ses modèles partent, ceux de l’autre compte restent, et reviennent avec lui', async t => {
+  // (0.6.774, relecture de l'interface, E) Retirer la clé de Runware vidait tous les catalogues : la table perdait
+  // aussi Seedance d'OpenRouter jusqu'à la réouverture des Paramètres. La table dit maintenant qu'un catalogue se
+  // relit (cloud.reading), la page la redemande.
+  const openrouter = await fakeOpenRouter({ polls: 1 }),
+    runware = await fakeRunware();
+  t.after(openrouter.close);
+  t.after(runware.close);
+  const data = await folder(t);
+  await openRouterAccount(data);
+  const { api } = await start(t, data, {
+    bases: { openrouter: openrouter.base, runware: runware.base },
+    catalogBases: { runware: runware.catalogBase },
+  });
+  await api('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+  await api('/api/cloud/creations', { account: 'runware', on: true, accord: ACCORD });
+  await api('/api/cloud/creations', { account: 'openrouter', on: true, accord: ACCORD });
+  await api('/api/cloud/models', { model: 'cloud:seedance-2-0-mini', added: true });
+  await api('/api/cloud/models', { model: 'cloud:mirelo-sfx-1-5', added: true });
+  const ids = table => table.models.filter(model => model.where === 'cloud').map(model => model.id).sort();
+  assert.deepEqual(ids((await api('/api/capabilities')).body), ['cloud:mirelo-sfx-1-5', 'cloud:seedance-2-0-mini']);
+  await api('/api/cloud/key', { account: 'runware', key: '' });
+  // Tout de suite : Seedance par OpenRouter reste ; Mirelo, de Runware seul, part (le contrat du cloud).
+  assert.deepEqual(ids((await api('/api/capabilities')).body), ['cloud:seedance-2-0-mini']);
+  // Le compte remis : ses modèles ajoutés reviennent, la table disant qu'elle relit tant qu'ils ne sont pas lus.
+  await api('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+  await api('/api/cloud/creations', { account: 'runware', on: true, accord: ACCORD });
+  let table = (await api('/api/capabilities')).body;
+  if (!ids(table).includes('cloud:mirelo-sfx-1-5'))
+    assert.equal(table.cloud.reading, true, 'absent sans relecture dite');
+  for (let i = 0; i < 200 && table.cloud.reading; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    table = (await api('/api/capabilities')).body;
+  }
+  table = (await api('/api/capabilities')).body;
+  assert.deepEqual(ids(table), ['cloud:mirelo-sfx-1-5', 'cloud:seedance-2-0-mini']);
+  assert.equal(table.cloud.reading, false);
+});
+
+test('Runware : un modèle pas encore ajouté dit « Prix lu à l’ajout », pas « prix inconnu »', async t => {
+  // (0.6.774, relecture de l'interface, F) Son prix est dans son schéma, lu quand il est ajouté : il n'est pas inconnu.
+  const runware = await fakeRunware();
+  t.after(runware.close);
+  const data = await folder(t);
+  const { api } = await start(t, data, {
+    bases: { runware: runware.base },
+    catalogBases: { runware: runware.catalogBase },
+  });
+  await api('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+  await api('/api/cloud/creations', { account: 'runware', on: true, accord: ACCORD });
+  const catalog = (await api('/api/cloud/catalog?account=runware')).body,
+    veo = catalog.models.find(model => model.name === 'Veo 3.1 Lite');
+  assert.equal(veo.priceLabel, 'Prix lu à l’ajout');
+  assert.equal(veo.unread, true);
+  const table = (await api('/api/cloud/models', { model: veo.id, added: true })).body,
+    added = table.models.find(model => model.id === veo.id);
+  assert.notEqual(added.priceFrom, null);
+  assert.equal(added.unread, false);
+});

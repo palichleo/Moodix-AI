@@ -5375,9 +5375,13 @@ try {
     }, () =>
       js(`document.getElementById('settings-panel-cloud').dataset.page === 'account' && ${toggle}?.getAttribute('aria-checked') === 'false' &&
         !${toggle}.disabled && /Clé · enregistrée/.test(${account}.innerText)`), { within: 2500 });
-    await run('Cloud : l’interrupteur ne s’allume pas sans l’accord complet', () => js(`(() => { ${toggle}.click(); return true; })()`), () =>
+    // (0.6.774, relecture de l'interface, K) Pressed with the focus on it (a person's click, the keyboard): the focus
+    // goes to the first box of the agreement, where the switch was; it was lost.
+    await run('Cloud : l’interrupteur ne s’allume pas sans l’accord complet', () =>
+      js(`(() => { ${toggle}.focus(); ${toggle}.click(); return true; })()`), () =>
       js(`(async () => {
         const card = ${account}.querySelector('.cloud-accord');
+        if (!card?.contains(document.activeElement)) return false;
         if (!card || ${agree}?.getAttribute('aria-disabled') !== 'true' || !/Une vidéo lancée ne peut plus être arrêtée/.test(card.innerText)) return false;
         // Les 18 ans et les points lus, sans plafond : toujours grisé ; un clic n'y fait rien.
         // (Each box drawn anew after a change: looked for again.)

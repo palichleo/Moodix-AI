@@ -48,7 +48,7 @@ import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
-import { waitForModel } from './model-ready.mjs';
+import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
@@ -4320,10 +4320,13 @@ async function sendMessage(event) {
     if (!shownHere(written) || (answer === null && empty)) return unsent();
   }
   // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
+  // (0.6.774) What is missing said where it is set (model-ready.mjs): the LLM in Moodix AI, its engine in Application.
   if (!state.status?.remote && (!state.config.enginePath || !state.config.modelPath)) {
+    const missing = beforeSending(state.config, state.status);
     unsent();
-    notice('Choisissez votre LLM dans Paramètres › Moodix AI avant le premier envoi.');
-    return openSettings();
+    notice(missing.said);
+    openSettings();
+    return settingsTabs.select(missing.tab);
   }
   state.preparing = true;
   updateControls();

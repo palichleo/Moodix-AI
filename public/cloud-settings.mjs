@@ -284,6 +284,7 @@ export function setupCloudSettings({
     if (working) return false;
     working = true;
     error = '';
+    const held = heldKey();
     render();
     try {
       await task();
@@ -294,7 +295,30 @@ export function setupCloudSettings({
     } finally {
       working = false;
       render();
+      if (held) focusAgain(held);
     }
+  }
+  /**
+   * (0.6.774, relecture de l'interface, K) The focus kept through an action: its control is drawn greyed while the
+   * server answers, and lost the focus there (« Enregistrer » a key, the switch of the creations, « Activer les
+   * créations cloud »). The same control again, else the next thing to do on the page: the switch, a field, a button.
+   */
+  function heldKey() {
+    const active = pages.home?.ownerDocument?.activeElement;
+    return active && Object.values(pages).some(box => box?.contains?.(active)) ? keyOf(active) : '';
+  }
+  function focusAgain(held) {
+    const box = page === 'account' ? pages.account : page === 'add' ? pages.add : pages.home,
+      active = box?.ownerDocument?.activeElement;
+    if (!box || (active && box.contains?.(active))) return;
+    const all = [...(box.querySelectorAll?.('button, input, a[href]') ?? [])],
+      same = all.find(item => keyOf(item) === held && !item.disabled),
+      next =
+        box.querySelector?.('.cloud-accord input:not(:disabled)') ||
+        box.querySelector?.('[role="switch"]:not(:disabled)') ||
+        box.querySelector?.('input:not(:disabled):not([type="hidden"])') ||
+        box.querySelector?.('button:not(:disabled):not([data-settings-back])');
+    (same || next)?.focus?.();
   }
   const take = answer => {
     if (answer?.accounts && cloud) cloud = { ...cloud, accounts: answer.accounts };
@@ -752,7 +776,10 @@ export function setupCloudSettings({
           if (creator.creations) return void post('cloud/creations', { account: creator.id, on: false });
           if (!creator.accord) {
             accord = { account: creator.id, adult: false, understood: false, cap: undefined, capChosen: false };
-            return render();
+            // (0.6.774, K) The switch gives its place to the agreement: the focus goes to its first box.
+            const held = heldKey();
+            render();
+            return held ? focusAgain(held) : undefined;
           }
           void post('cloud/creations', { account: creator.id, on: true });
         },
@@ -873,7 +900,10 @@ export function setupCloudSettings({
         if (ok) {
           input.value = '';
           keyDraft = { open: false };
+          // (0.6.774, K) The field and its « Enregistrer » leave: the focus on what follows (the switch).
+          const held = heldKey();
           render();
+          if (held) focusAgain(held);
         }
       });
     };
