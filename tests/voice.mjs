@@ -298,8 +298,9 @@ test('without any build of llama.cpp, the voice says where to install one', asyn
   const { voice } = await setup(t, { card: false, cpu: false });
   const status = await voice.status();
   assert.equal(status.installed, false);
-  assert.match(status.reason, /Composants/);
-  await assert.rejects(voice.speak({ text: 'Bonjour.', keep: false }), /Composants/);
+  // (0.6.786) Where llama.cpp is installed today (« Paramètres › Mise à jour › Composants » is gone).
+  assert.match(status.reason, /Paramètres › Application › Ordinateur et moteurs\.$/);
+  await assert.rejects(voice.speak({ text: 'Bonjour.', keep: false }), /Application › Ordinateur et moteurs/);
 });
 
 test('the engine stops a while after the last reply', async t => {

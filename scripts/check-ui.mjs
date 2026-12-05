@@ -6943,7 +6943,9 @@ try {
     })()`);
   }, () =>
     js(`(() => {
+      // (0.6.786) No link clicked (its page did not open): the step fails, the check goes on.
       const seen = window.__links;
+      if (!seen) return false;
       return seen.prevented.join() === 'false,true' && seen.asked.length === 1 && seen.asked[0] === seen.href && /^https:/.test(seen.href);
     })()`), { within: 2500 });
   // Nothing scrolls, at the four sizes: the table and the tallest pages of a model (LTX 2.5 and its three steps of

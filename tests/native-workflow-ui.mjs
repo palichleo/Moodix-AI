@@ -1204,6 +1204,58 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.equal(f.pages.at(-1), '');
 });
 
+test('(0.6.786) « + n » that gathers a model of an account bears its cloud; one that gathers local models only does not', async t => {
+  const base = await setup(t);
+  const cloud = entry('cloud:seedance', 'Seedance 2.0 Mini', ['video', 'animate'], {
+      where: 'cloud',
+      media: 'video',
+      priceLabel: '≈ 0,38 $ les 5 s',
+      routes: [{ account: 'openrouter', label: '≈ 0,38 $ les 5 s' }],
+    }),
+    names = ['wan', 'pi', 'sky', 'hunyuan'],
+    local = names.map(id => entry(id, id.toUpperCase(), ['video', 'animate'], { media: 'video' })),
+    both = { verb: 'create_video' };
+  const f = await modelsPage(t, {
+    table: {
+      usages: [
+        // Three chips and « + n » fit a cell: of five, the two last are gathered; of four, the last.
+        usage('video', 'Créer une vidéo', 'ltx', ['wan', 'pi', 'sky', 'cloud:seedance', 'hunyuan'], both),
+        usage('animate', 'Animer une image', 'ltx', ['cloud:seedance', 'wan', 'pi', 'hunyuan'], both),
+      ],
+      models: [entry('ltx', 'LTX 2.5', ['video', 'animate'], { media: 'video' }), ...local, cloud],
+      cloud: { on: true },
+    },
+    workflows: [made(base, 'ltx', 'LTX 2.5', 'ltx25', 'video')],
+    lines: [{ name: 'LTX 2.5', workflows: [{ id: 'ltx' }] }],
+  });
+  // A cell as the page measures it: a hundred pixels a chip, forty for « + n », room for three chips and a half.
+  const element = Object.getPrototypeOf(f.$('workflow-list')),
+    wide = item => (String(item.className).includes('mx-more') ? 40 : 100);
+  Object.defineProperty(element, 'scrollWidth', {
+    get() {
+      return this.children.reduce((sum, item) => sum + wide(item), 0);
+    },
+  });
+  Object.defineProperty(element, 'clientWidth', { get: () => 350 });
+  globalThis.requestAnimationFrame = draw => draw();
+  t.after(() => delete globalThis.requestAnimationFrame);
+  await f.ui.refresh();
+  const more = id => find(f.row(id), 'mx-more')[0],
+    seen = item => [item.textContent, item.dataset.cloud, item.children.map(child => child.className)];
+  assert.deepEqual(
+    ['video', 'animate'].map(id => seen(more(id))),
+    [
+      ['+ 2', 'true', ['icon-cloud']],
+      ['+ 1', undefined, []],
+    ],
+  );
+  // Its bubble names what it gathers (« Cloud, HUNYUAN » before: the first words of the bubble of each chip).
+  assert.equal(more('video').title, 'Seedance 2.0 Mini, HUNYUAN');
+  assert.equal(more('video').getAttribute('aria-label'), '2 autres modèles : Seedance 2.0 Mini, HUNYUAN');
+  // (« 1 autres modèles » before.)
+  assert.equal(more('animate').getAttribute('aria-label'), '1 autre modèle : HUNYUAN');
+});
+
 test('an existing tokenizer is never replaced by a suggestion, and families without one show no tokenizer', async t => {
   const f = await setup(t);
   await f.ui.edit(f.template);
@@ -2329,7 +2381,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   ]);
   assert.equal(words(lineOf('folder'))[1], 'D:/voix');
   // Its files here and nothing to say them with (llama.cpp missing): greyed, with why; nothing is hidden.
-  voice = { ...voice, installed: false, reason: 'Voix indisponible : installez llama.cpp dans Paramètres › Mise à jour › Composants.' };
+  voice = { ...voice, installed: false, reason: 'Voix indisponible : installez llama.cpp dans Paramètres › Application › Ordinateur et moteurs.' };
   await f.ui.refresh();
   chip = f.chip('voice', 'ZONOS3 Mini');
   assert.deepEqual([chip.dataset.state, chip.dataset.held, chip.title], ['unavailable', 'true', voice.reason]);

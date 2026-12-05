@@ -630,9 +630,9 @@ export function setupNativeWorkflows(options) {
     modelsUI.progress();
   }
   /**
-   * (0.6.680) The page « Modèles »: the table of the usages, the page of the model open, « Ajouter un modèle »
-   * (public/models-ui.mjs). The list of a line a model (0.6.119-0.6.509) is gone: each of its actions is in the page
-   * of its model.
+   * (0.6.680) The page « Modèles »: the table of the usages, the page of the model open, « Modèles cloud »
+   * (public/models-ui.mjs; « Ajouter un modèle » until 0.6.784). The list of a line a model (0.6.119-0.6.509) is
+   * gone: each of its actions is in the page of its model.
    */
   function renderList() {
     modelsUI.renderTable();
@@ -2140,8 +2140,8 @@ export function setupNativeWorkflows(options) {
     editorDirty,
     /** (0.6.102) Whether a workflow was saved, set back, deleted or shown again since the last call. */
     /**
-     * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Ajouter un modèle » is
-     * drawn again in sight, its chips measured; the table, back from a page, too.
+     * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Modèles cloud » (the
+     * page « ajouter ») is drawn again in sight, its chips measured; the table, back from a page, too.
      */
     pageShown: page => {
       if (page === 'ajouter') modelsUI.renderAdd();

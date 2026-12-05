@@ -29537,6 +29537,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-chip[data-held] {
   opacity: 0.45;
 }
+/* (0.6.786) « + n » qui range un modèle cloud : son nuage, à l'accent comme sur sa pastille. */
+#settings .mx-more[data-cloud] svg {
+  color: var(--accent);
+}
 #settings .mx-chip[data-where='cloud'] {
   height: 34px;
   gap: 7px;

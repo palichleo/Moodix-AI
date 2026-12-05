@@ -176,6 +176,8 @@ export function setupModelsUI(kit) {
     control.dataset.model = chip.id;
     control.dataset.usage = row.id;
     control.dataset.state = chip.state;
+    // (0.6.786) Its whole name, for « + n » that gathers it (its bubble opens with what it is, not with its name).
+    control.dataset.name = chip.name;
     if (chip.isDefault) control.dataset.default = chip.explicit ? 'chosen' : 'moodix';
     if (chip.held) control.dataset.held = 'true';
     if (chip.where === 'cloud') {
@@ -361,10 +363,18 @@ export function setupModelsUI(kit) {
       hidden.unshift(last);
       last.remove();
       more.textContent = '+ ' + hidden.length;
+      // (0.6.786) A model of an account among them: its cloud on « + n », where its chip would have shown it (drawn
+      // before the cell is measured again: it holds it).
+      if (hidden.some(chip => chip.dataset.where === 'cloud')) {
+        more.dataset.cloud = 'true';
+        more.prepend(icon('cloud'));
+      }
     }
     list.append(...hidden);
-    more.title = hidden.map(chip => chip.title.split(' · ')[0] || chip.textContent).join(', ');
-    more.setAttribute('aria-label', `${hidden.length} autres modèles : ${more.title}`);
+    // (0.6.786) Named by their names: the first words of a bubble are « Cloud » or « À télécharger » for some.
+    more.title = hidden.map(chip => chip.dataset.name || chip.textContent).join(', ');
+    const count = hidden.length > 1 ? hidden.length + ' autres modèles' : '1 autre modèle';
+    more.setAttribute('aria-label', `${count} : ${more.title}`);
     cell.parentElement?.append(list);
     function toggle(open = list.hidden) {
       list.hidden = !open;
