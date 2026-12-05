@@ -1261,6 +1261,27 @@ export function setupLibrary({
     opened.set(kept.pile.id, kept.key);
     paintGrid({ keep: true, anchor: kept.key });
     if (had) focusKey(kept.key);
+    showFold(kept.pile.id);
+  }
+  /**
+   * (0.6.642) The line of a pile just unfolded and its « Replier », brought into sight when they fall under the bottom
+   * of the screen: a pile on the last row in sight had its button under the window (y 722 at 1280 × 720). The sheet
+   * moves just enough, never so far that its first try leaves the top.
+   */
+  function showFold(id) {
+    const box = scroller(),
+      tries = model.filter(item => item.pile?.id === id),
+      first = tries[0] && sheet.byKey.get(tries[0].key)?.line,
+      end = tries.find(item => item.last === true),
+      line = end && sheet.byKey.get(end.key)?.line;
+    if (!box || !first || !line) return;
+    const top = grid.offsetTop || 0,
+      over = top + line.top + line.height + PILE_FOOT - ((box.scrollTop || 0) + (box.clientHeight || 0));
+    if (!(over > 0)) return;
+    // (Moved by the page, not by the user: the month of the sheet is not said for it.)
+    quietUntil = Date.now() + 150;
+    box.scrollTop = Math.min((box.scrollTop || 0) + over, top + first.top);
+    paintWindow();
   }
   /** « Replier les 3 essais »: one tile again, the favorite or the newest, which takes the focus the button had. */
   function fold(pile, button) {

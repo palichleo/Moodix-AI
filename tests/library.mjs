@@ -1920,6 +1920,30 @@ test('(0.6.624) a pile: one tile, its favorite, where its newest is; « ▣ 3 »
   assert.deepEqual([tiles(grid), folds().length], [['a', 'b', 't3', 'c'], 0]);
 });
 
+test('(0.6.642) a pile unfolded low: the sheet shows « Replier », never past its first try', async () => {
+  // One take a row (170 px wide): its three tries one under the other, « Replier » under the last.
+  const unfolded = async height => {
+    const runs = structuredClone(PILED),
+      f = fixture({ runs, sheet: { width: 170, height }, api: async () => Response.json({ runs }) }),
+      grid = f.$('library-grid'),
+      y = id => parseFloat(card(f, id).style['--tile-y']);
+    await f.library.show();
+    assert.equal(f.scroller.scrollTop, 0);
+    find(card(f, 't2'), 'library-pile').onclick();
+    const last = walk(grid).find(item => item.className === 'library-fold-button' && !item.hidden),
+      bottom = parseFloat(walk(grid).find(item => item.className === 'library-fold' && item.children[1] === last)
+        .style['--fold-y']) + 20;
+    return { top: f.scroller.scrollTop, first: y('t2'), bottom };
+  };
+  // A screen that holds the whole pile: just enough for « Replier » to be at its bottom.
+  const tall = await unfolded(700);
+  assert.ok(tall.bottom > 700 && tall.top > 0 && tall.top < tall.first, JSON.stringify(tall));
+  assert.equal(tall.top + 700, tall.bottom);
+  // A screen too short for it: the first try at its top, no further.
+  const short = await unfolded(400);
+  assert.equal(short.top, short.first);
+});
+
 test('(0.6.624) a pile folded is chosen whole; a star given on it shows its favorite at once', async () => {
   const runs = structuredClone(PILED),
     marks = [],
