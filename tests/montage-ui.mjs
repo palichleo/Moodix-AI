@@ -171,6 +171,9 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
       kept.set(saved.id, saved);
       return { json: async () => saved };
     }
+    // (0.6.604, l'atelier, étape 4) The files of a bobine made again by the server after each change kept, in the
+    // background (lib/reel-export.mjs): asked, never waited for.
+    if (route === 'montages/autoexport') return { json: async () => ({ state: 'waiting' }) };
     if (route === 'montages/export') return { json: async () => ({ id: id(500), outputs: [{ take: 18 }] }) };
     // (0.6.154) « Un fichier par prise »: the takes made, in their folder of BOBINES.
     if (route === 'montages/export-takes') {
@@ -373,13 +376,14 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
     ],
   );
   // The fil: the bobine, what it can do (no « Supprimer » for one not kept), « Exporter ».
+  // (0.6.604, l'atelier, étape 4) No « Exporter » nor « Enregistrer » any more: the bobine is put in the Archives as it
+  // is kept, its files made again by the server.
   assert.deepEqual(f.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
     ['Sans titre', f.ui.state().montage.id, true],
     ['+ Nouvelle bobine', 'new', false],
     ['Renommer la bobine', 'rename', false],
   ]);
-  const [go] = f.get('montage-export');
-  assert.deepEqual([go.disabled, go.textContent, go.title, go.children[0].className], [true, 'Exporter', 'Posez au moins une prise pour exporter', 'icon-download']);
+  assert.deepEqual([f.get('montage-export').length, f.get('bobine-save').length], [0, 0]);
   assert.equal(f.get('montage-play')[0].disabled, true);
   // « À créer », always there: nothing in it, its button says « Créer » and waits. (0.6.600) Nothing to create, and no
   // « À créer » on the page: « Créer » is the Studio's.
@@ -431,15 +435,21 @@ test('takes laid by a double click or Enter go on their tracks, kept a moment la
   assert.equal(f.saves().length, 1);
   const { project, montage } = f.saves()[0].body;
   assert.deepEqual([project, montage.plans.length, montage.sounds.length, montage.name, montage.width, montage.fps], ['inbox', 2, 1, 'Sans titre', 1344, 24]);
-  // (0.6.154) Kept on its own, it says nothing: « Enregistrer » is the Archives now.
+  // (0.6.154) Kept on its own, it says nothing: « Enregistrer » is the Archives now. (0.6.604, l'atelier, étape 4) No
+  // « Enregistrer » any more: kept, it is put in the Archives, and its files are asked of the server once, for this
+  // bobine of this project; nothing said all the same.
   assert.deepEqual(f.said('montage-status'), ['']);
-  // Kept: the fil can take it out now, and « Exporter » makes its film.
+  assert.deepEqual(
+    [f.saves()[0].body.archive, f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body)],
+    [true, [{ project: 'inbox', id: montage.id }]],
+  );
+  // Kept: the fil can take it out now, and « Exporter » makes its film. (0.6.604) No « Exporter » any more.
   assert.deepEqual(f.get('montage-pick')[0].children.map(option => option.textContent), ['Sans titre', '+ Nouvelle bobine', 'Renommer la bobine', 'Supprimer la bobine']);
-  assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-export')[0].title], [false, 'Exporter la bobine']);
-  // It follows the bobine at once, the fil not drawn again: no take, no film.
+  // It follows the bobine at once, the fil not drawn again: no take, no film. (0.6.604) No « Exporter » to follow it:
+  // the fil is not drawn again all the same.
   const fil = f.get('montage-pick')[0];
   for (const piece of f.plans()) piece.onkeydown({ key: 'Delete' });
-  assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-export')[0].title, f.get('montage-pick')[0]], [true, 'Posez au moins une prise pour exporter', fil]);
+  assert.deepEqual([f.plans().length, f.get('montage-pick')[0]], [0, fil]);
 });
 
 test('the small bar of a take chosen: its sound, its frame, opened, taken out; a second click or Échap closes it (0.6.148)', async () => {
@@ -776,7 +786,11 @@ test('« Exporter » keeps the bobine, asks for its film and says the take it be
   const f = await setup().open();
   f.get('montage-take')[0].ondblclick();
   await f.ui.exportFilm();
-  assert.deepEqual(f.calls.slice(-2).map(call => call.route), ['montages/save', 'montages/export']);
+  // (0.6.604, l'atelier, étape 4) Kept, its files asked of the server as after any change kept, then its film.
+  assert.deepEqual(
+    f.calls.slice(-3).map(call => call.route),
+    ['montages/save', 'montages/autoexport', 'montages/export'],
+  );
   assert.deepEqual(f.calls.at(-1).body, { project: 'inbox', id: f.ui.state().montage.id, conversation: C });
   assert.deepEqual([f.said('montage-status'), f.refreshed(), f.get('montage-status')[0].dataset.problem], [['Film exporté · Prise 18'], 1, 'false']);
   // Refused by the server (a take that is gone): said in the fil, in its words, as a problem.
@@ -784,7 +798,9 @@ test('« Exporter » keeps the bobine, asks for its film and says the take it be
   failing.get('montage-take')[0].ondblclick();
   await failing.ui.exportFilm();
   assert.deepEqual([failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem, failing.refreshed()], [['Export impossible : Prise 1 : cette prise n’existe plus.'], 'true', 0]);
-  assert.equal(failing.get('montage-export')[0].disabled, false, 'it can be tried again');
+  // (0.6.604) No « Exporter » any more: asked again, the film is asked again.
+  await failing.ui.exportFilm();
+  assert.equal(failing.calls.filter(call => call.route === 'montages/export').length, 2, 'it can be tried again');
   // Not kept: no film is asked for.
   const unsaved = await setup({ fail: { 'montages/save': 'Disque plein.' } }).open();
   unsaved.get('montage-take')[0].ondblclick();
@@ -1246,15 +1262,8 @@ test('photos dragged to their track become takes to create, each against the edg
   assert.deepEqual(laid(f).map(pin => [pin.style.backgroundImage, pin.textContent]), [['url("/thumb/3")', 'Début'], ['url("/thumb/5")', 'Fin'], ['url("/thumb/6")', 'Fin']]);
   // (0.6.152) Its empty place beside them: the start of the second.
   assert.deepEqual(find(f.root, 'is-slot').map(slot => slot.attributes['aria-label']), ['Image de début, prise de 05.00 à 07.00 : glissez une image ici']);
-  // No film while a take is to create: said in the menu of « Exporter » (0.6.154, capture 91).
-  const [go] = f.get('montage-export');
-  assert.equal(go.disabled, false);
-  go.onclick();
-  assert.deepEqual(f.get('bobine-export-item').map(item => [item.attributes['aria-disabled'] ?? null, item.dataset.tip ?? null]), [
-    ['true', '2 prises sont encore à créer'],
-    ['true', 'Aucune prise n’est encore créée'],
-  ]);
-  go.onclick();
+  // (0.6.604, l'atelier, étape 4) No menu of « Exporter » any more, which said there that no film is made while a take
+  // is to create (0.6.154, capture 91): the files of the bobine are made by themselves.
   // « À créer »: a line for each, in the order of the bobine. (0.6.149) The second does not go on from
   // the first: a clip of its own, towards its photo. (0.6.600) What the panel of creation is told of each.
   assert.deepEqual(f.todos().map((_, at) => [f.element(at).words, f.element(at).suite, f.element(at).photos]), [
@@ -1343,11 +1352,9 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   // (0.6.159, capture 87) No text over what is being made: it covered the frame, under « EN COURS ».
   const [words] = find(frame, 'montage-frame-words');
   assert.deepEqual([words.hidden, words.textContent], [true, '']);
-  // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text.
-  assert.deepEqual(
-    [f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled],
-    [true, true, true],
-  );
+  // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text. (0.6.604,
+  // l'atelier, étape 4) No « Exporter » any more.
+  assert.deepEqual([f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
   f.write(1, 'Il nage.');
   assert.deepEqual(
     [f.todos()[1].todo.prompt, f.notices.at(-1)],
@@ -1411,9 +1418,10 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   answer.resolve(null);
   await settle();
   assert.deepEqual(f.states(), [['↳ Après la 51', 'Échec', 'La création n’a pas pu commencer.']]);
-  // Taken out, every take is made: the film can be exported.
+  // Taken out, every take is made: the film can be exported. (0.6.604) No « Exporter » any more: exportFilm asks it.
   f.plans()[2].onkeydown({ key: 'Delete' });
-  assert.equal(f.get('montage-export')[0].disabled, false);
+  await f.ui.exportFilm();
+  assert.equal(f.calls.at(-1).route, 'montages/export');
 });
 
 test('a take to create whose images are gone says which, in the words of the Bobine: « image de début », « image de fin » (0.6.190)', async () => {
@@ -1835,7 +1843,8 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
   ]);
   // Nothing else is offered meanwhile, not even the small bar of the take being made.
   assert.deepEqual([f.ui.state().chosen, f.get('montage-pop').length], [f.ui.state().montage.plans[0].id, 0]);
-  assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true, true]);
+  // (0.6.604, l'atelier, étape 4) No « Exporter » any more.
+  assert.deepEqual([f.get('montage-pick')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
   // Its progress: in the button, which fills (half of the first of two: a quarter). (0.6.200) « En cours » alone on
   // the take and in its line: the figure once. (0.6.600) The bar of its take fills.
   asked[0].hooks.onProgress('Étape 4 sur 8', 0.5);
@@ -1857,13 +1866,13 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
     ['En cours'],
     { stage: 'running', done: 1, total: 2 },
   ]);
-  // The second made: all of it is made; « Exporter » and the fil are back.
+  // The second made: all of it is made; « Exporter » and the fil are back. (0.6.604) The fil: no « Exporter » any more.
   f.runs.push(made(51, 49));
   answers[1].resolve(f.runs.at(-1));
   await settle();
   await settle();
   assert.deepEqual([f.ui.state().filling, f.ui.series(), f.todos().length, f.ui.toCreate()], [null, null, 0, 0]);
-  assert.deepEqual([f.get('montage-export')[0].disabled, f.get('montage-pick')[0].disabled, f.names()], [false, false, ['Prise 50', 'Prise 51']]);
+  assert.deepEqual([f.get('montage-pick')[0].disabled, f.names()], [false, ['Prise 50', 'Prise 51']]);
 });
 
 test('the creation is paused after the take being made, stopped at once, and ends on a refusal (0.6.144, 0.6.148)', async () => {
@@ -2270,53 +2279,75 @@ test('a take created is a step: undone it is to create again, the take made stay
   assert.deepEqual(f.names(), ['Prise 50', 'Prise 51']);
 });
 
-test('« Enregistrer » puts the bobine in the Archives; its point says it changed since (0.6.154)', async () => {
+test('(0.6.154, 0.6.604) each change kept puts the same bobine in the Archives and asks for its files', async () => {
   // (Capture 90: « Enregistrer range la bobine dans les Archives, comme une bobine qu'on rouvre, pas comme
-  // un film. Un point d'accent sur le bouton dit qu'il y a des changements pas enregistrés. »)
-  const f = await setup().open();
-  const save = () => f.get('bobine-save')[0];
-  assert.deepEqual([save().textContent, save().children[0].className, save().disabled, save().dataset.unsaved, save().title], ['Enregistrer', 'icon-save', true, 'false', 'Posez au moins une prise pour enregistrer la bobine']);
+  // un film. ») (0.6.604, l'atelier, étape 4: « garde-le, mais automatique. À la fin de chaque action de l'utilisateur
+  // et de Moodix AI. Toujours la même bobine dans les Archives ».) No « Enregistrer » any more, nor its point: each
+  // change kept puts the bobine there, under its own id, then asks the server to make its files again, once.
+  const f = await setup().open(),
+    sent = () => f.saves().map(call => [call.body.montage.id, call.body.montage.plans.length, call.body.archive]),
+    files = () => f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body);
   f.get('montage-take')[0].ondblclick();
-  // (0.6.475) Never put in the Archives: no point, nothing there changed; its bubble says what it does.
-  assert.deepEqual([save().disabled, save().dataset.unsaved, save().title], [false, 'false', 'Enregistrer la bobine dans les Archives']);
-  await f.ui.archive();
-  assert.deepEqual([f.saves().length, f.saves().at(-1).body.archive, f.saves().at(-1).body.montage.plans.length], [1, true, 1]);
-  // (0.6.155) Nothing said in the fil: the point is gone.
-  assert.deepEqual([save().dataset.unsaved, save().title, f.said('montage-status')], ['false', 'Enregistrer la bobine dans les Archives', ['']]);
-  // Nothing waits to be kept on its own any more.
   await f.later();
-  assert.equal(f.saves().length, 1);
-  // A change: the point; undone, the bobine is the one in the Archives again.
+  const bobine = { project: 'inbox', id: f.ui.state().montage.id };
+  // Its files asked once it is kept, never waited for: nothing said.
+  assert.deepEqual(
+    [sent(), files(), f.calls.at(-1).route, f.said('montage-status')],
+    [[[bobine.id, 1, true]], [bobine], 'montages/autoexport', ['']],
+  );
+  // Another change: the same bobine there again, its files asked again.
   f.get('montage-take')[1].ondblclick();
-  assert.equal(save().dataset.unsaved, 'true');
   await f.later();
-  assert.deepEqual([f.saves().length, f.saves().at(-1).body.archive], [2, undefined]);
+  assert.deepEqual([sent(), files()], [[[bobine.id, 1, true], [bobine.id, 2, true]], [bobine, bobine]]);
+  // Nothing left on it: kept, not put in the Archives; its files asked all the same.
   f.ui.undo();
-  assert.equal(save().dataset.unsaved, 'false');
-  // Refused: said, and kept on its own all the same. (0.6.475) Not in the Archives: the fil says it, not the point.
+  f.ui.undo();
+  await f.later();
+  assert.deepEqual(
+    [sent().at(-1), 'archive' in f.saves().at(-1).body, files().length],
+    [[bobine.id, 0, undefined], false, 3],
+  );
+  // Refused: said, and kept on its own again a moment later, for the Archives still; no file asked of what is not kept.
   const failing = await setup({ fail: { 'montages/save': 'Disque plein.' } }).open();
   failing.get('montage-take')[0].ondblclick();
-  await failing.ui.archive();
-  assert.deepEqual([failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem, failing.get('bobine-save')[0].dataset.unsaved], [['Non enregistrée : Disque plein.'], 'true', 'false']);
   await failing.later();
-  assert.deepEqual(failing.saves().map(call => call.body.archive), [true, undefined]);
+  assert.deepEqual(
+    [failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem],
+    [['Non gardée : Disque plein.'], 'true'],
+  );
+  await failing.later();
+  assert.deepEqual(
+    [failing.saves().map(call => call.body.archive), failing.calls.some(call => call.route === 'montages/autoexport')],
+    [[true, true], false],
+  );
+  // Its files refused by the server: nothing said, the bobine kept all the same.
+  const refused = await setup({ fail: { 'montages/autoexport': 'Le serveur redémarre.' } }).open();
+  refused.get('montage-take')[0].ondblclick();
+  await refused.later();
+  assert.deepEqual(
+    [refused.saves().length, refused.ui.state().stored, refused.said('montage-status'), refused.notices],
+    [1, true, [''], []],
+  );
 });
 
-test('a bobine opened says whether it is the one in the Archives; what is there is never sent back (0.6.154)', async () => {
+test('(0.6.154, 0.6.604) a bobine opened from the Archives: what is there is never sent back', async () => {
+  // (0.6.604, l'atelier, étape 4) No point on « Enregistrer » any more to say whether it is the one in the Archives:
+  // its change kept is put there in its place, under its own id.
   const plan = { id: id(901), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 },
     body = { name: 'Le renard', format: '16:9', width: 1344, height: 768, fps: 24, plans: [plan], sounds: [] },
     stored = { schemaVersion: 1, id: id(900), ...body, archived: { at: '2026-11-20T03:00:00.000Z', ...body } },
     other = { ...stored, id: id(910), name: 'Le phare', archived: { ...stored.archived, plans: [] } };
   const f = await setup({ stored: [stored, other] }).open();
-  assert.deepEqual([f.ui.state().montage.id, f.get('bobine-save')[0].dataset.unsaved, 'archived' in f.ui.state().montage], [id(900), 'false', false]);
+  assert.deepEqual([f.ui.state().montage.id, 'archived' in f.ui.state().montage], [id(900), false]);
   f.get('montage-take')[1].ondblclick();
   await f.later();
   assert.equal('archived' in f.saves().at(-1).body.montage, false);
-  // Another one, changed since it was put there: its point; nothing of the one before to undo.
+  assert.deepEqual([f.saves().at(-1).body.montage.id, f.saves().at(-1).body.archive], [id(900), true]);
+  // Another one, changed since it was put there: its point; nothing of the one before to undo. (0.6.604) No point.
   f.pick(id(910));
   await settle();
   await settle();
-  assert.deepEqual([f.ui.state().montage.id, f.get('bobine-save')[0].dataset.unsaved, f.ui.state().past], [id(910), 'true', 0]);
+  assert.deepEqual([f.ui.state().montage.id, f.ui.state().past], [id(910), 0]);
 });
 
 test('a bobine of the Archives is opened in the Bobine: at once, or once those of its project are read (0.6.154)', async () => {
@@ -2340,64 +2371,16 @@ test('a bobine of the Archives is opened in the Bobine: at once, or once those o
   assert.equal(f.ui.state().montage.id, id(910));
 });
 
-test('« Exporter » opens its menu: « Un seul fichier » or « Un fichier par prise », each saying where it goes (0.6.154)', async () => {
-  // (Captures 90 et 91.)
-  const f = await setup().open();
-  for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
-  const go = f.get('montage-export')[0];
-  assert.deepEqual([go.attributes['aria-haspopup'], go.attributes['aria-expanded'], go.children.map(part => part.className)], ['menu', 'false', ['icon-download', '', 'icon-chevron']]);
-  go.onclick();
-  const [menu] = f.get('bobine-export-menu');
-  assert.deepEqual([menu.attributes.role, go.attributes['aria-expanded'], f.heard('pointerdown')], ['menu', 'true', true]);
-  assert.deepEqual(f.get('bobine-export-item').map(item => [find(item, 'bobine-export-name')[0].textContent, find(item, 'bobine-export-where')[0].textContent, item.attributes['aria-disabled'] ?? null]), [
-    ['Un seul fichier', 'video / Sans titre.mp4', null],
-    ['Un fichier par prise', 'bobines / Sans titre / 01 à 02', null],
-  ]);
-  assert.equal(f.focused(), f.get('bobine-export-item')[0], 'its first choice in hand');
-  // Échap closes it, the focus back on « Exporter »; a click beside it too.
-  menu.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
-  assert.deepEqual([f.get('bobine-export-menu').length, menu.removed, go.attributes['aria-expanded'], f.heard('pointerdown'), f.focused()], [0, true, 'false', false, go]);
-  // « Un fichier par prise »: the takes made, in their folder of BOBINES.
-  go.onclick();
-  f.get('bobine-export-item')[1].onclick();
-  await settle();
-  await settle();
-  // (Kept first: the server exports what is kept.)
-  assert.deepEqual(f.calls.slice(-2).map(call => call.route), ['montages/save', 'montages/export-takes']);
-  assert.deepEqual(f.calls.at(-1).body, { project: 'inbox', id: f.ui.state().montage.id });
-  assert.deepEqual([f.said('montage-status'), f.get('bobine-export-menu').length], [['2 prises exportées · bobines / Sans titre'], 0]);
-  // (0.6.155) Said a few seconds, then nothing.
-  await f.later({ ms: 4000 });
-  assert.deepEqual(f.said('montage-status'), ['']);
-  // « Un seul fichier »: the film, as before.
-  f.get('montage-export')[0].onclick();
-  f.get('bobine-export-item')[0].onclick();
-  await settle();
-  await settle();
-  assert.deepEqual([f.calls.at(-1).route, f.said('montage-status')], ['montages/export', ['Film exporté · Prise 18']]);
-  // Refused: said.
-  const failing = await setup({ fail: { 'montages/export-takes': 'Prise 2 : cette prise n’existe plus.' } }).open();
-  failing.get('montage-take')[0].ondblclick();
-  await failing.ui.exportTakes();
-  assert.deepEqual([failing.said('montage-status'), failing.get('montage-status')[0].dataset.problem], [['Export impossible : Prise 2 : cette prise n’existe plus.'], 'true']);
-});
+// (0.6.604, l'atelier, étape 4) « Exporter » and its menu are gone (« Un seul fichier », « Un fichier par prise »,
+// where each goes, Échap, greyed with its reason, what it said a few seconds): the server makes the files of the
+// bobine after each change kept (above). Nothing on the page asks for exportTakes any more.
 
-test('while takes are to create, « Un seul fichier » is greyed with its reason; « Un fichier par prise » exports those made (0.6.154)', async () => {
-  // (Capture 91 : « 2 prises sont encore à créer » ; « BOBINES / LE RENARD EN HIVER / 01 À 03 ».)
+test('(0.6.154, 0.6.604) while takes are to create, no film is asked', async () => {
+  // (Capture 91 : « 2 prises sont encore à créer ».) (0.6.604) No « Un seul fichier » greyed any more: the film of the
+  // API (exportFilm) still waits for them.
   const f = await setup({ extra: photos() }).open();
   f.get('montage-take')[0].ondblclick();
   lay(f);
-  const go = f.get('montage-export')[0];
-  assert.equal(go.disabled, false, 'never greyed but for an empty bobine');
-  go.onclick();
-  const [single, each] = f.get('bobine-export-item');
-  assert.deepEqual([single.className, single.attributes['aria-disabled'], single.dataset.tip, each.attributes['aria-disabled'] ?? null], ['glass-menu-item bobine-export-item is-off', 'true', '2 prises sont encore à créer', null]);
-  // (0.6.155) Its reason at the left of the menu: above it, it hid « Enregistrer ».
-  assert.equal(single.dataset.tipSide, 'left');
-  assert.equal(find(each, 'bobine-export-where')[0].textContent, 'bobines / Sans titre / 01');
-  single.onclick();
-  assert.equal(f.get('bobine-export-menu').length, 1, 'a choice greyed does nothing');
-  assert.equal(f.focused(), each, 'the first choice that can be made in hand');
   await f.ui.exportFilm();
   assert.equal(f.calls.some(call => call.route === 'montages/export'), false);
 });
@@ -2961,6 +2944,21 @@ async function asking(more = {}) {
     };
   return { f, asked, box, field, send, state, type, enter, links, link, answer };
 }
+// (0.6.604, l'atelier, étape 4) The words written in the demand stay with their bobine: a new bobine has its own field,
+// empty; the bobine chosen again finds its words.
+test('(0.6.604) the words of the demand stay with their bobine, never found in another one', async () => {
+  const { f, field, type } = await asking();
+  const first = f.ui.state().montage.id;
+  type('Invente la suite.');
+  Object.assign(f.get('montage-pick')[0], { value: 'new' }).onchange();
+  for (let turn = 0; turn < 4; turn++) await settle();
+  assert.notEqual(f.ui.state().montage.id, first);
+  assert.deepEqual([field().value, f.ui.state().wish], ['', '']);
+  Object.assign(f.get('montage-pick')[0], { value: first }).onchange();
+  for (let turn = 0; turn < 6; turn++) await settle();
+  assert.equal(f.ui.state().montage.id, first);
+  assert.deepEqual([field().value, f.ui.state().wish], ['Invente la suite.', 'Invente la suite.']);
+});
 const SUITE = { say: 'Deux prises : il se lève, puis la mer.', fill: [], add: [{ text: 'Il se lève lentement.', seconds: 4, link: 'suite', start: null, end: 5 }, { text: 'La mer, au matin.', seconds: 5, link: 'cut', start: 6, end: null }] };
 
 test('above « Créer » (under the preview until 0.6.456), a request is asked to Moodix AI; its plan is laid in takes to create, one step of « Annuler » (0.6.162)', async () => {
@@ -2972,6 +2970,7 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
     fil = f.root.children[0],
     first = box();
   assert.deepEqual(transport.children.map(child => child.className.split(' ')[0]), ['montage-times', 'montage-controls', 'montage-tools']);
+  // (0.6.604, l'atelier, étape 4) No « Enregistrer » nor « Exporter » at its end any more.
   assert.deepEqual(fil.children.map(child => child.className.split(' ')[0]), [
     'thread-slash',
     'montage-pick',
@@ -2982,8 +2981,6 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
     'montage-status',
     'bobine-step',
     'bobine-step',
-    'bobine-save',
-    'montage-export',
   ]);
   // (No Éclipse at the left of its field any more: the field, the dictation, the arrow.)
   assert.deepEqual(find(box(), 'bobine-ask-field')[0].children.map(child => child.className.split(' ')[0]), ['bobine-ask-words', 'bobine-ask-send']);
@@ -3036,6 +3033,12 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
   // fil keeps it.
   assert.equal(box(), first);
   assert.deepEqual(f.saves().at(-1).body.montage.plans.length, 3);
+  // (0.6.604, l'atelier, étape 4) At the end of what Moodix AI did, as at the end of a change by hand: put in the
+  // Archives, its files asked.
+  assert.deepEqual(
+    [f.saves().at(-1).body.archive, f.calls.filter(call => call.route === 'montages/autoexport').at(-1)?.body],
+    [true, { project: 'inbox', id: f.ui.state().montage.id }],
+  );
   // « Annuler » takes all of it out at once; « Rétablir » puts it back, and nothing is said of it any more.
   link('Annuler').onclick();
   assert.deepEqual([f.ui.state().montage.plans.length, f.ui.state().laid, find(box(), 'bobine-ask-done').length], [1, null, 0]);
@@ -4247,7 +4250,12 @@ test('a bobine is kept in the project it was read from, whatever project the pag
   const f = await changed();
   f.move('p2');
   await f.later();
-  assert.deepEqual(sent(f), [['inbox', 1, false]]);
+  // (0.6.604, l'atelier, étape 4) Put in the Archives there as it is kept, and its files asked there too.
+  assert.deepEqual(sent(f), [['inbox', 1, true]]);
+  assert.deepEqual(
+    f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body),
+    [{ project: 'inbox', id: f.ui.state().montage.id }],
+  );
   // « Enregistrer » the same.
   const archived = await changed();
   archived.move('p2');
@@ -4259,7 +4267,7 @@ test('a bobine is kept in the project it was read from, whatever project the pag
   g.move('p2');
   g.ui.refreshed();
   await turns();
-  assert.deepEqual(sent(g), [['inbox', 1, false]]);
+  assert.deepEqual(sent(g), [['inbox', 1, true]]);
   await g.later();
   assert.equal(g.saves().length, 1, 'kept once: nothing of it is kept again from the other project');
 
@@ -4273,7 +4281,7 @@ test('a bobine is kept in the project it was read from, whatever project the pag
   await turns();
   assert.deepEqual(
     [sent(k), k.ui.state().stored, k.ui.state().list, k.ui.state().status],
-    [[['inbox', 1, false]], false, [], 'Bobines illisibles : Projet illisible.'],
+    [[['inbox', 1, true]], false, [], 'Bobines illisibles : Projet illisible.'],
   );
   // Refused then: said, since this page will not try again for it; the other project is not said « Non gardée ».
   const refusing = {},
@@ -5646,22 +5654,8 @@ test('(0.6.600) the Éclipse of a bobine with nothing to create says so in its b
   assert.deepEqual([agent.disabled, agent.title], [true, 'Aucune prise à créer dans cette bobine.']);
 });
 
-test('(0.6.475, défauts de la Bobine, n° 2) a bobine never put in the Archives has no point on « Enregistrer », opened or changed: its bubble says what the button does; put there, then changed, its point', async () => {
-  const plan = { id: id(1051), at: 0, kind: 'video', source: { conversationId: C, runId: id(1), output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 },
-    stored = { schemaVersion: 1, id: id(1050), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24, plans: [plan], sounds: [] },
-    f = await setup({ stored: [stored] }).open(),
-    save = () => f.get('bobine-save')[0],
-    said = () => [save().textContent, save().disabled, save().dataset.unsaved, save().title];
-  // Opened (it said « Enregistrer la bobine dans les Archives : elle a changé depuis », its point lit).
-  assert.deepEqual(said(), ['Enregistrer', false, 'false', 'Enregistrer la bobine dans les Archives']);
-  f.get('montage-take')[1].ondblclick();
-  await f.later();
-  assert.deepEqual(said(), ['Enregistrer', false, 'false', 'Enregistrer la bobine dans les Archives']);
-  await f.ui.archive();
-  assert.deepEqual([f.saves().at(-1).body.archive, save().dataset.unsaved], [true, 'false']);
-  f.get('montage-take')[0].ondblclick();
-  assert.deepEqual(said(), ['Enregistrer', false, 'true', 'Enregistrer la bobine dans les Archives : elle a changé depuis']);
-});
+// (0.6.604, l'atelier, étape 4) The point of « Enregistrer » and its bubble (none for a bobine never put in the
+// Archives, n° 2 of the défauts of 27/11) are gone with it: each change kept puts the bobine there.
 
 // (0.6.600) The notes of a card of « À créer » (its subjects that go to its first part alone, in the bubble of its
 // parts in a low window) are gone with it.

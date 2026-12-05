@@ -3167,7 +3167,7 @@ try {
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
   await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
-    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && !desk.querySelector('.bobine-create') && document.querySelector('#bobine-fil .montage-export')?.disabled === true && Boolean(document.querySelector('#bobine-thread > #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && !desk.querySelector('.bobine-create') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)') && Boolean(document.querySelector('#bobine-thread > #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
   // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
@@ -3280,7 +3280,7 @@ try {
       await size(1280);
       return undone;
     },
-    () => js(`!document.querySelector('#studio-view .studio-reel-link') && !document.querySelector('#bobine-view .montage-piece.is-todo') && document.querySelector('#bobine-fil .montage-export')?.disabled === true`),
+    () => js(`!document.querySelector('#studio-view .studio-reel-link') && !document.querySelector('#bobine-view .montage-piece.is-todo') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)')`),
     { within: 2500 },
   );
   // (0.6.555) And « Objet 3D » (TRELLIS).
@@ -3779,8 +3779,10 @@ try {
   await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed);
   // The fil heads the Archives (0.6.40): « Tous les projets » alone, then a project and its
   // conversations from its menus; « + Nouvelle conversation » opens the welcome in it.
+  // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
+  // any more here, its card is there.
   await run('Archives', () => click('#library-open'), () =>
-    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && !document.getElementById('library-empty').hidden`));
+    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && (!document.getElementById('library-empty').hidden || document.getElementById('library-grid').childElementCount > 0)`));
   await run('type Vidéos', () => click('#library-kinds [data-kind="video"]'), () =>
     js(`document.querySelector('#library-kinds [data-kind="video"]')?.getAttribute('aria-checked') === 'true'`));
   await run('menu des projets dans les Archives', () => click('#thread-project'), () =>

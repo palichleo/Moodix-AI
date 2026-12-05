@@ -876,13 +876,25 @@ export function setupMontage({
     try {
       // (0.6.517) With the sounds brought from the computer that « Annuler » could lay again: kept on the disk for
       // them.
+      // (0.6.604, l'atelier, étape 4) Put in the Archives at once, as « Enregistrer » did: always the same
+      // bobine there, never a new one; an empty bobine is kept, not put there.
       const held = heldSounds(),
-        asked = { project: place, montage: sent, ...(held.length ? { held } : {}) },
+        shown = sent.plans.length > 0 || sent.sounds.length > 0,
+        asked = {
+          project: place,
+          montage: sent,
+          ...(held.length ? { held } : {}),
+          ...(shown ? { archive: true } : {}),
+        },
         kept = await (await api('montages/save', asked)).json();
       // Another project on the page since: kept where it belongs, and nothing here is its own any more.
       if (readFor !== place) return;
       stored = true;
       retried = false;
+      if (shown) archivedKey = contentKey(sent);
+      // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
+      // bobine from two takes on (lib/reel-export.mjs). Never waited for; never said unless it fails there.
+      void api('montages/autoexport', { project: place, id: sent.id }).catch(() => {});
       if (montage === sent) montage = { ...sent, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
       listed(kept);
       // (0.6.154) Kept on its own, as before, but said only when it could not be: « Enregistrer » puts
@@ -1242,8 +1254,12 @@ export function setupMontage({
     }
     fil();
   }
+  // (0.6.604, l'atelier, étape 4) What was written in the field of the demand stays with its bobine: another bobine
+  // chosen shows its own, never this one's.
+  const wishes = new Map();
   async function choose(wanted) {
     await keep();
+    if (montage) wishes.set(montage.id, wish);
     stop();
     asking = null;
     if (wanted === 'new') {
@@ -1265,6 +1281,8 @@ export function setupMontage({
         const item = list.find(known => known.id === wanted && known.unreadable);
         if (item) asking = { kind: 'remove', id: item.id, name: item.name };
       }
+    wish = (montage && wishes.get(montage.id)) || '';
+    if (live.ask?.field) live.ask.field.value = wish;
     draw();
   }
 
@@ -1757,14 +1775,11 @@ export function setupMontage({
       );
     }
     // (0.6.154) Annuler, Rétablir (the arrow of « Annuler » turned round), « Enregistrer », « Exporter ⌄ ».
+    // (0.6.604, l'atelier, étape 4) No « Enregistrer » nor « Exporter » any more, nor the point of a change not put in
+    // the Archives: the bobine is put there at each change, its files made again by themselves (keep).
     const state = node('span', 'montage-status'),
       undo = button('bobine-step', '', () => travel(true), 'undo', 'Annuler (Ctrl+Z)'),
-      redo = button('bobine-step is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)'),
-      save = button('bobine-save', archiving ? 'Enregistrement…' : 'Enregistrer', () => void archive(), 'save'),
-      go = button('montage-export', exporting ? 'Export…' : 'Exporter', toggleExport, 'download');
-    go.append(icon('chevron'));
-    go.setAttribute('aria-haspopup', 'menu');
-    go.setAttribute('aria-expanded', 'false');
+      redo = button('bobine-step is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)');
     // (0.6.600, his choice 9 of 04/12) What was asked to Moodix AI above « Créer » in « À créer »: in the middle of the
     // fil until the conversation is everywhere (étape 2), and the Éclipse that writes the takes without a text beside
     // it. Made once and kept: a fil drawn again while it is typed in keeps its words and its caret.
@@ -1781,9 +1796,9 @@ export function setupMontage({
     );
     sayWriteTool();
     const gap = () => node('span', 'bobine-fil-gap');
-    parts.push(gap(), askHost, writeTool, gap(), state, undo, redo, save, go);
+    parts.push(gap(), askHost, writeTool, gap(), state, undo, redo);
     filRoot.replaceChildren(...parts);
-    Object.assign(live, { status: state, export: go, undo, redo, save });
+    Object.assign(live, { status: state, export: null, undo, redo, save: null });
     say();
   }
   /**
