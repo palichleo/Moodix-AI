@@ -6902,6 +6902,34 @@ try {
     await wait(600);
     return click('#settings-tab-workflows');
   }, () => js(`${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix'`), { within: 6000 });
+  // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Moodix a link that leaves opens
+  // nothing by itself (wry answers « handled » to each new window): the page asks the server, which opens the browser
+  // of the system. Never the real server here (it would open the browser of this machine): `fetch` answers in its
+  // place. In a browser the link is left to the browser.
+  await run('Modèles : « Lire » la licence, dans la fenêtre de Moodix, passe par le serveur', async () => {
+    if (!(await tap('#workflow-list .mx-row[data-usage="image"] .mx-default .mx-chip'))) return false;
+    const link = `document.querySelector('#model-page-body .mx-license a[target="_blank"]')`;
+    if ((await until(() => js(`Boolean(${link})`), 2500)) === false) return false;
+    return js(`(() => {
+      const link = ${link}, real = window.fetch, seen = { asked: [], prevented: [], href: link.href };
+      window.__links = seen;
+      window.fetch = (url, options) => String(url).endsWith('/api/links/open')
+        ? (seen.asked.push(JSON.parse(options.body).url), Promise.resolve(new Response('{"opened":""}', { status: 200, headers: { 'Content-Type': 'application/json' } })))
+        : real(url, options);
+      const last = event => { seen.prevented.push(event.defaultPrevented); event.preventDefault(); };
+      window.addEventListener('click', last);
+      link.click();
+      document.documentElement.dataset.fenetre = 'cadre';
+      link.click();
+      delete document.documentElement.dataset.fenetre;
+      window.removeEventListener('click', last);
+      return true;
+    })()`);
+  }, () =>
+    js(`(() => {
+      const seen = window.__links;
+      return seen.prevented.join() === 'false,true' && seen.asked.length === 1 && seen.asked[0] === seen.href && /^https:/.test(seen.href);
+    })()`), { within: 2500 });
   // Nothing scrolls, at the four sizes: the table, « Ajouter un modèle », and the tallest pages of a model (LTX 2.5 and
   // its three steps of Hugging Face; Krea 2).
   for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])

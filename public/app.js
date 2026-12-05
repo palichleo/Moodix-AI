@@ -61,6 +61,7 @@ import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
+import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
 const $ = id => document.getElementById(id);
@@ -5853,6 +5854,14 @@ const computeControls = setupComputeControls($);
 const helpTips = setupHelpTips(document.body);
 // No list of the system (white on white in the dark room): each `<select>` shown is a menu of glass.
 setupGlassSelects(document.body);
+// (0.6.783) A link that leaves Moodix (« Lire » a licence, a page of Hugging Face): in the window of Moodix, where a
+// link `target="_blank"` opens nothing, the server opens the browser of the system (external-links.mjs).
+setupExternalLinks({
+  root: document,
+  inWindow: () => Boolean(document.documentElement.dataset.fenetre),
+  open: href => api('links/open', { url: href }),
+  failed: notice,
+});
 // (0.6.683) Whether the page « Modèles » is set up (workflowsUI, further down): its sub-pages tell it when shown.
 let workflowsReady = false;
 const settingsTabs = setupSettingsTabs({
