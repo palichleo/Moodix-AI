@@ -221,7 +221,15 @@ export function setupGenerationRuntime({
     const cancel = () => api('tools/cancel', { requestId: request.requestId }).catch(() => {});
     let decision;
     try {
-      decision = confirmed ? 'once' : approve ? await approve(request, signal) : await permission(request, signal);
+      // (Relecture, H1) Une création CLOUD, image comprise, depuis le chat comme par « Générer » du Studio :
+      // toujours la fenêtre avec son prix ; un clic ailleurs n'en vaut jamais l'accord.
+      decision = request.cloud
+        ? await permission(request, signal)
+        : confirmed
+          ? 'once'
+          : approve
+            ? await approve(request, signal)
+            : await permission(request, signal);
       signal.throwIfAborted();
     } catch (error) {
       await cancel();
@@ -249,7 +257,7 @@ export function setupGenerationRuntime({
         permission: decision,
         // (0.6.538) Started by itself (« auto »), an image too goes with the token of its proposal.
         // (0.6.555) Any media but an image (an object in 3D too: refused without it in the real trial of 01/12).
-        ...((request.mediaType && request.mediaType !== 'image') || decision === 'auto'
+        ...((request.mediaType && request.mediaType !== 'image') || decision === 'auto' || request.cloud
           ? { approvalToken: request.approvalToken }
           : {}),
         ...(studio ? { studio: true } : {}),

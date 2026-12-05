@@ -4204,6 +4204,8 @@ export async function createApplication({
         () => modelOperation,
         () => models.pending,
         () => runtime.close(),
+        // (0.6.678, cloud-moteur) Les choix des modèles en cours d'écriture.
+        () => modelChoices.pending,
         () => generation.close(),
         () => dictation.close(),
         () => chatgpt.close?.(),
