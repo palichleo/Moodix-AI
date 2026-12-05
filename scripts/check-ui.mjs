@@ -2912,6 +2912,130 @@ try {
    * the Chat), the dictation beside it; its click opens the small window over the page, whole in the window at the four
    * sizes, its head (name, « Ouvrir dans Chat », « Réduire »), its input that follows what is looked at; Échap folds it.
    */
+  /**
+   * (0.6.640) The dark glass of the Chat (claude_design/chat-contraste-plan.md), in the rooms Salle, Lavande and
+   * Velours: each surface the ground of its room halved at 45 % (the bubble of the user, the glass of its room at
+   * 80 %, at 55 %), a blur of 15 px, an ivory edge at 10 %; the small lines in the secondary grey of the room; Envoyer
+   * in ivory at 14 % when there is something to send, as before when there is nothing. The conversation of the clips,
+   * then the welcome. The small window of the Studio is checked in its own steps (conversationCorner).
+   */
+  const GLASS_LOOK = surfaces => `(() => {
+    const root = getComputedStyle(document.documentElement), found = [];
+    const hex = name => {
+      const value = root.getPropertyValue(name).trim().slice(1);
+      return [0, 2, 4].map(at => parseInt(value.slice(at, at + 2), 16));
+    };
+    const ground = hex('--room-bg'), grey = hex('--grey-1'),
+      glass = root.getPropertyValue('--room-glass').split(',').map(Number);
+    // A colour as the browser gives it: rgb(), rgba() or color(srgb …) (what color-mix leaves).
+    const colour = text => {
+      const legacy = text.match(/^rgba?\\(([^)]*)\\)$/), srgb = text.match(/^color\\(srgb ([^)]*)\\)$/);
+      const parts = (legacy ?? srgb)?.[1].split(/[\\s,/]+/).filter(Boolean).map(Number);
+      if (!parts) return null;
+      const scale = srgb ? 255 : 1;
+      return [parts[0] * scale, parts[1] * scale, parts[2] * scale, parts[3] ?? 1];
+    };
+    const near = (text, rgb, alpha) => {
+      const c = colour(text);
+      return Boolean(c) && rgb.every((value, at) => Math.abs(c[at] - value) <= 0.6) && Math.abs(c[3] - alpha) <= 0.01;
+    };
+    const wanted = {
+      glass: [ground.map(value => value * 0.5), 0.45],
+      bubble: [glass.map(value => value * 0.8), 0.55],
+    };
+    for (const [label, selector, kinds] of ${JSON.stringify(surfaces)}) {
+      const element = document.querySelector(selector);
+      if (!element || !element.getClientRects().length) {
+        found.push(label + ' : absent');
+        continue;
+      }
+      const style = getComputedStyle(element), said = what => found.push(label + ' : ' + what);
+      for (const kind of kinds) {
+        if (kind in wanted && !near(style.backgroundColor, ...wanted[kind])) said('fond ' + style.backgroundColor);
+        if (kind === 'blur' && style.backdropFilter !== 'blur(15px)') said('flou ' + style.backdropFilter);
+        if (kind === 'line' && !/rgba\\(238, 232, 222, 0\\.1\\) 0px 0px 0px 1px inset/.test(style.boxShadow))
+          said('liseré ' + style.boxShadow);
+        // (At 17 % while one writes in it, as before.)
+        const edge = element.matches(':focus-within') ? 0.17 : 0.1;
+        if (kind === 'border' && !near(style.borderTopColor, [238, 232, 222], edge))
+          said('filet ' + style.borderTopColor);
+        if (kind === 'grey' && !near(style.color, grey, 1)) said('gris ' + style.color);
+      }
+    }
+    return found;
+  })()`;
+  // Each room of the three, then the one of before; what is wrong, said with its room.
+  const inRooms = async surfaces => {
+    const wrong = [],
+      before = await js(`document.documentElement.dataset.room ?? ''`);
+    for (const room of ['salle', 'lavande', 'velours']) {
+      await js(`document.documentElement.dataset.room = ${JSON.stringify(room)}`);
+      // (A button changes its colours in 0.15 s: read once it is done.)
+      await wait(300);
+      for (const what of await js(GLASS_LOOK(surfaces))) wrong.push(room + ' · ' + what);
+    }
+    await js(`(() => { const root = document.documentElement, room = ${JSON.stringify(before)};
+      if (room) root.dataset.room = room; else delete root.dataset.room; })()`);
+    for (const what of wrong) problems.push([step, 'état', what]);
+    return wrong.length === 0;
+  };
+  const CAPSULE_GLASS = ['La pastille du moteur', '.top-capsule', ['glass', 'blur', 'line']];
+  async function chatGlass() {
+    const box = ['La saisie', '#chat-form.composer', ['glass', 'blur', 'border']];
+    await run(
+      'Verre sombre : la conversation en Salle, Lavande et Velours (0.6.640)',
+      () => js(`document.body.dataset.view === 'chat' && document.querySelector('#messages .message.user') !== null`),
+      () =>
+        inRooms([
+          box,
+          CAPSULE_GLASS,
+          ['La bulle', '#messages .message.user .message-body', ['bubble', 'blur', 'line']],
+          ['Une carte de prise', '#messages .generation-card.is-receipt', ['glass', 'blur', 'line']],
+          ['« Space » du fil', '#thread .thread-project', ['grey']],
+          ['Le chevron du modèle', '#chat-form #model-choice .model-choice-chevron', ['grey']],
+        ]),
+    );
+    // Envoyer: lit, ivory at 14 % and an ivory arrow; dimmed, as before. (Whether this copy lets a message go or not,
+    // the button is lit and dimmed here, then given back as it was.)
+    await run(
+      'Verre sombre : Envoyer plein puis vide (0.6.640)',
+      () => js(`Boolean(document.getElementById('send'))`),
+      () =>
+        js(`(async () => {
+          const send = document.getElementById('send'), was = send.disabled, look = () => getComputedStyle(send),
+            // (Its colours change in 0.15 s, as every button's.)
+            settled = () => new Promise(done => setTimeout(done, 300));
+          send.disabled = false;
+          await settled();
+          const lit = [look().backgroundColor, look().color].join(' ');
+          send.disabled = true;
+          await settled();
+          const dimmed = look().backgroundColor;
+          send.disabled = was;
+          return lit === 'rgba(238, 232, 222, 0.14) rgb(238, 232, 222)' && dimmed === 'rgba(238, 232, 222, 0.05)';
+        })()`),
+    );
+    const film = '#prompt-icon:not([hidden]) > :is(.pi-film, .pi-picture)';
+    await run(
+      'Verre sombre : l’accueil en Salle, Lavande et Velours (0.6.640)',
+      () => fromMenu('#thread-conversation', '.thread-action'),
+      async () => {
+        const recent = () => js(`document.querySelectorAll('#resume-list .resume-item').length > 0`);
+        if (!(await until(recent, 3000))) return false;
+        // (The icon under the box changes with the example: its box is looked at when the film or the image shows.)
+        const icon = (await js(`Boolean(document.querySelector(${JSON.stringify(film)}))`))
+          ? [['La boîte de l’icône', film, ['glass', 'blur']]]
+          : [];
+        return inRooms([
+          box,
+          CAPSULE_GLASS,
+          ['Une conversation récente', '#resume-list .resume-item', ['glass', 'blur', 'border']],
+          ['L’heure d’une récente', '#resume-list .resume-date', ['grey']],
+          ...icon,
+        ]);
+      },
+    );
+  }
   async function conversationCorner() {
     const sizes = [
       [1280, 720],
@@ -2997,6 +3121,31 @@ try {
         return wrong.length === 0;
       },
       { within: 0 },
+    );
+    // (0.6.640) The dark glass is the Chat's alone: the small window keeps its own ground and its box, and Envoyer is
+    // not the ivory of the Chat (claude_design/chat-contraste-plan.md, question 3). The capsule of the engine, in the
+    // bar of the top, is the same as in the Chat.
+    await run(
+      'Conversation : la petite fenêtre garde son fond, sans le verre sombre du Chat (0.6.640)',
+      () => js(`document.body.dataset.chat === 'open'`),
+      async () => {
+        const said = await js(`(async () => {
+          const look = selector => getComputedStyle(document.querySelector(selector)), wrong = [],
+            panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled;
+          if (panel.backgroundColor !== 'rgba(16, 15, 20, 0.84)' || panel.backdropFilter !== 'blur(18px)')
+            wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
+          if (look('#chat-form.composer').backgroundColor !== 'rgba(11, 10, 14, 0.7)')
+            wrong.push('saisie : ' + look('#chat-form.composer').backgroundColor);
+          send.disabled = false;
+          await new Promise(done => setTimeout(done, 300));
+          const lit = getComputedStyle(send).backgroundColor;
+          send.disabled = was;
+          if (lit === 'rgba(238, 232, 222, 0.14)') wrong.push('Envoyer en ivoire comme dans le Chat');
+          return wrong;
+        })()`);
+        for (const what of said) problems.push([step, 'état', what]);
+        return said.length === 0 && (await inRooms([CAPSULE_GLASS]));
+      },
     );
     await run(
       'Conversation : une prise cliquée, « Et l’image n ? » et son image à côté du micro',
@@ -5238,6 +5387,8 @@ try {
   await run('Chat à 900 px', () => click('#chat-open'), view('chat'));
   await size(1280);
   await clips();
+  // (0.6.640) The dark glass of the Chat, in three rooms: the conversation of the clips, Envoyer, the welcome.
+  await chatGlass();
   await run('rechargement', () => send('Page.reload').then(() => wait(2000)), view('chat'));
   // The Studio with the tools of the shipped workflows (0.6.98): no block of it over the Sortie,
   // every setting in sight within reach of the pointer, the page not scrolling. In each mode, with each
