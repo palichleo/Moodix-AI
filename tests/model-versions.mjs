@@ -953,7 +953,7 @@ test('each version of a model keeps the settings the user gave it (0.6.420)', as
   assert.deepEqual(await told(), [FL2VA, 20, 20, 10, 0.2]);
 });
 
-test('« Proposé à Moodix AI » is each version’s own, kept for it and taken with it (0.6.508)', async t => {
+test('« Proposé à Moodix AI » is each version’s own, kept when it is left and taken with it (0.6.508, 0.6.782)', async t => {
   const root = await mkdtemp(join(tmpdir(), 'moodix-version-offered-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const folder = join(root, 'models', 'diffusion_models'),
@@ -1001,46 +1001,46 @@ test('« Proposé à Moodix AI » is each version’s own, kept for it and taken
         .versions.map(version => [version.file, version.used, version.offered])
         .sort(([a], [b]) => a.localeCompare(b));
   const both = (omni, base) => [[FL2VA, ...base], [OMNI, ...omni]].sort(([a], [b]) => a.localeCompare(b));
+  // (0.6.782, retour du 05/12) The row of a version has no switch any more: the switch of the model (its page) says it
+  // for the version in use, as the page writes it (POST /api/generation/workflows, its workflow with `enabled`).
+  const offer = async enabled => {
+    const { ready, unavailableReason, unavailableKind, automatic, ...mine } = (await service.catalog.list()).find(
+      workflow => workflow.id === minimax.id,
+    );
+    await service.catalog.save({ ...mine, enabled });
+  };
   // As shipped: FastH3 Omni serves, both are offered.
   assert.deepEqual(await told(), [OMNI, true]);
   assert.deepEqual(await rows(), both([true, true], [false, true]));
-  // MiniMax's own model said not offered while the other serves: kept for it, nothing written in the workflow.
-  await service.offerVersion(minimax.id, at(FL2VA), false);
-  assert.equal(existsSync(copy), false);
-  assert.deepEqual(await kept(), { [minimax.id]: { [FL2VA.toLowerCase()]: false } });
-  assert.deepEqual(await told(), [OMNI, true]);
-  assert.deepEqual(await rows(), both([true, true], [false, false]));
-  // « Utiliser »: it comes with what was said of it, and the one left keeps its own.
-  await service.useVersion(minimax.id, at(FL2VA));
-  assert.deepEqual(await told(), [FL2VA, false]);
-  assert.deepEqual(await rows(), both([false, true], [true, false]));
-  // The one that serves: written in its workflow, as its switch always did.
-  await service.offerVersion(minimax.id, at(FL2VA), true);
-  assert.deepEqual(await told(), [FL2VA, true]);
-  await service.offerVersion(minimax.id, at(FL2VA), false);
-  assert.deepEqual(await told(), [FL2VA, false]);
-  // Back to FastH3 Omni, never said: offered as Moodix ships it, not what the one left said.
-  await service.useVersion(minimax.id, at(OMNI));
-  assert.deepEqual(await told(), [OMNI, true]);
-  assert.deepEqual(await rows(), both([true, true], [false, false]));
-  // Each its own, both ways.
-  await service.offerVersion(minimax.id, at(OMNI), false);
-  await service.offerVersion(minimax.id, at(FL2VA), true);
+  // The switch of the model turned off while FastH3 Omni serves: its workflow says it.
+  await offer(false);
+  assert.deepEqual(await told(), [OMNI, false]);
   assert.deepEqual(await rows(), both([true, false], [false, true]));
+  // « Utiliser » MiniMax's own model, never said: offered as Moodix ships it; the one left keeps what it said.
   await service.useVersion(minimax.id, at(FL2VA));
   assert.deepEqual(await told(), [FL2VA, true]);
+  assert.deepEqual(await kept(), { [minimax.id]: { [OMNI.toLowerCase()]: false } });
   assert.deepEqual(await rows(), both([false, false], [true, true]));
+  // Back to FastH3 Omni: it comes with what was said of it the last time it served.
   await service.useVersion(minimax.id, at(OMNI));
   assert.deepEqual(await told(), [OMNI, false]);
+  assert.deepEqual(await rows(), both([true, false], [false, true]));
+  // Each its own, both ways.
+  await offer(true);
+  await service.useVersion(minimax.id, at(FL2VA));
+  await offer(false);
+  assert.deepEqual(await told(), [FL2VA, false]);
+  await service.useVersion(minimax.id, at(OMNI));
+  assert.deepEqual(await told(), [OMNI, true]);
+  assert.deepEqual(await rows(), both([true, true], [false, false]));
+  await service.useVersion(minimax.id, at(FL2VA));
+  assert.deepEqual(await told(), [FL2VA, false]);
   // The version already in use picked again: nothing moves.
-  await service.useVersion(minimax.id, at(OMNI));
-  assert.deepEqual(await told(), [OMNI, false]);
-  // Refused in the words of the page.
-  await assert.rejects(service.offerVersion('mon-ltx', at(OMNI), true), { status: 404 });
-  await assert.rejects(service.offerVersion(minimax.id, at('absent.safetensors'), true), { status: 404 });
-  const invalid = { status: 400, message: 'Version invalide.' };
-  for (const enabled of ['oui', undefined, 1])
-    await assert.rejects(service.offerVersion(minimax.id, at(OMNI), enabled), invalid);
+  await service.useVersion(minimax.id, at(FL2VA));
+  assert.deepEqual(await told(), [FL2VA, false]);
+  // Nothing writes it for a version that does not serve any more: neither the service nor a route.
+  assert.equal(service.offerVersion, undefined);
+  assert.ok(!(await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).includes("generation/models/offered'"));
   // Taken back as shipped: what was said of its versions goes with the copy.
   await service.resetWorkflow(minimax.id);
   assert.deepEqual(await kept(), {});

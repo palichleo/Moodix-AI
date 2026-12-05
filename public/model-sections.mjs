@@ -46,7 +46,8 @@ const rankOf = (entry, file) => (String(file).toLowerCase() === String(entry.pro
  *     it is what its workflow makes with (its switch and its settings are then that workflow's), download:
  *     { id, offer, bytes } what « Télécharger » fetches, or null, held: why its switch and settings are greyed,
  *     offered: for a version here that is not the one used ('other'), whether it is offered to Moodix AI once
- *     it is (its switch is its own, 0.6.508) }
+ *     it is: what was said of it the last time it served (0.6.508; no switch on its row since 0.6.782, « Utiliser »
+ *     says it under the pointer) }
  */
 export function partsOf(section, workflows, downloads) {
   const parts = [],
@@ -87,7 +88,7 @@ export function partsOf(section, workflows, downloads) {
               state: 'other',
               serves: false,
               // (0.6.508) Its own « Proposé à Moodix AI », kept for it until it is the one used (28/11: « un
-              // reglage par version »); its « Réglages » stay greyed.
+              // reglage par version »), as its settings are.
               offered: version.offered !== false,
               held: `${line.name} utilise une version à la fois : choisissez « Utiliser » pour celle-ci.`,
             });

@@ -2484,11 +2484,9 @@ export async function createApplication({
             await generation.useVersion(body.workflowId, body.path);
             return send(200, await generation.snapshot());
           }
-          // (0.6.508) « Proposé à Moodix AI » of one version of a model (28/11: « un reglage par version »).
-          if (path === '/api/generation/models/offered') {
-            await generation.offerVersion(body.workflowId, body.path, body.enabled);
-            return send(200, await generation.snapshot());
-          }
+          // (0.6.782) The row of a version has no « Proposé à Moodix AI » of its own any more (retour du 05/12): the
+          // switch of its model says it for the version in use, and each version keeps what was said while it served
+          // (GenerationService.useVersion). The route that wrote it for a version not in use is gone with its switch.
           if (path === '/api/generation/reset') {
             await generation.resetWorkflow(body.id);
             return send(200, await generation.snapshot());

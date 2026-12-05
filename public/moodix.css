@@ -18880,14 +18880,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   letter-spacing: 0.3em;
   text-transform: uppercase;
 }
-#settings .model-ai {
-  justify-content: center;
-  min-height: 0;
-  border: 0;
-}
-#settings .model-ai[data-held='true'] {
-  opacity: 0.35;
-}
 #settings .model-download {
   display: inline-flex;
   align-items: center;

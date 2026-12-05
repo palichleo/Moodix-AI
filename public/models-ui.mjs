@@ -858,7 +858,8 @@ export function setupModelsUI(kit) {
       else if (part.kind === 'other') {
         const use = kit.useControl(part);
         use.className = 'mx-btn model-use';
-        actions.push(kit.versionOffer(part), use);
+        // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
+        actions.push(use);
       } else if (part.kind === 'convert') actions.push(node('span', 'mx-badge', 'À convertir'));
       else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
       const row = line(part.label, part.note || (part.data ?? []).join(' · '), actions, {

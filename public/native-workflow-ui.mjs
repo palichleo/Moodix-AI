@@ -573,44 +573,17 @@ export function setupNativeWorkflows(options) {
     return reset;
   }
   /**
-   * (0.6.508) « Proposé à Moodix AI » of a version its model does not make with: its own (28/11: « un reglage par
-   * version »). Said here without taking the version, kept for it, and its workflow's once « Utiliser » takes it.
+   * « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Moodix AI.
+   * (0.6.782, retour du 05/12) The row of a version has no switch « Proposé à Moodix AI » any more (0.6.508): « Utiliser »
+   * is enough there, the switch is in the page of the model. A version that was not offered the last time it served
+   * comes back so (as its settings come back with it): said under the pointer of « Utiliser », never a surprise.
    */
-  function versionOffer(part) {
-    const label = node('label', 'history-toggle model-ai'),
-      box = input(null, part.offered, 'checkbox'),
-      said = on =>
-        on
-          ? `Proposé à Moodix AI dès que ${part.line.name} utilise cette version`
-          : `Pas proposé à Moodix AI quand ${part.line.name} utilise cette version : elle reste dans le Studio`;
-    box.setAttribute('aria-label', `Proposer ${part.name} à Moodix AI`);
-    box.dataset.nativeControl = 'true';
-    label.title = said(box.checked);
-    box.onchange = async () => {
-      const enabled = box.checked,
-        asked = { workflowId: part.entry.id, path: part.version.path, enabled };
-      try {
-        importStatus('');
-        const result = await run(async signal => (await api('generation/models/offered', asked, { signal })).json());
-        // Nothing ran (another action of the settings is under way): the switch is as it was.
-        if (!result) {
-          box.checked = !enabled;
-          return;
-        }
-        apply(result, { settings: false });
-      } catch (failure) {
-        box.checked = !enabled;
-        if (!controller.signal.aborted) importStatus(failure.message, true);
-      }
-    };
-    label.append(box);
-    return label;
-  }
-  /** « Utiliser »: the version its model makes with from now on (one at a time), in the Studio as for Moodix AI. */
   function useControl(part) {
     const take = button('Utiliser', () => pickVersion(part.entry.id, part.version.path), 'text-button model-use');
     take.setAttribute('aria-label', 'Utiliser ' + part.name);
-    take.title = `Prendre ${part.label} : ${part.line.name} n’utilise qu’une version à la fois.`;
+    take.title =
+      `Prendre ${part.label} : ${part.line.name} n’utilise qu’une version à la fois.` +
+      (part.offered === false ? ' Avec elle, il n’est pas proposé à Moodix AI (réglé ainsi la dernière fois).' : '');
     take.dataset.nativeControl = 'true';
     return take;
   }
@@ -724,7 +697,6 @@ export function setupNativeWorkflows(options) {
     stopControl,
     licenseConfirm,
     useControl,
-    versionOffer,
     licenseAsked: () => licenseAsked,
     tokenAsked: () => tokenAsked,
     speed: () => speed,

@@ -825,14 +825,16 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
     ['true', 'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.'],
     ['true', 'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.'],
   ]);
-  // (0.6.508) A version it could make with has its own « Proposé à Moodix AI ».
-  const offer = find(rows()[1], 'history-toggle')[0].children[0];
-  assert.equal(offer.attributes['aria-label'], 'Proposer LTX 2.5 · Uncensored v1.1 à Moodix AI');
-  offer.checked = false;
-  await offer.onchange();
-  assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/offered').map(call => call.body), [
-    { workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors', enabled: false },
-  ]);
+  // (0.6.782, retour du 05/12) A version it could make with has « Utiliser » alone: no switch « Proposé à Moodix AI »
+  // on its row (0.6.508), no checkbox at all in the list of the versions, and nothing sent for it.
+  assert.deepEqual(find(rows()[1], 'history-toggle'), []);
+  assert.deepEqual(find(f.body(), 'mx-actions').flatMap(side => side.children).filter(item => item.tagName === 'LABEL' || item.type === 'checkbox'), []);
+  assert.deepEqual(find(rows()[1], 'mx-actions')[0].children.map(item => item.textContent), ['Utiliser']);
+  assert.equal(
+    find(rows()[1], 'model-use')[0].title,
+    'Prendre Uncensored v1.1 : LTX 2.5 n’utilise qu’une version à la fois.',
+  );
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/offered'), []);
   // « Utiliser » keeps that version.
   await find(rows()[1], 'model-use')[0].onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/version').map(call => call.body), [
