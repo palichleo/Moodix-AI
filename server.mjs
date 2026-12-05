@@ -1520,7 +1520,10 @@ export async function createApplication({
             // (0.6.388) Its process: the launcher that replaces this instance waits for its end.
             pid: process.pid,
           });
-        const native = await generation.snapshot();
+        // (0.6.601) Never the catalog of the models of creation here (generation.snapshot: 2.2 s of the 4.5 s of a
+        // start on his computer, measured on 4/12): the page reads it from /api/generation, which it asks just after
+        // (workflowsUI.refresh), and nothing of the start waits for it any more. The settings of generation and the
+        // state of its engine are in memory: said as before.
         // (0.6.356) A list of the models that cannot be read (its file damaged) is none listed, and said: it
         // failed this answer, and the page then showed « Impossible de joindre le serveur local. », nothing
         // working. Its file is left as it is.
@@ -1547,9 +1550,8 @@ export async function createApplication({
               ?.name || modelFolderName(config.modelPath),
           preferences,
           status: status(),
-          generation: native.config,
-          runner: native.runner,
-          workflows: native.workflows,
+          generation: generation.config,
+          runner: generation.status(),
           platform: process.platform,
           warning: configWarning || modelsWarning,
           version: applicationVersion,
@@ -2333,6 +2335,20 @@ export async function createApplication({
                 candidate.modelPath === config.modelPath &&
                 candidate.projectorPath === (config.projectorPath || '');
             if (active) {
+              // (0.6.601) An installation of before the first launch (0.6.591) never went through it, its model
+              // configured by hand: once its model is removed, it is not shown the first launch for that.
+              // Kept in its preferences, as « Commencer » does (the page decides it once, as it starts).
+              if (!preferences.setup && config.enginePath) {
+                if (savingPreferences) throw problem('Préférences en cours d’enregistrement.', 409);
+                savingPreferences = true;
+                try {
+                  const nextPreferences = { ...preferences, setup: 'done' };
+                  await atomicFile(preferencesPath, JSON.stringify(nextPreferences, null, 2));
+                  preferences = nextPreferences;
+                } finally {
+                  savingPreferences = false;
+                }
+              }
               await engine.stop();
               const next = { ...config, modelPath: '', projectorPath: '' };
               await atomicJson(configPath, next);

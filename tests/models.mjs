@@ -220,6 +220,10 @@ test('HTTP removal leaves an unrelated selection intact and clears an active sel
   const one = (await (await request('models/add', { modelPath: a })).json()).profile,
     two = (await (await request('models/add', { modelPath: b })).json()).profile;
   await request('models/select', { id: one.id });
+  // (0.6.601) An installation of before the first launch: an engine configured, no word of the first launch.
+  const before = await (await fetch(app.url + '/api/bootstrap')).json();
+  assert.equal((await request('config', { ...before.config, enginePath: process.execPath })).status, 200);
+  assert.equal(before.preferences.setup, undefined, 'an installation of before, no first launch said');
   const inactive = await (await request('models/remove', { id: two.id })).json();
   assert.equal(inactive.config.modelPath, a);
   const active = await (await request('models/remove', { id: one.id })).json();
@@ -233,6 +237,8 @@ test('HTTP removal leaves an unrelated selection intact and clears an active sel
   app = await createApplication({ port: 0, dataDir, modelsDir: models });
   const boot = await (await fetch(app.url + '/api/bootstrap')).json();
   assert.equal(boot.config.modelPath, '');
+  // Its model removed, it is not taken for a first launch (app.js decides it from this).
+  assert.equal(boot.preferences.setup, 'done');
   assert.deepEqual(boot.models, []);
   const library = await (
     await fetch(app.url + '/api/models', { headers: { Authorization: 'Bearer ' + boot.token } })

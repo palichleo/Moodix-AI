@@ -99,9 +99,11 @@ function drawIcon(kind, page) {
 
 /**
  * `prompt`: the message box; `layer` and `words`: the layer over it and its text; `icon`: the block under the
- * box; `shown()`: whether the welcome of the Chat is on screen (the examples are its own).
+ * box; `shown()`: whether the welcome of the Chat is on screen (the examples are its own). (0.6.601) `held()`: the
+ * scene of the start of the window of Moodix holds them (desktop/dist/scene.js): the box stays empty, without example
+ * nor icon, and once let go, the first example begins at once, its icon with it.
  */
-export function setupPromptExamples({ prompt, layer, words, icon, shown, view = globalThis }) {
+export function setupPromptExamples({ prompt, layer, words, icon, shown, held = () => false, view = globalThis }) {
   const page = prompt.ownerDocument;
   const still = () => Boolean(view.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   let at = { index: 0, shown: 0, phase: 'type' },
@@ -110,6 +112,8 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, view = 
     stopped = false,
     // The welcome as it was at the last look: back after a conversation, the examples begin again.
     welcomed = false,
+    // (0.6.601) Held at the last look (held).
+    holding = false,
     drawnKind = '';
 
   /** The layer exactly over the text of the box: its place, its width and its margins. */
@@ -146,6 +150,15 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, view = 
   /** Shown or not, as the page is now; the timer runs only while the examples are seen. True when it should run. */
   function sync() {
     const welcome = Boolean(shown());
+    // (0.6.601) Held by the scene of the start: nothing yet, the box empty (no hint either).
+    holding = welcome && Boolean(held());
+    if (holding) {
+      layer.hidden = true;
+      icon.hidden = true;
+      if (prompt.placeholder === HINT) prompt.placeholder = '';
+      stop();
+      return false;
+    }
     // A new conversation (the welcome back): the examples again, from the first.
     if (welcome && !welcomed) {
       stopped = false;
@@ -192,8 +205,11 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, view = 
   }
   /** Looked at again (the welcome came or went, the page shown again, a letter typed). */
   function refresh() {
+    // (0.6.601) Let go by the scene of the start: its first letter at once (the time before it was the scene's).
+    const released = holding;
     const run = sync();
-    if (run && !timer) timer = view.setTimeout(step, at.shown || at.phase !== 'type' ? PACE.letter : PACE.first);
+    if (run && !timer)
+      timer = view.setTimeout(step, released ? 0 : at.shown || at.phase !== 'type' ? PACE.letter : PACE.first);
   }
   prompt.addEventListener('input', refresh);
   // Its words given back by the dictation: the examples again, or the hint.

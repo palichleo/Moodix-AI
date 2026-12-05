@@ -41,6 +41,13 @@
   .bord.is-coin-gauche { left: 0; cursor: nesw-resize; }
   .bord.is-coin-droit { right: 0; cursor: nwse-resize; }
   .barre[data-etat='agrandie'] ~ .bord { display: none; }
+  /* (0.6.601) À la fin du démarrage, l'Éclipse de la page rejoint la barre (scene.js) : son icône l'attend, puis
+     prend le relais en 0,16 s. La copie qui vole au-dessus de la page, dessinée ici en même temps qu'elle. */
+  .barre-accueil svg { transition: opacity .16s linear; }
+  html[data-vol] .barre-accueil svg { opacity: 0; }
+  .vol { position: fixed; left: 0; top: 0; z-index: 2; width: 104px; height: 104px; transform-origin: 0 0;
+    pointer-events: none; transition: opacity .16s linear; }
+  .vol svg { display: block; width: 100%; height: 100%; overflow: visible; }
 </style>
 <script>
   // La couleur de la salle : la première posée par la fenêtre avant ce script, puis chaque salle choisie (main.rs).
@@ -65,6 +72,41 @@
 <div class="bord is-bas" data-sens="South"></div>
 <div class="bord is-coin-gauche" data-sens="SouthWest"></div>
 <div class="bord is-coin-droit" data-sens="SouthEast"></div>
+<script src="scene.js"></script>
+<script>
+  // (0.6.601) La fin du vol de l'Éclipse (scene.js) : la page la dessine jusqu'à son bord haut, la barre au-dessus,
+  // au même instant, à la même horloge ; la fenêtre transmet le départ du vol et sa cible, calculée à ce départ
+  // (main.rs, fly). Le vol est joué par la carte graphique, avec les mêmes images clés que la page, calées sur la même
+  // horloge (scene.js, imagesDuVol, jouer). Arrivée, elle laisse la place à l'icône en 0,16 s. Sans vol (« place »
+  // dans scene.js, moins d'animations, une page d'avant la 0.6.601, un échec), l'icône est là, ou revient
+  // (moodixIcone).
+  const scene = window.moodixScene,
+    vole = Boolean(scene) && scene.SORTIE === 'barre' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (vole) document.documentElement.dataset.vol = 'attente';
+  window.moodixIcone = () => {
+    delete document.documentElement.dataset.vol;
+  };
+  // Jamais plus longtemps que la scène elle-même (scene.js, LIMITE).
+  setTimeout(() => window.moodixIcone(), 45000);
+  window.moodixVol = vol => {
+    // Sans vol, ou l'icône déjà revenue : elle reste.
+    if (!vole || !vol || !document.documentElement.dataset.vol) return window.moodixIcone();
+    if (document.querySelector('.vol')) return;
+    const copie = document.createElement('div'),
+      dessin = scene.eclipse(document, 'vol');
+    copie.className = 'vol';
+    dessin.poser(1);
+    copie.append(dessin.svg);
+    document.body.append(copie);
+    scene.jouer(copie, scene.imagesDuVol(vol), vol.depart, scene.VOL);
+    // Arrivée (ou déjà arrivée : la fenêtre cachée entre-temps), l'icône prend le relais.
+    setTimeout(() => {
+      window.moodixIcone();
+      copie.style.opacity = '0';
+      setTimeout(() => copie.remove(), scene.RELAIS + 40);
+    }, Math.max(0, vol.depart + scene.VOL - scene.horloge()));
+  };
+</script>
 <script>
   const fenetre = window.__TAURI__.window.getCurrentWindow(),
     barre = document.querySelector('.barre'),

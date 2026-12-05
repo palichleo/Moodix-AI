@@ -210,6 +210,13 @@ let tokenKnown;
 const pageReady = new Promise(resolve => {
   tokenKnown = resolve;
 });
+// (0.6.601) The pieces of the home, in their order (piecesReady); and the first screens read (firstScreens), which
+// « Studio » clicked before them waits for, to open whole (clickStudio).
+const PIECES = ['barre', 'capsule', 'fil', 'saisie', 'recentes'];
+let screensRead;
+const screensDone = new Promise(resolve => {
+  screensRead = resolve;
+});
 /**
  * This tab, for the server (0.6.86): the page that starts a generation is the one that follows it
  * again once reloaded (the same tab, its storage kept); a page of another tab follows it only once
@@ -1324,7 +1331,7 @@ function firstLaunchPage() {
     // « Commencer »: the page of every day, and the model loads.
     onDone: () => {
       state.setup = 'done';
-      state.setupEnded = true;
+      state.setupOpen = false;
       updateControls();
       api('start', {})
         .then(response => response.json())
@@ -1514,11 +1521,13 @@ function updateControls() {
   $('cancel').classList.toggle('is-word', Boolean(state.waitingForModel));
   // (0.6.591) The first launch, a page of its own (first-launch.mjs): no model of chat yet, or a first launch under
   // way at an earlier launch; kept until « Commencer ». Neither the places nor the capsule meanwhile (moodix.css).
+  // (0.6.601) Decided once, at the start of the page, and kept until « Commencer »: a model removed later in the
+  // settings is no first launch (it showed over them). A remote model chosen (remote-llm-ui.mjs) needs neither engine
+  // nor file.
   if (state.booted) {
-    // A remote model chosen (remote-llm-ui.mjs) needs neither engine nor file.
-    const incomplete = !s.remote && !(state.config.enginePath && state.config.modelPath),
-      open = !state.setupEnded && (incomplete || state.setup === 'open' || Boolean(firstLaunch?.shown));
-    state.setupOpen = open;
+    const open = (state.setupOpen ??=
+      state.setup === 'open' ||
+      (state.setup !== 'done' && !s.remote && !(state.config.enginePath && state.config.modelPath)));
     document.body.dataset.setup = open ? 'open' : 'done';
     if (open) firstLaunchPage().sync(true, { resume: state.setup === 'open' });
   }
@@ -6161,6 +6170,7 @@ state.modelChoice = setupModelChoice({
  * those of one project (`project`) or of every one. The conversation is kept first.
  */
 function showLibrary({ project } = {}) {
+  state.studioAsked = null;
   // Not held by a work of Moodix or of the Studio (0.6.81): it goes on, the miniature shows it.
   const blocked = () =>
     state.projectWorking ||
@@ -6202,6 +6212,7 @@ function showLibrary({ project } = {}) {
  */
 function showBobine() {
   if (state.updating || state.closingApp || state.loadingHistory) return;
+  state.studioAsked = null;
   requestSettingsClose(() => {
     const coming = state.view !== 'bobine';
     void switchView('bobine', () => {
@@ -6355,11 +6366,22 @@ function revealStudio() {
 }
 function showStudio() {
   if (state.updating || state.closingApp || state.loadingHistory) return;
+  state.studioAsked = null;
   requestSettingsClose(() => revealStudio());
+}
+/**
+ * (0.6.601) « Studio » clicked before the Studio is read ahead (the home is usable before it, desktop/dist/scene.js):
+ * it opens whole once read (six seconds at most, firstScreens), unless another place was chosen meanwhile.
+ */
+function clickStudio() {
+  if (state.screensRead) return showStudio();
+  const asked = (state.studioAsked = {});
+  void screensDone.then(() => state.studioAsked === asked && showStudio());
 }
 /** The chat of the open conversation (or of a new one). */
 function showChat() {
   if (state.updating || state.closingApp || state.loadingHistory) return;
+  state.studioAsked = null;
   requestSettingsClose(() => {
     void switchView('chat', () => {
       state.view = 'chat';
@@ -6459,7 +6481,7 @@ function unsendChat() {
 }
 state.onChatSent = chatSent;
 $('chat-scrim').onclick = () => void closeChat({ refocus: true });
-$('studio-open').onclick = () => showStudio();
+$('studio-open').onclick = () => clickStudio();
 $('bobine-open').onclick = () => showBobine();
 $('library-open').onclick = () => showLibrary();
 /**
@@ -6686,6 +6708,11 @@ try {
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
+  // (0.6.601) The bar and the capsule are known now (the server's answer): shown at once in the window of Moodix,
+  // where the pieces of the home come as they are ready (piecesReady). The first launch is shown alone, whole.
+  performance.mark?.('moodix:bootstrap');
+  updateControls();
+  piecesReady(...(state.setupOpen ? PIECES : ['barre', 'capsule']));
   await projectUI.refresh().catch(error => notice('Projets indisponibles : ' + error.message));
   await refreshHistory();
   await assetsUI.refresh().catch(error => notice('Archives indisponibles : ' + error.message));
@@ -6702,6 +6729,10 @@ try {
   if (initial.warning) notice(initial.warning);
   contextMeter.schedule();
   updateControls();
+  // (0.6.601) The fil and the message box: the home is usable, without waiting for the Studio read ahead (below), the
+  // recent conversations or the model. Then the recent ones, their pictures there.
+  piecesReady('fil', 'saisie');
+  void recentReady();
   // The Studio read ahead: drawn whole the first time it comes on screen.
   void firstScreens();
 } catch (error) {
@@ -6721,12 +6752,62 @@ try {
  */
 function screensReady() {
   document.documentElement.dataset.ready = 'true';
+  // (0.6.601) Whatever came of the start (a failure too): every piece of the home is shown, and the Studio clicked
+  // meanwhile opens.
+  piecesReady(...PIECES);
+  performance.mark?.('moodix:pret');
+  state.screensRead = true;
+  screensRead();
   // Started: a file of the program that fails at a later loading is a first failure again (boot-guard.js).
   try {
     sessionStorage.removeItem('moodix-boot-retry');
   } catch {
     // (No storage.)
   }
+}
+/**
+ * (0.6.601) The pieces of the home, as they are ready, on <html> (`data-pret`) with a mark of the moment
+ * (`moodix:barre`…). In the window of Moodix, the scene of its start (desktop/dist/scene.js, `data-scene`) shows each
+ * as it comes, in 0.5 s and 8 px from below (moodix.css), and takes the page as usable once the first four are there;
+ * in a browser nothing waits for them. Each is said once, in this order whatever the order of the calls.
+ */
+function piecesReady(...names) {
+  const root = document.documentElement,
+    ready = new Set((root.dataset.pret || '').split(' ').filter(Boolean));
+  for (const name of names) {
+    if (!PIECES.includes(name) || ready.has(name)) continue;
+    ready.add(name);
+    performance.mark?.('moodix:' + name);
+  }
+  const said = PIECES.filter(name => ready.has(name)).join(' ');
+  if (root.dataset.pret !== said) root.dataset.pret = said;
+}
+/**
+ * (0.6.601) Once the Éclipse of the scene of the window no longer moves (desktop/dist/scene.js: `data-scene` gone, or
+ * « fin »), three seconds at most; at once in a browser.
+ */
+function sceneStill() {
+  const root = document.documentElement,
+    still = () => !root.dataset.scene || root.dataset.scene === 'fin';
+  if (still()) return Promise.resolve();
+  return new Promise(done => {
+    const look = new MutationObserver(() => {
+      if (!still()) return;
+      look.disconnect();
+      done();
+    });
+    look.observe(root, { attributes: true, attributeFilter: ['data-scene'] });
+    setTimeout(() => {
+      look.disconnect();
+      done();
+    }, 3000);
+  });
+}
+/** (0.6.601) The recent conversations, once their pictures are there (1.2 s at most): they come last. */
+async function recentReady() {
+  const pictures = [...$('resume-list').querySelectorAll('img')].map(picture => picture.decode?.().catch(() => {}));
+  await Promise.race([Promise.all(pictures), new Promise(done => setTimeout(done, 1200))]);
+  piecesReady('recentes');
 }
 async function firstScreens() {
   const within = ms => new Promise(done => setTimeout(done, ms)),
@@ -6742,7 +6823,11 @@ async function firstScreens() {
     await Promise.race([
       (async () => {
         const fonts = [...(document.fonts ?? [])].map(face => face.load().catch(() => {}));
-        await studioUI.prefetch();
+        const read = studioUI.prefetch();
+        // (0.6.601) In the window of Moodix, the Studio drawn out of sight once the Éclipse of its start is in place:
+        // its flight is not held by the page at work (sceneStill).
+        await sceneStill();
+        await read;
         // Out of sight (the Chat is on screen): its pictures are asked for now, not at the first click on « Studio ».
         if (document.body.dataset.view !== 'studio') studioUI.render();
         const pictures = [...$('studio-view').querySelectorAll('img')].map(image => image.currentSrc || image.src);
@@ -6767,6 +6852,12 @@ const promptExamples = setupPromptExamples({
   words: $('prompt-example-text'),
   icon: $('prompt-icon'),
   shown: () => !$('welcome').hidden && document.body.dataset.view === 'chat',
+  // (0.6.601) In the window of Moodix, the scene of its start lets the example come 0.5 s after the message box
+  // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
+  held: () => {
+    const root = document.documentElement;
+    return Boolean(root.dataset.scene) && !(root.dataset.montre ?? '').split(' ').includes('exemple');
+  },
 });
 state.promptExamples = promptExamples;
 const followWelcome = () => {
@@ -6777,6 +6868,10 @@ new MutationObserver(followWelcome).observe($('welcome'), { attributes: true, at
 new MutationObserver(() => promptExamples.refresh()).observe(document.body, {
   attributes: true,
   attributeFilter: ['data-view'],
+});
+new MutationObserver(() => promptExamples.refresh()).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ['data-montre', 'data-scene'],
 });
 followWelcome();
 // The room (« Salle obscure », room.mjs): the light of the latest take behind the page, made once per

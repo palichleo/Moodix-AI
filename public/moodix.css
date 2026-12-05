@@ -8232,6 +8232,41 @@ html[data-fenetre='cadre']::after {
     inset 0 0 0 1px rgba(238, 232, 222, 0.06);
   pointer-events: none;
 }
+/* (0.6.601) Le démarrage dans la fenêtre de Moodix : la scène de son écran de démarrage est posée dans la page
+   (desktop/dist/scene.js, `data-scene` sur <html>), et chaque morceau de l'accueil y entre quand il est prêt
+   (`data-pret`, app.js) et que la scène le montre (`data-montre`) : la barre, la capsule et le fil quand il reste
+   environ 1,3 s prévues ; la saisie 0,22 s après le départ de l'Éclipse (elle est dessous), puis les récentes. En
+   0,5 s, de 8 px plus bas. La page du premier lancement vient comme la saisie. Dans un navigateur, sans scène, rien
+   n'attend. */
+html[data-scene] :is(.top-places, .top-capsule, #thread, .composer-region, #resume, #first-launch) {
+  transition:
+    opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-scene]:not([data-pret~='barre']) .top-places,
+html[data-scene]:not([data-montre~='barre']) .top-places,
+html[data-scene]:not([data-pret~='capsule']) .top-capsule,
+html[data-scene]:not([data-montre~='capsule']) .top-capsule,
+html[data-scene]:not([data-pret~='fil']) #thread,
+html[data-scene]:not([data-montre~='fil']) #thread,
+html[data-scene]:not([data-pret~='saisie']) .composer-region,
+html[data-scene]:not([data-montre~='saisie']) .composer-region,
+html[data-scene]:not([data-pret~='recentes']) #resume,
+html[data-scene]:not([data-montre~='recentes']) #resume,
+html[data-scene]:not([data-montre~='saisie']) #first-launch {
+  opacity: 0;
+  translate: 0 8px;
+  pointer-events: none;
+}
+html[data-scene]:not([data-pret~='recentes']) .resume-item,
+html[data-scene]:not([data-montre~='recentes']) .resume-item {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-scene] :is(.top-places, .top-capsule, #thread, .composer-region, #resume, #first-launch) {
+    translate: none;
+  }
+}
 .top-places {
   display: flex;
   gap: 18px;

@@ -823,6 +823,179 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
   };
   /**
+   * (0.6.601) The start in the window of Moodix (desktop/dist/scene.js): the scripts the window sets in its page as it
+   * is made (desktop/src/main.rs: WATCH, FRAMED, then the scene with what the window knows), set here the same way.
+   * Each step asks the page again and again while it loads (a page between two documents answers nothing).
+   */
+  async function startScene() {
+    const main = (await readFile(new URL('../desktop/src/main.rs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+      scene = await readFile(new URL('../desktop/dist/scene.js', import.meta.url), 'utf8'),
+      raw = name => main.match(new RegExp(`const ${name}: &str = r#"([^]*?)"#;`))[1],
+      asked = expression => () => js(expression).catch(() => false),
+      // A launch of the window a moment ago, on a computer that has none noted yet (careful values).
+      options = {
+        depart: Date.now(),
+        sorte: 'froid',
+        historique: [],
+        fond: '#0c0b0e',
+        salle: 'salle',
+        bord: 5,
+        barre: 40,
+        cible: [23, 20, 18],
+      },
+      sources = [raw('WATCH'), raw('FRAMED'), `${scene}\n;window.moodixScene?.dansLaPage(${JSON.stringify(options)});`],
+      set = [];
+    for (const source of sources)
+      set.push((await send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
+    const shown = selector => `getComputedStyle(document.querySelector(${JSON.stringify(selector)})).opacity === '1'`;
+    // From the first frame: two layers after <body>, the page marked, said drawn to the window by its title. (The
+    // message box emptied first: nothing to leave, nothing asked.)
+    await js(`(() => {
+      const box = document.getElementById('prompt');
+      box.value = '';
+      box.dispatchEvent(new Event('input'));
+      return true;
+    })()`);
+    await run(
+      'démarrage : la scène dès la première image',
+      () => send('Page.reload').then(() => wait(100)),
+      asked(`document.documentElement.dataset.scene === 'lancement' &&
+        document.querySelectorAll('body ~ moodix-scene').length === 2 && document.title.startsWith('Moodix · scène')`),
+      { within: 4000 },
+    );
+    // The pieces of the home as they are ready; usable without the Studio read ahead.
+    await run(
+      'démarrage : l’accueil utilisable, ses morceaux montrés',
+      () => true,
+      asked(`(() => {
+        const ready = (document.documentElement.dataset.pret || '').split(' ');
+        return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
+          document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
+          ${shown('.top-places')} && ${shown('.top-capsule')} && ${shown('#thread')} && ${shown('.composer-region')};
+      })()`),
+      { within: 8000 },
+    );
+    // The Éclipse to the bar (seven numbers for the window, main.rs), then the page of every day: no layer, no mark.
+    await run(
+      'démarrage : l’Éclipse vers la barre, puis la page de tous les jours',
+      () => true,
+      asked(`/ · vol (-?[\\d.]+ ){6}-?[\\d.]+( · |$)/.test(document.title) && !document.querySelector('moodix-scene') &&
+        !document.documentElement.dataset.scene && document.documentElement.dataset.ready === 'true'`),
+      { within: 9000 },
+    );
+    // (The real try of 5/12.) Never a wait: the Éclipse gone 0.55 s at most after the page is usable; the box 0.22 s
+    // after it leaves (it is under it), its example 0.5 s after the box (« moodix:envol » at its time planned).
+    const moment = name => `(performance.getEntriesByName('moodix:${name}')[0]?.startTime ?? NaN)`;
+    await run(
+      'démarrage : jamais d’attente, la saisie après le départ de l’Éclipse',
+      () => true,
+      asked(`(() => {
+        const usable = ${moment('utilisable')}, leaves = ${moment('envol')}, box = ${moment('montre-saisie')},
+          example = ${moment('montre-exemple')};
+        return leaves - usable <= 550 + 50 && box - leaves >= 220 - 1 && example - leaves >= 720 - 1;
+      })()`),
+      { within: 3000 },
+    );
+    // Loaded again (F5, « Redémarrer »): the short scene, at its own clock, the Éclipse fading in place.
+    await run(
+      'démarrage : rechargée, la scène en court',
+      () => send('Page.reload').then(() => wait(100)),
+      asked(`document.documentElement.dataset.scene === 'court' &&
+        document.querySelectorAll('body ~ moodix-scene').length === 2`),
+      { within: 4000 },
+    );
+    await run(
+      'démarrage : en court, effacée sur place',
+      () => true,
+      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+        !document.documentElement.dataset.scene`),
+      { within: 9000 },
+    );
+    // A key pressed before the end: nothing waits any more, the whole home as soon as the page is usable.
+    await run(
+      'démarrage : une touche avant la fin',
+      async () => {
+        await send('Page.reload');
+        await until(asked(`document.title.startsWith('Moodix · scène')`), 4000);
+        await js(`performance.mark('moodix:touche')`).catch(() => {});
+        await key('Shift', 'ShiftLeft', 16);
+        return true;
+      },
+      asked(`(() => {
+        const pressed = ${moment('touche')}, usable = ${moment('utilisable')},
+          example = ${moment('montre-exemple')};
+        return example - Math.max(pressed, usable) < 250 && !document.querySelector('moodix-scene');
+      })()`),
+      { within: 6000 },
+    );
+    // Fewer animations asked: the Éclipse still, then gone in place; never a flight.
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await run(
+      'démarrage : moins d’animations',
+      () => send('Page.reload').then(() => wait(100)),
+      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+        !document.documentElement.dataset.scene && ${shown('.composer-region')}`),
+      { within: 8000 },
+    );
+    await send('Emulation.setEmulatedMedia', { features: [] });
+    for (const identifier of set) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    // In a browser, no scene: nothing waits.
+    await run(
+      'démarrage : dans un navigateur, rien n’attend',
+      () => send('Page.reload').then(() => wait(100)),
+      asked(`document.documentElement.dataset.ready === 'true' && !document.documentElement.dataset.scene &&
+        !document.querySelector('moodix-scene') && ${shown('.top-places')} && ${shown('.composer-region')}`),
+      { within: 8000 },
+    );
+  }
+  /**
+   * (0.6.601) The first launch decided once (app.js, updateControls): this copy started with a model configured by
+   * hand and no word of the first launch, like an installation of before it. Its model removed in the settings, the
+   * first launch does not show over them, nor once the page is loaded again (server.mjs keeps it said).
+   */
+  async function firstLaunchKept() {
+    const { token: modelToken } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
+    const modelPath = join(data, 'modele.gguf');
+    await writeFile(modelPath, Buffer.from([71, 71, 85, 70, 3, 0, 0, 0]));
+    const registered = await fetch(app.url + '/api/models/add', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + modelToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ modelPath, name: 'LLM de vérification' }),
+    });
+    if (!registered.ok) throw new Error('Impossible d’ajouter le LLM temporaire (' + registered.status + ').');
+    const removeLLM = '#llm-list button[aria-label="Retirer LLM de vérification de la liste"]';
+    await run(
+      'Configuration avec le LLM actif',
+      () => click('#settings-open'),
+      () => js(`document.getElementById('settings').open && !!document.querySelector(${JSON.stringify(removeLLM)})`),
+      { within: 3000 },
+    );
+    await run(
+      'Retirer le LLM actif sans ouvrir le premier lancement',
+      () =>
+        js(`(() => {
+          const button = document.querySelector(${JSON.stringify(removeLLM)});
+          if (!button || button.disabled) return false;
+          const confirm = window.confirm;
+          try { window.confirm = () => true; button.click(); } finally { window.confirm = confirm; }
+          return true;
+        })()`),
+      () =>
+        js(`document.body.dataset.setup === 'done' && document.getElementById('settings').open &&
+          !document.querySelector(${JSON.stringify(removeLLM)})`),
+      { within: 2500 },
+    );
+    await run(
+      'Recharger sans LLM actif',
+      () => send('Page.reload').then(() => wait(500)),
+      () =>
+        js(`document.documentElement.dataset.ready === 'true' && document.body.dataset.setup === 'done'`).catch(
+          () => false,
+        ),
+      { within: 7000 },
+    );
+  }
+  /**
    * The clips (0.6.97): a conversation with a video joined to its first message and two takes, one
    * of a reply at 16:9, one of the Studio at 9:16, made of a second of colour the page records itself
    * (MediaRecorder: nothing of the user's, no tool of the computer). Each plays with the player of a
@@ -4226,6 +4399,9 @@ try {
   await archivesSheet();
   await send('Fetch.disable');
   laidOut = false;
+  // (0.6.601) The start in the window of Moodix, then the first launch decided once.
+  await startScene();
+  await firstLaunchKept();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (PERF) {
     // One line a step for whoever reads the numbers (a file, a chart), then the slow ones in words.

@@ -52,7 +52,7 @@ The grey maquette of a video in the Studio (0.6.548, `public/maquette.mjs`) is d
 
 ## Program included in this repository
 
-`Moodix.exe`, at the root, is the window of Moodix for Windows: the sources of `desktop/` compiled by `desktop/release.mjs`, and nothing else. Compiled into it are the Rust libraries it is built with — [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0, Copyright (c) 2017 - Present Tauri Apps Contributors), its window and web view libraries (tao, wry, webview2-com) and what they depend on — and the two fonts of its start screen, Gloock and Jost (above; their license texts are also in `desktop/dist/fonts/`).
+`Moodix.exe`, at the root, is the window of Moodix for Windows: the sources of `desktop/` compiled by `desktop/release.mjs`, and nothing else. Compiled into it are the Rust libraries it is built with — [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0, Copyright (c) 2017 - Present Tauri Apps Contributors), its window and web view libraries (tao, wry, webview2-com) and what they depend on — and two of the fonts above: JetBrains Mono, for the line of its start screen, and Jost, for the small window it shows when it closes (their license texts are also in `desktop/dist/fonts/`).
 
 `desktop/CRATES.txt` lists every one of these libraries with its version and the license it declares; it is written again each time the program is made. Nearly all are under MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 or the Unlicense. Five are under MPL-2.0 (cssparser, cssparser-macros, dtoa-short, selectors, option-ext): they are used unmodified, and their sources are on [crates.io](https://crates.io) at the versions listed. None is under a GPL license: the script refuses to make the program otherwise.
 

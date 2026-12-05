@@ -3,7 +3,7 @@ import test from 'node:test';
 import { EXAMPLES, HINT, PACE, nextStep, setupPromptExamples } from '../public/prompt-examples.mjs';
 
 /** A page as far as the examples use it, with a clock moved by hand. */
-function page({ still = false, value = '' } = {}) {
+function page({ still = false, value = '', held } = {}) {
   let now = 0,
     timers = [];
   const listeners = {};
@@ -58,7 +58,7 @@ function page({ still = false, value = '' } = {}) {
   };
   const nodes = { prompt, layer: element(), words: element(), icon: element() };
   let welcome = true;
-  const examples = setupPromptExamples({ ...nodes, shown: () => welcome, view });
+  const examples = setupPromptExamples({ ...nodes, shown: () => welcome, held, view });
   return {
     ...nodes,
     examples,
@@ -163,4 +163,29 @@ test('(0.6.595) a draft stops them at once; the dictation keeps its words in the
   // Less motion asked: the first example whole, nothing moves.
   const still = page({ still: true });
   assert.deepEqual([still.layer.hidden, still.words.textContent, still.timers()], [false, EXAMPLES[0].text, 0]);
+});
+
+test('(0.6.601) held by the scene of the start: the box empty, no example nor icon; let go, the first letter at once', () => {
+  let holding = true;
+  const ui = page({ held: () => holding });
+  // Held (desktop/dist/scene.js: until 0.5 s after the box comes): nothing over the box, nothing under it, no hint.
+  assert.deepEqual([ui.layer.hidden, ui.icon.hidden, ui.prompt.placeholder, ui.timers()], [true, true, '', 0]);
+  ui.advance(5000);
+  assert.equal(ui.words.textContent, '');
+  // Let go: the first example from its start, its icon with it, its first letter at once (the wait was the scene).
+  holding = false;
+  ui.examples.refresh();
+  assert.deepEqual([ui.layer.hidden, ui.icon.hidden, ui.icon.dataset.kind, ui.prompt.placeholder], [false, false, 'video', '']);
+  ui.advance(0);
+  assert.equal(ui.words.textContent, 'U');
+  ui.advance(PACE.letter);
+  assert.equal(ui.words.textContent, 'Un');
+  // Words typed while it held: no example then.
+  holding = true;
+  const typed = page({ held: () => holding });
+  typed.type('Bonjour');
+  holding = false;
+  typed.examples.refresh();
+  typed.advance(1000);
+  assert.deepEqual([typed.layer.hidden, typed.words.textContent], [true, '']);
 });
