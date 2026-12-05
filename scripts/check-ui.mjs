@@ -5308,6 +5308,67 @@ try {
     }, () =>
       js(`document.getElementById('settings-cloud-amount').textContent === '0,37 $' &&
         /Runware\\s*il reste|Runware[\\s\\S]*0,37 \\$/.test(document.getElementById('cloud-home').innerText)`), { within: 3000 });
+    // (0.6.746, relecture 2, D-1) The register of spending unreadable: set aside by the server, every creation CLOUD
+    // refused (409) until « J'ai vu ». Its line in Cloud, whole in its room; « J'ai vu » takes it off, and the server
+    // has nothing set aside any more (what a creation waits for: proven with the fake services, tests/cloud-*.mjs).
+    const seenLine = name => `document.querySelector('#cloud-home [data-seen="${name}"]')`,
+      seenButton = (name, text = 'J’ai vu') =>
+        `[...(${seenLine(name)}?.querySelectorAll('button') ?? [])].find(button => button.textContent === '${text}')`,
+      inRoom = line => `(() => {
+        const line = ${line}, body = document.getElementById('settings-body');
+        if (!line) return false;
+        const box = line.getBoundingClientRect(), room = body.getBoundingClientRect();
+        return box.left >= room.left - 1 && box.right <= room.right + 1 && body.scrollWidth <= body.clientWidth + 1 &&
+          [...line.querySelectorAll('button')].every(button => button.scrollWidth <= button.clientWidth + 1 &&
+            button.getBoundingClientRect().right <= box.right + 1); })()`,
+      serverCloud = `(async () => {
+        const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
+        return (await fetch('/api/cloud', { headers: { Authorization: 'Bearer ' + token } })).json(); })()`,
+      press = (name, text) => () => js(`(() => { ${seenButton(name, text)}.click(); return true; })()`);
+    const again = async () => {
+      await js(`document.getElementById('settings-tab-ai').click()`);
+      await js(`document.getElementById('settings-tab-cloud').click()`);
+      return true;
+    };
+    await writeFile(join(data, 'cloud-spending.json'), '{ "version": 1, "entries": [ { "id": "check", "esti');
+    await run('Cloud : le registre mis de côté, sa ligne et « J’ai vu »', again, () =>
+      js(`(${seenButton('set-aside')}) !== undefined &&
+        /Registre des dépenses mis de côté/.test(${seenLine('set-aside')}.innerText) &&
+        /ne se lisait plus/.test(${seenLine('set-aside')}.dataset.tip || ${seenLine('set-aside')}.title) &&
+        ${inRoom(seenLine('set-aside'))}`), { within: 3000 });
+    await run('Cloud : « J’ai vu », la ligne part, les créations ne l’attendent plus', press('set-aside'), () =>
+      js(`(async () => !${seenLine('set-aside')} && !(await ${serverCloud}).setAside)()`), { within: 3000 });
+    // (0.6.746, D-2) A video CLOUD under way when Moodix stopped (a line of the register from before, with its work at
+    // the service, no take): said in Cloud with « Retrouver » (never pressed here: it asks the service), « J'ai vu ».
+    await writeFile(
+      join(data, 'cloud-spending.json'),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          {
+            id: 'perdue',
+            at: new Date(Date.now() - 60000).toISOString(),
+            account: 'runware',
+            model: 'cloud:check',
+            modelName: 'Seedance 2.0 Mini',
+            estimate: 0.41,
+            cost: null,
+            state: 'unknown',
+            job: 'task-check',
+            media: 'video',
+          },
+        ],
+      }),
+    );
+    await run('Cloud : une vidéo perdue de vue à l’arrêt, « Retrouver » et « J’ai vu »', again, () =>
+      js(`(${seenButton('perdue')}) !== undefined && (${seenButton('perdue', 'Retrouver')}) !== undefined &&
+        /Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée\\./
+          .test(${seenLine('perdue')}.innerText) && ${inRoom(seenLine('perdue'))}`), { within: 3000 });
+    await run('Cloud : « J’ai vu » retire la vidéo perdue, sa dépense reste comptée', press('perdue'), () =>
+      js(`(async () => { const cloud = await ${serverCloud}; return !${seenLine('perdue')} && !cloud.lost &&
+        Math.abs(cloud.month.usd - 0.41) < 1e-9; })()`), { within: 3000 });
+    for (const name of await readdir(data))
+      if (/^cloud-spending\.(bad-.+|set-aside)\.json$/.test(name)) await rm(join(data, name), { force: true });
     await rm(join(data, 'cloud-keys.json'), { force: true });
     await rm(join(data, 'cloud-spending.json'), { force: true });
     await js(`document.getElementById('settings-tab-ai').click()`);

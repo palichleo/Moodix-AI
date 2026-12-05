@@ -1000,8 +1000,10 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
       if (text) renderText(view.body, text);
       else if (made) view.body.replaceChildren();
       else if (message.tool_calls?.length) {
-        const told = callNote(message.tool_calls[0], messages[index + 1]);
-        view.body.replaceChildren(...(told ? [node('div', 'message-step', told)] : []));
+        const told = callNote(message.tool_calls[0], messages[index + 1]),
+          step = told ? node('div', 'message-step', told) : null;
+        view.body.replaceChildren(...(step ? [step] : []));
+        if (step) lostCloud(message.tool_calls[0].id, step);
       } else
         view.body.textContent = message.content
           ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
@@ -1055,6 +1057,26 @@ function renderTranscript(messages, incomplete = false, { waiting = null } = {})
     }
   }
   return views;
+}
+
+/**
+ * (0.6.746, relecture 2, D-2) A CLOUD creation that went to its service and was lost from view when Moodix stopped
+ * (GET /api/cloud, `lostCalls`): its call says so, as Paramètres › Cloud does, in place of « génération interrompue ».
+ * Never what stops a conversation from being drawn: without an answer, the line stays as it was.
+ */
+function lostCloud(callId, element) {
+  if (typeof callId !== 'string' || !callId) return;
+  try {
+    state.cloudLost ??= api('cloud')
+      .then(answer => answer.json())
+      .then(summary => summary?.lostCalls ?? {})
+      .catch(() => ({}));
+    void state.cloudLost.then(calls => {
+      if (typeof calls?.[callId] === 'string') element.textContent = calls[callId];
+    });
+  } catch {
+    // The line of the call stays as callNote said it.
+  }
 }
 
 /**
@@ -6580,6 +6602,8 @@ state.cloudUI = setupCloudSettings({
     if (summary && state.cloudCreating !== undefined && creating !== state.cloudCreating && workflowsReady)
       void workflowsUI.refresh({ settings: false }).catch(() => {});
     if (summary) state.cloudCreating = creating;
+    // (0.6.746) The CLOUD creations lost from view, as the server says them now (lostCloud).
+    if (summary) state.cloudLost = Promise.resolve(summary.lostCalls ?? {});
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
   onToken: hasToken => tokenSaved(hasToken),

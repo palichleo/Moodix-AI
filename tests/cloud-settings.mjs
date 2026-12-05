@@ -189,7 +189,7 @@ const find = (root, text, tag = 'BUTTON') =>
   root.all.find(item => item.tagName === tag && (item.text === text || item.attributes['aria-label'] === text));
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 
-function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo = () => {} }) {
+function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo = () => {}, routes = {} }) {
   const calls = [],
     amounts = [],
     pages = { home: new Element(), account: new Element(), add: new Element() };
@@ -217,6 +217,8 @@ function page({ cloud, remote = emptyRemote(), hf = false, remoteUI = null, onGo
         if (body.accord) target.cap = body.accord.cap;
         return Response.json({ accounts: state.cloud.accounts });
       }
+      // (0.6.746) Les routes d'un essai : « J'ai vu », « Retrouver ».
+      if (routes[route]) return routes[route](body, state);
       throw Error('route inattendue ' + route);
     },
   });
@@ -382,4 +384,98 @@ test('le serveur dit quels réglages de « Vos données » chaque compte connaî
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+// ------------------------------------------------------------------ finitions du cloud (0.6.746)
+const lineOf = (root, seen) => root.all.find(item => item.dataset?.seen === seen) ?? null;
+
+test('(D-1) le registre mis de côté : une ligne dans Cloud, « J’ai vu », et la ligne part', async () => {
+  // Sans compte connecté : le refus (409) renvoie ici, la ligne doit y être quand même.
+  const cloud = emptyCloud();
+  cloud.setAside = {
+    file: 'cloud-spending.bad-2026-12-05.json',
+    at: '2026-12-05T10:00:00Z',
+    said:
+      'Le registre des dépenses CLOUD ne se lisait plus : il est gardé de côté (data/cloud-spending.bad-2026-12-05' +
+      '.json). Les créations CLOUD attendent que vous l’ayez vu, dans Paramètres › Cloud.',
+  };
+  const { ui, pages, calls } = page({
+    cloud,
+    routes: {
+      'cloud/spending/seen': (body, state) => {
+        delete state.cloud.setAside;
+        return Response.json(state.cloud);
+      },
+    },
+  });
+  await ui.load();
+  const line = lineOf(pages.home, 'set-aside');
+  assert.ok(line, 'la ligne du registre mis de côté');
+  assert.match(pages.home.textContent, /À voir/);
+  assert.match(line.textContent, /Registre des dépenses mis de côté/);
+  // Sa phrase entière dans sa bulle (le nom du fichier gardé compris).
+  assert.equal(line.title, cloud.setAside.said);
+  find(line, 'J’ai vu').click();
+  await settle();
+  await settle();
+  assert.deepEqual(calls.find(call => call.route === 'cloud/spending/seen').body, {});
+  assert.equal(lineOf(pages.home, 'set-aside'), null);
+  assert.ok(!/À voir/.test(pages.home.textContent));
+});
+
+test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa ligne), « J’ai vu »', async () => {
+  const cloud = emptyCloud();
+  cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
+  const said = 'Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée.',
+    lost = id => ({
+      id,
+      at: '2026-12-05T10:00:00Z',
+      account: 'openrouter',
+      accountName: 'OpenRouter',
+      model: 'Seedance 2.0 Mini',
+      media: 'video',
+      price: '0,38 $',
+      said,
+    });
+  cloud.lost = [lost('l1'), lost('l2')];
+  const running = { state: 'running', said: 'Encore en cours chez OpenRouter (40 %) : réessayez plus tard.' },
+    made = { state: 'done', said: 'Retrouvée : prise 3, dans les Archives.', take: 3 };
+  const { ui, pages, calls } = page({
+    cloud,
+    routes: {
+      'cloud/lost/find': (body, state) => {
+        if (body.id === 'l1') return Response.json({ found: running, ...state.cloud });
+        state.cloud.lost = state.cloud.lost.filter(item => item.id !== body.id);
+        return Response.json({ found: made, ...state.cloud });
+      },
+      'cloud/lost/seen': (body, state) => {
+        state.cloud.lost = state.cloud.lost.filter(item => item.id !== body.id);
+        return Response.json(state.cloud);
+      },
+    },
+  });
+  await ui.load();
+  const first = lineOf(pages.home, 'l1');
+  assert.ok(first, 'la ligne de la création perdue de vue');
+  assert.match(first.textContent, /Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée\./);
+  assert.match(first.textContent, /Seedance 2\.0 Mini · OpenRouter · 0,38 \$/);
+  assert.ok(find(first, 'Retrouver') && find(first, 'J’ai vu'));
+  // « Retrouver » : où elle en est, sur sa ligne ; rien d'autre ne part.
+  find(first, 'Retrouver').click();
+  await settle();
+  const asked = calls.filter(call => call.route.startsWith('cloud/lost')).map(call => [call.route, call.body]);
+  assert.deepEqual(asked, [['cloud/lost/find', { id: 'l1' }]]);
+  assert.match(lineOf(pages.home, 'l1').textContent, /Encore en cours chez OpenRouter \(40 %\)/);
+  // Retrouvée : la ligne dit où est la prise, sans bouton.
+  find(lineOf(pages.home, 'l2'), 'Retrouver').click();
+  await settle();
+  const done = lineOf(pages.home, 'l2');
+  assert.match(done.textContent, /Retrouvée : prise 3, dans les Archives\./);
+  assert.equal(find(done, 'Retrouver'), undefined);
+  // « J'ai vu » : la ligne part.
+  find(lineOf(pages.home, 'l1'), 'J’ai vu').click();
+  await settle();
+  await settle();
+  assert.ok(calls.some(call => call.route === 'cloud/lost/seen' && call.body.id === 'l1'));
+  assert.equal(lineOf(pages.home, 'l1'), null);
 });
