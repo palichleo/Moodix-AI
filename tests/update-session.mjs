@@ -272,7 +272,8 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
     const context = {
       state: { token: 'jeton-a', closingApp: false },
       $: () => node,
-      settingsGuard: { isDirty: () => false },
+      // (0.6.800) What the settings hold in hand is kept before the restart: nothing here.
+      settingsKept: async () => {},
       updateControls() {},
       persistConversation: async () => true,
       historyWrite: Promise.resolve(),

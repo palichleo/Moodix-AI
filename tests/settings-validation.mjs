@@ -78,6 +78,49 @@ test('workflow descriptions sent with the settings are left out', async t => {
   assert.equal((await (await api('bootstrap')).json()).config.gpuLayers, 7);
 });
 
+// (0.6.800) The settings save themselves, one part at a time (public/settings-autosave.mjs).
+test('one part of the settings sent alone is kept alone: the rest stays as it is, the generation is not written', async t => {
+  const { initial, api, dataDir } = await fixture(t);
+  const read = async () => (await api('bootstrap')).json();
+  // The consignes alone: neither the configuration nor generation.json are written for them.
+  let response = await api('settings', { instructions: 'Soyez bref.' });
+  assert.equal(response.status, 200, await response.clone().text());
+  let saved = await response.json();
+  assert.equal(saved.instructions, 'Soyez bref.');
+  assert.deepEqual(saved.config, initial.config);
+  assert.deepEqual(saved.generation, initial.generation);
+  await assert.rejects(readFile(join(dataDir, 'generation.json')), { code: 'ENOENT' });
+  // The generation alone: the consignes and the configuration are those kept before.
+  response = await api('settings', { generation: { ...initial.generation, autoAllow: !initial.generation.autoAllow } });
+  assert.equal(response.status, 200, await response.clone().text());
+  saved = await response.json();
+  assert.equal(saved.generation.autoAllow, !initial.generation.autoAllow);
+  assert.equal(saved.instructions, 'Soyez bref.');
+  assert.deepEqual(saved.config, initial.config);
+  const written = JSON.parse(await readFile(join(dataDir, 'generation.json'), 'utf8'));
+  assert.equal(written.autoAllow, !initial.generation.autoAllow);
+  // The configuration alone (the engine of the chat): the two others stay.
+  response = await api('settings', { config: { ...initial.config, gpuLayers: 7 } });
+  assert.equal(response.status, 200, await response.clone().text());
+  const now = await read();
+  assert.equal(now.config.gpuLayers, 7);
+  assert.equal(now.instructions, 'Soyez bref.');
+  assert.equal(now.generation.autoAllow, !initial.generation.autoAllow);
+  // A part refused is refused as before, with its reason, and nothing of it is kept.
+  response = await api('settings', { generation: { ...initial.generation, modelRoot: 'modeles' } });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'Un chemin absolu est requis.');
+  response = await api('settings', { generation: { ...initial.generation, maxIterations: 10001 } });
+  assert.equal(response.status, 400);
+  response = await api('settings', { config: { ...initial.config, contextSize: 12 } });
+  assert.equal(response.status, 400);
+  assert.deepEqual((await read()).generation, now.generation);
+  // Nothing sent: nothing changes.
+  response = await api('settings', {});
+  assert.equal(response.status, 200);
+  assert.deepEqual((await read()).config, now.config);
+});
+
 test('a pending workflow write excludes concurrent settings, model start and workflow writes', async t => {
   const { initial, api } = await fixture(t);
   // Showing the hidden shipped workflows again, held inside the catalog.

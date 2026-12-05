@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
+import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { DICTATING } from '../public/dictation.mjs';
 import { HELD_TIP, HELD_WORDS } from '../public/generation-ui.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
@@ -76,6 +77,8 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
   };
   const calls = [],
     refreshes = [],
+    // The sub-page each tab of the settings shows (settings-pages.mjs).
+    subPages = {},
     windowListeners = {};
   let workflowOptions,
     meterOptions,
@@ -88,9 +91,11 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     saved,
     cancelSettings() {},
     setBusy() {},
-    values: () => savedGeneration,
+    // What the fields of Génération hold (a test changes `generationFields` as a switch or a folder would).
+    values: () => ({ ...generationFields }),
     reset() {},
   };
+  const generationFields = { ...savedGeneration };
   const context = {
     ...sessionCopies,
     ...transcript,
@@ -158,7 +163,13 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     }),
     setupSettingsTabs: () => ({ select() {}, matches() {}, mark() {}, opened() {}, current: () => 'ai' }),
     // (0.6.650) The sub-pages and the amount of the cloud.
-    setupSettingsPages: () => ({ open() {}, reset() {}, page: () => '' }),
+    setupSettingsPages: () => ({
+      open(tab, page) {
+        subPages[tab] = page || '';
+      },
+      reset() {},
+      page: tab => subPages[tab] || '',
+    }),
     cloudAmount: async () => '0,00 $',
     // (0.6.685) Paramètres › Cloud, its accounts.
     setupCloudSettings: () => ({ load: async () => {}, amount: async () => '0,00 $', render() {}, shown() {} }),
@@ -171,12 +182,15 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     setupDictationSettings: () => ({
       load: async () => {},
       draft: () => null,
+      dirty: () => false,
       save: async () => {},
       revert() {},
       close() {},
     }),
-    // (0.6.525) Paramètres › Moodix AI › Voix: nothing kept at « Enregistrer ».
+    // (0.6.800) The settings save themselves: the real queue and the real watch of their fields.
     setupSettingsGuard,
+    setupSettingsAutosave,
+    watchSettingsFields,
     setupCopy() {},
     setupContextMeter: options => {
       meterOptions = options;
@@ -237,11 +251,12 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       if (call.route === 'history') return Response.json({ conversations: [], skipped: 0 });
       if (call.route === 'preferences')
         return Response.json({ preferences: { saveHistory: call.body.saveHistory ?? true } });
+      // (0.6.800) One part at a time: the server answers with the rest as it holds it.
       if (call.route === 'settings')
         return Response.json({
-          config: call.body.config,
-          instructions: call.body.instructions || '',
-          generation: savedGeneration,
+          config: call.body.config ?? context.app.state.config,
+          instructions: call.body.instructions ?? context.app.state.globalInstructions ?? '',
+          generation: call.body.generation ?? savedGeneration,
           workflows: [],
         });
       if (call.route === 'models/select')
@@ -257,7 +272,10 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
   const application = source.slice(0, source.lastIndexOf('\ntry {')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(
     application +
-      '\nthis.app = { state, tokenKnown, openSettings, saveConfiguration, changePreferences, persistConversation, refreshHistory, updateControls, refreshStatus, applyModelLibrary, addLLM, saveLLM, removeLLM, cancelLLM, modelDraft, modelEditorDirty, chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication: typeof shutdownApplication === "function" ? shutdownApplication : null };',
+      '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
+      ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, refreshHistory, updateControls,' +
+      ' refreshStatus, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft, modelEditorDirty,' +
+      ' chooseDetectedModel, openLLMPage, clearHistory, shutdownApplication };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -275,10 +293,30 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     workflowOptions,
     meterOptions,
     meterSchedules: () => meterSchedules,
+    generationFields,
+    page: context.document,
     async open() {
       context.app.openSettings();
       await tick();
     },
+    /** A field changed then left, as the browser says it (`change`); awaited until what it asked is kept or refused. */
+    async leave(id, value) {
+      if (value !== undefined) $(id).value = value;
+      for (const listener of $(id).listeners.change || []) listener({ target: $(id) });
+      await tick();
+      await context.app.settingsAutosave.flush();
+    },
+    /** Entrée in a field. */
+    async enter(id) {
+      let prevented = false;
+      for (const listener of $(id).listeners.keydown || [])
+        listener({ key: 'Enter', target: $(id), preventDefault: () => (prevented = true) });
+      await tick();
+      await context.app.settingsAutosave.flush();
+      return prevented;
+    },
+    /** What was sent to POST /api/settings, in order. */
+    kept: () => calls.filter(call => call.route === 'settings').map(call => call.body),
   };
 }
 
@@ -375,7 +413,10 @@ test('an older settings load cannot unlock the next dialog', async () => {
   pending[0].resolve();
   await tick();
   assert.equal(ui.state.settingsLoading, true);
-  assert.equal(ui.$('save-config').disabled, true);
+  assert.equal(ui.$('config-fields').disabled, true);
+  // (0.6.800) Nothing is in hand before the settings are read: a field left meanwhile keeps nothing.
+  await ui.leave('global-instructions', 'Typed before the settings were read');
+  assert.deepEqual(ui.kept(), []);
   pending[1].resolve();
   await tick();
   assert.equal(ui.state.settingsLoading, false);
@@ -388,47 +429,113 @@ test('settings fields remain locked until every settings load succeeds', async (
   assert.equal(ui.$('config-fields').disabled, true);
   pending.reject(new Error('Cannot read generation settings'));
   await tick();
-  assert.equal(ui.$('save-config').disabled, true);
-  await ui.saveConfiguration();
-  assert.equal(
-    ui.calls.some(call => call.route === 'settings'),
-    false,
-  );
+  // Never read: still locked, and nothing of what the fields show is kept over what Moodix holds.
+  for (const id of ['config-fields', 'global-instructions', 'engine-fields']) assert.equal(ui.$(id).disabled, true, id);
+  await ui.leave('global-instructions', 'Typed over settings never read');
+  await ui.leave('engine-path', 'D:/llama/llama-server.exe');
+  ui.$('generation-auto').listeners.change[0]();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), []);
 });
 
-test('a save finishing after reopening preserves the new dialog and its draft', async () => {
-  const pending = deferred();
-  const ui = await settingsUI({ request: call => (call.route === 'settings' ? pending.promise : undefined) });
+test('(0.6.800) a field of text is kept once it is left, never at each key; and what the server keeps is shown', async () => {
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'settings'
+        ? Response.json({
+            config: savedConfig,
+            instructions: call.body.instructions.trim(),
+            generation: savedGeneration,
+            workflows: [],
+          })
+        : undefined,
+  });
   await ui.open();
-  const saving = ui.saveConfiguration();
-  ui.$('settings').close();
-  await ui.open();
-  ui.$('model-path').value = 'new-draft.gguf';
-  pending.resolve(
-    Response.json({
-      config: { ...savedConfig, modelPath: 'just-saved.gguf' },
-      generation: savedGeneration,
-      workflows: [],
-    }),
-  );
-  await saving;
-  assert.equal(ui.$('settings').open, true);
-  assert.equal(ui.$('model-path').value, 'new-draft.gguf');
-});
-
-test('a stale save error never appears in reopened settings', async () => {
-  const pending = deferred();
-  const ui = await settingsUI({ request: call => (call.route === 'settings' ? pending.promise : undefined) });
-  await ui.open();
-  const saving = ui.saveConfiguration();
-  ui.$('settings').close();
-  await ui.open();
-  pending.reject(new Error('Old save failed'));
-  await saving;
+  const field = ui.$('global-instructions');
+  // Typed, key after key: nothing leaves the page.
+  for (const text of ['S', 'So', 'Soyez bref.  ']) {
+    field.value = text;
+    field.oninput?.({ target: field });
+    for (const listener of field.listeners.input || []) listener({ target: field });
+  }
+  await tick();
+  assert.deepEqual(ui.kept(), []);
+  // Left: kept, that part alone (the server leaves the rest as it is), and nothing is said of it.
+  await ui.leave('global-instructions');
+  assert.deepEqual(ui.kept(), [{ instructions: 'Soyez bref.  ' }]);
+  assert.equal(field.value, 'Soyez bref.');
+  assert.equal(ui.state.globalInstructions, 'Soyez bref.');
   assert.equal(ui.$('config-error').hidden, true);
+  assert.equal(ui.$('settings').open, true);
+  // Left again unchanged: nothing more to keep.
+  await ui.leave('global-instructions');
+  assert.equal(ui.kept().length, 1);
 });
 
-test('saving uses the settings result without a second network read', async () => {
+test('(0.6.800) Entrée in a field keeps it; back to what is kept, nothing is sent', async () => {
+  const ui = await settingsUI();
+  await ui.open();
+  ui.$('engine-path').value = 'D:/llama/llama-server.exe';
+  // Entrée is the field's own: it never submits the form of the settings.
+  assert.equal(await ui.enter('engine-path'), true);
+  assert.deepEqual(ui.kept(), [{ config: { ...savedConfig, enginePath: 'D:/llama/llama-server.exe' } }]);
+  assert.equal(ui.state.config.enginePath, 'D:/llama/llama-server.exe');
+  ui.$('engine-path').value = 'draft';
+  ui.$('engine-path').value = 'D:/llama/llama-server.exe';
+  await ui.leave('engine-path');
+  assert.equal(ui.kept().length, 1);
+});
+
+test('(0.6.800) the settings reopened while a setting is still being kept are read once it is kept, never before', async () => {
+  const pending = deferred();
+  let kept = '';
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'settings'
+        ? pending.promise
+        : call.route === 'bootstrap'
+          ? Response.json({ config: savedConfig, instructions: kept, preferences: { saveHistory: true } })
+          : undefined,
+  });
+  const reads = () => ui.calls.filter(call => call.route === 'bootstrap').length;
+  await ui.open();
+  ui.$('global-instructions').value = 'Soyez bref.';
+  ui.$('global-instructions').listeners.change[0]();
+  await tick();
+  ui.$('settings').close();
+  await ui.open();
+  // Read before, they would show what the save is about to replace.
+  assert.equal(reads(), 1);
+  kept = 'Soyez bref.';
+  pending.resolve(
+    Response.json({ config: savedConfig, instructions: kept, generation: savedGeneration, workflows: [] }),
+  );
+  await tick();
+  await tick();
+  assert.equal(reads(), 2);
+  assert.equal(ui.$('settings').open, true);
+  assert.equal(ui.$('global-instructions').value, 'Soyez bref.');
+  assert.equal(ui.state.settingsReady, true);
+});
+
+test('(0.6.800) a save refused once the settings are closed is said in the notice of the page', async () => {
+  const pending = deferred();
+  const ui = await settingsUI({ request: call => (call.route === 'settings' ? pending.promise : undefined) });
+  await ui.open();
+  ui.$('global-instructions').value = 'Soyez bref.';
+  ui.$('global-instructions').listeners.change[0]();
+  await tick();
+  ui.$('settings').close();
+  pending.resolve(Response.json({ error: 'Attendez la fin de l’opération en cours.' }, { status: 409 }));
+  await ui.settingsAutosave.flush();
+  assert.equal(ui.$('notice-text').textContent, 'Attendez la fin de l’opération en cours.');
+  assert.equal(ui.$('notice').hidden, false);
+  assert.equal(ui.$('config-error').hidden, true);
+  // And the field is back to what Moodix holds.
+  assert.equal(ui.$('global-instructions').value, '');
+});
+
+test('(0.6.800) a switch of Génération is kept as it changes, by the settings result, without a second read', async () => {
   let result;
   const ui = await settingsUI({
     saved: saved => {
@@ -437,41 +544,165 @@ test('saving uses the settings result without a second network read', async () =
     },
   });
   await ui.open();
-  await ui.saveConfiguration();
+  ui.generationFields.autoAllow = true;
+  ui.$('generation-auto').listeners.change[0]();
+  await ui.settingsAutosave.flush();
+  // Its part alone: the LLM, its engine and the consignes are left as they are.
+  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, autoAllow: true } }]);
   assert.equal(result.config.modelPath, 'saved.gguf');
-  assert.equal(ui.$('settings').open, false);
+  assert.equal(ui.$('settings').open, true);
+  assert.equal(ui.$('config-error').hidden, true);
 });
 
-test('a generation settings operation locks settings saving, model fields and engine start', async () => {
+test('(0.6.800) every switch and every folder of Génération keeps itself, one save for one change', async () => {
+  const switches = [
+      'generation-auto',
+      'generation-auto-video',
+      'generation-review-images',
+      'generation-smart-enrich',
+      'generation-review',
+      'generation-warm',
+    ],
+    folders = [
+      'generation-models-dir',
+      'native-convert-root',
+      'generation-vae-root',
+      'generation-lora-root',
+      'generation-text-encoder-root',
+      'generation-tokenizer-root',
+      'generation-upscale-root',
+      'generation-latent-upscale-root',
+    ];
+  const ui = await settingsUI();
+  await ui.open();
+  let sent = 0;
+  for (const id of switches) {
+    ui.generationFields[id] = true;
+    ui.$(id).listeners.change[0]();
+    await ui.settingsAutosave.flush();
+    assert.equal(ui.kept().length, ++sent, id);
+    assert.deepEqual(Object.keys(ui.kept().at(-1)), ['generation'], id);
+    assert.equal(ui.kept().at(-1).generation[id], true, id);
+  }
+  for (const id of folders) {
+    // Typed: nothing. Left: kept. Left again as it is: nothing more.
+    ui.generationFields[id] = 'D:/dossier de ' + id;
+    await tick();
+    assert.equal(ui.kept().length, sent, id);
+    await ui.leave(id);
+    assert.equal(ui.kept().length, ++sent, id);
+    assert.equal(ui.kept().at(-1).generation[id], 'D:/dossier de ' + id, id);
+    await ui.leave(id);
+    assert.equal(ui.kept().length, sent, id);
+    // « Détecter » writes its field itself: kept once it did.
+    ui.generationFields[id] = 'D:/trouvé pour ' + id;
+    ui.$(id + '-detect').listeners.click[0]();
+    await tick();
+    await ui.settingsAutosave.flush();
+    assert.equal(ui.kept().length, ++sent, id + ' detected');
+  }
+});
+
+test('(0.6.800) a setting refused is said and goes back to what is kept: Génération as the server holds it', async () => {
+  const shown = [];
+  const ui = await settingsUI({
+    saved: saved => shown.push(saved.generation),
+    request: call =>
+      call.route === 'settings'
+        ? Response.json({ error: 'Attendez la fin de l’opération en cours.' }, { status: 409 })
+        : undefined,
+  });
+  await ui.open();
+  ui.state.generation = { ...savedGeneration };
+  ui.generationFields.autoAllow = true;
+  ui.$('generation-auto').listeners.change[0]();
+  await ui.settingsAutosave.flush();
+  assert.equal(ui.$('config-error').hidden, false);
+  assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
+  // Its fields drawn again from what Moodix holds (native-workflow-ui.mjs, saved).
+  assert.deepEqual(shown, [savedGeneration]);
+  // The notice leaves when the next setting is kept.
+  ui.context.fetch = async () =>
+    Response.json({ config: savedConfig, instructions: 'Bref.', generation: savedGeneration, workflows: [] });
+  await ui.leave('global-instructions', 'Bref.');
+  assert.equal(ui.$('config-error').hidden, true);
+});
+
+test('a generation settings operation locks the model fields and the engine start; what it wrote is kept once over', async () => {
   const ui = await settingsUI();
   await ui.open();
   assert.equal(typeof ui.workflowOptions.onSettingsBusyChange, 'function');
   ui.workflowOptions.onSettingsBusyChange(true);
-  for (const id of ['save-config', 'config-fields', 'toggle-engine']) assert.equal(ui.$(id).disabled, true, id);
+  for (const id of ['config-fields', 'toggle-engine']) assert.equal(ui.$(id).disabled, true, id);
   // An update is never held by the page: the server refuses while busy, and the page asks again.
   assert.equal(ui.$('settings-update-install').disabled, false);
-  await ui.saveConfiguration();
-  assert.equal(
-    ui.calls.some(call => call.route === 'settings'),
-    false,
-  );
+  // (« Détecter » looks for a folder: its field is written when it is over.)
+  ui.generationFields.modelRoot = 'D:/models';
+  await tick();
+  assert.deepEqual(ui.kept(), []);
   ui.workflowOptions.onSettingsBusyChange(false);
-  assert.equal(ui.$('save-config').disabled, false);
+  assert.equal(ui.$('config-fields').disabled, false);
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, modelRoot: 'D:/models' } }]);
 });
 
-test('engine polling preserves the settings validation error', async () => {
+test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, and its line says why', async () => {
+  const ui = await settingsUI();
+  await ui.open();
+  // The lines of two settings the page of the models leaves free (native-workflow-ui.mjs, setBusy).
+  const lines = Object.fromEntries(
+    ['generation-warm', 'generation-models-dir'].map(id => {
+      const own = 'Le moteur charge ses bibliothèques au lancement.',
+        line = { dataset: id === 'generation-warm' ? { tip: own } : {} };
+      ui.$(id).closest = () => line;
+      return [id, line];
+    }),
+  );
+  const held = () =>
+    ['generation-warm', 'generation-models-dir', 'generation-models-dir-browse', 'global-instructions'].map(id =>
+      Boolean(ui.$(id).disabled),
+    );
+  ui.updateControls();
+  assert.deepEqual(held(), [false, false, false, false]);
+  // A creation runs on the card.
+  ui.state.status = { ...ui.state.status, toolJob: { id: 'j', state: 'running' } };
+  ui.updateControls();
+  assert.deepEqual(held(), [true, true, true, true]);
+  for (const line of Object.values(lines)) assert.equal(line.dataset.tip, 'Attendez la fin de la création en cours.');
+  // Moodix AI answers.
+  ui.state.status = { ...ui.state.status, toolJob: null };
+  ui.state.generating = true;
+  ui.updateControls();
+  assert.deepEqual(held(), [true, true, true, true]);
+  for (const line of Object.values(lines)) assert.equal(line.dataset.tip, 'Attendez la fin de la réponse en cours.');
+  // Over: free again, and each line says its own bubble again (or none).
+  ui.state.generating = false;
+  ui.updateControls();
+  assert.deepEqual(held(), [false, false, false, false]);
+  assert.equal(lines['generation-warm'].dataset.tip, 'Le moteur charge ses bibliothèques au lancement.');
+  assert.equal('tip' in lines['generation-models-dir'].dataset, false);
+  assert.equal('idleTip' in lines['generation-warm'].dataset, false);
+});
+
+test('a field refused is said with its reason and goes back to what is kept; engine polling keeps the reason', async () => {
+  // (The model started from another tab meanwhile: its engine cannot change under it.)
+  const reason = 'Arrêtez le modèle avant de modifier ses réglages.';
   const ui = await settingsUI({
     request: call =>
       call.route === 'settings'
-        ? Response.json({ error: 'Select a valid model' }, { status: 400 })
+        ? Response.json({ error: reason }, { status: 409 })
         : call.route === 'status'
           ? Response.json({ state: 'error', error: 'Previous engine error', logs: [] })
           : undefined,
   });
   await ui.open();
-  await ui.saveConfiguration();
+  await ui.leave('engine-path', 'D:/llama/llama-server.exe');
+  assert.equal(ui.$('config-error').hidden, false);
+  assert.equal(ui.$('config-error').textContent, reason);
+  assert.equal(ui.$('engine-path').value, savedConfig.enginePath);
+  assert.equal(ui.state.config.enginePath, savedConfig.enginePath);
   await ui.refreshStatus();
-  assert.equal(ui.$('config-error').textContent, 'Select a valid model');
+  assert.equal(ui.$('config-error').textContent, reason);
 });
 
 test('reopening settings reads current model configuration from the server', async () => {
@@ -483,8 +714,11 @@ test('reopening settings reads current model configuration from the server', asy
   });
   await ui.open();
   assert.equal(ui.$('model-path').value, 'other-tab.gguf');
-  await ui.saveConfiguration();
-  assert.equal(ui.calls.find(call => call.route === 'settings').body.config.modelPath, 'other-tab.gguf');
+  // What is kept of the engine goes with the configuration read here, not with the one of the page before.
+  await ui.leave('engine-path', 'D:/llama/llama-server.exe');
+  assert.deepEqual(ui.kept(), [
+    { config: { ...savedConfig, modelPath: 'other-tab.gguf', enginePath: 'D:/llama/llama-server.exe' } },
+  ]);
 });
 
 test('enabling history saves the current conversation even when listing history fails', async () => {
@@ -547,9 +781,14 @@ test('closing the application saves accepted conversation writes before shutting
   assert.equal(typeof ui.shutdownApplication, 'function');
   await ui.open();
   ui.state.messages = [{ role: 'user', content: 'Keep this conversation' }];
+  // (0.6.800) And the setting still in hand, kept before the server stops.
+  ui.$('global-instructions').value = 'Soyez bref.';
+  ui.page.activeElement = ui.$('global-instructions');
   await ui.shutdownApplication();
   const routes = ui.calls.map(call => call.route);
   assert.ok(routes.indexOf('history/save') < routes.indexOf('shutdown'));
+  assert.ok(routes.indexOf('settings') >= 0 && routes.indexOf('settings') < routes.indexOf('shutdown'));
+  assert.deepEqual(ui.kept(), [{ instructions: 'Soyez bref.' }]);
   assert.equal(ui.$('settings').open, false);
   assert.equal(ui.state.connected, false);
   assert.equal(ui.$('shutdown-app').disabled, true);
@@ -572,53 +811,53 @@ test('a history save failure leaves the app open and restores the settings contr
   );
 });
 
-test('changed paths warn on close and on browser closure; keep and discard preserve the intended settings', async () => {
-  const ui = await settingsUI();
-  await ui.open();
-  ui.$('model-path').value = 'unsaved.gguf';
-  ui.$('settings-close').onclick();
-  assert.equal(ui.$('settings').open, true);
-  assert.equal(ui.$('settings-unsaved').open, true);
-  let prevented = false;
-  ui.windowListeners.beforeunload({
-    preventDefault() {
-      prevented = true;
-    },
-  });
-  assert.equal(prevented, true);
-  ui.$('settings-keep').onclick();
-  assert.equal(ui.$('model-path').value, 'unsaved.gguf');
-  assert.equal(ui.$('settings').open, true);
-  ui.$('settings-close').onclick();
-  ui.$('settings-discard').onclick();
-  assert.equal(ui.$('settings').open, false);
-  await ui.open();
-  assert.equal(ui.$('model-path').value, savedConfig.modelPath);
-});
-test('immediately saved preferences and reverted fields do not create a false unsaved warning', async () => {
-  const ui = await settingsUI();
-  await ui.open();
-  ui.$('model-path').value = 'draft';
-  ui.$('model-path').value = savedConfig.modelPath;
-  ui.$('history-enabled').checked = false;
-  ui.$('settings-close').onclick();
-  assert.equal(ui.$('settings').open, false);
-  assert.equal(ui.$('settings-unsaved').open, false);
-});
-
-test('edited VAE and LoRA folders participate in unsaved-settings protection', async () => {
-  for (const id of ['generation-vae-root', 'generation-lora-root']) {
+test('(0.6.800) the settings closed with a field still in hand: closed at once, nothing asked, the field kept', async () => {
+  // The cross, a click beside them and Échap all close them the same way (settings-guard.mjs).
+  for (const close of [
+    ui => ui.$('settings-close').onclick(),
+    ui => ui.requestSettingsClose(),
+    ui => ui.leaveSettings(),
+  ]) {
     const ui = await settingsUI();
     await ui.open();
-    const previous = ui.$(id).value;
-    ui.$(id).value = 'D:/edited component folder';
-    ui.$('settings-close').onclick();
-    assert.equal(ui.$('settings-unsaved').open, true);
-    ui.$('settings-keep').onclick();
-    ui.$(id).value = previous;
-    ui.$('settings-close').onclick();
+    // No `change` comes from a field that goes with its window: the one that has the focus is kept.
+    ui.$('global-instructions').value = 'Soyez bref.';
+    ui.page.activeElement = ui.$('global-instructions');
+    close(ui);
     assert.equal(ui.$('settings').open, false);
+    await ui.settingsAutosave.flush();
+    assert.deepEqual(ui.kept(), [{ instructions: 'Soyez bref.' }]);
+    // The browser is not asked to warn before the page goes: nothing is unsaved.
+    let prevented = false;
+    ui.windowListeners.beforeunload({
+      preventDefault() {
+        prevented = true;
+      },
+    });
+    assert.equal(prevented, false);
+    // Opened again: what was kept.
+    ui.context.fetch = (previous => async (url, options) =>
+      url.endsWith('/bootstrap')
+        ? Response.json({ config: savedConfig, instructions: 'Soyez bref.', preferences: { saveHistory: true } })
+        : previous(url, options))(ui.context.fetch);
+    await ui.open();
+    assert.equal(ui.$('global-instructions').value, 'Soyez bref.');
   }
+});
+test('(0.6.800) closed with nothing changed, or with what waits for the close: nothing sent, and it goes on', async () => {
+  const ui = await settingsUI();
+  await ui.open();
+  ui.$('engine-path').value = 'draft';
+  ui.$('engine-path').value = savedConfig.enginePath;
+  ui.page.activeElement = ui.$('engine-path');
+  let after = 0;
+  ui.requestSettingsClose(() => after++);
+  assert.deepEqual([ui.$('settings').open, after], [false, 1]);
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), []);
+  // No window of the settings asks anything any more.
+  for (const id of ['settings-unsaved', 'settings-keep', 'settings-discard', 'save-config', 'settings-cancel'])
+    assert.equal(ui.$(id).open || Boolean(ui.$(id).onclick), false, id);
 });
 
 test('slow status checks cannot accumulate concurrent polling requests', async () => {
@@ -737,7 +976,7 @@ test('LLM dropdown initially selects the current model and details remain collap
   assert.equal(ui.$('model-paths').open, false);
   assert.equal(ui.$('detected-model').children.length, 2);
 });
-test('Ajouter un LLM opens a blank editor and does not save before its local Enregistrer', async () => {
+test('(0.6.800) Ajouter un LLM opens a blank page; nothing is kept of it before it has a name and a file', async () => {
   const ui = await settingsUI();
   await ui.open();
   ui.addLLM();
@@ -745,75 +984,119 @@ test('Ajouter un LLM opens a blank editor and does not save before its local Enr
   assert.equal(ui.$('model-path').value, '');
   assert.equal(ui.$('projector-path').value, '');
   assert.equal(ui.$('model-paths').open, true);
+  // A name alone, its field left: nothing to keep yet, and nothing said.
+  await ui.leave('llm-name', 'Manual name');
   assert.equal(
     ui.calls.some(call => call.route === 'models/add'),
     false,
   );
-  assert.equal(await ui.saveLLM(), false);
-  assert.equal(ui.$('llm-error').hidden, false);
-  assert.equal(
-    ui.calls.some(call => call.route === 'models/add'),
-    false,
-  );
-  ui.cancelLLM();
-  assert.equal(ui.$('model-paths').open, false);
+  assert.equal(ui.$('llm-error').hidden, true);
+  assert.equal(ui.$('config-error').hidden, true);
+  // No « Enregistrer » nor « Annuler » of its own any more.
+  for (const id of ['save-llm', 'cancel-llm']) assert.equal(Boolean(ui.$(id).onclick), false, id);
 });
-test('saving an LLM retains unrelated global drafts and uses the edited name and paths', async () => {
-  let pair;
+test('(0.6.800) a new LLM joins the list once it has its file; it is the one of the chat only when there was none', async () => {
+  for (const configured of [true, false]) {
+    let pair;
+    const ui = await settingsUI({
+      request: call => {
+        if (call.route === 'bootstrap' && !configured)
+          return Response.json({ config: { ...savedConfig, modelPath: '' }, preferences: { saveHistory: true } });
+        if (call.route === 'models/add') {
+          pair = {
+            id: 'saved',
+            name: call.body.name,
+            modelPath: call.body.modelPath,
+            projectorPath: call.body.projectorPath,
+          };
+          return Response.json({ profile: pair, models: [pair] });
+        }
+        if (call.route === 'models/select')
+          return Response.json({
+            config: { ...savedConfig, modelPath: pair.modelPath, projectorPath: pair.projectorPath },
+            modelName: pair.name,
+            status: { state: 'stopped', logs: [] },
+          });
+      },
+    });
+    await ui.open();
+    ui.$('global-instructions').value = 'Unrelated draft';
+    ui.addLLM();
+    ui.$('llm-name').value = 'Manual name';
+    await ui.leave('model-path', '/external/Manual/model.gguf');
+    const added = ui.calls.filter(call => call.route === 'models/add');
+    assert.deepEqual(
+      added.map(call => call.body),
+      [{ name: 'Manual name', modelPath: '/external/Manual/model.gguf', projectorPath: '' }],
+    );
+    assert.equal(ui.$('settings').open, true);
+    assert.equal(ui.$('llm-name').value, 'Manual name');
+    // Its page is the page of a LLM of the list now: « Retirer ce modèle », its title.
+    assert.equal(ui.state.modelAdding, false);
+    assert.equal(ui.state.detectedModels[0].id, 'saved');
+    // One was configured: it stays the one of the chat (chosen at once, the model would restart under the page).
+    const selected = ui.calls.filter(call => call.route === 'models/select').map(call => call.body);
+    assert.deepEqual(selected, configured ? [] : [{ id: 'saved' }]);
+    assert.equal(ui.state.config.modelPath, configured ? 'saved.gguf' : '/external/Manual/model.gguf');
+    // What is in hand elsewhere stays there, and nothing else was sent for it.
+    assert.equal(ui.$('global-instructions').value, 'Unrelated draft');
+    assert.deepEqual(ui.kept(), []);
+    // Its round chooses it afterwards.
+    if (configured) {
+      assert.equal(ui.chooseLLM('saved'), true);
+      await ui.settingsAutosave.flush();
+      assert.deepEqual(
+        ui.calls.filter(call => call.route === 'models/select').map(call => call.body),
+        [{ id: 'saved' }],
+      );
+      assert.equal(ui.state.config.modelPath, '/external/Manual/model.gguf');
+      assert.equal(ui.calls.filter(call => call.route === 'models/add').length, 1);
+    }
+  }
+});
+test('(0.6.800) a LLM refused is said in its page, which goes back to what is kept; the active model is untouched', async () => {
+  const profile = { id: 'active', name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
   const ui = await settingsUI({
-    request: call => {
-      if (call.route === 'models/add') {
-        pair = {
-          id: 'saved',
-          name: call.body.name,
-          modelPath: call.body.modelPath,
-          projectorPath: call.body.projectorPath,
-        };
-        return Response.json({ profile: pair, models: [pair] });
-      }
-      if (call.route === 'models/select')
-        return Response.json({
-          config: { ...savedConfig, modelPath: pair.modelPath, projectorPath: pair.projectorPath },
-          modelName: pair.name,
-          status: { state: 'stopped', logs: [] },
-        });
-    },
+    request: call =>
+      call.route === 'models'
+        ? Response.json({ models: [profile], detected: [], errors: [] })
+        : call.route === 'models/add'
+          ? Response.json({ error: 'Bad GGUF' }, { status: 400 })
+          : undefined,
   });
   await ui.open();
-  ui.$('generation-auto').checked = true;
-  ui.$('global-instructions').value = 'Unrelated draft';
-  ui.addLLM();
-  ui.$('llm-name').value = 'Manual name';
-  ui.$('model-path').value = '/external/Manual/model.gguf';
-  assert.equal(await ui.saveLLM(), true);
-  assert.equal(ui.$('model-paths').open, false);
-  assert.equal(ui.$('settings').open, true);
-  assert.equal(ui.$('llm-name').value, 'Manual name');
-  assert.equal(ui.$('global-instructions').value, 'Unrelated draft');
-  ui.$('settings-close').onclick();
-  assert.equal(ui.$('settings-unsaved').open, true, 'other drafts must still warn');
-});
-test('a failed local LLM save keeps the editor and does not overwrite the active model', async () => {
-  const ui = await settingsUI({
-    request: call => (call.route === 'models/add' ? Response.json({ error: 'Bad GGUF' }, { status: 400 }) : undefined),
-  });
-  await ui.open();
+  ui.$('settings').dataset.tab = 'ai';
   const path = ui.state.config.modelPath;
+  // A new one, a file that is none.
   ui.addLLM();
   ui.$('llm-name').value = 'New';
-  ui.$('model-path').value = 'bad';
-  assert.equal(await ui.saveLLM(), false);
+  await ui.leave('model-path', 'bad');
   assert.equal(ui.state.config.modelPath, path);
   assert.equal(ui.$('model-paths').open, true);
+  assert.equal(ui.$('llm-error').hidden, false);
   assert.match(ui.$('llm-error').textContent, /Bad GGUF/);
+  assert.deepEqual([ui.$('llm-name').value, ui.$('model-path').value], ['', '']);
+  assert.equal(ui.$('detected-model').value, 'active');
+  // The one of the list, its file changed for a bad one: back to its file.
+  assert.equal(ui.openLLMPage('active'), true);
+  await ui.leave('model-path', 'bad');
+  assert.match(ui.$('llm-error').textContent, /Bad GGUF/);
+  assert.deepEqual([ui.$('llm-name').value, ui.$('model-path').value], ['Active', 'saved.gguf']);
+  // Its name emptied: said, and back.
+  await ui.leave('llm-name', '  ');
+  assert.equal(ui.$('llm-error').textContent, 'Indiquez un nom.');
+  assert.equal(ui.$('llm-name').value, 'Active');
+  assert.equal(ui.calls.filter(call => call.route === 'models/add').length, 2);
 });
 
-test('a saved profile can be retried if activation fails after its identity changed', async () => {
+test('(0.6.800) a new LLM kept but not started: no round, said; its round asked again only chooses it', async () => {
   let activations = 0,
     ids = [];
   const profile = { id: 'new-id', name: 'Saved name', modelPath: '/new/model.gguf', projectorPath: '' };
   const ui = await settingsUI({
     request: call => {
+      if (call.route === 'bootstrap')
+        return Response.json({ config: { ...savedConfig, modelPath: '' }, preferences: { saveHistory: true } });
       if (call.route === 'models/add') {
         ids.push(call.body.id);
         return Response.json({ profile, models: [profile] });
@@ -829,16 +1112,22 @@ test('a saved profile can be retried if activation fails after its identity chan
     },
   });
   await ui.open();
+  ui.$('settings').dataset.tab = 'ai';
   ui.addLLM();
   ui.$('llm-name').value = profile.name;
-  ui.$('model-path').value = profile.modelPath;
-  assert.equal(await ui.saveLLM(), false);
-  assert.equal(ui.state.config.modelPath, 'saved.gguf');
-  // (0.6.657) Saved once: tried again, it is only chosen, never saved a second time.
-  assert.equal(await ui.saveLLM(), true);
+  await ui.leave('model-path', profile.modelPath);
+  assert.equal(ui.state.config.modelPath, '');
+  assert.equal(ui.$('llm-error').textContent, 'Busy');
+  // In the list, chosen by no round: what the page shows is what Moodix holds.
+  assert.equal(ui.$('detected-model').value, '');
+  assert.equal(ui.state.operation, false);
+  // (0.6.657) Saved once: its round asked again, it is only chosen, never saved a second time.
+  assert.equal(ui.chooseLLM(profile.id), true);
+  await ui.settingsAutosave.flush();
   assert.deepEqual(ids, [undefined]);
   assert.equal(activations, 2);
   assert.equal(ui.state.config.modelPath, profile.modelPath);
+  assert.equal(ui.$('detected-model').value, profile.id);
 });
 
 test('context counting contains only the selected conversation and typing does not schedule a recount', async () => {
@@ -890,8 +1179,12 @@ test('removing an active LLM refreshes selectors without losing conversations or
   assert.equal(ui.$('model-path').value, '');
   assert.equal(ui.state.messages[0].content, 'Keep this');
   assert.equal(ui.$('global-instructions').value, 'Keep this draft');
+  // (0.6.800) Still in hand, it is kept as the settings close: nothing asked.
+  ui.page.activeElement = ui.$('global-instructions');
   ui.$('settings-close').onclick();
-  assert.equal(ui.$('settings-unsaved').open, true);
+  assert.equal(ui.$('settings').open, false);
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), [{ instructions: 'Keep this draft' }]);
 });
 
 test('removal is blocked while working and confirmation cancellation preserves the model', async () => {
@@ -961,20 +1254,36 @@ test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the o
   // The page of the other one opened: the LLM of the chat stays.
   assert.equal(ui.openLLMPage(other.id), true);
   assert.equal(ui.$('detected-model').value, active.id);
-  // Its memory changed in its page (the controls of this test say 4 K and 2 K).
+  // Its memory changed in its page (the controls of this test say 4 K and 2 K). While its slider moves: nothing.
   ui.$('context-size').listeners.input[0]();
-  ui.$('settings-close').onclick();
-  assert.equal(ui.$('settings-unsaved').open, true, 'a memory changed is something to save');
-  ui.$('settings-unsaved').close();
-  await ui.saveConfiguration();
-  const saved = ui.calls.find(call => call.route === 'settings').body;
-  assert.deepEqual(saved.llms, { [other.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999 } });
-  // The one in use keeps its own, sent to its engine.
-  assert.deepEqual(
-    [saved.config.contextSize, saved.config.maxOutputTokens, saved.config.gpuLayers],
-    [16384, 8192, 0],
-  );
+  await tick();
+  assert.deepEqual(ui.kept(), []);
+  // (0.6.800) Let go: kept for that LLM alone, that part alone (the configuration of the one in use is not sent).
+  for (const listener of ui.$('context-size').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  const mine = { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999 };
+  assert.deepEqual(ui.kept(), [{ llms: { [other.id]: mine } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.state.llmValues[other.id])), mine);
+  assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
+  // Unchanged, let go again: nothing more.
+  for (const listener of ui.$('context-size').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.equal(ui.kept().length, 1);
+  // The one in use: its own, which the server sends to its engine (it puts them in config.json itself).
+  assert.equal(ui.openLLMPage(active.id), true);
+  ui.$('output-tokens').listeners.input[0]();
+  for (const listener of ui.$('output-tokens').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept()[1], { llms: { [active.id]: mine } });
   assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
+  // Refused (a creation began meanwhile): said, and its page shows what it keeps.
+  ui.context.fetch = async () => Response.json({ error: 'Attendez la fin de l’opération en cours.' }, { status: 409 });
+  ui.state.llmValues[active.id] = { contextSize: 16384, maxOutputTokens: 8192, gpuLayers: 0 };
+  ui.$('context-size').listeners.input[0]();
+  for (const listener of ui.$('context-size').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
+  assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
 });
 
 test('saving an older conversation never moves it ahead of a newer creation', async () => {

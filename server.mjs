@@ -194,6 +194,8 @@ const staticFiles = new Map([
   ['/vendor/three.module.min.js', ['vendor/three.module.min.js', 'text/javascript; charset=utf-8']],
   ['/transcript.mjs', ['transcript.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-guard.mjs', ['settings-guard.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.800) The settings save themselves.
+  ['/settings-autosave.mjs', ['settings-autosave.mjs', 'text/javascript; charset=utf-8']],
   ['/context-meter.mjs', ['context-meter.mjs', 'text/javascript; charset=utf-8']],
   ['/stream.mjs', ['stream.mjs', 'text/javascript; charset=utf-8']],
   ['/model-ready.mjs', ['model-ready.mjs', 'text/javascript; charset=utf-8']],
@@ -2978,8 +2980,11 @@ export async function createApplication({
           clearingHistory
         )
           throw problem('Attendez la fin de l’opération en cours.', 409);
-        let nextConfig = normalizeConfig(body.config);
-        const nextGeneration = generationConfig(body.generation),
+        // (0.6.800) The settings save themselves, one part at a time (public/settings-autosave.mjs): a part the page
+        // does not send stays as it is kept. The generation not sent is not written again, and its engine is left
+        // as it is (generation.save starts it when it is not running).
+        let nextConfig = body.config === undefined ? config : normalizeConfig(body.config);
+        const nextGeneration = body.generation === undefined ? null : generationConfig(body.generation),
           nextInstructions = globalContext(body.instructions === undefined ? instructions : body.instructions);
         // (0.6.656) The memory and the computing of each LLM, set in its page (`llms`: id → values). Those of the
         // LLM in use go to config.json as well, which its engine reads; and what config.json gets is kept as its own.
@@ -2994,6 +2999,7 @@ export async function createApplication({
         // under a film being assembled.
         if (
           exporting &&
+          nextGeneration &&
           (nextGeneration.pythonPath !== generation.config.pythonPath ||
             (generation.config.enabled && !nextGeneration.enabled))
         )
@@ -3012,7 +3018,7 @@ export async function createApplication({
             config = nextConfig;
             configWarning = '';
           }
-          await generation.save(nextGeneration);
+          if (nextGeneration) await generation.save(nextGeneration);
           if (nextInstructions !== instructions) {
             await atomicJson(instructionsPath, { instructions: nextInstructions });
             instructions = nextInstructions;

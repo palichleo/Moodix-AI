@@ -1,8 +1,8 @@
 /**
  * The Interface tab of the settings (parametres-maquette.md; captures 45 and 46): the room and its
- * light and grain, applied at once on the page (room.mjs, applyRoom); « Enregistrer » keeps them
- * with the other preferences, « Annuler » or closing goes back to what was kept, « Rétablir les
- * réglages par défaut » puts the defaults in hand. Grain « Non » fades Dose, Mouvement, Filtres.
+ * light and grain, applied at once on the page (room.mjs, applyRoom) and, since 0.6.800, kept at
+ * once with the other preferences (`onChange`: the settings save themselves); « Rétablir les
+ * réglages par défaut » puts the defaults back. Grain « Non » fades Dose, Mouvement, Filtres.
  * Éclairage (18/11, lumiere-irisee-maquette.md): « Lumière », Dernière prise (the default) or
  * Irisée; « Sources », those of the light of the last take, faded and out of reach with Irisée.
  * (0.6.187) Watermark (watermark-maquette.md, capture 93): the one of the videos that go out of Moodix,
@@ -42,6 +42,9 @@ export function setupInterfaceSettings({
   root = globalThis.document?.documentElement,
   panel = () => $('settings-panel-interface'),
   watermarks = 'segments',
+  // (0.6.800) Told at each choice made (the dose of the grain: once its slider is let go): in Paramètres, where the
+  // settings save themselves, it is kept at once. The first launch keeps it at « Continuer », and gives none.
+  onChange = () => {},
 }) {
   let saved = roomSettings(),
     current = roomSettings(),
@@ -156,7 +159,7 @@ export function setupInterfaceSettings({
     }
     return null;
   }
-  function change(patch, watermark = mark) {
+  function change(patch, watermark = mark, { moving = false } = {}) {
     current = roomSettings({ ...current, ...patch });
     mark = watermarkSetting(watermark);
     if (root) applyRoom(current, root);
@@ -165,8 +168,11 @@ export function setupInterfaceSettings({
     const back = held();
     paint();
     back?.();
+    if (!moving) onChange();
   }
-  $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) });
+  // Seen on the page as the slider moves, a choice made once it is let go.
+  $('room-dose').oninput = () => change({ dose: Number($('room-dose').value) }, mark, { moving: true });
+  $('room-dose').onchange = () => onChange();
   // (The first launch has no « Rétablir les réglages par défaut ».) (0.6.653) The room only: the watermark is in
   // Paramètres › Génération now, and a button of Interface does not change what another tab shows.
   if ($('room-reset')) $('room-reset').onclick = () => change({ ...DEFAULTS, filters: [...DEFAULTS.filters] });
@@ -194,7 +200,7 @@ export function setupInterfaceSettings({
       // (0.6.591) What the server keeps now: the first launch hands it to Paramètres › Interface.
       return preferences;
     },
-    /** Closed without « Enregistrer »: the page as it was. */
+    /** What is kept, on the page again (a save refused). */
     revert() {
       current = roomSettings(saved);
       mark = savedMark;

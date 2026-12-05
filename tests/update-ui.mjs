@@ -152,7 +152,8 @@ test('download failure keeps configuration, file selection and composer controls
     // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
     tuneFilms() {},
     assetsUI: { setBusy() {} },
-    settingsGuard: { isDirty: () => false },
+    // (0.6.800) The settings close and keep what they hold in hand before an update: nothing here.
+    leaveSettings: async () => {},
     compactSession: module.compactSession,
     state,
     $: get,

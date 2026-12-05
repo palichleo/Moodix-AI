@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 
-// The guard of the settings (settings-guard.mjs): what is unsaved is asked about before they close.
+// How the settings close (settings-guard.mjs, 0.6.800): at once, nothing asked. They save themselves.
 function element(page) {
   return {
     open: false,
@@ -27,16 +28,19 @@ function element(page) {
 function settings({ withPage = true } = {}) {
   const others = [],
     view = element(),
-    page = withPage ? { defaultView: view, querySelectorAll: () => [dialog, confirmation, ...others].filter(item => item.open) } : undefined,
+    page = withPage
+      ? { defaultView: view, querySelectorAll: () => [dialog, ...others].filter(item => item.open) }
+      : undefined,
     dialog = element(page),
-    confirmation = element(page),
-    keep = element(),
-    discard = element(),
-    saveButton = element();
-  let draft = 'saved';
-  const guard = setupSettingsGuard({ dialog, confirmation, keep, discard, saveButton, readDraft: () => draft, save: async () => true });
+    closes = [];
+  const guard = setupSettingsGuard({
+    dialog,
+    close: () => {
+      closes.push('kept');
+      dialog.close();
+    },
+  });
   dialog.showModal();
-  guard.markSaved();
   /** Échap pressed with the focus in `where` (null: lost, the key goes to the page). */
   const press = (where, extra = {}) => {
     const event = {
@@ -51,73 +55,80 @@ function settings({ withPage = true } = {}) {
     (withPage ? view : dialog).emit('keydown', event);
     return event.defaultPrevented;
   };
-  return { guard, dialog, confirmation, keep, others, press, change: value => (draft = value) };
+  return { guard, dialog, others, press, closes };
 }
 
-test('Échap is answered at the key itself: the question every time, never a close request left to the browser', () => {
+test('(0.6.800) Échap closes the settings at once, by the page: nothing asked, what is in hand kept first', () => {
   const ui = settings();
-  ui.change('changed');
-  // A page may refuse a close request only once per user activation, and Échap is not one: the
-  // second in a row closed the settings with what was unsaved. Prevented at the key, none is made.
-  assert.equal(ui.press(ui.dialog), true);
-  assert.equal(ui.confirmation.open, true);
-  assert.equal(ui.dialog.open, true);
-  // On the question: Échap keeps the settings, as « Continuer ».
-  assert.equal(ui.press(ui.confirmation), true);
-  assert.equal(ui.confirmation.open, false);
-  assert.equal(ui.dialog.open, true);
-  // A third time in a row: asked again, still nothing lost.
-  assert.equal(ui.press(ui.dialog), true);
-  assert.equal(ui.confirmation.open, true);
-  assert.equal(ui.guard.isDirty(), true);
-  ui.keep.onclick();
-  // With the focus lost (its control hidden meanwhile) the key goes to the page: answered too.
-  assert.equal(ui.press(null), true);
-  assert.equal(ui.confirmation.open, true);
-  ui.keep.onclick();
-  // Nothing unsaved: Échap closes them, by the page (prevented all the same).
-  ui.change('saved');
+  // Answered at the key itself (16/11): never a close request left to the browser.
   assert.equal(ui.press(ui.dialog), true);
   assert.equal(ui.dialog.open, false);
-  assert.equal(ui.confirmation.open, false);
+  // `close` is the page's: it saves the field in hand before closing (app.js, keepFieldInHand).
+  assert.deepEqual(ui.closes, ['kept']);
+  // With the focus lost (its control hidden meanwhile) the key goes to the page: answered too.
+  ui.dialog.showModal();
+  assert.equal(ui.press(null), true);
+  assert.equal(ui.dialog.open, false);
+  // Closed: nothing more to answer.
+  assert.equal(ui.press(null), false);
+  assert.deepEqual(ui.closes, ['kept', 'kept']);
 });
 
 test('Échap answered inside the settings, or meant for another window, is not the guard’s', () => {
   const ui = settings();
-  ui.change('changed');
   // A list of glass, the search: they answered it (and stop it; were it to arrive, it is left).
   assert.equal(ui.press(ui.dialog, { defaultPrevented: true, preventDefault() {} }), true);
-  assert.equal(ui.confirmation.open, false);
+  assert.equal(ui.dialog.open, true);
   // A word being composed: Échap ends it.
   assert.equal(ui.press(ui.dialog, { isComposing: true }), false);
   // Another key.
   assert.equal(ui.press(ui.dialog, { key: 'Enter' }), false);
-  // Another window open over the settings (the history to delete): its own key, with the focus in
-  // it or lost.
+  // Another window open over the settings (the history to delete): its own key, with the focus in it or lost.
   const other = element();
   other.open = true;
   ui.others.push(other);
   assert.equal(ui.press(other), false);
   assert.equal(ui.press(null), false);
-  assert.equal(ui.confirmation.open, false);
   assert.equal(ui.dialog.open, true);
-  // The settings closed: nothing to guard.
-  other.open = false;
-  ui.change('saved');
-  ui.guard.requestClose();
-  assert.equal(ui.dialog.open, false);
-  assert.equal(ui.press(null), false);
+  assert.deepEqual(ui.closes, []);
 });
 
-test('the close request stays guarded as a second line, and a page without a window hears Échap on the settings', () => {
+test('a close asked by the page: closed at once, then what waited for it; the close request a second line', () => {
   const ui = settings({ withPage: false });
-  ui.change('changed');
+  let after = 0;
+  ui.guard.requestClose(() => after++);
+  assert.deepEqual([ui.dialog.open, after, ui.closes.length], [false, 1, 1]);
+  // Already closed: what waits goes on, nothing closed twice.
+  ui.guard.requestClose(() => after++);
+  assert.deepEqual([after, ui.closes.length], [2, 1]);
+  // A page without a window hears Échap on the settings; the browser's own close request is answered the same.
+  ui.dialog.showModal();
   assert.equal(ui.press(ui.dialog), true);
-  assert.equal(ui.confirmation.open, true);
-  ui.keep.onclick();
+  assert.equal(ui.dialog.open, false);
+  ui.dialog.showModal();
   let prevented = false;
   ui.dialog.emit('cancel', { preventDefault: () => (prevented = true) });
-  assert.equal(prevented, true);
-  assert.equal(ui.confirmation.open, true);
-  assert.equal(ui.dialog.open, true);
+  assert.deepEqual([prevented, ui.dialog.open], [true, false]);
+});
+
+test('(0.6.800) the page has no « Enregistrer », no « Annuler » and no question of the settings any more', () => {
+  const read = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
+    html = read('index.html'),
+    app = read('app.js');
+  for (const id of ['save-config', 'settings-cancel', 'settings-unsaved', 'settings-keep', 'settings-discard'])
+    assert.equal(html.includes(`id="${id}"`), false, id);
+  for (const id of ['save-llm', 'cancel-llm']) assert.equal(html.includes(`id="${id}"`), false, id);
+  // The only question left is the one of the editor of a model, in its own page, with its own « Enregistrer ».
+  const questions = [...html.matchAll(/id="([a-z-]+)"[^>]*aria-label="Modifications non enregistrées"/g)];
+  assert.deepEqual(
+    questions.map(match => match[1]),
+    ['native-workflow-unsaved'],
+  );
+  assert.doesNotMatch(html, /<dialog[^>]*Modifications non enregistrées|>Modifications non enregistrées</);
+  // The form of the settings has no foot of its own: the one left is the editor's.
+  const feet = [...html.matchAll(/<footer class="settings-footer[^"]*"[^>]*>(.{0,60})/g)].map(match => match[1]);
+  assert.equal(feet.length, 1);
+  assert.match(feet[0], /id="native-workflow-reset"/);
+  assert.doesNotMatch(app, /settingsGuard\.(isDirty|markSaved)|saveConfiguration|settings-unsaved/);
+  assert.doesNotMatch(read('moodix.css'), /#settings-unsaved|#save-config|\.settings-cancel/);
 });

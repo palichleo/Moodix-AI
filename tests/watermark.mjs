@@ -51,7 +51,10 @@ function settings(t, { watermarks = 'segments' } = {}) {
     globalThis.document = previous;
   });
   const sent = [],
+    // (0.6.800) Each choice made is told at once: the settings keep it then (app.js, the part « room »).
+    told = [],
     ui = setupInterfaceSettings({
+      onChange: () => told.push(mark()),
       $,
       node: (...args) => new Element(...args),
       api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: body ?? {} })),
@@ -60,7 +63,8 @@ function settings(t, { watermarks = 'segments' } = {}) {
     });
   const choices = () => $('watermark-choices').children,
     chosen = () => choices().filter(item => item.attributes['aria-checked'] === 'true').map(item => item.dataset.watermark);
-  return { ui, $, sent, choices, chosen };
+  const mark = () => chosen()[0];
+  return { ui, $, sent, told, choices, chosen };
 }
 
 test('Paramètres › Génération, « Ce qui sort de Moodix » (0.6.653): the three watermarks in a row of choices; L’Éclipse when none is kept', t => {
@@ -99,17 +103,18 @@ test('the first launch keeps them on their pictures, each its name under it; L�
   assert.equal(ui.dirty(), false);
 });
 
-test('the watermark chosen is kept with « Enregistrer », alone if the room is as it was; « Annuler » brings back the one kept', async t => {
-  const { ui, sent, choices, chosen } = settings(t);
+test('(0.6.800) the watermark chosen is told at once and kept alone if the room is as it was; refused, the one kept comes back', async t => {
+  const { ui, sent, told, choices, chosen } = settings(t);
   ui.load({ room: 'velours' }, 'eclipse-nom');
   assert.deepEqual(chosen(), ['eclipse-nom']);
   choices()[0].onclick();
   assert.deepEqual(chosen(), ['aucun']);
   assert.equal(ui.dirty(), true);
+  assert.deepEqual(told, ['aucun']);
   await ui.save();
   assert.deepEqual(sent, [['preferences', { watermark: 'aucun' }]]);
   assert.equal(ui.dirty(), false);
-  // Changed, then closed without « Enregistrer »: what was kept.
+  // Changed, and its save refused: what was kept (the settings take it back, settings-autosave.mjs).
   choices()[1].onclick();
   ui.revert();
   assert.deepEqual(chosen(), ['aucun']);

@@ -5549,44 +5549,164 @@ try {
       })()`), { within: 2500 });
   }
   /**
-   * (0.6.664) Each setting keeps its value: one of Génération changed and saved is read back as it was saved after
-   * the settings opened again, then put back. Last of all, after every other step: a save restarts what the settings
-   * hold, and the steps after it would see that.
+   * (0.6.664) Each setting keeps its value. (0.6.800) The settings save themselves: no « Enregistrer », no « Annuler »,
+   * no question when they close. One setting of each kind (a switch, a choice, a slider, a text) is changed without any
+   * button and read back after the page is loaded again; a field still in hand when the settings close is kept, and
+   * nothing is asked; a save refused is said and its setting comes back. Then everything is put back, for the steps
+   * after it.
    */
   async function settingsKept() {
-    const field = `document.getElementById('generation-review-images')`;
-    let before = null;
-    if (!(await click('#settings-open'))) return;
-    await until(dialog('settings'), 2000);
-    await click('#settings-tab-generation');
-    await run('Génération : un réglage changé et enregistré garde sa valeur', async () => {
-      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
-      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
-      before = await js(`${field}.checked`);
+    const field = `document.getElementById('generation-review-images')`,
+      dose = `document.getElementById('room-dose')`,
+      text = `document.getElementById('global-instructions')`,
+      mark = `document.querySelector('#watermark-choices > [aria-checked="true"]')?.dataset.watermark`,
+      // « Grain : Oui / Non »: the other choice.
+      GRAIN = `(() => { document.querySelector('#room-grain > [aria-checked="false"]').click(); return true; })()`,
+      // What the settings say at their top ('' : nothing).
+      SAID = `(() => { const said = document.getElementById('config-error'); return said.hidden ? '' : said.textContent; })()`,
+      WORDS = 'Réponds en une phrase.';
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      server = async route =>
+        (await fetch(app.url + '/api/' + route, { headers: { Authorization: 'Bearer ' + token } })).json(),
+      instructions = async () => (await server('bootstrap')).instructions || '',
+      reviewed = async () => (await server('generation')).config.reviewImages;
+    /** The settings open on `tab`, read (their fields are locked while they load). */
+    const open = async tab => {
+      if (!(await js(`document.getElementById('settings').open`)) && !(await click('#settings-open'))) return false;
+      if ((await until(dialog('settings'), 3000)) !== true) return false;
+      await click('#settings-tab-' + tab);
+      return (await until(() => js(`!${field}.disabled && !${text}.disabled`), 8000)) === true;
+    };
+    /** The page loaded again, the settings open on `tab`: what they show is what Moodix kept. */
+    const again = async tab => {
+      await send('Page.reload').then(() => wait(300));
+      // Until the page is ready: the conversation it takes back closes the settings opened before it came.
+      const ready = `document.documentElement.dataset.ready === 'true' && !document.querySelector('dialog[open]') &&
+        !document.querySelector('moodix-scene')`;
+      if ((await until(() => js(ready).catch(() => false), 15000)) !== true) return false;
+      await wait(300);
+      return open(tab);
+    };
+    const before = {};
+    await run('Paramètres : ni « Enregistrer », ni « Annuler », ni question ; la page prend la place du pied', () => open('generation'), () =>
+      js(`(() => {
+        const frame = document.getElementById('settings').getBoundingClientRect(),
+          body = document.getElementById('settings-body').getBoundingClientRect(),
+          feet = [...document.querySelectorAll('#settings-form .settings-footer')].filter(foot => foot.getClientRects().length);
+        return ['save-config', 'settings-cancel', 'settings-unsaved', 'settings-keep', 'settings-discard', 'save-llm', 'cancel-llm']
+            .every(id => !document.getElementById(id)) && feet.length === 0 &&
+          ![...document.querySelectorAll('#settings-form button')].some(button =>
+            button.getClientRects().length && /^(Enregistrer|Annuler)$/.test(button.textContent.trim())) &&
+          Math.abs(body.bottom - frame.bottom) <= 2;
+      })()`), { within: 2500 });
+    await run('Génération : un interrupteur changé est gardé sans bouton', async () => {
+      before.review = await js(`${field}.checked`);
+      before.mark = await js(mark);
+      // (What the settings said before it: an engine of the chat that did not start, said there, is not a refusal.)
+      before.said = await js(SAID);
+      return js(`(() => { ${field}.click(); return true; })()`);
+    }, async () => (await reviewed()) === !before.review && (await js(`${field}.checked === ${!before.review} &&
+        document.getElementById('settings').open`)) && (await js(SAID)) === before.said, { within: 6000 });
+    await run('Génération : un choix (le Watermark) est gardé sans bouton', () =>
+      js(`(() => { const other = document.querySelector('#watermark-choices > [aria-checked="false"]'); other.click(); return true; })()`),
+      async () => {
+        const chosen = await js(mark);
+        return chosen !== before.mark && (await server('bootstrap')).preferences?.watermark === chosen;
+      }, { within: 4000 });
+    await run('Interface : un curseur (la dose du grain) n’enregistre rien en bougeant, et se garde une fois lâché', async () => {
+      await click('#settings-tab-interface');
+      // (Without grain its dose is out of reach: « Oui » first.)
+      before.grainless = await js(`${dose}.disabled`);
+      if (before.grainless) await js(GRAIN);
+      await until(() => js(`!${dose}.disabled`), 3000);
+      before.dose = Number(await js(`${dose}.value`));
+      before.kept = JSON.stringify((await server('bootstrap')).preferences);
+      const next = before.dose >= 50 ? before.dose - 15 : before.dose + 15;
+      await js(`(() => { ${dose}.value = '${next}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      await wait(500);
+      // While it moves: the page follows, Moodix keeps nothing yet.
+      before.moving = JSON.stringify((await server('bootstrap')).preferences) === before.kept;
+      before.next = next;
+      return js(`(() => { ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    }, async () => before.moving && JSON.stringify((await server('bootstrap')).preferences) !== before.kept &&
+      (await js(`Number(${dose}.value) === ${before.next}`)), { within: 4000 });
+    await run('Moodix AI : un texte tapé n’enregistre rien à chaque touche, et se garde en quittant son champ', async () => {
+      before.words = await instructions();
+      await click('#settings-tab-ai');
+      // (The consignes are a line of Moodix AI, behind their button.)
+      await js(`(() => { ${text}.closest('[data-settings-page]')?.dataset.settingsPage &&
+        document.querySelector('#settings-panel-ai [data-settings-open="' + ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
+      await until(() => js(`${text}.getClientRects().length > 0`), 2000);
+      await js(`(() => { ${text}.focus(); ${text}.select(); return true; })()`);
+      await send('Input.insertText', { text: WORDS });
+      await wait(500);
+      before.typing = (await instructions()) === before.words;
+      return js(`(() => { ${text}.blur(); return true; })()`);
+    }, async () => before.typing && (await instructions()) === WORDS, { within: 4000 });
+    await run('Paramètres : rechargée, la page retrouve l’interrupteur, le choix, le curseur et le texte', () => again('generation'), async () =>
+      (await js(`${field}.checked === ${!before.review} && ${mark} !== ${JSON.stringify(before.mark)} &&
+        Number(${dose}.value) === ${before.next} && ${text}.value === ${JSON.stringify(WORDS)}`)), { within: 4000 });
+    await run('Paramètres : Échap ferme sans rien demander, le champ encore en main est gardé', async () => {
+      await click('#settings-tab-ai');
+      await js(`(() => { ${text}.closest('[data-settings-page]')?.dataset.settingsPage &&
+        document.querySelector('#settings-panel-ai [data-settings-open="' + ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
+      await until(() => js(`${text}.getClientRects().length > 0`), 2000);
+      await js(`(() => { ${text}.focus(); ${text}.select(); return true; })()`);
+      await send('Input.insertText', { text: before.words });
+      // (A sub-page takes the first Échap: back to its tab; the next one closes the settings.)
+      for (let pressed = 0; pressed < 3 && (await js(`document.getElementById('settings').open`)); pressed++) {
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`Boolean(document.querySelector('dialog[open]:not(#settings)'))`)) return false;
+      }
+      return true;
+    }, async () => (await noDialog()) && (await instructions()) === before.words, { within: 4000 });
+    await run('Paramètres : un clic à côté ferme sans rien demander', async () => {
+      if (!(await open('generation'))) return false;
+      const at = await js(`(() => { const box = document.getElementById('settings').getBoundingClientRect();
+        return { x: Math.max(2, Math.round(box.left / 2)), y: Math.max(2, Math.round(box.top / 2)) }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      return true;
+    }, noDialog, { within: 2500 });
+    await run('Paramètres : un enregistrement refusé est dit, et le réglage revient', async () => {
+      if (!(await open('generation'))) return false;
+      // The next save of the settings is refused, as a disk that cannot be written would refuse it.
+      await js(`(() => { const reach = window.fetch;
+        window.fetch = (address, options) => /\\/api\\/settings(\\?|$)/.test(String(address?.url ?? address))
+          ? (window.fetch = reach, Promise.resolve(new Response(JSON.stringify({ error: 'Écriture impossible (vérification).' }),
+              { status: 500, headers: { 'Content-Type': 'application/json' } })))
+          : reach(address, options);
+        return true; })()`);
+      return js(`(() => { ${field}.click(); return true; })()`);
+    }, async () => (await reviewed()) === !before.review && (await js(`(() => {
+        const said = document.getElementById('config-error'), body = document.getElementById('settings-body');
+        return ${field}.checked === ${!before.review} && !said.hidden && said.getClientRects().length > 0 &&
+          said.textContent === 'Écriture impossible (vérification).' && document.getElementById('settings').open &&
+          body.scrollHeight <= body.clientHeight + 1;
+      })()`)), { within: 4000, allowed: /settings/ });
+    await run('Paramètres : remis comme avant, et retrouvés ainsi après un rechargement', async () => {
       await js(`(() => { ${field}.click(); return true; })()`);
-      if (!(await click('#save-config'))) return false;
-      await until(noDialog, 5000);
-      if (!(await click('#settings-open'))) return false;
-      await until(dialog('settings'), 2000);
-      return click('#settings-tab-generation');
-    }, () => js(`${field}.checked === ${!before} && document.getElementById('generation-auto-video').checked === true`), { within: 4000 });
-    await run('Génération : remis comme avant', async () => {
-      // The settings read first: their fields are locked while they load, and « Enregistrer » with them.
-      await until(() => js(`!${field}.disabled && !document.getElementById('save-config').disabled`), 8000);
-      await js(`(() => { ${field}.click(); return true; })()`);
-      if (!(await click('#save-config'))) return false;
-      await until(noDialog, 5000);
-      if (!(await click('#settings-open'))) return false;
-      await until(dialog('settings'), 2000);
-      return click('#settings-tab-generation');
-    }, () => js(`${field}.checked === ${before}`), { within: 4000 });
+      await js(`(() => { document.querySelector('#watermark-choices > [data-watermark="${before.mark}"]').click(); return true; })()`);
+      await js(`(() => { ${dose}.value = '${before.dose}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true }));
+        ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+      if (before.grainless) await js(GRAIN);
+      if ((await until(async () => (await reviewed()) === before.review, 6000)) !== true) return false;
+      await until(async () => (await server('bootstrap')).preferences?.watermark === before.mark, 4000);
+      await wait(400);
+      return again('generation');
+    }, async () => (await js(`${field}.checked === ${before.review} && ${mark} === ${JSON.stringify(before.mark)} &&
+        Number(${dose}.value) === ${before.dose} && ${text}.value === ${JSON.stringify(before.words)}`)) &&
+      (await js(SAID)) === before.said && (await reviewed()) === before.review, { within: 4000 });
     await key('Escape', 'Escape', 27);
   }
   /**
    * (0.6.653-0.6.655) Interface, as the maquette (« parfait »): six rooms, each a small screen of Moodix in its own
    * colours; the scenes of the light, the sources faded with Irisée and out of reach; the live preview of the grain,
    * with the grain layer of the page on it; « Rétablir les réglages par défaut » beside the title. The colours of the
-   * settings follow the room (Lavande and Salle). What was changed is let go (closed without « Enregistrer »).
+   * settings follow the room (Lavande and Salle). (0.6.800) Each choice is kept at once: « Rétablir les réglages par
+   * défaut » puts the room back as it was at the start, which the steps after it expect.
    */
   async function settingsInterface() {
     await run('Interface : les salles en petits écrans, l’éclairage en scènes, l’aperçu du grain', () =>
@@ -7098,10 +7218,12 @@ try {
   await mediaKinds();
   await send('Fetch.disable');
   laidOut = false;
+  // (0.6.800) The settings save themselves: looked at before the first launch is decided (which leaves Moodix without
+  // a LLM: loaded again, the page would open on it). Each setting changed there is put back.
+  await settingsKept();
   // (0.6.601) The start in the window of Moodix, then the first launch decided once.
   await startScene();
   await firstLaunchKept();
-  await settingsKept();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (PERF) {
     // One line a step for whoever reads the numbers (a file, a chart), then the slow ones in words.
