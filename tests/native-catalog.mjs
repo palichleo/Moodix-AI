@@ -220,10 +220,11 @@ test('a workflow whose file is missing is listed unavailable, in words', async t
   f.catalog.assets = { resolve: async () => { throw Object.assign(new Error('Asset x not found'), {}); } };
   const [listed] = await f.catalog.list();
   assert.equal(listed.ready, false);
-  // (0.6.133: « dans les réglages de ce modèle », where it said « dans le workflow ».)
+  // (0.6.133: « dans les réglages de ce modèle », where it said « dans le workflow »; 0.6.784: « Localiser », the
+  // window of its files, which are no longer in its settings.)
   assert.match(
     listed.unavailableReason,
-    /^Fichier introuvable pour « .+ » \(RealESRGAN_x4plus\.pth\) : choisissez-le dans les réglages de ce modèle\.$/,
+    /^Fichier introuvable pour « .+ » \(RealESRGAN_x4plus\.pth\) : choisissez-le avec « Localiser », sur la page de ce modèle\.$/,
   );
 });
 

@@ -336,13 +336,13 @@ test('every static control used during settings initialization exists in the shi
   const page = html.slice(html.indexOf('id="settings-panel-workflows"'), html.indexOf('id="settings-panel-interface"'));
   // (0.6.650) Its own page without a word of help; « Localiser mes modèles », a sub-page of it, has the folders.
   assert.doesNotMatch(page.slice(0, page.indexOf('data-settings-page="localiser"')), /help-tip|ComfyUI n’est pas|Enregistrer le jeton/);
-  // (0.6.683) The token of Hugging Face, in « Ajouter un modèle »: where one downloads.
-  assert.match(page, /data-settings-section="Hugging Face"><h3>Hugging Face<\/h3>/);
   assert.match(page, /<label for="generation-models-dir">Dossier des modèles<\/label>.*<button id="generation-models-dir-browse"[^>]*>Localiser<\/button>/);
-  // (0.6.730) Its state, and « Coller un jeton » leading to its one field, in Paramètres › Cloud.
-  assert.match(page, /<small id="hf-token-state">Jeton · aucun<\/small><\/span>/);
-  assert.match(page, /<button id="hf-token-open"[^>]*>Coller un jeton<\//);
-  assert.doesNotMatch(page, /<input id="hf-token"/);
+  // (0.6.784, retour du 05/12) No block « Hugging Face » in this tab any more, nor « Ajouter un modèle »: the token is
+  // asked for by the download that needs it (Paramètres › Cloud), and the button of the head is « Modèles cloud ».
+  const tab = page.slice(0, page.indexOf('id="settings-panel-cloud"'));
+  assert.doesNotMatch(tab, /Hugging Face|hf-token|Coller un jeton|Ajouter un modèle|Un fichier sur cet ordinateur|Un LoRA/);
+  assert.match(page, /<button type="button" id="models-cloud-open" class="settings-head-button" data-settings-open="ajouter">.*<\/svg>Modèles cloud<\/button>/);
+  assert.match(page, /data-settings-page="ajouter"[^>]*>.*<h2 class="settings-panel-title">Modèles cloud<\/h2>/s);
   assert.match(html, /<symbol id="i-sliders"/);
   assert.doesNotMatch(
     html,
@@ -414,6 +414,7 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
   f.hidden = hidden;
   f.pages = [];
   f.accounts = 0;
+  f.whys = [];
   f.tokens = [];
   const api = f.api;
   f.api = async (route, body) => {
@@ -461,9 +462,13 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
     node: f.node,
     notice() {},
     onShowPage: page => f.pages.push(page),
-    onGoAccounts: () => f.accounts++,
+    // (0.6.784) Both lead to the list of Paramètres › Cloud, with why said there.
+    onGoAccounts: why => {
+      f.accounts++;
+      f.whys.push(why);
+    },
     // (0.6.730) The token is pasted in Paramètres › Cloud › Hugging Face; here, saved there as the server would.
-    onGoToken: () => f.tokens.push('cloud'),
+    onGoToken: why => f.tokens.push(why),
   });
   await f.ui.refresh();
   f.chip = (usageId, name) =>
@@ -1001,7 +1006,7 @@ test('a model behind a Hugging Face account: three steps, the token at the first
   assert.deepEqual(steps().map(step => [find(step, 'mx-number')[0].textContent, find(step, 'mx-name')[0].textContent, step.dataset.state]), [
     ['1', 'Votre compte Hugging Face', ''],
     ['2', 'Accepter les conditions de LTX 2.5', 'waiting'],
-    ['3', 'Télécharger', 'waiting'],
+    ['3', 'Télécharger', ''],
   ]);
   // Step 1: no connection in one click (it asks for an application of its own): a link to make a token, and
   // (0.6.730) « Coller un jeton », which leads to its one field, in Paramètres › Cloud › Hugging Face.
@@ -1009,12 +1014,19 @@ test('a model behind a Hugging Face account: three steps, the token at the first
   assert.deepEqual([make.href, make.target, words(make).join('')], ['https://huggingface.co/settings/tokens', '_blank', 'Créer un jeton']);
   const paste = f.button(steps()[0], 'Coller un jeton');
   assert.ok(paste && !under(steps()[0]).some(item => item.tagName === 'INPUT'), 'no field of the token here');
-  // Its download greyed until then, and why.
-  assert.deepEqual([find(f.body(), 'model-download')[0].disabled, find(f.body(), 'model-download')[0].title], [true, 'Votre jeton Hugging Face d’abord (étape 1).']);
+  // (0.6.784, retour du 05/12 : le jeton n'est demandé que là où il sert) Its download is not greyed: without a
+  // token its click starts nothing and leads to Paramètres › Cloud, Hugging Face lit, with why.
+  const get = find(f.body(), 'model-download')[0],
+    why = 'LTX 2.5 se télécharge avec votre jeton Hugging Face.';
+  assert.deepEqual([get.disabled, get.title], [false, 'Demande votre jeton Hugging Face : il se colle dans l’onglet Cloud.']);
+  assert.match(words(get).join(' '), /^Télécharger · 27,3 Go$/);
+  await get.onclick();
+  assert.deepEqual([f.tokens, starts], [[why], []]);
   // Step 2: the page of the model, to accept its conditions.
   assert.equal(under(steps()[1]).find(item => item.tagName === 'A').href, 'https://huggingface.co/Lightricks/LTX-2.5');
   paste.onclick();
-  assert.deepEqual(f.tokens, ['cloud']);
+  assert.deepEqual(f.tokens, [why, why]);
+  f.tokens.length = 0;
   // Saved there (cloud-settings.mjs): the page of the model, read again, says it done.
   await f.api('downloads/token', { token: 'hf_abcdefghij' });
   await f.ui.refresh({ settings: false });
@@ -1022,13 +1034,14 @@ test('a model behind a Hugging Face account: three steps, the token at the first
   assert.deepEqual(words(find(steps()[0], 'mx-done')[0]), ['Fait']);
   await find(f.body(), 'model-download')[0].onclick();
   assert.deepEqual(starts, [{ id: 'ltx' }]);
-  // Its files already here? « Localiser », on the line of its files, opens them in its settings.
+  // Its files already here? « Localiser », on the line of its files, opens them: its files alone (0.6.784).
   await f.$('model-files-locate').onclick();
   assert.equal(f.$('workflow-editor').hidden, false);
-  assert.equal(f.$('native-workflow-title').textContent, 'Réglages de LTX 2.5');
+  assert.equal(f.$('native-workflow-title').textContent, 'Fichiers de LTX 2.5');
+  assert.equal(f.$('workflow-editor').dataset.part, 'files');
 });
 
-test('« Ajouter un modèle »: what Moodix knows how to add, and nothing else; « Réafficher les modèles retirés » (0.6.683)', async t => {
+test('« Modèles cloud » without an account that creates: greyed with why, leads to Cloud, nothing asked of a service; « Réafficher les modèles retirés » (0.6.784)', async t => {
   const base = await setup(t);
   const f = await modelsPage(t, {
     table: {
@@ -1040,21 +1053,31 @@ test('« Ajouter un modèle »: what Moodix knows how to add, and nothing else; 
     downloads: { offers: { moss: { files: [], bytes: 5 * GIGA, left: 5 * GIGA, complete: true } }, versions: {}, job: { state: 'idle' }, hasToken: false },
     hidden: 2,
   });
+  // (0.6.784, retour du 05/12 : « Ajouter un modèle » ressemblait à un formulaire) The button of the head is the entry
+  // to the models of an account. None that creates: greyed, in sight, why under the pointer; it opens no sub-page
+  // (nothing for the frame of the settings to open) and its click leads to the list of Paramètres › Cloud.
+  const open = f.$('models-cloud-open'),
+    why = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
+  assert.deepEqual([open.dataset.off, open.dataset.settingsOpen, open.title], ['true', undefined, 'Aucun compte qui crée n’est connecté : ajoutez-en un dans l’onglet Cloud.']);
+  open.onclick();
+  assert.deepEqual([f.accounts, f.whys, f.pages], [1, [why], []]);
+  // Nothing was asked of a service, nor of the accounts: no request leaves without an account that creates.
+  assert.deepEqual(f.calls.filter(call => /^cloud/.test(call.route)), []);
+  // Its page, were it reached (its account cut while it was open): the same reason, the same way out, and none of
+  // the ways of before (a file of this computer, a model to download, a LoRA, the token).
   const add = f.$('model-add-list');
-  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['À télécharger', 'Ou bien']);
-  assert.deepEqual(find(add, 'mx-chip').map(chip => words(chip).join('')), ['MOSS Image']);
-  // (The models of the list to download: a row of chips, what they are under the pointer of its title.)
-  assert.equal(find(add, 'mx-group-title')[0].title, '1 modèle de la liste : la page de chacun le télécharge, sa licence avec.');
-  assert.deepEqual(find(add, 'mx-name').map(item => item.textContent), [
-    'Un fichier sur cet ordinateur',
-    'Un LoRA',
-    'Un compte',
-  ]);
-  assert.doesNotMatch(words(add).join(' '), /[Cc]loud|en ligne|ComfyUI/);
-  f.button(add, 'Localiser mes modèles').onclick();
-  f.button(add, 'Ajouter un compte').onclick();
-  assert.deepEqual([f.pages.at(-1), f.accounts], ['localiser', 1]);
-  find(add, 'mx-chip')[0].onclick();
+  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['Vos comptes']);
+  assert.deepEqual(find(add, 'mx-name').map(item => item.textContent), ['Aucun compte qui crée']);
+  assert.deepEqual(find(add, 'mx-chip'), []);
+  assert.doesNotMatch(words(add).join(' '), /en ligne|ComfyUI|LoRA|jeton|Localiser|télécharger/i);
+  f.button(add, 'Ouvrir Cloud').onclick();
+  assert.deepEqual([f.accounts, f.whys], [2, [why, why]]);
+  // A model to download is a chip of the table, set apart, its size on it (0.6.784): MOSS Image, 5 Go.
+  const moss = f.chip('image', 'MOSS Image');
+  assert.deepEqual([moss.dataset.state, find(moss, 'mx-chip-size').map(item => item.textContent)], ['download', ['5,0 Go']]);
+  assert.deepEqual(find(f.chip('image', 'Krea 2'), 'mx-chip-size'), []);
+  assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger · sa taille/);
+  moss.onclick();
   assert.equal(f.$('model-page-title').textContent, 'MOSS Image');
   // Shipped models the user removed: shown again from the foot of the table.
   const restore = find(f.$('workflow-list'), 'native-unhide')[0];
@@ -1145,9 +1168,18 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   const know = find(f.body(), 'mx-know')[0];
   assert.deepEqual(know.children.map(item => item.textContent), ['Une vidéo lancée ne peut plus être arrêtée : elle sera payée.', 'B.', 'C.', 'Et 2 de plus']);
   assert.equal(know.children[3].title, 'D. E.');
-  // « Ajouter un modèle »: the catalogue of the account that creates, a model already in the list opens its page.
+  // (0.6.784) « Modèles cloud », an account that creates connected: the button of the head opens its sub-page, which
+  // holds the catalogue of that account and nothing else (the account that does not create has no group).
+  const open = f.$('models-cloud-open');
+  assert.deepEqual([open.dataset.off, open.dataset.settingsOpen, open.onclick], ['false', 'ajouter', null]);
+  assert.match(open.title, /^Les modèles de vos comptes : un clic en ajoute un/);
   const add = f.$('model-add-list');
-  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['À télécharger', 'Cloud · par votre compte OpenRouter', 'Ou bien']);
+  assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['Cloud · par votre compte OpenRouter']);
+  assert.deepEqual(find(add, 'mx-chip').map(item => [item.dataset.model, item.dataset.where, words(item).join(' | ')]), [
+    ['cloud:seedance', 'cloud', 'Seedance 2.0 Mini | ≈ 0,38 $ les 5 s'],
+    ['cloud:veo', 'cloud', 'Veo 3.1 Lite | ≈ 0,20 $ les 4 s'],
+  ]);
+  // One click adds a model: one request, and it is in the table, marked CLOUD with its price.
   const veo = find(add, 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
   assert.match(veo.title, /Ajouter à vos modèles/);
   await veo.onclick();
@@ -1155,7 +1187,16 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   // (0.6.774, relecture de l'interface, K) Its chip drawn again (« Ouvrir » now) has the focus, which was lost.
   const again = find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
   assert.equal(again?.focused, true);
-  assert.ok(f.chip('video', 'Veo 3.1 Lite'), 'in the table now');
+  const added = f.chip('video', 'Veo 3.1 Lite');
+  assert.deepEqual([added?.dataset.where, words(added)], ['cloud', ['Veo 3.1 Lite', '≈ 0,20 $ les 4 s']]);
+  // (0.6.784, la règle des sous-pages) Its page opened from « Modèles cloud » comes back there, to its chip, and
+  // says so: never to the table, where one did not go through.
+  again.focused = false;
+  await again.onclick();
+  assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, words(f.$('model-page-back')).join('')], ['modele', 'Veo 3.1 Lite', 'Modèles cloud']);
+  f.$('model-page-back').onclick();
+  assert.equal(f.pages.at(-1), 'ajouter');
+  assert.equal(find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo').focused, true);
   // « Retirer de vos modèles »: out of the list, back to the table.
   f.chip('video', 'Seedance 2.0 Mini').onclick();
   await f.button(f.body(), 'Retirer de vos modèles').onclick();
@@ -1257,7 +1298,8 @@ test('the page of a model opens on « Proposé à Moodix AI »: what it is offer
   assert.match(html, /<label class="model-group-title" for="native-workflow-description">Il le choisit pour<\/label>/);
   f.$('native-workflow-description').value = 'Portraits en lumière douce';
   assert.equal(await f.ui.saveEditor(), true);
-  assert.equal(f.$('settings-form').hidden, false);
+  // (0.6.784) Saved, the window stays open on what the user sees: nothing is left by a save.
+  assert.equal(f.$('settings-form').hidden, true);
   assert.deepEqual([lastSave(f).enabled, lastSave(f).description, lastSave(f).name], [false, 'Portraits en lumière douce', 'Portrait']);
   await f.ui.edit(f.workflows[0]);
   assert.equal(f.$('native-workflow-description').value, 'Portraits en lumière douce');
@@ -1820,9 +1862,11 @@ test('a LoRA is added on and removed by its cross; a model that takes none says 
   // Added to be used: on.
   assert.equal(first.children[3].value, 'fixed');
   assert.deepEqual([first.children[4].className, first.children[4].attributes['aria-label']], ['icon-button set-remove', 'Retirer ce LoRA']);
-  // Without its file, nothing is saved.
-  assert.equal(await f.ui.saveEditor(), false);
-  assert.equal(f.$('native-workflow-error').textContent, 'Choisissez le fichier de chaque LoRA, ou retirez les lignes inutilisées.');
+  // (0.6.784) Without its file, a line is no LoRA yet: left out of what is saved, and nothing is refused for it (each
+  // change is saved as it is made, and a line just added has no file).
+  assert.equal(await f.ui.saveEditor(), true);
+  assert.deepEqual(lastSave(f).loras, []);
+  assert.equal(f.$('native-workflow-error').hidden, true);
   first.children[4].onclick();
   linesOf(f, 'native-workflow-loras')[0].children[4].onclick();
   assert.deepEqual([f.$('native-workflow-loras').children.length, f.$('native-lora-note').hidden], [0, false]);
@@ -1963,24 +2007,114 @@ test('Krea 2: its denoise is Moodix AI’s, no line; one a copy of before fixed 
   assert.deepEqual(lastSave(f).parameters.denoise, { policy: 'fixed', value: 1 }, 'theirs, kept as it is');
 });
 
-test('back with a change asks first, in the same panel, and gives the focus back where it was', async t => {
+/** (0.6.784) What the window hears of its controls: a `change`, a click (on one of its buttons or not). */
+const heard = (f, type, target = {}) =>
+  f
+    .$('native-workflow-fields')
+    .listeners[type].forEach(listen => listen({ target: { closest: () => null, ...target } }));
+const settled = async () => {
+  for (let turn = 0; turn < 8; turn++) await new Promise(resolve => setTimeout(resolve, 2));
+};
+const saves = f => f.calls.filter(call => call.route === 'generation/workflows' && call.body);
+
+test('(0.6.784) each change is saved as it is made: no « Enregistrer », nothing asked when leaving', async t => {
   const f = await setup(t);
   await f.ui.edit(f.template);
-  f.$('native-workflow-description').value = 'Changed';
-  f.ui.requestBack();
+  // Nothing changed: nothing is sent, whatever is heard.
+  heard(f, 'change');
+  await settled();
+  assert.equal(saves(f).length, 0);
+  // A field left (its `change`): saved, the window still open, the cursor where it was.
+  f.$('native-workflow-description').value = 'Portraits de nuit';
+  heard(f, 'change');
+  await settled();
+  assert.deepEqual(saves(f).map(call => call.body.description), ['Portraits de nuit']);
   assert.equal(f.ui.isEditing(), true);
-  assert.equal(f.$('native-workflow-unsaved').hidden, false);
-  assert.match(html, /<p>Enregistrer les modifications de ce modèle \?<\/p>/);
-  f.$('native-workflow-keep').onclick();
-  assert.equal(f.ui.isEditing(), true);
-  f.ui.requestBack();
-  f.$('native-workflow-discard').onclick();
+  assert.equal(f.ui.editorDirty(), false);
+  assert.equal(f.workflows[0].description, 'Portraits de nuit');
+  assert.notEqual(f.$('native-workflow-error').focused, true);
+  // A click in a field saves nothing; on a button of the window (a LoRA removed, « Valeur de base »), what it changed.
+  f.$('native-workflow-description').value = 'Portraits de jour';
+  heard(f, 'click');
+  await settled();
+  assert.equal(saves(f).length, 1);
+  heard(f, 'click', { closest: selector => (selector === 'button' ? {} : null) });
+  await settled();
+  assert.deepEqual(saves(f).map(call => call.body.description), ['Portraits de nuit', 'Portraits de jour']);
+  // Back: nothing is asked, and what was typed and not left yet is saved first; the focus back where it was.
+  f.$('native-workflow-description').value = 'Portraits de studio';
+  await f.ui.requestBack();
   assert.equal(f.ui.isEditing(), false);
+  assert.equal(f.$('workflow-editor').hidden, true);
   assert.equal(f.document.activeElement.focused, true);
-  assert.equal(f.workflows[0].description, 'Portraits in studio', 'nothing saved');
+  assert.equal(f.workflows[0].description, 'Portraits de studio');
+  // Neither the button nor the question of before.
+  assert.equal(f.$('native-workflow-unsaved'), null);
+  assert.equal(f.$('native-workflow-save'), null);
+  assert.doesNotMatch(html, /Enregistrer les modifications de ce modèle|native-workflow-keep|native-workflow-discard/);
 });
 
-test('Échap in the page of a model is answered at the key: the question, then « Continuer à modifier », never the settings closed', async t => {
+test('(0.6.784) what cannot be saved is said without taking the cursor; leaving says it once, then gives it up', async t => {
+  const f = await setup(t);
+  await f.ui.edit(f.template);
+  f.$('native-workflow-description').value = '  ';
+  heard(f, 'change');
+  await settled();
+  assert.equal(saves(f).length, 0);
+  assert.match(f.$('native-workflow-error').textContent, /pour quoi Moodix AI choisit ce modèle/);
+  assert.notEqual(f.$('native-workflow-error').focused, true, 'the cursor stays in the field');
+  // Leaving: said once, in sight (the window stays); again, the model stays as it was saved last.
+  await f.ui.requestBack();
+  assert.equal(f.ui.isEditing(), true);
+  assert.equal(f.$('native-workflow-error').focused, true);
+  let after = 0;
+  await f.ui.requestBack(() => after++);
+  assert.equal(f.ui.isEditing(), false);
+  assert.equal(after, 1);
+  assert.equal(f.workflows[0].description, 'Portraits in studio');
+  // Refused by the server: said the same way, and the next change it takes is saved.
+  await f.ui.edit(f.workflows[0]);
+  f.$('native-workflow-description').value = 'Incompatible';
+  f.failSave = true;
+  heard(f, 'change');
+  await settled();
+  assert.match(f.$('native-workflow-error').textContent, /incompatible/);
+  assert.equal(f.ui.editorDirty(), true);
+  f.failSave = false;
+  f.$('native-workflow-description').value = 'Portraits de nuit';
+  heard(f, 'change');
+  await settled();
+  assert.equal(f.$('native-workflow-error').hidden, true);
+  assert.equal(f.workflows[0].description, 'Portraits de nuit');
+});
+
+test('(0.6.784) two windows for a model: « Localiser », its files alone; « Modifier », its settings and its LoRA', async t => {
+  const f = await setup(t);
+  await f.ui.edit(f.template, { name: 'Krea 2', part: 'files' });
+  assert.deepEqual(
+    [f.$('workflow-editor').dataset.part, f.$('native-workflow-title').textContent],
+    ['files', 'Fichiers de Krea 2'],
+  );
+  await f.ui.requestBack();
+  await f.ui.edit(f.template, { name: 'Krea 2' });
+  assert.deepEqual(
+    [f.$('workflow-editor').dataset.part, f.$('native-workflow-title').textContent],
+    ['settings', 'Réglages de Krea 2'],
+  );
+  // What each shows is the page's (moodix.css): the files in one, the settings, the LoRA and « Rétablir » in the other.
+  const css = readFileSync(new URL('../public/moodix.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(
+    css.includes(
+      "#workflow-editor[data-part='files'] :is(#native-settings-section, #native-lora-section, #native-workflow-footer),\n" +
+        "#workflow-editor[data-part='settings'] #native-files-section {\n  display: none;\n}",
+    ),
+  );
+  assert.match(html, /<section id="native-files-section" class="set-group"><h3 class="model-group-title">Fichiers<\/h3>/);
+  assert.match(html, /<section id="native-settings-section" class="set-group"><h3 class="model-group-title">Réglages<\/h3>/);
+  assert.match(html, /<section id="native-lora-section" class="set-group">/);
+});
+
+test('Échap in the window of a model is answered at the key: back to its page, what was typed saved, never the settings closed', async t => {
   const f = await setup(t);
   f.$('settings').open = true;
   await f.ui.edit(f.template);
@@ -2001,33 +2135,26 @@ test('Échap in the page of a model is answered at the key: the question, then �
     f.document.press(event);
     return event;
   };
-  // A page may refuse a close request only once per user activation, and Échap is not one: pressed
-  // twice, it closed the settings and the changes were lost. Prevented at the key, none is made.
-  let event = press();
+  // A page may refuse a close request only once per user activation, and Échap is not one: prevented at the key,
+  // none is made. (0.6.784) Nothing is asked: what was typed is saved, and the window leaves for the page of the model.
+  let event = press({ target: { closest: () => f.$('settings') } });
   assert.equal(event.defaultPrevented, true);
   assert.equal(event.stopped, true, 'the guard of the settings does not hear it');
-  assert.equal(f.$('native-workflow-unsaved').hidden, false);
-  // Again, on the question: « Continuer à modifier »; the page stays, with what was typed.
-  event = press();
-  assert.equal(event.defaultPrevented, true);
-  assert.equal(f.$('native-workflow-unsaved').hidden, true);
-  assert.equal(f.ui.isEditing(), true);
-  assert.equal(f.$('native-workflow-description').value, 'Portraits de nuit');
-  // Answered already (a list of glass closes on Échap), another key, another window over the
-  // settings: not this page's.
-  for (const extra of [{ defaultPrevented: true }, { key: 'Enter' }, { isComposing: true }, { target: { closest: () => ({}) } }]) {
-    event = press(extra);
-    assert.equal(event.stopped, false);
-    assert.equal(f.$('native-workflow-unsaved').hidden, true);
-    assert.equal(f.ui.isEditing(), true);
-  }
-  // Nothing changed: Échap leaves the page for the list, the settings stay open.
-  f.$('native-workflow-description').value = f.template.description;
-  event = press({ target: { closest: () => f.$('settings') } });
-  assert.equal(event.defaultPrevented, true);
+  await settled();
   assert.equal(f.ui.isEditing(), false);
   assert.equal(f.$('workflow-editor').hidden, true);
   assert.equal(f.$('settings').open, true);
+  assert.equal(f.workflows[0].description, 'Portraits de nuit');
+  // Answered already (a list of glass closes on Échap), another key, another window over the
+  // settings: not this window's.
+  await f.ui.edit(f.workflows[0]);
+  for (const extra of [{ defaultPrevented: true }, { key: 'Enter' }, { isComposing: true }, { target: { closest: () => ({}) } }]) {
+    event = press(extra);
+    assert.equal(event.stopped, false);
+    await settled();
+    assert.equal(f.ui.isEditing(), true);
+  }
+  await f.ui.requestBack();
   // No model open: the key is the settings' (their guard answers it).
   event = press();
   assert.equal(event.defaultPrevented, false);
@@ -2042,7 +2169,9 @@ test('the page of a model in the shipped HTML: its head, its three groups, its f
   assert.match(page, /<h3 class="model-group-title">Fichiers<\/h3><div id="native-workflow-components"><\/div>/);
   assert.match(page, /<h3 class="model-group-title">Réglages<\/h3><p id="native-workflow-warning" class="set-note is-warning" hidden><\/p><div id="native-workflow-parameters"><\/div>/);
   assert.match(page, /<h3 class="model-group-title">LoRA<\/h3><button id="native-workflow-add-lora" type="button" class="set-act set-add">/);
-  assert.match(page, /<button id="native-workflow-reset" type="button" class="settings-reset"><svg aria-hidden="true"><use href="#i-undo"\/><\/svg>Remettre les valeurs de base<\/button><button id="native-workflow-save" type="button" class="primary">Enregistrer<\/button>/);
+  // (0.6.784) Its foot: « Rétablir » alone; each change is saved as it is made, no « Enregistrer ».
+  assert.match(page, /<footer id="native-workflow-footer" class="settings-footer"><button id="native-workflow-reset" type="button" class="settings-reset"><svg aria-hidden="true"><use href="#i-undo"\/><\/svg>Rétablir<\/button><\/footer>/);
+  assert.doesNotMatch(page, /Enregistrer|native-workflow-save/);
   // What the user reads there: a model, its files, its settings. Never « workflow », « assistant », « Fixe ».
   const read = page.replace(/<[^>]+>/g, ' ');
   assert.doesNotMatch(read, /workflow|assistant|Fixe\b|moteur/i);

@@ -150,9 +150,15 @@ export function setupNativeWorkflows(options) {
     // name of its model on the page.
     opened = null,
     shownName = '',
+    // (0.6.784) Which window of the model is open: 'settings' (« Modifier ») or 'files' (« Localiser »).
+    shownPart = 'settings',
+    // The changes being saved, one after the other, and what the last one could not save.
+    saving = Promise.resolve(true),
+    saveTimer = 0,
+    unsaved = '',
+    warned = '',
     returnFocus = null,
     parentScroll = 0,
-    afterBack,
     readComponents = [],
     readParameters = [],
     readLoras = [],
@@ -176,9 +182,6 @@ export function setupNativeWorkflows(options) {
     // its « J’ai lu, télécharger », which takes the focus when the list is drawn again.
     licenseAsked = '',
     confirmFocus = null,
-    // (0.6.509) The download whose Hugging Face account is asked for (0.6.683: step 1 of the page of its model,
-    // models-ui.mjs; 0.6.730: its token pasted in Paramètres › Cloud).
-    tokenAsked = '',
     // (0.6.102) A workflow saved, set back, deleted or shown again since the settings opened: the
     // Studio reads its tools again once they close (takeChanges, app.js).
     changedWorkflows = false;
@@ -222,10 +225,11 @@ export function setupNativeWorkflows(options) {
     control.value = value ?? '';
     return control;
   };
-  function error(message) {
+  function error(message, { quiet = false } = {}) {
     $('native-workflow-error').textContent = message;
     $('native-workflow-error').hidden = !message;
-    if (message) {
+    // (0.6.784) `quiet`: said without taking the cursor out of the field being filled (a change saved by itself).
+    if (message && !quiet) {
       $('native-workflow-error').scrollIntoView?.({ block: 'nearest' });
       $('native-workflow-error').focus();
     }
@@ -389,7 +393,6 @@ export function setupNativeWorkflows(options) {
     try {
       importStatus('');
       licenseAsked = '';
-      tokenAsked = '';
       speed = 0;
       sampled = null;
       downloads.job = await (await api('downloads/start', { id: record.id, ...(accepted ? { accepted: true } : {}) })).json();
@@ -427,18 +430,14 @@ export function setupNativeWorkflows(options) {
       start = button(
         '',
         () => {
-          // (0.6.509) Its account asked for where the click was, in three steps (maquette A du 27/11): the field
-          // of « Fichiers », at the foot of the page, was where it sent before.
+          // (0.6.784, retour du 05/12) The token of Hugging Face is asked for when a download needs it, and there
+          // only: no token kept, the click leads to Paramètres › Cloud, Hugging Face lit (its one field is there).
           if (offer.needsToken) {
-            tokenAsked = record.id;
             licenseAsked = '';
             importStatus('');
-            renderList();
-            // (0.6.683) The cursor in the field of its token: step 1 of the page of its model (models-ui.mjs).
-            return void $('model-hf-token')?.focus?.({ preventScroll: true });
+            return void onGoToken(`${model.name} se télécharge avec votre jeton Hugging Face.`);
           }
           if (asksLicense(offer)) {
-            tokenAsked = '';
             licenseAsked = record.id;
             confirmFocus = null;
             importStatus('');
@@ -655,22 +654,21 @@ export function setupNativeWorkflows(options) {
       modelDoes: () => $('model-page-does'),
       modelBody: () => $('model-page-body'),
       add: () => $('model-add-list'),
+      // (0.6.784) « Modèles cloud », at the head of the tab: greyed without an account that creates.
+      cloudOpen: () => $('models-cloud-open'),
     },
     show: page => onShowPage(page),
-    goAccounts: () => onGoAccounts(),
-    goToken: () => onGoToken(),
+    goAccounts: why => onGoAccounts(why),
+    goToken: why => onGoToken(why),
     status: (message, failed) => importStatus(message, failed),
     changed: () => {
       changedWorkflows = true;
     },
     setBusy: () => setBusy(busy),
     refresh: () => refresh({ settings: false }),
-    edit: (record, name) => edit(record, { name }),
-    // « Localiser »: the files of the model, in its settings, the cursor in the first one.
-    locate: async (record, name) => {
-      if (!(await edit(record, { name }))) return;
-      $('native-workflow-components')?.querySelector?.('.set-file input:not([type="hidden"])')?.focus?.();
-    },
+    // (0.6.784) Two windows: « Modifier », the settings and the LoRA of the model; « Localiser », its files.
+    edit: (record, name) => edit(record, { name, part: 'settings' }),
+    locate: (record, name) => edit(record, { name, part: 'files' }),
     setOffered: (record, enabled) => setOffered([record], enabled),
     words: async (model, text) => {
       try {
@@ -698,7 +696,6 @@ export function setupNativeWorkflows(options) {
     licenseConfirm,
     useControl,
     licenseAsked: () => licenseAsked,
-    tokenAsked: () => tokenAsked,
     speed: () => speed,
   });
   function apply(result, { settings = true } = {}) {
@@ -899,6 +896,7 @@ export function setupNativeWorkflows(options) {
       show();
       control.onchange?.();
       error('');
+      changedSoon();
     }
     // A registration in progress is awaited by Save, so a pasted path is never lost.
     function registerTyped(text) {
@@ -1572,7 +1570,7 @@ export function setupNativeWorkflows(options) {
     reset.hidden = !baseOf();
     reset.dataset.unavailable = String(!any);
     reset.disabled = busy || working || !any;
-    reset.title = any ? 'Chaque réglage reprend la valeur de Moodix ; rien n’est enregistré avant « Enregistrer ».' : 'Chaque réglage est à sa valeur de base.';
+    reset.title = any ? 'Chaque réglage reprend la valeur de Moodix.' : 'Chaque réglage est à sa valeur de base.';
   }
   /** What the model is offered for, in the sentence under « Proposé à Moodix AI ». */
   function offerText() {
@@ -1626,9 +1624,12 @@ export function setupNativeWorkflows(options) {
     $('native-workflow-offer').textContent = offerText();
     $('native-workflow-chosen').textContent = chosenText();
     $('native-workflow-chosen').hidden = !$('native-workflow-chosen').textContent;
-    // « Réglages de Krea 2 », « Réglages d’ACE-Step 1.5 ».
+    // « Réglages de Krea 2 », « Réglages d’ACE-Step 1.5 » ; (0.6.784) « Fichiers de Krea 2 » for « Localiser ».
+    $('workflow-editor').dataset.part = shownPart;
     $('native-workflow-title').textContent =
-      'Réglages ' + (/^[aeiouyàâéèêîôûh]/i.test(shownName) ? 'd’' : 'de ') + (shownName || 'ce modèle');
+      (shownPart === 'files' ? 'Fichiers ' : 'Réglages ') +
+      (/^[aeiouyàâéèêîôûh]/i.test(shownName) ? 'd’' : 'de ') +
+      (shownName || 'ce modèle');
     // What is in its way (a file missing, a card it cannot run on), under the sentence.
     $('native-workflow-capability').textContent = draft.unavailableReason || '';
     $('native-workflow-capability').hidden = !draft.unavailableReason;
@@ -1670,7 +1671,7 @@ export function setupNativeWorkflows(options) {
       const spec = manifest?.parameters?.[name] ?? {},
         kept = () => readParameters.push([name, () => policy]);
       // Written at each creation, by Moodix AI or in the Studio: a fixed prompt was refused at each
-      // one, and leaves with the first change saved (saveEditor).
+      // one, and leaves with the first change saved (commit).
       if (name === 'prompt') {
         readParameters.push([name, () => (policy.policy === 'model' ? policy : { policy: 'model', type: 'string' })]);
         continue;
@@ -1731,7 +1732,6 @@ export function setupNativeWorkflows(options) {
     refreshInert();
     syncReset();
     error('');
-    $('native-workflow-unsaved').hidden = true;
     setBusy(busy);
   }
   /**
@@ -1808,7 +1808,12 @@ export function setupNativeWorkflows(options) {
         readComponents.map(([name, read]) => [name, read()]).filter(([, value]) => value !== null),
       ),
       parameters: Object.fromEntries(readParameters.map(([name, read]) => [name, read()])),
-      loras: readLoras.map(control => control.read()),
+      // (0.6.784) A line « LoRA » whose file is not chosen yet is no LoRA: left out until it has one (each change is
+      // saved as it is made, and a line just added has no file). The LoRA of the subjects is a file of the model.
+      loras: readLoras
+        .map(control => ({ bound: control.bound, lora: control.read() }))
+        .filter(({ bound, lora }) => bound || lora.asset)
+        .map(({ lora }) => lora),
     };
     // What the server found in the folders is its answer, not a part of the workflow.
     delete record.automatic;
@@ -1850,10 +1855,12 @@ export function setupNativeWorkflows(options) {
    * Opens the page of a model: `record`, its workflow as the list has it; `name`, the model as
    * the page « Modèles » calls it (« RIFE », where its workflow is « Interpoler (RIFE 4.26) »).
    */
-  async function edit(record, { name = '' } = {}) {
+  async function edit(record, { name = '', part = 'settings' } = {}) {
     if (busy || working || !record) return false;
     draft = structuredClone(record);
     shownName = name || record.name || '';
+    shownPart = part === 'files' ? 'files' : 'settings';
+    unsaved = warned = '';
     opened = { parameters: structuredClone(record.parameters), profiles: structuredClone(record.profiles ?? null) };
     returnFocus = document.activeElement || null;
     // The settings scroll inside their tab's area; the page of a model scrolls its own body.
@@ -1874,68 +1881,110 @@ export function setupNativeWorkflows(options) {
   }
   function leaveEditor() {
     draft = null;
-    afterBack = undefined;
     $('workflow-editor').hidden = true;
     $('settings-form').hidden = false;
     $('settings').setAttribute('aria-labelledby', 'settings-title');
-    $('native-workflow-unsaved').hidden = true;
     $('settings').scrollTop = 0;
     if ($('settings-body')) $('settings-body').scrollTop = parentScroll;
-    if (returnFocus?.isConnected !== false) returnFocus?.focus();
+    // (0.6.784) A change saved drew the page behind again: its button of before is gone, the one in its place takes
+    // the focus (« Modifier », « Localiser »: found by its name).
+    const opener = returnFocus?.isConnected === false && returnFocus.id ? $(returnFocus.id) : returnFocus;
+    if (opener?.isConnected !== false) opener?.focus();
   }
-  function requestBack(after) {
-    if (working || busy) return;
-    if (!draft) {
-      after?.();
-      return;
-    }
-    if (editorDirty()) {
-      afterBack = after;
-      $('native-workflow-unsaved').hidden = false;
-      $('native-workflow-keep').focus();
-      return;
-    }
-    leaveEditor();
-    after?.();
-  }
-  async function saveEditor() {
+  /**
+   * (0.6.784, décision du 05/12 : plus de « Enregistrer » dans les Paramètres) Each change of the window is saved as
+   * it is made: a switch, a list or a file at once, a field of text when it is left or at Entrée (its `change`).
+   * Nothing waits for a button, and leaving asks nothing. What cannot be saved (a field left empty, a file not
+   * recognized) is said at the top of the window, the cursor left where it is, and the workflow stays as it was saved
+   * last. Saved one after the other; resolves to whether the window holds nothing unsaved.
+   */
+  async function commit({ force = false } = {}) {
     if (pendingFiles.size) await Promise.allSettled([...pendingFiles]);
-    if (!draft || working || busy) return false;
-    const session = version;
+    const target = draft,
+      session = version;
+    if (!target || busy) return true;
+    let record, text;
     try {
-      const record = readEditor();
-      // Saved untouched, a workflow stays as it was stored (the same fingerprint): a fixed prompt of
+      record = readEditor();
+      text = JSON.stringify(record);
+      if (text === baseline && !force) {
+        if (unsaved) error('', { quiet: true });
+        unsaved = '';
+        return true;
+      }
+      // Saved untouched (`force`), a workflow stays as it was stored (the same fingerprint): a fixed prompt of
       // before only leaves with a change of the user's.
-      if (draft.parameters.prompt?.policy === 'fixed' && JSON.stringify(record) === baseline)
+      if (text === baseline && draft.parameters.prompt?.policy === 'fixed')
         record.parameters.prompt = structuredClone(draft.parameters.prompt);
       if (!record.description)
         throw Error('Dites en une phrase pour quoi Moodix AI choisit ce modèle (« Il le choisit pour »).');
       for (const [role, policy] of Object.entries(record.components))
         if (!policy.asset)
           throw Error(
-            familyOf(record.pipeline)?.components[role]?.format === 'tokenizer'
-              ? 'Choisissez le dossier du tokenizer : il est requis pour enregistrer ces réglages.'
-              : 'Choisissez un fichier pour « ' + componentLabel(role) + ' ».',
+            (familyOf(record.pipeline)?.components[role]?.format === 'tokenizer'
+              ? 'Choisissez le dossier du tokenizer'
+              : 'Choisissez un fichier pour « ' + componentLabel(role) + ' »') +
+              ' (« Localiser ») : sans lui, rien de ce modèle ne s’enregistre.',
           );
-      if (record.loras.some(lora => !lora.asset))
-        throw Error('Choisissez le fichier de chaque LoRA, ou retirez les lignes inutilisées.');
-      const result = await run(async signal => (await api('generation/workflows', record, { signal })).json());
-      if (session !== version || !result) return false;
+      if (record.loras.some(lora => !lora.asset)) throw Error('Choisissez le fichier du LoRA des sujets.');
+      const result = await (await api('generation/workflows', record, { signal: controller.signal })).json();
+      if (session !== version) return true;
       changedWorkflows = true;
       const saved = result.workflow || record,
         index = workflows.findIndex(item => item.id === saved.id);
       if (index < 0) workflows.push(saved);
       else workflows[index] = saved;
+      // The window stays open on what the user sees: only what the page behind says of the model is drawn again
+      // (readiness and origin, « modifié par vous », come from the server).
+      if (draft === target) {
+        baseline = text;
+        if (unsaved) error('', { quiet: true });
+        unsaved = '';
+      }
       renderList();
-      leaveEditor();
-      // Readiness and origin (a shipped workflow becomes "modified by you") come from the server.
-      void refresh({ settings: false }).catch(() => {});
       return true;
     } catch (failure) {
-      if (session === version) error(failure.message);
+      if (session !== version || draft !== target) return true;
+      unsaved = failure.message;
+      error(failure.message, { quiet: true });
       return false;
     }
   }
+  const flush = options => {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    return (saving = saving.then(
+      () => commit(options),
+      () => commit(options),
+    ));
+  };
+  /** A change was just made (or may have been): saved once the event that made it is over. */
+  function changedSoon() {
+    if (!draft || rendering) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => flush(), 0);
+  }
+  /**
+   * Leaves the window. What was being typed is saved first; what cannot be saved is said once (the window stays, the
+   * message in sight), and leaving again gives it up: the model stays as it was saved last.
+   */
+  async function requestBack(after) {
+    if (working || busy) return;
+    if (!draft) {
+      after?.();
+      return;
+    }
+    const target = draft;
+    if (!(await flush()) && draft === target && unsaved && warned !== unsaved) {
+      warned = unsaved;
+      error(unsaved);
+      return;
+    }
+    if (draft === target) leaveEditor();
+    after?.();
+  }
+  /** What the window holds, sent as it is even with nothing changed (what « Enregistrer » did; the tests read it). */
+  const saveEditor = () => flush({ force: true });
   function cancelSettings() {
     version++;
     controller.abort();
@@ -1944,8 +1993,6 @@ export function setupNativeWorkflows(options) {
     importStatus('');
     // A licence left unconfirmed is asked again from the start the next time.
     licenseAsked = '';
-    // (0.6.509) And an account: what was typed of a token does not wait in the page.
-    tokenAsked = '';
     modelsUI.reset();
   }
   $('generation-test').onclick = async () => {
@@ -1963,29 +2010,21 @@ export function setupNativeWorkflows(options) {
   // (0.6.682) « ‹ Modèles » of the page of a model (« ‹ Krea 2 » over its versions).
   $('model-page-back').onclick = () => modelsUI.back();
   $('native-workflow-close').onclick = () => options.onRequestClose?.();
-  $('native-workflow-save').onclick = saveEditor;
-  $('native-workflow-keep').onclick = () => {
-    $('native-workflow-unsaved').hidden = true;
-    afterBack = undefined;
-    $('native-workflow-back').focus();
-  };
-  $('native-workflow-discard').onclick = () => {
-    const after = afterBack;
-    leaveEditor();
-    after?.();
-  };
-  $('native-workflow-save-back').onclick = async () => {
-    const after = afterBack;
-    if (await saveEditor()) after?.();
-  };
+  // (0.6.784) Saved at each change: what a control of the window says it changed (`change`: a switch, a list, a file,
+  // a field left or Entrée in it), and what a button of it did (a LoRA removed, « Valeur de base »). A click in a
+  // field being typed saves nothing yet.
+  for (const type of ['change', 'click'])
+    $('native-workflow-fields').addEventListener?.(type, event => {
+      if (type === 'click' && !event.target?.closest?.('button')) return;
+      changedSoon();
+    });
   $('settings').addEventListener(
     'cancel',
     event => {
       if (draft) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!$('native-workflow-unsaved').hidden) $('native-workflow-keep').onclick();
-        else requestBack();
+        void requestBack();
       }
     },
     true,
@@ -2003,8 +2042,7 @@ export function setupNativeWorkflows(options) {
     if (within && within !== $('settings')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!$('native-workflow-unsaved').hidden) $('native-workflow-keep').onclick();
-    else requestBack();
+    void requestBack();
   });
   $('native-workflow-add-lora').onclick = () => {
     if ($('native-workflow-add-lora').dataset.unavailable === 'true') return;
@@ -2068,13 +2106,14 @@ export function setupNativeWorkflows(options) {
         importStatus(failure.message, true);
       }
     };
-  // « Remettre les valeurs de base »: every line takes the value of Moodix again; nothing is saved
-  // before « Enregistrer » (saved so, a model the user changed nothing else of is Moodix's again,
-  // and follows its updates: NativeWorkflowCatalog.save).
+  // « Rétablir » (« Remettre les valeurs de base » until 0.6.783): every line takes the value of Moodix again, saved
+  // at once like any change (saved so, a model the user changed nothing else of is Moodix's again, and follows its
+  // updates: NativeWorkflowCatalog.save).
   $('native-workflow-reset').onclick = () => {
     for (const line of valueLines) line.toBase();
     refreshInert();
     syncReset();
+    changedSoon();
   };
 
   return {

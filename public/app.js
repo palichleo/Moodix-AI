@@ -1827,27 +1827,14 @@ async function checkUpdates({ refresh = false } = {}) {
 
 /**
  * The Hugging Face token: kept by the server on this computer, never sent back to the page. (0.6.730) It is typed in
- * one place, its page in Paramètres › Cloud; « Ajouter un modèle » says whether it is kept and leads there.
- */
-function renderToken(hasToken) {
-  $('hf-token-state').textContent = hasToken ? 'Jeton · enregistré' : 'Jeton · aucun';
-  $('hf-token-open').textContent = hasToken ? 'Ouvrir' : 'Coller un jeton';
-}
-/**
- * (0.6.730) A token saved or taken off (Paramètres › Cloud › Hugging Face): said wherever it is shown, to the cards of
- * the chat whose « Télécharger » waits for it (missing-file.mjs), and to the pages of the models.
+ * one place, its page in Paramètres › Cloud. (0.6.784, retour du 05/12) Nothing of it in the tab « Modèles » any
+ * more: it is asked for when a download needs it (« Télécharger » of such a model leads to Cloud, Hugging Face lit).
+ * A token saved or taken off there is said to the cards of the chat whose « Télécharger » waits for it
+ * (missing-file.mjs), and to the pages of the models.
  */
 function tokenSaved(hasToken) {
-  renderToken(hasToken);
   document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
   void workflowsUI.refresh({ settings: false }).catch(() => {});
-}
-async function refreshToken() {
-  try {
-    renderToken((await (await api('downloads')).json()).hasToken);
-  } catch {
-    /* Said again at the next opening. */
-  }
 }
 
 const COMPONENT_STATES = { missing: 'Manquant', error: 'Problème', off: 'Non utilisé' };
@@ -2714,9 +2701,6 @@ function openSettings() {
   void checkLlamaNews();
   // The bin of the history, read each time (0.6.103).
   void refreshTrash();
-  // (0.6.479) The Hugging Face token: its field is in « Modèles › Fichiers » since 0.6.119, and its state (« Jeton
-  // enregistré », « Retirer ») was read only when « Mise à jour » showed: a token kept looked absent.
-  void refreshToken();
   // (0.6.452) The dictation: its model, a download under way, its settings.
   void dictationUI.load();
   // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
@@ -6443,14 +6427,14 @@ const workflowsUI = setupNativeWorkflows({
     state.generationSettingsWorking = busy;
     updateControls();
   },
-  // (0.6.730) « Coller un jeton » (step 1 of a model behind a Hugging Face account): its one field, in Cloud.
-  onGoToken: () => openCloudAccount('huggingface', true),
+  // (0.6.784) « Télécharger » of a model behind a Hugging Face account, no token kept (and « Coller un jeton », its
+  // step 1): the tab Cloud, its list, Hugging Face lit. Never a sub-page of Cloud one did not go through.
+  onGoToken: why => openCloudLit('huggingface', why),
   onHelpChange: target => helpTips.refresh(target),
-  // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Ajouter un modèle ».
+  // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Modèles cloud ».
   onShowPage: page => settingsPages.open('workflows', page),
-  // (0.6.683) « Ajouter un compte »: the tab of the accounts.
-  // (0.6.730) Cloud › Ajouter un compte itself, as « Ajouter un LLM › Un compte ».
-  onGoAccounts: () => openCloudAdd(),
+  // (0.6.784) « Modèles cloud » with no account that creates: the tab Cloud, its list, what adds an account lit.
+  onGoAccounts: why => openCloudLit('add', why),
 });
 workflowsReady = true;
 /** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
@@ -6654,6 +6638,14 @@ function openCloudAccount(id, key = false) {
   settingsTabs.select('cloud');
   void state.cloudUI?.open(id, key);
 }
+/**
+ * (0.6.784, règle du 05/12 : jamais une sous-page rangée sous une page où l'on n'est pas passé) Brought to the tab
+ * Cloud from another tab: its list, the line of `id` (or what leads to it) lit, and `why` said above it.
+ */
+function openCloudLit(id, why = '') {
+  settingsTabs.select('cloud');
+  void state.cloudUI?.light(id, why);
+}
 /** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud ». */
 function openCloudAdd() {
   settingsTabs.select('cloud');
@@ -6811,10 +6803,6 @@ async function recoverGPU() {
 $('composer-recover').onclick = () => void recoverGPU();
 // (0.6.474) Its bubble, the one of the button of the Studio: it had none, nor any words beside it.
 $('composer-recover').dataset.tip = HELD_TIP;
-// (0.6.730) The token of Hugging Face (Modèles › Ajouter un modèle): its page in Paramètres › Cloud, where it is typed;
-// none kept yet, its field ready there.
-$('hf-token-open').onclick = () =>
-  openCloudAccount('huggingface', $('hf-token-state').textContent !== 'Jeton · enregistré');
 // Nothing stops an update while it installs; failed, Échap or a click beside the panel closes it (56).
 $('update-dialog').addEventListener('cancel', event => {
   if (!$('update-dialog').classList.contains('is-failed')) event.preventDefault();
