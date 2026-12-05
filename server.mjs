@@ -906,6 +906,8 @@ export async function createApplication({
     director = new ModelDirector({ workflows: generation.catalog, choices: modelChoices, cloud: cloudCreations });
   runtime.director = director;
   runtime.cloud = cloudCreations;
+  // (0.6.748) The key of OpenRouter's chat taken off or replaced: its creations CLOUD are cut, as Runware's.
+  remotes.keyChanged = preset => cloudCreations.keyChanged(preset);
   runtime.tools.firsts = () => director.firsts();
   const capabilityRoutes = modelRoutes({ director, choices: modelChoices, cloud: cloudCreations });
   // (0.6.548) The grey maquette of a video of LTX 2.5 (lib/maquette.mjs): the scene of its start image, its guide, its

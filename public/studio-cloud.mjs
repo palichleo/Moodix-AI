@@ -286,6 +286,20 @@ export function cloudTake(record) {
 }
 
 /**
+ * (0.6.747, relecture 2, R2-10) La fin d'une création du Studio facturée plus que l'accord, dite sous l'écran :
+ * « Prise 7 : 0,37 $ (accordé 0,30 $) chez OpenRouter. La dépense réelle est comptée. » ; '' sinon.
+ */
+export function cloudBilled(record) {
+  const cloud = cloudTake(record);
+  if (!cloud?.over) return '';
+  const take = record.outputs?.[0]?.take;
+  return (
+    (Number.isInteger(take) ? `Prise ${take} : ` : '') +
+    `${cloud.amount} chez ${cloud.account || 'le service'}. La dépense réelle est comptée.`
+  );
+}
+
+/**
  * Un catalogue encore en lecture quand les outils du Studio ont été lus (`cloudLater`) : relus un peu plus tard,
  * quelques fois au plus, sans faire attendre l'ouverture du Studio.
  */

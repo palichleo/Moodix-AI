@@ -18,6 +18,8 @@ export const BADGE = Object.freeze({ chat: 'MOODIX AI', create: 'CRÉATIONS', do
 /** Où l'on voit soi-même ses dépenses chez un service (« Voir chez OpenRouter »). */
 const ACTIVITY = { openrouter: 'https://openrouter.ai/activity' };
 const HF_TOKENS = 'https://huggingface.co/settings/tokens';
+/** (0.6.746) Quand une création perdue de vue est partie : « 5 déc., 14:02 ». */
+const WHEN = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 
 /** « 0,00 $ », « 6,60 $ », « 0,005 $ » : comme le registre du serveur (lib/cloud/ledger.mjs). */
 export const money = value =>
@@ -241,6 +243,8 @@ export function setupCloudSettings({
     // (0.6.731) « Vos comptes » in pages, as « Vos LLM »: how many hold in the room, the page shown.
     homePer = Infinity,
     homeAt = 0;
+  // (0.6.746) What « Retrouver » found, line by line of the register: `{ state, said }`, said on its line.
+  const found = new Map();
   const field = { key: null, token: null };
 
   // ------------------------------------------------------------------ lecture
@@ -472,6 +476,62 @@ export function setupCloudSettings({
       ...rows,
     );
   }
+  /**
+   * (0.6.746, relecture 2, D-1 et D-2) Ce que l'utilisateur doit avoir vu, en haut de la liste, avec ou sans
+   * compte : le registre des dépenses mis de côté (les créations CLOUD l'attendent, le refus 409 renvoie ici), une
+   * création perdue de vue quand Moodix s'est arrêté. Une ligne chacune, sa phrase entière dans sa bulle ; « J'ai vu »,
+   * et « Retrouver » pour une création (une lecture chez son service, jamais un nouvel envoi).
+   */
+  function seenParts() {
+    const rows = [];
+    if (cloud?.setAside) {
+      const seen = button('J’ai vu', () => void post('cloud/spending/seen', {}), 'secondary', {
+        title: 'Les créations CLOUD reprennent ; le registre mis de côté reste dans data/',
+      });
+      const line = row('Registre des dépenses mis de côté', 'Illisible · les créations CLOUD attendent', seen);
+      line.title = cloud.setAside.said;
+      line.dataset.seen = 'set-aside';
+      rows.push(line);
+    }
+    const lost = cloud?.lost ?? [];
+    for (const item of lost) {
+      const result = found.get(item.id),
+        when = new Date(item.at).toLocaleString('fr-FR', WHEN),
+        sub = result?.said ?? [item.model, item.accountName, item.price, when].filter(Boolean).join(' · '),
+        end = node('div', 'cloud-row-actions');
+      end.append(
+        button('Retrouver', () => void find(item), 'secondary', {
+          title: `Demander à ${item.accountName} où elle en est : rien n’est envoyé ni payé de nouveau`,
+        }),
+        button('J’ai vu', () => void post('cloud/lost/seen', { id: item.id }), 'secondary', {
+          title: 'Retirer cette ligne ; le registre garde ce qu’elle a compté',
+        }),
+      );
+      const line = row(item.said, sub, end);
+      line.title = `${item.said} ${sub}`;
+      line.dataset.seen = item.id;
+      rows.push(line);
+    }
+    // Retrouvée (ou ratée chez le service) : ce qui en est dit, sa ligne partie du registre à voir.
+    for (const [id, result] of found)
+      if (!lost.some(item => item.id === id) && ['done', 'failed'].includes(result.state)) {
+        const line = row(result.said, '');
+        line.title = [result.said, result.over].filter(Boolean).join(' ');
+        line.dataset.seen = id;
+        rows.push(line);
+      }
+    if (!rows.length) return [];
+    return [section('À voir'), card('registre dépenses mis de côté vu création perdue retrouver arrêt', ...rows)];
+  }
+  /** « Retrouver » : ce que le service en dit, sur sa ligne. */
+  const find = item =>
+    act(async () => {
+      const answer = await json('cloud/lost/find', { id: item.id });
+      found.set(item.id, answer.found ?? { state: 'error', said: '' });
+      const { found: _, ...summary } = answer;
+      cloud = summary;
+      onAmount(amountOf(cloud), cloud);
+    });
   function renderHome() {
     const { mine, offers } = accountsOf({ cloud, remote, hf }),
       box = pages.home;
@@ -491,6 +551,7 @@ export function setupCloudSettings({
         ],
       }),
       problem(),
+      ...seenParts(),
     ];
     if (!mine.length) {
       const empty = node('div', 'settings-card cloud-empty'),
@@ -1040,6 +1101,8 @@ export function setupCloudSettings({
   }
   function go(name) {
     if (name !== 'account') accord = null;
+    // (0.6.746) What « Retrouver » said stays while the list is shown.
+    if (name) found.clear();
     const from = page;
     page = name;
     error = '';
@@ -1057,6 +1120,7 @@ export function setupCloudSettings({
     current = id;
     openedConnected = null;
     said.delete(id);
+    found.clear();
     accord = null;
     page = 'account';
     error = '';

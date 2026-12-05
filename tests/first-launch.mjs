@@ -255,7 +255,7 @@ test('a model of this computer, up to « Commencer »: its file, the folder, the
   );
   assert.deepEqual(
     find(page.host, 'fl-act').map(item => item.textContent),
-    ['Changer', 'Parcourir…'],
+    ['Localiser', 'Parcourir…'],
   );
   assert.equal(one(page.host, 'fl-primary', 'Continuer').attributes['aria-disabled'], undefined);
   await page.click('fl-primary', 'Continuer');
@@ -263,11 +263,11 @@ test('a model of this computer, up to « Commencer »: its file, the folder, the
     { name: 'Qwen3.5-9B-Q5_K_M', modelPath: 'D:/Modeles/Qwen3.5-9B-Q5_K_M.gguf', projectorPath: '' },
   ]);
 
-  // « Où ranger les modèles ? »: the folder, the room of its disk, « Changer ».
+  // « Où ranger les modèles ? »: the folder, the room of its disk, « Localiser ».
   assert.equal(page.title(), 'Où ranger les modèles ?');
   assert.equal(one(page.host, 'fl-row-name').textContent, 'D:/Moodix/models');
   assert.match(one(page.host, 'fl-disk-legend').children[1].textContent, /^412 Go libres sur 1,8 To$/);
-  await page.click('fl-act', 'Changer');
+  await page.click('fl-act', 'Localiser');
   assert.deepEqual(page.posted('setup/folder'), [{ path: 'E:/Modeles' }]);
   assert.equal(one(page.host, 'fl-row-name').textContent, 'E:/Modeles');
 
@@ -480,11 +480,11 @@ for (const inFlight of [false, true]) {
     page.ui.sync(true, { resume: true });
     await settle();
     await page.click('fl-back', 'Retour');
-    await page.click('fl-act', 'Changer');
+    await page.click('fl-act', 'Localiser');
     await page.click('fl-primary', 'Installer');
     if (!inFlight) assert.deepEqual(page.parts().at(-1), ['Dictée', 'Prêt']);
     await page.click('fl-back', 'Retour');
-    await page.click('fl-act', 'Changer');
+    await page.click('fl-act', 'Localiser');
     await page.click('fl-primary', 'Installer');
     oldCheck.resolve();
     await settle();
@@ -538,7 +538,7 @@ test('without a native picker the GGUF, projector, models folder and llama-serve
   assert.deepEqual(page.posted('models/add'), [{
     name: 'Mon modèle', modelPath: '/home/test/Mon modèle.gguf', projectorPath: '/home/test/mmproj.gguf',
   }]);
-  await page.click('fl-act', 'Changer');
+  await page.click('fl-act', 'Localiser');
   await enterPath('/mnt/modeles');
   assert.deepEqual(page.posted('setup/folder'), [{ path: '/mnt/modeles' }]);
   await page.click('fl-primary', 'Installer');
