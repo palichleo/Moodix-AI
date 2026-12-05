@@ -24,6 +24,7 @@ import { arrangePlan } from './lib/arrange.mjs';
 import { passedImages, thinNote } from './lib/thin-prompt.mjs';
 import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib/output-tools.mjs';
 import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
+import { CHOICE_TOOL, REMARKS_TOOL, takeToolRequest, takeToolsFor } from './lib/remarks-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
 import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { refusedCall } from './lib/refused-call.mjs';
@@ -72,6 +73,7 @@ import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
 import { MontageSounds } from './lib/montage-sounds.mjs';
 import { takeSeconds } from './public/take-length.mjs';
 import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs';
+import { ReelExports, cpuEncoder, enginePython, galleryTakes } from './lib/reel-export.mjs';
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
 import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
@@ -167,6 +169,8 @@ const staticFiles = new Map([
   ['/camera.mjs', ['camera.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-orbit.mjs', ['camera-orbit.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-ball.mjs', ['camera-ball.mjs', 'text/javascript; charset=utf-8']],
+  ['/conversation-corner.mjs', ['conversation-corner.mjs', 'text/javascript; charset=utf-8']],
+  ['/compris.mjs', ['compris.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-gesture.mjs', ['camera-gesture.mjs', 'text/javascript; charset=utf-8']],
   ['/formats.mjs', ['formats.mjs', 'text/javascript; charset=utf-8']],
   ['/output-actions.mjs', ['output-actions.mjs', 'text/javascript; charset=utf-8']],
@@ -373,6 +377,9 @@ export async function createApplication({
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
   // their own.
   importSound: givenImportSound = null,
+  // (« Exporter tout seul ») What writes the files a bobine keeps by itself (lib/reel-export.mjs, cpuEncoder); tests
+  // pass their own.
+  reelEncode: givenReelEncode = null,
   // (0.6.570) The shortcut of Moodix on the Desktop (lib/desktop-shortcut.mjs); tests pass their own.
   desktopShortcut: givenDesktopShortcut = null,
   // A generation call with a two-line prompt is sent back once (lib/thin-prompt.mjs).
@@ -839,6 +846,35 @@ export async function createApplication({
   });
   generation.maquette = maquette;
   runtime.maquette = maquette;
+  // (Studio et Bobine réunis, étape 4: « Exporter tout seul ») The files each bobine keeps by itself in its folder
+  // under `bobines`: its takes alone and its assembly, made again at each change (lib/reel-export.mjs). On the
+  // processor, apart from the engine, never while a creation runs; with the watermark of Paramètres › Interface.
+  const reels = new ReelExports({
+    outputDir,
+    read: (project, id) => montages.read(project, id),
+    ...galleryTakes({
+      gallery,
+      pathOf: async source => (await generatedFile(outputDir, source)).path,
+      projectOf: projectFor,
+      lender: project => montageSounds.lender(project, outputDir),
+    }),
+    encode:
+      givenReelEncode ??
+      cpuEncoder({
+        root,
+        outputDir,
+        workDir: join(dataDir, 'runtime', 'tmp'),
+        python: () => enginePython(generation, join(dataDir, 'runtime')),
+      }),
+    watermark: () => watermarkSetting(preferences.watermark),
+    // A creation, a film exported by hand (both in the engine), the environment of the engine being prepared: first.
+    busy: () =>
+      runtime.active ||
+      exporting > 0 ||
+      generation.worker.status?.().busy === true ||
+      generation.environment.status?.().state === 'installing',
+    pendingPath: join(dataDir, 'reel-exports.json'),
+  });
   /**
    * A few frames of a video made earlier in a conversation, read from its file by the worker
    * (runner.video.frames): for the prompt of a character put in it. { urls, video }, or null.
@@ -1316,6 +1352,9 @@ export async function createApplication({
       // (Offered with the videos alone: where no model makes one, there is no film to lay.)
       if (inChat && made.some(item => item.function.name === 'create_video'))
         definitions.push(filmToolFor({ capable: wording === CAPABLE, longest: made.longest }));
+      // (0.6.603, l'atelier, étape 3) A message that names takes (« [Prise 183] »): what Moodix AI understood of each,
+      // or a question between two of them, answered in a block « Compris » of the page (lib/remarks-tool.mjs).
+      definitions.push(...takeToolsFor(body.messages, { capable: wording === CAPABLE }));
     }
     // A capable model reads by number, with the same two definitions at every request of every
     // conversation (the cache of its provider); the server answers a number or a run_id that is none.
@@ -1831,6 +1870,14 @@ export async function createApplication({
         const project = projectId(decoded(path.slice('/api/montage-sounds/'.length)));
         return send(200, { sounds: (await montageSounds.list(project)).map(sound => importedView(project, sound)) });
       }
+      // (« Exporter tout seul ») The files a bobine keeps by itself, where they are in the folder of the outputs, and
+      // what is being made of them: { state, takes, assembly, error } (lib/reel-export.mjs). Before the route below,
+      // which would read « autoexport » as a project.
+      if (req.method === 'GET' && path === '/api/montages/autoexport') {
+        const id = requestURL.searchParams.get('id') ?? '';
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw problem('Bobine invalide.');
+        return send(200, await reels.status(projectId(requestURL.searchParams.get('project')), id));
+      }
       if (req.method === 'GET' && path.startsWith('/api/montages/')) {
         const [project, id, more] = path.slice('/api/montages/'.length).split('/').map(decoded);
         if (more !== undefined) throw problem('Bobine introuvable.', 404);
@@ -1969,7 +2016,16 @@ export async function createApplication({
         // back (`held`): a week more before they may go (lib/montage-sounds.mjs, sweep).
         const held = Array.isArray(body.held) ? body.held.slice(0, 256) : [];
         await montageSounds.touch(body.project, [...soundFilesOf(saved), ...held]);
+        // (« Exporter tout seul ») Its files follow what changed, by themselves (lib/reel-export.mjs).
+        reels.schedule(projectId(body.project), saved.id);
         return send(200, saved);
+      }
+      // (« Exporter tout seul ») Asked by the page after each change it kept, as often as it likes: the files of the
+      // bobine are made once the changes stop. 202: they are being made; GET /api/montages/autoexport says them.
+      if (path === '/api/montages/autoexport') {
+        if (typeof body?.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(body.id))
+          throw problem('Bobine invalide.');
+        return send(202, { state: reels.schedule(projectId(body.project), body.id) });
       }
       if (path === '/api/montages/remove') return send(200, await montages.remove(body.project, body.id));
       // (0.6.442) A bobine of the corbeille back where it was set aside, in a project that is still there.
@@ -2585,6 +2641,21 @@ export async function createApplication({
           savingSettings = false;
           saving = false;
         }
+      }
+      // (0.6.603, l'atelier, étape 3) « Lancer directement » of a block « Compris »: the setting « lancer seules » of
+      // Paramètres for images or videos, the same data, saved alone. Allowed while a proposal waits (the chat is busy
+      // then): it counts from the next creation, and never stops what runs.
+      if (path === '/api/auto-launch') {
+        const key = body?.media === 'image' ? 'autoAllow' : body?.media === 'video' ? 'autoAllowVideos' : null;
+        if (!key || typeof body.on !== 'boolean') throw problem('Réglage invalide.');
+        if (pickingFile || savingSettings || savingGeneration) throw problem('Attendez la fin de l’opération en cours.', 409);
+        savingGeneration = true;
+        try {
+          await generation.save({ ...generation.config, [key]: body.on });
+        } finally {
+          savingGeneration = false;
+        }
+        return send(200, { generation: generation.config });
       }
       if (path === '/api/tools/recover') return send(200, await runtime.recover());
       if (path === '/api/tools/cancel') {
@@ -3516,6 +3587,14 @@ export async function createApplication({
                 workflowName: selected.map(item => item.label + ' · ' + item.name).join(', '),
               },
             });
+          } else if ([REMARKS_TOOL, CHOICE_TOOL].includes(calls[0].function.name)) {
+            // (0.6.603) Nothing is made: the page asks the user in a block « Compris », the answer is the result.
+            const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
+            try {
+              await emit({ local_tool_request: takeToolRequest(call) });
+            } catch (error) {
+              await rejectCall(call, error);
+            }
           } else if (calls[0].function.name === FILM_TOOL) {
             // (0.6.510) A film handed over to the Bobine: nothing is made here, the page shows its card.
             const call = nativeFields({ role: 'assistant', tool_calls: calls }).tool_calls[0];
@@ -3825,6 +3904,9 @@ export async function createApplication({
   url = `http://127.0.0.1:${server.address().port}`;
   // A replacement process reads requirements only after all updated sources have been installed.
   void generation.prepareOnLaunch().catch(() => {});
+  // (« Exporter tout seul ») What a stop left of the files of the bobines goes; a moment later each bobine whose folder
+  // says what its files are made of is checked, in the background, never waited for (lib/reel-export.mjs).
+  reels.start();
   if (updateChecker)
     updates = Promise.resolve()
       .then(() => updateChecker({ signal: updateController.signal }))
@@ -3852,6 +3934,9 @@ export async function createApplication({
       // behind a port already closed. What failed first is thrown once everything is closed.
       let failure;
       for (const step of [
+        // (« Exporter tout seul ») The file of a bobine being written stops first, its temporary files with it: what
+        // was left to make is made at the next launch (lib/reel-export.mjs).
+        () => reels.close(),
         () => updates,
         // (0.6.463) The film being read, if one is: those waiting their turn are refused (filmOf).
         () => filmTurn,

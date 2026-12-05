@@ -128,41 +128,32 @@ const STUDIO_LAYOUT = `(async () => {
     },
     named = element => element ? element.getAttribute('class') || element.tagName : 'rien';
   function look(where) {
-    const out = desk()?.querySelector('.studio-block.is-output');
-    if (!out) return found.push(where + ' : pas de Sortie');
-    const top = out.getBoundingClientRect().top;
-    for (const [kind, label] of [['is-input', 'Entrée'], ['is-preview', 'Aperçu'], ['is-settings', 'Réglages']]) {
+    // (0.6.600, Studio et Bobine réunis) The panel of creation and the screen over the bobine, whole in the window; the
+    // bar of the screen in its block; the window of the Réglages whole in the window, never over « Créer ».
+    const reel = document.querySelector('#bobine-view .montage-timeline');
+    if (!reel) return found.push(where + ' : pas de bobine sous le Studio');
+    const top = reel.getBoundingClientRect().top;
+    for (const [kind, label] of [['is-input', 'de création'], ['is-preview', 'de l’écran']]) {
       const block = desk().querySelector('.studio-block.' + kind),
         over = block ? Math.round(block.getBoundingClientRect().bottom - top) : 0;
-      if (over > 0) found.push(where + ' : le bloc ' + label + ' passe ' + over + ' px sous la Sortie');
-      // (0.6.206) A block may still scroll in itself: the Réglages do at 1280 × 720 with three LoRAs added, or
-      // with the note of a model this computer cannot run (measured: 433 and 443 px for 407). Not refused here.
+      if (!block) found.push(where + ' : pas de bloc ' + label);
+      else if (over > 0) found.push(where + ' : le bloc ' + label + ' passe ' + over + ' px sous la bobine');
+      else if (block.scrollHeight > block.clientHeight + 1) found.push(where + ' : le bloc ' + label + ' défile');
     }
-    // (0.6.255) The actions of the take on the screen: a column 16 px after the right edge of the frame, at the
-    // height of its top, buttons of 54 at rest, whole in the block of the preview (captures B00 to B04).
-    const rail = desk().querySelector('.studio-frame-over > .studio-rail'),
-      frame = desk().querySelector('.studio-frame');
-    if (rail && frame) {
-      const own = rail.getBoundingClientRect(),
-        edge = frame.getBoundingClientRect(),
-        block = rail.closest('.studio-block')?.getBoundingClientRect();
-      if (Math.abs(own.left - edge.right - 16) > 1.5 || Math.abs(own.top - edge.top) > 1.5)
-        found.push(where + ' : la colonne des actions est à ' + Math.round(own.left - edge.right) + ' px du cadre et ' + Math.round(own.top - edge.top) + ' px sous son haut');
-      if ([...rail.children].some(button => Math.round(button.getBoundingClientRect().width) !== 54)) found.push(where + ' : un bouton de la colonne des actions n’a pas 54 px');
-      if (block && (own.right > block.right || own.bottom > block.bottom)) found.push(where + ' : la colonne des actions sort du bloc Aperçu');
-    }
-    // (0.6.206) The window of « Plus de réglages », when it is open: whole in the window, never over « Générer ».
+    const bar = desk().querySelector('.studio-screen-bar'),
+      screen = desk().querySelector('.studio-block.is-preview')?.getBoundingClientRect();
+    if (!bar) found.push(where + ' : pas de barre sous l’écran');
+    else if (screen && bar.getBoundingClientRect().bottom > screen.bottom + 1) found.push(where + ' : la barre sous l’écran sort de son bloc');
     const pane = desk().querySelector('.studio-more-window:popover-open');
     if (pane) {
       const box = pane.getBoundingClientRect(),
         go = desk().querySelector('.studio-go-group')?.getBoundingClientRect();
-      if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(where + ' : la fenêtre « Plus de réglages » sort de la fenêtre');
-      if (go && box.left < go.right && box.right > go.left && box.top < go.bottom && box.bottom > go.top) found.push(where + ' : la fenêtre « Plus de réglages » passe sur « Générer »');
-      if (pane.scrollHeight > pane.clientHeight + 1) found.push(where + ' : la fenêtre « Plus de réglages » défile (' + pane.scrollHeight + ' px pour ' + pane.clientHeight + ')');
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(where + ' : la fenêtre des réglages sort de la fenêtre');
+      if (go && box.left < go.right && box.right > go.left && box.top < go.bottom && box.bottom > go.top) found.push(where + ' : la fenêtre des réglages passe sur « Créer » (' + Math.round(box.bottom) + ' > ' + Math.round(go.top) + ')');
     }
     const page = document.documentElement;
     if (page.scrollHeight > innerHeight + 1 || page.scrollWidth > innerWidth + 1) found.push(where + ' : la page défile');
-    for (const control of desk().querySelectorAll('.studio-block:not(.is-output) :is(button, input, select, textarea, [tabindex="0"])')) {
+    for (const control of desk().querySelectorAll('.studio-block :is(button, input, select, textarea, [tabindex="0"])')) {
       const box = control.getBoundingClientRect();
       if (!box.width || !box.height || control.closest('[hidden]') || getComputedStyle(control).visibility === 'hidden') continue;
       let left = Math.max(box.left, 0), right = Math.min(box.right, innerWidth), upper = Math.max(box.top, 0), lower = Math.min(box.bottom, innerHeight);
@@ -199,18 +190,19 @@ const STUDIO_LAYOUT = `(async () => {
       const name = mode + ' · ' + (pick()?.selectedOptions[0]?.textContent ?? document.querySelector('#studio-view .studio-model-name')?.textContent ?? '');
       look(name);
       for (let added = 0; added < 3; added++) click('#studio-view .studio-lora-plus');
-      // (0.6.203) The list of « Ajouter », whole in the window with every model; the lyrics of a song open from it
-      // (their button « + Paroles » is gone). Closed again before the look: it lies above the page.
+      // (0.6.203) The list of « Ajouter », whole in the window with every model. (0.6.600, PlanVideo) Always its four
+      // choices, over the pieces, never over them. Closed again before the look: it lies above the page.
       const add = document.querySelector('#studio-view .studio-add-pick');
       if (add && !add.disabled) {
         add.click();
         const menu = document.querySelector('#studio-view .studio-add-menu'),
-          box = menu?.getBoundingClientRect();
+          box = menu?.getBoundingClientRect(),
+          names = [...(menu?.querySelectorAll('.glass-menu-item') ?? [])].map(item => item.firstElementChild?.textContent ?? '');
         if (!menu || menu.hidden || !box.height) found.push(name + ' : la liste « Ajouter » ne s’ouvre pas');
         else if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) found.push(name + ' : la liste « Ajouter » sort de la fenêtre');
-        const lyrics = [...(menu?.querySelectorAll('.glass-menu-item:not(.is-off)') ?? [])].find(item => item.firstElementChild?.textContent === 'Paroles');
-        if (lyrics) lyrics.click();
-        else add.click();
+        else if (names.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée') found.push(name + ' : la liste « Ajouter » a ' + names.join(', '));
+        else if (box.bottom > add.getBoundingClientRect().top + 1) found.push(name + ' : la liste « Ajouter » passe sur les pièces');
+        add.click();
         if (document.querySelector('#studio-view .studio-add-menu:not([hidden])')) found.push(name + ' : la liste « Ajouter » reste ouverte');
       }
       // (0.6.211, 0.6.521) No camera in that list any more, for any model (Wan 2.2 Caméra included): it is the block
@@ -274,7 +266,7 @@ const STUDIO_LAYOUT = `(async () => {
               over = go && pane.left < go.right && pane.right > go.left && pane.top < go.bottom && pane.bottom > go.top;
             if (pane.left < 0 || pane.top < 0 || pane.right > innerWidth || pane.bottom > innerHeight)
               say('la fenêtre de la boule sort de la fenêtre');
-            if (over) say('la fenêtre de la boule passe sur « Générer »');
+            if (over) say('la fenêtre de la boule passe sur « Créer »');
             if (column && pane.top < column.top - 1)
               say('la fenêtre de la boule monte ' + Math.round(column.top - pane.top) + ' px au-dessus de sa colonne');
             if (holder.scrollHeight > holder.clientHeight + 1) say('la fenêtre de la boule défile');
@@ -324,11 +316,11 @@ const STUDIO_LAYOUT = `(async () => {
         if (toggle()?.getAttribute('aria-checked') !== 'false') say('la Caméra ne se coupe pas');
       }
       // (0.6.206) « Plus de réglages » is a window, shown once the Studio is drawn: read then, with its fields
-      // (look), and closed again so that the next model is read as it opens.
+      // (look), and closed again so that the next model is read as it opens. (0.6.600) The window of the Réglages.
       const pill = () => document.querySelector('#studio-view .studio-more-pill');
       if (pill() && !pill().classList.contains('is-open')) pill().click();
       await new Promise(resolve => setTimeout(resolve, 0));
-      if (pill() && !document.querySelector('#studio-view .studio-more-window:popover-open')) found.push(name + ' : la fenêtre « Plus de réglages » ne s’ouvre pas');
+      if (pill() && !document.querySelector('#studio-view .studio-more-window:popover-open')) found.push(name + ' : la fenêtre des réglages ne s’ouvre pas');
       look(name + ', tout ouvert');
       if (pill()?.classList.contains('is-open')) pill().click();
     }
@@ -808,6 +800,35 @@ try {
     }
     if (done === false) problems.push([name, 'absent', 'l’élément de cette étape est introuvable']);
     else if (shown === false) problems.push([name, 'état', 'la page ne montre pas ce que cette étape attend']);
+    // (0.6.600) `MOODIX_CHECK_DEBUG=1`: what the page shows when a step fails, to understand it (never before a commit).
+    if (process.env.MOODIX_CHECK_DEBUG === '1' && (done === false || shown === false))
+      console.log('    [' + name + '] ' + (await js(`JSON.stringify({
+        view: document.body.dataset.view, chat: document.body.dataset.chat ?? '', screen: document.getElementById('atelier')?.dataset.screen,
+        mode: document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode,
+        tabs: [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join(),
+        lit: [...document.querySelectorAll('[data-ai-lit]')].map(host => host.dataset.aiLit).join(),
+        link: document.querySelector('#studio-view .studio-reel-link')?.textContent ?? '',
+        todo: document.querySelectorAll('#bobine-view .montage-piece.is-todo').length,
+        undo: document.querySelector('#bobine-fil .bobine-step')?.disabled,
+        prompt: Boolean(document.getElementById('studio-prompt')), folded: document.querySelector('#studio-view .studio-prompt-field')?.className ?? '',
+        explain: Boolean(document.querySelector('#studio-view .studio-explain')), head: Math.round(document.querySelector('#studio-view .studio-screen-head')?.getBoundingClientRect().height ?? -1),
+        notice: document.getElementById('notice')?.hidden === false ? document.getElementById('notice-text').textContent : '',
+        body: document.querySelector('#studio-body')?.firstElementChild?.className ?? '',
+        focus: (document.activeElement?.className || document.activeElement?.tagName || '') + ' | ' + (document.activeElement?.getAttribute?.('aria-label') ?? ''),
+        visible: Boolean(document.activeElement?.matches?.(':focus-visible')),
+        finish: Boolean(document.querySelector('#studio-view .studio-finish')),
+        bubble: document.getElementById('help-bubble')?.hidden === false ? document.getElementById('help-bubble').textContent : '',
+        boxes: Object.fromEntries([['bobineMic', '#bobine-view .bobine-ask-field .dictation-mic'], ['bobineSend', '#bobine-view .bobine-ask-send'], ['studioMic', '#studio-view .studio-enrich .dictation-mic'], ['wand', '#studio-view .studio-enrich-go'], ['go', '#studio-view .studio-go-group'], ['pane', '#studio-view .studio-settings-window'], ['mini', '.work-mini']].map(([key, at]) => { const r = document.querySelector(at)?.getBoundingClientRect(); return [key, r ? [r.left, r.top, r.width, r.height].map(Math.round).join(',') : null]; })),
+        mini: document.querySelector('.work-mini')?.className ?? '',
+        said: document.querySelector('#bobine-view .bobine-said')?.textContent.slice(0, 80) ?? '',
+        slot: document.querySelector('#bobine-view .bobine-ask-answer')?.hidden,
+        miniText: document.querySelector('.work-mini')?.textContent.replace(/\\s+/g, ' ').slice(0, 240) ?? '',
+        under: document.querySelector('#studio-view .studio-under')?.textContent.slice(0, 160) ?? '',
+        progress: document.getElementById('studio-progress')?.textContent ?? '',
+        goLabel: [...document.querySelectorAll('#studio-view .studio-go-glass button')].map(item => item.className + '=' + item.textContent.trim()).join(' / '),
+        strips: [...document.querySelectorAll('.dictation-strip')].map(strip => strip.className + ':' + strip.querySelectorAll('.dictation-bars > i').length + ':' + (strip.nextElementSibling?.className ?? '') + ':' + strip.getClientRects().length).join(' / '),
+        ask: document.querySelector('#bobine-view .bobine-ask-field')?.dataset.state + ':' + document.querySelector('#bobine-view .bobine-ask-send')?.dataset.tip + ':' + document.querySelector('#bobine-view .bobine-ask-words')?.getClientRects().length,
+      })`)));
   }
   const view = name => () => js(`document.body.dataset.view === ${JSON.stringify(name)}`);
   const dialog = name => () => js(`[...document.querySelectorAll('dialog[open]')].map(d => d.id).includes(${JSON.stringify(name)})`);
@@ -916,7 +937,8 @@ try {
       'démarrage : une touche avant la fin',
       async () => {
         await send('Page.reload');
-        await until(asked(`document.title.startsWith('Moodix · scène')`), 4000);
+        // The scene of the new page (the title of the page before was still there just after the reload).
+        await until(asked(`!!document.querySelector('moodix-scene') && document.title.startsWith('Moodix · scène')`), 4000);
         await js(`performance.mark('moodix:touche')`).catch(() => {});
         await key('Shift', 'ShiftLeft', 16);
         return true;
@@ -1235,23 +1257,25 @@ try {
         return !!line;
       })()`);
     }, view('chat'));
-    // Its picture where a take is small, « 3D » at its corner; its GLB in no image.
+    // Its picture where a take is small, the cube of its kind at its corner (0.6.600: « 3D » before); its GLB in no image.
     const small = (tile, mark) => `(() => {
       const tile = document.querySelector(${JSON.stringify(tile)}), shown = tile?.querySelector('img');
       return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/pictures\\//.test(shown.src)
-        && tile.querySelector(${JSON.stringify(mark)})?.textContent.trim() === '3D' && !tile.querySelector('video')
+        && tile.querySelector(${JSON.stringify(mark)}) && !tile.querySelector('video')
         && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
     })()`;
-    const sortie = `#studio-view .studio-item[data-media="object"]`;
-    await run('Studio : un objet 3D dans la Sortie, son image et « 3D »', () => click('#studio-open'), () =>
-      js(small(sortie, '.studio-item-meta')), { within: 5000 });
+    // (0.6.600, Studio et Bobine réunis) The takes of the project are in the Prises, at the right of the page.
+    const sortie = `#bobine-view .montage-take[data-kind="object"]`;
+    await run('Studio : un objet 3D dans les Prises, son image et son cube', () => click('#studio-open'), () =>
+      js(small(sortie, '.montage-take-kind use[href="#i-cube"]')), { within: 5000 });
     // (0.6.555, maquette objets-3d-30-11, proposition A) The page « Objet 3D », its last take on its screen: the
     // viewer drawn there (or its picture), the prompt greyed with its reason, one case « Image », « Finesse » in
     // three chips, « Normale » chosen; no word under 12 px but small capitals of 10.5; the page not scrolling and
     // the Sortie where it is in « Image », at the four sizes he works at.
+    // (0.6.600) « Rien ne change de place quand on change de type »: the panel of creation and the screen.
     const outBox = `(() => {
-      const out = document.querySelector('#studio-view .studio-block.is-output')?.getBoundingClientRect();
-      return out ? [out.left, out.top, out.width, out.height].map(Math.round).join() : 'rien';
+      const boxes = ['.studio-block.is-input', '.studio-block.is-preview'].map(at => document.querySelector('#studio-view ' + at)?.getBoundingClientRect());
+      return boxes.every(Boolean) ? boxes.flatMap(box => [box.left, box.top, box.width, box.height]).map(Math.round).join() : 'rien';
     })()`;
     const objectPage = `(() => {
       const view = document.getElementById('studio-view'), said = [],
@@ -1299,8 +1323,8 @@ try {
         return click('#studio-kinds .kind-tab[data-mode="object"]');
       }, async () => {
         const read = JSON.parse(await js(objectPage)), wanted = [...read.said];
-        // The Sortie where it is in « Image » (its left, top, width and height).
-        if (read.out !== inImage) wanted.push(`la Sortie bouge : ${inImage} en Image, ${read.out} ici`);
+        // The panel and the screen where they are in « Image » (their left, top, width and height).
+        if (read.out !== inImage) wanted.push(`le panneau ou l’écran bouge : ${inImage} en Image, ${read.out} ici`);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       });
@@ -1324,7 +1348,16 @@ try {
     })()`;
     let before = null;
     const rowsOf = `[...document.querySelectorAll('#media-metadata > *')].map(item => item.textContent).join(' | ')`;
-    const opening = () => click(`${sortie} .studio-item-pick`);
+    // (0.6.600) « Ouvrir » in the menu of its take (a right click on it in the Prises).
+    const opening = () =>
+      js(`(() => {
+        const tile = document.querySelector(${JSON.stringify(sortie)});
+        if (!tile) return false;
+        tile.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        const open = [...document.querySelectorAll('.studio-take-menu .glass-menu-item')].find(item => item.textContent === 'Ouvrir');
+        open?.click();
+        return Boolean(open);
+      })()`);
     await run('Fenêtre d’un objet 3D : la visionneuse dessinée, ses lignes', opening, async () => {
       before = JSON.parse((await until(() => js(canvas).then(seen => seen ?? false), 5000)) || 'null');
       if (!before || before.drawn < 300) {
@@ -1738,12 +1771,12 @@ try {
       const box = element => element?.getBoundingClientRect(),
         image = document.querySelector('#studio-view .studio-frame-result'),
         size = document.querySelector('#studio-view .studio-frame-size'),
-        compare = document.querySelector('#studio-view .studio-rail .output-action-compare'),
+        compare = document.querySelector('#studio-view .studio-bar-acts .output-action-compare'),
         loupe = document.querySelector('#studio-view .studio-loupe');
       return JSON.stringify({
         image: image && image.complete && image.naturalWidth ? [box(image).left, box(image).top, box(image).right, box(image).bottom] : null,
         size: size && !size.hidden ? [size.textContent, box(size).right, box(size).bottom, getComputedStyle(size).fontFamily] : null,
-        compare: compare && [compare.getAttribute('aria-pressed'), Math.round(box(compare).top - box(compare.previousElementSibling).bottom)],
+        compare: compare && [compare.getAttribute('aria-pressed'), Math.round(box(compare).left - box(compare.previousElementSibling).right)],
         loupe: loupe && !loupe.hidden ? [box(loupe).left, box(loupe).top, box(loupe).width, box(loupe).height, getComputedStyle(loupe).borderRadius,
           [...loupe.querySelectorAll('img')].map(item => item.getAttribute('src').includes(${JSON.stringify(takes.small)}) || item.getAttribute('src').includes('verification-small') ? 'avant' : 'après'),
           loupe.querySelector('img').style.width] : null,
@@ -1757,7 +1790,8 @@ try {
       async () => {
         await click('#studio-open');
         await wait(1200);
-        await js(`document.querySelectorAll('#studio-kinds .kind-tab, #studio-kinds button')[0]?.click()`);
+        // (0.6.600) Image: Vidéo is the first tab now.
+        await click('#studio-kinds .kind-tab[data-mode="image"]');
         // (Its file read: its size is that of the file.)
         await until(() => js(ready), 4000);
       },
@@ -1775,7 +1809,8 @@ try {
           wanted.push(`la taille n’est pas au coin de l’image (${Math.round(right)}, ${Math.round(bottom)})`);
         if (!/mono/i.test(seen.size[3])) wanted.push('la taille n’est pas en mono');
         if (seen.compare[0] !== 'true') wanted.push('« Comparer » n’est pas enfoncé au départ');
-        if (seen.compare[1] !== 16) wanted.push('« Comparer » n’est pas à 8 px de plus sous les actions : ' + seen.compare[1]);
+        // (0.6.600) In the bar under the screen, after the actions: beside them, never over them.
+        if (!(seen.compare[1] >= 0)) wanted.push('« Comparer » passe sur les actions : ' + seen.compare[1]);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -1835,7 +1870,7 @@ try {
     await run(
       'Studio : « Comparer » relâché, plus de loupe',
       async () => {
-        await click('#studio-view .studio-rail .output-action-compare');
+        await click('#studio-view .studio-bar-acts .output-action-compare');
         await pointer(middle().x + 4, middle().y + 4);
       },
       async () => (await look()) && !seen.loupe && seen.compare?.[0] === 'false',
@@ -1843,7 +1878,7 @@ try {
     await run(
       'Studio : « Comparer » de nouveau, la loupe revient, puis s’en va hors de l’image',
       async () => {
-        await click('#studio-view .studio-rail .output-action-compare');
+        await click('#studio-view .studio-bar-acts .output-action-compare');
         await pointer(middle().x, middle().y);
         const back = await until(() => js(lens), 2000);
         await pointer(5, 790);
@@ -1873,16 +1908,20 @@ try {
         desk = document.querySelector('#studio-view .studio-desk'),
         block = name => desk?.querySelector('.studio-block.' + name),
         win = document.querySelector('.work-mini');
-      if (!block('is-output') || !block('is-settings')) return ['pas de Studio'];
+      if (!block('is-input') || !block('is-preview')) return ['pas de Studio'];
+      // (0.6.600) In the Studio its pill at the bottom right, as on the page of the Bobine before: opened by its chevron
+      // to be read, folded again after.
+      const unfold = win && !win.hidden && win.classList.contains('is-folded');
+      if (unfold) win.querySelector('.work-mini-fold')?.click();
       const crosses = (one, other) =>
           Math.min(one.right, other.right) - Math.max(one.left, other.left) > 1 &&
           Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top) > 1,
         seen = element => element.getClientRects().length > 0,
         size = element => parseFloat(getComputedStyle(element).fontSize);
-      if (block('is-output').querySelector('.studio-item.is-queued'))
-        found.push('une vignette de la file dans la Sortie');
-      if (!win || win.hidden || !win.classList.contains('is-docked'))
-        return [...found, 'la file n’est pas sous les Réglages'];
+      if (document.querySelector('#bobine-view .montage-take.is-queued'))
+        found.push('une vignette de la file dans les Prises');
+      if (!win || win.hidden) return [...found, 'la file ne se voit pas'];
+      if (win.classList.contains('is-docked')) found.push('la file est encore posée sous des Réglages');
       // What it says, in its order: the title of each group, then its lines (one that failed: « Échec · », its prompt).
       const lines = [...win.querySelectorAll('.work-mini-queue-head, .work-mini-row')].map(part =>
           !part.matches('.work-mini-row')
@@ -1897,13 +1936,11 @@ try {
         over = win.classList.contains('is-over');
       if (own.left < -0.5 || own.top < -0.5 || own.right > innerWidth + 0.5 || own.bottom > innerHeight + 0.5)
         found.push('la file sort de la page');
-      // Over nothing of the Studio (opened over the Réglages where it has no room, the time to look at it).
+      // Over nothing of the panel of creation, the screen or « Créer » (it lies over the end of the bobine, in its corner).
       for (const [part, name] of [
-        [block('is-input'), 'l’Entrée'],
+        [block('is-input'), 'le panneau de création'],
         [block('is-preview'), 'l’écran'],
-        [block('is-output'), 'la Sortie'],
-        [over ? null : block('is-settings'), 'les Réglages'],
-        [desk.querySelector('.studio-go-group'), 'le groupe de « Générer »'],
+        [desk.querySelector('.studio-go-group'), 'le groupe de « Créer »'],
       ])
         if (part && seen(part) && crosses(own, part.getBoundingClientRect())) found.push('la file passe sur ' + name);
       const rows = [...win.querySelectorAll('.work-mini-rows')].filter(seen),
@@ -1919,7 +1956,7 @@ try {
       const resume = win.querySelector('.work-mini-resume'),
         resumed = ${JSON.stringify(resumed)};
       if (!resumed) {
-        if (resume) found.push('« Reprendre » dans la file posée sous les Réglages');
+        if (resume) found.push('« Reprendre » dans la file du Studio, que son bouton dit déjà');
       } else if (!resume || !seen(resume) || resume.textContent !== resumed)
         found.push('« ' + resumed + ' » ne se voit pas dans la file');
       else {
@@ -1951,6 +1988,7 @@ try {
       if (word !== named) found.push('« ' + word + ' » au lieu de « ' + named + ' »');
       const page = document.documentElement;
       if (page.scrollHeight > innerHeight + 1 || page.scrollWidth > innerWidth + 1) found.push('la page défile');
+      if (unfold) win.querySelector('.work-mini-fold')?.click();
       return found;
     })()`;
     const sized = (width, height) =>
@@ -1998,7 +2036,7 @@ try {
       ],
       start = text => text.slice(0, 24);
     await run(
-      'Studio : une prise en cours, « Générer ensuite » à la place de « Générer »',
+      'Studio : une prise en cours, « Créer ensuite » à la place de « Créer »',
       async () => {
         await sized(1440, 900);
         await click('#studio-open');
@@ -2011,13 +2049,13 @@ try {
       () =>
         js(`(() => {
           const go = document.querySelector('#studio-view .studio-go-glass.is-working.is-next .studio-go.is-next');
-          return go?.querySelector('.studio-go-label').textContent === 'Générer ensuite' &&
+          return go?.querySelector('.studio-go-label').textContent === 'Créer ensuite' &&
             go.querySelector('.studio-go-percent').textContent === '46 %';
         })()`),
       { within: 5000 },
     );
     await run(
-      'Studio : trois demandes en file, sous les Réglages, dans la fenêtre du bas à droite',
+      'Studio : trois demandes en file, dans la fenêtre du bas à droite',
       async () => {
         for (const text of three) {
           if (!(await write(text))) return false;
@@ -2026,24 +2064,25 @@ try {
           await wait(150);
         }
       },
-      () => over(['En attente · 3', ...three.map(start)], 'Générer ensuite'),
+      () => over(['En attente · 3', ...three.map(start)], 'Créer ensuite'),
     );
-    // (0.6.478) At 1280 × 720 the list is its title alone: its chevron opens it over the Réglages, Échap folds it.
+    // (0.6.478) At 1280 × 720 the list is its title alone: its chevron opens it, Échap folds it. (0.6.600) A pill in the
+    // corner of the page, as on the page of the Bobine before.
     const docked = `(() => {
       const win = document.querySelector('.work-mini');
-      if (!win || win.hidden) return '';
-      return [...win.classList].filter(name => /^is-(docked|folded|over)$/.test(name)).sort().join(' ');
+      if (!win || win.hidden) return 'hidden';
+      return [...win.classList].filter(name => /^is-(docked|folded)$/.test(name)).sort().join(' ');
     })()`;
     await run(
-      'Studio à 1280 × 720 : la file en une ligne, que son chevron ouvre par-dessus les Réglages',
+      'Studio à 1280 × 720 : la file en pastille, que son chevron ouvre',
       async () => {
         await sized(1280, 720);
-        if ((await until(async () => (await js(docked)) === 'is-docked is-folded', 2000)) === false) return false;
+        if ((await until(async () => (await js(docked)) === 'is-folded', 2000)) === false) return false;
         return tap('.work-mini-fold');
       },
       async () => {
-        if ((await until(async () => (await js(docked)) === 'is-docked is-over', 2000)) === false) return false;
-        const found = await js(look(['En attente · 3', ...three.map(start)], 'Générer ensuite'));
+        if ((await until(async () => (await js(docked)) === '', 2000)) === false) return false;
+        const found = await js(look(['En attente · 3', ...three.map(start)], 'Créer ensuite'));
         for (const what of found) problems.push([step, 'état', what + ' (1280 × 720, ouverte)']);
         return found.length === 0;
       },
@@ -2051,7 +2090,7 @@ try {
     await run(
       'Studio à 1280 × 720 : Échap replie la file',
       () => key('Escape', 'Escape', 27),
-      async () => (await js(docked)) === 'is-docked is-folded',
+      async () => (await js(docked)) === 'is-folded',
       { within: 1500 },
     );
     // (0.6.478) In the Chat at 1168 × 788 its window covered the end of the input and its button: its pill over it.
@@ -2085,7 +2124,7 @@ try {
       async () =>
         (await js(`document.querySelector('.work-mini .is-failed .work-mini-row-why')?.textContent`)) ===
           'Échec · Le modèle n’a pas pu être chargé.' &&
-        over(['En attente · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Générer ensuite'),
+        over(['En attente · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Créer ensuite'),
     );
     const paused = count =>
       `document.querySelectorAll('.work-mini .work-mini-rows.is-paused .work-mini-row').length === ${count}`;
@@ -2161,11 +2200,14 @@ try {
       async () => {
         if (!(await click('#studio-view .studio-clear'))) return false;
         await wait(100);
+        // (0.6.600) In the Studio the queue is a pill: its chevron opens it first.
+        if (await js(`Boolean(document.querySelector('.work-mini.is-folded'))`)) await tap('.work-mini-fold');
+        await wait(100);
         return tap('.work-mini .work-mini-row.is-failed .work-mini-row-del');
       },
       () =>
         js(`(document.querySelector('.work-mini')?.hidden ?? true) &&
-          document.querySelector('#studio-view .studio-go-label')?.textContent === 'Générer'`).then(
+          document.querySelector('#studio-view .studio-go-label')?.textContent === 'Créer'`).then(
           empty => empty && creation.asked.length === 3,
         ),
       { within: 1500 },
@@ -2185,6 +2227,128 @@ try {
    * lacks was said under the buttons (they stood 39.5 px higher than « Générer »), and, without that line, the screen
    * of « Le moteur démarre… » was 23 px taller than once the engine was ready.
    */
+  /**
+   * (0.6.602, l'atelier, étape 2) The pill of the conversation at the top left of the Studio and of the Archives (not in
+   * the Chat), the dictation beside it; its click opens the small window over the page, whole in the window at the four
+   * sizes, its head (name, « Ouvrir dans Chat », « Réduire »), its input that follows what is looked at; Échap folds it.
+   */
+  async function conversationCorner() {
+    const sizes = [
+      [1280, 720],
+      [1168, 788],
+      [1440, 900],
+      [1912, 948],
+    ];
+    const viewport = (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const corner = view => `(() => {
+      const pill = document.querySelector('#${view} .conv-corner > .conv-pill#agent-open'),
+        mic = pill?.parentElement.querySelector('.conv-dictate');
+      if (!pill || !mic || !pill.getClientRects().length) return 'pas de pastille';
+      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect();
+      if (a.left > 60 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
+      if (Math.round(a.height) !== 34 || Math.round(b.height) !== 34) return 'la pastille ou la dictée ne fait pas 34 px';
+      if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) return 'sans nom';
+      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
+      return '';
+    })()`;
+    await run(
+      'Conversation : la pastille et la dictée en haut à gauche du Studio et des Archives, pas dans le Chat',
+      async () => {
+        // (A window of a take left open by the steps before: closed, as Échap would.)
+        await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
+        await click('#studio-open');
+        await wait(600);
+        await click('#studio-kinds .kind-tab[aria-label="Image"]');
+        await wait(300);
+      },
+      async () => {
+        const wrong = [];
+        for (const [width, height] of sizes) {
+          await viewport(width, height);
+          await wait(250);
+          const said = await js(corner('atelier-agent'));
+          if (said) wrong.push(`Studio ${width} × ${height} : ${said}`);
+        }
+        await click('#library-open');
+        await wait(700);
+        const archives = await js(corner('library-agent'));
+        if (archives) wrong.push('Archives : ' + archives);
+        await click('#chat-open');
+        await wait(600);
+        if (await js(`Boolean(document.querySelector('#agent-open')?.getClientRects().length)`))
+          wrong.push('la pastille se voit dans le Chat');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    const opened = `(() => {
+      const panel = document.getElementById('chat-panel'), head = document.getElementById('conv-head');
+      if (document.body.dataset.chat !== 'open' || head.hidden) return 'fermée';
+      const box = panel.getBoundingClientRect();
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) return 'hors de la fenêtre';
+      if (box.width < 319 || box.height < 299) return 'trop petite';
+      const names = ['conv-title', 'conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
+        document.getElementById(id)?.textContent.trim());
+      if (names.join('|') !== document.getElementById('conv-title-text').textContent + '|Ouvrir dans Chat|Réduire') return 'en-tête : ' + names.join(', ');
+      if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'le choix du modèle dans la fenêtre';
+      if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
+      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
+      return '';
+    })()`;
+    await run(
+      'Conversation : la pastille ouvre la petite fenêtre, entière aux quatre tailles, « Que créer ? »',
+      async () => {
+        await click('#studio-open');
+        await wait(600);
+        return click('#agent-open');
+      },
+      async () => {
+        const wrong = [];
+        for (const [width, height] of sizes) {
+          await viewport(width, height);
+          await wait(250);
+          const said = await js(opened);
+          if (said) wrong.push(`${width} × ${height} : ${said}`);
+        }
+        await viewport(1280, 720);
+        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Que créer ?') wrong.push('le texte de la saisie');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
+    );
+    await run(
+      'Conversation : une prise cliquée, « Et l’image n ? » et son image à côté du micro',
+      () =>
+        js(`(() => {
+          const tile = [...document.querySelectorAll('#bobine-view .montage-take')].find(item => /, image$/.test(item.getAttribute('aria-label')));
+          tile?.click();
+          return Boolean(tile);
+        })()`),
+      // (A take of this copy may have no number: « Et l’image ? »; nor a thumbnail kept, its tile drawing its own: the
+      // picture beside the microphone is checked by tests/conversation-corner.mjs.)
+      () => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`),
+      { within: 1500 },
+    );
+    await run(
+      'Conversation : Échap replie la petite fenêtre, le focus sur la pastille',
+      async () => {
+        // (The input emptied first: a « # » typed there before opens the list of the references, which Échap closes
+        // first.)
+        await emptied('#prompt');
+        await js(`document.getElementById('prompt').focus()`);
+        // (Its bubble, shown at its focus, takes the first Échap: help-tips.mjs.)
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+      },
+      () =>
+        js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
+          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Que créer ?'`),
+      { within: 1500 },
+    );
+  }
   async function stillInPlace() {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -2196,34 +2360,33 @@ try {
             line = box('#studio-view .studio-under'),
             screen = box('#studio-view .studio-block.is-preview'),
             go = box('#studio-view .studio-go-group');
+          // (0.6.600) The takes of the project in the Prises at the right of the page; the line of a failure over the foot
+          // of the screen, never pushing anything.
           return JSON.stringify({
             go: tenth(go?.top),
-            sortie: tenth(box('#studio-view .studio-block.is-output')?.height),
+            sortie: tenth(box('#bobine-view .montage-takes')?.height),
             under: tenth(line?.height),
-            above: line?.bottom <= go?.top,
             // As wide as the block, its words cut there: as wide as they were, centred, a long failure went past both
             // edges of the block (seen while making 0.6.474).
             inside: line?.left >= screen?.left && line?.right <= screen?.right && line?.width >= 0.8 * screen?.width,
-            empty: Boolean(document.querySelector('#studio-view .studio-block.is-output .studio-empty-strip')),
+            empty: Boolean(document.querySelector('#bobine-view .montage-takes .montage-none')),
             error: document.querySelector('#studio-view .studio-under > .studio-error')?.textContent ?? '',
             scrolls: document.documentElement.scrollHeight > innerHeight + 1,
           });
         })()`),
       );
     let full = null;
-    /** What differs from the Sortie full and its « Générer », said; true when nothing does. */
+    /** What differs from the Prises full and its « Créer », said; true when nothing does. */
     const kept = (seen, where) => {
       const wanted = [];
-      if (!full?.go || !seen.go || !seen.sortie) wanted.push(where + ' : « Générer » ou la Sortie manque');
+      if (!full?.go || !seen.go || !seen.sortie) wanted.push(where + ' : « Créer » ou les Prises manquent');
       else {
         const moved = Math.round((seen.go - full.go) * 10) / 10;
-        if (Math.abs(moved) > 0.5) wanted.push(`${where} : « Générer » a bougé de ${moved} px`);
+        if (Math.abs(moved) > 0.5) wanted.push(`${where} : « Créer » a bougé de ${moved} px`);
         if (Math.abs(seen.sortie - full.sortie) > 0.5)
-          wanted.push(`${where} : la Sortie fait ${seen.sortie} px au lieu de ${full.sortie}`);
+          wanted.push(`${where} : les Prises font ${seen.sortie} px au lieu de ${full.sortie}`);
       }
-      if (seen.under !== 19) wanted.push(`${where} : la ligne au-dessus des boutons fait ${seen.under} px, pas 19`);
-      if (!seen.above) wanted.push(where + ' : la ligne n’est plus au-dessus de « Générer »');
-      if (!seen.inside) wanted.push(where + ' : la ligne au-dessus des boutons n’a pas la largeur du bloc de l’écran');
+      if (!seen.inside) wanted.push(where + ' : la ligne d’un échec n’a pas la largeur du bloc de l’écran');
       if (seen.scrolls) wanted.push(where + ' : la page défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
@@ -2263,7 +2426,7 @@ try {
         })()`);
       };
     await run(
-      'Studio : « Générer » et la Sortie d’un projet plein (1280 × 720)',
+      'Studio : « Créer » et les Prises d’un projet plein (1280 × 720)',
       async () => {
         await viewport(1280, 720);
         await click('#studio-open');
@@ -2272,13 +2435,13 @@ try {
       },
       async () => {
         full = await place();
-        if (full.go && full.sortie && !full.empty) return kept(full, 'Sortie pleine');
-        problems.push([step, 'état', 'la Sortie pleine manque : ' + JSON.stringify(full)]);
+        if (full.go && full.sortie && !full.empty) return kept(full, 'Prises pleines');
+        problems.push([step, 'état', 'les Prises pleines manquent : ' + JSON.stringify(full)]);
         return false;
       },
     );
     await run(
-      'Studio : un échec dit au-dessus des boutons, « Générer » ne bouge pas',
+      'Studio : un échec dit sous l’écran, « Créer » ne bouge pas',
       async () => {
         const set = await seed('-3');
         await write('Un phare dans la tempête, la nuit');
@@ -2289,7 +2452,7 @@ try {
       async () => {
         const seen = await place();
         if (seen.error) return kept(seen, 'après un échec');
-        problems.push([step, 'état', 'aucun échec dit au-dessus des boutons']);
+        problems.push([step, 'état', 'aucun échec dit sous l’écran']);
         return false;
       },
     );
@@ -2312,7 +2475,7 @@ try {
         return click('#studio-kinds .kind-tab[aria-label="Image"]');
       };
     await run(
-      'Studio : « Télécharger » à la place de « Générer », ce qui manque au-dessus (1280 × 720)',
+      'Studio : « Télécharger » à la place de « Créer », ce qui manque sous l’écran (1280 × 720)',
       async () => {
         studioGiven = absentStudio();
         await reopen();
@@ -2321,12 +2484,12 @@ try {
       async () => {
         const seen = await place(),
           said = await js(`document.querySelector('#studio-view .studio-under > .studio-absent-line')?.textContent ?? ''`);
-        if (!said) problems.push([step, 'état', 'ce qui manque n’est pas dans la ligne au-dessus des boutons']);
+        if (!said) problems.push([step, 'état', 'ce qui manque n’est pas dans la ligne sous l’écran']);
         return kept(seen, 'modèle absent') && Boolean(said);
       },
     );
     await run(
-      'Studio : le moteur qui démarre, son verre à la place de « Générer » (1280 × 720)',
+      'Studio : le moteur qui démarre, son verre à la place de « Créer » (1280 × 720)',
       async () => {
         studioGiven = startingStudio();
         await reopen();
@@ -2373,16 +2536,16 @@ try {
       },
     );
     await run(
-      'Studio : la Sortie d’un projet vide aussi haute, « Générer » à la même place (1280 × 720)',
+      'Studio : les Prises d’un projet vide aussi hautes, « Créer » à la même place (1280 × 720)',
       async () => {
         await viewport(1280, 720);
         await click('#studio-open');
         await wait(900);
         if (!(await project('Vérification vide'))) return false;
-        const empty = `Boolean(document.querySelector('#studio-view .studio-block.is-output .studio-empty-strip'))`;
+        const empty = `Boolean(document.querySelector('#bobine-view .montage-takes .montage-none'))`;
         return until(() => js(empty), 4000);
       },
-      async () => kept(await place(), 'Sortie vide'),
+      async () => kept(await place(), 'Prises vides'),
     );
     await run(
       'Studio : le prompt d’une conversation pas commencée reste quand son projet change',
@@ -2671,9 +2834,9 @@ try {
       },
       reason = 'Décrivez la boîte 1 pour générer',
       piece = "document.querySelector('#studio-view .studio-boxes')",
-      line = name =>
-        `[...document.querySelectorAll('#studio-view .studio-add-menu .glass-menu-item')].find(item => ` +
-        `item.firstElementChild?.textContent === ${JSON.stringify(name)})`;
+      // (0.6.600, his choice 10 of 04/12) « Boîtes » is a line of the window of the Réglages, no longer of « Ajouter ».
+      line = () => "document.querySelector('#studio-view .studio-boxes-set .studio-cran')",
+      settings = "document.querySelector('#studio-view .studio-settings-pick')";
     for (const [width, height] of [
       [1280, 720],
       [1440, 900],
@@ -2683,12 +2846,12 @@ try {
           ...(now.scrolls ? ['la page défile'] : []),
           ...(now.tiny.length ? ['texte sous 12 px : ' + now.tiny.join(', ')] : []),
           ...now.panes.filter(pane => !inside(pane.at, width, height)).map(pane => `« ${pane.name} » sort de la page`),
-          ...now.panes.filter(pane => over(pane.at, now.go?.at)).map(pane => `« ${pane.name} » passe sur « Générer »`),
+          ...now.panes.filter(pane => over(pane.at, now.go?.at)).map(pane => `« ${pane.name} » passe sur « Créer »`),
         ];
       let drawn = null,
         before = null;
       await stage(
-        'Studio : « Boîtes » posées depuis « Ajouter » sous MOSS Image' + at,
+        'Studio : « Boîtes » posées depuis les réglages sous MOSS Image' + at,
         async () => {
           await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
           const ready = await js(`(async () => {
@@ -2705,9 +2868,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 100));
             return true;
           })()`);
-          if (!ready || !(await tapOn("document.querySelector('#studio-view .studio-add-pick')"))) return false;
+          if (!ready || !(await tapOn(settings))) return false;
           await wait(150);
-          return tapOn(line('Boîtes'));
+          return tapOn(line());
         },
         async () => {
           const now = await seen(),
@@ -2722,7 +2885,7 @@ try {
         },
       );
       await stage(
-        'Studio : une boîte tracée d’un vrai geste, sa fenêtre à côté, « Générer » grisé' + at,
+        'Studio : une boîte tracée d’un vrai geste, sa fenêtre à côté, « Créer » grisé' + at,
         async () => {
           const { canvas } = await seen();
           if (!canvas) return false;
@@ -2747,7 +2910,7 @@ try {
               : ['la boîte n’est pas où la main l’a tracée : ' + JSON.stringify([box, drawn])]),
             ...(names.join() === 'Boîte 1' ? [] : ['la fenêtre de la boîte n’est pas ouverte : ' + names.join(', ')]),
             ...(now.focus === 'caption' ? [] : ['le focus n’est pas sur sa description : ' + now.focus]),
-            ...(now.go?.off && now.go.title === reason ? [] : ['« Générer » n’est pas grisé : ' + now.go?.title]),
+            ...(now.go?.off && now.go.title === reason ? [] : ['« Créer » n’est pas grisé : ' + now.go?.title]),
             ...common(now),
           ];
         },
@@ -2773,7 +2936,7 @@ try {
         },
       );
       await stage(
-        'Studio : la description tapée au clavier, « Générer » n’est plus grisé par la boîte' + at,
+        'Studio : la description tapée au clavier, « Créer » n’est plus grisé par la boîte' + at,
         async () => {
           await js(`document.querySelector('#studio-view .studio-box-window textarea[data-field="caption"]')?.focus()`);
           await send('Input.insertText', { text: 'A red hot-air balloon.' });
@@ -2781,7 +2944,7 @@ try {
         async () => {
           const now = await seen();
           return [
-            ...(now.go && now.go.title !== reason ? [] : ['« Générer » reste grisé par la boîte']),
+            ...(now.go && now.go.title !== reason ? [] : ['« Créer » reste grisé par la boîte']),
             ...(now.words === 'A red hot-air balloon.' ? [] : ['la boîte ne montre pas sa description : ' + now.words]),
             ...common(now),
           ];
@@ -2847,26 +3010,26 @@ try {
         },
       );
       await stage(
-        'Studio : la pièce retirée par sa croix, sa boîte gardée pour « Ajouter »' + at,
+        'Studio : la pièce retirée par sa croix, sa boîte gardée dans les réglages' + at,
         async () => {
           if (!(await tapOn(piece + "?.querySelector('.studio-slot-remove')"))) return false;
           await wait(150);
-          return tapOn("document.querySelector('#studio-view .studio-add-pick')");
+          return tapOn(settings);
         },
         async () => {
           const now = await seen(),
-            said = await js(`(${line('Boîtes')})?.querySelector('.glass-menu-note')?.textContent ?? ''`);
+            said = await js(`(${line()})?.parentElement?.querySelector('.glass-menu-note')?.textContent ?? ''`);
           return [
             ...(now.piece || now.canvas ? ['la pièce ou ses boîtes restent'] : []),
-            ...(said === '1 boîte gardée' ? [] : ['« Ajouter » ne dit pas la boîte gardée : ' + said]),
+            ...(said === '1 boîte gardée' ? [] : ['les réglages ne disent pas la boîte gardée : ' + said]),
             ...common(now),
           ];
         },
       );
       await stage(
-        'Studio : « Ajouter » remet la boîte, Suppr l’enlève, la pièce retirée' + at,
+        'Studio : les réglages remettent la boîte, Suppr l’enlève, la pièce retirée' + at,
         async () => {
-          if (!(await tapOn(line('Boîtes')))) return false;
+          if (!(await tapOn(line()))) return false;
           await wait(150);
           if ((await seen()).count !== '1') return false;
           await js(`document.querySelector('#studio-view .studio-layout.is-drawing .studio-layout-box')?.focus()`);
@@ -2883,31 +3046,28 @@ try {
     }
   }
   /**
-   * (0.6.261) The column of the actions, on an image in 16:9 at 1280 × 720 (no room at the right of its frame):
-   * unfolded, whole in the stage (over the frame by what lacks), each button where it was folded, under the pointer
-   * that came on it. At the keys: « Agrandir » pressed with Entrée keeps the focus (the Studio drawn again gave it to
-   * the page), Entrée again leaves its page; « Animer », greyed, is reached by Tab and says why.
+   * (0.6.261) The actions of the take on the screen, on an image in 16:9 at 1280 × 720. (0.6.600, EcranBarres) In the bar
+   * under the screen now, at its left, in icons: whole in the bar, each under the pointer that comes on it, the reading
+   * in the middle and the format at the right never over them. At the keys: « Agrandir » pressed with Entrée keeps the
+   * focus (the Studio drawn again gave it to the page), Entrée again leaves its page; « Animer », greyed, is reached by
+   * Tab and says why.
    */
   async function rail() {
-    // What cuts the column: the boxes of all that holds it and does not let what passes over it be seen (the stage,
-    // the block of the screen), as the pointer and the eye meet it.
     const measure = `(() => {
       const box = element => { const b = element.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; },
         frame = document.querySelector('#studio-view .studio-frame'),
-        rail = document.querySelector('#studio-view .studio-frame-over > .studio-rail'),
-        buttons = rail ? [...rail.children].filter(child => child.matches('.output-action')) : [],
-        cuts = [];
-      for (let parent = rail?.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-        const style = getComputedStyle(parent);
-        if (style.overflowX !== 'visible' || style.overflowY !== 'visible') cuts.push(box(parent));
-      }
-      const room = cuts.reduce((inner, [left, top, right, bottom]) => [Math.max(inner[0], left), Math.max(inner[1], top), Math.min(inner[2], right), Math.min(inner[3], bottom)], [-1e9, -1e9, 1e9, 1e9]);
-      return frame && buttons.length ? JSON.stringify({ stage: room, frame: box(frame), buttons: buttons.map(box), names: buttons.map(button => button.className) }) : null;
+        bar = document.querySelector('#studio-view .studio-screen-bar'),
+        acts = bar?.querySelector('.studio-bar-acts'),
+        buttons = acts ? [...acts.querySelectorAll('.output-action')] : [],
+        others = bar ? [...bar.querySelectorAll('.studio-transport button, .studio-tools button')] : [];
+      return frame && bar && buttons.length
+        ? JSON.stringify({ bar: box(bar), frame: box(frame), buttons: buttons.map(box), others: others.map(box), names: buttons.map(button => button.className) })
+        : null;
     })()`;
-    const ready = `(() => { const image = document.querySelector('#studio-view .studio-frame-result'); return Boolean(image?.complete && image.naturalWidth === 1344 && document.querySelectorAll('#studio-view .studio-rail > .output-action').length >= 2); })()`;
+    const ready = `(() => { const image = document.querySelector('#studio-view .studio-frame-result'); return Boolean(image?.complete && image.naturalWidth === 1344 && document.querySelectorAll('#studio-view .studio-bar-acts .output-action').length >= 2); })()`;
     let rest = null;
     await run(
-      'Studio : une image en 16:9, sa colonne au repos (1280 × 720)',
+      'Studio : une image en 16:9, ses actions sous l’écran (1280 × 720)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         // Its menu lists the conversations once it has read them: opened if it is not, its line clicked once it is there.
@@ -2933,46 +3093,36 @@ try {
         rest = JSON.parse((await js(measure)) ?? 'null');
         const wanted = [];
         if (!rest) return false;
-        // In 16:9 (its format, 1344 × 768 near it), with no room at its right for the column unfolded (else this step
-        // proves nothing).
-        const [left, top, right, bottom] = rest.frame,
-          shape = (right - left) / (bottom - top);
-        if (Math.abs(shape - 16 / 9) > 0.02) wanted.push(`le cadre n’est pas en 16:9 (${Math.round(right - left)} × ${Math.round(bottom - top)})`);
-        if (rest.stage[2] - rest.buttons[0][0] >= 112) wanted.push('la scène a la place de la colonne dépliée à droite du cadre : rien à vérifier');
-        if (!rest.buttons.every(([from, , to]) => Math.round(to - from) === 54)) wanted.push('la colonne au repos n’a pas ses boutons de 54 px');
+        const [left, top, right, bottom] = rest.bar,
+          over = (a, b) => a[0] < b[2] - 0.5 && a[2] > b[0] + 0.5 && a[1] < b[3] - 0.5 && a[3] > b[1] + 0.5;
+        rest.buttons.forEach((button, index) => {
+          if (button[0] < left - 0.5 || button[1] < top - 0.5 || button[2] > right + 0.5 || button[3] > bottom + 0.5) wanted.push(`l’action ${index + 1} sort de la barre`);
+          if (Math.round(button[2] - button[0]) < 28) wanted.push(`l’action ${index + 1} fait moins de 28 px`);
+          if (rest.others.some(other => over(button, other))) wanted.push(`l’action ${index + 1} passe sur la lecture ou le format`);
+        });
+        if (rest.bar[1] < rest.frame[3] - 0.5) wanted.push('la barre passe sur le cadre');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
     );
     if (!rest) return;
     const pointer = (x, y) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }),
-      centre = ([left, top, right, bottom]) => ({ x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) }),
-      last = rest.buttons.length - 1;
+      centre = ([left, top, right, bottom]) => ({ x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2) });
     await run(
-      'Studio : la colonne dépliée tient dans la scène, chaque bouton sous le pointeur venu sur lui',
+      'Studio : chaque action sous le pointeur venu sur elle',
       async () => {
-        const { x, y } = centre(rest.buttons[last]);
-        await pointer(rest.frame[2] - 40, y);
+        const { x, y } = centre(rest.buttons[0]);
         await pointer(x, y);
-        await wait(500);
+        await wait(300);
       },
       async () => {
-        const open = JSON.parse((await js(measure)) ?? 'null'),
-          wanted = [];
-        if (!open) return false;
-        const [left, top, right, bottom] = open.stage;
-        open.buttons.forEach((button, index) => {
-          if (Math.round(button[2] - button[0]) !== 112) wanted.push(`le bouton ${index + 1} déplié fait ${Math.round(button[2] - button[0])} px de large`);
-          if (button[0] < left - 0.5 || button[1] < top - 0.5 || button[2] > right + 0.5 || button[3] > bottom + 0.5) wanted.push(`le bouton ${index + 1} déplié sort de la scène`);
-          if (Math.abs(button[1] - rest.buttons[index][1]) > 0.5 || Math.abs(button[3] - rest.buttons[index][3]) > 0.5) wanted.push(`le bouton ${index + 1} a bougé en hauteur en se dépliant`);
-        });
-        // What the pointer meets at the middle of each button folded, now unfolded: that button.
-        const met = await js(`JSON.stringify(${JSON.stringify(rest.buttons.map(centre))}.map(({ x, y }, index) => {
-          const hit = document.elementFromPoint(x, y)?.closest('.output-action'),
-            all = [...document.querySelectorAll('#studio-view .studio-frame-over > .studio-rail > .output-action')];
-          return hit === all[index];
-        }))`);
-        JSON.parse(met).forEach((same, index) => same || wanted.push(`sous le pointeur venu sur le bouton ${index + 1}, un autre bouton une fois déplié`));
+        const wanted = [],
+          met = await js(`JSON.stringify(${JSON.stringify(rest.buttons.map(centre))}.map(({ x, y }, index) => {
+            const hit = document.elementFromPoint(x, y)?.closest('.output-action'),
+              all = [...document.querySelectorAll('#studio-view .studio-bar-acts .output-action')];
+            return hit === all[index];
+          }))`);
+        JSON.parse(met).forEach((same, index) => same || wanted.push(`sous le pointeur venu sur l’action ${index + 1}, autre chose`));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -2983,7 +3133,7 @@ try {
       async () => {
         await pointer(5, 715);
         // On it by the keys (Maj+Tab, then Tab): a focus of the keyboard (:focus-visible), as a person gives it.
-        await js(`document.querySelector('#studio-view .studio-rail > .output-action-upscale').focus()`);
+        await js(`document.querySelector('#studio-view .studio-bar-acts .output-action-upscale').focus()`);
         await key('Tab', 'Tab', 9, 8);
         await key('Tab', 'Tab', 9);
         const [name, , visible] = JSON.parse(await js(focused));
@@ -3005,9 +3155,8 @@ try {
           const view = document.querySelector('#studio-view'),
             style = element => getComputedStyle(element),
             box = element => element.getBoundingClientRect(),
-            note = view.querySelector('.studio-finish-note'),
-            room = view.querySelector('.studio-block.is-settings'),
-            out = view.querySelector('.studio-block.is-output');
+            // (0.6.600) In the window of the Réglages, shut: read without their boxes.
+            note = view.querySelector('.studio-finish-note');
           return JSON.stringify({
             chips: [...view.querySelectorAll('.studio-finish-chip')].map(chip => ({
               name: chip.textContent.trim(),
@@ -3019,7 +3168,7 @@ try {
               why: chip.dataset.tip || chip.title,
             })),
             size: view.querySelector('.studio-finish-result')?.textContent ?? '',
-            note: note && { text: note.textContent, font: parseFloat(style(note).fontSize), high: box(note).height, left: box(note).left - box(room).left, right: box(room).right - box(note).right, above: box(out).top - box(note).bottom },
+            note: note && { text: note.textContent, font: parseFloat(style(note).fontSize) },
             go: view.querySelector('.studio-go')?.getAttribute('aria-disabled') ?? null,
           });
         })()`),
@@ -3038,8 +3187,6 @@ try {
       if (!read.note || read.note.text !== why) wanted.push('la raison écrite sous la taille (lu : ' + (read.note?.text ?? 'rien') + ')');
       else {
         if (read.note.font < 12) wanted.push('la raison en 12 px au moins (lu : ' + read.note.font + ')');
-        if (!(read.note.high > 0) || read.note.left < 0 || read.note.right < 0) wanted.push('la raison entière dans les Réglages');
-        if (read.note.above < 0) wanted.push('la raison au-dessus de la Sortie');
       }
       if (read.go === 'true') wanted.push('« Agrandir » allumé');
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -3093,10 +3240,10 @@ try {
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return Math.round(a.width) === 34 && Math.round(a.height) === 34 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
-    await run('Dictée : le micro de la Bobine, entre sa demande et sa flèche', () => click('#bobine-open'), () =>
+    await run('Dictée : le micro de la Bobine, entre sa demande et sa flèche', () => click('#studio-open'), () =>
       js(`(() => {
         const box = document.querySelector('#bobine-view .bobine-ask-field'), parts = box ? [...box.children] : [], at = parts.findIndex(part => part.matches('.dictation-mic.in-bobine'));
-        if (document.body.dataset.view !== 'bobine' || at < 1 || !parts[at - 1].matches('.bobine-ask-words') || !parts[at + 1]?.matches('.bobine-ask-send')) return false;
+        if (document.body.dataset.view !== 'studio' || at < 1 || !parts[at - 1].matches('.bobine-ask-words') || !parts[at + 1]?.matches('.bobine-ask-send')) return false;
         const a = parts[at].getBoundingClientRect(), b = parts[at + 1].getBoundingClientRect();
         // (0.6.460, Bobine Pro, B06) 30 px, as its arrow.
         return Math.round(a.width) === 30 && Math.round(a.height) === 30 && ${beside('a', 'b')} && parts[at].getAttribute('aria-disabled') === 'true';
@@ -3209,9 +3356,9 @@ try {
       // (0.6.514) Its arrow lit while it listens: a press would end it, then ask (askPressed).
       'Dictée (Bobine) : sa bande à la place de la demande, la flèche transcrit et envoie',
       async () => {
-        if (!(await click('#bobine-open'))) return false;
-        // (The Bobine shown a moment after its click.)
-        if ((await until(() => js(`document.body.dataset.view === 'bobine' && Boolean(document.querySelector(${said(bobineMic)})?.getClientRects().length)`), 2500)) !== true) return false;
+        if (!(await click('#studio-open'))) return false;
+        // (The Bobine shown a moment after its click: under the Studio since 0.6.600, its demand in the fil.)
+        if ((await until(() => js(`document.body.dataset.view === 'studio' && Boolean(document.querySelector(${said(bobineMic)})?.getClientRects().length)`), 2500)) !== true) return false;
         if (!(await emptied('#bobine-view .bobine-ask-words'))) return false;
         return tap(bobineMic);
       },
@@ -3280,14 +3427,15 @@ try {
       studio = { urlPattern: '*/api/studio', requestStage: 'Request' };
     await run('Dictée : le micro du Studio, à gauche de la baguette', () => click('#studio-kinds .kind-tab[aria-label="Image"]'), () =>
       js(`(() => {
-        const row = document.querySelector('#studio-view .studio-prompt-field.has-enrich > .studio-enrich'), mic = row?.firstElementChild, wand = row?.lastElementChild;
+        const row = document.querySelector('#studio-view .studio-prompt-field.has-enrich .studio-prompt-foot > .studio-enrich'), mic = row?.firstElementChild, wand = row?.lastElementChild;
         if (!mic?.matches('.dictation-mic.in-studio') || !wand?.matches('.studio-enrich-go')) return false;
         const a = mic.getBoundingClientRect(), b = wand.getBoundingClientRect();
-        return Math.round(a.width) === 36 && Math.round(a.height) === 36 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
+        // (0.6.600) 30 px, at the foot of the prompt, as the wand.
+        return Math.round(a.width) === 30 && Math.round(a.height) === 30 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
     await run('Dictée : seule dans Son, sans baguette', () => click('#studio-kinds .kind-tab[aria-label="Son"]'), () =>
       js(`(() => {
-        const field = document.querySelector('#studio-view .studio-prompt-field'), row = field?.querySelector(':scope > .studio-enrich');
+        const field = document.querySelector('#studio-view .studio-prompt-field'), row = field?.querySelector('.studio-prompt-foot > .studio-enrich');
         return Boolean(field?.classList.contains('has-enrich') && row?.children.length === 1 && row.firstElementChild.matches('.dictation-mic.in-studio') && !document.querySelector('#studio-view .studio-enrich-go'));
       })()`), { within: 2000 });
     dictationSaid = 'il répare son filet sur le port.';
@@ -3296,7 +3444,7 @@ try {
     // (0.6.455) A beep of the browser's microphone heard first (a bar raised), as in the chat: it comes every half
     // second, and the half second listened to could end just before it (« Le micro n'a rien entendu »).
     await run(
-      'Dictée (Studio) : sa bande dans le coin du prompt, Générer et la baguette attendent',
+      'Dictée (Studio) : sa bande au-dessus du pied du prompt, Créer et la baguette attendent',
       async () => {
         if (!(await click('#studio-kinds .kind-tab[aria-label="Image"]'))) return false;
         if ((await until(() => js(`Boolean(document.querySelector(${said(mic)})?.getClientRects().length)`), 2000)) !== true) return false;
@@ -3306,11 +3454,12 @@ try {
       },
       () =>
         js(`(() => {
-          const field = document.querySelector('#studio-view .studio-prompt-field.is-dictating'), strip = field?.querySelector(':scope > .dictation-strip.in-studio'), corner = field?.querySelector(':scope > .studio-enrich'),
+          const field = document.querySelector('#studio-view .studio-prompt-field.is-dictating'), strip = field?.querySelector(':scope > .dictation-strip.in-studio'), corner = field?.querySelector('.studio-prompt-foot > .studio-enrich'),
             wand = corner?.querySelector('.studio-enrich-go'), mic = corner?.querySelector('.dictation-mic'), go = document.querySelector('#studio-view .studio-go');
           if (!strip?.getClientRects().length || !wand || !mic || !go) return false;
           const a = strip.getBoundingClientRect(), b = corner.getBoundingClientRect(), box = field.getBoundingClientRect(), bars = [...strip.querySelectorAll('.dictation-bars > i')];
-          return bars.length === 16 && bars.some(bar => parseFloat(bar.style.height) > 4) && ${beside('a', 'b')} && a.left > box.left && wand.disabled && (wand.dataset.tip || wand.title) === ${said(DICTATING)} &&
+          // (0.6.600) Over the foot of the prompt, at its left: the micro and the wand under it, « Créer » at the right.
+          return bars.length === 16 && bars.some(bar => parseFloat(bar.style.height) > 4) && a.bottom <= b.top && a.left > box.left && a.right <= box.right && wand.disabled && (wand.dataset.tip || wand.title) === ${said(DICTATING)} &&
             go.disabled && (go.dataset.tip || go.title) === ${said(DICTATING)} && mic.classList.contains('is-listening') && document.getElementById('studio-prompt').placeholder === ${said(LISTEN_PLACEHOLDER)};
         })()`),
       { within: 4000 },
@@ -3429,8 +3578,11 @@ try {
   // tracks, the photos first, each whole in the timeline; « À créer » always there; nothing to export yet,
   // in the fil beside the project. Then the Studio again, in its three modes. (0.6.516) Three tracks: one « Audio »
   // (« Piste audio 1 » and « 2 » before), the timeline lower by as much.
-  await run('Bobine', () => click('#bobine-open'), () =>
-    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'bobine' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(); return blocks.length === 4 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(desk.querySelector('.bobine-create .bobine-go-main')) && document.querySelector('#bobine-fil .montage-export')?.disabled === true && Boolean(document.querySelector('#bobine-thread > #thread:not([hidden])')) && document.getElementById('bobine-open').getAttribute('aria-current') === 'page' && desk.querySelector('.montage-frame').getBoundingClientRect().height > 80 && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
+  // (0.6.600, Studio et Bobine réunis) The bobine under the Studio: its Prises at the right, its screen in the place of
+  // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
+  // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
+  await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
+    js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.every(block => { const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 3 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'photos' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.textContent === 'Vidéo' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && !desk.querySelector('.bobine-create') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)') && Boolean(document.querySelector('#bobine-thread > #thread:not([hidden])')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
   // may have no engine to read one); dropped on the track of the takes, nothing. No take, no sound laid.
@@ -3464,19 +3616,29 @@ try {
     // (The refusal of the server is what the step asks for: not an error of the page.)
     })()`), { within: 8000, allowed: /\/api\/montages\/import-sound$/ });
   await click('#notice-close');
-  // (0.6.162) What is asked to Moodix AI. (0.6.456, Bobine Pro, B01) Above « Créer », the width of « À créer »:
-  // its field 44 px high, one line at rest, as at 1280 wide (under the preview, it went on two lines there);
-  // written in, its arrow lights up. Nothing is asked here.
-  await run('Bobine : demander à Moodix AI', () =>
-    js(`(() => { const field = document.querySelector('#bobine-view .bobine-ask-words'); if (!field) return; field.value = 'Invente la suite.'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`), () =>
-    js(`(() => { const panel = document.querySelector('#bobine-view .bobine-create'), box = panel?.querySelector('.bobine-ask-field'), field = box?.querySelector('.bobine-ask-words'), send = box?.querySelector('.bobine-ask-send'), go = panel?.querySelector('.bobine-go'); if (!box || !field || !send || !go || document.querySelector('#bobine-view .montage-transport .bobine-ask')) return false; const at = box.getBoundingClientRect(), button = go.getBoundingClientRect(), column = panel.getBoundingClientRect(); return box.dataset.state === 'typed' && !send.disabled && at.bottom <= button.top && at.left >= column.left && at.right <= column.right && at.width > 250 && at.height >= 42 && at.height <= 46 && at.bottom <= innerHeight + 1; })()`), { within: 1500 });
-  // (0.6.210, LOTS.md, lot 13) A take to create, laid by a click in the void of the takes: its line of « À créer »
-  // shows its pieces, whose list opens whole in the window, one of our lists of glass; at 1280 × 720 « À créer »
-  // does not scroll and the page neither. Then the list closed and the take taken back (« Annuler »): the bobine
-  // as it was for what follows. (0.6.462, Bobine Pro, B05) Its start and its end empty, in dashes, 40 × 30 without
-  // their words in this low window, then « + » 28 × 30; in its list a subject too (LTX 2.5 takes two).
+  // (0.6.162) What is asked to Moodix AI. (0.6.600, his choice 9 of 04/12) In the middle of the fil until the conversation
+  // is everywhere: one line, written in, its arrow lights up. Nothing is asked here.
+  await run('Bobine : demander à Moodix AI, dans le fil', () =>
+    js(`(() => { const field = document.querySelector('#bobine-fil .bobine-ask-words'); if (!field) return; field.value = 'Invente la suite.'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`), () =>
+    js(`(() => { const box = document.querySelector('#bobine-fil .bobine-ask-field'), field = box?.querySelector('.bobine-ask-words'), send = box?.querySelector('.bobine-ask-send'), fil = document.getElementById('bobine-fil'); if (!box || !field || !send || !fil) return false; const at = box.getBoundingClientRect(), row = fil.getBoundingClientRect(); return box.dataset.state === 'typed' && !send.disabled && at.top >= row.top - 1 && at.bottom <= row.bottom + 1 && at.width > 150 && at.height <= 36 && at.right <= innerWidth; })()`), { within: 1500 });
+  // (0.6.210, LOTS.md, lot 13) A take to create, laid by a click in the void of the track « Vidéo ». (0.6.600, lot 4) Set
+  // in the panel of creation at once, its link at the left of the line of the model (« ↳ Début de la bobine »), the bobine
+  // on the screen; « + » opens its four choices whole in the window, over the pieces, « Vidéo d’entrée » greyed (LTX 2.5
+  // takes no video); the panel and the page not scrolling.
+  const bound = `(() => {
+    const link = document.querySelector('#studio-view .studio-reel-link'), panel = document.querySelector('#studio-view .studio-block.is-input'),
+      menu = document.querySelector('#studio-view .studio-add-menu'), add = document.querySelector('#studio-view .studio-add-pick');
+    if (!link || !panel || !add) return false;
+    const box = menu?.getBoundingClientRect(), items = [...(menu?.querySelectorAll('.glass-menu-item') ?? [])];
+    return JSON.stringify({
+      link: link.textContent, screen: document.getElementById('atelier').dataset.screen, mode: document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode,
+      open: Boolean(menu?.matches(':popover-open')), inside: Boolean(box) && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && box.bottom <= add.getBoundingClientRect().top + 1,
+      items: items.map(item => item.firstElementChild?.textContent + (item.getAttribute('aria-disabled') === 'true' ? ' (grisé)' : '')),
+      scrolls: panel.scrollHeight > panel.clientHeight + 1 || document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1,
+    });
+  })()`;
   await run(
-    'Bobine : une prise à créer, ses pièces (1280 × 720)',
+    'Bobine : une prise à créer, réglée à gauche, ses pièces (1280 × 720)',
     async () => {
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
       await wait(300);
@@ -3485,76 +3647,66 @@ try {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-      await wait(400);
-      return click('#bobine-view .bobine-line .bobine-piece-add');
+      await wait(500);
+      return click('#studio-view .studio-add-pick');
     },
-    () =>
-      js(`(() => {
-        const view = document.getElementById('bobine-view'), lines = view.querySelectorAll('.bobine-line'), list = view.querySelector('.bobine-lines'), add = lines[0]?.querySelector('.bobine-piece-add'), menu = view.querySelector('.bobine-piece-menu');
-        if (lines.length !== 1 || !add || !menu?.matches(':popover-open')) return false;
-        const box = menu.getBoundingClientRect(), items = [...menu.querySelectorAll('.glass-menu-item')], field = lines[0].querySelector('textarea').getBoundingClientRect(), go = view.querySelector('.bobine-go').getBoundingClientRect(),
-          holes = [...lines[0].querySelectorAll('.bobine-piece.is-empty > .bobine-piece-box')].map(hole => hole.getBoundingClientRect()), plus = add.getBoundingClientRect();
-        // (0.6.505) The card whole in its list to half a pixel: with the model to download said above « Créer », it
-        // went 1,7 px beyond it, which scrollHeight, rounded, did not tell.
-        const card = lines[0].getBoundingClientRect(), room = list.getBoundingClientRect();
-        if (card.top < room.top - 0.5 || card.bottom > room.bottom + 0.5) return false;
-        return list.scrollHeight <= list.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1 &&
-          box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && items.length === 5 && items.filter(item => item.getAttribute('aria-disabled') === 'true').length === 2 &&
-          holes.length === 2 && holes.every(hole => Math.round(hole.width) === 40 && Math.round(hole.height) === 30) && !lines[0].querySelector('.bobine-piece-word')?.getClientRects().length &&
-          add.getAttribute('aria-expanded') === 'true' && Math.round(plus.height) === 30 && Math.round(plus.width) === 28 && field.bottom <= go.top && lines[0].querySelector('.bobine-line-middle').getAttribute('aria-label') === 'Nouvelle prise';
-      })()`),
-    { within: 2500 },
+    async () => {
+      const seen = JSON.parse((await until(() => js(bound), 2500)) || 'null'),
+        wanted = [];
+      if (!seen) return false;
+      if (seen.link !== '↳ Début de la bobine') wanted.push('son lien : ' + seen.link);
+      if (seen.screen !== 'reel' || seen.mode !== 'video') wanted.push(`l’écran ${seen.screen}, le type ${seen.mode}`);
+      if (!seen.open || !seen.inside) wanted.push('la liste « + » n’est pas ouverte entière au-dessus des pièces');
+      if (seen.items.join('|') !== 'Image de début|Image de fin|Référence|Vidéo d’entrée (grisé)') wanted.push('ses choix : ' + seen.items.join(', '));
+      if (seen.scrolls) wanted.push('le panneau ou la page défile');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    },
   );
-  // (0.6.463) At 1168 × 788, the size of his window: the list closed, the row of the preview whole (« Plein écran » was out
-  // of sight, the format cut: it leaves its size out there), the card of « À créer » whole in its list with the model said
-  // missing in one line (the low windows of the Bobine go to 800 px: at 760, the card with its words did not fit), the
-  // page not scrolling.
+  // (0.6.463) At 1168 × 788, the size of his window: the list closed, the row of the screen of the bobine whole (« Plein
+  // écran » was out of sight, the format cut), the page not scrolling.
   await run(
     'Bobine : 1168 × 788',
     async () => {
-      await click('#bobine-view .bobine-line .bobine-piece-add');
+      await click('#studio-view .studio-add-pick');
       await send('Emulation.setDeviceMetricsOverride', { width: 1168, height: 788, deviceScaleFactor: 1, mobile: false });
       await wait(300);
       return true;
     },
     () =>
       js(`(() => {
-        const view = document.getElementById('bobine-view'), row = view.querySelector('.montage-transport'), list = view.querySelector('.bobine-lines'), line = view.querySelector('.bobine-line');
+        const view = document.getElementById('bobine-view'), row = view.querySelector('.montage-transport');
         const face = row?.querySelector('button.montage-format'), full = row?.querySelector('.montage-full');
         // (0.6.519) The resolution beside the format, between it and « Plein écran », whole too.
         const res = row?.querySelector('button.montage-resolution');
-        if (!row || !list || !line || !face || !res || !full || view.querySelector('.bobine-piece-menu')) return false;
-        const edge = row.getBoundingClientRect(), at = full.getBoundingClientRect(), shown = face.getBoundingClientRect(), box = line.querySelector('.bobine-piece-box')?.getBoundingClientRect();
-        const beside = res.getBoundingClientRect();
-        return at.right <= edge.right - 15 && shown.right <= beside.left && beside.right <= at.left &&
-          row.scrollWidth <= row.clientWidth + 1 &&
-          !face.querySelector('.glass-select-more')?.getClientRects().length &&
-          list.scrollHeight <= list.clientHeight + 1 && Math.round(box?.height ?? 0) === 30 && document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+        if (!row || !face || !res || !full || document.querySelector('#studio-view .studio-add-menu:popover-open')) return false;
+        const edge = row.getBoundingClientRect(), at = full.getBoundingClientRect(), shown = face.getBoundingClientRect();
+        const beside = res.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input');
+        return at.right <= edge.right - 10 && shown.right <= beside.left && beside.right <= at.left &&
+          row.scrollWidth <= row.clientWidth + 1 && panel.scrollHeight <= panel.clientHeight + 1 &&
+          document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
       })()`),
     { within: 2500 },
   );
   await run(
-    'Bobine : la liste refermée, la prise retirée',
+    'Bobine : la prise retirée par « Annuler », le panneau libre',
     async () => {
-      // (0.6.463) Closed already at 1168 × 788 (the step before): « + » pressed only if its list is open.
-      if (await js(`Boolean(document.querySelector('#bobine-view .bobine-piece-menu'))`)) await click('#bobine-view .bobine-line .bobine-piece-add');
-      await wait(200);
       const undone = await click('#bobine-fil .bobine-step[aria-label="Annuler (Ctrl+Z)"]');
       await size(1280);
       return undone;
     },
-    () => js(`!document.querySelector('#bobine-view .bobine-piece-menu') && !document.querySelector('#bobine-view .bobine-line') && document.querySelector('#bobine-fil .montage-export')?.disabled === true`),
+    () => js(`!document.querySelector('#studio-view .studio-reel-link') && !document.querySelector('#bobine-view .montage-piece.is-todo') && !document.querySelector('#bobine-fil :is(.montage-export, .bobine-save)')`),
     { within: 2500 },
   );
   // (0.6.555) And « Objet 3D » (TRELLIS).
   await run('Studio : Image, Vidéo, Son', () => click('#studio-open'), () =>
-    js(`document.body.dataset.view === 'studio' && [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join() === 'image,video,audio,object' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' && !document.querySelector('#studio-view .bobine-desk')`), { within: 1500 });
+    js(`document.body.dataset.view === 'studio' && [...document.querySelectorAll('#studio-kinds .kind-tab')].map(tab => tab.dataset.mode).join() === 'video,image,audio,object' && document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' && !document.querySelector('#studio-view .bobine-desk')`), { within: 1500 });
   // (0.6.480, maquette-studio-sans-modele) A first launch: nothing on this computer (this empty copy, its tools as the
   // server gives them). The Studio whole, never one grey sentence; « Télécharger · 17,7 Go » in the glass of
   // « Générer », Moodix AI 8 px away; what it lacks in amber above them, in 12 px at least, (0.6.474) in the line kept
   // there, whole in its height; the page not scrolling. Looked at only: nothing is pressed, nothing downloaded.
   await run(
-    'Studio sans modèle : « Télécharger » à la place de « Générer »',
+    'Studio sans modèle : « Télécharger » à la place de « Créer »',
     () => until(() => js(`Boolean(document.querySelector('#studio-view .studio-go.studio-get'))`), 5000),
     async () => {
       const read = JSON.parse(
@@ -3564,7 +3716,7 @@ try {
             line = view.querySelector('.studio-absent-line'), size = view.querySelector('.studio-absent-size'),
             under = box(line?.closest('.studio-under')), said = box(line),
             glass = box(view.querySelector('.studio-go-glass')),
-            agent = box(view.querySelector('.studio-go-group > .studio-agent')),
+            screen = box(view.querySelector('.studio-block.is-preview')),
             hex = getComputedStyle(document.documentElement).getPropertyValue('--warning').trim(),
             page = document.documentElement;
           return JSON.stringify({
@@ -3575,44 +3727,43 @@ try {
               text: line.textContent,
               font: parseFloat(getComputedStyle(line).fontSize),
               colour: colour(line),
-              // (0.6.474) In the line above the buttons, inside its 19 px (cut there, it would show half its words).
-              kept: Boolean(under && glass && said.top >= under.top - 0.5 && said.bottom <= under.bottom + 0.5 &&
-                under.bottom <= glass.top),
+              // (0.6.600) In the line of the screen, at its foot, whole in the block of the screen.
+              kept: Boolean(under && screen && said.height > 0 && said.top >= screen.top && said.bottom <= screen.bottom &&
+                said.left >= screen.left && said.right <= screen.right),
             },
             size: size && { text: size.textContent, colour: colour(size) },
             // (The colour of its token, as the browser says a colour.)
             amber: /^#[0-9a-f]{6}$/i.test(hex)
               ? 'rgb(' + [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ') + ')'
               : hex,
-            gap: glass && agent ? Math.round(agent.left - glass.right) : null,
             high: glass ? Math.round(glass.height) : null,
             scrolls: view.scrollHeight > view.clientHeight + 1 || page.scrollHeight > innerHeight + 1,
           });
         })()`),
       );
       const wanted = [];
-      if (read.blocks !== 4 || read.grey)
+      if (read.blocks !== 2 || read.grey)
         wanted.push(`le Studio entier, sans phrase grise (lu : ${read.blocks} blocs)`);
       if (!/^Télécharger · [\d,]+ [MG]o$/.test(read.label))
-        wanted.push(`« Télécharger · … Go » à la place de « Générer » (lu : ${read.label || 'rien'})`);
+        wanted.push(`« Télécharger · … Go » à la place de « Créer » (lu : ${read.label || 'rien'})`);
       if (!read.size || !/^Pas sur cet ordinateur · /.test(read.size.text) || read.size.colour !== read.amber)
         wanted.push(
           `« Pas sur cet ordinateur · … » en ambre sous le modèle (lu : ${read.size?.text ?? 'rien'}, ` +
             `${read.size?.colour ?? ''})`,
         );
-      if (!read.line?.text) wanted.push('ce qui manque, au-dessus des boutons');
-      else if (!read.line.kept) wanted.push('ce qui manque, entier dans la ligne gardée au-dessus des boutons');
+      if (!read.line?.text) wanted.push('ce qui manque, sous l’écran');
+      else if (!read.line.kept) wanted.push('ce qui manque, entier dans la ligne au pied de l’écran');
       else if (read.line.font < 12 || read.line.colour !== read.amber)
         wanted.push(`ce qui manque en ambre, en 12 px au moins (lu : ${read.line.font} px, ${read.line.colour})`);
-      if (read.gap !== 8 || read.high !== 46)
-        wanted.push(`Moodix AI à 8 px du verre de 46 px (lu : ${read.gap} px, ${read.high} px)`);
+      if (read.high !== 32) wanted.push(`le verre de « Télécharger » de 32 px (lu : ${read.high} px)`);
       if (read.scrolls) wanted.push('la page qui défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
     },
   );
   await dictationSteps();
-  await run('Agent', () => click('#studio-view .studio-agent'), () => js(`document.body.dataset.chat === 'open'`));
+  // (0.6.600) « Moodix AI » at the top left of the page, until the conversation has its pastille there (étape 2).
+  await run('Agent', () => click('#agent-open'), () => js(`document.body.dataset.chat === 'open'`));
   await run('Échap (Agent)', () => key('Escape', 'Escape', 27), () => js(`document.body.dataset.chat !== 'open'`));
   // (0.6.95) A video proposed from the chat of the Agent: set at once in the Studio (0.6.539), and what
   // Moodix AI understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
@@ -3729,21 +3880,75 @@ try {
   await run(
     'résumé en tête de l’écran',
     async () => true,
-    () =>
-      js(`(() => {
+    async () => {
+      const wrong = await js(`(() => {
         const explain = ${explained}, back = explain?.querySelector('.studio-explain-back'),
           line = explain?.querySelector('.studio-explain-text'), who = explain?.querySelector('.studio-explain-who'),
           kinds = document.getElementById('studio-kinds'),
-          screen = document.querySelector('#studio-view .studio-frame');
-        if (!back || !line || !who || !kinds || !screen) return false;
-        const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize);
-        const cut = line.scrollHeight > line.clientHeight + 1;
-        return back.textContent.trim() === 'Chat' && back.getAttribute('aria-label') === 'Revenir à la conversation' &&
-          box(back).left >= box(kinds).right && Math.abs(size(who) - 10.5) < 0.05 && size(line) === 15 &&
-          getComputedStyle(who).textTransform === 'uppercase' && box(line).bottom <= box(screen).top + 1 &&
-          (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') === ${JSON.stringify(summary)} : !line.dataset.tip);
+          screen = document.querySelector('#studio-view .studio-frame'),
+          corner = document.querySelector('#studio-view .studio-screen-corner');
+        if (!back || !line || !who || !kinds || !screen || !corner)
+          return ['absent : ' + [!back && 'retour', !line && 'ligne', !who && 'Moodix AI', !screen && 'écran', !corner && 'coin'].filter(Boolean).join(', ')];
+        const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize),
+          cut = line.scrollHeight > line.clientHeight + 1, l = box(line), c = box(corner), wrong = [];
+        if (back.textContent.trim() !== 'Chat' || back.getAttribute('aria-label') !== 'Revenir à la conversation') wrong.push('« ‹ Chat »');
+        if (box(back).left < box(kinds).right) wrong.push('« ‹ Chat » sur les types');
+        if (Math.abs(size(who) - 10.5) >= 0.05 || getComputedStyle(who).textTransform !== 'uppercase') wrong.push('MOODIX AI en petites capitales');
+        if (size(line) !== 15) wrong.push('ses mots en 15 px (lu : ' + size(line) + ')');
+        // (0.6.600) At the top of the screen, never over « Revenir à la bobine ».
+        if (l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1) wrong.push('sur « Revenir à la bobine »');
+        if (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') !== ${JSON.stringify(summary)} : line.dataset.tip) wrong.push('sa bulle');
+        return wrong;
+      })()`);
+      for (const what of wrong ?? ['rien de lu']) problems.push([step, 'état', what]);
+      return wrong?.length === 0;
+    },
+  );
+  // (0.6.603, l'atelier, étape 3) In the small window opened by the pill, what Moodix AI understood in place of its
+  // receipt: its words, its settings underlined (LTX 2.5, the length), « Lancer directement », « Annuler », « Valider ».
+  const compris = `document.querySelector('#chat-panel .compris')`;
+  await run(
+    'Compris : dans la petite fenêtre, ce que Moodix AI a compris, ses réglages soulignés, Annuler · Valider',
+    async () => true,
+    () =>
+      js(`(() => {
+        const block = ${compris}, receipt = document.querySelector('#chat-panel .generation-card.is-receipt');
+        if (document.body.dataset.chat !== 'open' || !block?.getClientRects().length) return false;
+        if (receipt?.getClientRects().length) return false;
+        const settings = [...block.querySelectorAll('button.compris-setting')].map(item => item.textContent),
+          shown = name => Boolean(block.querySelector('.' + name)?.getClientRects().length);
+        return block.dataset.state === 'waiting' && settings.includes('LTX 2.5') && settings.some(text => /^\\d+:\\d\\d$/.test(text)) &&
+          shown('compris-validate') && shown('compris-cancel') && shown('compris-auto') && !shown('compris-stop') &&
+          block.querySelector('.compris-auto')?.getAttribute('role') === 'switch';
       })()`),
-    { within: 1500 },
+    { within: 3000 },
+  );
+  await run(
+    'Compris : un réglage souligné ouvre son petit menu, un choix change le Studio sans nouveau message',
+    async () => {
+      const opened = await js(`(() => {
+        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
+        window.__comprisLength = length?.textContent;
+        window.__comprisMessages = document.querySelectorAll('#messages > article').length;
+        length?.click();
+        return Boolean(length);
+      })()`);
+      if (!opened) return false;
+      await wait(200);
+      return js(`(() => {
+        const items = [...document.querySelectorAll('.compris-menu:popover-open .glass-menu-item')],
+          other = items.find(item => item.getAttribute('aria-checked') === 'false');
+        other?.click();
+        return Boolean(other);
+      })()`);
+    },
+    () =>
+      js(`(() => {
+        const length = [...${compris}.querySelectorAll('button.compris-setting')].find(item => /^\\d+:\\d\\d$/.test(item.textContent));
+        return Boolean(length) && length.textContent !== window.__comprisLength && !document.querySelector('.compris-menu:popover-open') &&
+          document.querySelectorAll('#messages > article').length === window.__comprisMessages;
+      })()`),
+    { within: 2000 },
   );
   await run('prompt déplié', () => click('#studio-view .studio-prompt-more'), () =>
     js(`!document.querySelector('#studio-view .studio-prompt-field.is-folded') && document.querySelector('#studio-view .studio-prompt-more')?.getAttribute('aria-expanded') === 'true'`), { within: 1500 });
@@ -3786,9 +3991,10 @@ try {
     { within: 3000 },
   );
   // (0.6.253, generer-maquette.md, A01) « Générer » greyed and pressed: its reason in its bubble at once, the prompt
-  // lit, the cursor in it; nothing is made. Moodix AI beside it, named, in a glass of its own, 8 px away.
+  // lit, the cursor in it; nothing is made. (0.6.600) « Créer », clear, 32 px, at the foot of the prompt; Moodix AI named
+  // at the top left of the page.
   await run(
-    'Générer grisé, cliqué',
+    'Créer grisé, cliqué',
     async () => {
       await js(`(() => { const field = document.getElementById('studio-prompt'); if (!field) return false; field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); field.blur(); return true; })()`);
       await wait(150);
@@ -3798,12 +4004,14 @@ try {
       js(`(() => {
         const bubble = document.getElementById('help-bubble'), go = document.querySelector('#studio-view .studio-go'),
           glass = document.querySelector('#studio-view .studio-go-glass')?.getBoundingClientRect(),
-          agent = document.querySelector('#studio-view .studio-go-group > .studio-agent')?.getBoundingClientRect();
+          field = document.querySelector('#studio-view .studio-prompt-field')?.getBoundingClientRect();
         return !bubble.hidden && /^Décrivez d’abord votre (image|vidéo)\\.$/.test(bubble.textContent) && go.getAttribute('aria-disabled') === 'true' &&
           go.getAttribute('role') !== 'progressbar' && document.activeElement?.id === 'studio-prompt' &&
           document.querySelector('#studio-view .studio-prompt-field')?.classList.contains('is-called') &&
-          document.querySelector('#studio-view .studio-agent-word')?.textContent === 'Moodix AI' &&
-          !!glass && !!agent && Math.round(agent.left - glass.right) === 8 && Math.round(glass.height) === 46 && Math.round(agent.height) === 46;
+          go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
+          // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ».
+          Boolean(document.querySelector('#atelier-agent .conv-corner > .conv-pill#agent-open')) &&
+          !!glass && !!field && Math.round(glass.height) === 32 && glass.bottom <= field.bottom && glass.right <= field.right;
       })()`),
     { within: 1500 },
   );
@@ -3825,18 +4033,14 @@ try {
           field.dispatchEvent(new Event('input', { bubbles: true }));
         }
         for (const format of ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']) {
-          const chip = [...document.querySelectorAll('#studio-view .studio-format')].find(button => button.textContent.trim() === format);
-          if (chip) chip.click();
-          else {
-            document.querySelector('#studio-view .studio-format.is-more')?.click();
-            await pause(150);
-            const choice = [...document.querySelectorAll('#studio-view .studio-format-menu button')].find(button => button.textContent.trim() === format);
-            if (!choice) {
-              wrong.push(format + ' absent');
-              continue;
-            }
-            choice.click();
+          // (0.6.600) The format in the bar under the screen, « 16:9 ⌄ ».
+          const menu = document.querySelector('#studio-view .studio-bar-format');
+          if (!menu || ![...menu.options].some(option => option.value === format)) {
+            wrong.push(format + ' absent');
+            continue;
           }
+          menu.value = format;
+          menu.dispatchEvent(new Event('change', { bubbles: true }));
           await pause(700);
           const frame = document.querySelector('#studio-view .studio-frame.is-empty');
           if (!frame) {
@@ -3939,7 +4143,8 @@ try {
         const edge = block.getBoundingClientRect(), seen = box.getBoundingClientRect();
         return box.querySelector('.studio-ask-text')?.textContent === 'Plutôt au couchant ou en plein jour ?' &&
           words?.placeholder === 'Répondre…' && box.querySelector('.studio-ask-send')?.disabled === true &&
-          box.nextElementSibling?.classList.contains('studio-actionbar') &&
+          // (0.6.600) Under the prompt, over the pieces, in the panel of creation.
+          box.previousElementSibling?.classList.contains('studio-prompt-field') &&
           seen.top >= edge.top && seen.bottom <= edge.bottom && go.getBoundingClientRect().bottom <= innerHeight &&
           parseFloat(getComputedStyle(box.querySelector('.studio-ask-text')).fontSize) >= 12 &&
           document.documentElement.scrollHeight <= innerHeight && document.getElementById('cancel').hidden;
@@ -3989,8 +4194,10 @@ try {
   await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed);
   // The fil heads the Archives (0.6.40): « Tous les projets » alone, then a project and its
   // conversations from its menus; « + Nouvelle conversation » opens the welcome in it.
+  // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
+  // any more here, its card is there.
   await run('Archives', () => click('#library-open'), () =>
-    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && !document.getElementById('library-empty').hidden`));
+    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && (!document.getElementById('library-empty').hidden || document.getElementById('library-grid').childElementCount > 0)`));
   await run('type Vidéos', () => click('#library-kinds [data-kind="video"]'), () =>
     js(`document.querySelector('#library-kinds [data-kind="video"]')?.getAttribute('aria-checked') === 'true'`));
   await run('menu des projets dans les Archives', () => click('#thread-project'), () =>
@@ -4070,7 +4277,8 @@ try {
     () =>
       js(`(() => {
         const view = document.getElementById('bobine-view'), $ = selector => view.querySelector(selector),
-          words = $('.bobine-said .bobine-said-words'), lines = [...view.querySelectorAll('.bobine-line')],
+          // (0.6.600) The takes to create on the track « Vidéo »: « À créer » is no more, each is set in the panel.
+          words = $('.bobine-said .bobine-said-words'), lines = [...view.querySelectorAll('.montage-piece.is-todo:not(.is-sound-todo)')],
           lit = view.querySelectorAll('.montage-piece[data-ai-lit] .ai-lit-mark'),
           pick = document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick'),
           // (Under 12 px: none, but « MOODIX AI » in small capitals of 10.5 px.)
@@ -4078,14 +4286,14 @@ try {
             item.textContent.trim() && parseFloat(getComputedStyle(item).fontSize) < 12 &&
             !item.matches('.studio-explain-who')),
           page = document.documentElement;
-        return document.body.dataset.view === 'bobine' && !document.querySelector('.film-card') &&
+        return document.body.dataset.view === 'studio' && document.getElementById('atelier').dataset.screen === 'reel' && !document.querySelector('.film-card') &&
           words?.textContent.replace(/\\s/g, ' ') === ${JSON.stringify(filmSaid)} &&
           $('.bobine-said .studio-explain-who')?.textContent === 'Moodix AI' &&
           $('.bobine-said-back')?.textContent.trim() === 'Chat' && !$('.bobine-ask-said') &&
           // (Each take with LTX 2.5 by name, his answer of 28/11; this copy has no model: its download in place
           // of « Créer ».)
           lines.length === 3 && lines.every(line => line.textContent.includes('LTX 2.5')) && lit.length === 3 &&
-          !!$('.bobine-go-main') && !!pick?.selectedOptions[0]?.textContent && !small.length &&
+          !!pick?.selectedOptions[0]?.textContent && !small.length &&
           page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
       })()`),
     { within: 8000 },
@@ -4096,9 +4304,10 @@ try {
       `(() => {
         const view = document.getElementById('bobine-view'),
           box = selector => view.querySelector(selector)?.getBoundingClientRect(), page = document.documentElement,
-          said = box('.bobine-said'), go = box('.bobine-go-main'), panel = box('.bobine-create'),
+          // (0.6.600) What Moodix AI said under the demand of the fil, whole in the window.
+          said = box('.bobine-said'),
           lane = [...view.querySelectorAll('.montage-piece[data-ai-lit]')].map(piece => piece.getBoundingClientRect());
-        return !!said && !!go && said.top >= panel.top && said.bottom <= go.top + 1 && go.bottom <= panel.bottom + 1 &&
+        return !!said && said.top >= 0 && said.left >= 0 && said.right <= innerWidth && said.bottom <= innerHeight &&
           lane.length === 3 && lane.every(at => at.width > 0 && at.right <= innerWidth && at.bottom <= innerHeight) &&
           page.scrollHeight <= innerHeight && page.scrollWidth <= innerWidth;
       })()`,
@@ -4143,7 +4352,7 @@ try {
     { within: 5000 },
   );
   await run('film : « Ouvrir la bobine »', () => click('#messages .film-receipt .film-go'), () =>
-    js(`document.body.dataset.view === 'bobine' && document.querySelectorAll('#bobine-view .bobine-line').length === 3 &&
+    js(`document.body.dataset.view === 'studio' && document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
       document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
   await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => fromMenu('#thread-conversation', '.thread-action')), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
@@ -4395,6 +4604,9 @@ try {
   await studioQueue();
   // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
   await objects();
+  // (0.6.602) The pill of the conversation and its small window.
+  await conversationCorner();
+  // (The Archives after it: a take opened there is what the small window would look at.)
   // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
   await archivesSheet();
   await send('Fetch.disable');

@@ -571,6 +571,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     opened,
     // The controls follow the view at each switch (0.6.92: no « ● Studio » of the message box to sync).
     synced = 0;
+  // (0.6.600) What is drawn in the page by id: the bobine under the Studio, its desk with its fil.
+  const drawn = [];
   const tools = new Promise(resolve => {
       loaded = resolve;
     }),
@@ -579,7 +581,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       requestSettingsClose: action => action(),
       state,
       document,
-      $: () => ({ setAttribute() {}, focus() {} }),
+      $: id => ({ id, setAttribute() {}, focus() {}, replaceChildren: (...nodes) => drawn.push([id, ...nodes]) }),
       updateControls: () => synced++,
       showLastReply() {},
       scrollToBottom() {},
@@ -595,6 +597,7 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
           opened = state.loadingHistory;
           return tools;
         },
+        bobine: () => ({ desk: ({ fil }) => ({ desk: 'bobine', fil: fil?.id }) }),
       },
     };
   runInNewContext(
@@ -608,6 +611,8 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
     assert.equal(state.view, 'studio');
     assert.equal(opened, undefined, 'the tools load without locking the page');
     assert.equal(synced, 1);
+    // (0.6.600) The bobine under it, drawn at once, its fil in the head of the page.
+    assert.deepEqual(drawn, [['bobine-body', { desk: 'bobine', fil: 'bobine-fil' }]]);
     context.chat();
     assert.equal(state.view, 'chat');
     assert.equal(synced, 2);
@@ -868,12 +873,13 @@ test('any page opens while a work goes on (0.6.81): the places and the menus sta
     status: { toolJob: { id: 'job', state: 'generating' } },
     work: { kind: 'turn', conversationId: 'current' },
   });
-  const places = ['chat-open', 'studio-open', 'bobine-open', 'library-open', 'thread-project', 'thread-conversation'].map(id => $(id));
+  // (0.6.600) No tab « Bobine » any more: the bobine is under the Studio.
+  const places = ['chat-open', 'studio-open', 'library-open', 'thread-project', 'thread-conversation'].map(id => $(id));
   globalThis.document.querySelectorAll = selector =>
-    selector === '#thread button,#chat-open,#studio-open,#bobine-open,#library-open' ? places : [];
+    selector === '#thread button,#chat-open,#studio-open,#library-open' ? places : [];
   ui.sync();
   // Until 0.6.80 they were greyed, without a word, as long as Moodix worked.
-  assert.deepEqual(places.map(place => place.disabled), [false, false, false, false, false, false]);
+  assert.deepEqual(places.map(place => place.disabled), [false, false, false, false, false]);
   // The menu of the conversations opens; a line opens its conversation.
   const menu = open('thread-conversation'),
     past = lines(menu).find(item => item.name === 'Past');
@@ -895,7 +901,7 @@ test('any page opens while a work goes on (0.6.81): the places and the menus sta
   // While Moodix AI sets the Studio on screen (2 to 3 s, 0.6.19), the places wait for it, and say why.
   state.studio = { settingUp: () => true };
   ui.sync();
-  assert.deepEqual(places.map(place => place.disabled), [true, true, true, true, true, true]);
+  assert.deepEqual(places.map(place => place.disabled), [true, true, true, true, true]);
   assert.equal($('studio-open').dataset.tip, 'Moodix AI règle le Studio…');
   state.studio = { settingUp: () => false };
   ui.sync();

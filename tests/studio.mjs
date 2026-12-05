@@ -97,7 +97,7 @@ test('the wand of the Studio hands over its start image; a model blind to images
   const page = await studioPage({ create_video: [clip] }, { 'studio/enrich': () => answer });
   const { body, asked, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     const wand = () => body.find('studio-enrich-go')[0],
       enriched = () => asked.filter(([route]) => route === 'studio/enrich');
     page.prompt().value = 'il lève la main';
@@ -375,7 +375,7 @@ test('a character replaced in a video: its model among the videos, a video and a
   );
   const { body, asked, notices, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     const wand = () => body.find('studio-enrich-go')[0],
       enriched = () => asked.filter(([route]) => route === 'studio/enrich');
     // (0.6.201) The plateau is one block without a name: its rows are named.
@@ -574,14 +574,13 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
   // (0.6.518) What « ··· » of the resolution offers: the bar of sizes gave way to the named resolutions.
   const offered = () => resolutionShown(body).offered,
     shown = () => resolutionShown(body).size,
-    chip = id => body.find('studio-format').find(item => item.children.at(-1)?.textContent === id),
     each = (...list) => list.map(([width, height]) => `${width} × ${height}`),
     common = each([512, 288], [768, 448], [1024, 576], [1344, 768], [1600, 896], [1920, 1088]);
   try {
     // Krea 2 in 1:1 at its own size, 1024 × 1024 as before; from 768 × 768 to 2048 × 2048.
     assert.equal(shown(), '1024 × 1024');
     assert.deepEqual(offered(), each([768, 768], [1024, 1024], [1280, 1280], [1536, 1536], [1792, 1792], [2048, 2048]));
-    chip('16:9').onclick();
+    chooseFormat(body, '16:9');
     assert.equal(shown(), '1344 × 768');
     assert.deepEqual(offered(), each([1024, 576], [1344, 768], [1600, 896], [1920, 1088], [2240, 1248], [2560, 1440]));
     // MOSS Image: the common sizes, the same limits; (0.6.518) and its 2K, computed on its grid (the list stops at
@@ -591,12 +590,12 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     pick.onchange();
     assert.deepEqual(offered(), [...common, '2728 × 1536']);
     assert.deepEqual([shown(), resolutionShown(body).named], ['1344 × 768', '1K']);
-    // (0.6.586) Not written beside « Résolution »: in the bubble of its chip only.
-    const line = body.find('studio-res-line')[0],
-      lit = line.find('studio-cran').find(chip => chip.attributes?.['aria-checked'] === 'true');
-    assert.deepEqual([line.children[2].hidden, lit.title], [true, '1K · 1344 × 768']);
+    // (0.6.586) Not written beside « Résolution »: (0.6.600) beside its name in the list under the screen only.
+    const [menu] = body.find('studio-bar-size'),
+      lit = menu.children.find(option => option.value === menu.value);
+    assert.deepEqual([lit.textContent, lit.dataset.note], ['1K', '1344 × 768']);
     // A video model: the common sizes it accepts.
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual(offered(), common);
   } finally {
     restore();
@@ -625,15 +624,15 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
   });
   const { body, restore } = page;
   const shown = () => resolutionShown(body),
-    format = id => body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === id),
+    format = id => chooseFormat(body, id),
     pick = id => {
       const list = body.find('studio-model-pick')[0];
       list.value = id;
       list.onchange();
     };
   try {
-    page.mode(1);
-    // MiniMax H3 starts at its draft, which is 480p; the three named ones, then « ··· ».
+    page.mode('video');
+    // MiniMax H3 starts at its draft, which is 480p; the three named ones, then (0.6.600) the other sizes of the list.
     assert.deepEqual([shown().size, shown().named], ['768 × 448', '480p']);
     assert.deepEqual(
       shown().chips.map(([name, off]) => [name, off]),
@@ -641,25 +640,24 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
         ['480p', false],
         ['720p', false],
         ['1080p', false],
-        ['···', false],
       ],
     );
-    assert.equal(shown().chips[2][2], '1080p · 1920 × 1088 · plus long à générer');
+    assert.equal(shown().chips[2][2], '1920 × 1088 · plus long à générer');
     // No cran chosen by hand: each model at the size it starts from, as before 0.6.518. Wan 2.2 at 768 × 448 (its
     // times are measured there), which is not its 480p (848 × 480): « ··· » lit, not a cran that would change it.
     pick('w');
     assert.deepEqual([shown().size, shown().named], ['768 × 448', '···']);
-    format('9:16').onclick();
+    format('9:16');
     assert.deepEqual([shown().size, shown().named], ['448 × 768', '···']);
-    format('16:9').onclick();
+    format('16:9');
     pick('m');
     assert.deepEqual([shown().size, shown().named], ['768 × 448', '480p']);
     // 1080p, then 9:16: 1088 × 1920 (the defect seen on 30/11: it gave back 448 × 768, the draft of the model).
     shown().choose({ id: '1080p' });
     assert.equal(shown().size, '1920 × 1088');
-    format('9:16').onclick();
+    format('9:16');
     assert.deepEqual([shown().size, shown().named], ['1088 × 1920', '1080p']);
-    format('16:9').onclick();
+    format('16:9');
     // Wan 2.2 does not make 1080p: greyed with why, the nearest it makes taken, at its own size (1280 × 720).
     pick('w');
     assert.deepEqual([shown().size, shown().named], ['1280 × 720', '720p']);
@@ -668,7 +666,7 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
     assert.deepEqual(shown().offered, ['512 × 288', '768 × 448', '848 × 480', '1024 × 576', '1280 × 720']);
     assert.deepEqual(shown().off, [
       ['1600 × 896', 'Wan 2.2 fait au plus 1280 px de côté.'],
-      ['1920 × 1088', 'Wan 2.2 fait au plus 1280 px de côté.'],
+      ['1920 × 1088', '1920 × 1088 : Wan 2.2 fait au plus 1280 px de côté.'],
     ]);
     // A greyed one changes nothing. Back to MiniMax H3, the 1080p asked comes back.
     shown().choose({ id: '1080p' });
@@ -684,7 +682,7 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
     // A size of « ··· » that is none of the three: « ··· » lit; another format keeps its points.
     shown().choose({ size: '1024 × 576' });
     assert.deepEqual([shown().size, shown().named], ['1024 × 576', '···']);
-    format('1:1').onclick();
+    format('1:1');
     assert.deepEqual([shown().size, shown().named], ['768 × 768', '720p']);
   } finally {
     restore();
@@ -737,24 +735,21 @@ test('(0.6.518) each shipped model starts at the size it started from before the
   for (const name of await readdir(folder))
     workflows.push({ ...JSON.parse(await readFile(new URL(name, folder), 'utf8')), ready: true });
   const tools = await new ToolCatalog({ list: async () => workflows }).studio();
-  const label = item => item.children.at(-1)?.textContent?.replace(' ···', ''),
-    now = body => [
-      label(body.find('studio-format').find(chip => chip.attributes?.['aria-checked'] === 'true') ?? {}),
-      resolutionShown(body).size,
-    ],
+  // (0.6.600) The format and the resolution in their lists under the screen.
+  const now = body => [body.find('studio-bar-format')[0]?.value, resolutionShown(body).size],
     pick = (body, id) => {
       const list = body.find('studio-model-pick')[0];
       list.value = id;
       list.onchange();
     },
-    formatsOf = body => body.find('studio-format-menu')[0].children.map(label),
-    choose = (body, id) => body.find('studio-format-menu')[0].children.find(item => label(item) === id).onclick();
+    formatsOf = body => formatsOffered(body),
+    choose = (body, id) => chooseFormat(body, id);
   const opened = {},
     passed = {},
     formats = {};
   for (const [index, verb] of [
-    [0, 'create_image'],
-    [1, 'create_video'],
+    ['image', 'create_image'],
+    ['video', 'create_video'],
   ]) {
     const sized = tools[verb].filter(item => item.size);
     // Opened on each one (the first of its list).
@@ -1125,14 +1120,14 @@ test('another mode stops following the size of the frame it leaves', async () =>
     await studio.open();
     // No page of three choices any more: the Studio opens on a mode, Image first.
     assert.equal(page['studio-body'].dataset.mode, 'image');
-    // (0.6.555) Objet 3D, the fourth.
+    // (0.6.555) Objet 3D, the fourth. (0.6.600) Vidéo first: Vidéo · Image · Son · 3D.
     assert.deepEqual(
       page['studio-kinds'].children.map(tab => tab.dataset.mode),
-      ['image', 'video', 'audio', 'object'],
+      ['video', 'image', 'audio', 'object'],
     );
     const following = observers.at(-1);
     assert.ok(following.watched, 'the frame follows its stage');
-    page['studio-kinds'].children[1].onclick();
+    page['studio-kinds'].children[0].onclick();
     assert.equal(page['studio-body'].dataset.mode, 'video');
     // Still watched, the stage left was reported once more as it went.
     assert.equal(following.watched, null);
@@ -1348,41 +1343,66 @@ test('the picture the generator has so far is kept one at a time, and dropped wi
 });
 
 /**
- * (0.6.518) The line « Résolution » of the Studio as it is read: the exact size it says, the named resolution checked
- * (480p · 720p · 1080p, 1K · 1,5K · 2K), each chip with whether it is greyed and why, and its « ··· »: the sizes the
- * model makes (`offered`), those greyed with why (`off`), and the place of the one in hand among all (`at`, `of`).
+ * (0.6.518) The resolution of the Studio as it is read: the exact size in hand, the named resolution chosen (480p ·
+ * 720p · 1080p, 1K · 1,5K · 2K; « ··· » for a size of the list that is none of them, as « ··· » was lit), each named
+ * one with whether it is greyed and its bubble, the sizes the model makes (`offered`, by their points), those greyed
+ * with why (`off`), and the place of the one in hand in the list (`at`, `of`). (0.6.600) Read in the list
+ * « Résolution » under the screen (select.studio-bar-size): the named ones first, then the other sizes of the format.
  */
 function resolutionShown(body) {
-  const line = body.find('studio-res-line')[0],
-    chips = line ? line.find('studio-cran') : [],
-    items = line ? line.find('studio-size-item') : [],
-    px = item => item.children[1]?.textContent;
+  const [menu] = body.find('studio-bar-size'),
+    options = menu?.children ?? [],
+    named = option => String(option.value).startsWith('step:'),
+    px = option =>
+      named(option) ? option.dataset.note : String(option.value).startsWith('size:') ? option.textContent : '',
+    points = text => text.split(' × ').reduce((product, side) => product * Number(side), 1),
+    chosen = options.find(option => option.value === menu?.value) ?? null,
+    sized = options.filter(option => px(option)).sort((a, b) => points(px(a)) - points(px(b)));
   return {
-    size: line?.children[2]?.textContent ?? null,
-    named: chips.find(chip => chip.attributes?.['aria-checked'] === 'true')?.children[0]?.textContent ?? null,
-    chips: chips.map(chip => [
-      chip.children[0]?.textContent,
-      chip.attributes?.['aria-disabled'] === 'true',
-      chip.title,
-    ]),
-    offered: items.filter(item => item.attributes?.['aria-disabled'] !== 'true').map(px),
-    off: items.filter(item => item.attributes?.['aria-disabled'] === 'true').map(item => [px(item), item.dataset.tip]),
-    at: items.findIndex(item => /\bis-chosen\b/.test(item.className)),
-    of: items.length,
-    /** Chooses the named resolution `id`, or (`size`: « 512 × 288 ») a size of « ··· ». */
-    choose: ({ id, size }) =>
-      (id ? chips.find(chip => chip.children[0]?.textContent === id) : items.find(item => px(item) === size)).onclick(),
+    size: (chosen && px(chosen)) || null,
+    named:
+      !chosen || chosen.value === 'held' ? (chosen?.textContent ?? null) : named(chosen) ? chosen.textContent : '···',
+    chips: options.filter(named).map(option => [option.textContent, Boolean(option.disabled), option.title ?? '']),
+    offered: sized.filter(option => !option.disabled).map(px),
+    off: sized.filter(option => option.disabled).map(option => [px(option), option.title]),
+    at: sized.indexOf(chosen),
+    of: sized.length,
+    /** Chooses the named resolution `id`, or (`size`: « 512 × 288 ») another size of the list. */
+    choose: ({ id, size }) => {
+      menu.value = id ? 'step:' + id : 'size:' + size.replace(' × ', 'x');
+      menu.onchange();
+    },
   };
 }
+/** (0.6.600) The format of what will be made, chosen in its list under the screen (select.studio-bar-format). */
+const chooseFormat = (body, id) => {
+  const [menu] = body.find('studio-bar-format');
+  menu.value = id;
+  menu.onchange();
+};
+/** (0.6.600) The formats that list offers, in its order. */
+const formatsOffered = body => (body.find('studio-bar-format')[0]?.children ?? []).map(option => option.value);
 
 /** A page that remembers what each element is, with the Studio set up in it; `routes` answers its requests. */
 // The view of the Studio a test set up last: locked (`inert`) while Moodix AI lays a proposal out (settle).
 let lastView = null;
 async function studioPage(tools, routes = {}, options = {}) {
+  // (0.6.600) Where each element was put, as a page knows it (not compared: not enumerable).
+  const adopt = (parent, nodes) => {
+    for (const child of nodes)
+      if (child instanceof Element)
+        Object.defineProperty(child, 'parentNode', { value: parent, writable: true, configurable: true });
+  };
   class Element {
     constructor(tag = '', className = '', textContent = '') {
       Object.assign(this, { tag, className, textContent, children: [], style: {}, dataset: {} });
-      this.classList = { toggle() {}, add() {}, remove() {} };
+      // (0.6.600) What its classes say (the menu of a take of the Prises looks for its first entry not greyed).
+      this.classList = {
+        toggle() {},
+        add() {},
+        remove() {},
+        contains: name => String(this.className).split(' ').includes(name),
+      };
       // (0.6.261) An image as a browser has it (options.pageAddress): an empty address reads as the address of the page.
       if (tag === 'img' && options.pageAddress) {
         let address;
@@ -1394,13 +1414,35 @@ async function studioPage(tools, routes = {}, options = {}) {
       }
     }
     append(...nodes) {
+      adopt(this, nodes);
       this.children.push(...nodes);
     }
     replaceChildren(...nodes) {
+      adopt(this, nodes);
       this.children = nodes;
     }
     add(option) {
       this.children.push(option);
+    }
+    /** (0.6.600) As a page does it: the question of Moodix AI goes under the prompt this way. */
+    insertBefore(child, before) {
+      adopt(this, [child]);
+      const at = before ? this.children.indexOf(before) : -1;
+      if (at < 0) this.children.push(child);
+      else this.children.splice(at, 0, child);
+      return child;
+    }
+    get nextSibling() {
+      const list = this.parentNode?.children ?? [],
+        at = list.indexOf(this);
+      return at < 0 ? null : (list[at + 1] ?? null);
+    }
+    get lastChild() {
+      return this.children.at(-1) ?? null;
+    }
+    /** (0.6.600) The choices of a list (the format and the resolution under the screen). */
+    get options() {
+      return this.children;
     }
     setAttribute(name, value) {
       (this.attributes ??= {})[name] = value;
@@ -1408,7 +1450,15 @@ async function studioPage(tools, routes = {}, options = {}) {
     removeAttribute(name) {
       delete this.attributes?.[name];
     }
-    querySelector() {
+    querySelector(selector) {
+      // (0.6.600) Elements looked for by their tags alone are found (the clip or the sound the bar under the screen
+      // reads); any other selector, an element of no use as before.
+      if (/^[a-z]+(, *[a-z]+)*$/.test(String(selector))) {
+        const tags = String(selector).split(',').map(tag => tag.trim()),
+          under = element =>
+            element.children.flatMap(child => (child instanceof Element ? [child, ...under(child)] : []));
+        return under(this).find(element => tags.includes(element.tag)) ?? null;
+      }
       return new Element();
     }
     querySelectorAll() {
@@ -1429,8 +1479,12 @@ async function studioPage(tools, routes = {}, options = {}) {
       );
     }
   }
+  // (0.6.600) The page « Studio » (#atelier, which screen shows) and the place of « Moodix AI » at its top left.
   const page = Object.fromEntries(
-    ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover'].map(id => [id, new Element()]),
+    ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover', 'atelier', 'atelier-agent'].map(id => [
+      id,
+      new Element(),
+    ]),
   );
   lastView = page['studio-view'];
   // What the page itself listens to: keys pressed with the focus on no field.
@@ -1454,7 +1508,8 @@ async function studioPage(tools, routes = {}, options = {}) {
             setAttribute() {},
           })
         : () => null,
-      body: {},
+      // (0.6.600) Where the menu of a take of the Prises goes (its tile is in no block of the Studio).
+      body: new Element('body'),
       addEventListener: (type, listener) =>
         type === 'keydown' ? pageKeys.push(listener) : type === 'pointerdown' && pagePointers.push(listener),
     },
@@ -1557,8 +1612,8 @@ async function studioPage(tools, routes = {}, options = {}) {
     pagePointers,
     runs,
     restore: () => Object.assign(globalThis, before),
-    /** Opens a mode by its place among Image, Vidéo and Son. */
-    mode: index => page['studio-kinds'].children[index].onclick(),
+    /** Opens a mode by its tab ('image', 'video', 'audio', 'object'): (0.6.600) Vidéo · Image · Son · 3D since. */
+    mode: id => page['studio-kinds'].children.find(tab => tab.dataset.mode === id).onclick(),
     /** The prompt of the Entrée block. */
     prompt: () => page['studio-body'].find('studio-prompt-field')[0].children[0],
   };
@@ -1570,17 +1625,38 @@ const sizes = { width: { min: 256, max: 2048, multipleOf: 32 }, height: { min: 2
  * the proposal not laid yet, its model was not the one expected, and a « Générer » clicked on the locked Studio
  * answered nothing, the test waiting for good (and the tests after it in the file given up with it).
  */
-/** (0.6.559) The button of the Sortie unfolded, and one of its kinds chosen ('all', 'image', 'video', 'audio', 'object'). */
-const sortBy = (body, kind) => {
-  body.find('studio-sort-go')[0].onclick();
-  body.find('studio-sort-choice').find(choice => choice.dataset.kind === kind).onclick();
-};
 const settle = async () => {
   await new Promise(resolve => setTimeout(resolve, 15));
   for (let at = 0; at < 500 && lastView?.inert; at++) await new Promise(resolve => setTimeout(resolve, 2));
 };
-/** What the screen shows: an image, or a clip, in a box of its own with the player of a take (0.6.97). */
-const screenOf = shown => (String(shown?.className ?? '').includes('studio-frame-clip') ? shown.children[0] : shown);
+/**
+ * What the screen shows: an image, or a clip, in a box of its own with the player of a take (0.6.97). (0.6.600) A
+ * clip or a sound in a box with its position at its foot (its reading under the screen).
+ */
+const screenOf = shown =>
+  /\bstudio-frame-(clip|sound)\b/.test(String(shown?.className ?? '')) ? shown.children[0] : shown;
+/**
+ * (0.6.600, Studio et Bobine réunis) The Sortie is no longer drawn: the takes of the project are the Prises of the
+ * bobine, on the same page (public/montage.mjs). Its tiles, drawn again; the tile of a take.
+ */
+const prises = page => page.studio.bobine().desk().find('montage-take');
+const priseOf = (page, id) => prises(page).find(tile => tile.dataset.id === id);
+/**
+ * (0.6.600) The menu of a take of the Prises, opened by a right click on its tile (studio.mjs takeMenu): every action
+ * of the Sortie of before. Its entries, their words, and the one of a word.
+ */
+const takeMenuOf = (page, id) => {
+  const tile = priseOf(page, id);
+  tile.oncontextmenu({ preventDefault() {} });
+  const menu = globalThis.document.body.find('studio-take-menu').at(-1),
+    entries = () => menu.find('glass-menu-item');
+  return {
+    tile,
+    menu,
+    words: () => entries().map(entry => entry.children[0]?.textContent),
+    entry: word => entries().find(entry => entry.children[0]?.textContent === word),
+  };
+};
 
 test('Image, Vidéo and Son at the top of the screen: icons named, there from the start, opening the Studio in their mode', async () => {
   const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
@@ -1597,37 +1673,42 @@ test('Image, Vidéo and Son at the top of the screen: icons named, there from th
     assert.deepEqual(
       tabs.map(tab => [tab.attributes.role, tab.attributes['aria-label'], tab.title, tab.children.at(-1).textContent]),
       [
-        ['tab', 'Image', 'Image', 'Image'],
+        // (0.6.600, Studio et Bobine réunis) Vidéo first, at the top of the panel of creation: Vidéo · Image · Son ·
+        // 3D.
         ['tab', 'Vidéo', 'Vidéo', 'Vidéo'],
+        ['tab', 'Image', 'Image', 'Image'],
         ['tab', 'Son', 'Son', 'Son'],
-        // (0.6.555) Objet 3D, after Son (capture 1a of objets-3d-30-11).
-        ['tab', 'Objet 3D', 'Objet 3D', 'Objet 3D'],
+        // (0.6.555) Objet 3D, after Son (capture 1a of objets-3d-30-11). (0.6.600) « 3D » on its tab, its whole name
+        // for screen readers and in its tooltip.
+        ['tab', 'Objet 3D', 'Objet 3D', '3D'],
       ],
       'an icon each and its name (shown beside it for the one chosen), for screen readers and in its tooltip',
     );
-    assert.equal(tabs[0].attributes['aria-selected'], 'true');
+    assert.equal(tabs[1].attributes['aria-selected'], 'true');
     // From the Chat: the mode is chosen as the selector of the Studio did, and the Studio opens.
-    tabs[1].onclick();
+    tabs[0].onclick();
     assert.equal(body.dataset.mode, 'video');
     assert.equal(opened.length, 1);
     // In the Studio: the mode changes, nothing else opens.
     globalThis.document.body.dataset = { view: 'studio' };
-    tabs[0].onclick();
+    tabs[1].onclick();
     assert.equal(body.dataset.mode, 'image');
     assert.equal(opened.length, 1);
     // The arrows go from one mode to the next, along the row or down the column.
     page['studio-kinds'].onkeydown({ key: 'ArrowDown', preventDefault() {} });
-    assert.equal(body.dataset.mode, 'video');
+    assert.equal(body.dataset.mode, 'audio');
     page['studio-kinds'].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
     assert.equal(body.dataset.mode, 'image');
+    page['studio-kinds'].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
+    assert.equal(body.dataset.mode, 'video');
     // (0.6.148) No fourth mode any more: the Bobine (ex-Montage) is a page of its own. The arrows go
-    // round the three: before Image is Son, after Son is Image. (0.6.555) The four: before Image is Objet 3D.
+    // round the three: before Image is Son, after Son is Image. (0.6.555) The four. (0.6.600) Before Vidéo is 3D.
     assert.equal(tabs.length, 4);
     page['studio-kinds'].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
     assert.equal(body.dataset.mode, 'object');
     assert.deepEqual(tabs.map(tab => tab.attributes['aria-selected']), ['false', 'false', 'false', 'true']);
     page['studio-kinds'].onkeydown({ key: 'ArrowRight', preventDefault() {} });
-    assert.equal(body.dataset.mode, 'image');
+    assert.equal(body.dataset.mode, 'video');
     assert.doesNotMatch(String(body.children[0].className), /is-montage/);
   } finally {
     restore();
@@ -1678,13 +1759,12 @@ test('the last creation stays on the screen; another conversation starts from an
     // A click shows it whole, with its settings.
     kept.onclick();
     assert.deepEqual(opened, ['r1']);
-    // In the Sortie, without a count (moodix-design.md 23); on the screen still after a visit of the chat.
-    assert.equal(body.find('studio-item').length, 1);
-    assert.deepEqual(body.find('studio-count'), []);
-    // A creation is shown as it is, with no grain over it; its actions sit on its picture, so the
-    // Sortie keeps its height. No title on the blocks: their colour says what they are for.
+    // (0.6.600) In the Prises of the page (the Sortie of before), « Supprimer » in its menu; on the screen still after
+    // a visit of the chat.
+    assert.deepEqual(prises(page).map(tile => tile.dataset.id), ['r1']);
+    assert.ok(takeMenuOf(page, 'r1').entry('Supprimer'));
+    // A creation is shown as it is, with no grain over it. No title on the blocks: their colour says what they are for.
     assert.deepEqual(body.find('picture-grain'), []);
-    assert.equal(body.find('studio-item')[0].find('studio-item-del').length, 1);
     assert.deepEqual(body.find('studio-block-title'), []);
     await studio.open();
     assert.equal(body.find('studio-frame-result').length, 1);
@@ -1693,7 +1773,7 @@ test('the last creation stays on the screen; another conversation starts from an
     page.runs.length = 0;
     await studio.open();
     assert.deepEqual(body.find('studio-frame-result'), []);
-    assert.equal(body.find('studio-item').length, 0);
+    assert.deepEqual(prises(page), []);
   } finally {
     restore();
   }
@@ -1712,11 +1792,12 @@ test('« Ouvrir » on a card puts the creation on the screen of its mode', async
   const clip = { id: 'c', mediaType: 'video', prompt: 'un renard', outputs: [{ originalUrl: '/clip.mp4' }] },
     picture = { id: 'p', prompt: 'un terrier', outputs: [{ originalUrl: '/p.png' }] };
   const opened = [];
-  const { studio, body, restore } = await studioPage(
+  const page = await studioPage(
     { create_video: [video] },
     {},
     { runs: [picture, clip], viewOutput: record => opened.push(record.id) },
   );
+  const { studio, body, restore } = page;
   try {
     // The Studio opens on the mode of the newest take of the conversation: an image.
     assert.equal(body.dataset.mode, 'image');
@@ -1725,24 +1806,24 @@ test('« Ouvrir » on a card puts the creation on the screen of its mode', async
     const [box] = body.find('studio-frame-result'),
       shown = screenOf(box);
     assert.equal(shown.tag, 'video');
-    // Its picture and a round play button (capture 22), the player of a take opened over it: never the
-    // browser's controls, not even once it plays (0.6.97).
-    assert.equal(shown.controls, false);
-    assert.equal(body.find('take-play').length, 1);
-    assert.equal(box.find('take-player').length, 1, 'the player is with the clip, in its box');
+    // Never the browser's controls (0.6.97). (0.6.600, EcranBarres) No player of a take over it any more: a click on
+    // the clip reads it, its position at the foot of the frame, its reading in the middle of the bar under the screen.
+    assert.ok(!shown.controls);
+    assert.deepEqual([body.find('take-player').length, box.find('studio-seek').length], [0, 1]);
     let played = 0;
     shown.play = () => {
       played++;
       return Promise.resolve();
     };
     shown.paused = true;
-    body.find('take-play')[0].onclick();
+    shown.onclick();
     assert.equal(played, 1, 'a clip plays on the screen');
-    assert.equal(shown.controls, false);
-    // « Voir en grand »: the take in its window.
-    body.find('take-player-expand')[0].onclick();
+    body.find('studio-transport')[0].find('studio-play')[0].onclick();
+    assert.equal(played, 2, 'and from the bar under the screen');
+    assert.ok(!shown.controls);
+    // « Ouvrir » (« Voir en grand » of the player before): the take in its window, from the menu of its take.
+    takeMenuOf(page, 'c').entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['c']);
-    assert.match(body.find('studio-item').find(tile => tile.dataset.id === 'c').className, /is-shown/);
   } finally {
     restore();
   }
@@ -1812,7 +1893,9 @@ test('the screen takes the format chosen, the take whole in it, « PRISE n » on
   }
 });
 
-test('in the Sortie a clip is a strip as long as it lasts, a sound a card', async () => {
+// (0.6.600) The Sortie is gone: its strips and its cards of sounds became the tiles of the Prises, all alike, their
+// number and the icon of their kind (public/montage.mjs).
+test('in the Prises a clip and a sound are tiles of their kind, named by the number of their take', async () => {
   const video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     sound = { id: 'a', name: 'ACE-Step', roles: {}, settings: [{ key: 'seconds', default: 30 }] },
     runs = [
@@ -1835,46 +1918,48 @@ test('in the Sortie a clip is a strip as long as it lasts, a sound a card', asyn
     ];
   const page = await studioPage({ create_video: [video], create_audio: [sound] }, {}, { runs });
   try {
-    const { body } = page;
-    // The Sortie shows them all, whatever the mode (16/11): the clip a strip, the sounds cards.
-    page.mode(1);
-    const strip = body.find('studio-item').find(tile => tile.dataset.id === 'clip');
-    assert.equal(strip.dataset.media, 'video');
-    assert.doesNotMatch(strip.className, /is-sound/);
-    page.mode(2);
-    const cards = body.find('studio-item').filter(tile => tile.dataset.media === 'audio');
-    assert.deepEqual(cards.map(card => card.dataset.id), ['song', 'rain']);
-    assert.match(cards[0].className, /is-sound/);
-    assert.deepEqual(
-      cards.map(card => card.find('studio-sound-head')[0].children.map(part => part.textContent)),
-      [
-        ['PRISE 9 · 1:45', 'MUSIQUE'],
-        ['#2 · 08.00 S', 'BRUITAGE'],
-      ],
-    );
-    assert.deepEqual(cards.map(card => card.find('studio-sound-name')[0].textContent), ['Brume d’automne', 'La pluie']);
+    // The Prises show them all, whatever the mode (16/11).
+    page.mode('video');
+    const shown = () =>
+      prises(page).map(tile => [
+        tile.dataset.id,
+        tile.dataset.kind,
+        tile.attributes['aria-label'],
+        tile.find('montage-take-number')[0].textContent,
+      ]);
+    assert.deepEqual(shown(), [
+      ['song', 'music', 'Prise 9, son', 'Prise 9'],
+      ['rain', 'effects', 'Création, son', ''],
+      ['clip', 'video', 'Prise 7, vidéo', 'Prise 7'],
+    ]);
+    page.mode('audio');
+    assert.equal(shown().length, 3);
   } finally {
     page.restore();
   }
 });
 
-test('the creations of the former Studio are no longer shown, nothing chooses them; empty, the Sortie says so', async () => {
+test('the creations of the former Studio are no longer shown, nothing chooses them; empty, the Prises say so', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] };
   const old = { id: 'o', prompt: 'avant', outputs: [{ originalUrl: '/old.png' }] };
-  const { body, restore } = await studioPage({ create_image: [image] }, {}, { legacy: [old] });
+  const page = await studioPage({ create_image: [image] }, {}, { legacy: [old] });
+  const { body, restore } = page;
   try {
     // moodix-design.md 7 bis 7: no « Cette conversation / Ancien Studio »; their files stay in output.
     assert.deepEqual(body.find('studio-source-pick'), []);
-    assert.equal(body.find('studio-item').length, 0);
-    // What the Sortie will hold, in words alone (etats-maquette.md, 55).
-    const [empty] = body.find('studio-empty-strip');
-    assert.equal(empty.children[0].textContent, 'Rien pour l’instant. Vos images apparaîtront ici, la dernière à gauche.');
+    // (0.6.600) What the Prises of the page will hold (the Sortie of before), in words alone.
+    assert.deepEqual(prises(page), []);
+    const [empty] = page.studio.bobine().desk().find('montage-none');
+    assert.equal(empty.textContent, 'Aucune prise dans ce projet.');
   } finally {
     restore();
   }
 });
 
-test('the Sortie: pictures only, the newest at the left with the largest number, their actions on them', async () => {
+// (0.6.600) The Sortie is no longer drawn (its badges, its strip that the wheel scrolled, its kinds, the take shown
+// ringed, its bin): the takes are the Prises of the bobine, whose tile opens by a right click the menu of the actions
+// the Sortie had (studio.mjs takeMenu).
+test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer » asked in its place', async () => {
   const image = {
       id: 'i',
       name: 'Image',
@@ -1919,86 +2004,32 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
       { id: 'c1', mediaType: 'video', prompt: 'un renard qui court', outputs: [{ originalUrl: '/c1.mp4' }] },
     ];
   const opened = [];
-  const { body, restore, mode, asked } = await studioPage(
+  const page = await studioPage(
     { create_image: [image], create_video: [video] },
     {},
     { runs, viewOutput: record => opened.push(record.id) },
   );
+  const { body, restore, mode, asked } = page;
   try {
-    const items = () => body.find('studio-item'),
-      numbers = () => body.find('studio-item-number').map(badge => badge.textContent),
-      references = () => body.find('studio-slot-badge').map(badge => badge.textContent);
-    // Its button: the images only.
-    sortBy(body, 'image');
-    // The kind of the mode (16/11), the newest at the left, numbered with the others (never two
-    // « #1 »); under each its number (« PRISE n » once it has one), a continuation « ↳ SUITE »
-    // (studio-maquette.md); no title (their names are for screen readers and in their tooltips).
-    assert.deepEqual(numbers(), ['#4', '#2']);
-    assert.deepEqual(body.find('studio-item-title'), []);
-    assert.deepEqual(body.find('studio-caption'), []);
-    // (0.6.198) Its name as its badge says it, « #4 » without a number of take (« Image #4 » before).
-    assert.equal(items()[0].find('studio-item-pick')[0].attributes['aria-label'], '#4 · un phare');
-    // The wheel scrolls it sideways, the pointer anywhere over it; a sideways move is the
-    // browser's, and nothing moves when all of it shows.
-    const [sortie] = body.find('is-output'),
-      [strip] = body.find('studio-strip');
-    Object.assign(strip, { scrollLeft: 0, scrollWidth: 1200, clientWidth: 400 });
-    let stopped = 0;
-    const wheel = (deltaY, deltaX = 0, deltaMode = 0) =>
-      sortie.onwheel({ deltaY, deltaX, deltaMode, preventDefault: () => stopped++ });
-    wheel(100);
-    wheel(3, 0, 1);
-    assert.equal(strip.scrollLeft, 220);
-    assert.equal(stopped, 2);
-    wheel(10, 80);
-    assert.equal(strip.scrollLeft, 220);
-    strip.scrollWidth = 400;
-    wheel(100);
-    assert.deepEqual([strip.scrollLeft, stopped], [220, 2]);
-    // In Vidéo, the kind chosen stays (0.6.559: it is the user's); the clips once chosen.
-    mode(1);
-    assert.deepEqual(numbers(), ['#4', '#2']);
-    sortBy(body, 'video');
-    assert.deepEqual(numbers(), ['↳ SUITE', '#1']);
-    // A clip: its continuation said too; « Prolonger » is its round button; no « Lire ».
-    assert.equal(
-      items()[0].find('studio-item-pick')[0].attributes['aria-label'],
-      '#3 · suite de #1 · la suite',
-    );
-    assert.equal(items()[0].find('studio-item-main')[0].attributes['aria-label'], 'Prolonger · #3');
-    assert.deepEqual(body.find('studio-play'), []);
-    // The screen shows the last clip; it is ringed in the Sortie.
-    assert.match(items()[0].className, /is-shown/);
-    assert.doesNotMatch(items()[1].className, /is-shown/);
-    // A click shows it whole with its details; the screen keeps the last clip. No « i » on the picture.
-    items()[1].find('studio-item-pick')[0].onclick();
-    assert.deepEqual(opened, ['c1']);
-    assert.match(items()[0].className, /is-shown/);
-    assert.deepEqual(body.find('studio-item-info'), []);
-    // A right click: every action in a menu; « Ouvrir » is the same view (« Détails » before 0.6.198);
-    // « Supprimer » asks on the picture before anything goes.
-    items()[0].oncontextmenu({ preventDefault() {} });
-    body.find('studio-item-menu')[0].children[1].onclick();
-    assert.deepEqual(opened, ['c1', 'c2']);
-    items()[0].oncontextmenu({ preventDefault() {} });
-    const [menu] = body.find('studio-item-menu');
-    assert.equal(menu.attributes.role, 'menu');
-    assert.deepEqual(
-      menu.children.map(entry => entry.children.at(-1).textContent),
-      ['Prolonger', 'Ouvrir', 'Supprimer'],
-    );
-    menu.children[2].onclick();
-    assert.deepEqual(body.find('studio-item-menu'), []);
-    const [ask] = body.find('studio-item-confirm');
-    assert.equal(ask.attributes.role, 'alertdialog');
-    // (0.6.200) Its short form for a take too narrow for it (moodix.css, a container of its width): « Supprimer ? »,
-    // the take named under the picture and to a screen reader (check of 21/11, overload, point G).
+    assert.deepEqual(body.find('studio-item'), []);
+    // A clip: « Prolonger », « Ouvrir » (the same view, « Détails » before 0.6.198), « Supprimer ».
+    let menu = takeMenuOf(page, 'c2');
+    assert.deepEqual([menu.menu.attributes.role, menu.menu.attributes['aria-label']], ['menu', 'Actions · Création']);
+    assert.deepEqual(menu.words(), ['Prolonger', 'Ouvrir', 'Supprimer']);
+    menu.entry('Ouvrir').onclick();
+    assert.deepEqual(opened, ['c2']);
+    // « Supprimer » asks in the place of the menu before anything goes: (0.6.200) its short form, « Supprimer ? », the
+    // take named to a screen reader (check of 21/11, overload, point G).
+    menu = takeMenuOf(page, 'c2');
+    menu.entry('Supprimer').onclick();
+    const [ask] = menu.menu.find('studio-item-confirm');
+    assert.deepEqual([menu.menu.attributes.role, ask.attributes.role], ['dialog', 'alertdialog']);
     const [brief] = ask.find('studio-confirm-brief');
-    assert.deepEqual([brief.textContent, brief.attributes['aria-hidden']], ['Supprimer\u00a0?', 'true']);
-    assert.equal(ask.find('studio-confirm-text')[0].textContent, 'Supprimer #3\u00a0?');
+    assert.deepEqual([brief.textContent, brief.attributes['aria-hidden']], ['Supprimer ?', 'true']);
+    assert.equal(ask.find('studio-confirm-text')[0].textContent, 'Supprimer #3 ?');
     // ✕ keeps it.
     ask.find('studio-confirm-no')[0].onclick();
-    assert.deepEqual(body.find('studio-item-confirm'), []);
+    assert.equal(menu.menu.hidden, true);
     assert.equal(asked.filter(([route]) => route === 'studio/delete').length, 0);
     // A reply of the chat named a take meanwhile (cited-takes.mjs): the project was read for it, once.
     let reads = 0;
@@ -2016,9 +2047,10 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
     cited.show(reply, 'la prise 99.');
     await settle();
     assert.equal(reads, 1);
-    // The bin, then the light one: it goes.
-    items()[0].find('studio-item-del')[0].onclick();
-    body.find('studio-confirm-yes')[0].onclick();
+    // « Supprimer », then the light bin: it goes.
+    menu = takeMenuOf(page, 'c2');
+    menu.entry('Supprimer').onclick();
+    menu.menu.find('studio-confirm-yes')[0].onclick();
     await settle();
     assert.equal(asked.find(([route]) => route === 'studio/delete')[1].id, 'c2');
     // What the replies read of the project is forgotten with it: the next one that names a take
@@ -2031,25 +2063,22 @@ test('the Sortie: pictures only, the newest at the left with the largest number,
     // in place of the one there: never to its references any more (the video did not start from it).
     const start = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0')?.children[0]?.children[0]?.src ?? null,
       subjects = () => body.find('studio-slot').filter(tile => tile.dataset.slot?.startsWith('reference-') && tile.className.includes('is-filled')).length;
-    mode(0);
-    sortBy(body, 'image');
-    assert.equal(items()[0].find('studio-item-main')[0].attributes['aria-label'], 'Animer · #4');
-    items()[0].find('studio-item-main')[0].onclick();
+    mode('image');
+    takeMenuOf(page, 'p2').entry('Animer').onclick();
     assert.equal(body.dataset.mode, 'video');
     assert.deepEqual([start(), subjects()], ['/p2.png', 0]);
-    mode(0);
-    items()[0].find('studio-item-main')[0].onclick();
+    mode('image');
+    takeMenuOf(page, 'p2').entry('Animer').onclick();
     assert.deepEqual([start(), subjects()], ['/p2.png', 0], 'there already: the same');
-    mode(0);
-    items()[1].find('studio-item-main')[0].onclick();
+    mode('image');
+    takeMenuOf(page, 'p1').entry('Animer').onclick();
     assert.deepEqual([start(), subjects()], ['/p1.png', 0], 'in place of the one there');
-    // An image's menu keeps « Modifier » (a model of images takes one to start from).
-    mode(0);
-    items()[0].oncontextmenu({ preventDefault() {} });
-    assert.deepEqual(
-      body.find('studio-item-menu')[0].children.map(entry => entry.children.at(-1).textContent),
-      ['Animer', 'Modifier', 'Ouvrir', 'Supprimer'],
-    );
+    // An image's menu keeps « Modifier » (a model of images takes one to start from); (0.6.600, his choice 13 of 04/12)
+    // « Changer la caméra » of an image too, greyed with why without Qwen Image Edit.
+    mode('image');
+    const words = takeMenuOf(page, 'p2');
+    assert.deepEqual(words.words(), ['Animer', 'Changer la caméra', 'Modifier', 'Ouvrir', 'Supprimer']);
+    assert.equal(words.entry('Changer la caméra').attributes['aria-disabled'], 'true');
   } finally {
     restore();
   }
@@ -2067,206 +2096,62 @@ const menuImage = {
   roles: { source: { count: 1, media: ['image'] } },
 };
 
-test('the menu of a take closes on a press beside it, and when the focus leaves it for another control (0.6.194)', async () => {
+test('the menu of a take closes on a press beside it, at Tab and at Échap, the focus back on its take (0.6.194)', async () => {
   // (A6: its focus gone, or never in it, the menu of a right click stayed open whatever was clicked; only
-  // Échap closed it, with its focus still in it. `onfocusout` is no property of an element in Chromium.)
-  let shown = null;
-  const removed = [];
-  const { studio, body, restore, pagePointers } = await studioPage(
+  // Échap closed it, with its focus still in it.) (0.6.600) The menu of a take of the Prises, as the Sortie's was.
+  const page = await studioPage(
     { create_image: [menuImage] },
     {},
     {
-      runs: [{ id: 'p1', prompt: 'un phare', outputs: [{ originalUrl: '/p1.png' }], parameters: { width: 1024, height: 1024 } }],
-      // The page: the menu as the Studio drew it.
-      querySelector: selector => (selector === '#studio-view .studio-item-menu' ? shown : null),
-    },
-  );
-  try {
-    const menus = () => body.find('studio-item-menu'),
-      press = target => pagePointers.forEach(listener => listener({ target })),
-      open = () => {
-        body.find('studio-item')[0].oncontextmenu({ preventDefault() {} });
-        [shown] = menus();
-        shown.remove = () => removed.push(shown);
-      };
-    open();
-    // A press in it (one of its actions): it stays.
-    press({ closest: selector => (selector === '.studio-item-menu' ? shown : null) });
-    assert.deepEqual(removed, []);
-    // Beside it, anywhere on the page: closed at once where it is (the Studio is not drawn again under
-    // the pointer: the click goes to what was pressed), and left out of the next drawing.
-    press({ closest: () => null });
-    assert.deepEqual(removed, [shown]);
-    studio.render();
-    assert.deepEqual(menus(), []);
-    // Nothing open: a press closes nothing.
-    press({ closest: () => null });
-    assert.equal(removed.length, 1);
-    // The focus gone to another control (Tab): closed where it is, the focus left where it went. To one
-    // of its actions, or nowhere (drawn again, its button taken out of the page), it stays.
-    open();
-    const entry = {};
-    shown.contains = node => node === entry;
-    shown.listeners.focusout({ relatedTarget: entry });
-    shown.listeners.focusout({ relatedTarget: null });
-    assert.equal(removed.length, 1);
-    shown.listeners.focusout({ relatedTarget: {} });
-    assert.equal(removed.length, 2);
-    studio.render();
-    assert.deepEqual(menus(), []);
-  } finally {
-    restore();
-  }
-});
-
-test('« ··· » of the formats closes with Échap too, the focus back on it (0.6.194)', async () => {
-  // (B14: a click beside it closed it, Échap did nothing; every other menu of the page closes with it.)
-  let menu = null,
-    more = null,
-    dialog = null;
-  const { studio, body, restore, pageKeys } = await studioPage(
-    { create_image: [menuImage] },
-    {},
-    {
-      querySelector: selector =>
-        selector === '#studio-view .studio-format-menu'
-          ? menu
-          : selector === '#studio-view .studio-format.is-more'
-            ? more
-            : selector === 'dialog[open]'
-              ? dialog
-              : null,
-    },
-  );
-  try {
-    let focused = 0;
-    const take = () => {
-        [menu] = body.find('studio-format-menu');
-        more = body.find('studio-format').find(chip => chip.className.includes('is-more'));
-        more.focus = () => focused++;
-      },
-      key = name => {
-        let taken = 0;
-        pageKeys.forEach(listener => listener({ key: name, target: {}, preventDefault: () => taken++ }));
-        return taken;
-      };
-    take();
-    more.onclick();
-    assert.deepEqual([menu.hidden, more.attributes['aria-expanded']], [false, 'true']);
-    // Another key: it stays open.
-    assert.deepEqual([key('ArrowDown'), menu.hidden], [0, false]);
-    // A window open over the page has Échap: it stays open under it.
-    dialog = {};
-    assert.deepEqual([key('Escape'), menu.hidden], [0, false]);
-    dialog = null;
-    // Échap: closed, the focus back on « ··· », the key taken (the chat opened over the Studio stays).
-    assert.equal(key('Escape'), 1);
-    assert.deepEqual([menu.hidden, more.attributes['aria-expanded'], focused], [true, 'false', 1]);
-    // Drawn again, it stays closed; Échap with nothing open is left to the page.
-    studio.render();
-    take();
-    assert.deepEqual([menu.hidden, more.attributes['aria-expanded'], key('Escape')], [true, 'false', 0]);
-  } finally {
-    restore();
-  }
-});
-
-test('in the Sortie, an upscale or an interpolation of a clip is said so, with its whole length, not « ↳ SUITE »', async () => {
-  const video = {
-      id: 'v',
-      name: 'Clip',
-      styled: true,
-      limits: sizes,
-      size: { width: 768, height: 448 },
-      settings: [],
-      seeded: true,
-      roles: { start_image: { count: 1, media: ['image'] } },
-    },
-    from = id => [{ role: 'source_video', output_id: id }],
-    runs = [
-      // Made from a clip that is not in the Sortie (a file of the disk, a take deleted since): an
-      // interpolation with no number of take yet, an upscale with one.
-      {
-        id: 'c6',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c6.mp4' }],
-        parameters: { pipeline: 'rife', mode: 'smooth', frames: 241, fps: 48, references: from('gone') },
-      },
-      {
-        id: 'c5',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c5.mp4', take: 25 }],
-        parameters: { pipeline: 'realesrgan_video', frames: 121, fps: 24, references: from('gone') },
-      },
-      // Interpolated from the upscale, then a real continuation of it, then the upscale of the first.
-      {
-        id: 'c4',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c4.mp4', take: 24 }],
-        parameters: { pipeline: 'ltx25', frames: 121, fps: 24, overlap_frames: 25, references: from('c3') },
-      },
-      {
-        id: 'c3',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c3.mp4', take: 23 }],
-        parameters: { pipeline: 'rife', mode: 'smooth', frames: 241, fps: 48, references: from('c2') },
-      },
-      {
-        id: 'c2',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c2.mp4', take: 22 }],
-        parameters: { pipeline: 'realesrgan_video', frames: 121, fps: 24, references: from('c1') },
-      },
-      {
-        id: 'c1',
-        mediaType: 'video',
-        prompt: 'un renard qui court',
-        outputs: [{ originalUrl: '/c1.mp4', take: 21 }],
-        parameters: { pipeline: 'ltx25', frames: 121, fps: 24 },
-      },
-    ];
-  const { body, restore, mode } = await studioPage({ create_video: [video] }, {}, { runs });
-  try {
-    mode(1);
-    sortBy(body, 'video');
-    const items = body.find('studio-item'),
-      captions = items.map(item => item.find('studio-item-caption')[0].children.map(part => part.textContent));
-    assert.deepEqual(captions, [
-      // Without the clip it was made from, « ↳ » would point at nothing: its own number, as any take.
-      ['#6', '05.02 S'],
-      ['PRISE 25', '05.04 S'],
-      ['↳ SUITE', '+04.00 S'],
-      ['↳ INTERPOLÉE', '05.02 S'],
-      ['↳ AGRANDIE', '05.04 S'],
-      ['PRISE 21', '05.04 S'],
-    ]);
-    assert.deepEqual(
-      items.slice(0, 5).map(item => item.find('studio-item-pick')[0].attributes['aria-label']),
-      [
-        // What it is stays said to a screen reader, without a clip it cannot name. (0.6.198) Each by the
-        // number of its take, as its badge, and the clip it comes from by its own (« Clip #4 · suite du
-        // clip #3 » before: their places in the Sortie, while the badges said « PRISE 24 », « PRISE 23 »).
-        '#6 · interpolation · un renard qui court',
-        'Prise 25 · agrandissement · un renard qui court',
-        'Prise 24 · suite de la prise 23 · un renard qui court',
-        'Prise 23 · interpolation de la prise 22 · un renard qui court',
-        'Prise 22 · agrandissement de la prise 21 · un renard qui court',
+      runs: [
+        {
+          id: 'p1',
+          prompt: 'un phare',
+          outputs: [{ originalUrl: '/p1.png' }],
+          parameters: { width: 1024, height: 1024 },
+        },
       ],
-    );
+    },
+  );
+  const { restore, pagePointers } = page;
+  try {
+    const press = target => pagePointers.forEach(listener => listener({ target }));
+    let { tile, menu } = takeMenuOf(page, 'p1');
+    const [entry] = menu.find('glass-menu-item');
+    menu.contains = node => node === entry;
+    // A press in it (one of its actions): it stays.
+    press(entry);
+    assert.equal(menu.hidden, false);
+    // Beside it, anywhere on the page: closed at once where it is (the click goes to what was pressed).
+    press({});
+    assert.equal(menu.hidden, true);
+    // The focus gone to another control (Tab): closed, the focus left where it went.
+    ({ menu } = takeMenuOf(page, 'p1'));
+    menu.onkeydown({ key: 'Tab', preventDefault() {} });
+    assert.equal(menu.hidden, true);
+    // Échap: closed, the focus back on its take.
+    let focused = 0;
+    ({ tile, menu } = takeMenuOf(page, 'p1'));
+    tile.focus = () => focused++;
+    menu.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.deepEqual([menu.hidden, focused], [true, 1]);
   } finally {
     restore();
   }
 });
 
-test('(0.6.198) a take of the Sortie is said « Prise n », as its badge shows it; « Ouvrir » and « Animer » say what the bar of a take says', async () => {
+// (0.6.600) « ··· » of the formats is gone: the format is one of our lists under the screen (select.studio-bar-format),
+// which closes with Échap as every list does (glass-menu.mjs, tests/glass-menu.mjs).
+
+// (0.6.600) The captions of the Sortie (« ↳ SUITE », « ↳ INTERPOLÉE », « ↳ AGRANDIE », their lengths, « suite de la
+// prise 23 » to a screen reader) are gone with it: a tile of the Prises says three things and nothing else, its
+// picture, « Prise n » and the icon of its kind (his rule of 04/12, public/montage.mjs).
+
+test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir » and « Animer » say what the bar of a take says', async () => {
   // (Vérification du 21/11, B1, B3, B4) Its badge said « PRISE 4 », its bubble and its name « Clip #4 », its
   // place in the Sortie; its menu « Détails » for the page « Ouvrir » opens everywhere else; « Animer · en faire
-  // une vidéo » beside « Animer : une vidéo qui part de cette prise » on the bar of the screen.
+  // une vidéo » beside « Animer : une vidéo qui part de cette prise » on the bar of the screen. (0.6.600) Its tile in
+  // the Prises, its menu there.
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     video = { id: 'v', name: 'Clip', roles: { start_image: { count: 1, media: ['image'] } }, limits: sizes, size: { width: 768, height: 448 }, settings: [] },
     runs = [
@@ -2281,44 +2166,40 @@ test('(0.6.198) a take of the Sortie is said « Prise n », as its badge shows i
       { id: 'c1', mediaType: 'video', prompt: 'un renard qui court', outputs: [{ originalUrl: '/c1.mp4', take: 4 }] },
     ];
   const opened = [];
-  const { body, restore } = await studioPage(
+  const page = await studioPage(
     { create_image: [image], create_video: [video] },
     {},
     { runs, viewOutput: record => opened.push(record.id) },
   );
+  const { restore } = page;
   try {
-    const tile = id => body.find('studio-item').find(item => item.dataset.id === id),
-      named = id => [tile(id).find('studio-item-pick')[0].attributes['aria-label'], tile(id).find('studio-item-pick')[0].title];
-    assert.deepEqual(named('c1'), ['Prise 4 · un renard qui court', 'Prise 4 · un renard qui court']);
-    assert.deepEqual(named('c2'), ['Prise 9 · suite de la prise 4 · la suite', 'Prise 9 · suite de la prise 4 · la suite']);
-    assert.deepEqual(named('p1'), ['Prise 8 · un phare', 'Prise 8 · un phare']);
     assert.deepEqual(
-      ['c1', 'p1'].map(id => [tile(id).find('studio-item-main')[0].attributes['aria-label'], tile(id).find('studio-item-del')[0].attributes['aria-label']]),
-      [
-        ['Prolonger · Prise 4', 'Supprimer · Prise 4'],
-        ['Animer · Prise 8', 'Supprimer · Prise 8'],
-      ],
+      ['c1', 'c2', 'p1'].map(id => priseOf(page, id).attributes['aria-label']),
+      ['Prise 4, vidéo', 'Prise 9, vidéo', 'Prise 8, image'],
     );
-    assert.equal(tile('p1').find('studio-item-main')[0].title, 'Animer : une vidéo qui part de cette prise');
     // Its menu: « Ouvrir », with the words of the bar of a take, opens its page.
-    tile('p1').oncontextmenu({ preventDefault() {} });
-    const [menu] = body.find('studio-item-menu');
+    const { menu, entry } = takeMenuOf(page, 'p1'),
+      entries = menu.find('glass-menu-item');
     assert.equal(menu.attributes['aria-label'], 'Actions · Prise 8');
     assert.deepEqual(
-      menu.children.map(entry => [entry.children.at(-1).textContent, entry.title]),
+      entries.map(item => [item.children[0].textContent, item.dataset.tip]),
       [
         ['Animer', 'Animer : une vidéo qui part de cette prise'],
+        // (0.6.600, his choice 13 of 04/12) Greyed without a model that turns the view of an image here.
+        ['Changer la caméra', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
         ['Ouvrir', 'Ouvrir : l’original, ses paramètres, Télécharger'],
         ['Supprimer', 'Supprimer de sa conversation (le fichier reste dans le dossier output)'],
       ],
     );
     // Their bubbles beside the menu (help-tips.mjs): above its line, that of « Ouvrir » covered the line before.
-    assert.deepEqual(menu.children.map(entry => entry.dataset.tipSide), ['left', 'left', 'left']);
-    menu.children[1].onclick();
+    assert.deepEqual(entries.map(item => item.dataset.tipSide), ['left', 'left', 'left', 'left']);
+    entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['p1']);
     // Its question: « Supprimer la prise 4 ? ».
-    tile('c1').find('studio-item-del')[0].onclick();
-    assert.equal(body.find('studio-item-confirm')[0].find('studio-confirm-text')[0].textContent, 'Supprimer la prise 4 ?');
+    const clip = takeMenuOf(page, 'c1');
+    assert.equal(clip.menu.attributes['aria-label'], 'Actions · Prise 4');
+    clip.entry('Supprimer').onclick();
+    assert.equal(clip.menu.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 4 ?');
   } finally {
     restore();
   }
@@ -2360,12 +2241,13 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
     page.prompt().value = 'un phare';
     page.prompt().oninput();
     // (0.6.474) The line under the screen, above the buttons, is there before anything is said in it: its place kept
-    // (moodix.css), so that « Générer » does not go up under the pointer when a failure comes.
+    // (moodix.css), so that « Générer » does not go up under the pointer when a failure comes. (0.6.600) Above the bar
+    // under the screen.
     const under = () => body.find('studio-under'),
       order = () => body.find('is-preview')[0].children[0].children.map(child => child.className.split(' ')[0]);
     assert.equal(under().length, 1);
     assert.deepEqual(under()[0].children, []);
-    assert.deepEqual(order().slice(-3), ['studio-screen', 'studio-under', 'studio-actionbar']);
+    assert.deepEqual(order().slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
     await body.find('studio-go')[0].onclick();
     assert.equal(body.find('studio-error')[0]?.textContent, 'Seed : un entier positif, ou vide pour celle du modèle.');
     assert.equal(under().length, 1);
@@ -2383,7 +2265,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
     said.listeners.pointerover();
     assert.equal(said.dataset.tip, undefined);
     // Son, without a model of sound: (0.6.474) where they are downloaded, Paramètres › Modèles, not a folder.
-    page.mode(2);
+    page.mode('audio');
     assert.equal(
       body.find('asset-empty')[0]?.textContent,
       'Aucun modèle de son prêt : téléchargez les modèles de musique et de bruitages dans Paramètres › Modèles.',
@@ -2393,7 +2275,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
   }
 });
 
-test('(0.6.147) the bin asks with the number of the take and the montages that use it; a take of a conversation left goes, its Studio as left', async () => {
+test('(0.6.147) « Supprimer » asks with the number of the take and the montages that use it; a take of a conversation left goes, its Studio as left', async () => {
   const krea = { id: 'k', name: 'Krea 2', seeded: true, roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     made = (id, conversationId, prompt, take, more = {}) => ({
       id,
@@ -2405,7 +2287,7 @@ test('(0.6.147) the bin asks with the number of the take and the montages that u
       outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg`, take }],
       ...more,
     }),
-    // The newest first; take 6 was deleted: the take 7 is the second of the Sortie.
+    // The newest first; take 6 was deleted: the take 7 is the second of the Prises.
     all = [
       made('b2', 'c2', 'une barque', 9),
       made('a3', 'c1', 'un phare la nuit', 7, { montages: ['Le pêcheur'] }),
@@ -2413,27 +2295,33 @@ test('(0.6.147) the bin asks with the number of the take and the montages that u
     ];
   let conversation = 'c1';
   const page = await studioPage({ create_image: [krea] }, {}, { runs: all, conversation: () => conversation, project: () => 'p1' });
-  const { body, studio, asked, restore } = page;
-  const item = id => body.find('studio-item').find(tile => tile.dataset.id === id);
+  const { studio, asked, restore } = page;
+  // (0.6.600) « Supprimer » of the menu of a take of the Prises (the bin of the Sortie before): its question in its
+  // place.
+  const ask = id => {
+    const { menu, entry } = takeMenuOf(page, id);
+    entry('Supprimer').onclick();
+    return menu.find('studio-item-confirm')[0];
+  };
   try {
-    item('a3').find('studio-item-del')[0].onclick();
-    let [ask] = body.find('studio-item-confirm');
+    let question = ask('a3');
     // Its number, as the Pellicule asks it (« #2 » before: its place in the Sortie); the montage under it.
     // (0.6.198) « la prise 7 », as its badge says it (« #7 » before).
-    assert.equal(ask.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 7\u00a0?');
+    assert.equal(question.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 7 ?');
     // Too small for the name of the montage: in short, whole under the pointer and to a screen reader.
-    assert.equal(ask.find('studio-confirm-note')[0].textContent, 'Dans une bobine');
-    assert.equal(ask.find('studio-confirm-note')[0].title, 'Elle sert dans la bobine « Le pêcheur »');
-    assert.equal(ask.attributes['aria-label'], 'Supprimer la prise 7\u00a0? Elle sert dans la bobine « Le pêcheur ».');
-    assert.equal(ask.find('studio-confirm-yes')[0].title, 'Supprimer de sa conversation (le fichier reste dans le dossier output)');
-    ask.find('studio-confirm-no')[0].onclick();
-    assert.deepEqual(body.find('studio-item-confirm'), []);
+    assert.equal(question.find('studio-confirm-note')[0].textContent, 'Dans une bobine');
+    assert.equal(question.find('studio-confirm-note')[0].title, 'Elle sert dans la bobine « Le pêcheur »');
+    assert.equal(question.attributes['aria-label'], 'Supprimer la prise 7 ? Elle sert dans la bobine « Le pêcheur ».');
+    assert.equal(
+      question.find('studio-confirm-yes')[0].title,
+      'Supprimer de sa conversation (le fichier reste dans le dossier output)',
+    );
+    question.find('studio-confirm-no')[0].onclick();
     // In no montage: no line.
-    item('a2').find('studio-item-del')[0].onclick();
-    [ask] = body.find('studio-item-confirm');
-    assert.equal(ask.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 5\u00a0?');
-    assert.deepEqual(ask.find('studio-confirm-note'), []);
-    ask.find('studio-confirm-no')[0].onclick();
+    question = ask('a2');
+    assert.equal(question.find('studio-confirm-text')[0].textContent, 'Supprimer la prise 5 ?');
+    assert.deepEqual(question.find('studio-confirm-note'), []);
+    question.find('studio-confirm-no')[0].onclick();
     assert.equal(asked.filter(([route]) => route === 'studio/delete').length, 0);
     // What the user writes in « c1 » stays there while « c2 » is shown.
     page.prompt().value = 'un phare sous la pluie';
@@ -2475,7 +2363,7 @@ test('an image dragged to another slot changes role; a move that would not combi
   };
   const { body, restore, mode } = await studioPage({ create_video: [video] });
   try {
-    mode(1);
+    mode('video');
     const slots = () => body.find('studio-slot'),
       shown = () => slots().map(tile => (tile.className.includes('is-filled') ? tile.children[0].children[0].src : '')),
       event = files => ({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files, setData() {} } }),
@@ -2538,7 +2426,7 @@ test('(0.6.202) what is given that the model in hand does not take stays on the 
   );
   const { body, asked, notices, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     const slots = () => body.find('studio-slot'),
       // Each piece: its word, whether it is greyed (the piece and its case).
       pieces = () => body.find('studio-piece').map(piece => [piece.children[1].textContent, /is-off/.test(piece.className), /is-off/.test(piece.children[0].className)]),
@@ -2662,16 +2550,18 @@ test('(0.6.202) what is given that the model in hand does not take stays on the 
   }
 });
 
-test('(0.6.203) « Ajouter », the last piece of the plateau: its list gives what the model takes, greys what only another model takes, and holds the lyrics', async () => {
+test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, greyed where the model in hand takes none', async () => {
   // (Captures 93, 94, 100 and 101. Before: nothing said that a video can be followed or that a song has lyrics
-  // with another model, and the lyrics had a button of their own under the prompt.)
+  // with another model, and the lyrics had a button of their own under the prompt.) (0.6.600, PlanVideo, his choice
+  // 10 of 04/12) Always the same four choices, « Pas pour cette prise » in the bubble of those the model does not take
+  // or whose place is taken: no more names of other models under a rule. The lyrics are in the window of the Réglages.
   const image = { count: 1, media: ['image'] },
     shape = { limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     moss = { ...shape, id: 'm', name: 'MOSS Image', family: 'moss', roles: {} },
     krea = { ...shape, id: 'k', name: 'Krea 2', family: 'krea2', roles: { source: { ...image, many: false } } },
-    // (One this computer cannot run, listed first: the list names a model that can be chosen.)
+    // (One this computer cannot run, listed first.)
     turbo = { ...krea, id: 't', name: 'Krea 2 Turbo', unavailable: 'Krea 2 Turbo demande une carte graphique NVIDIA.' },
-    // (One that takes subjects only, listed before LTX 2.5: the greyed choices follow the order of the plateau.)
+    // (One that takes subjects only, listed before LTX 2.5.)
     omni = { ...shape, id: 'o', name: 'MiniMax H3 Omni', family: 'minimax_h3', lengths: { seconds: [121 / 24], standard: 121 / 24 }, roles: { reference: { count: 2, media: ['image'] } } },
     ltx = { ...shape, id: 'l', name: 'LTX 2.5', family: 'ltx25', lengths: { seconds: [121 / 24], standard: 121 / 24 }, roles: { reference: { count: 3, media: ['image'] }, end_image: image, start_image: image } },
     // (As MiniMax H3: a start image or subjects, never both.)
@@ -2709,29 +2599,31 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its list gives wha
         picker.files = [{ name, type }];
         await picker.onchange();
         await new Promise(resolve => setTimeout(resolve, 5));
-      };
-    // Image, a model that takes nothing: the plateau is « Ajouter » alone, its word under it.
+      },
+      NOT_HERE = 'Pas pour cette prise',
+      none = name => [true, name, NOT_HERE];
+    // Image, a model that takes nothing: the plateau is « Ajouter » alone, its word for screen readers only.
     assert.deepEqual(body.find('studio-plateau')[0].children.map(row => row.children.map(part => part.className)), [['studio-add']]);
-    assert.deepEqual(add().children.map(part => part.className), ['studio-add-pick', 'studio-add-word', 'glass-menu studio-add-menu']);
+    assert.deepEqual(add().children.map(part => part.className), ['studio-add-pick', 'studio-add-word sr-only', 'glass-menu studio-add-menu']);
     assert.deepEqual(
       [pick().attributes['aria-label'], pick().attributes['aria-haspopup'], pick().attributes['aria-expanded'], pick().disabled, pick().title],
       ['Ajouter', 'menu', 'false', false, undefined],
     );
     assert.deepEqual([add().children[1].textContent, add().children[1].attributes['aria-hidden']], ['Ajouter', 'true']);
     assert.deepEqual([menu().hidden, menu().attributes.role, menu().attributes['aria-label']], [true, 'menu', 'Ajouter']);
-    // What only Krea 2 takes, greyed, with the name of that model and where to choose it (capture 100).
-    assert.deepEqual(list(), [[true, 'Image à modifier · avec Krea 2', 'Une image à modifier sert avec Krea 2 : choisissez-le dans Modèle.']]);
+    // The four, greyed: MOSS Image takes none of them (capture 100).
+    assert.deepEqual(list(), [none('Image de début'), none('Image de fin'), none('Référence'), none('Vidéo d’entrée')]);
     const [greyed] = menu().children;
     assert.deepEqual(
-      [greyed.attributes.role, greyed.attributes['aria-disabled'], greyed.attributes['aria-label'], greyed.dataset.tipSide, greyed.children[1].className],
-      ['menuitem', 'true', 'Image à modifier, avec Krea 2', 'right', 'glass-menu-note'],
+      [greyed.attributes.role, greyed.attributes['aria-disabled'], greyed.dataset.tipSide, greyed.children.length],
+      ['menuitem', 'true', 'right', 1],
     );
     // Opened by its case; drawn again meanwhile, still open; a greyed choice does nothing; its case closes it.
     pick().onclick();
     assert.deepEqual([pick().attributes['aria-expanded'], menu().hidden], ['true', false]);
     studio.render();
     assert.deepEqual([add().className, pick().attributes['aria-expanded'], menu().hidden], ['studio-add is-open', 'true', false]);
-    choose('Image à modifier');
+    choose('Image de début');
     assert.deepEqual([picker.clicks ?? 0, menu().hidden], [0, false]);
     pick().onclick();
     assert.deepEqual([pick().attributes['aria-expanded'], menu().hidden], ['false', true]);
@@ -2749,87 +2641,77 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its list gives wha
     studio.render();
     assert.deepEqual([menu().hidden, taken], [true, 1]);
 
-    // Krea 2: its image to modify, which opens the files of the computer for its case; given, « déjà donnée ».
+    // Krea 2: its image to modify is « Image de début », which opens the files of the computer for its case; given,
+    // greyed.
     model('k');
     assert.deepEqual(body.find('studio-plateau')[0].children.map(row => row.children.map(part => part.className)), [['studio-pieces studio-sources', 'studio-add']]);
-    assert.deepEqual(list(), [[false, 'Image à modifier', '']]);
+    assert.deepEqual(list(), [
+      [false, 'Image de début', ''],
+      none('Image de fin'),
+      none('Référence'),
+      none('Vidéo d’entrée'),
+    ]);
     pick().onclick();
-    choose('Image à modifier');
+    choose('Image de début');
     assert.deepEqual([picker.clicks, picker.accept], [1, 'image/png,image/jpeg,image/webp']);
     studio.render();
     assert.equal(menu().hidden, true, 'closed by a choice');
     await give('visage.png');
     assert.match(body.find('studio-slot')[0].className, /is-filled/);
-    assert.deepEqual(list(), [[true, 'Image à modifier · déjà donnée', 'Image à modifier : déjà donnée. Cliquez sur sa case pour en changer.']]);
+    assert.deepEqual(list()[0], none('Image de début'));
 
     // Another mode: the list left open is closed.
     pick().onclick();
-    page.mode(1);
+    page.mode('video');
     assert.equal(menu().hidden, true);
-    // Vidéo, LTX 2.5 (capture 94): its three kinds, in the order of the plateau whatever the order its model
-    // names them in, then under a rule what SCAIL-2 takes, said short.
+    // Vidéo, LTX 2.5 (capture 94): its start, its end, its subjects as « Référence »; no video to follow.
     model('l');
     assert.deepEqual(list(), [
       [false, 'Image de début', ''],
       [false, 'Image de fin', ''],
-      [false, 'Sujet', ''],
-      '—',
-      [true, 'Vidéo à suivre · avec SCAIL-2', 'Une vidéo à suivre sert avec SCAIL-2 : choisissez-le dans Modèle.'],
-      [true, 'Personnage · avec SCAIL-2', 'Un personnage sert avec SCAIL-2 : choisissez-le dans Modèle.'],
+      [false, 'Référence', ''],
+      none('Vidéo d’entrée'),
     ]);
-    assert.equal(menu().children[3].attributes.role, 'separator');
-    // « Image de fin » opens the files for the end; « Sujet », for the next subject free, until the three are given.
+    // « Image de fin » opens the files for the end; « Référence », for the next subject free, until the three are
+    // given.
     choose('Image de fin');
     await give('fin.png');
     assert.deepEqual(body.find('studio-slot').map(tile => /is-filled/.test(tile.className)), [false, true, false]);
     for (const name of ['un.png', 'deux.png', 'trois.png']) {
-      choose('Sujet');
+      choose('Référence');
       await give(name);
     }
     assert.deepEqual(body.find('studio-references')[0].find('studio-slot').map(tile => tile.children[0].children[0].src), ['/preview/un.png', '/preview/deux.png', '/preview/trois.png']);
-    assert.deepEqual(list().slice(0, 3), [
-      [false, 'Image de début', ''],
-      [true, 'Image de fin · déjà donnée', 'Image de fin : déjà donnée. Cliquez sur sa case pour en changer.'],
-      [true, 'Sujet · déjà donnés', 'Les 3 sujets sont déjà donnés.'],
-    ]);
+    assert.deepEqual(list().slice(0, 3), [[false, 'Image de début', ''], none('Image de fin'), none('Référence')]);
     assert.deepEqual(body.find('studio-plateau')[0].children.at(-1).children.map(part => part.className), ['studio-pieces studio-references', 'studio-add']);
-    // A model whose start image does not combine with the subjects given: greyed, why in its reason; its two
-    // subjects are given already.
+    // A model whose start image does not combine with the subjects given: greyed; its two subjects are given already.
     model('h');
-    assert.deepEqual(list().slice(0, 2), [
-      [true, 'Image de début', 'Ne se combine pas avec : Sujet'],
-      [true, 'Sujet · déjà donnés', 'Les 2 sujets sont déjà donnés.'],
-    ]);
-    // SCAIL-2: its video (the files of videos) and its character; what the first model that has them takes, greyed.
+    assert.deepEqual([list()[0], list()[2]], [none('Image de début'), none('Référence')]);
+    // SCAIL-2: its video is « Vidéo d’entrée » (the files of videos), its character a « Référence », given already.
     model('s');
     assert.deepEqual(list(), [
-      [false, 'Vidéo à suivre', ''],
-      [true, 'Personnage · déjà donné', 'Personnage : déjà donné. Cliquez sur sa case pour en changer.'],
-      '—',
-      [true, 'Image de début · avec LTX 2.5', 'Une image de début sert avec LTX 2.5 : choisissez-le dans Modèle.'],
-      [true, 'Image de fin · avec LTX 2.5', 'Une image de fin sert avec LTX 2.5 : choisissez-le dans Modèle.'],
-      // (The first model of the list that takes subjects: named after the start and the end, as on the plateau.)
-      [true, 'Sujet · avec MiniMax H3 Omni', 'Un sujet sert avec MiniMax H3 Omni : choisissez-le dans Modèle.'],
+      none('Image de début'),
+      none('Image de fin'),
+      none('Référence'),
+      [false, 'Vidéo d’entrée', ''],
     ]);
-    choose('Vidéo à suivre');
+    choose('Vidéo d’entrée');
     assert.equal(picker.accept, 'video/mp4,video/webm');
 
-    // Son (capture 101): the lyrics, greyed with a model that sings none; with one that does, they open their field
-    // under the prompt (no button « + Paroles » of their own any more), and are « déjà ouvertes ».
-    page.mode(2);
-    assert.deepEqual(list(), [[true, 'Paroles · avec ACE-Step 1.5 XL', 'Des paroles servent avec ACE-Step 1.5 XL : choisissez-le dans Modèle.']]);
-    model('a');
-    assert.deepEqual(list(), [[false, 'Paroles', '']]);
+    // Son (capture 101): no « Ajouter », a sound has no piece. The lyrics of a model that sings are in the window of
+    // its Réglages, always (no button « + Paroles » of their own, nor a choice of « Ajouter » any more).
+    page.mode('audio');
+    assert.deepEqual(body.find('studio-add'), []);
     // (The field of the lyrics: the one the pointer of Moodix AI aims at, « setting-lyrics ».)
     const under = element => [element, ...(element.children ?? []).flatMap(child => (child?.children ? under(child) : []))],
-      lyrics = () => under(body).filter(element => element.dataset?.ai === 'setting-lyrics').length;
+      lyrics = (root = body) => under(root).filter(element => element.dataset?.ai === 'setting-lyrics').length;
     assert.deepEqual([body.find('studio-lyrics-toggle').length, lyrics()], [0, 0]);
-    choose('Paroles');
+    model('a');
     assert.equal(lyrics(), 1);
-    assert.deepEqual(list(), [[true, 'Paroles · déjà ouvertes', 'Les paroles sont déjà ouvertes, sous le prompt.']]);
+    assert.equal(lyrics(body.find('studio-settings-window')[0]), 1);
 
     // (0.6.466) While a take of the Studio is made: free, the next request is set meanwhile; its list as it was.
-    page.mode(1);
+    page.mode('video');
     model('l');
     pick().onclick();
     page.prompt().value = 'Un phare';
@@ -2876,7 +2758,6 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       words = item => item.children.map(part => part.textContent).join(' · '),
       line = item => [/is-off/.test(item.className), words(item), item.dataset.tip ?? ''],
       list = () => menu().children.map(item => (item.className === 'glass-menu-rule' ? '—' : line(item))),
-      choose = name => menu().children.find(item => item.children?.[0]?.textContent === name).onclick(),
       model = id => {
         const chosen = body.find('studio-model-pick')[0];
         chosen.value = id;
@@ -2907,13 +2788,28 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
         frame.onpointermove(at(to));
         frame.onpointerup(at(to));
       };
-    // MOSS Image: « Boîtes » in « Ajouter »; not on the plateau yet, nothing over the frame.
+    // MOSS Image: « Boîtes », (0.6.600, his choice 10 of 04/12) a line of the window of the Réglages, no longer a
+    // choice of « Ajouter »; not on the plateau yet, nothing over the frame.
+    const boxesRow = () => body.find('studio-settings-window')[0]?.find('studio-boxes-set')[0],
+      row = () => {
+        const [label, put] = boxesRow().children;
+        return [label.textContent, put.children[0]?.textContent, put.disabled, put.title];
+      },
+      putBoxes = () => {
+        body.find('studio-settings-pick')[0].onclick();
+        boxesRow().children[1].onclick();
+      };
     assert.equal(body.find('studio-model-pick')[0].value, 'm');
-    assert.deepEqual(list(), [[false, 'Boîtes', '']]);
+    assert.deepEqual(row(), ['Boîtes', 'Ajouter', false, undefined]);
+    assert.deepEqual(list().map(([off, name]) => [off, name]), [
+      [true, 'Image de début'],
+      [true, 'Image de fin'],
+      [true, 'Référence'],
+      [true, 'Vidéo d’entrée'],
+    ]);
     assert.deepEqual([piece(), layers()], [undefined, []]);
     // Chosen (B20): its piece, its count, its window open; the empty frame says what to do, ready to be drawn in.
-    add().children[0].onclick();
-    choose('Boîtes');
+    putBoxes();
     assert.deepEqual(
       [piece().className, piece().children[1].textContent, count(), windows()],
       ['studio-piece studio-boxes is-open', 'Boîtes', '0', ['Boîtes']],
@@ -2924,8 +2820,11 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       ['Tracez une boîte.', 'Appuyez, glissez, relâchez.'],
     );
     assert.deepEqual(layers(), ['studio-layout is-drawing is-blank']);
-    assert.deepEqual(list(), [
-      [true, 'Boîtes · déjà posées', 'Les boîtes sont déjà posées : cliquez sur leur case pour les changer.'],
+    assert.deepEqual(row(), [
+      'Boîtes',
+      'déjà posées',
+      true,
+      'Les boîtes sont déjà posées : cliquez sur leur case pour les changer.',
     ]);
     // Drawn (B21, B22): box 1 where the hand went, its window open beside it; the frame says nothing any more.
     drag([0.25, 0.25], [0.75, 0.5]);
@@ -2934,7 +2833,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
     assert.deepEqual(body.find('studio-layout-box').map(place), [
       ['studio-layout-box is-chosen', '25%', '25%', '50%', '25%'],
     ]);
-    // A prompt and a box without its description (B24): « Générer » greyed, why in its tooltip; pressed, said.
+    // A prompt and a box without its description (B24): « Créer » greyed, why in its tooltip; pressed, said.
     page.prompt().value = 'A minimalist travel poster.';
     page.prompt().oninput();
     studio.render();
@@ -2945,7 +2844,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       [said.at(-1), asked.filter(([route]) => route === 'tools/action').length],
       ['Décrivez la boîte 1 pour générer', 0],
     );
-    // Described in its window: « Générer » lit; sent, the prompt is their layout at the size made (lot 2).
+    // Described in its window: « Créer » lit; sent, the prompt is their layout at the size made (lot 2).
     const [field] = body.find('studio-box-window')[0].find('studio-box-field');
     assert.deepEqual(
       [field.children[0].textContent, field.children[1].placeholder],
@@ -2963,7 +2862,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       { label: 'object', caption: 'A red hot-air balloon.', bbox: [-256, -256, 0, 256] },
     ]);
     // Krea 2 does not read them (B25, B28): the piece greyed, the boxes greyed over the frame, the line under the
-    // plateau; its window says why; « Boîtes » in « Ajouter » named after MOSS Image; sent, the prompt alone.
+    // plateau; its window says why; no line « Boîtes » in its Réglages; sent, the prompt alone.
     model('k');
     assert.match(piece().className, /is-off/);
     assert.deepEqual(body.find('studio-layout-box').map(box => box.className), ['studio-layout-box is-greyed']);
@@ -2971,9 +2870,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       body.find('studio-plateau-note').map(line => line.children.at(-1).textContent),
       [layoutUnread('Krea 2', 1)],
     );
-    assert.deepEqual(list(), [
-      [true, 'Boîtes · avec MOSS Image', 'Les boîtes servent avec MOSS Image : choisissez-le dans Modèle.'],
-    ]);
+    assert.equal(boxesRow(), undefined);
     piece().children[0].children[0].onclick();
     assert.deepEqual(
       body.find('studio-boxes-window').map(pane => [pane.className, pane.find('studio-boxes-said')[0].textContent]),
@@ -2985,18 +2882,23 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
     const withKrea = await sent();
     assert.deepEqual([withKrea.workflow, withKrea.prompt], ['k', 'A minimalist travel poster.']);
     // Back to MOSS Image, then « Retirer » (its ×, N8): the piece leaves the plateau and the frame, its box kept;
-    // the prompt goes alone; « Ajouter » says the box kept and puts it back with its words.
+    // the prompt goes alone; its line says the box kept, « Ajouter » puts it back with its words.
     model('m');
     assert.doesNotMatch(piece().className, /is-off/);
     piece().children[0].children[1].onclick();
     assert.deepEqual([piece(), layers(), body.find('studio-plateau-note')], [undefined, [], []]);
-    assert.deepEqual(list(), [[false, 'Boîtes · 1 boîte gardée', '']]);
+    assert.deepEqual(
+      [...row(), boxesRow().find('glass-menu-note')[0]?.textContent],
+      ['Boîtes', 'Ajouter', false, undefined, '1 boîte gardée'],
+    );
     assert.equal((await sent()).prompt, 'A minimalist travel poster.');
-    add().children[0].onclick();
-    choose('Boîtes');
+    putBoxes();
     assert.deepEqual([count(), windows()], ['1', ['Boîtes']]);
     assert.deepEqual(
-      body.find('studio-boxes-line').map(line => line.children[0].attributes['aria-label']),
+      body
+        .find('studio-boxes-window')[0]
+        .find('studio-boxes-line')
+        .map(line => line.children[0].attributes['aria-label']),
       ['Boîte 1 · Objet · A red hot-air balloon.'],
     );
     assert.equal((await sent()).prompt, laid);
@@ -3123,7 +3025,7 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
   );
   try {
     const { body, studio, pagePointers, pageKeys } = page;
-    page.mode(1);
+    page.mode('video');
     const pane = () => body.find('studio-piece-window').map(found => found.attributes['aria-label']),
       open = index => body.find('studio-slot-pick')[index].onclick(),
       model = id => {
@@ -3169,8 +3071,8 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
     assert.deepEqual(pane(), []);
     // Another mode: closed.
     open(0);
-    page.mode(0);
-    page.mode(1);
+    page.mode('image');
+    page.mode('video');
     assert.deepEqual(pane(), []);
     // « Retirer » on a subject: its window goes with it, it does not pass to the subject that takes its place.
     const drop = async (index, name) => {
@@ -3198,11 +3100,11 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
     body.find('studio-slot')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'clip.mp4', type: 'video/mp4' }], setData() {} } });
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.match(body.find('studio-slot')[0].className, /is-filled/);
-    page.mode(0);
+    page.mode('image');
     await drop(0, 'photo.png');
     open(0);
     assert.deepEqual(pane(), ['Image à modifier']);
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual([body.find('studio-model-pick')[0].value, pane()], ['s', []]);
     model('l');
     // (0.6.466) While a take of the Studio is made, its window stays: the next request is set meanwhile.
@@ -3250,14 +3152,25 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
   }
 });
 
-test('(0.6.203) no « Ajouter » in a continuation; under a proposal of Moodix AI it is greyed, the images are its own', async () => {
+// (0.6.600, PlanVideo) « Ajouter » no longer leaves a continuation: its end, its subjects when its model takes them.
+const continuedChoices = page =>
+  page.body
+    .find('studio-add')[0]
+    .children[2].children.map(item => [item.children[0].textContent, /is-off/.test(item.className)]);
+test('(0.6.203) « Ajouter » in a continuation for what its model takes besides its clip; under a proposal of Moodix AI it is greyed, the images are its own', async () => {
   const { tools, runs } = continuing();
+  tools.extend_video[0].roles = { ...tools.extend_video[0].roles, end_image: { count: 1, media: ['image'] } };
   let page = await studioPage(tools, {}, { runs });
   try {
-    page.mode(1);
+    page.mode('video');
     assert.equal(page.body.find('studio-add').length, 1);
-    prolonger(page.body).onclick();
-    assert.deepEqual([prolonged(page.body).length, page.body.find('studio-add').length], [1, 0]);
+    prolonger(page).onclick();
+    assert.equal(prolonged(page.body).length, 1);
+    assert.deepEqual(continuedChoices(page).slice(0, 3), [
+      ['Image de début', true],
+      ['Image de fin', false],
+      ['Référence', true],
+    ]);
   } finally {
     page.restore();
   }
@@ -3272,6 +3185,20 @@ test('(0.6.203) no « Ajouter » in a continuation; under a proposal of Moodix A
     page.studio.decline();
     assert.equal(await answer, 'deny');
     assert.deepEqual([page.body.find('studio-add-pick')[0].disabled, page.body.find('studio-add-pick')[0].title], [false, undefined]);
+  } finally {
+    page.restore();
+  }
+});
+
+// (0.6.600) In a continuation « Vidéo d’entrée » of « Ajouter » is greyed: the clip continued is its video (a video
+// dropped is refused there too: NO_VIDEO).
+test('(0.6.600) in a continuation, « Vidéo d’entrée » of « Ajouter » is greyed', async () => {
+  const { tools, runs } = continuing();
+  const page = await studioPage(tools, {}, { runs });
+  try {
+    page.mode('video');
+    prolonger(page).onclick();
+    assert.deepEqual(continuedChoices(page).at(-1), ['Vidéo d’entrée', true]);
   } finally {
     page.restore();
   }
@@ -3300,11 +3227,11 @@ test('(0.6.202) nothing is greyed under a proposal of Moodix AI, whose notes say
   const { tools, runs } = continuing();
   page = await studioPage(tools, {}, { runs });
   try {
-    page.mode(1);
+    page.mode('video');
     page.body.find('studio-slot')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'debut.png' }], setData() {} } });
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.match(page.body.find('studio-slot')[0].className, /is-filled/);
-    prolonger(page.body).onclick();
+    prolonger(page).onclick();
     // (0.6.207) Its one piece is the clip it goes on from.
     assert.deepEqual([...greyed(page.body), page.body.find('studio-slot').map(tile => tile.dataset.slot)], [0, 0, ['source-0']]);
   } finally {
@@ -3334,7 +3261,7 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     other = { ...video, id: 'w', name: 'Autre', exclusive: [], roles: { start_image: { count: 1, media: ['image'] } } };
   const { body, restore, mode } = await studioPage({ create_video: [video, other] });
   try {
-    mode(1);
+    mode('video');
     const slots = () => body.find('studio-slot'),
       picks = () => body.find('studio-slot-pick'),
       shown = () => slots().map(tile => (tile.className.includes('is-filled') ? tile.children[0].children[0].src : '')),
@@ -3526,11 +3453,11 @@ test('the screen: its format and length at the top left, no « i » (a click in 
     // The Studio opened on the mode of the last take, a clip (16/11). An image: its format; a sound:
     // its length; a clip: both (« BROUILLON » is in Détails now).
     assert.equal(body.dataset.mode, 'video');
-    mode(0);
+    mode('image');
     assert.equal(readout(), '1:1');
-    mode(2);
+    mode('audio');
     assert.equal(readout(), '10.00 S');
-    mode(1);
+    mode('video');
     assert.equal(readout(), '16:9 - 05.04 S');
     // No « i » on the screen, nothing it opened.
     studio.show(clip);
@@ -3582,7 +3509,7 @@ test('the floppy disk keeps the settings of the model, given back each time it i
     },
   );
   try {
-    mode(1);
+    mode('video');
     const disk = () => body.find('studio-save')[0],
       duration = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'duration'),
       model = id => {
@@ -3590,8 +3517,9 @@ test('the floppy disk keeps the settings of the model, given back each time it i
         pick.value = id;
         pick.onchange();
       };
-    // In the Modèle block, its name for screen readers and in its tooltip; quiet at first.
-    assert.equal(body.find('studio-set-model')[0].find('studio-save').length, 1);
+    // In the Modèle block, its name for screen readers and in its tooltip; quiet at first. (0.6.600) At the top of the
+    // window of the Réglages.
+    assert.equal(body.find('studio-settings-window')[0].find('studio-settings-top')[0].find('studio-save').length, 1);
     assert.equal(disk().dataset.state, 'still');
     assert.match(disk().attributes['aria-label'], /^Enregistrer ces réglages pour H3/);
     // A setting moved: a light pill.
@@ -3661,7 +3589,7 @@ test('the settings saved for a model come back the first time the Studio shows i
     },
   );
   try {
-    mode(1);
+    mode('video');
     const duration = body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
     assert.equal(duration.attributes['aria-valuetext'], '10.04 S');
     assert.equal(body.find('studio-seed')[0].children[1].value, '7');
@@ -3789,9 +3717,10 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
     const { body, asked, said } = page;
     const started = () => asked.filter(([route]) => route === 'downloads/start' || route === 'tools/action');
     // (Capture of 27/11: one grey sentence.) The Studio whole: its prompt, its screen, its settings and its Sortie.
+    // (0.6.600) Its panel of creation (the settings in its window) and its screen.
     assert.equal(body.find('asset-empty').length, 0);
     assert.equal(body.find('studio-prompt-field').length, 1);
-    assert.equal(body.find('studio-block').length, 4);
+    assert.equal(body.find('studio-block').length, 2);
     // The model named in amber, what it is for, then « Pas sur cet ordinateur · 17,7 Go ».
     const [name] = body.find('studio-model-name');
     assert.deepEqual([name.textContent, name.className], ['Krea 2', 'studio-model-name is-absent']);
@@ -3800,14 +3729,15 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
       [note.textContent, note.children.map(part => [part.className, part.textContent])],
       ['Photos, illustrations, retouche d’une image. ', [['studio-absent-size', 'Pas sur cet ordinateur · 17,7 Go']]],
     );
-    // « Télécharger · 17,7 Go » in the glass of « Générer », its licence in its bubble; « × n » gone, Moodix AI beside.
+    // « Télécharger · 17,7 Go » in the glass of « Générer », its licence in its bubble; « × n » gone. (0.6.600)
+    // Moodix AI at the top left of the page.
     const [get] = body.find('studio-get');
     assert.deepEqual(
       [labelOf(get), get.title, get.disabled, get.children[0].glyph],
       ['Télécharger · 17,7 Go', 'Licence : Apache-2.0. En téléchargeant, vous l’acceptez.', false, 'download'],
     );
     assert.deepEqual([body.find('studio-go').length, body.find('studio-tries').length], [1, 0]);
-    assert.equal(body.find('studio-go-group')[0].children.at(-1).id, 'agent-open');
+    assert.equal(page.page['atelier-agent'].children[0].id, 'agent-open');
     // What it lacks, in amber above the buttons (0.6.474: in the line kept there).
     assert.deepEqual(
       body.find('studio-absent-line').map(line => line.textContent),
@@ -3831,7 +3761,7 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
     );
     assert.deepEqual(
       body.find('studio-absent-line').map(line => line.textContent),
-      ['Krea 2 se télécharge : « Générer » revient à la fin.'],
+      ['Krea 2 se télécharge : « Créer » revient à la fin.'],
     );
     // As it goes: its figures in the same button, the Studio not drawn again.
     job = { state: 'running', workflowId: 'krea', name: 'Krea 2', received: 3.4 * 1024 ** 3, total: 19e9 };
@@ -3842,7 +3772,7 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
     job = { state: 'done', workflowId: 'krea', name: 'Krea 2', received: 19e9, total: 19e9 };
     assert.ok(await untilSeen(() => body.find('studio-get').length === 0));
     const [go] = body.find('studio-go');
-    assert.deepEqual([labelOf(go), go.disabled, page.prompt().value], ['Générer', false, 'un phare dans la tempête']);
+    assert.deepEqual([labelOf(go), go.disabled, page.prompt().value], ['Créer', false, 'un phare dans la tempête']);
     assert.deepEqual([body.find('studio-absent-line').length, body.find('studio-absent-note').length], [0, 0]);
     assert.ok(asked.some(([route]) => route === 'studio'));
   } finally {
@@ -3858,7 +3788,7 @@ test('a model whose source asks for an account: « Télécharger » greyed, wher
     { 'downloads/start': () => assert.fail('nothing is downloaded') },
   );
   try {
-    page.mode(1);
+    page.mode('video');
     // (0.6.479) Where the token is made, as the Bobine and the card of the chat say it.
     const whole =
       'LTX 2.5 demande un compte Hugging Face : acceptez sa licence sur https://huggingface.co/Lightricks/LTX-2 ' +
@@ -4005,13 +3935,14 @@ test('while the generation engine starts, the Studio says so in the place of « 
       body.find('sr-only').map(said => [said.textContent, said.attributes.role]),
       [['Le moteur de génération démarre…', 'status']],
     );
-    // Its four blocks as they will be, Moodix AI at hand; nothing to press.
-    assert.deepEqual([body.find('studio-block').length, body.find('studio-go').length], [4, 0]);
-    assert.equal(body.find('studio-go-group')[0].children.at(-1).id, 'agent-open');
+    // Its blocks as they will be (0.6.600: the panel and the screen), Moodix AI at hand (at the top left of the page);
+    // nothing to press.
+    assert.deepEqual([body.find('studio-block').length, body.find('studio-go').length], [2, 0]);
+    assert.equal(page.page['atelier-agent'].children[0].id, 'agent-open');
     // In each mode.
-    page.mode(2);
+    page.mode('audio');
     assert.deepEqual(words(), ['Le moteur démarre…']);
-    page.mode(0);
+    page.mode('image');
     // Installed the first time: said so.
     engine = { state: 'installing' };
     page.studio.invalidate({ tools: true });
@@ -4028,7 +3959,7 @@ test('while the generation engine starts, the Studio says so in the place of « 
     await page.studio.prefetch();
     assert.deepEqual(
       [words(), labelOf(body.find('studio-go')[0]), body.find('studio-error').length],
-      [[], 'Générer', 0],
+      [[], 'Créer', 0],
     );
   } finally {
     page.restore();
@@ -4056,7 +3987,7 @@ test('the Studio is drawn whole once its engine is ready, even when a reading un
     answer();
     await Promise.all([first, second]);
     assert.equal(page.body.find('studio-engine-go').length, 0);
-    assert.equal(labelOf(page.body.find('studio-go')[0]), 'Générer');
+    assert.equal(labelOf(page.body.find('studio-go')[0]), 'Créer');
   } finally {
     page.restore();
   }
@@ -4101,7 +4032,8 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
   );
   try {
     const { body } = page;
-    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-actionbar']);
+    // (0.6.600) Above the bar under the screen.
+    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
     assert.deepEqual(said(body), [['studio-absent-line', 'Krea 2 n’est pas sur cet ordinateur.']]);
     // A failure (Ctrl+E, nothing written): said in its place, one sentence in a line one line high.
     page.page['studio-view'].onkeydown({ key: 'e', ctrlKey: true, preventDefault() {} });
@@ -4110,12 +4042,12 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
     // « Télécharger » pressed: the download is what the line says now.
     await body.find('studio-get')[0].onclick();
     await settle();
-    assert.deepEqual(said(body), [['studio-absent-line', 'Krea 2 se télécharge : « Générer » revient à la fin.']]);
+    assert.deepEqual(said(body), [['studio-absent-line', 'Krea 2 se télécharge : « Créer » revient à la fin.']]);
     // It fails: why, in the same line, nothing after the buttons.
     job = { state: 'error', workflowId: 'krea', error: 'Réseau injoignable.' };
     assert.ok(await untilSeen(() => said(body)[0]?.[0] === 'studio-error'));
     assert.deepEqual(said(body), [['studio-error', 'Téléchargement impossible : Réseau injoignable.']]);
-    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-actionbar']);
+    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
   } finally {
     page.restore();
   }
@@ -4127,7 +4059,7 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
     { 'downloads/start': () => assert.fail('nothing is downloaded') },
   );
   try {
-    account.mode(1);
+    account.mode('video');
     const [line] = account.body.find('studio-under')[0].children,
       whole = line.title;
     assert.equal(line.className, 'studio-absent-line');
@@ -4140,12 +4072,21 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
   } finally {
     account.restore();
   }
-  // The engine that starts: the line there, empty, between the screen and its glass.
+  // The engine that starts: the line there, empty, between the screen and its bar. (0.6.600) The page as it will be
+  // once ready, its two blocks (shell), « Créer » waiting at the foot of the prompt, Moodix AI at the top left.
   const starting = await studioPage({}, {}, { engine: () => ({ state: 'starting' }) });
   try {
     assert.equal(starting.body.find('studio-engine-go').length, 1);
-    assert.deepEqual(order(starting.body).slice(-3), ['studio-screen', 'studio-under', 'studio-actionbar']);
+    assert.deepEqual(order(starting.body).slice(-2), ['studio-under', 'studio-screen-bar']);
     assert.deepEqual(said(starting.body), []);
+    assert.deepEqual(
+      [
+        starting.body.find('studio-block').length,
+        starting.body.find('studio-prompt-foot')[0].find('studio-engine-go').length,
+      ],
+      [2, 1],
+    );
+    assert.equal(starting.page['atelier-agent'].children[0]?.id, 'agent-open');
   } finally {
     starting.restore();
   }
@@ -4230,7 +4171,7 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
       [labelOf(bar), bar.attributes['aria-label'], bar.attributes['aria-valuenow'], body.find('studio-stop').length],
       ['Préparation…', 'Préparation du moteur de génération', undefined, 1],
     );
-    const installs = 'Le moteur de génération s’installe, une seule fois : « Générer » revient à la fin.';
+    const installs = 'Le moteur de génération s’installe, une seule fois : « Créer » revient à la fin.';
     assert.deepEqual([line(), bar.title], [[installs], installs]);
     // Its keys say what it does, not that the engine starts.
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
@@ -4239,14 +4180,14 @@ test('(0.6.479) new installation: the engine counted, alone when the files are h
     // It starts: said in the same button, the Studio not drawn again.
     job = { ...job, current: 'Démarrage du moteur' };
     assert.ok(await untilSeen(() => labelOf(bar) === 'Démarrage…'), labelOf(bar));
-    assert.deepEqual(line(), ['Le moteur de génération démarre : « Générer » revient à la fin.']);
+    assert.deepEqual(line(), ['Le moteur de génération démarre : « Créer » revient à la fin.']);
     assert.equal(bar.attributes['aria-label'], 'Démarrage du moteur de génération');
     // Ready: « Générer ».
     engine = null;
     tools.create_image = [absentModel('krea', 'Krea 2'), absentModel('qwen', 'Qwen-Image-Edit', { ready: true })];
     job = { state: 'done', workflowId: 'qwen', name: 'Qwen-Image-Edit', engine: 'ready' };
     assert.ok(await untilSeen(() => body.find('studio-get').length === 0));
-    assert.deepEqual([labelOf(body.find('studio-go')[0]), body.find('studio-engine-go').length], ['Générer', 0]);
+    assert.deepEqual([labelOf(body.find('studio-go')[0]), body.find('studio-engine-go').length], ['Créer', 0]);
   } finally {
     page.restore();
   }
@@ -4277,7 +4218,7 @@ test('(0.6.479) an engine prepared by a download begun elsewhere: in « Téléch
       [0, 'Préparation…'],
     );
     // A page of the Studio without a model: the screen of the engine, as before.
-    page.mode(2);
+    page.mode('audio');
     assert.equal(page.body.find('studio-engine-go').length, 1);
   } finally {
     page.restore();
@@ -4323,7 +4264,7 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
     { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1 }] }] },
   );
   const { body, asked, restore } = page;
-  const rail = name => body.find('studio-rail')[0]?.find('output-action-' + name)[0],
+  const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
     lines = () => body.find('studio-absent-line').map(line => line.textContent),
     alone =
       'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
@@ -4389,9 +4330,9 @@ test('(0.6.479) why a download failed stays with its model, never said on anothe
     await page.body.find('studio-get')[0].onclick();
     await settle();
     assert.deepEqual(said(), [['studio-error', 'Téléchargement impossible : Pas assez de place.']]);
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual(said(), [['studio-absent-line', 'LTX 2.5 n’est pas sur cet ordinateur.']]);
-    page.mode(0);
+    page.mode('image');
     assert.deepEqual(said(), [['studio-absent-line', 'Krea 2 n’est pas sur cet ordinateur.']]);
   } finally {
     page.restore();
@@ -4417,7 +4358,7 @@ test('a proposal of Moodix AI is never set with a model said not on this compute
     // Refused: Clip stays in hand, « Générer » in its place. « Télécharger » for MiniMax H3 Omni came back there.
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.deepEqual([labelOf(body.find('studio-go')[0]), body.find('studio-get').length], ['Générer', 0]);
+    assert.deepEqual([labelOf(body.find('studio-go')[0]), body.find('studio-get').length], ['Créer', 0]);
   } finally {
     page.restore();
   }
@@ -4476,6 +4417,25 @@ test('the tools of the Studio say the generation engine while it is not ready, w
  */
 const laidOutGo = selector =>
   selector === '#studio-view .studio-go' ? (globalThis.document.getElementById('studio-body')?.find('studio-go')[0] ?? null) : null;
+/**
+ * (0.6.600) The bubble of « Créer » (« Générer » before) with nothing missing: its word and its keys. As a key is typed
+ * (goable), the page still says « Générer » there: only its keys are read then (GO_TYPED), its word in the test set
+ * aside below.
+ */
+const GO_READY = /^Créer \((Ctrl|⌘)\+Entrée\)$/,
+  GO_TYPED = / \((Ctrl|⌘)\+Entrée\)$/;
+// (0.6.600) The bubble of « Créer » says « Créer » with its keys as the prompt is typed (goable), as form() draws it.
+test('(0.6.600) as the prompt is typed, the bubble of « Créer » says « Créer » with its keys', async () => {
+  const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
+  const page = await studioPage({ create_image: [image] }, {}, { querySelector: laidOutGo });
+  try {
+    page.prompt().value = 'un phare';
+    page.prompt().oninput();
+    assert.match(page.body.find('studio-go')[0].title, GO_READY);
+  } finally {
+    page.restore();
+  }
+});
 /** (0.6.188) Wan 2.2 as lib/tool-catalog.mjs tells it to the Studio: its start image is required (runner/families/wan22.json). */
 const wanStudio = () => ({
   id: 'wan',
@@ -4533,7 +4493,7 @@ test('« Générer » is greyed while an input its model cannot do without is mi
   const { body, asked, said, restore } = page;
   const go = () => body.find('studio-go')[0],
     shown = () => [go().disabled, go().title],
-    ready = /^Générer \((Ctrl|⌘)\+Entrée\)$/,
+    ready = GO_READY,
     type = text => {
       page.prompt().value = text;
       page.prompt().oninput();
@@ -4544,7 +4504,7 @@ test('« Générer » is greyed while an input its model cannot do without is mi
     },
     started = () => asked.filter(([route]) => route === 'tools/action').length;
   try {
-    page.mode(1);
+    page.mode('video');
     assert.equal(body.find('studio-model-pick')[0].value, 'wan');
     // Nothing typed: the prompt is asked for first, as request() asks for it (55). (0.6.253) « Décrivez d’abord
     // votre vidéo. » (generer-maquette.md), no longer « Écrivez un prompt pour générer ».
@@ -4572,7 +4532,7 @@ test('« Générer » is greyed while an input its model cannot do without is mi
     assert.match(go().title, ready);
     type('Le vieux pêcheur lève les yeux.');
     assert.equal(go().disabled, false);
-    assert.match(go().title, ready);
+    assert.match(go().title, GO_TYPED);
     body.find('studio-slot-remove')[0].onclick();
     assert.deepEqual(shown(), [true, 'Ajoutez l’image de début.']);
 
@@ -4592,10 +4552,10 @@ test('« Générer » is greyed while an input its model cannot do without is mi
     assert.match(go().title, ready);
 
     // Krea 2: its image to modify is optional, never asked for.
-    page.mode(0);
+    page.mode('image');
     type('Un phare dans la brume');
     assert.equal(go().disabled, false);
-    assert.match(go().title, ready);
+    assert.match(go().title, GO_TYPED);
     page.studio.render();
     assert.deepEqual([go().disabled, /is-filled/.test(body.find('studio-slot')[0].className)], [false, false]);
     assert.match(go().title, ready);
@@ -4626,7 +4586,7 @@ test('typing does not light « Générer » greyed while another conversation ma
     page.studio.busyChanged();
     type('un phare');
     assert.equal(go().disabled, false);
-    assert.match(go().title, /^Générer \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(go().title, GO_TYPED);
   } finally {
     page.restore();
   }
@@ -4645,7 +4605,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
     assert.equal(/is-filled/.test(page.body.find('studio-slot')[0].className), false);
     const go = page.body.find('studio-go')[0];
     assert.equal(go.disabled, false);
-    assert.match(go.title, /^Générer la proposition de Moodix AI \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(go.title, /^Créer la proposition de Moodix AI \((Ctrl|⌘)\+Entrée\)$/);
     page.studio.decline();
     assert.equal(await answer, 'deny');
     assert.equal(page.prompt().value, 'Un renard se lève');
@@ -4661,7 +4621,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
   try {
     const check = page.studio.checkCharacter(runs[0], new AbortController().signal);
     await settle();
-    page.mode(1);
+    page.mode('video');
     page.prompt().value = 'une mouette au-dessus du port';
     page.prompt().oninput();
     page.studio.render();
@@ -4679,14 +4639,14 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
   const more = continuing();
   page = await studioPage(more.tools, {}, { runs: more.runs, querySelector: laidOutGo });
   try {
-    prolonger(page.body).onclick();
-    assert.equal(page.body.find('studio-go-label')[0].textContent, 'Générer la suite');
+    prolonger(page).onclick();
+    assert.equal(page.body.find('studio-go-label')[0].textContent, 'Créer');
     page.prompt().value = 'il s’arrête';
     page.prompt().oninput();
     assert.equal(page.body.find('studio-go')[0].disabled, false);
     page.studio.render();
     assert.equal(page.body.find('studio-go')[0].disabled, false);
-    assert.match(page.body.find('studio-go')[0].title, /^Générer \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(page.body.find('studio-go')[0].title, GO_READY);
   } finally {
     page.restore();
   }
@@ -4694,7 +4654,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
   // A creation under way (one followed again after a reload): its bar says it, nothing of an input.
   page = await studioPage({ create_video: [wanStudio()] }, {});
   try {
-    page.mode(1);
+    page.mode('video');
     page.prompt().value = 'Le vieux pêcheur lève les yeux';
     page.prompt().oninput();
     page.studio.followAgain();
@@ -4725,7 +4685,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
     { querySelector: laidOutGo, extra: { gpuBlocked: () => true, dictation } },
   );
   try {
-    page.mode(1);
+    page.mode('video');
     const free = () => page.body.find('studio-go')[0],
       held = 'La carte graphique est restée prise par la dernière génération : la libérer';
     assert.match(free().className, /studio-recover/);
@@ -4769,18 +4729,23 @@ test('Ctrl + Entrée generates from anywhere in the Studio, and the button says 
   try {
     const key = (overrides = {}) => ({ key: 'Enter', ctrlKey: true, preventDefault() {}, ...overrides }),
       started = () => asked.filter(([route]) => route === 'tools/action').length;
-    // The triangle and « Générer »; the keys in its tooltip, no more « Ctrl ↵ » in the button. (0.6.253) Its
-    // triangle with rounded corners (`i-go`, generer-maquette.md), no longer the one of a player.
+    // « Créer » (0.6.600: « Générer » and its triangle before), its word alone; the keys in its tooltip, no more
+    // « Ctrl ↵ » in the button.
     const go = body.find('studio-go')[0];
-    assert.equal(go.children[0].glyph, 'go');
-    assert.equal(go.children[1].textContent, 'Générer');
+    assert.deepEqual(
+      go.children.map(part => [part.className, part.textContent]),
+      [
+        ['studio-go-label', 'Créer'],
+        ['studio-go-bar', ''],
+      ],
+    );
     assert.equal(body.find('studio-go-key').length, 0);
     // Nothing typed, it is greyed and says why (55); a prompt typed, the keys are in its tooltip.
     assert.deepEqual([go.disabled, go.title], [true, 'Décrivez d’abord votre image.']);
     studio.prompt().value = 'un phare';
     studio.prompt().oninput();
     studio.studio.render();
-    assert.match(body.find('studio-go')[0].title, /^Générer \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(body.find('studio-go')[0].title, GO_READY);
     studio.prompt().value = '';
     studio.prompt().oninput();
     // Nothing typed: a prompt is asked for, nothing starts. (0.6.253) In the bubble of « Générer », as a press on
@@ -4821,7 +4786,7 @@ test('Ctrl + Entrée generates from anywhere in the Studio, and the button says 
   }
 });
 
-test('« Moodix AI » (« Agent » before), right of « Générer », opens the chat as the band at the foot did', async () => {
+test('« Moodix AI » (« Agent » before), at the top left of the page, opens the chat as the band at the foot did', async () => {
   const image = {
     id: 'w',
     name: 'Image',
@@ -4833,22 +4798,24 @@ test('« Moodix AI » (« Agent » before), right of « Générer », opens the 
     seeded: true,
   };
   let opened = 0;
-  const { body, restore } = await studioPage({ create_image: [image] }, {}, { openAgent: () => opened++ });
+  const { page, body, restore } = await studioPage({ create_image: [image] }, {}, { openAgent: () => opened++ });
   try {
     const group = body.find('studio-go-group')[0],
-      [agent] = body.find('studio-agent'),
+      [agent] = page['atelier-agent'].children,
       go = body.find('studio-go')[0];
     assert.equal(agent.id, 'agent-open');
-    // The Double verre (studio-maquette.md): « ▶ Générer », a rule, the Agent. (0.6.253, generer-maquette.md) Two
-    // buttons: [« × 1 ⌄ » | « ▶ Générer »] in one glass, then « Moodix AI » in its own.
+    // (0.6.600, until the conversation has its pastille there) « Moodix AI » at the top left of the page, no longer
+    // beside « Créer »: [« − 1 + » | « Créer »] at the foot of the prompt.
     const [glass] = body.find('studio-go-glass'),
       [tries] = body.find('studio-tries');
-    assert.deepEqual(group.children, [glass, agent], 'the glass of Générer then Moodix AI, in one group');
-    assert.deepEqual([glass.children[0], glass.children[1].className, glass.children[2]], [tries, 'studio-go-rule', go]);
-    assert.equal(tries.attributes['aria-label'], 'Essais : 1');
+    assert.deepEqual([group.children, glass.children, body.find('studio-agent')], [[tries, glass], [go], []]);
+    assert.equal(tries.attributes['aria-label'], 'Nombre de versions');
     assert.deepEqual(tries.find('studio-tries-count').map(count => count.textContent), ['1']);
-    // (0.6.454) The number alone, then its arrow: no × before it (27/11, « je veux juste le numero »).
-    assert.deepEqual(tries.children.map(child => child.glyph ?? child.className), ['studio-tries-count', 'tries-down']);
+    // (0.6.454) The number alone, no × before it (27/11, « je veux juste le numero »), between one less and one more.
+    assert.deepEqual(
+      tries.children.map(child => child.attributes?.['aria-label'] ?? child.className),
+      ['Une version de moins', 'studio-tries-count', 'Une version de plus'],
+    );
     assert.equal(agent.find('studio-agent-word')[0].textContent, 'Moodix AI');
     // An icon, its word, its name for screen readers and in its tooltip.
     assert.equal(agent.attributes['aria-label'], 'Demander à Moodix AI');
@@ -4859,18 +4826,17 @@ test('« Moodix AI » (« Agent » before), right of « Générer », opens the 
     assert.equal(agent.find('studio-agent-light').length, 1);
     agent.onclick();
     assert.equal(opened, 1);
-    // The Sortie: no colour along its foot any more.
-    const output = body.find('is-output')[0];
-    assert.equal(body.find('moodix-rule').length, 0);
-    assert.notEqual(output.children.at(-1).className, 'moodix-rule studio-output-rule');
+    // No colour along a foot any more; (0.6.600) no Sortie.
+    assert.deepEqual([body.find('moodix-rule').length, body.find('is-output').length], [0, 0]);
   } finally {
     restore();
   }
-  // Nothing ready to make: the chat stays at hand all the same.
+  // Nothing ready to make: the chat stays at hand all the same, (0.6.600) at the top left of the page.
   const empty = await studioPage({ create_image: [] }, {}, { openAgent: () => opened++ });
   try {
-    const [agent] = empty.body.find('studio-agent');
-    assert.ok(agent, 'Agent shown with the message');
+    const [agent] = empty.page['atelier-agent'].children;
+    assert.ok(agent?.className.includes('studio-agent'), 'Agent shown with the message');
+    assert.equal(empty.body.find('studio-agent').length, 0);
     agent.onclick();
     assert.equal(opened, 2);
   } finally {
@@ -4878,7 +4844,7 @@ test('« Moodix AI » (« Agent » before), right of « Générer », opens the 
   }
 });
 
-test('(0.6.255) the actions of the take stand in a column at the right of the frame, their names under their icons; no bubble but the reason of one greyed; held while a take is made; none for a sound or a clip continued', async () => {
+test('(0.6.255) the actions of the take stand at the left of the bar under the screen (0.6.600); no bubble but the reason of one greyed; held while a take is made; none for a sound or a clip continued', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     sound = { id: 's', name: 'Bruitages', roles: {}, settings: [] };
   const held = [];
@@ -4888,7 +4854,7 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
       'tools/actions': () => ({ upscale: ['image', 'video'], extend_video: ['video'], refilm_video: ['video'] }),
       'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
       'tools/execute': () => {
-        // While it is made: the column of the take on the screen, each greyed with why (0.6.466, D7: held before).
+        // While it is made: the actions of the take on the screen, each greyed with why (0.6.466, D7: held before).
         const row = rail()[0];
         held.push([row?.inert, row?.className, ...named().map(([, , greyed, title]) => [greyed, title])]);
         return { id: 'j', state: 'error', error: 'rien' };
@@ -4903,28 +4869,30 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
     },
   );
   const { body, restore } = page;
-  const rail = () => body.find('studio-frame-over')[0]?.find('studio-rail') ?? [],
+  const rail = () => body.find('studio-bar-acts')[0]?.find('output-actions') ?? [],
     buttons = () => rail()[0]?.find('output-action') ?? [],
     named = () => buttons().map(button => [button.className.split(' ')[1], button.children[1].textContent, button.disabled, button.title]);
   try {
     await settle();
-    // An image: « Agrandir », « Animer », over the frame (studio-frame-over follows its size); the bar under the
-    // screen keeps « Générer » and Moodix AI alone.
+    // An image: « Changer la caméra » (0.6.600, his choice 13 of 04/12: greyed with why without Qwen Image Edit),
+    // « Agrandir », « Animer », in icons at the left of the bar under the screen; « Créer » keeps its glass alone.
     assert.equal(body.dataset.mode, 'image');
     assert.equal(rail().length, 1);
-    assert.deepEqual(body.find('studio-actionbar')[0].find('output-action'), []);
+    assert.deepEqual(body.find('studio-go-group')[0].find('output-action'), []);
+    const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
     assert.deepEqual(named(), [
+      ['output-action-reangle', 'Changer la caméra', true, reangle],
       ['output-action-upscale', 'Agrandir', false, undefined],
       ['output-action-animate', 'Animer', true, 'Aucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
       ['output-action-object', 'Objet 3D', true, 'Aucun modèle ne fait d’objet 3D ici.'],
     ]);
     // Its words are still said to a screen reader.
-    assert.equal(buttons()[0].attributes['aria-label'], 'Agrandir et affiner ce résultat');
+    assert.equal(buttons()[1].attributes['aria-label'], 'Agrandir et affiner ce résultat');
     // (0.6.261) Greyed, it still answers, as « Générer »: by aria-disabled (Tab reaches it), its reason in its bubble
     // at its click, nothing done (« Animer » went to Vidéo meanwhile).
-    assert.deepEqual([buttons()[1].attributes['aria-disabled'], buttons()[0].attributes['aria-disabled']], ['true', undefined]);
-    buttons()[1].onclick();
+    assert.deepEqual([buttons()[2].attributes['aria-disabled'], buttons()[1].attributes['aria-disabled']], ['true', undefined]);
+    buttons()[2].onclick();
     await settle();
     assert.deepEqual([page.said, body.dataset.mode], [['Aucun modèle vidéo ne part d’une image.'], 'image']);
     // Greyed while a take is made, why in its bubble (0.6.466, D7: the form is free, they wait), lit again at its end.
@@ -4933,15 +4901,15 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
     await body.find('studio-go')[0].onclick();
     await settle();
     const waits = 'Attendez la fin de la génération en cours.';
-    // (0.6.555) « Objet 3D » too.
-    assert.deepEqual(held, [[false, 'output-actions studio-rail', [true, waits], [true, waits], [true, waits]]]);
+    // (0.6.555) « Objet 3D » too, and (0.6.600) « Changer la caméra » of an image.
+    assert.deepEqual(held, [[false, 'output-actions', [true, waits], [true, waits], [true, waits], [true, waits]]]);
     assert.equal(rail()[0].inert, false);
     assert.deepEqual(
       named().map(([, , greyed]) => greyed),
-      [false, true, true],
+      [true, false, true, true],
     );
     // A clip: its four, in that order.
-    page.mode(1);
+    page.mode('video');
     await settle();
     assert.deepEqual(
       named().map(([, name, greyed]) => [name, greyed]),
@@ -4952,12 +4920,12 @@ test('(0.6.255) the actions of the take stand in a column at the right of the fr
         ['Agrandir', false],
       ],
     );
-    // Continued: the column goes, as the actions went from the bar before.
+    // Continued: its actions go (as they went from the bar before 0.6.255).
     buttons()[0].onclick();
     assert.equal(prolonged(body).length, 1);
     assert.deepEqual(rail(), []);
     // A sound: none.
-    page.mode(2);
+    page.mode('audio');
     await settle();
     assert.deepEqual([body.dataset.mode, rail()], ['audio', []]);
   } finally {
@@ -4978,11 +4946,11 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
       'tools/actions': () => ({ upscale: ['image'] }),
       'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
       'tools/execute': () => {
-        // While it is made: the take on the screen, veiled with its band; « ↳ AGRANDIE » glued before it in the Sortie.
-        const frame = page.body.find('studio-frame')[0],
-          strip = page.body.find('studio-strip')[0].children;
+        // While it is made: the take on the screen, veiled with its band; (0.6.600) the take to come first in the
+        // Prises.
+        const frame = page.body.find('studio-frame')[0];
         seen.push([frame.className.includes('is-finishing'), frame.find('studio-finish-band').length, screenOf(page.body.find('studio-frame-result')[0])?.src]);
-        seen.push(strip.map(tile => tile.find('studio-item-number')[0]?.textContent));
+        seen.push(prises(page).map(tile => [tile.className, tile.find('montage-take-number')[0]?.textContent]));
         const record = {
           id: 'u',
           conversationId: 'c1',
@@ -4997,7 +4965,7 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1024, height: 1024 }] }] },
   );
   const { body, asked, restore } = page;
-  const rail = name => body.find('studio-rail')[0]?.find('output-action-' + name)[0],
+  const rail = name => body.find('studio-bar-acts')[0]?.find('output-action-' + name)[0],
     sent = () => asked.filter(([route]) => route === 'tools/action'),
     chips = () => body.find('studio-finish-chip').map(chip => [chip.children[0].textContent, chip.attributes['aria-checked']]),
     size = () => body.find('studio-finish-result')[0]?.textContent,
@@ -5020,9 +4988,21 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     assert.deepEqual([goWord(), body.find('studio-go')[0].disabled], ['Agrandir', false]);
     assert.deepEqual([rail('upscale').className.includes('is-on'), rail('upscale').attributes['aria-pressed']], [true, 'true']);
     // At the right: the model, « Taille » × 2 · × 4, the size it gives; no format, no LoRA, no « Plus de réglages ».
+    // (0.6.600) Its factor and its size in the window of the Réglages, alone there; the format and the resolution under
+    // the screen greyed, why in their bubble.
     assert.equal(body.find('studio-model-pick')[0].value, 'sv');
     assert.deepEqual([chips(), size()], [[['× 2', 'true'], ['× 4', 'false']], '2048 × 2048']);
-    assert.deepEqual([body.find('studio-set-format').length, body.find('studio-more-pill').length], [0, 0]);
+    const [settings] = body.find('studio-settings-window');
+    assert.deepEqual([settings.find('studio-lora-block').length, settings.find('studio-set-rare').length], [0, 0]);
+    assert.equal(settings.find('studio-finish-chip').length, 2);
+    const kept = 'Elle garde le format et la taille de sa prise.';
+    assert.deepEqual(
+      ['studio-bar-format', 'studio-bar-size'].map(name => [body.find(name)[0].disabled, body.find(name)[0].title]),
+      [
+        [true, kept],
+        [true, kept],
+      ],
+    );
     body.find('studio-finish-chip')[1].onclick();
     assert.deepEqual([chips(), size()], [[['× 2', 'false'], ['× 4', 'true']], '4096 × 4096']);
     // Real-ESRGAN: its factor alone, said by its name.
@@ -5034,14 +5014,14 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     body.find('studio-model-pick')[0].onchange.call(pick);
     // Left by its ×: Image as it was, its model and its prompt.
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    assert.deepEqual([body.find('studio-finish').length, goWord(), page.prompt().value, body.find('studio-model-name')[0]?.textContent ?? body.find('studio-model-pick')[0]?.value], [0, 'Générer', 'un phare au loin', 'Image']);
+    assert.deepEqual([body.find('studio-finish').length, goWord(), page.prompt().value, body.find('studio-model-name')[0]?.textContent ?? body.find('studio-model-pick')[0]?.value], [0, 'Créer', 'un phare au loin', 'Image']);
     // Left by its button pressed again, and by another page of the Studio.
     rail('upscale').onclick();
     rail('upscale').onclick();
     assert.equal(body.find('studio-finish').length, 0);
     rail('upscale').onclick();
-    page.mode(1);
-    page.mode(0);
+    page.mode('video');
+    page.mode('image');
     assert.equal(body.find('studio-finish').length, 0);
     // Made: the take, the model of the page named, its factor (× 4 chosen before: the page starts again from × 2).
     rail('upscale').onclick();
@@ -5053,14 +5033,15 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     assert.deepEqual(action.arguments, { source: { output: 'a' }, workflow: 'sv', intention: 'Agrandir l’image.', scale: 4 });
     assert.deepEqual(seen, [
       [true, 1, '/a.png'],
-      ['↳ AGRANDIE', 'PRISE 1'],
+      [
+        ['montage-take is-coming', 'Prise 2'],
+        ['montage-take', 'Prise 1'],
+      ],
     ]);
-    // Its page left, the take agrandie on the screen, « ↳ AGRANDIE » glued to its take.
+    // Its page left, the take agrandie on the screen, (0.6.600) first in the Prises.
     assert.equal(body.find('studio-finish').length, 0);
     assert.equal(screenOf(body.find('studio-frame-result')[0]).src, '/u.png');
-    const tiles = body.find('studio-strip')[0].children;
-    assert.deepEqual(tiles.map(tile => tile.find('studio-item-number')[0].textContent), ['↳ AGRANDIE', 'PRISE 1']);
-    assert.ok(tiles[0].className.includes('is-suite'));
+    assert.deepEqual(prises(page).map(tile => tile.dataset.id), ['u', 'a']);
   } finally {
     restore();
   }
@@ -5088,38 +5069,46 @@ test('(0.6.256) « Animer » always starts the video from the image: its Début 
   );
   const { body, restore } = page;
   const start = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0')?.children[0]?.children[0]?.src ?? null,
-    formats = () => body.find('studio-format').filter(chip => !chip.className.includes('is-more'));
+    // (0.6.600) The format under the screen, its list.
+    format = () => body.find('studio-bar-format')[0],
+    // (0.6.600) « − 1 + » at the left of « Créer » (« × n ⌄ » before).
+    tries = () => body.find('studio-tries')[0],
+    count = () => tries().find('studio-tries-count')[0].textContent;
   try {
     await settle();
-    // « × 3 » in Image: back to one in Vidéo.
-    body.find('studio-tries')[0].onclick();
-    body.find('studio-tries-menu')[0].children[2].onclick();
-    body.find('studio-rail')[0].find('output-action-animate')[0].onclick();
+    // « 3 » in Image: back to one in Vidéo.
+    tries().children[2].onclick();
+    tries().children[2].onclick();
+    assert.equal(count(), '3');
+    body.find('studio-bar-acts')[0].find('output-action-animate')[0].onclick();
     assert.equal(body.dataset.mode, 'video');
     assert.equal(body.find('studio-model-pick')[0].value, 'wan');
-    assert.deepEqual([start(), body.find('studio-tries')[0].attributes['aria-label']], ['/a.png', 'Essais : 1']);
-    // On the screen: the picture at half its light, « DÉBUT » at its top left; no column of actions (no take on it).
+    assert.deepEqual([start(), count()], ['/a.png', '1']);
+    // On the screen: the picture at half its light, « DÉBUT » at its top left; no actions under it (no take on it).
     assert.equal(body.find('studio-frame-start')[0]?.src, '/a.png');
     assert.equal(body.find('studio-frame-label')[0].textContent, 'DÉBUT');
-    assert.deepEqual(body.find('studio-rail'), []);
+    assert.deepEqual(body.find('studio-bar-acts')[0].children, []);
     // Its format, greyed and why; the prompt waits for the movement.
-    const checked = formats().find(chip => chip.attributes['aria-checked'] === 'true');
-    assert.deepEqual([checked?.children[0].textContent, checked?.disabled, checked?.title], ['9:16', true, 'Le format suit l’image de début.']);
-    checked.onclick();
+    assert.deepEqual(
+      [format().value, format().disabled, format().title],
+      ['9:16', true, 'Le format suit l’image de début.'],
+    );
+    chooseFormat(body, '16:9');
+    assert.equal(format().value, '9:16');
     assert.equal(page.prompt().placeholder, 'Décrivez le mouvement…');
     // A prompt written before in Vidéo is kept.
-    page.mode(0);
-    page.mode(1);
+    page.mode('image');
+    page.mode('video');
     page.prompt().value = 'la mer monte';
     page.prompt().oninput();
-    page.mode(0);
-    body.find('studio-rail')[0].find('output-action-animate')[0].onclick();
+    page.mode('image');
+    body.find('studio-bar-acts')[0].find('output-action-animate')[0].onclick();
     assert.equal(page.prompt().value, 'la mer monte');
     // (0.6.261) Refused: the picture stays on the screen under « DÉBUT », its format greyed (it went as the video left).
     await body.find('studio-go')[0].onclick();
     await settle();
     assert.deepEqual([body.find('studio-frame-start').length, body.find('studio-frame-label')[0]?.textContent, body.find('studio-error')[0]?.textContent], [1, 'DÉBUT', 'rien']);
-    assert.equal(formats().find(chip => chip.attributes['aria-checked'] === 'true')?.disabled, true);
+    assert.equal(format().disabled, true);
     // Made: the screen is the take's again (the picture stays its Début).
     await body.find('studio-go')[0].onclick();
     await settle();
@@ -5146,9 +5135,9 @@ test('(0.6.256) « Interpoler » prepares its page as Agrandir: « À interpoler
   );
   const { body, asked, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     await settle();
-    body.find('studio-rail')[0].find('output-action-interpolate')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
     assert.equal(body.find('studio-finish')[0].find('studio-piece-word')[0].textContent, 'À interpoler');
     assert.equal(body.find('studio-prompt-field')[0].title, 'Interpoler n’a pas besoin de prompt.');
     // Lit without a prompt: it needs none.
@@ -5187,7 +5176,7 @@ test('(0.6.261) the size the page Agrandir says is the one its engine makes: See
   );
   const { body, restore } = page;
   const size = () => body.find('studio-finish-result')[0]?.textContent,
-    upscale = () => body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    upscale = () => body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
   try {
     await settle();
     upscale();
@@ -5196,7 +5185,7 @@ test('(0.6.261) the size the page Agrandir says is the one its engine makes: See
     body.find('studio-finish-chip')[1].onclick();
     assert.equal(size(), '8192 × 4681');
     // A clip of 3440 × 1440, × 2, held to 3840: 1607.4 brought to an even side, 1608 (1607 said before).
-    page.mode(1);
+    page.mode('video');
     await settle();
     upscale();
     assert.equal(size(), '3840 × 1608');
@@ -5223,16 +5212,16 @@ test('(0.6.261) « Animer »: the nearest format the model makes for a picture o
     { runs: [{ id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', take: 1, width: 1280, height: 800 }] }], project: () => 'p1' },
   );
   const { body, asked, restore } = page;
-  const chips = () => body.find('studio-format').filter(chip => !chip.className.includes('is-more')),
-    animate = () => body.find('studio-rail')[0].find('output-action-animate')[0].onclick(),
+  const format = () => body.find('studio-bar-format')[0],
+    animate = () => body.find('studio-bar-acts')[0].find('output-action-animate')[0].onclick(),
     // (The size chosen in the Studio goes with its changes to the plan.)
     sentSize = () => asked.findLast(([route]) => route === 'tools/revise')?.[1].edits ?? {};
   try {
     await settle();
     // Vidéo in 9:16 before.
-    page.mode(1);
-    chips().find(chip => chip.children[0].textContent === '9:16').onclick();
-    page.mode(0);
+    page.mode('video');
+    chooseFormat(body, '9:16');
+    page.mode('image');
     // A picture of 1280 × 800 (16:10, none of the list): the nearest format the model makes, 3:2 (9:16 kept before).
     animate();
     assert.equal(body.dataset.mode, 'video');
@@ -5243,18 +5232,20 @@ test('(0.6.261) « Animer »: the nearest format the model makes for a picture o
     const sent = sentSize();
     assert.equal(sent.width / sent.height, 3 / 2, JSON.stringify(sent));
     // A file of the computer put on the screen of Image (kept as a reference of the project): « DÉBUT » as for a take.
-    page.mode(0);
+    page.mode('image');
     body.find('studio-stage')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [photo], types: ['Files'] } });
     for (let tries = 0; tries < 40 && screenOf(body.find('studio-frame-result')[0])?.src !== '/preview/photo.png'; tries++) await settle();
     assert.equal(screenOf(body.find('studio-frame-result')[0])?.src, '/preview/photo.png');
     animate();
     assert.deepEqual(
-      [body.dataset.mode, body.find('studio-frame-start')[0]?.src, body.find('studio-frame-label')[0]?.textContent, body.find('studio-rail').length, page.prompt().placeholder],
+      [body.dataset.mode, body.find('studio-frame-start')[0]?.src, body.find('studio-frame-label')[0]?.textContent, body.find('studio-bar-acts')[0].children.length, page.prompt().placeholder],
       ['video', '/preview/photo.png', 'DÉBUT', 0, 'Décrivez le mouvement…'],
     );
     // Its format, 16:9 (the file is of 1280 × 720), greyed and why.
-    const checked = chips().find(chip => chip.attributes['aria-checked'] === 'true');
-    assert.deepEqual([checked?.children[0].textContent, checked?.disabled, checked?.title], ['16:9', true, 'Le format suit l’image de début.']);
+    assert.deepEqual(
+      [format().value, format().disabled, format().title],
+      ['16:9', true, 'Le format suit l’image de début.'],
+    );
   } finally {
     restore();
   }
@@ -5293,7 +5284,7 @@ test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is
     studio.watch();
     assert.equal(studio.busy(), false);
     // The page Agrandir of the take 1 open, a take of the Chat comes on the screen (PRISE 2): the page is left.
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     assert.equal(body.find('studio-finish').length, 1);
     const made = { id: 'b', conversationId: 'c1', workflowId: 'w', prompt: 'un bateau', outputs: [{ originalUrl: '/b.png', take: 2, width: 1024, height: 1024 }] };
     take = chatTakeOf({ ...request, requestId: 'q2', tool: 'create_image', workflowName: 'Autre' }, { label: 'Génération…' });
@@ -5303,7 +5294,7 @@ test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is
     studio.watch();
     for (let tries = 0; studio.screenTake()?.take !== 2 && tries < 40; tries++) await settle();
     assert.deepEqual(studio.screenTake(), { take: 2, media: 'image' });
-    assert.deepEqual([body.find('studio-finish').length, body.find('studio-go-label')[0].textContent], [0, 'Générer']);
+    assert.deepEqual([body.find('studio-finish').length, body.find('studio-go-label')[0].textContent], [0, 'Créer']);
   } finally {
     restore();
   }
@@ -5322,12 +5313,12 @@ test('(0.6.261) the case of a clip without its miniature shows the sign of a cli
   const { body, restore } = page;
   const shown = piece => body.find(piece)[0].find('studio-slot-pick')[0].children.map(child => child.glyph ?? child.tag);
   try {
-    page.mode(1);
+    page.mode('video');
     await settle();
-    body.find('studio-rail')[0].find('output-action-interpolate')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
     assert.deepEqual(shown('studio-finish'), ['video', 'span']);
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
-    body.find('studio-rail')[0].find('output-action-extend')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-extend')[0].onclick();
     assert.deepEqual(shown('studio-prolong'), ['video', 'span']);
   } finally {
     restore();
@@ -5371,7 +5362,7 @@ test('(0.6.253) « Générer » greyed still answers: pressed or its keys, its r
     assert.equal(started(), 0);
     assert.deepEqual([said, lit, focused], [['Décrivez d’abord votre image.'], [['prompt', 'is-called']], ['cursor']]);
     // Vidéo, its own words; a prompt typed, the start image missing: its keys light its case, not the prompt.
-    page.mode(1);
+    page.mode('video');
     assert.equal(go().title, 'Décrivez d’abord votre vidéo.');
     page.prompt().value = 'Le vieux pêcheur lève les yeux.';
     page.prompt().oninput();
@@ -5381,7 +5372,7 @@ test('(0.6.253) « Générer » greyed still answers: pressed or its keys, its r
     assert.equal(started(), 0);
     assert.deepEqual([said.at(-1), lit, focused], ['Ajoutez l’image de début.', [['start_image', 'is-called']], []]);
     // A prompt in Image: lit, it generates, nothing said in a bubble.
-    page.mode(0);
+    page.mode('image');
     page.prompt().value = 'un phare';
     page.prompt().oninput();
     page.studio.render();
@@ -5396,7 +5387,7 @@ test('(0.6.253) « Générer » greyed still answers: pressed or its keys, its r
 });
 
 // « 1/3 » beside « Générer ensuite » (0.6.466); one again on another page of the Studio; a failure ends the series.
-test('(0.6.254) « × 3 »: three takes one after the other, the same settings and a new seed for each', async () => {
+test('(0.6.254) « 3 »: three takes one after the other, the same settings and a new seed for each', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   let made = 0,
     fails = 0;
@@ -5406,7 +5397,7 @@ test('(0.6.254) « × 3 »: three takes one after the other, the same settings a
     {
       'tools/action': () => ({ requestId: 'q' + (made + 1), plan: { parameters: {} } }),
       'tools/execute': () => {
-        // What « Générer » says while this one is made: « Générer ensuite », which try at its right (0.6.466).
+        // What « Créer » says while this one is made: « Créer ensuite », which try at its right (0.6.466).
         labels.push(
           ['studio-go-label', 'studio-go-percent'].map(name => page.body.find(name)[0]?.textContent).join(' '),
         );
@@ -5419,32 +5410,25 @@ test('(0.6.254) « × 3 »: three takes one after the other, the same settings a
     { runs: [] },
   );
   const { body, asked, restore } = page;
-  const tries = () => body.find('studio-tries')[0],
-    menu = () => body.find('studio-tries-menu')[0],
-    sent = () => asked.filter(([route]) => route === 'tools/action').map(([, action]) => action.arguments),
-    choose = count => {
-      tries().onclick();
-      menu().children[count - 1].onclick();
+  const sent = () => asked.filter(([route]) => route === 'tools/action').map(([, action]) => action.arguments),
+    tries = () => body.find('studio-tries')[0],
+    // (0.6.600, his choice 8 of 04/12) « − 1 + » at the left of « Créer » (« × n ⌄ » and its list before): the count
+    // between one less and one more.
+    count = () => tries().find('studio-tries-count')[0].textContent,
+    choose = wanted => {
+      while (Number(count()) < wanted) tries().children[2].onclick();
+      while (Number(count()) > wanted) tries().children[0].onclick();
     };
   try {
-    // Its list: × 1 to × 4, the one chosen checked.
-    assert.deepEqual(
-      menu().children.map(item => [item.attributes.role, item.attributes['aria-checked'], item.attributes['aria-label'], item.find('studio-tries-count')[0].textContent]),
-      [
-        ['menuitemradio', 'true', '1 essai', '1'],
-        ['menuitemradio', 'false', '2 essais', '2'],
-        ['menuitemradio', 'false', '3 essais', '3'],
-        ['menuitemradio', 'false', '4 essais', '4'],
-      ],
-    );
-    assert.equal(menu().children[0].children.at(-1).glyph, 'check');
-    // (0.6.454) Each line its number alone (no × before it), the one chosen its check after it.
-    assert.deepEqual(
-      menu().children.map(item => item.children.map(child => child.glyph ?? child.className)),
-      [['studio-tries-count', 'check'], ['studio-tries-count'], ['studio-tries-count'], ['studio-tries-count']],
-    );
+    // 1 to 4: one less greyed at 1, one more at 4; (0.6.454) its number alone (no × before it).
+    const steps = () => [tries().children[0].disabled, count(), tries().children[2].disabled];
+    assert.deepEqual(steps(), [true, '1', false]);
+    choose(4);
+    assert.deepEqual(steps(), [false, '4', true]);
+    tries().children[2].onclick();
+    assert.equal(count(), '4');
     choose(3);
-    assert.deepEqual([tries().attributes['aria-label'], menu().children[2].attributes['aria-checked']], ['Essais : 3', 'true']);
+    assert.deepEqual(steps(), [false, '3', false]);
     // A seed named: the first take has it, the two others one each of their own.
     body.find('studio-more-pill')[0].onclick();
     const seed = body.find('studio-seed')[0].children[1];
@@ -5458,23 +5442,23 @@ test('(0.6.254) « × 3 »: three takes one after the other, the same settings a
     assert.deepEqual([made, sent().map(args => args.prompt), seeds[0]], [3, ['un phare', 'un phare', 'un phare'], 42]);
     assert.ok(seeds.slice(1).every(value => Number.isSafeInteger(value) && value >= 0 && value !== 42), String(seeds));
     assert.notEqual(seeds[1], seeds[2]);
-    assert.deepEqual(labels, ['Générer ensuite 1/3', 'Générer ensuite 2/3', 'Générer ensuite 3/3']);
-    // Three takes in the Sortie; the count stays for the next « Générer ».
-    assert.deepEqual([page.runs.map(record => record.id), tries().attributes['aria-label']], [['r3', 'r2', 'r1'], 'Essais : 3']);
+    assert.deepEqual(labels, ['Créer ensuite 1/3', 'Créer ensuite 2/3', 'Créer ensuite 3/3']);
+    // Three takes in the Prises; the count stays for the next « Créer ».
+    assert.deepEqual([page.runs.map(record => record.id), count()], [['r3', 'r2', 'r1'], '3']);
     // A failure: the series ends there, its reason said.
     fails = made + 2;
     await body.find('studio-go')[0].onclick();
     await settle();
     assert.deepEqual([made, sent().length, body.find('studio-error')[0]?.textContent], [4, 5, 'rien']);
     // Another page of the Studio, and back: one try again.
-    page.mode(1);
-    assert.equal(tries().attributes['aria-label'], 'Essais : 1');
-    page.mode(0);
-    assert.equal(tries().attributes['aria-label'], 'Essais : 1');
+    page.mode('video');
+    assert.equal(count(), '1');
+    page.mode('image');
+    assert.equal(count(), '1');
     // Chosen again, the same page chosen again: kept (only a visit).
     choose(2);
-    page.mode(0);
-    assert.equal(tries().attributes['aria-label'], 'Essais : 2');
+    page.mode('image');
+    assert.equal(count(), '2');
   } finally {
     restore();
   }
@@ -5505,9 +5489,12 @@ test('(0.6.260) a series ends at « Arrêter » pressed once its take is saved, 
   );
   const { body, notices, restore } = page;
   const tries = () => body.find('studio-tries')[0],
-    choose = count => {
-      tries().onclick();
-      body.find('studio-tries-menu')[0].children[count - 1].onclick();
+    // (0.6.600, his choice 8 of 04/12) « − 1 + » at the left of « Créer » (« × n ⌄ » and its list before): the count
+    // between one less and one more.
+    count = () => tries().find('studio-tries-count')[0].textContent,
+    choose = wanted => {
+      while (Number(count()) < wanted) tries().children[2].onclick();
+      while (Number(count()) > wanted) tries().children[0].onclick();
     },
     halt = () => {
       onRead = null;
@@ -5525,7 +5512,7 @@ test('(0.6.260) a series ends at « Arrêter » pressed once its take is saved, 
     choose(3);
     asked = record => ((onRead = halt), { id: 'j', state: 'running', record });
     await go();
-    assert.deepEqual([made, page.runs.map(record => record.id), body.find('studio-go-label')[0].textContent], [1, ['r1'], 'Générer']);
+    assert.deepEqual([made, page.runs.map(record => record.id), body.find('studio-go-label')[0].textContent], [1, ['r1'], 'Créer']);
     // Between two takes, the first being put on its screen: the second does not go. (0.6.466) Said, as any stop.
     asked = null;
     onRead = halt;
@@ -5533,7 +5520,7 @@ test('(0.6.260) a series ends at « Arrêter » pressed once its take is saved, 
     assert.deepEqual([made, body.find('studio-error')[0]?.textContent], [2, 'Génération arrêtée.']);
     // (0.6.466, D9) Another conversation opened while the first take is made: the series goes on in its own, the
     // Studio held there meanwhile (« Studio occupé »), and the other one's at its end. Nothing to say.
-    assert.equal(tries().attributes['aria-label'], 'Essais : 3');
+    assert.equal(count(), '3');
     const away = [];
     asked = record => {
       shown = 'c2';
@@ -5554,7 +5541,7 @@ test('(0.6.260) a series ends at « Arrêter » pressed once its take is saved, 
   }
 });
 
-test('(0.6.260) « × n » is at one and greyed where « Générer » makes one take (the page Agrandir, a proposal of Moodix AI), and back to one whatever changes the page', async () => {
+test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one take (the page Agrandir, a proposal of Moodix AI), and back to one whatever changes the page', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     seedvr = { id: 'sv', name: 'Upscale SeedVR2', media: 'image', verb: 'upscale', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { key: 'scale', choices: [2, 4], standard: 2 } };
   const clip = { id: 'c', conversationId: 'c1', mediaType: 'video', workflowId: 'wan', prompt: 'la mer', outputs: [{ originalUrl: '/c.mp4', take: 2, width: 832, height: 480 }] };
@@ -5569,23 +5556,26 @@ test('(0.6.260) « × n » is at one and greyed where « Générer » makes one 
   );
   const { body, asked, said, restore } = page;
   const tries = () => body.find('studio-tries')[0],
-    menu = () => body.find('studio-tries-menu')[0],
-    choose = count => {
-      tries().onclick();
-      menu().children[count - 1].onclick();
+    // (0.6.600, his choice 8 of 04/12) « − 1 + » at the left of « Créer » (« × n ⌄ » and its list before): the count
+    // between one less and one more.
+    count = () => tries().find('studio-tries-count')[0].textContent,
+    choose = wanted => {
+      while (Number(count()) < wanted) tries().children[2].onclick();
+      while (Number(count()) > wanted) tries().children[0].onclick();
     },
-    sent = () => asked.filter(([route]) => route === 'tools/action');
+    sent = () => asked.filter(([route]) => route === 'tools/action'),
+    held = () => [count(), tries().children[0].disabled, tries().children[2].disabled, tries().title];
   try {
     await settle();
-    page.mode(0);
+    page.mode('image');
     choose(3);
     // The page Agrandir: at one, greyed, why in its bubble; one enlargement.
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     const once = 'Agrandir fait une seule prise : la même prise agrandie deux fois donne la même image.';
-    assert.deepEqual([tries().attributes['aria-label'], tries().attributes['aria-disabled'], tries().title], ['Essais : 1', 'true', once]);
-    tries().onclick();
+    assert.deepEqual(held(), ['1', true, true, once]);
+    tries().children[2].onclick();
     await settle();
-    assert.deepEqual([menu().hidden, said.at(-1)], [true, once]);
+    assert.deepEqual([count(), said.at(-1)], ['1', once]);
     await body.find('studio-go')[0].onclick();
     await settle();
     assert.deepEqual(sent().map(([, action]) => action.name), ['upscale']);
@@ -5593,7 +5583,7 @@ test('(0.6.260) « × n » is at one and greyed where « Générer » makes one 
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
     choose(3);
     page.studio.show(clip);
-    assert.equal(tries().attributes['aria-label'], 'Essais : 1');
+    assert.equal(count(), '1');
   } finally {
     restore();
   }
@@ -5601,13 +5591,17 @@ test('(0.6.260) « × n » is at one and greyed where « Générer » makes one 
   const { clip: model, request } = proposalOf();
   const proposed = await studioPage({ create_video: [model] }, {});
   try {
-    proposed.mode(1);
-    proposed.body.find('studio-tries')[0].onclick();
-    proposed.body.find('studio-tries-menu')[0].children[2].onclick();
+    proposed.mode('video');
+    const pick = () => proposed.body.find('studio-tries')[0];
+    pick().children[2].onclick();
+    pick().children[2].onclick();
+    assert.equal(pick().find('studio-tries-count')[0].textContent, '3');
     const answer = proposed.studio.propose(request, new AbortController().signal);
     await settle();
-    const pick = proposed.body.find('studio-tries')[0];
-    assert.deepEqual([pick.attributes['aria-label'], pick.attributes['aria-disabled'], pick.title], ['Essais : 1', 'true', 'Une proposition de Moodix AI se génère une fois.']);
+    assert.deepEqual(
+      [pick().find('studio-tries-count')[0].textContent, pick().children[2].disabled, pick().title],
+      ['1', true, 'Une proposition de Moodix AI se génère une fois.'],
+    );
     proposed.studio.decline();
     assert.equal(await answer, 'deny');
   } finally {
@@ -5615,38 +5609,12 @@ test('(0.6.260) « × n » is at one and greyed where « Générer » makes one 
   }
 });
 
-test('(0.6.260) the list of the tries is closed once a creation goes (Ctrl+Entrée while it was open: it opened again at its end)', async () => {
-  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
-  const page = await studioPage(
-    { create_image: [image] },
-    {
-      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
-      'tools/execute': () => {
-        const record = { id: 'r1', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/r1.png', take: 1 }] };
-        page.runs.unshift(record);
-        return { id: 'j', state: 'done', record };
-      },
-    },
-    { runs: [] },
-  );
-  const { body, restore } = page;
-  try {
-    body.find('studio-tries')[0].onclick();
-    assert.equal(body.find('studio-tries-menu')[0].hidden, false);
-    page.prompt().value = 'un phare';
-    page.prompt().oninput();
-    await body.find('studio-go')[0].onclick();
-    await settle();
-    assert.deepEqual([body.find('studio-tries-menu')[0].hidden, body.find('studio-tries')[0].attributes['aria-expanded']], [true, 'false']);
-  } finally {
-    restore();
-  }
-});
+// (0.6.600) « × n ⌄ » and its list are gone (« − 1 + », his choice 8 of 04/12): no list to close once a creation goes.
 
 test('(0.6.260) « Libérer le GPU » is in the glass of « Générer », as before 0.6.253', async () => {
   const page = await studioPage({ create_video: [wanStudio()] }, {}, { extra: { gpuBlocked: () => true } });
   try {
-    page.mode(1);
+    page.mode('video');
     const group = page.body.find('studio-go-group')[0],
       [glass] = group.children;
     assert.deepEqual([group.children.length, glass.className, glass.children.map(child => child.className)], [1, 'studio-go-glass', ['studio-go studio-recover']]);
@@ -5668,11 +5636,11 @@ test('(0.6.463) the card held after a take that was made: neither « Échec » n
     body.find('studio-held-text')[0]?.children.map(line => line.textContent),
   ];
   try {
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual(shown(), [
       0,
       'Carte prise',
-      ['La carte graphique est restée prise par la dernière génération.', ' La prise est faite : elle est dans la Sortie.'],
+      ['La carte graphique est restée prise par la dernière génération.', ' La prise est faite : elle est dans les Prises.'],
     ]);
     // « Libérer le GPU » is still the only thing to do.
     assert.match(body.find('studio-go')[0].className, /studio-recover/);
@@ -5761,13 +5729,14 @@ test('(0.6.253) while the chat answers, « Générer » waits greyed with its re
     await go().onclick();
     await settle();
     assert.deepEqual([started(), said.at(-1), notices], [0, reason, []]);
-    body.find('studio-agent')[0].onclick();
+    // (0.6.600) At the top left of the page.
+    page.page['atelier-agent'].children[0].onclick();
     assert.equal(opened, 1);
     // The answer ended: told by the page (busyChanged), the Studio is drawn again, « Générer » lit.
     busy = '';
     page.studio.busyChanged();
     assert.equal(go().disabled, false);
-    assert.match(go().title, /^Générer \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(go().title, GO_READY);
     await go().onclick();
     await settle();
     assert.equal(started(), 1);
@@ -5811,7 +5780,7 @@ test('« Enrichir le prompt » names the family of the model in hand: Qwen-Image
   }
 });
 
-test('« Enrichir le prompt » rewrites what is typed, which can be taken back; three LoRAs at most', async () => {
+test('« Améliorer le prompt » rewrites what is typed, which can be taken back; three LoRAs at most', async () => {
   const image = {
     id: 'w',
     name: 'Image',
@@ -5835,10 +5804,11 @@ test('« Enrichir le prompt » rewrites what is typed, which can be taken back; 
   const { body, asked, restore } = studio;
   try {
     const wand = () => body.find('studio-enrich-go')[0];
-    // « Enrichir », the word of the Bobine too (21/11): its name for screen readers, in it and on it.
+    // « Enrichir », the word of the Bobine too (21/11). (0.6.600, PlanVideo, his choice 9 of 04/12) « Améliorer le
+    // prompt », two sparks: its name for screen readers, in it and on it.
     assert.deepEqual(
-      [wand().children.at(-1).textContent, wand().attributes['aria-label']],
-      ['Enrichir le prompt', 'Enrichir le prompt'],
+      [wand().children.at(-1).textContent, wand().attributes['aria-label'], wand().children[0].glyph],
+      ['Améliorer le prompt', 'Améliorer le prompt', 'sparks'],
     );
     // Fewer than three letters: the wand waits, and says why.
     assert.equal(wand().disabled, true);
@@ -5857,13 +5827,13 @@ test('« Enrichir le prompt » rewrites what is typed, which can be taken back; 
     studio.prompt().oninput();
     // Ready: it says what it does, and its keys.
     studio.studio.render();
-    assert.match(wand().title, /^Enrichir le prompt avec Moodix AI \((Ctrl|⌘)\+E\)$/);
+    assert.match(wand().title, /^Améliorer le prompt avec Moodix AI \((Ctrl|⌘)\+E\)$/);
     const asking = body.find('studio-enrich-go')[0].onclick();
     await settle();
     // At work: greyed, its name and its tooltip say what Moodix AI is doing.
     assert.deepEqual(
       [wand().children.at(-1).textContent, wand().attributes['aria-label'], wand().title, wand().disabled],
-      ['Enrichissement du prompt…', 'Enrichissement du prompt…', 'Moodix AI enrichit votre texte…', true],
+      ['Amélioration du prompt…', 'Amélioration du prompt…', 'Moodix AI enrichit votre texte…', true],
     );
     answer();
     await asking;
@@ -5878,25 +5848,33 @@ test('« Enrichir le prompt » rewrites what is typed, which can be taken back; 
     assert.equal(studio.prompt().value, 'un phare');
     assert.equal(body.find('studio-enrich')[0].children.length, 1);
 
-    // The seed is rare: under « ··· », a pill named for screen readers, closed at first.
+    // The seed is rare: (0.6.600) in the window of the Réglages, under its icon named for screen readers (« Plus de
+    // réglages » before), closed at first.
     const [more] = body.find('studio-more-pill');
-    assert.equal(more.attributes['aria-label'], 'Plus de réglages');
+    assert.equal(more.attributes['aria-label'], 'Réglages de Image');
     assert.equal(body.find('studio-rare')[0].hidden, true);
     more.onclick();
     assert.equal(body.find('studio-rare')[0].hidden, false);
     assert.equal(body.find('studio-seed').length, 1);
     // (0.6.206, captures 110 and 111) Its lines in a window of glass named as its pill, not in a block of the
-    // column: the column of the Réglages no longer grows with them.
+    // column: (0.6.600) nothing grows when it opens; « Enregistrer » at its top.
+    // (Shown above the page once it is laid out, showMore: hidden in the line until then.)
     const [pane] = body.find('studio-more-window');
     assert.deepEqual(
-      [pane.className, pane.attributes.role, pane.attributes['aria-label'], pane.hidden, pane.children.map(part => part.className)],
-      ['glass-menu studio-more-window', 'dialog', 'Plus de réglages', false, ['studio-window-title', 'studio-rare']],
+      [pane.className, pane.attributes.role, pane.attributes['aria-label'], pane.children.map(part => [part.className, part.hidden])],
+      [
+        'glass-menu studio-more-window studio-settings-window',
+        'dialog',
+        'Réglages de Image',
+        [
+          ['studio-settings-top', undefined],
+          ['studio-rare', false],
+        ],
+      ],
     );
-    assert.equal(pane.children[0].textContent, 'Plus de réglages');
-    assert.deepEqual(body.find('studio-set-block').filter(block => /studio-rare/.test(block.className)), []);
     assert.deepEqual(
       [body.find('studio-more-pill')[0].attributes['aria-haspopup'], body.find('studio-more-pill')[0].attributes['aria-expanded'], body.find('studio-more-pill')[0].className],
-      ['dialog', 'true', 'studio-more-pill is-open'],
+      ['dialog', 'true', 'studio-settings-pick studio-more-pill is-open'],
     );
     // The LoRAs in their own block: « LoRA · n / 3 », a line each, and no fourth.
     for (let added = 0; added < 3; added++) body.find('studio-lora-plus')[0].onclick();
@@ -5911,14 +5889,16 @@ test('« Enrichir le prompt » rewrites what is typed, which can be taken back; 
   }
 });
 
-test('the wand says « Enrichir » everywhere (21/11): its old words are nowhere in the application', async () => {
+test('the wand says « Enrichir » everywhere (21/11), « Améliorer le prompt » in the Studio (04/12): its old words are nowhere in the application', async () => {
   // (0.6.198) Nor on the page Modèles, where the text encoder of the model rewrites the prompt: « Enrichir le
   // prompt avant chaque image », its « Consigne d’enrichissement »; « Prompt enrichi » on the page of a take
-  // and for its setting (« Prompt amélioré », « Prompt enhance », « Expansion du prompt » before).
+  // and for its setting (« Prompt amélioré », « Prompt enhance », « Expansion du prompt » before). (0.6.600, PlanVideo,
+  // his choice 9 of 04/12) The wand of the Studio says « Améliorer le prompt » again (« Amélioration du prompt… » at
+  // work): its words are no longer among the old ones.
   const { readFile, readdir } = await import('node:fs/promises'),
     root = new URL('../', import.meta.url),
     files = ['server.mjs', 'README.md'],
-    old = /Améliorer le prompt|[Aa]mélioration du prompt|[Cc]onsigne d’amélioration|Prompt amélioré|Prompt enhance|Expansion du prompt|« Améliorer »|réécrit votre texte/;
+    old = /[Cc]onsigne d’amélioration|Prompt amélioré|Prompt enhance|Expansion du prompt|« Améliorer »|réécrit votre texte/;
   for (const folder of ['public/', 'lib/', 'scripts/'])
     for (const name of await readdir(new URL(folder, root)))
       if (/\.(m?js|css|html)$/.test(name)) files.push(folder + name);
@@ -5960,7 +5940,7 @@ test('Ctrl+E improves the prompt from the Studio; an image pasted or dropped on 
   );
   const { page, body, asked, notices, restore, mode } = studio;
   try {
-    mode(1);
+    mode('video');
     const improved = () => asked.filter(([route]) => route === 'studio/enrich').length,
       key = (overrides = {}) => ({ key: 'e', ctrlKey: true, preventDefault() {}, ...overrides });
     studio.prompt().value = 'un bateau';
@@ -6007,7 +5987,7 @@ test('Ctrl+E improves the prompt from the Studio; an image pasted or dropped on 
     assert.deepEqual([stopped, notices.length], [0, before]);
 
     // A sound: no wand, and Ctrl+E does nothing.
-    mode(2);
+    mode('audio');
     studio.prompt().value = 'pluie';
     studio.prompt().oninput();
     assert.deepEqual(body.find('studio-enrich-go'), []);
@@ -6222,7 +6202,7 @@ test('a model that cannot do without a subject asks for « un sujet »; Moodix A
   };
   const page = await studioPage({ create_video: [omni] }, {}, { querySelector: laidOutGo });
   try {
-    page.mode(1);
+    page.mode('video');
     page.prompt().value = 'Le vieux pêcheur lève les yeux vers le large.';
     page.prompt().oninput();
     const [go] = page.body.find('studio-go');
@@ -6472,7 +6452,7 @@ test('(0.6.200) while a take is made the bubble of « Générer » says its step
     assert.equal(go().title, 'Libération du moteur de génération… · 1 min 13 s');
     // Over: « Générer » again, with its keys.
     await studio.settled({ record: null, error: 'Arrêtée.' });
-    assert.match(go().title, /^Générer \((Ctrl|⌘)\+Entrée\)$/);
+    assert.match(go().title, GO_READY);
   } finally {
     restore();
   }
@@ -6620,7 +6600,9 @@ test('the Studio reads its tools once at a time, and its creations only when som
   }
 });
 
-test('drawn again, the Studio keeps the pictures of its Sortie and what its screen shows', async () => {
+// (0.6.600) The pictures of the Sortie kept from one drawing to the next: no Sortie any more (the Prises are the
+// bobine's, public/montage.mjs).
+test('drawn again, the Studio keeps what its screen shows', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] };
   const made = {
     id: 'r1',
@@ -6630,11 +6612,6 @@ test('drawn again, the Studio keeps the pictures of its Sortie and what its scre
   };
   const { studio, body, restore } = await studioPage({ create_image: [image] }, {}, { runs: [made] });
   try {
-    const picture = () => body.find('studio-item-pick')[0].children[0];
-    const first = picture();
-    assert.equal(first.src, '/phare.jpg');
-    studio.render();
-    assert.equal(picture(), first, 'the same picture: nothing loaded again');
     studio.show(made);
     const [shown] = body.find('studio-frame-result');
     studio.render();
@@ -7092,7 +7069,7 @@ test('a replacement whose character Moodix AI just made: the pointer has its pro
   }
 });
 
-test('the screen is the conversation’s, the Sortie the project’s: a new conversation shows the takes of its project below, none above', async () => {
+test('the screen is the conversation’s, the Prises the project’s: a new conversation shows the takes of its project beside, none on the screen', async () => {
   const image = { id: 'w', name: 'Image', roles: { source: { count: 1, media: ['image'] } }, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     taken = { id: 'a', conversationId: 'c1', prompt: 'un phare', outputs: [{ originalUrl: '/a.png', thumbUrl: '/a.jpg', take: 3 }] },
     elsewhere = { id: 'b', conversationId: 'c2', prompt: 'une falaise', outputs: [{ originalUrl: '/b.png', thumbUrl: '/b.jpg', take: 4 }] },
@@ -7101,7 +7078,8 @@ test('the screen is the conversation’s, the Sortie the project’s: a new conv
     project = 'p1';
   const page = await studioPage({ create_image: [image] }, {}, { runs: [], conversation: () => conversation, project: () => project });
   const { body, studio, restore, runs } = page;
-  const items = () => body.find('studio-item').map(tile => tile.dataset.id),
+  // (0.6.600) The Prises of the bobine, on the same page (the Sortie under the screen before).
+  const items = () => prises(page).map(tile => tile.dataset.id),
     onScreen = () => screenOf(body.find('studio-frame-result')[0])?.src ?? null,
     // (0.6.253) What the empty screen says, line by line.
     blankSaid = () => body.find('studio-blank').flatMap(blank => blank.children.filter(line => !line.hidden).map(line => line.textContent)),
@@ -7114,17 +7092,17 @@ test('the screen is the conversation’s, the Sortie the project’s: a new conv
     };
   try {
     await go('c1');
-    // Below, every take of the project, the newest at the left; above, the one of this conversation.
+    // In the Prises, every take of the project, the newest first; on the screen, the one of this conversation.
     assert.deepEqual(items(), ['b', 'a']);
     assert.equal(onScreen(), '/a.png');
-    // A new conversation of the project (no identifier yet): the same takes below, the screen empty.
+    // A new conversation of the project (no identifier yet): the same takes in the Prises, the screen empty.
     await go(null);
     assert.deepEqual(items(), ['b', 'a']);
     assert.equal(body.find('studio-frame')[0].className.includes('is-empty'), true);
     // (0.6.198) Not « Votre première prise » above the takes of its project: the next one will be the PRISE 5.
     // (0.6.253, generer-maquette.md, A00) No sentence any more, first or next: the format and the size to come.
     assert.deepEqual(blankSaid(), ['1:1 · 1024 × 1024']);
-    // Another conversation of the project: its own take above, the same Sortie.
+    // Another conversation of the project: its own take on the screen, the same Prises.
     await go('c2');
     assert.deepEqual(items(), ['b', 'a']);
     assert.equal(onScreen(), '/b.png');
@@ -7362,11 +7340,8 @@ test('the size a take was made at is the one shown, outside the lists too: asked
   // (0.6.518) The size the line « Résolution » says, and the place of it among the sizes of its « ··· ».
   const size = () => resolutionShown(body).size,
     place = () => [resolutionShown(body).at, resolutionShown(body).of],
-    // The format checked, as its chip reads.
-    format = () => {
-      const chip = body.find('studio-format').find(item => item.attributes?.['aria-checked'] === 'true');
-      return chip?.children.at(-1).textContent;
-    },
+    // The format chosen, (0.6.600) in its list under the screen.
+    format = () => body.find('studio-bar-format')[0]?.value,
     sent = async () => {
       await body.find('studio-go')[0].onclick();
       await settle();
@@ -7388,10 +7363,10 @@ test('the size a take was made at is the one shown, outside the lists too: asked
     studio.invalidate();
     await studio.open();
     assert.equal(size(), '1280 × 800');
-    assert.equal(format(), '3:2 ···');
+    assert.equal(format(), '3:2');
     assert.deepEqual(await sent(), [1280, 800]);
     // Another format chosen: a size of its list (the nearest by its points), and nothing else in « ··· ».
-    body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === '1:1').onclick();
+    chooseFormat(body, '1:1');
     assert.equal(size(), '1024 × 1024');
     assert.equal(resolutionShown(body).of, 6);
     // Proposed by Moodix AI at 1080 × 1920, then answered: its size stays once its take is made.
@@ -7418,7 +7393,7 @@ test('the size a take was made at is the one shown, outside the lists too: asked
   }
 });
 
-test('the Sortie is the project’s: the creations of its other conversations dragged into a slot become inputs', async () => {
+test('the Prises are the project’s: the creations of its other conversations dragged into a slot become inputs', async () => {
   const scail = {
       id: 's',
       name: 'SCAIL-2',
@@ -7454,12 +7429,13 @@ test('the Sortie is the project’s: the creations of its other conversations dr
   try {
     // Read for the whole project, with the open conversation.
     assert.ok(asked.some(([route]) => route === 'project-gallery/p1?images=0&conversation=c1'));
-    page.mode(1);
-    const items = () => body.find('studio-item'),
+    page.mode('video');
+    // (0.6.600) A take of the Prises of the bobine carried into a case of the panel (the Sortie before).
+    const items = () => prises(page),
       slots = () => body.find('studio-slot'),
       event = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {} } },
       carry = (item, slot) => {
-        items()[item].find('studio-item-pick')[0].ondragstart(event);
+        items()[item].ondragstart(event);
         slots()[slot].ondrop(event);
       };
     // The whole project (16/11: the takes are shared in it): the clip of another conversation and
@@ -7538,9 +7514,9 @@ test('a click on an empty case opens the files of the computer, on a piece given
     await picker.onchange();
     await settle();
     assert.equal(slot().children[0].children[0].src, '/preview/autre.png');
-    // A take of the project carried into the case says its number at the foot of its window.
+    // A take of the project carried into the case (0.6.600: from the Prises) says its number at the foot of its window.
     const carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {} } };
-    body.find('studio-item')[0].find('studio-item-pick')[0].ondragstart(carried);
+    prises(page)[0].ondragstart(carried);
     slot().ondrop(carried);
     slot().find('studio-slot-pick')[0].onclick();
     assert.equal(foot()[0].textContent, 'PRISE 1 · IMAGE');
@@ -7566,95 +7542,9 @@ test('a click on an empty case opens the files of the computer, on a piece given
   }
 });
 
-test('on a take of the Sortie, « Prolonger » and « Animer » wear the pictos of the bar of the screen', async () => {
-  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
-    clip = { id: 'v', name: 'Clip', roles: { start_image: { count: 1, media: ['image'] } }, limits: sizes, size: { width: 768, height: 448 }, settings: [] },
-    runs = [
-      { id: 'c1', mediaType: 'video', prompt: 'un clip', outputs: [{ originalUrl: '/c1.mp4', thumbUrl: '/c1.jpg' }] },
-      { id: 'p1', prompt: 'une image', outputs: [{ originalUrl: '/p1.png' }] },
-    ];
-  const page = await studioPage({ create_image: [image], create_video: [clip] }, {}, { runs });
-  try {
-    const main = id => page.body.find('studio-item').find(tile => tile.dataset.id === id).find('studio-item-main')[0];
-    assert.equal(main('c1').children[0].glyph, 'act-extend');
-    assert.equal(main('c1').attributes['aria-label'], 'Prolonger · #2');
-    assert.equal(main('p1').children[0].glyph, 'act-animate');
-  } finally {
-    page.restore();
-  }
-  const css = (await (await import('node:fs/promises')).readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // A rounded square, smaller than on the bar, 6 px from the bottom of the picture (not of the tile).
-  assert.match(css, /#studio-view \.studio-item-main,\n#studio-view \.studio-item-del \{\n  width: 26px;\n  height: 26px;\n  border: 1px solid rgba\(238, 232, 222, 0\.14\);\n  border-radius: 8px;/);
-  assert.match(css, /#studio-view \.studio-item-main \{\n  top: calc\(var\(--strip-h, 96px\) - 32px\);\n  right: 6px;\n  bottom: auto;/);
-});
-
-test('the Sortie shows the whole project to begin with; its button released, the kind of the mode only', async () => {
-  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
-    clip = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [] },
-    runs = [
-      { id: 's1', mediaType: 'audio', prompt: 'un son', outputs: [{ originalUrl: '/s1.wav' }] },
-      { id: 'c1', mediaType: 'video', prompt: 'un clip', outputs: [{ originalUrl: '/c1.mp4', thumbUrl: '/c1.jpg' }] },
-      { id: 'p1', prompt: 'une image', outputs: [{ originalUrl: '/p1.png' }] },
-    ];
-  let page = await studioPage({ create_image: [image], create_video: [clip] }, {}, { runs });
-  try {
-    const { body } = page,
-      go = () => body.find('studio-sort-go')[0],
-      ids = () => body.find('studio-item').map(tile => tile.dataset.id);
-    // To begin with (16/11), in Image: everything of the project, sounds and clips with the images,
-    // the newest at the left, each with its number; the button pressed.
-    assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
-    assert.equal(go().attributes['aria-label'], 'Trier la Sortie · tout');
-    assert.equal(go().attributes['aria-expanded'], 'false');
-    assert.deepEqual(body.find('studio-sort-choice'), []);
-    assert.deepEqual(body.find('studio-item-number').map(badge => badge.textContent), ['#3', '#2', '#1']);
-    // Another mode: still everything.
-    page.mode(1);
-    assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
-    // (0.6.559) Its button unfolds the other kinds, each one a choice (the one shown is the button itself).
-    go().onclick();
-    assert.equal(go().attributes['aria-expanded'], 'true');
-    assert.deepEqual(body.find('studio-sort-choice').map(choice => [choice.dataset.kind, choice.title]), [
-      ['image', 'Images seulement'],
-      ['video', 'Vidéos seulement'],
-      ['audio', 'Sons seulement'],
-      ['object', 'Objets 3D seulement'],
-    ]);
-    assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
-    // A kind chosen (no clip among the images, capture 20); a creation keeps its number; the kinds folded.
-    body.find('studio-sort-choice')[1].onclick();
-    assert.deepEqual(ids(), ['c1']);
-    assert.equal(go().attributes['aria-label'], 'Trier la Sortie · vidéos');
-    assert.equal(go().attributes['aria-expanded'], 'false');
-    assert.deepEqual(body.find('studio-item-number').map(badge => badge.textContent), ['#2']);
-    // The kind chosen stays from one mode to the other: it is the user's, not the mode's.
-    page.mode(0);
-    assert.deepEqual(ids(), ['c1']);
-    sortBy(body, 'audio');
-    assert.deepEqual(ids(), ['s1']);
-    assert.equal(go().attributes['aria-label'], 'Trier la Sortie · sons');
-    sortBy(body, 'all');
-    assert.deepEqual(ids(), ['s1', 'c1', 'p1']);
-  } finally {
-    page.restore();
-  }
-  // Released on a kind with nothing made: said so, the button still there to show the others.
-  page = await studioPage({ create_image: [image] }, {}, { runs: [runs[0]] });
-  try {
-    const { body } = page;
-    assert.deepEqual(body.find('studio-item').map(tile => tile.dataset.id), ['s1']);
-    sortBy(body, 'image');
-    assert.equal(body.find('studio-item').length, 0);
-    assert.equal(
-      body.find('studio-empty-strip')[0].children[0].textContent,
-      'Rien pour l’instant. Vos images apparaîtront ici, la dernière à gauche.',
-    );
-    sortBy(body, 'all');
-    assert.deepEqual(body.find('studio-item').map(tile => tile.dataset.id), ['s1']);
-  } finally {
-    page.restore();
-  }
-});
+// (0.6.600) The round buttons « Prolonger » and « Animer » on the pictures of the Sortie, and its button that chose the
+// kind shown, are gone with it: a tile of the Prises holds no button (its actions in its menu, takeMenu), their kinds
+// chosen by « Tout ⌄ » of the Prises (public/montage.mjs, tests/montage-ui.mjs).
 
 // ------------------------------------------------------------------ a creation looked at on the screen (16/11)
 const lookModels = () => {
@@ -7733,10 +7623,10 @@ test('a take dropped on the screen is shown there with all that made it, its ver
     page.prompt().value = 'mon idée en cours';
     page.prompt().oninput();
     assert.equal(body.find('studio-rare')[0].hidden, true);
-    // The clip of another conversation of the project, dragged from the Sortie to the screen.
-    const film = body.find('studio-item').find(tile => tile.dataset.id === 'film'),
-      transfer = { files: [], types: [], setData() {} };
-    film.find('studio-item-pick')[0].ondragstart({ dataTransfer: transfer });
+    // The clip of another conversation of the project, dragged from the Prises (0.6.600, the Sortie before) to the
+    // screen.
+    const transfer = { files: [], types: [], setData() {} };
+    priseOf(page, 'film').ondragstart({ dataTransfer: transfer });
     const stage = body.find('studio-stage')[0],
       over = { preventDefault: () => (over.taken = true), dataTransfer: transfer };
     stage.ondragover(over);
@@ -7751,13 +7641,17 @@ test('a take dropped on the screen is shown there with all that made it, its ver
     // looked at. Its seed is there for the one who opens it.
     assert.equal(body.find('studio-rare')[0].hidden, true, '« Plus de réglages » left closed');
     assert.equal(body.find('studio-seed')[0].children[1].value, '777');
-    // The actions of that take, on the bar of the screen.
+    // The actions of that take, on the bar under the screen.
     assert.ok(body.find('output-actions')[0].children.length > 0);
     let args = await seedOf(page);
     assert.deepEqual([args.width, args.height, args.seed], [1344, 768, 777], 'its very seed');
     assert.ok(Math.abs(args.duration - 193 / 24) < 1e-9);
-    // « Revenir », at the right of « Image · Vidéo · Son »: the clip leaves, the Studio is as before.
-    assert.equal(back().children.at(-1).textContent, 'Revenir');
+    // « Revenir », (0.6.600) its icon on the line of the model, its words in its bubble: the clip leaves, the Studio is
+    // as before.
+    assert.deepEqual(
+      [back().children.at(-1).glyph, back().attributes['aria-label']],
+      ['undo', 'Revenir à mes réglages : retirer ce média de l’écran'],
+    );
     assert.match(back().title, /remettre vos réglages d’avant/);
     back().onclick();
     assert.equal(body.dataset.mode, 'image');
@@ -7904,6 +7798,13 @@ test('the take on the screen is a little smaller than its frame and rounded on i
   assert.match(shaped, /width: min\(100cqw - 16px, \(100cqh - 16px\) \* var\(--media-ratio\)\);/);
   assert.match(shaped, /aspect-ratio: var\(--media-ratio\);/);
   assert.match(rule('#studio-view .studio-frame'), /container-type: size;/);
+  const source = await read('studio.mjs');
+  assert.match(source, /const known = sizeOfRecord\(record\);\n    if \(known\) shaped\(known\.width, known\.height\);/);
+});
+
+// (0.6.600) The reading under the screen (mediaTransport) listens to the clip beside the handler screenMedia gave it:
+// the shape of a clip read (--media-ratio) and its size (measuredOnScreen) are taken once its file is read.
+test('(0.6.600) the shape of a clip on the screen is taken from the clip once it is read', async () => {
   // That shape is said by the Studio: from the record at once, from the picture once it is read.
   const video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [] },
     clip = { id: 'c', mediaType: 'video', prompt: 'un renard', outputs: [{ originalUrl: '/clip.mp4' }], parameters: { width: 768, height: 448, frames: 121, fps: 24 } };
@@ -7921,8 +7822,6 @@ test('the take on the screen is a little smaller than its frame and rounded on i
   } finally {
     page.restore();
   }
-  const source = await read('studio.mjs');
-  assert.match(source, /const known = sizeOfRecord\(record\);\n    if \(known\) shaped\(known\.width, known\.height\);/);
 });
 
 test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows that clip being continued, not the empty cases of a new video', async () => {
@@ -7982,7 +7881,7 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     assert.equal(prolongWindow(body).about, 'Suite de la vidéo : view.mp4');
     const shown = screenOf(body.find('studio-frame-result')[0]);
     assert.deepEqual([shown.tag, shown.src, shown.poster], ['video', '/media/view/original', '/media/view/preview']);
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer la suite');
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     // Not the cases of a new video (« Début », « Fin », « Sujet »), which have nothing to do with it.
     // (0.6.201) Read from the words under the pieces: the blocks have no title any more.
     const titles = body.find('studio-piece-word').map(title => title.textContent);
@@ -7997,20 +7896,21 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     // of the clip, refuses it and leaves its prompt for a new video, whose format is the user's to set.
     // No « Retirer » nor × there: its clip is that of Moodix AI.
     // (0.6.518) Shown greyed, why in their bubble (maquette « format et résolution », capture 4a): they went before.
-    const kept = body.find('studio-formats')[0].children;
-    const greyed = kept.every(chip => chip.attributes['aria-disabled'] === 'true');
-    assert.ok(kept.length && greyed, 'a continuation has the format of its clip');
-    assert.match(kept[0].title, /^Une suite garde le format et la taille de sa vidéo/);
-    assert.ok(resolutionShown(body).chips.every(([, off]) => off));
+    // (0.6.600) In their lists under the screen.
+    const [format] = body.find('studio-bar-format'),
+      [size] = body.find('studio-bar-size');
+    assert.deepEqual([format.disabled, size.disabled], [true, true], 'a continuation has the format of its clip');
+    assert.match(format.title, /^Une suite garde le format et la taille de sa vidéo/);
+    assert.equal(size.title, format.title);
     assert.deepEqual([prolongWindow(body).ways, body.find('studio-prolong')[0].find('studio-slot-remove').length], [['Nouvelle vidéo'], 0]);
     const way = prolongWindow(body).way('Nouvelle vidéo');
     assert.match(way.title, /garder son prompt et ses images pour une nouvelle vidéo/);
     way.onclick();
     assert.equal(await answer, 'deny');
     assert.deepEqual(prolonged(body), []);
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer');
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     assert.equal(page.prompt().value, request.plan.prompt, 'its prompt stays');
-    assert.equal(body.find('studio-formats').length, 1, 'the format can be chosen again');
+    assert.equal(body.find('studio-bar-format')[0].disabled, false, 'the format can be chosen again');
     assert.equal(studio.proposing(), false);
   } finally {
     restore();
@@ -8029,9 +7929,9 @@ test('a proposal without images shows empty cases: an image left there by the us
   const filled = () => body.find('studio-slot').filter(tile => tile.className.includes('is-filled')).map(tile => tile.dataset.slot);
   try {
     // The user had put the take of the project as a start image, by hand.
-    page.mode(1);
+    page.mode('video');
     const event = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], types: [], setData() {} } };
-    body.find('studio-item')[0].find('studio-item-pick')[0].ondragstart(event);
+    prises(page)[0].ondragstart(event);
     body.find('studio-slot')[0].ondrop(event);
     assert.equal(filled().length, 1);
     const answer = studio.propose(request, new AbortController().signal);
@@ -8067,7 +7967,7 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
   try {
     // A video of the computer dropped on the screen: kept as a reference of the project.
     const film = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypisomiso2'), Buffer.from([0, 0, 0, 12]), Buffer.from('mdat'), Buffer.alloc(4)]);
-    page.mode(1);
+    page.mode('video');
     body.find('studio-stage')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [new File([film], 'view.mp4', { type: 'video/mp4' })], types: ['Files'] } });
     await settle();
     assert.equal(screenOf(body.find('studio-frame-result')[0]).src, '/preview/view.mp4');
@@ -8078,7 +7978,7 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
     extendIt.onclick();
     assert.deepEqual(prolonged(body), ['À prolonger · view.mp4']);
     assert.equal(prolongWindow(body).about, 'Suite de la vidéo : view.mp4');
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer la suite');
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     // No model made this clip: the list of the models that can continue one, to choose from.
     const [model] = body.find('studio-model-pick');
     assert.ok(model, 'the model is chosen');
@@ -8103,7 +8003,7 @@ test('a clip of the disk is continued with the model chosen in the Studio, which
     { runs: [made] },
   );
   try {
-    own.body.find('studio-item')[0].find('studio-item-main')[0].onclick();
+    prolonger(own, 'c').onclick();
     assert.equal(prolonged(own.body).length, 1);
     assert.equal(own.body.find('studio-model-pick').length, 0);
     own.prompt().value = 'Il saute.';
@@ -8467,18 +8367,19 @@ test('(0.6.552) the question of Moodix AI over « Générer »: its answer typed
     assert.equal(asked(), null);
     studio.decline();
     assert.equal(await answer, 'deny');
-    // With one: its sentence and its field, between the line under the screen and the bar of « Générer ».
+    // With one: its sentence and its field, (0.6.600) under the prompt, over the pieces (between the line under the
+    // screen and the bar of « Générer » before).
     const question = 'Plutôt au couchant, comme la prise 3, ou en plein jour ?';
     answer = studio.propose({ ...structuredClone(recorded.request), question }, new AbortController().signal, {});
     await until(setAndWaiting(page));
     const box = asked(),
-      [under] = body.find('studio-under'),
-      holder = body.find('studio-block-body').find(block => block.children.includes(under)),
+      [field] = body.find('studio-prompt-field'),
+      holder = body.find('studio-block-body').find(block => block.children.includes(field)),
       names = holder.children.map(child => child.className);
     assert.ok(box, 'the question is shown');
     assert.equal(box.attributes['aria-label'], 'Question de Moodix AI');
     assert.equal(box.find('studio-ask-text')[0].textContent, question);
-    assert.ok(names.indexOf('studio-ask') === names.indexOf('studio-under') + 1, names.join(' | '));
+    assert.equal(holder.children.indexOf(box), holder.children.indexOf(field) + 1, names.join(' | '));
     const [words] = box.find('studio-ask-words'),
       [send] = box.find('studio-ask-send');
     assert.equal(words.id, 'studio-ask-words');
@@ -8728,9 +8629,8 @@ test('(0.6.200) in a project without takes, how to begin is not said either whil
     assert.equal(await answer, 'deny');
     page.prompt().value = '';
     page.prompt().oninput();
-    // (In Vidéo, where the proposal was: what its bar « Résolution » shows.)
-    const resolution = body.find('studio-bar-line').find(line => line.children[0].textContent === 'Résolution');
-    assert.deepEqual([body.dataset.mode, shownHints()], ['video', ['9:16 · ' + resolution.children[2].textContent]]);
+    // (In Vidéo, where the proposal was: what its « Résolution » shows, under the screen since 0.6.600.)
+    assert.deepEqual([body.dataset.mode, shownHints()], ['video', ['9:16 · ' + resolutionShown(body).size]]);
   } finally {
     restore();
   }
@@ -8808,7 +8708,7 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
     type('');
     assert.deepEqual(shown(body), []);
     // Son: over its wave, nothing.
-    page.mode(2);
+    page.mode('audio');
     assert.deepEqual([body.find('studio-bars').length, shown(body)], [1, []]);
   } finally {
     page.restore();
@@ -8820,7 +8720,7 @@ test('(0.6.200) the empty screen says where the take comes only while nothing is
   page = await studioPage(more.tools, {}, { runs: more.runs });
   try {
     assert.deepEqual(shown(page.body).map(said => / × /.test(said)), [true]);
-    prolonger(page.body).onclick();
+    prolonger(page).onclick();
     assert.deepEqual(
       [page.body.dataset.mode, page.body.find('studio-frame')[0].className.includes('is-empty'), prolonged(page.body).length, shown(page.body)],
       ['video', true, 1, []],
@@ -8899,7 +8799,10 @@ function continuing({ more = true } = {}) {
     ];
   return { tools: { create_image: [image], create_video: [clip], ...(more ? { extend_video: [extend] } : {}) }, runs };
 }
-const prolonger = (body, id = 'film') => body.find('studio-item').find(tile => tile.dataset.id === id).find('studio-item-main')[0];
+// (0.6.600) « Prolonger » of a clip: in the menu of its take in the Prises (on its tile in the Sortie before).
+const prolonger = (page, id = 'film') => takeMenuOf(page, id).entry('Prolonger');
+// (0.6.600) « Changer la caméra » of a clip: there too (the second round button of its tile in the Sortie before).
+const cameraOf = (page, id = 'film') => takeMenuOf(page, id).entry('Changer la caméra');
 /**
  * (0.6.207, captures 98 and 98b) The clip a continuation goes on from, the first piece of its plateau: what its
  * case says (« À prolonger · PRISE 1 · 05.04 S »), none out of a continuation. A banner above the prompt before.
@@ -8918,7 +8821,7 @@ const prolongWindow = body => {
   };
 };
 
-test('« Prolonger » on a clip of the Sortie opens Vidéo with its clip as the first piece, « À prolonger » (0.6.207), from Image too; greyed with its reason when nothing continues a video', async () => {
+test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the first piece, « À prolonger » (0.6.207), from Image too; greyed with its reason when nothing continues a video', async () => {
   const { tools, runs } = continuing();
   let page = await studioPage(
     tools,
@@ -8927,10 +8830,10 @@ test('« Prolonger » on a clip of the Sortie opens Vidéo with its clip as the 
   );
   try {
     const { body, asked } = page;
-    // In Image, the Sortie shows the whole project: the clip is there with its « Prolonger ».
+    // In Image, the Prises show the whole project: the clip is there, « Prolonger » in its menu (0.6.600).
     assert.equal(body.dataset.mode, 'image');
-    assert.equal(prolonger(body).attributes['aria-disabled'], undefined);
-    prolonger(body).onclick();
+    assert.equal(prolonger(page).attributes['aria-disabled'], undefined);
+    prolonger(page).onclick();
     // A continuation is made in Vidéo, no format to choose. (0.6.207, captures 98 and 98b) No banner above the
     // prompt any more: its clip is the first piece of the plateau, in the place of the start of a new video,
     // the length it adds on its line of time, no « ⇄ ». (0.6.198) The clip by the number of its take.
@@ -8961,17 +8864,17 @@ test('« Prolonger » on a clip of the Sortie opens Vidéo with its clip as the 
       ['À prolonger', ['studio-window-title', 'studio-window-about', 'studio-window-foot'], 'Suite de la prise 1 : un renard court', ['Retirer']],
     );
     assert.equal(opened.pane.find('studio-window-said')[0].textContent, 'PRISE 1 · 05.04 S');
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer la suite');
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     // « Retirer » leaves the continuation, as « Annuler » of the banner did; so does the × of its case.
     opened.way('Retirer').onclick();
-    assert.deepEqual([prolonged(body), body.find('studio-go-label')[0].textContent, body.find('studio-piece-window').length], [[], 'Générer', 0]);
-    page.mode(0);
-    prolonger(body).onclick();
+    assert.deepEqual([prolonged(body), body.find('studio-go-label')[0].textContent, body.find('studio-piece-window').length], [[], 'Créer', 0]);
+    page.mode('image');
+    prolonger(page).onclick();
     assert.equal(prolonged(body).length, 1);
     body.find('studio-prolong')[0].find('studio-slot-remove')[0].onclick();
-    assert.deepEqual([prolonged(body), body.find('studio-go-label')[0].textContent], [[], 'Générer']);
-    page.mode(0);
-    prolonger(body).onclick();
+    assert.deepEqual([prolonged(body), body.find('studio-go-label')[0].textContent], [[], 'Créer']);
+    page.mode('image');
+    prolonger(page).onclick();
     page.prompt().value = 'il s’arrête';
     page.prompt().oninput();
     await body.find('studio-go')[0].onclick();
@@ -8979,36 +8882,30 @@ test('« Prolonger » on a clip of the Sortie opens Vidéo with its clip as the 
     const [, action] = asked.find(([route]) => route === 'tools/action');
     assert.equal(action.name, 'extend_video');
     assert.deepEqual(action.arguments.source, { output: 'film' });
-    // Image is as it was: its formats, « Générer ».
-    page.mode(0);
-    assert.equal(body.find('studio-formats').length, 1);
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer');
+    // Image is as it was: its formats, « Créer ».
+    page.mode('image');
+    assert.equal(body.find('studio-bar-format')[0].disabled, false);
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     assert.deepEqual(prolonged(body), []);
   } finally {
     page.restore();
   }
-  // No workflow continues a video: « Prolonger » is greyed and says why; pressed, the Studio stays.
+  // No workflow continues a video: « Prolonger » is greyed and says why (in its bubble, 0.6.600: in the menu of its
+  // take); pressed, the Studio stays.
   const alone = continuing({ more: false });
   alone.runs.reverse();
   page = await studioPage(alone.tools, {}, { runs: alone.runs });
   try {
-    const { body, notices } = page;
+    const { body } = page;
     assert.equal(body.dataset.mode, 'video');
-    const main = prolonger(body);
+    const main = prolonger(page);
     assert.equal(main.attributes['aria-disabled'], 'true');
     assert.match(main.className, /is-off/);
-    assert.match(main.title, /Aucun modèle ne sait prolonger une vidéo\./);
+    assert.match(main.dataset.tip, /Aucun modèle ne sait prolonger une vidéo\./);
     main.onclick();
-    assert.equal(notices.at(-1), 'Aucun modèle ne sait prolonger une vidéo.');
     assert.equal(body.find('studio-go').length, 1, 'the Studio is still there');
-    assert.equal(body.find('studio-item').length, 2);
+    assert.equal(prises(page).length, 2);
     assert.deepEqual(prolonged(body), []);
-    // In its menu too.
-    body.find('studio-item').find(tile => tile.dataset.id === 'film').oncontextmenu({ preventDefault() {} });
-    const entry = body.find('studio-menu-item').find(item => item.children.at(-1).textContent === 'Prolonger');
-    assert.equal(entry.attributes['aria-disabled'], 'true');
-    entry.onclick();
-    assert.equal(body.find('studio-go').length, 1);
   } finally {
     page.restore();
   }
@@ -9057,8 +8954,8 @@ test('(0.6.207) a continuation keeps its end image last; Moodix AI sets in the w
   const page = await studioPage(tools, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
-    page.mode(1);
-    prolonger(body).onclick();
+    page.mode('video');
+    prolonger(page).onclick();
     const [frames] = body.find('studio-frames');
     assert.deepEqual(
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-piece-word').map(word => word.textContent)],
@@ -9110,11 +9007,11 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
       { runs },
     );
   const { body, asked } = page,
-    second = () => body.find('studio-item').find(tile => tile.dataset.id === 'film').find('studio-item-second')[0],
+    second = () => cameraOf(page),
     said = () => body.find('studio-refilm-said')[0],
     read = () => asked.filter(([route]) => route === 'studio').length;
   try {
-    page.mode(1);
+    page.mode('video');
     second().onclick();
     await settle();
     // Never made here: nothing to say, and its tools are not read again for it.
@@ -9145,8 +9042,8 @@ test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was b
   const page = await studioPage({ ...tools, refilm_video: [film] }, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
-    page.mode(1);
-    body.find('studio-item').find(tile => tile.dataset.id === 'film').find('studio-item-second')[0].onclick();
+    page.mode('video');
+    cameraOf(page).onclick();
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer la caméra']);
     const answer = studio.propose(continuation(), new AbortController().signal);
     await until(setAndWaiting(page));
@@ -9164,12 +9061,13 @@ test('a continuation proposed by Moodix AI stays one while it waits: another mod
   runs.push({ id: 'other', conversationId: 'c1', mediaType: 'video', workflowId: 'v', prompt: 'une mouette', parameters: { width: 768, height: 448, frames: 121, fps: 24 }, outputs: [{ originalUrl: '/other.mp4', thumbUrl: '/other.jpg', take: 0 }] });
   const sent = [];
   const page = await studioPage(tools, { 'tools/revise': ({ edits }) => (sent.push(edits), { requestId: 'q2', approvalToken: 't2' }) }, { runs });
-  const { body, studio, notices, restore } = page;
+  const { body, studio, restore } = page;
   const shown = () => ({
     banner: prolonged(body)[0] ?? null,
     go: body.find('studio-go-label')[0].textContent,
     // (0.6.518) A continuation shows its format greyed (the one of its clip): counted are those that can be chosen.
-    formats: body.find('studio-format').filter(chip => chip.attributes?.['aria-disabled'] !== 'true').length,
+    // (0.6.600) In its list under the screen.
+    formats: (list => (list && !list.disabled ? list.children.length : 0))(body.find('studio-bar-format')[0]),
     duration: body.find('studio-bar').find(bar => bar.dataset.ai === 'duration')?.attributes['aria-valuetext'],
   });
   try {
@@ -9177,25 +9075,25 @@ test('a continuation proposed by Moodix AI stays one while it waits: another mod
     studio.show(runs[0]);
     assert.equal(body.find('studio-look-back').length, 1);
     const answer = studio.propose(continuation(), new AbortController().signal);
-    const proposed = { banner: 'À prolonger · PRISE 1 · 05.04 S', go: 'Générer la suite', formats: 0, duration: '07.67 S' };
+    const proposed = { banner: 'À prolonger · PRISE 1 · 05.04 S', go: 'Créer', formats: 0, duration: '07.67 S' };
     // (0.6.204: until the pointer has set it all and given the Studio back, not a fixed 15 ms: with the whole
     // suite running beside it, its length was not always set yet, once in three runs.)
     await until(() => shown().duration === proposed.duration && page.page['studio-view'].inert === false);
     await settle();
     assert.deepEqual(shown(), proposed);
     // The other modes still work by hand: the user looks at Image, then comes back.
-    page.mode(0);
+    page.mode('image');
     assert.deepEqual(prolonged(body), []);
     // No way back to the settings of before while it waits: they would come under the proposal.
     assert.deepEqual(body.find('studio-look-back'), []);
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual(shown(), proposed, 'still the continuation of its clip');
     assert.equal(body.find('studio-decline').length, 1);
-    // « Prolonger » on another clip is held, and says why.
-    const other = prolonger(body, 'other');
+    // « Prolonger » on another clip is held, and says why (0.6.600: in its bubble, in the menu of its take).
+    const other = prolonger(page, 'other');
     assert.equal(other.attributes['aria-disabled'], 'true');
+    assert.match(other.dataset.tip, /\nMoodix AI est en train de proposer$/);
     other.onclick();
-    assert.equal(notices.at(-1), 'Moodix AI est en train de proposer');
     assert.deepEqual(shown(), proposed);
     // Nothing touched: nothing is sent as a change of the user.
     await body.find('studio-go')[0].onclick();
@@ -9374,7 +9272,7 @@ test('on a proposal, the size chosen is what is made: its format and its size go
     // Another format and a size that is a final: both go with « final », and the server gives them.
     // (0.6.518) No resolution chosen by hand: in another format, the size nearest the model's own, 448 × 768.
     waiting = await proposed();
-    body.find('studio-format').find(chip => chip.children.at(-1)?.textContent === '9:16').onclick();
+    chooseFormat(body, '9:16');
     assert.equal(size(), '448 × 768');
     resolutionShown(body).choose({ id: '720p' });
     assert.equal(size(), '768 × 1344');
@@ -9407,7 +9305,7 @@ test('(0.6.518) the size of a proposal stays as it is, beside a resolution chose
   const { body, studio, restore } = page;
   const shown = () => [resolutionShown(body).size, resolutionShown(body).named];
   try {
-    page.mode(1);
+    page.mode('video');
     resolutionShown(body).choose({ id: '720p' });
     assert.deepEqual(shown(), ['1344 × 768', '720p']);
     const answer = studio.propose(request, new AbortController().signal);
@@ -9484,10 +9382,10 @@ test('what comes back late is not written elsewhere: a prompt improved for a con
 
     // A clip given to « Vidéo à suivre »; before its copy ends, the user is in Image, where a slot
     // has the same name (the image to modify).
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual(slots(), [['source-0', null], ['reference-0', null]]);
     body.find('studio-slot')[0].ondrop(event([{ name: 'danse.mp4', type: 'video/mp4' }]));
-    page.mode(0);
+    page.mode('image');
     await settle();
     assert.deepEqual(slots(), [['source-0', null]], 'not the image to modify');
     assert.match(notices.at(-1), /^Vidéo gardée dans les références du projet, mais pas placée/);
@@ -9517,7 +9415,7 @@ test('a creation looked at leaves with its conversation: the Studio kept is the 
   const back = () => body.find('studio-look-back').length,
     seed = () => body.find('studio-seed')[0].children[1].value;
   try {
-    page.mode(1);
+    page.mode('video');
     page.prompt().value = 'mon idée de vidéo';
     page.prompt().oninput();
     assert.equal(seed(), '');
@@ -9573,7 +9471,7 @@ test('a creation looked at leaves with its conversation: the Studio kept is the 
         dropOn(sounds, { files: [new File([Buffer.from('RIFF\x24\0\0\0WAVEfmt ', 'latin1')], name, { type: 'audio/wav' })], types: ['Files'] });
         await settle();
       },
-      onScreen = () => sounds.body.find('studio-frame-result').map(shown => shown.src);
+      onScreen = () => sounds.body.find('studio-frame-result').map(shown => screenOf(shown).src);
     await drop('pluie.wav');
     assert.equal(sounds.body.dataset.mode, 'audio');
     assert.deepEqual(onScreen(), ['blob:son1']);
@@ -9582,14 +9480,14 @@ test('a creation looked at leaves with its conversation: the Studio kept is the 
     assert.deepEqual(onScreen(), ['blob:son2']);
     assert.deepEqual(given, ['blob:son1']);
     // A take made in Image ends the look: the sound leaves the screen of Son with its address.
-    sounds.mode(0);
+    sounds.mode('image');
     sounds.prompt().value = 'un phare';
     sounds.prompt().oninput();
     await sounds.body.find('studio-go')[0].onclick();
     await settle();
     assert.deepEqual(onScreen(), ['/new.png']);
     assert.deepEqual(given, ['blob:son1', 'blob:son2']);
-    sounds.mode(2);
+    sounds.mode('audio');
     assert.deepEqual(onScreen(), [], 'no player left on an address given back');
   } finally {
     Object.assign(URL, { createObjectURL: urls.create, revokeObjectURL: urls.revoke });
@@ -9700,7 +9598,7 @@ test('a proposal whose model has a fixed length keeps it: the length left by ano
   const duration = () => body.find('studio-bar').filter(bar => bar.dataset.ai === 'duration');
   try {
     // Vidéo was shown with the other model: its length (05.04 S) is in the draft.
-    page.mode(1);
+    page.mode('video');
     assert.equal(duration()[0].attributes['aria-valuetext'], '05.04 S');
     const answer = studio.propose(request, new AbortController().signal);
     await settle();
@@ -9727,9 +9625,9 @@ test('while a character waits for its check, « Générer » from another mode i
     await settle();
     assert.equal(body.find('studio-check-question').length, 1);
     // The user goes to Vidéo: no question there, the button reads « Générer ».
-    page.mode(1);
+    page.mode('video');
     assert.equal(body.find('studio-check-question').length, 0);
-    assert.equal(body.find('studio-go-label')[0].textContent, 'Générer');
+    assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
     page.prompt().value = 'une mouette au-dessus du port';
     page.prompt().oninput();
     await body.find('studio-go')[0].onclick();
@@ -9753,11 +9651,9 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
     krea = { ...moss, id: 'k', name: 'Krea 2', family: 'krea2', roles: { source: { count: 1, media: ['image'] } } },
     runs = [{ id: 'fox', conversationId: 'c1', workflowId: 'x', prompt: 'un renard', parameters: {}, outputs: [{ originalUrl: '/fox.png', thumbUrl: '/fox.jpg', take: 3 }] }];
   const page = await studioPage({ create_image: [moss, krea] }, {}, { runs });
-  const { body, studio, notices, restore } = page;
-  const modify = () => {
-      body.find('studio-item')[0].oncontextmenu({ preventDefault() {} });
-      return body.find('studio-menu-item').find(item => item.children.at(-1).textContent === 'Modifier');
-    },
+  const { body, studio, restore } = page;
+  // (0.6.600) In the menu of its take in the Prises (of its tile in the Sortie before).
+  const modify = () => takeMenuOf(page, 'fox').entry('Modifier'),
     slots = () => body.find('studio-slot').map(tile => tile.children[0].children[0]?.src ?? null);
   try {
     // MOSS Image is in hand: it takes no image. Krea 2 does.
@@ -9767,7 +9663,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
     // The model that takes it is chosen, the image is in its slot.
     assert.equal(body.find('studio-model-pick')[0].value, 'k');
     assert.deepEqual(slots(), ['/fox.jpg']);
-    // While Moodix AI proposes an image, the slots are those of its proposal: held, and said.
+    // While Moodix AI proposes an image, the slots are those of its proposal: held, and said (in its bubble).
     const answer = studio.propose(
       {
         requestId: 'q',
@@ -9783,9 +9679,11 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
     await settle();
     assert.deepEqual(slots(), [null], 'the slots of the proposal: it has no image');
     const held = modify();
-    assert.equal(held.attributes['aria-disabled'], 'true');
+    assert.deepEqual(
+      [held.attributes['aria-disabled'], held.dataset.tip],
+      ['true', 'Moodix AI est en train de proposer'],
+    );
     held.onclick();
-    assert.equal(notices.at(-1), 'Moodix AI est en train de proposer');
     assert.deepEqual(slots(), [null]);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -9795,11 +9693,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
   // No model takes an image to modify: « Modifier » is not offered.
   const alone = await studioPage({ create_image: [moss] }, {}, { runs });
   try {
-    alone.body.find('studio-item')[0].oncontextmenu({ preventDefault() {} });
-    assert.deepEqual(
-      alone.body.find('studio-menu-item').map(item => item.children.at(-1).textContent),
-      ['Ouvrir', 'Supprimer'],
-    );
+    assert.deepEqual(takeMenuOf(alone, 'fox').words(), ['Changer la caméra', 'Ouvrir', 'Supprimer']);
   } finally {
     alone.restore();
   }
@@ -10096,10 +9990,11 @@ test('(0.6.205) a setting the engine reads with one piece alone is set in the wi
   const page = await studioPage({ create_video: [ltx] }, handRoutes);
   const { body, asked, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     body.find('studio-more-pill')[0].onclick();
-    // Each line of « Plus de réglages » by its name, and whether it is greyed.
-    const rare = () => body.find('studio-rare')[0].children.map(line => [(line.find('studio-bar-label')[0] ?? line.find('studio-label')[0]).textContent, /is-idle/.test(line.className)]),
+    // Each line of « Plus de réglages » by its name, and whether it is greyed: (0.6.600) its block of the window of the
+    // Réglages, under the length.
+    const rare = () => body.find('studio-set-rare')[0].children.map(line => [(line.find('studio-bar-label')[0] ?? line.find('studio-label')[0]).textContent, /is-idle/.test(line.className)]),
       pane = () => body.find('studio-piece-window')[0],
       bars = () => (pane()?.find('studio-fine') ?? []).map(line => [line.find('studio-bar-label')[0].textContent, line.find('studio-bar')[0].dataset.ai, line.find('studio-bar')[0].attributes['aria-valuetext']]),
       drop = async (index, name) => {
@@ -10116,7 +10011,7 @@ test('(0.6.205) a setting the engine reads with one piece alone is set in the wi
     // Nothing given: the two influences are nowhere; the compression, read with a start or an end, is greyed.
     assert.deepEqual(rare(), [['Seed', false], ['Compression des images (CRF)', true], ['Images de chevauchement', true], ['blend', true], ['Étapes', false]]);
     // (Its reason above its line, as every tip of the column: only a bar in a window says it beside the window.)
-    const [greyed] = body.find('studio-rare')[0].find('studio-bar-line');
+    const [greyed] = body.find('studio-set-rare')[0].find('studio-bar-line');
     assert.deepEqual([greyed.title, greyed.dataset.tipSide], ['Sert seulement avec l’entrée « Image de début » ou « Image de fin ».', undefined]);
     assert.deepEqual(body.find('studio-fine').length, 1);
     // The start given: its window has its influence, on a bar; the compression is read now.
@@ -10151,8 +10046,8 @@ test('(0.6.205) a setting the engine reads with one piece alone is set in the wi
   });
   const suite = await studioPage(tools, {}, { runs });
   try {
-    suite.mode(1);
-    prolonger(suite.body).onclick();
+    suite.mode('video');
+    prolonger(suite).onclick();
     assert.deepEqual(suite.body.find('studio-rare').flatMap(rare => rare.find('studio-field')), []);
     assert.deepEqual(
       prolongWindow(suite.body).pane.find('studio-field').map(line => [line.find('studio-label')[0].textContent, /is-idle/.test(line.className), line.children[1].value]),
@@ -10228,8 +10123,10 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
   const page = await studioPage({ create_image: [krea] }, {});
   const { body, studio, pagePointers, pageKeys, restore } = page;
   try {
+    // (0.6.600) The window of the Réglages under its icon: its lines shown (the window itself is shown above the page
+    // once laid out, showMore).
     const pill = () => body.find('studio-more-pill')[0],
-      open = () => [!body.find('studio-more-window')[0].hidden, pill().attributes['aria-expanded']],
+      open = () => [!body.find('studio-rare')[0].hidden, pill().attributes['aria-expanded']],
       press = target => {
         pagePointers.forEach(listener => listener({ target }));
         // (Closed without drawing the Studio again, a press being a click too: seen once it is drawn.)
@@ -10255,18 +10152,14 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
     pill().onclick();
     assert.deepEqual(open(), [true, 'true']);
     // A press in the Réglages leaves it open (a format changed with it open, as when its lines were under its
-    // pill); a press anywhere else closes it.
-    press({ closest: selector => (selector === '.studio-block.is-settings' ? {} : null) });
+    // pill); a press anywhere else closes it. (0.6.600) In its window or on its icon.
+    press({ closest: selector => (selector === '.studio-settings-window, .studio-settings-pick' ? {} : null) });
     assert.deepEqual(open(), [true, 'true']);
     press({ closest: () => null });
     assert.deepEqual(open(), [false, 'false']);
-    // Échap closes it and is taken; a list open in it takes Échap first, and so does « ··· » of the formats.
+    // Échap closes it and is taken; a list open in it takes Échap first. (0.6.600: no « ··· » of the formats any more.)
     pill().onclick();
     assert.equal(key('Escape', { closest: selector => (selector === '[role="listbox"]' ? {} : null) }), 0);
-    assert.deepEqual(open(), [true, 'true']);
-    // (One Échap closes one thing: the two were closed at once.)
-    body.find('studio-format').find(chip => /is-more/.test(chip.className)).onclick();
-    assert.equal(key('Escape'), 1, 'taken by « ··· », which closes alone');
     assert.deepEqual(open(), [true, 'true']);
     assert.equal(key('Escape'), 1);
     assert.deepEqual(open(), [false, 'false']);
@@ -10288,23 +10181,21 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
     assert.deepEqual([open(), body.find('studio-add')[0].children[2].hidden], [[true, 'true'], true]);
     pill().onclick();
     assert.deepEqual(open(), [false, 'false']);
-    // One Échap closes one thing for the window of a piece and for the list « Ajouter » too: « ··· » of the
-    // formats, open with them, takes it first.
-    const more = () => body.find('studio-format').find(chip => /is-more/.test(chip.className));
+    // One Échap closes one thing for the window of a piece and for the list « Ajouter » too.
     body.find('studio-slot-pick')[0].onclick();
-    more().onclick();
-    assert.deepEqual([key('Escape'), body.find('studio-piece-window').length, more().attributes['aria-expanded']], [1, 1, 'false']);
     assert.deepEqual([key('Escape'), body.find('studio-piece-window').length], [1, 0]);
     body.find('studio-add-pick')[0].onclick();
-    more().onclick();
-    assert.deepEqual([key('Escape'), body.find('studio-add')[0].children[2].hidden, more().attributes['aria-expanded']], [1, false, 'false']);
     assert.deepEqual([key('Escape'), body.find('studio-add')[0].children[2].hidden], [1, true]);
-    // In the page: 500 px wide, two columns, fields of 34 px, a long text over both.
+    // In the page: fields of 34 px, a long text over both columns; (0.6.600) over the panel of creation, as wide as it
+    // (showMore), its lines in one column that scrolls in it.
     const { readFile } = await import('node:fs/promises');
     const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
     const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('.glass-menu.studio-more-window'), /width: 500px;/);
-    assert.match(rule('.studio-more-window .studio-rare'), /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\);/);
+    assert.match(rule('#atelier #studio-view .studio-settings-window'), /overflow: auto;/);
+    assert.match(
+      rule('#atelier #studio-view .studio-settings-window .studio-rare'),
+      /display: flex;\n  flex-direction: column;/,
+    );
     assert.match(rule('.studio-more-window .studio-rare > .studio-field.is-wide'), /grid-column: 1 \/ -1;/);
     assert.match(rule("#studio-view .studio-more-window .studio-rare :is(input[type='number'], input[type='text'], button.glass-select)"), /height: 34px;/);
     assert.doesNotMatch(css, /\.studio-rare > \* \+ \*/);
@@ -10321,7 +10212,7 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
     await until(setAndWaiting(proposed));
     const steps = proposed.body.find('studio-rare')[0].find('studio-field').map(line => [line.find('studio-label')[0].textContent, line.children[1].value]);
     assert.deepEqual(
-      [proposed.body.find('studio-more-window')[0].hidden, proposed.body.find('studio-more-pill')[0].attributes['aria-expanded'], steps],
+      [proposed.body.find('studio-rare')[0].hidden, proposed.body.find('studio-more-pill')[0].attributes['aria-expanded'], steps],
       [false, 'true', [['Étapes', '12']]],
     );
     proposed.studio.decline();
@@ -10342,10 +10233,12 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
     },
     audio = await studioPage({ create_audio: [sound] }, {});
   try {
-    audio.mode(2);
+    audio.mode('audio');
     audio.body.find('studio-more-pill')[0].onclick();
     assert.deepEqual(
-      audio.body.find('studio-rare')[0].children.map(line => (line.find('studio-bar-label')[0] ?? line.find('studio-label')[0]).textContent),
+      audio.body
+        .find('studio-set-rare')[0]
+        .children.map(line => (line.find('studio-bar-label')[0] ?? line.find('studio-label')[0]).textContent),
       ['Seed', 'Étapes'],
     );
   } finally {
@@ -10634,7 +10527,7 @@ test('the Studio stays the conversation’s whose take it makes: another one sho
         body.find('studio-go-label')[0].textContent,
         body.find('studio-stop').length,
       ],
-      [false, 'Générer ensuite', 1],
+      [false, 'Créer ensuite', 1],
     );
     assert.equal(page.prompt().value, 'un phare');
     // Away again, and the take ends there: the Studio is c2's (its own drafts, empty).
@@ -10863,6 +10756,11 @@ test('followed again with its request, the Studio shows the settings it is made 
   }
 });
 
+/** (0.6.461) The models of the bobine, one by family: LTX 2.5, its workflow « v ». */
+const ltxBobine = (roles = { start_image: { count: 1 } }) => [
+  { family: 'ltx25', name: 'LTX 2.5', create_video: { id: 'v', name: 'Clip', roles, longest: 10.042 } },
+];
+
 test('what is being written in another mode stays when a take is made in the conversation, by the Bobine or by the Chat (0.6.192)', async () => {
   // (Found by the check of 21/11.) The conversation has an image already; the user writes a prompt in Image,
   // without making it. A video is made meanwhile (a take of the Bobine since 0.6.177, a take of the Chat since
@@ -10874,7 +10772,7 @@ test('what is being written in another mode stays when a take is made in the con
     image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     older = { id: 'i1', conversationId: 'c1', workflowId: 'i', workflowName: 'Image', prompt: 'Une vieille image', parameters: { width: 1024, height: 1024 }, outputs: [{ take: 1, originalUrl: '/media/i1' }] };
   const draft = page => {
-    page.mode(0);
+    page.mode('image');
     page.prompt().value = 'mon brouillon';
     page.prompt().oninput();
   };
@@ -10903,6 +10801,8 @@ test('what is being written in another mode stays when a take is made in the con
   const runs = [older, photo];
   let page = await studioPage({ create_image: [image], create_video: [video] }, routes, {
     runs,
+    // (0.6.461) The models of the bobine, one by family: the panel shows its take with the model of its family.
+    video: ltxBobine(),
     run: async () => {
       runs.unshift(clip);
       return { record: clip };
@@ -10910,14 +10810,18 @@ test('what is being written in another mode stays when a take is made in the con
   });
   try {
     const desk = page.studio.bobine().desk();
-    await until(() => desk.find('montage-piece').length === 1 && desk.find('bobine-line-right')[0]?.textContent === 'LTX 2.5');
+    await until(() => desk.find('montage-piece').length === 1);
     draft(page);
-    desk.find('bobine-go-main')[0].onclick();
-    await until(() => kept.some(montage => !montage.plans[0].todo));
-    await until(() => page.studio.screenTake()?.take === 9);
-    // The Studio shows the take made, in Vidéo, with its text (0.6.177); Image is as it was being written.
+    // (0.6.600) The take to create chosen on the timeline, set in the panel of creation, made by its « Créer ».
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
     assert.deepEqual([page.body.dataset.mode, page.prompt().value], ['video', 'Il lève les yeux.']);
-    page.mode(0);
+    await page.body.find('studio-go')[0].onclick();
+    await until(() => kept.some(montage => !montage.plans[0].todo));
+    await until(() => page.body.dataset.mode === 'image');
+    // Made, the panel lets it go: Image as it was being written (0.6.177: the Studio showed the take in Vidéo).
+    assert.deepEqual([page.body.dataset.mode, page.prompt().value], ['image', 'mon brouillon']);
+    page.mode('video');
+    page.mode('image');
     assert.equal(page.prompt().value, 'mon brouillon');
   } finally {
     page.restore();
@@ -10937,7 +10841,7 @@ test('what is being written in another mode stays when a take is made in the con
     page.studio.watch();
     await page.studio.open();
     assert.deepEqual([page.body.dataset.mode, page.prompt().value], ['video', 'Un phare dans la tempête']);
-    page.mode(0);
+    page.mode('image');
     assert.equal(page.prompt().value, 'mon brouillon');
   } finally {
     page.restore();
@@ -11063,11 +10967,16 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   // (0.6.177, « studio ne suit pas exactement ce que fait bobine […] ça affiche Krea2 dans studio ») The Studio
   // stayed in the mode it was left in, a choice of the time the montage was one of its modes: it now follows
   // the take, in Vidéo with what it is made with, then shows it made, as for a take asked in the Chat.
+  // (0.6.600, Studio et Bobine réunis, lot 4) No « À créer » any more: the take to create chosen on the timeline is set
+  // in the panel of creation of the page, the bobine on the screen; « Créer » there makes it. Made, the panel lets it
+  // go.
   // (The photo is a take of another conversation of the project: named as the Studio names such a take.)
   const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
     clip = { id: 'v9', conversationId: 'c1', mediaType: 'video', workflowId: 'v', workflowName: 'Clip', prompt: 'Il lève les yeux.', parameters: { frames: 121, fps: 24 }, outputs: [{ take: 9, originalUrl: '/media/v9' }] },
     video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
-    image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
+    image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
+    // (0.6.461) The models of the bobine: the panel shows its take with the model of its family.
+    models = ltxBobine({ start_image: { count: 1 }, end_image: { count: 1 }, reference: { count: 3 } });
   const page = async (outcome, extra = {}) => {
     const runs = [photo],
       kept = [],
@@ -11100,20 +11009,13 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
     let desk = null;
     const studio = await studioPage({ create_image: [image], create_video: [video] }, routes, {
       runs,
+      video: models,
       // (`job`: no run of the page, the Studio asks the server itself and follows its job, as before 0.5.x.)
       run: outcome.job ? undefined : async (proposed, hooks) => {
-        const { onProgress } = hooks;
         // (0.6.176) A run of the test's own: stopped by its signal, as the page's is.
         if (outcome.run) return outcome.run(proposed, hooks);
-        // (0.6.182) With how long it has been in the making, as the server counts it. The count goes on by
-        // itself between two answers of the server: the Bobine hears each second of it, as the Studio shows it.
-        onProgress('Étape 2 sur 8', 0.25, null, { ms: 71800, running: true });
-        const stage = () => desk.find('bobine-stage')[0]?.textContent,
-          first = stage();
-        await until(() => stage() !== first);
-        const second = stage();
-        // (A step said while the count stays where it is: heard at once all the same.)
-        onProgress('Étape 3 sur 8', 0.25);
+        // (0.6.182) With how long it has been in the making, as the server counts it.
+        hooks.onProgress('Étape 2 sur 8', 0.25, null, { ms: 71800, running: true });
         seen.push({
           mode: studio.body.dataset.mode,
           prompt: studio.prompt().value,
@@ -11121,10 +11023,9 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
           bobine: hooks.bobine,
           // (0.6.181) And where its take goes there, for the server to keep with it.
           place: hooks.bobinePlace,
-          // (0.6.182) The step and the count of the Studio, said above the button of « À créer ».
-          step: [first, second, stage()],
+          // (0.6.600) The bobine on the screen, the take « En cours » on its track.
+          screen: studio.page.atelier.dataset.screen,
           pieces: desk.find('montage-piece').map(piece => piece.children[0].textContent),
-          button: desk.find('bobine-go-label')[0].textContent,
         });
         if (outcome.record) runs.push(outcome.record);
         return outcome;
@@ -11132,68 +11033,94 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
       extra,
     });
     desk = studio.studio.bobine().desk();
-    await until(() => desk.find('montage-piece').length === 1 && desk.find('bobine-line-right')[0]?.textContent === 'LTX 2.5');
-    const actions = () => studio.asked.filter(([route]) => route === 'tools/action').map(([, sent]) => sent);
-    return { ...studio, desk, kept, seen, asking, actions, runs };
+    await until(() => desk.find('montage-piece').length === 1);
+    const actions = () => studio.asked.filter(([route]) => route === 'tools/action').map(([, sent]) => sent),
+      // (0.6.600) The take to create chosen on the timeline: set in the panel of creation.
+      choose = () => desk.find('montage-piece')[0].onclick({ detail: 1 }),
+      go = () => studio.body.find('studio-go')[0];
+    return { ...studio, desk, kept, seen, asking, actions, runs, choose, go };
   };
   let studio = await page({ record: clip });
   try {
-    const { body, page: view, desk, kept, seen, asking, actions } = studio;
-    // The Studio: Image · Vidéo · Son again, in its mode.
-    assert.deepEqual(view['studio-kinds'].children.map(tab => tab.dataset.mode), ['image', 'video', 'audio', 'object']);
+    const { body, page: view, desk, kept, seen, asking, actions, choose, go } = studio;
+    // The Studio: (0.6.600) Vidéo · Image · Son · 3D again, in its mode.
+    assert.deepEqual(view['studio-kinds'].children.map(tab => tab.dataset.mode), ['video', 'image', 'audio', 'object']);
     assert.equal(body.dataset.mode, 'image');
-    // The model of the take, asked once to the server without making anything: in the conversation, as
-    // its creation will be, its text left out (it does not choose the model).
-    assert.deepEqual(actions(), [
-      { conversationId: 'c1', project: actions()[0].project, studio: true, name: 'create_video', estimate: true, size: { width: 1344, height: 768 }, arguments: { prompt: 'Prise.', intention: 'Prise d’une bobine, demandée dans la Bobine.', duration: 5, format: '16:9', start_image: { output: 'p1', conversation: 'c0' } } },
-    ]);
-    assert.deepEqual([desk.find('montage-piece')[0].children[0].textContent, desk.find('bobine-go-label')[0].textContent], ['', 'Créer 1 prise']);
     // What the user was writing in the Studio, in Image.
     studio.prompt().value = 'mon brouillon';
     studio.prompt().oninput();
-    desk.find('bobine-go-main')[0].onclick();
+    // Chosen on the timeline: in Vidéo, its text, its link at the left of the line of the model, the bobine on the
+    // screen.
+    choose();
+    assert.deepEqual(
+      [
+        body.dataset.mode,
+        studio.prompt().value,
+        body.find('studio-reel-link-go')[0].children[0].textContent,
+        view.atelier.dataset.screen,
+      ],
+      ['video', 'Il lève les yeux.', '↳ Début de la bobine', 'reel'],
+    );
+    // The model of the take, asked once to the server without making anything: in the conversation, as
+    // its creation will be, its text left out (it does not choose the model).
+    await until(() => actions().length === 1);
+    assert.deepEqual(actions(), [
+      { conversationId: 'c1', project: actions()[0].project, studio: true, name: 'create_video', estimate: true, size: { width: 1344, height: 768 }, arguments: { prompt: 'Prise.', intention: 'Prise d’une bobine, demandée dans la Bobine.', duration: 5, workflow: 'v', format: '16:9', start_image: { output: 'p1', conversation: 'c0' } } },
+    ]);
+    assert.deepEqual([desk.find('montage-piece')[0].children[0].textContent, body.find('studio-go-label')[0].textContent], ['', 'Créer']);
+    await go().onclick();
     await until(() => kept.some(montage => !montage.plans[0].todo));
     // Asked as the Studio asks a clip: in the conversation, for the project, by the user's own hand, at the size of the film.
     const sent = actions().at(-1);
     assert.deepEqual([sent.conversationId, sent.studio, sent.name, sent.estimate, sent.size], ['c1', true, 'create_video', undefined, { width: 1344, height: 768 }]);
-    assert.deepEqual(sent.arguments, { prompt: 'Il lève les yeux.', intention: 'Prise d’une bobine, demandée dans la Bobine.', duration: 5, format: '16:9', start_image: { output: 'p1', conversation: 'c0' } });
-    // While it is made the bobine says it on the take and in its button; the Studio follows it, in Vidéo,
-    // with the text it is made with (0.6.177: it showed Image and the draft of an image). (0.6.200) How far it
-    // is, in its button only.
-    assert.deepEqual(seen, [{ mode: 'video', prompt: 'Il lève les yeux.', bobine: true, place: { id: 'm1', plan: 'a', from: 0 }, step: ['Étape 2 sur 8 · 1 min 11 s', 'Étape 2 sur 8 · 1 min 12 s', 'Étape 3 sur 8 · 1 min 12 s'], pieces: ['En cours'], button: '1 sur 1 · 25 %' }]);
+    assert.deepEqual(sent.arguments, { prompt: 'Il lève les yeux.', intention: 'Prise d’une bobine, demandée dans la Bobine.', duration: 5, workflow: 'v', format: '16:9', start_image: { output: 'p1', conversation: 'c0' } });
+    // While it is made the bobine says it on the take; the Studio follows it, in Vidéo, with the text it is made with
+    // (0.6.177: it showed Image and the draft of an image).
+    assert.deepEqual(seen, [{ mode: 'video', prompt: 'Il lève les yeux.', bobine: true, place: { id: 'm1', plan: 'a', from: 0 }, screen: 'reel', pieces: ['En cours'] }]);
     // (In Vidéo from its first instant, before the server has said what it is made with.)
     assert.deepEqual(asking, ['video']);
-    // Made: the take to create is the take made, kept as such; « À créer » is empty.
+    // Made: the take to create is the take made, kept as such.
     await until(() => desk.find('montage-piece')[0].children[0].textContent === 'Prise 9');
-    assert.deepEqual([kept.at(-1).plans[0].source, kept.at(-1).plans[0].todo, desk.find('bobine-line').length], [{ conversationId: 'c1', runId: 'v9', output: 0 }, undefined, 0]);
-    // (0.6.177) The Studio shows the take made, the newest of the conversation, as after a take of the Chat;
-    // what the user was writing in Image is still there.
-    assert.deepEqual([body.dataset.mode, studio.studio.screenTake(), studio.prompt().value], ['video', { take: 9, media: 'video' }, 'Il lève les yeux.']);
-    studio.mode(0);
-    assert.deepEqual([body.dataset.mode, studio.prompt().value], ['image', 'mon brouillon']);
+    assert.deepEqual([kept.at(-1).plans[0].source, kept.at(-1).plans[0].todo], [{ conversationId: 'c1', runId: 'v9', output: 0 }, undefined]);
+    // (0.6.600) The panel lets it go: what the user was writing in Image is there again; the take made is at its place
+    // on the bobine, on the screen.
+    assert.deepEqual([body.dataset.mode, studio.prompt().value, view.atelier.dataset.screen, body.find('studio-reel-link').length], ['image', 'mon brouillon', 'reel', 0]);
   } finally {
     studio.restore();
   }
-  // Made by a model the Studio does not list (its settings cannot be taken): on the screen all the same.
+  // Made by a model the Studio does not list (its settings cannot be taken): on the screen all the same, (0.6.600) a
+  // click on it in the Prises.
   studio = await page({ record: { ...clip, id: 'v10', workflowId: 'x', workflowName: 'Autre modèle', outputs: [{ take: 10, originalUrl: '/media/v10', thumbUrl: '/thumb/v10' }] } });
   try {
-    const { body, desk } = studio;
-    desk.find('bobine-go-main')[0].onclick();
+    const { desk, choose, go } = studio;
+    choose();
+    await go().onclick();
     await until(() => desk.find('montage-piece')[0].children[0].textContent === 'Prise 10');
-    assert.deepEqual([body.dataset.mode, studio.studio.screenTake()], ['video', { take: 10, media: 'video' }]);
+    priseOf(studio, 'v10').onclick();
+    assert.deepEqual(
+      [studio.page.atelier.dataset.screen, studio.studio.screenTake()],
+      ['media', { take: 10, media: 'video' }],
+    );
   } finally {
     studio.restore();
   }
-  // Refused by the engine: said in its line of « À créer », in amber; it can be tried again; the form of the Studio
-  // says nothing, and the Studio is as it was before the take (0.6.177).
+  // Refused by the engine: said (0.6.600) under the prompt of the panel, where the take stays set, « Échec » on its
+  // track, in amber; it can be tried again.
   studio = await page({ record: null, error: 'Mémoire vidéo insuffisante.' });
   try {
-    const { body, desk } = studio;
-    desk.find('bobine-go-main')[0].onclick();
-    await until(() => desk.find('bobine-line-reason').length === 1);
-    assert.deepEqual([desk.find('bobine-line-reason')[0].textContent, desk.find('bobine-line')[0].dataset.state, desk.find('bobine-line-state')[0].textContent], ['Mémoire vidéo insuffisante.', 'failed', 'Échec']);
-    assert.deepEqual([desk.find('bobine-go-label')[0].textContent, desk.find('bobine-go-main')[0].disabled], ['Créer 1 prise', false]);
-    assert.deepEqual([body.dataset.mode, body.find('studio-error')], ['image', []]);
+    const { body, desk, choose, go } = studio;
+    choose();
+    await go().onclick();
+    await until(() => studio.studio.bobine().state().failed.size === 1);
+    await settle();
+    assert.deepEqual(
+      [
+        body.find('studio-reel-failed').map(line => line.textContent),
+        desk.find('montage-piece').map(piece => [piece.className, piece.children[0].textContent]),
+      ],
+      [['Échec · Mémoire vidéo insuffisante.'], [['montage-piece is-todo is-failed', 'Échec']]],
+    );
+    assert.deepEqual([body.find('studio-go-label')[0].textContent, go().disabled, body.dataset.mode], ['Créer', false, 'video']);
   } finally {
     studio.restore();
   }
@@ -11207,18 +11134,20 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   ]) {
     studio = await page(outcome);
     try {
-      const { body, desk } = studio,
+      const { body, desk, choose, go } = studio,
         bobine = studio.studio.bobine();
-      desk.find('bobine-go-main')[0].onclick();
+      choose();
+      void go().onclick();
       if (outcome.stop) {
         await until(() => body.find('studio-stop').length === 1 && studio.asked.some(([route, sent]) => route === 'tools/action' && !sent.estimate));
         await settle();
         body.find('studio-stop')[0].onclick();
       }
       await until(() => !bobine.state().filling && !bobine.state().making);
+      await settle();
       assert.deepEqual(
-        [bobine.state().failed.size, desk.find('bobine-line-reason').length, desk.find('bobine-line-state')[0].textContent === 'Échec', desk.find('bobine-go-label')[0].textContent],
-        [0, 0, false, 'Créer 1 prise'],
+        [bobine.state().failed.size, body.find('studio-reel-failed').length, desk.find('montage-piece')[0].children[0].textContent, body.find('studio-go-label')[0].textContent],
+        [0, 0, '', 'Créer'],
       );
       assert.deepEqual(body.find('studio-error'), []);
     } finally {
@@ -11227,80 +11156,78 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   }
   // (0.6.175, audit of 21/11) One creation at a time, and said: while a take of the Chat was made, or
   // Moodix answered, « Créer » stayed lit; the Studio refused its click without a word, and the take was
-  // noted « Échec · La création n'a pas pu commencer. »
+  // noted « Échec · La création n'a pas pu commencer. » (0.6.600) « Créer » of the panel, the take set there.
   const { request } = proposalOf({ prompt: 'Un phare dans la tempête' });
   let take = null,
     elsewhere = '',
     allowed = true;
   studio = await page({ record: clip }, { making: () => take, elsewhere: () => elsewhere, mayBegin: () => allowed });
   try {
-    const { desk, notices, actions } = studio,
-      go = () => desk.find('bobine-go-main')[0],
-      // (0.6.200) Said short on its line at 1280 × 720, whole in its bubble and in that of « Créer ».
-      waits = () => desk.find('bobine-waits').map(line => [line.textContent, line.hidden]),
-      tips = () => [desk.find('bobine-waits')[0].title, go().dataset.tip];
-    assert.deepEqual([go().disabled, waits()], [false, [['', true]]]);
+    const { notices, actions, choose, go } = studio,
+      shown = () => [go().disabled, go().title];
+    choose();
+    assert.deepEqual(shown(), [false, 'Créer (Ctrl+Entrée)']);
     // A take of the Chat of this conversation, which the Studio follows: « Créer » waits for its end, and says so.
     take = chatTakeOf(request);
     studio.studio.watch();
     studio.studio.busyChanged();
-    assert.deepEqual([go().disabled, waits()], [true, [['Attendez la fin de la génération en cours.', false]]]);
-    assert.deepEqual(tips(), Array(2).fill('Génération en cours dans cette conversation : attendez sa fin.'));
+    assert.deepEqual(shown(), [true, 'Génération en cours dans cette conversation : attendez sa fin.']);
     take = null;
     studio.studio.watch();
     studio.studio.busyChanged();
-    assert.deepEqual([go().disabled, waits()], [false, [['', true]]]);
-    // What greys « Générer » greys « Créer », with the same words: Moodix answering in this conversation.
+    assert.deepEqual(shown(), [false, 'Créer (Ctrl+Entrée)']);
+    // What greys « Créer » for a take of the page greys it for a take of the bobine: Moodix answering in this
+    // conversation.
     elsewhere = 'Moodix répond : attendez la fin de sa réponse.';
     studio.studio.busyChanged();
-    assert.deepEqual([go().disabled, waits(), tips()], [true, [['Attendez la fin de la réponse de Moodix.', false]], [elsewhere, elsewhere]]);
+    assert.deepEqual(shown(), [true, elsewhere]);
     elsewhere = '';
     studio.studio.busyChanged();
-    assert.deepEqual([go().disabled, waits()], [false, [['', true]]]);
+    assert.deepEqual(shown(), [false, 'Créer (Ctrl+Entrée)']);
     // The user says no to what the creation would cost (a conversation set aside): nothing is made, and
     // nothing has failed; the take is still to create.
     allowed = false;
     const before = actions().length;
-    go().onclick();
+    await go().onclick();
     await settle();
     await until(() => !studio.studio.bobine().state().filling);
     assert.deepEqual(
-      [actions().length, desk.find('bobine-line-reason').length, desk.find('bobine-line-state')[0].textContent === 'Échec', desk.find('bobine-go-label')[0].textContent, go().disabled, notices],
-      [before, 0, false, 'Créer 1 prise', false, []],
+      [
+        actions().length,
+        studio.studio.bobine().state().failed.size,
+        studio.body.find('studio-reel-failed').length,
+        go().disabled,
+        notices,
+      ],
+      [before, 0, 0, false, []],
     );
   } finally {
     studio.restore();
   }
   // (0.6.181, audit of 21/11, A5) The page reloaded while a take of the Bobine is made: the server kept
   // where it goes with its job, and the page follows that job again (take-recovery.mjs hands the Studio its
-  // proposal). The Bobine says « En cours » on that take as the Studio counts, « Créer » waits; made, the
-  // take is laid at its place. It stayed « à créer », its take in « Prises ».
+  // proposal). The Bobine says « En cours » on that take as the Studio counts; made, the take is laid at its place. It
+  // stayed « à créer », its take in « Prises ».
   studio = await page({ record: clip });
   try {
     const { desk, kept, runs } = studio,
       place = { id: 'm1', plan: 'a', from: 0 },
-      said = () => [desk.find('montage-piece')[0].children[0].textContent, desk.find('bobine-line-state')[0].textContent, desk.find('bobine-go-main')[0].disabled];
-    // (The Bobine is the page shown: the Studio tells it when the takes of the project are read again.)
-    globalThis.document.body = { dataset: { view: 'bobine' } };
+      said = () => desk.find('montage-piece').map(piece => [piece.className, piece.children[0].textContent]);
+    // (The Studio is the page shown, the bobine with it: it tells it when the takes of the project are read again.)
+    globalThis.document.body.dataset = { view: 'studio' };
     assert.equal(studio.studio.bobineWorking(), false);
     assert.equal(studio.studio.followAgain({ ...request, bobine: place }), true);
-    assert.deepEqual(said(), ['En cours', 'En cours', true]);
+    assert.deepEqual(said(), [['montage-piece is-todo is-making', 'En cours']]);
     // (0.6.192) The Bobine says it on its take: the miniature stays hidden there (app.js syncMiniature), as for
     // a take the Bobine asked itself. It came over the timeline after a reload.
     assert.equal(studio.studio.bobineWorking(), true);
     studio.studio.follow('Étape 4 sur 8', 0.5, null, { ms: 48000, running: true });
-    // (0.6.200) How far it is, in its line only: no button of the Bobine makes it.
-    assert.deepEqual(said(), ['En cours', 'En cours · 50 %', true]);
-    // (0.6.182) Its step and its time above the button, as for a take the Bobine asked itself.
-    assert.deepEqual(desk.find('bobine-stage').map(line => line.textContent), ['Étape 4 sur 8 · 48 s']);
-    // (0.6.200) Never with the wait it holds « Créer » for (the Studio follows it: « Génération en cours… »), which
-    // « Créer » says in its bubble: two lines above the button made « À créer » scroll at 1280 × 720.
-    assert.deepEqual([desk.find('bobine-waits')[0].hidden, desk.find('bobine-go-main')[0].dataset.tip], [true, 'Génération en cours dans cette conversation : attendez sa fin.']);
+    assert.deepEqual(said(), [['montage-piece is-todo is-making', 'En cours']]);
     const made = { ...clip, createdAt: '2026-11-20T03:05:00.000Z', bobine: place };
     runs.push(made);
     await studio.studio.settled({ record: made });
     await until(() => kept.some(montage => !montage.plans[0].todo));
-    assert.deepEqual([desk.find('montage-piece')[0].children[0].textContent, kept.at(-1).plans[0].source, desk.find('bobine-line').length], ['Prise 9', { conversationId: 'c1', runId: 'v9', output: 0 }, 0]);
+    assert.deepEqual([desk.find('montage-piece')[0].children[0].textContent, kept.at(-1).plans[0].source], ['Prise 9', { conversationId: 'c1', runId: 'v9', output: 0 }]);
   } finally {
     studio.restore();
   }
@@ -11323,18 +11250,19 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
       plans: [{ id: 'a', at: 0, kind: 'video', todo: { prompt: 'Il lève les yeux.', ...(model ? { model } : {}) }, from: 0, to: 12, frame: 'fit', volume: 1, ...(bare ? {} : { photos: { start: { conversationId: 'c0', runId: 'p1', output: 0 } } }) }],
     }),
     absent = { ...ltxModel, create_video: { ...ltxModel.create_video, missing: true } };
+  // (0.6.600) How many parts the take is made in: « 2 × 06.00 s » in its line of « À créer » before.
   for (const [video, model, named, duration, parts, start, bare = false] of [
     // LTX 2.5 here: twelve seconds in two parts of six, from its image of start.
-    [[ltxModel, minimax], undefined, 'l', 6, ['2 × 06.00 s'], true],
+    [[ltxModel, minimax], undefined, 'l', 6, 2, true],
     // (0.6.464, relecture des lots 5 et 6, n° 1) Not on this computer, and MiniMax H3, here, does not take the image of
     // start: LTX 2.5 named all the same, the only one that makes the take as it is; the server offers its download.
-    [[absent, minimax], undefined, 'l', 6, ['2 × 06.00 s'], true],
+    [[absent, minimax], undefined, 'l', 6, 2, true],
     // Without its image: MiniMax H3, here, makes it as it is; no download is offered for LTX 2.5, which nobody named.
-    [[absent, minimax], undefined, 'v', 12, [], false, true],
+    [[absent, minimax], undefined, 'v', 12, 1, false, true],
     // MiniMax H3 chosen in its card: one part (it makes 14,375 s at once), without the image of start it does not take.
-    [[ltxModel, minimax], 'minimax_h3', 'v', 12, [], false],
+    [[ltxModel, minimax], 'minimax_h3', 'v', 12, 1, false],
     // No list of the models: nothing named, the server chooses; nobody knows what it makes at once, in one part.
-    [null, undefined, undefined, 12, [], true],
+    [null, undefined, undefined, 12, 1, true],
   ]) {
     const routes = new Proxy({}, {
       get: (_, route) =>
@@ -11350,12 +11278,16 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
     });
     const studio = await studioPage({ create_image: [image], create_video: [clip, ltx] }, routes, { runs: [photo], ...(video ? { video } : {}) });
     try {
-      const desk = studio.studio.bobine().desk();
+      const desk = studio.studio.bobine().desk(),
+        bobine = studio.studio.bobine();
+      // (0.6.600) The take to create chosen on the timeline, set in the panel of creation: its model asked then.
+      await until(() => desk.find('montage-piece').length === 1);
+      desk.find('montage-piece')[0].onclick({ detail: 1 });
       await until(() => studio.asked.some(([route]) => route === 'tools/action'));
       const [, sent] = studio.asked.find(([route]) => route === 'tools/action');
       assert.equal(sent.arguments.workflow, named, JSON.stringify([video?.map(item => item.name + (item.create_video?.missing ? ' (absent)' : '')), model, bare]));
       assert.deepEqual(
-        [sent.arguments.duration, desk.find('bobine-line-parts').map(item => item.textContent), Boolean(sent.arguments.start_image)],
+        [sent.arguments.duration, bobine.element('a').parts, Boolean(sent.arguments.start_image)],
         [duration, parts, start],
       );
     } finally {
@@ -11366,9 +11298,11 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
 
 test('the wand of the bobine: the chat model brought back, with what can stop the wait, then asked as the wand of the Studio (0.6.153)', async () => {
   // (Seen in the real page, 20/11: the wait for the chat model was given no signal, and the wand said
-  // « Cannot read properties of undefined (reading 'throwIfAborted') ».)
+  // « Cannot read properties of undefined (reading 'throwIfAborted') ».) (0.6.600, his choice 9 of 04/12) The wand of
+  // the bobine is gone: « Améliorer le prompt » of the panel, for the take to create set there, one at a time.
   const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
-    video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
+    // (Its model takes an image of start, as LTX 2.5: the panel hands it over with the text.)
+    video = { id: 'v', name: 'Clip', roles: { start_image: { count: 1, media: ['image'] } }, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     stored = {
       schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
@@ -11393,14 +11327,20 @@ test('the wand of the bobine: the chat model brought back, with what can stop th
   });
   const studio = await studioPage({ create_image: [image], create_video: [video] }, routes, {
     runs: [photo],
+    // (0.6.461) The models of the bobine: the panel shows its take with the model of its family.
+    video: ltxBobine(),
     waitForModel: async (api, signal) => void seen.push(typeof signal?.throwIfAborted),
   });
   try {
-    const desk = studio.studio.bobine().desk();
-    await until(() => desk.find('bobine-go-wand').length === 1 && !desk.find('bobine-go-wand')[0].disabled);
-    desk.find('bobine-go-wand')[0].onclick();
-    desk.find('bobine-line')[0].onclick({ target: desk.find('bobine-line')[0] });
-    await until(() => desk.find('bobine-line-words')[0]?.value === 'Gros plan : il lève lentement les yeux.');
+    const desk = studio.studio.bobine().desk(),
+      bobine = studio.studio.bobine();
+    await until(() => desk.find('montage-piece').length === 1);
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
+    await studio.body.find('studio-enrich-go')[0].onclick();
+    // Its text in the panel, then on the take of the bobine, a moment after (syncElement).
+    await until(() => bobine.element('a')?.prompt === 'Gros plan : il lève lentement les yeux.');
+    assert.equal(studio.prompt().value, 'Gros plan : il lève lentement les yeux.');
+    assert.equal(bobine.element('a').prompt, 'Gros plan : il lève lentement les yeux.');
     assert.deepEqual(seen, ['function']);
     const [, sent] = studio.asked.find(([route]) => route === 'studio/enrich');
     // (0.6.589) With its start image, named in the conversation shown.
@@ -11450,8 +11390,10 @@ test('a request written in the bobine: the chat model is brought back, then aske
     assert.deepEqual(Object.keys(sent).sort(), ['conversationId', 'montage', 'previous', 'project', 'request']);
     assert.deepEqual([sent.project, sent.conversationId, sent.request, sent.previous, sent.montage.plans.length, sent.montage.schemaVersion], ['inbox', 'c1', 'Une prise qui part de la prise 3.', [], 0, 1]);
     // Its plan is laid by the page: a take to create that starts on the photo of the project; nothing is made.
+    // (0.6.600) Its text is the take's, on the bobine (« À créer » before).
     assert.equal(desk.find('bobine-ask-facts')[0].children.at(-1).textContent, '1 prise ajoutée');
-    assert.equal(desk.find('bobine-line-words')[0].value, 'Le pêcheur lève les yeux.');
+    const [laid] = studio.studio.bobine().state().montage.plans;
+    assert.deepEqual([laid.todo.prompt, laid.photos?.start?.runId], ['Le pêcheur lève les yeux.', 'p1']);
     assert.equal(asked.filter(([route, body]) => route === 'tools/action' && !body.estimate).length, 0);
   } finally {
     studio.restore();
@@ -11486,21 +11428,25 @@ test('the Éclipse of the bobine: the chat model is brought back, then asked wha
   const studio = await studioPage({ create_image: [image], create_video: [video] }, routes, { runs: [photo], waitForModel: async () => void order.push('model') });
   const { asked } = studio;
   try {
-    const desk = studio.studio.bobine().desk();
-    await until(() => desk.find('bobine-go-agent').length === 1 && !desk.find('bobine-go-agent')[0].disabled);
-    desk.find('bobine-go-agent')[0].onclick();
-    await until(() => desk.find('bobine-line-words')[0]?.value === 'An old fisherman lifts his eyes towards the sea.');
+    // (0.6.600) The Éclipse in the middle of the fil of the bobine (« À créer » before): « Moodix AI écrit les prises
+    // sans texte ».
+    const desk = studio.studio.bobine().desk(),
+      bobine = studio.studio.bobine();
+    await until(() => desk.find('bobine-write').length === 1 && !desk.find('bobine-write')[0].disabled);
+    desk.find('bobine-write')[0].onclick();
+    await until(() => bobine.element('a')?.prompt === 'An old fisherman lifts his eyes towards the sea.');
     // The chat model first (it may have left the card for a creation), then the request, in the
     // conversation: the take of another conversation of the project is named with its own.
     assert.deepEqual(order, ['model', 'describe']);
     const [, sent] = asked.find(([route]) => route === 'montages/describe');
     assert.deepEqual(sent, { verb: 'create_video', seconds: 5, start: { output: 'p1', conversation: 'c0' }, conversationId: 'c1' });
-    // Its text is the text of the take, in its line; nothing is made.
+    // Its text is the text of the take; nothing is made.
     assert.equal(asked.filter(([route, body]) => route === 'tools/action' && !body.estimate).length, 0);
     // (0.6.148) A take made or removed elsewhere while the Bobine is shown: the Studio reads the takes
     // of the project again, and the Bobine shows them as they are now.
     assert.equal(desk.find('montage-take-number').length, 1);
-    globalThis.document.body.dataset = { view: 'bobine' };
+    // (0.6.600) The bobine is under the Studio now.
+    globalThis.document.body.dataset = { view: 'studio' };
     studio.runs.push({ id: 'p2', conversationId: 'c0', mediaType: 'image', prompt: 'La mer', parameters: {}, outputs: [{ take: 4, originalUrl: '/media/p2', thumbUrl: '/thumb/p2' }] });
     studio.studio.invalidate();
     await studio.studio.open();
@@ -11639,7 +11585,7 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
   );
   const { body, studio, asked, notices, restore } = page;
   try {
-    page.mode(1);
+    page.mode('video');
     const add = () => body.find('studio-add')[0],
       menu = () => add().children[2],
       list = () =>
@@ -11849,7 +11795,7 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
   );
   try {
     const { body, studio, asked, notices } = next;
-    next.mode(1);
+    next.mode('video');
     const add = () => body.find('studio-add')[0],
       menu = () => add().children[2],
       list = () =>
@@ -11949,7 +11895,7 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
     now().toggle.onclick();
     assert.equal(now().name.textContent, 'Panoramique gauche');
     // Image: no model of images here takes a camera (Krea 2 without `camera`), so no block.
-    next.mode(0);
+    next.mode('image');
     assert.deepEqual([body.find('studio-camera-block').length, body.find('studio-camera').length], [0, 0]);
 
     // A take made with a camera, looked at (« Afficher dans le Studio »): its prompt as it was written, its camera
@@ -12120,12 +12066,12 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
         page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
         await settle();
       };
-    page.mode(1);
+    page.mode('video');
     film(body);
     pan(body);
     assert.equal(named(body), 'Panoramique gauche');
     // « Prolonger »: its clip, no camera; nothing of it is sent.
-    prolonger(body).onclick();
+    prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [
       1, 0, 0,
     ]);
@@ -12145,7 +12091,7 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
   const { clip, request } = proposalOf();
   page = await studioPage({ create_video: [{ ...clip, camera: true }] }, {});
   try {
-    page.mode(1);
+    page.mode('video');
     film(page.body);
     assert.equal(block(page.body).find('camera-block-switch')[0].attributes['aria-checked'], 'true');
     const answer = page.studio.propose(request, new AbortController().signal);
@@ -12178,7 +12124,7 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
   );
   const { body, asked, notices, restore } = page;
   try {
-    page.mode(0);
+    page.mode('image');
     const block = () => body.find('studio-camera-block')[0],
       opened = () => {
       const found = body.find('studio-camera-block')[0],
@@ -12270,7 +12216,7 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
     await generate();
     assert.equal('camera' in sent(), false);
     // The camera of a video is its own: under LTX 2.5, off.
-    page.mode(1);
+    page.mode('video');
     assert.deepEqual([block().find('camera-block-switch')[0].attributes['aria-checked'], name().textContent], ['false', 'Au choix du modèle']);
   } finally {
     restore();
@@ -12291,27 +12237,32 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       zones: { safe: { azimuth: 45, up: 30, down: 20 }, maybe: { azimuth: 90, up: 45, down: 35 } },
       near: 5,
     },
-    second = body => body.find('studio-item').find(tile => tile.dataset.id === 'film').find('studio-item-second');
+    // (0.6.600) In the menu of its take in the Prises (the second round button of its tile in the Sortie before).
+    second = page => [cameraOf(page)].filter(Boolean);
   // Without a model that films a video again: no button of it on a clip.
   let page = await studioPage(tools, routes, { runs });
   try {
-    page.mode(1);
-    assert.equal(second(page.body).length, 0);
+    page.mode('video');
+    assert.equal(second(page).length, 0);
   } finally {
     page.restore();
   }
-  // With one that lacks its files: the button greyed, with why; pressed, it says so and changes nothing.
+  // With one that lacks its files: the button greyed, with why (in its bubble); pressed, it changes nothing.
   const film = { id: 'r', name: 'LTX 2.5', verb: 'refilm_video', family: 'ltx25', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm: bounds };
   page = await studioPage({ ...tools, refilm_video: [{ ...film, unavailable: 'Fichier absent : crossview-warp.safetensors.' }] }, routes, { runs });
   try {
-    page.mode(1);
-    const [held] = second(page.body);
+    page.mode('video');
+    const [held] = second(page);
     assert.deepEqual(
-      [held.className, held.attributes['aria-disabled'], held.title],
-      ['studio-item-main studio-item-second is-off', 'true', 'Changer la caméra : la même vidéo, filmée d’un autre angle\nFichier absent : crossview-warp.safetensors.'],
+      [held.className, held.attributes['aria-disabled'], held.dataset.tip],
+      [
+        'glass-menu-item is-off',
+        'true',
+        'Changer la caméra : la même vidéo, filmée d’un autre angle\nFichier absent : crossview-warp.safetensors.',
+      ],
     );
     held.onclick();
-    assert.deepEqual([page.notices.at(-1), page.body.find('studio-refilm').length], ['Fichier absent : crossview-warp.safetensors.', 0]);
+    assert.equal(page.body.find('studio-refilm').length, 0);
   } finally {
     page.restore();
   }
@@ -12336,12 +12287,16 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       world = () => guide().find('studio-guide-world')[0],
       warn = () => guide().find('studio-guide-warn')[0],
       go = () => body.find('studio-go')[0];
-    page.mode(1);
-    // Its button on the clip, beside « Prolonger »: its sign, its name and the clip's, its words under the pointer.
-    const [button] = second(body);
-    assert.deepEqual([button.className, button.children[0].glyph, button.title], ['studio-item-main studio-item-second', 'camera', 'Changer la caméra : la même vidéo, filmée d’un autre angle']);
-    assert.match(button.attributes['aria-label'], /^Changer la caméra · /);
-    assert.equal(body.find('studio-item').find(tile => tile.dataset.id === 'fox').find('studio-item-second').length, 0, 'none on an image');
+    page.mode('video');
+    // On an image, (0.6.600) the « Changer la caméra » of an image (Qwen Image Edit), greyed here without it.
+    assert.equal(
+      cameraOf(page, 'fox').dataset.tip,
+      'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
+    );
+    // Its entry in the menu of the clip, beside « Prolonger »: its name, its words under the pointer.
+    assert.deepEqual(takeMenuOf(page, 'film').words().slice(0, 2), ['Prolonger', 'Changer la caméra']);
+    const [button] = second(page);
+    assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer la caméra : la même vidéo, filmée d’un autre angle']);
     button.onclick();
     // Its tool open at once: it is what the action is for.
     assert.equal(body.find('studio-orbit-window').length, 1);
@@ -12392,7 +12347,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     // A bar moved: its value, the name of the piece, the guide and what the tool says of that angle follow in place.
     const window = pane(),
       // (Its words when it is lit: those of « Générer », its keys with them.)
-      lit = 'Générer (Ctrl+Entrée)',
+      lit = 'Créer (Ctrl+Entrée)',
       count = () => asked.filter(([route]) => route === 'tools/action').length;
     assert.equal(go().title, lit);
     // The camera of the clip itself, or hardly another: nothing is made of it. « Changer la caméra » is greyed and
@@ -12484,27 +12439,27 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     // (The prompt of the video being written is back in its field, as it was.)
     assert.deepEqual(
       [body.find('studio-refilm').length, body.find('studio-guide').length, body.find('studio-go-label')[0].textContent, page.prompt().value, page.prompt().disabled ?? false],
-      [0, 0, 'Générer', 'un renard court', false],
+      [0, 0, 'Créer', 'un renard court', false],
     );
-    prolonger(body).onclick();
-    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-go-label')[0].textContent], [1, 0, 'Générer la suite']);
+    prolonger(page).onclick();
+    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-go-label')[0].textContent], [1, 0, 'Créer']);
     assert.match(prolonged(body)[0], /^À prolonger · /);
     await generate();
     assert.equal(sent().name, 'extend_video');
     // And the camera of the clip changed again keeps what was set.
-    second(body)[0].onclick();
+    second(page)[0].onclick();
     assert.equal(pick().title, 'Caméra · -20° · 0° → 70° · 8°');
     // (0.6.244) « Prolonger » of the clip whose camera is being changed, without « Retirer » first: a continuation,
     // not the camera still.
-    prolonger(body).onclick();
-    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 0, 0, 'Générer la suite']);
-    second(body)[0].onclick();
+    prolonger(page).onclick();
+    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 0, 0, 'Créer']);
+    second(page)[0].onclick();
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer la caméra']);
     // Nothing written at all: it is made all the same (the clip says what is filmed).
     pane().find('studio-window-foot')[0].children.at(-1).onclick();
     page.prompt().value = '';
     page.prompt().oninput();
-    second(body)[0].onclick();
+    second(page)[0].onclick();
     const last = count();
     await generate();
     assert.deepEqual([count(), sent().name, 'prompt' in sent().arguments], [last + 1, 'refilm_video', false]);
@@ -12519,8 +12474,8 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
   page = await studioPage({ ...tools, refilm_video: [less] }, routes, { runs });
   try {
     const { body } = page;
-    page.mode(1);
-    second(body)[0].onclick();
+    page.mode('video');
+    second(page)[0].onclick();
     const pane = body.find('studio-orbit-window')[0],
       [, , distance] = pane.find('studio-orbit-bar'),
       [, , scale] = pane.find('studio-orbit-scale'),
@@ -12528,7 +12483,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     assert.deepEqual([distance.className, distance.title, distance.children[1].disabled, distance.children[1].min, distance.children[1].max, distance.children[2].textContent], ['studio-orbit-bar is-off', reason, true, '1', '1', '× 1,0']);
     assert.deepEqual([scale.className, scale.title, scale.children.map(word => word.textContent)], ['studio-orbit-scale is-off', reason, ['Pas encore avec ce modèle']]);
     assert.deepEqual(pane.find('studio-orbit-bar').slice(0, 2).map(line => line.children[1].disabled), [false, false]);
-    assert.deepEqual([go().disabled, go().title], [false, 'Générer (Ctrl+Entrée)']);
+    assert.deepEqual([go().disabled, go().title], [false, 'Créer (Ctrl+Entrée)']);
   } finally {
     page.restore();
   }
@@ -12541,7 +12496,8 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
   const { tools, runs } = continuing(),
     routes = { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
     film = refilm => ({ id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm }),
-    second = (body, id = 'film') => body.find('studio-item').find(tile => tile.dataset.id === id).find('studio-item-second')[0],
+    // (0.6.600) In the menu of its take in the Prises (the second button of its tile in the Sortie before).
+    second = (page, id = 'film') => cameraOf(page, id),
     looked = body => {
       const bar = body.find('studio-bar').find(item => item.dataset.ai === 'refilm-size'),
         [said] = body.find('studio-refilm-said');
@@ -12568,8 +12524,8 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
         await settle();
       },
       go = () => body.find('studio-go')[0];
-    page.mode(1);
-    second(body).onclick();
+    page.mode('video');
+    second(page).onclick();
     assert.deepEqual(looked(body).now, ['3', '2', '1024 × 576', '', 'false']);
     // (Its line is not there while it says nothing.)
     assert.equal(looked(body).said.hidden, true);
@@ -12586,18 +12542,18 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
     await generate();
     assert.deepEqual([sent().name, sent().arguments.size], ['refilm_video', { width: 1344, height: 768 }]);
     // The smallest: nothing to warn of. Sent as chosen.
-    second(body).onclick();
+    second(page).onclick();
     assert.deepEqual(looked(body).now, ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true'], 'kept while the clip is the same');
     assert.deepEqual(move(body, 0), ['3', '0', '512 × 288', '', 'false']);
     await generate();
     assert.deepEqual(sent().arguments.size, { width: 512, height: 288 });
     // Another clip starts again from what suits it: a clip of 768 × 448 on its own size, the largest it has.
-    second(body, 'small').onclick();
+    second(page, 'small').onclick();
     assert.deepEqual(looked(body).now, ['1', '1', '768 × 448', '', 'false']);
     await generate();
     assert.deepEqual(sent().arguments.size, { width: 768, height: 448 });
     // A clip whose size is not known (a file from elsewhere): no bar, and no size is sent; the server takes its own.
-    second(body, 'bare').onclick();
+    second(page, 'bare').onclick();
     assert.deepEqual([body.find('studio-refilm-size').length, body.find('studio-refilm').length], [0, 1]);
     await generate();
     assert.deepEqual([sent().name, 'size' in sent().arguments], ['refilm_video', false]);
@@ -12610,8 +12566,8 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
   page = await studioPage({ ...tools, refilm_video: [film({ made: [{ pixels: 768 * 448, frames: 121, seconds: 113 }], patience: 60 })] }, routes, { runs });
   try {
     const { body } = page;
-    page.mode(1);
-    second(body).onclick();
+    page.mode('video');
+    second(page).onclick();
     assert.deepEqual(looked(body).now, ['3', '2', '1024 × 576', 'Environ 3 min 10 sur cet ordinateur.', 'false']);
     assert.deepEqual(move(body, 1), ['3', '1', '768 × 448', 'Environ 1 min 50 sur cet ordinateur.', 'false']);
     // Beyond its patience: a warning, with the time. The button stays lit.
@@ -12624,8 +12580,8 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
   page = await studioPage({ ...tools, refilm_video: [film({ made: [{ pixels: 768 * 448, frames: 121, seconds: 400 }] })] }, routes, { runs });
   try {
     const { body } = page;
-    page.mode(1);
-    second(body).onclick();
+    page.mode('video');
+    second(page).onclick();
     assert.deepEqual(looked(body).now, ['3', '0', '512 × 288', 'Environ 2 min 50 sur cet ordinateur.', 'false']);
     assert.deepEqual(move(body, 1), ['3', '1', '768 × 448', 'Long à cette taille : environ 7 min sur cet ordinateur.', 'true']);
   } finally {
@@ -12663,7 +12619,7 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
   const { body, restore } = page;
   const frame = () => body.find('studio-frame')[0],
     loupe = () => body.find('studio-loupe')[0],
-    compare = () => body.find('studio-rail')[0]?.find('output-action-compare')[0],
+    compare = () => body.find('studio-bar-acts')[0]?.find('output-action-compare')[0],
     images = () => loupe().find('studio-loupe-half').map(half => half.children[0]),
     move = (clientX, clientY, pointerType = 'mouse') => {
       const picture = body.find('studio-frame-result')[0];
@@ -12692,8 +12648,8 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
     );
     assert.deepEqual(images().map(item => item.src), ['/a.png', '/u.png']);
     assert.equal(loupe().find('studio-loupe-line').length, 1);
-    // « Comparer », the last of the column, pressed.
-    const rail = body.find('studio-rail')[0];
+    // « Comparer », the last of the actions of the take (0.6.600: in the bar under the screen), pressed.
+    const rail = body.find('studio-bar-acts')[0].find('output-actions')[0];
     assert.equal(rail.children.at(-1), compare());
     assert.deepEqual([compare().children[1].textContent, compare().attributes['aria-pressed']], ['Comparer', 'true']);
     assert.match(compare().attributes['aria-label'], /l’originale à gauche, l’agrandie à droite/);
@@ -12727,7 +12683,7 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
   } finally {
     restore();
   }
-  // The image it was made from gone from the Sortie: its size alone, no loupe, no « Comparer ». Another image: none.
+  // The image it was made from gone from the project: its size alone, no loupe, no « Comparer ». Another image: none.
   // (0.6.262) A photo of the computer made larger (put on the screen, kept as a reference: its source is the
   // reference): compared with it while it is in the project; its size alone once it is not.
   const fromFile = {
@@ -12747,7 +12703,7 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
     try {
       await settle();
       assert.deepEqual(
-        [other.body.find('studio-frame-size').length, other.body.find('studio-loupe').length, Boolean(other.body.find('studio-rail')[0]?.find('output-action-compare')[0])],
+        [other.body.find('studio-frame-size').length, other.body.find('studio-loupe').length, Boolean(other.body.find('studio-bar-acts')[0]?.find('output-action-compare')[0])],
         wanted,
       );
       if (before)
@@ -12758,17 +12714,19 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
   }
 });
 
-test('(0.6.258) the styles of the loupe: round, 200 px, cut in two; the size in mono at 12 px; « Comparer » 8 px under the actions', async () => {
+// (0.6.600) « Comparer » 8 px under the actions of the column: it is in the row of the bar under the screen now.
+test('(0.6.258) the styles of the loupe: round, 200 px, cut in two; the size in mono at 12 px', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    part = css.slice(css.indexOf('(0.6.258) The loupe of an image made larger'));
+    from = css.indexOf('(0.6.258) The loupe of an image made larger'),
+    // (Its part alone: the page goes on after it, the bobine with its own sizes since 0.6.600.)
+    part = css.slice(from, css.indexOf('\n/* ---', from));
   assert.ok(part.length > 200);
   assert.match(part, /\.studio-loupe \{[^}]*width: 200px;[^}]*height: 200px;[^}]*border-radius: 50%;[^}]*pointer-events: none;/);
   assert.match(part, /\.is-before \{\s*clip-path: inset\(0 50% 0 0\);/);
   assert.match(part, /\.is-after \{\s*clip-path: inset\(0 0 0 50%\);/);
   assert.match(part, /\.studio-loupe-half > img \{[^}]*max-width: none;/);
   assert.match(part, /\.studio-frame-size \{[^}]*font: 500 12px\/1\.2 var\(--font-mono\);/);
-  assert.match(part, /\.output-action-compare \{\s*margin-top: 8px;/);
   // (0.6.281) Hidden, never drawn: by the rule of the whole page, which wins over its display: grid.
   assert.match(css, /\n\[hidden\] \{\n  display: none !important;\n\}/);
   for (const [, size] of part.matchAll(/(\d+(?:\.\d+)?)px\/|font-size: (\d+)px/g)) if (size) assert.ok(Number(size) >= 12);
@@ -12803,13 +12761,13 @@ test('« Animer » and « Modifier » of a take leave the page « Agrandir » or
   );
   try {
     const { body } = interpolating;
-    interpolating.mode(1);
+    interpolating.mode('video');
     await settle();
-    body.find('studio-rail')[0].find('output-action-interpolate')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-interpolate')[0].onclick();
     assert.deepEqual(shown(body), { mode: 'video', finish: 1, go: 'Interpoler' });
-    // « Animer » of an image of the Sortie: the page Vidéo, the image at its start.
-    body.find('studio-item').find(item => item.dataset.id === 'a').find('studio-item-main')[0].onclick();
-    assert.deepEqual(shown(body), { mode: 'video', finish: 0, go: 'Générer' });
+    // « Animer » of an image of the Prises (0.6.600: in the menu of its take): the page Vidéo, the image at its start.
+    takeMenuOf(interpolating, 'a').entry('Animer').onclick();
+    assert.deepEqual(shown(body), { mode: 'video', finish: 0, go: 'Créer' });
     assert.equal(body.find('studio-frame-start')[0]?.src, '/a.jpg');
   } finally {
     interpolating.restore();
@@ -12822,13 +12780,11 @@ test('« Animer » and « Modifier » of a take leave the page « Agrandir » or
   try {
     const { body } = growing;
     await settle();
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     assert.deepEqual(shown(body), { mode: 'image', finish: 1, go: 'Agrandir' });
     // « Modifier » of another image, from its menu: the page Image, that image in « Image à modifier ».
-    const tile = () => body.find('studio-item').find(item => item.dataset.id === 'a');
-    tile().oncontextmenu({ preventDefault() {} });
-    tile().find('studio-menu-item').find(item => item.children.at(-1)?.textContent === 'Modifier').onclick();
-    assert.deepEqual(shown(body), { mode: 'image', finish: 0, go: 'Générer' });
+    takeMenuOf(growing, 'a').entry('Modifier').onclick();
+    assert.deepEqual(shown(body), { mode: 'image', finish: 0, go: 'Créer' });
     const source = body.find('studio-slot').find(slot => slot.dataset.slot === 'source-0');
     assert.ok(source.className.includes('is-filled'));
   } finally {
@@ -12873,17 +12829,17 @@ test('(0.6.474) « Animer » and « Prolonger » asked from the viewer of the So
     await studio.act(batch, 'animate');
     await opening;
     await settle();
-    assert.deepEqual(shown(body), ['video', '/b.jpg', 'Générer']);
+    assert.deepEqual(shown(body), ['video', '/b.jpg', 'Créer']);
     // From the viewer of the Sortie, the Studio on screen in Son: the page Vidéo, the picture in « Début ».
-    page.mode(2);
+    page.mode('audio');
     await studio.act(image('a', 1), 'animate');
     await settle();
-    assert.deepEqual(shown(body), ['video', '/a.jpg', 'Générer']);
+    assert.deepEqual(shown(body), ['video', '/a.jpg', 'Créer']);
     // « Prolonger » of a clip: its suite in Vidéo, as from the bar of the screen.
-    page.mode(0);
+    page.mode('image');
     await studio.act(clip, 'extend');
     await settle();
-    assert.deepEqual([body.dataset.mode, body.find('studio-go-label')[0]?.textContent], ['video', 'Générer la suite']);
+    assert.deepEqual([body.dataset.mode, body.find('studio-go-label')[0]?.textContent], ['video', 'Créer']);
   } finally {
     restore();
   }
@@ -12898,7 +12854,7 @@ test('a file dropped or pasted on the column never goes to a case the page does 
     drop = (body, file) => body.find('studio-write')[0].ondrop({ preventDefault() {}, dataTransfer: { files: [file] } }),
     paste = (body, file) => body.find('studio-write')[0].onpaste({ preventDefault() {}, clipboardData: { files: [file] } }),
     filled = body => body.find('studio-slot').filter(slot => slot.className.includes('is-filled')).map(slot => slot.dataset.slot),
-    NO_FILE = 'Cette page part d’une prise de la Sortie : elle ne prend pas de fichier.';
+    NO_FILE = 'Cette page part d’une prise des Prises : elle ne prend pas de fichier.';
   const growing = await studioPage(
     { create_image: [editor], upscale: [seedvr] },
     { 'tools/actions': () => ({ upscale: ['image'] }) },
@@ -12907,7 +12863,7 @@ test('a file dropped or pasted on the column never goes to a case the page does 
   try {
     const { body, notices } = growing;
     await settle();
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     const before = importedInto.length;
     drop(body, png('photo.png'));
     paste(body, png('collée.png'));
@@ -12933,14 +12889,14 @@ test('a file dropped or pasted on the column never goes to a case the page does 
   const going = await studioPage(tools, {}, { runs });
   try {
     const { body, notices } = going;
-    prolonger(body).onclick();
+    prolonger(going).onclick();
     assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
     const before = importedInto.length;
     drop(body, mp4('autre.mp4'));
     await settle();
     assert.deepEqual(
       [importedInto.length - before, notices.at(-1), prolonged(body)],
-      [0, 'Cette page part de la prise choisie dans la Sortie : elle ne prend pas d’autre vidéo.', ['À prolonger · PRISE 1 · 05.04 S']],
+      [0, 'Cette page part de la prise choisie dans les Prises : elle ne prend pas d’autre vidéo.', ['À prolonger · PRISE 1 · 05.04 S']],
     );
     drop(body, png('fin.png'));
     await settle();
@@ -12973,7 +12929,8 @@ test('a take deleted leaves nothing of it in the Studio: neither the take it loo
   try {
     const { body, studio, asked, notices } = laid;
     await settle();
-    body.find('studio-item').find(tile => tile.dataset.id === 'a').find('studio-item-main')[0].onclick();
+    // (0.6.600) « Animer » in the menu of its take in the Prises (on its tile in the Sortie before).
+    takeMenuOf(laid, 'a').entry('Animer').onclick();
     assert.deepEqual([body.dataset.mode, start(body).className.includes('is-filled')], ['video', true]);
     await studio.remove(all[0]);
     await settle();
@@ -13016,7 +12973,7 @@ test('a take deleted leaves nothing of it in the Studio: neither the take it loo
 
   // Deleted from another conversation of the project, or while another take is looked at: the case it filled is
   // empty when the Studio comes back to it.
-  const animate = body => body.find('studio-item').find(tile => tile.dataset.id === 'a').find('studio-item-main')[0].onclick();
+  const animate = page => takeMenuOf(page, 'a').entry('Animer').onclick();
   let conversation = 'c1';
   // (A clip made after it stays in its conversation: the Studio comes back to it as it was left.)
   const takes = [clip, image('a', 1)],
@@ -13028,7 +12985,7 @@ test('a take deleted leaves nothing of it in the Studio: neither the take it loo
   try {
     const { body, studio } = elsewhere;
     await settle();
-    animate(body);
+    animate(elsewhere);
     assert.equal(start(body).className.includes('is-filled'), true);
     conversation = 'c2';
     studio.conversationChanged();
@@ -13046,7 +13003,7 @@ test('a take deleted leaves nothing of it in the Studio: neither the take it loo
   try {
     const { body, studio } = looking;
     await settle();
-    animate(body);
+    animate(looking);
     studio.show(pair[0]);
     await studio.remove(pair[1]);
     await settle();
@@ -13060,6 +13017,7 @@ test('a take deleted leaves nothing of it in the Studio: neither the take it loo
 test('the takes of a place left while they were read are never shown in the one the page is on (0.6.301)', async () => {
   // (Report 4, point 6. Two conversations opened one after the other, the first answered last: the Sortie of
   // the second showed the takes of the project of the first, and opening the Studio did not read them again.)
+  // (0.6.600) The Prises of the page, the Sortie of before.
   let conversation = 'c1',
     project = 'p1';
   const waiting = new Map(),
@@ -13078,8 +13036,8 @@ test('the takes of a place left while they were read are never shown in the one 
     },
   );
   try {
-    const { body, studio, asked } = page,
-      sortie = () => body.find('studio-item').map(tile => tile.dataset.id),
+    const { studio, asked } = page,
+      sortie = () => prises(page).map(tile => tile.dataset.id),
       reads = () => asked.filter(([route]) => route.startsWith('project-gallery/')).length;
     await settle();
     assert.deepEqual(sortie(), ['a1']);
@@ -13131,7 +13089,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
     turn.abort();
     await assert.rejects(answer);
     await studio.settled({ error: 'Génération arrêtée.' });
-    assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Générer' });
+    assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Créer' });
   } finally {
     waiting.restore();
   }
@@ -13155,7 +13113,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
     await assert.rejects(answer);
     await going;
     await studio.settled({ error: 'Génération arrêtée.' });
-    assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Générer' });
+    assert.deepEqual(reviewedShown(body), { seed: '', suite: [], go: 'Créer' });
   } finally {
     sending.restore();
   }
@@ -13172,8 +13130,8 @@ const refilmer = {
   settings: [],
 };
 const refilmOn = (page, id = 'film') => {
-  page.mode(1);
-  page.body.find('studio-item').find(tile => tile.dataset.id === id).find('studio-item-second')[0].onclick();
+  page.mode('video');
+  cameraOf(page, id).onclick();
 };
 
 test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Changer la caméra » (0.6.317)', async () => {
@@ -13193,7 +13151,7 @@ test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Chan
     await settle();
     growing.prompt().value = 'un phare dans la brume';
     growing.prompt().oninput();
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     ctrlE(growing);
     await settle();
     body.find('studio-finish')[0].find('studio-slot-remove')[0].onclick();
@@ -13231,7 +13189,7 @@ test('an enriched prompt keeps the quotes of words said in it; only a pair aroun
   assert.equal(enrichedPrompt('Prompt: "A man says: “Hello.”"'), 'A man says: “Hello.”');
 });
 
-test('the tries of a series « × n » on a continuation draw their seed for its own model (0.6.319)', async () => {
+test('the tries of a series « − n + » on a continuation draw their seed for its own model (0.6.319)', async () => {
   // (Report 4, point 7. Its model has a seed « Fixe », the one of Vidéo none: the page left the continuation after
   // the first try, the next one read the model of Vidéo and went with no new seed, the same as the first.)
   const { tools, runs } = continuing(),
@@ -13259,12 +13217,13 @@ test('the tries of a series « × n » on a continuation draw their seed for its
   );
   const { body, asked } = page;
   try {
-    page.mode(1);
-    prolonger(body).onclick();
+    page.mode('video');
+    prolonger(page).onclick();
     page.prompt().value = 'Le renard saute';
     page.prompt().oninput();
-    body.find('studio-tries')[0].onclick();
-    body.find('studio-tries-menu')[0].children[1].onclick();
+    // (0.6.600) « + » of « − 1 + »: two versions.
+    body.find('studio-tries')[0].children[2].onclick();
+    assert.equal(body.find('studio-tries-count')[0].textContent, '2');
     await body.find('studio-go')[0].onclick();
     await until(() => made === 2);
     await settle();
@@ -13279,7 +13238,7 @@ test('the tries of a series « × n » on a continuation draw their seed for its
 });
 
 // The screen keeps the shape of the take.
-test('the formats of « ··· » stay free during a take of the Studio, for the next request (0.6.466)', async () => {
+test('the format stays free during a take of the Studio, for the next request (0.6.466)', async () => {
   // (Report 4, point 9, 0.6.320: opened before Ctrl+Entrée, 4:3 changed the frame of the screen during the take; they
   // were greyed then. 0.6.466: the form is free for the next request, the screen shows the take as it was asked.)
   let done;
@@ -13291,22 +13250,19 @@ test('the formats of « ··· » stay free during a take of the Studio, for the
     },
   );
   try {
+    // (0.6.600) The format in its list under the screen (its chips and « ··· » before).
     const { body } = page,
-      checked = () =>
-        body.find('studio-format').find(chip => chip.attributes?.['aria-checked'] === 'true')?.children[0]?.textContent;
+      checked = () => body.find('studio-bar-format')[0].value;
     page.prompt().value = 'un phare';
     page.prompt().oninput();
-    body.find('studio-format').find(chip => chip.className.includes('is-more')).onclick();
     page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {}, target: {} });
     await settle();
     const before = checked(),
-      [menu] = body.find('studio-format-menu'),
-      greyed = menu.children.some(choice => choice.disabled),
+      [menu] = body.find('studio-bar-format'),
       readout = () => body.find('studio-readout')[0]?.textContent;
-    assert.deepEqual([body.find('studio-stop').length, menu.hidden, greyed, readout()], [1, false, false, before]);
-    menu.children.find(choice => choice.children[0]?.textContent === '4:3').onclick();
-    // (Chosen from « ··· »: its chip says it, « 4:3 ··· ».)
-    assert.deepEqual([checked(), readout()], ['4:3 ···', before]);
+    assert.deepEqual([body.find('studio-stop').length, menu.disabled, formatsOffered(body).includes('4:3'), readout()], [1, false, true, before]);
+    chooseFormat(body, '4:3');
+    assert.deepEqual([checked(), readout()], ['4:3', before]);
     done({ id: 'j', state: 'error', error: 'rien' });
     await settle();
     // Once it is over, the screen is the form's.
@@ -13328,7 +13284,7 @@ test('« Revenir » gives back « Changer la caméra » as it was, not a continu
     refilmOn(page);
     assert.deepEqual(shown(), [1, 'Changer la caméra']);
     studio.show(runs[0]);
-    prolonger(body).onclick();
+    prolonger(page).onclick();
     assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
     body.find('studio-look-back')[0].onclick();
     assert.deepEqual(shown(), [1, 'Changer la caméra']);
@@ -13389,7 +13345,7 @@ test('a continuation of the Chat is never « À refilmer » while followed; that
       const during = shown();
       Object.assign(take, { running: false, ended: { type: 'failed', record: null, message: 'rien' } });
       studio.watch();
-      page.mode(1);
+      page.mode('video');
       return { during, after: [...shown(), body.find('studio-go-label')[0].textContent] };
     } finally {
       page.restore();
@@ -13637,7 +13593,7 @@ test('(0.6.450) a size the card of this computer cannot make is greyed on the pa
     const { body, asked, notices, said, restore } = page;
     try {
       await settle();
-      body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+      body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
       await look({
         body,
         notices,
@@ -13838,15 +13794,12 @@ async function queueStudio(options = {}, routes = () => undefined) {
     rows: () => page.studio.queueView().flatMap(part => part.groups.flatMap(group => group.rows)),
     /** The line under the screen. */
     line: () => body.find('studio-error')[0]?.textContent ?? '',
-    format: text =>
-      body
-        .find('studio-format')
-        .find(chip => chip.children.some(child => child.textContent === text))
-        .onclick(),
+    /** (0.6.600) The format chosen in its list under the screen. */
+    format: text => chooseFormat(body, text),
     asks: () => takes.map(take => take.args.prompt),
   };
 }
-const NEXT_WORDS = 'Générer ensuite : cette demande attendra la fin de celle en cours (Ctrl+Entrée)',
+const NEXT_WORDS = 'Créer ensuite : cette demande attendra la fin de celle en cours (Ctrl+Entrée)',
   WAND_PAUSED = 'Moodix AI est en pause pendant la génération.',
   STILL_HERE = 'Génération en cours dans cette conversation : attendez sa fin.',
   refusedByCard = () => Object.assign(new Error('Une opération GPU est déjà en cours.'), { status: 409 });
@@ -13870,7 +13823,7 @@ test('(0.6.466) a take of the Studio being made: the form free, « Générer ens
         body.find('studio-stop').length,
       ],
       // (0.6.555) The four tabs, Objet 3D the last.
-      [[false, false, false, false], 'Générer ensuite', false, NEXT_WORDS, 1],
+      [[false, false, false, false], 'Créer ensuite', false, NEXT_WORDS, 1],
     );
     assert.deepEqual(
       [body.find('studio-enrich-go')[0].disabled, body.find('studio-enrich-go')[0].title],
@@ -13923,28 +13876,28 @@ test('(0.6.466) three requests made in their order, each with its page, its mode
   const readout = () => body.find('studio-readout')[0]?.textContent;
   try {
     // Each page set as it will be asked, and what the screen says of it: Vidéo at 9:16, Son, Image at 16:9.
-    page.mode(1);
+    page.mode('video');
     page.type('la mer');
     page.format('9:16');
     const film = readout();
-    page.mode(2);
+    page.mode('audio');
     page.type('des vagues');
     const sound = readout();
-    page.mode(0);
+    page.mode('image');
     page.type('un phare');
     page.format('16:9');
     const still = readout();
     page.press();
     await until(() => takes.length === 1);
     // While the image is made: the video and the sound asked after it.
-    page.mode(1);
+    page.mode('video');
     page.press();
-    page.mode(2);
+    page.mode('audio');
     page.press();
     // The form is the user's meanwhile: Vidéo at 16:9 now, another image being written at 1:1.
-    page.mode(1);
+    page.mode('video');
     page.format('16:9');
-    page.mode(0);
+    page.mode('image');
     page.type('un brouillon');
     page.format('1:1');
     assert.deepEqual([readout(), page.tiles()], [still, [['En attente 2', 'des vagues'], ['En attente 1', 'la mer']]]);
@@ -13984,7 +13937,7 @@ test('(0.6.466) three requests made in their order, each with its page, its mode
     // Over: nothing waits, the form as it was left, the screen its own again.
     assert.deepEqual(
       [page.tiles(), page.label(), body.dataset.mode, page.prompt().value, readout()],
-      [[], 'Générer', 'image', 'un brouillon', '1:1'],
+      [[], 'Créer', 'image', 'un brouillon', '1:1'],
     );
     assert.deepEqual(
       [takes[0].args.width > takes[0].args.height, takes.map(take => take.conversationId)],
@@ -14000,9 +13953,8 @@ test('(0.6.466) a request that fails: its tile says « Échec » and why, the ne
   const page = await queueStudio();
   const { body, takes, restore } = page;
   try {
-    // « × 2 »: each request its two tries, one after the other (D2).
-    body.find('studio-tries')[0].onclick();
-    body.find('studio-tries-menu')[0].children[1].onclick();
+    // « 2 » (0.6.600: « + » of « − 1 + »): each request its two tries, one after the other (D2).
+    body.find('studio-tries')[0].children[2].onclick();
     page.type('A');
     page.press();
     await until(() => takes.length === 1);
@@ -14041,8 +13993,8 @@ test('(0.6.466) a request that fails: its tile says « Échec » and why, the ne
     // A click on it: its prompt and its tries in the Studio, why under the screen; its line goes.
     page.studio.queueTakeBack(page.rows()[0].id);
     assert.deepEqual(
-      [page.prompt().value, body.find('studio-tries')[0].attributes['aria-label'], page.line(), page.tiles()],
-      ['B', 'Essais : 2', 'Mémoire vidéo insuffisante.', []],
+      [page.prompt().value, body.find('studio-tries-count')[0].textContent, page.line(), page.tiles()],
+      ['B', '2', 'Mémoire vidéo insuffisante.', []],
     );
     // « Revenir »: the Studio as it was.
     body.find('studio-look-back')[0].onclick();
@@ -14085,13 +14037,13 @@ test('(0.6.466) a request refused because the card is still taken (409): it wait
     await until(() => takes.length === 3);
     assert.deepEqual(page.asks(), ['A', 'B', 'B']);
     // Meanwhile: said on the line of the step, the Chat and the wand held, « Générer ensuite » still there.
-    const waiting = ['Attente de la carte graphique…', 'Générer ensuite', WAND_PAUSED, true, true, STILL_HERE];
+    const waiting = ['Attente de la carte graphique…', 'Créer ensuite', WAND_PAUSED, true, true, STILL_HERE];
     assert.deepEqual(seen, [waiting, waiting]);
     assert.deepEqual([page.tiles(), page.line()], [[], '']);
     page.finish();
     await until(() => !page.studio.holds());
     await settle();
-    assert.deepEqual([page.tiles(), page.line(), page.label()], [[], '', 'Générer']);
+    assert.deepEqual([page.tiles(), page.line(), page.label()], [[], '', 'Créer']);
   } finally {
     restore();
   }
@@ -14113,7 +14065,7 @@ test('(0.6.466) « Arrêter »: what waits is paused, « Reprendre · n » makes
     // What ■ does to them, said; the Chat waits for them, and says why.
     assert.deepEqual(
       [stop().title, page.studio.queued(), page.studio.queueHolds(), page.studio.queueWaits()],
-      ['Arrêter la génération : la file se met en pause', 2, true, 2],
+      ['Arrêter la création : la file se met en pause', 2, true, 2],
     );
     assert.equal(
       page.studio.queueReason(),
@@ -14173,7 +14125,7 @@ test('(0.6.466) « Arrêter »: what waits is paused, « Reprendre · n » makes
     await until(() => takes.length === 2);
     assert.deepEqual(
       [page.asks(), page.tiles(), page.label()],
-      [['A', 'B'], [['En attente 1', 'C']], 'Générer ensuite'],
+      [['A', 'B'], [['En attente 1', 'C']], 'Créer ensuite'],
     );
     stop().onclick();
     await until(() => !page.studio.holds());
@@ -14187,7 +14139,7 @@ test('(0.6.466) « Arrêter »: what waits is paused, « Reprendre · n » makes
     body.find('studio-clear')[0].onclick({ type: 'click' });
     assert.deepEqual(
       [page.label(), page.tiles(), page.line(), page.studio.queueWaits(), takes.length],
-      ['Générer', [], 'Génération arrêtée.', 0, 2],
+      ['Créer', [], 'Génération arrêtée.', 0, 2],
     );
   } finally {
     restore();
@@ -14360,8 +14312,8 @@ test('(0.6.466, D3, B1) the page reloaded: what its tab kept comes back paused, 
   const first = await queueStudio({ extra: kept });
   try {
     const { body, takes } = first;
-    body.find('studio-tries')[0].onclick();
-    body.find('studio-tries-menu')[0].children[1].onclick();
+    // « 2 » (0.6.600: « + » of « − 1 + »).
+    body.find('studio-tries')[0].children[2].onclick();
     body.find('studio-more-pill')[0].onclick();
     const seed = body.find('studio-seed')[0].children[1];
     seed.value = '42';
@@ -14388,10 +14340,15 @@ test('(0.6.466, D3, B1) the page reloaded: what its tab kept comes back paused, 
         'Page rechargée : les 2 demandes de la file attendent « Reprendre ».',
       ],
     );
-    // The take of before followed again to its end: « EN COURS » beside them (B2); nothing goes after it.
+    // The take of before followed again to its end: « EN COURS » beside them (B2), (0.6.600) first in the Prises;
+    // nothing goes after it.
     again.studio.followAgain();
     assert.deepEqual(
-      [body.find('is-making').length, again.tiles().length, again.label().startsWith('Reprendre')],
+      [
+        prises(again).filter(tile => tile.className.includes('is-coming')).length,
+        again.tiles().length,
+        again.label().startsWith('Reprendre'),
+      ],
       [1, 2, false],
     );
     const record = { id: 'r9', conversationId: 'c1', prompt: 'A', outputs: [{ take: 9, originalUrl: '/r9' }] };
@@ -14415,7 +14372,7 @@ test('(0.6.466, D3, B1) the page reloaded: what its tab kept comes back paused, 
   // A tab duplicated from it: the same storage, another identity; nothing of it.
   const copy = await queueStudio({ extra: { queueStorage: tabStore(new Map(storage.items)), tab: 'onglet-2' } });
   try {
-    assert.deepEqual([copy.tiles(), copy.label()], [[], 'Générer']);
+    assert.deepEqual([copy.tiles(), copy.label()], [[], 'Créer']);
   } finally {
     copy.restore();
   }
@@ -14472,7 +14429,7 @@ test('(0.6.478) the page reloaded during a take: « Reprendre » of the window, 
     page.runs.unshift(record);
     await page.studio.settled({ record });
     await until(() => takes.length === 1);
-    assert.deepEqual([page.asks(), page.tiles(), page.label()], [['B'], [['En attente 1', 'C']], 'Générer ensuite']);
+    assert.deepEqual([page.asks(), page.tiles(), page.label()], [['B'], [['En attente 1', 'C']], 'Créer ensuite']);
     page.finish();
     await until(() => takes.length === 2);
     page.finish();
@@ -14494,7 +14451,7 @@ test('(0.6.478) the page reloaded during a take: « Reprendre » of the window, 
     );
     assert.equal(stopped.studio.queueView({ docked: true })[0].foot, null);
     stopped.studio.queueClear('c1');
-    assert.deepEqual([stopped.tiles(), stopped.studio.queueView(), stopped.label()], [[], [], 'Générer']);
+    assert.deepEqual([stopped.tiles(), stopped.studio.queueView(), stopped.label()], [[], [], 'Créer']);
   } finally {
     stopped.restore();
   }
@@ -14502,23 +14459,30 @@ test('(0.6.478) the page reloaded during a take: « Reprendre » of the window, 
 
 // No take yet, or none of the kind the Sortie keeps: drawn all the same.
 test('(0.6.466, B2) a project with no take of the kind shown: « EN COURS » and what waits are drawn', async () => {
+  // (0.6.600) The take being made is first in the Prises of the page (the Sortie before), its number already; what
+  // waits is in the window at the bottom right.
+  const coming = page =>
+      prises(page)
+        .filter(tile => tile.className.includes('is-coming'))
+        .map(tile => tile.attributes['aria-label']),
+    none = page => page.studio.bobine().desk().find('montage-none').map(line => line.textContent);
   const page = await queueStudio({ runs: [] });
   try {
-    const { body, takes } = page;
-    assert.equal(body.find('studio-empty-strip').length, 1);
+    const { takes } = page;
+    assert.deepEqual([none(page), coming(page)], [['Aucune prise dans ce projet.'], []]);
     page.type('un phare');
     page.press();
     await until(() => takes.length === 1);
     page.type('un bateau');
     page.press();
     assert.deepEqual(
-      [body.find('studio-empty-strip').length, body.find('is-making').length, page.tiles()],
-      [0, 1, [['En attente 1', 'un bateau']]],
+      [none(page), coming(page), page.tiles()],
+      [[], ['Prise 1, en cours de création'], [['En attente 1', 'un bateau']]],
     );
   } finally {
     page.restore();
   }
-  // Only a video in the project, the Sortie keeping the images (its button released): the same.
+  // Only a video in the project, the Prises showing the images (« Images » of their « Tout ⌄ »): the same.
   const clip = {
     id: 'v1',
     conversationId: 'c1',
@@ -14528,15 +14492,17 @@ test('(0.6.466, B2) a project with no take of the kind shown: « EN COURS » and
   };
   const other = await queueStudio({ runs: [clip] });
   try {
-    const { body, takes } = other;
+    const { takes } = other;
     await settle();
-    other.mode(0);
-    sortBy(body, 'image');
-    assert.equal(body.find('studio-empty-strip').length, 1);
+    other.mode('image');
+    const desk = other.studio.bobine().desk();
+    desk.find('montage-sort')[0].onclick();
+    desk.find('montage-filter').find(pill => pill.children[0]?.textContent === 'Images').onclick();
+    assert.deepEqual([none(other), coming(other)], [['Aucune prise de ce type.'], []]);
     other.type('un phare');
     other.press();
     await until(() => takes.length === 1);
-    assert.deepEqual([body.find('studio-empty-strip').length, body.find('is-making').length], [0, 1]);
+    assert.deepEqual([none(other), coming(other)], [[], ['Prise 2, en cours de création']]);
   } finally {
     other.restore();
   }
@@ -14584,7 +14550,7 @@ test('(0.6.466) a conversation deleted takes its requests (forgetQueue); ■ of 
 
 // Such a take writes in the form. The Bobine waits for the queue of the Studio, greyed with why, free once it is
 // paused.
-test('(0.6.466) no « Générer ensuite » during a take of the Chat or of the Bobine; the Bobine waits', async () => {
+test('(0.6.466) no « Créer ensuite » during a take of the Chat or of the Bobine', async () => {
   const { clip: chatClip, request } = proposalOf({ prompt: 'Un phare dans la tempête' });
   let take = null;
   const chat = await queueStudio({
@@ -14593,7 +14559,7 @@ test('(0.6.466) no « Générer ensuite » during a take of the Chat or of the B
   });
   const held = page => [
     page.go().className.includes('is-next'),
-    page.label().startsWith('Générer ensuite'),
+    page.label().startsWith('Créer ensuite'),
     page.page['studio-kinds'].children.map(tab => tab.disabled),
   ];
   try {
@@ -14641,41 +14607,66 @@ test('(0.6.466) no « Générer ensuite » during a take of the Chat or of the B
         : /^montages\/[^/]+$/.test(route)
           ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
           : undefined;
-  const page = await queueStudio({ runs: [photo] }, montages);
+  // (0.6.461) The models of the bobine: the panel shows its take with the model of its family.
+  const video = ltxBobine();
+  const page = await queueStudio({ runs: [photo], video }, montages);
   try {
     const { body, takes } = page,
-      desk = page.studio.bobine().desk(),
-      create = () => desk.find('bobine-go-main')[0],
-      waits = () => desk.find('bobine-waits').map(line => [line.textContent, line.hidden]);
-    await until(
-      () => desk.find('montage-piece').length === 1 && desk.find('bobine-line-right')[0]?.textContent === 'LTX 2.5',
-    );
-    // A take of the Studio, a request after it: « Créer » waits for the queue, short above it, whole in its bubble.
+      desk = page.studio.bobine().desk();
+    await until(() => desk.find('montage-piece').length === 1);
+    // (0.6.600) The take to create chosen on the timeline, set in the panel of creation: « Créer » there makes it.
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
+    // A take of the Bobine: the form is its own meanwhile; no « Créer ensuite », nothing asked by its keys.
+    body.find('studio-go')[0].onclick();
+    await until(() => takes.length === 1);
+    assert.deepEqual([takes[0].verb, takes[0].args.prompt], ['create_video', 'Il lève les yeux.']);
+    assert.deepEqual(held(page), [false, false, [true, true, true, true]]);
+    page.press();
+    page.keys();
+    await settle();
+    assert.deepEqual([page.tiles(), page.studio.queued(), takes.length], [[], 0, 1]);
+  } finally {
+    page.restore();
+  }
+});
+
+// (0.6.600) A take of the bobine set in the panel while a take of the Studio is made never goes into its queue (it would
+// be made outside the bobine): « Créer » waits, greyed, and says why, as the « Créer » of the bobine did.
+test('(0.6.600) a take of the bobine set in the panel never goes into the queue of the Studio', async () => {
+  const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
+    stored = {
+      schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+      plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Il lève les yeux.' }, from: 0, to: 5, frame: 'fit', volume: 1, photos: { start: { conversationId: 'c0', runId: 'p1', output: 0 } } }],
+      createdAt: '2026-11-20T03:00:00.000Z',
+      updatedAt: '2026-11-20T03:00:00.000Z',
+    },
+    montages = route =>
+      route === 'montages/save'
+        ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
+        : /^montages\/[^/]+\/m1$/.test(route)
+          ? () => stored
+          : /^montages\/[^/]+$/.test(route)
+            ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+            : undefined,
+    video = ltxBobine();
+  const page = await queueStudio({ runs: [photo], video }, montages);
+  try {
+    const { takes } = page,
+      desk = page.studio.bobine().desk();
+    await until(() => desk.find('montage-piece').length === 1);
+    // A take of the Studio, a request after it; then the take of the bobine set in the panel.
     page.type('un phare');
     page.press();
     await until(() => takes.length === 1);
     page.type('un bateau');
     page.press();
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
     page.studio.busyChanged();
-    const why = 'Le Studio a encore 1 demande en file : attendez sa fin, ou arrêtez-la.';
-    assert.deepEqual(
-      [create().disabled, waits(), desk.find('bobine-waits')[0].title, create().dataset.tip],
-      [true, [['Attendez la fin de la file du Studio.', false]], why, why],
-    );
-    // Paused, the queue holds nothing: « Créer » is free.
-    body.find('studio-stop')[0].onclick();
-    await until(() => !page.studio.holds());
-    page.studio.busyChanged();
-    assert.deepEqual([create().disabled, waits()], [false, [['', true]]]);
-    // A take of the Bobine: the form is its own meanwhile; no « Générer ensuite », nothing asked by its keys.
-    body.find('studio-clear')[0].onclick();
-    create().onclick();
-    await until(() => takes.length === 2);
-    assert.deepEqual(held(page), [false, false, [true, true, true, true]]);
+    assert.equal(page.go().disabled, true);
+    assert.match(page.go().title, /1 demande en file : attendez sa fin, ou arrêtez-la\./);
     page.press();
-    page.keys();
     await settle();
-    assert.deepEqual([page.tiles(), page.studio.queued(), takes.length], [[], 0, 2]);
+    assert.deepEqual(page.tiles(), [['En attente 1', 'un bateau']]);
   } finally {
     page.restore();
   }
@@ -14704,14 +14695,14 @@ test('(0.6.466, D7) the page Agrandir while its take is made: « Générer ensui
   const { body, said, takes, restore } = page;
   try {
     await settle();
-    page.mode(0);
-    body.find('studio-rail')[0].find('output-action-upscale')[0].onclick();
+    page.mode('image');
+    body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
     page.press();
     await until(() => takes.length === 1);
     const why = 'Agrandir ne se met pas en file : attendez la fin de la génération en cours.';
     assert.deepEqual(
       [takes[0].verb, page.label(), page.go().disabled, page.go().title],
-      ['upscale', 'Générer ensuite', true, why],
+      ['upscale', 'Créer ensuite', true, why],
     );
     page.press();
     await settle();
@@ -14743,7 +14734,7 @@ test('(0.6.480, queue) a model not on this computer in hand: no « Générer ens
   const why = 'MiniMax H3 Omni n’est pas sur cet ordinateur : téléchargez-le d’abord.',
     under = () => body.find('studio-under')[0].children.map(line => [line.className, line.textContent]);
   try {
-    page.mode(1);
+    page.mode('video');
     page.type('A');
     page.press();
     await until(() => takes.length === 1);
@@ -14752,11 +14743,11 @@ test('(0.6.480, queue) a model not on this computer in hand: no « Générer ens
       page.press();
     }
     // Image in hand meanwhile: « Générer ensuite », greyed with why; pressed, it says it and queues nothing.
-    page.mode(0);
+    page.mode('image');
     page.type('un phare');
     assert.deepEqual(
       [page.label(), page.go().disabled, page.go().title, body.find('studio-get').length],
-      ['Générer ensuite', true, why, 0],
+      ['Créer ensuite', true, why, 0],
     );
     page.press();
     await settle();
@@ -14765,7 +14756,7 @@ test('(0.6.480, queue) a model not on this computer in hand: no « Générer ens
     busy = 'Ouverture de la conversation…';
     page.finish();
     await settle();
-    assert.deepEqual([takes.length, page.label(), body.find('studio-get').length], [1, 'Générer ensuite', 0]);
+    assert.deepEqual([takes.length, page.label(), body.find('studio-get').length], [1, 'Créer ensuite', 0]);
     busy = '';
     await until(() => takes.length === 2);
     // B stopped, C paused: « Télécharger · 17,7 Go » in the glass, what it lacks above it, never « Reprendre » there.
@@ -14794,7 +14785,7 @@ test('(0.6.480, queue) a model not on this computer in hand: no « Générer ens
     await until(() => takes.length === 3);
     assert.deepEqual(
       [page.asks(), page.label(), body.find('studio-get').length],
-      [['A', 'B', 'C'], 'Générer ensuite', 0],
+      [['A', 'B', 'C'], 'Créer ensuite', 0],
     );
     page.finish();
     await until(() => !page.studio.holds());
@@ -14820,7 +14811,7 @@ test('(0.6.480, queue) a request whose model is not here any more: said on its l
     await until(() => takes.length === 1);
     page.type('B');
     page.press();
-    page.mode(1);
+    page.mode('video');
     page.type('C');
     page.press();
     // Krea 2 taken away meanwhile (Paramètres › Modèles): the tools read again say it not on this computer.
@@ -14925,7 +14916,7 @@ test('(0.6.501, queue) emptied under « Télécharger »: what the model lacks i
       under = () => body.find('studio-under')[0].children.map(line => [line.className, line.textContent]),
       get = () => labelOf(body.find('studio-get')[0]);
     try {
-      page.mode(1);
+      page.mode('video');
       page.type('A');
       page.press();
       await until(() => takes.length === 1);
@@ -14933,7 +14924,7 @@ test('(0.6.501, queue) emptied under « Télécharger »: what the model lacks i
         page.type(prompt);
         page.press();
       }
-      page.mode(0);
+      page.mode('image');
       body.find('studio-stop')[0].onclick();
       await until(() => !page.studio.holds());
       await settle();
@@ -14959,7 +14950,7 @@ test('(0.6.501, queue) emptied under « Télécharger »: what the model lacks i
     await until(() => !page.studio.holds());
     await settle();
     page.studio.queueClear('c1');
-    assert.deepEqual([page.tiles(), page.label(), under()], [[], 'Générer', [['studio-error', 'Génération arrêtée.']]]);
+    assert.deepEqual([page.tiles(), page.label(), under()], [[], 'Créer', [['studio-error', 'Génération arrêtée.']]]);
   } finally {
     page.restore();
   }
@@ -15111,8 +15102,9 @@ test('(0.6.501, queue) « × 3 » with boxes, and requests with boxes kept in th
   let seeds;
   try {
     const { body, takes } = first;
-    body.find('studio-tries')[0].onclick();
-    body.find('studio-tries-menu')[0].children[2].onclick();
+    // « 3 » (0.6.600: « + » of « − 1 + » twice).
+    body.find('studio-tries')[0].children[2].onclick();
+    body.find('studio-tries')[0].children[2].onclick();
     body.find('studio-more-pill')[0].onclick();
     const seed = body.find('studio-seed')[0].children[1];
     seed.value = '42';
@@ -15178,7 +15170,7 @@ test('(0.6.501, queue) MOSS Image absent, its boxes posed, a queue paused: nothi
     under = () => body.find('studio-under')[0].children.map(line => [line.className, line.textContent]),
     why = 'MOSS Image n’est pas sur cet ordinateur : téléchargez-le d’abord.';
   try {
-    page.mode(1);
+    page.mode('video');
     page.type('A');
     page.press();
     await until(() => takes.length === 1);
@@ -15187,7 +15179,7 @@ test('(0.6.501, queue) MOSS Image absent, its boxes posed, a queue paused: nothi
     body.find('studio-stop')[0].onclick();
     await until(() => !page.studio.holds());
     await settle();
-    page.mode(0);
+    page.mode('image');
     const chosen = body.find('studio-model-pick')[0];
     chosen.value = 'm';
     chosen.onchange();
@@ -15298,27 +15290,28 @@ const objectTake = {
 };
 const objectTool = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, settings: [] };
 objectTool.size = { width: 1024, height: 1024 };
-test('(0.6.527) an object in the Sortie: its picture, never its GLB; « 3D » in place of a format', async () => {
+// (0.6.600) In the Prises of the page (the Sortie before): the icon of its kind in place of « 3D ».
+test('(0.6.527) an object in the Prises: its picture, never its GLB; the icon of its kind', async () => {
   const picture = { id: 'p', prompt: 'un champignon', outputs: [{ take: 1, originalUrl: '/p.png', width: 1024 }] },
     opened = [],
     image = objectTool;
-  const { body, restore } = await studioPage(
+  const page = await studioPage(
     { create_image: [image] },
     {},
     { runs: [objectTake, picture], viewOutput: record => opened.push(record.id) },
   );
+  const { restore } = page;
   try {
-    const tile = body.find('studio-item').find(item => item.dataset.id === 'o');
-    assert.equal(tile.dataset.media, 'object');
-    const [pick] = tile.find('studio-item-pick'),
-      [shown] = pick.children;
+    const tile = priseOf(page, 'o');
+    assert.deepEqual([tile.dataset.kind, tile.attributes['aria-label']], ['object', 'Prise 4, objet 3D']);
+    const [shown] = tile.find('montage-take-picture')[0].children;
     assert.deepEqual([shown.tag, shown.src], ['img', '/objet.png']);
-    assert.deepEqual(tile.find('studio-item-number').map(item => item.textContent), ['PRISE 4']);
-    assert.deepEqual(tile.find('studio-item-meta').map(item => item.textContent), ['3D']);
-    // Neither « Animer » nor « Prolonger » on it: its bin only. A click opens its window.
-    assert.deepEqual(tile.find('studio-item-main'), []);
-    assert.equal(tile.find('studio-item-del').length, 1);
-    pick.onclick();
+    assert.deepEqual(tile.find('montage-take-number').map(item => item.textContent), ['Prise 4']);
+    assert.deepEqual(tile.find('montage-take-kind')[0].children.map(item => item.glyph), ['cube']);
+    // Neither « Animer » nor « Prolonger » in its menu. « Ouvrir » opens its window.
+    const menu = takeMenuOf(page, 'o');
+    assert.deepEqual(menu.words(), ['Ouvrir', 'Supprimer']);
+    menu.entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['o']);
   } finally {
     restore();
@@ -15339,20 +15332,23 @@ test('(0.6.528) an object is never on the screen of the Studio nor in a case of 
     page = await studioPage({ create_image: [image] }, {}, { runs }),
     { body, notices, restore } = page;
   try {
+    const slot = () => body.find('studio-slot')[0];
+    // Carried into a case of an image, or on the screen: (0.6.600) not carried at all from the Prises (an object goes
+    // on no track: refused there, why in its bubble); the case empty, the screen as it was.
+    let refused = 0;
     const carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {}, types: [] } },
-      tile = () => body.find('studio-item').find(item => item.dataset.id === 'o'),
-      slot = () => body.find('studio-slot')[0];
-    // Carried into a case of an image: refused, the case empty.
-    tile().find('studio-item-pick')[0].ondragstart(carried);
+      tile = priseOf(page, 'o');
+    assert.equal(tile.draggable, false);
+    tile.ondragstart({ ...carried, preventDefault: () => refused++ });
     slot().ondrop(carried);
-    assert.equal(notices.at(-1), 'Un objet 3D ne sert pas d’image.');
-    assert.equal(/is-filled/.test(slot().className), false);
-    // On the screen, or « Afficher dans le Studio » from elsewhere: refused, nothing of the Studio changed.
+    body.find('studio-stage')[0].ondrop(carried);
+    assert.deepEqual(
+      [refused, /is-filled/.test(slot().className), body.find('studio-frame-object').length],
+      [1, false, 0],
+    );
+    // « Afficher dans le Studio » from elsewhere: refused, nothing of the Studio changed.
     // (0.6.555) Its page Objet 3D shows it now; without a model of that page here, refused with why.
     const none = 'Aucun modèle d’objet 3D n’est prêt : ce média ne peut pas être montré dans le Studio.';
-    tile().find('studio-item-pick')[0].ondragstart(carried);
-    body.find('studio-stage')[0].ondrop(carried);
-    assert.equal(notices.at(-1), none);
     notices.length = 0;
     page.studio.show(objectTake);
     assert.deepEqual(notices, [none]);
@@ -15403,12 +15399,13 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
   const { body, asked, restore } = page;
   const go = () => body.find('studio-go')[0],
     carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {}, types: [] } },
+    // (0.6.600) An image carried from the Prises (the Sortie before).
     put = id => {
-      body.find('studio-item').find(item => item.dataset.id === id).find('studio-item-pick')[0].ondragstart(carried);
+      priseOf(page, id).ondragstart(carried);
       body.find('studio-slot')[0].ondrop(carried);
     };
   try {
-    page.mode(3);
+    page.mode('object');
     assert.equal(body.dataset.mode, 'object');
     // Its prompt greyed and empty, why in its bubble (1d); no wand.
     const field = body.find('studio-prompt-field')[0];
@@ -15421,7 +15418,8 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
     assert.ok(body.find('studio-blank')[0].children.some(child => child.glyph === 'cube'));
     assert.match(body.find('studio-frame')[0].className, /is-object/);
     assert.deepEqual([go().disabled, go().title], [true, 'Donnez d’abord une image.']);
-    // « Finesse »: three words, « Normale » to begin with, no figure; nothing of it under « ··· ».
+    // « Finesse »: three words, « Normale » to begin with, no figure; nothing of it under « ··· » (0.6.600: among the
+    // rare lines of the window of the Réglages, where it is with the length).
     const line = () => body.find('studio-detail-line')[0],
       chips = () => line().find('studio-cran');
     assert.equal(line().find('studio-bar-label')[0].textContent, 'Finesse');
@@ -15434,10 +15432,10 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
       ],
     );
     assert.ok(chips().every(chip => !/\d/.test(chip.title)));
-    assert.deepEqual(body.find('studio-rare').flatMap(block => block.find('studio-detail-line')), []);
+    assert.deepEqual(body.find('studio-set-rare').flatMap(block => block.find('studio-detail-line')), []);
     chips()[2].onclick();
     assert.equal(chips()[2].attributes['aria-checked'], 'true');
-    // An image of the Sortie in its case: « Générer » lit. Pressed: its image and its fineness, no prompt.
+    // An image of the Prises in its case: « Créer » lit. Pressed: its image and its fineness, no prompt.
     put('p');
     assert.equal(go().disabled, false);
     await go().onclick();
@@ -15461,7 +15459,17 @@ test('(0.6.555) Objet 3D: no prompt, one image, « Finesse », the object shown;
     assert.equal(shown.children[0].src, '/objet.png');
     assert.match(body.find('studio-frame')[0].className, /has-result/);
     assert.equal(body.find('studio-frame-label')[0].textContent, 'PRISE 4');
-    assert.deepEqual(body.find('studio-rail'), [], 'no actions in a column beside an object');
+    // (0.6.600) Under it, « Recentrer la vue » and « Tourner tout seul », waiting for its viewer; no action of a take.
+    const [turns] = body.find('studio-object-tools');
+    assert.deepEqual(
+      turns.children.map(button => [button.attributes['aria-label'], button.disabled]),
+      [
+        ['Recentrer la vue', true],
+        ['Tourner tout seul', true],
+      ],
+    );
+    const acts = body.find('studio-bar-acts')[0].find('output-action');
+    assert.ok(acts.every(button => !/output-action-/.test(button.className)));
   } finally {
     restore();
   }

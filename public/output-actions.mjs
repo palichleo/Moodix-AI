@@ -42,6 +42,17 @@ const ACTIONS = [
     missing: () => 'Aucun modèle ne sait changer la caméra d’une vidéo.',
   },
   {
+    // (0.6.600, his choice 13 of 04/12) An image seen from elsewhere: under the screen of the Studio only (`rail`), the
+    // page Image with Qwen Image Edit, the image to modify and the camera open. Greyed with why when no model turns the
+    // view here (`refuse` of the Studio).
+    id: 'reangle',
+    label: 'Changer la caméra',
+    tip: 'Changer la caméra : la même image, vue d’un autre angle',
+    icon: 'camera',
+    media: ['image'],
+    rail: true,
+  },
+  {
     id: 'interpolate',
     verb: 'interpolate',
     label: 'Interpoler',
@@ -122,6 +133,9 @@ export function outputActions({
   greyable = null,
   onGreyed = null,
   held = () => '',
+  // (0.6.600) Why an action without a verb of the server cannot be pressed now ('' when it can): its reason in its
+  // bubble.
+  refuse = () => '',
 }) {
   let available = null,
     loaded = 0,
@@ -169,7 +183,7 @@ export function outputActions({
       // bubble: only one greyed says why in its own.
       if (!rail) button.title = tipOf(action);
       button.append(icon(action.icon), node('span', '', rail ? (action.name ?? action.label) : action.label));
-      const refused = action.refused?.[media];
+      const refused = action.refused?.[media] || (action.verb ? '' : refuse(action.id, record));
       if (refused) {
         button.disabled = true;
         button.title = rail ? refused : tipOf(action, refused);

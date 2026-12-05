@@ -106,6 +106,20 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
     HELD_WORDS,
     // The miniature of the chat (0.6.81): no work here, it shows nothing (unless a test gives its own).
     setupMiniature: () => miniature ?? { element: null, work: null, running: false, begin() {}, end() {}, take() {}, place() {}, forget() {} },
+    // (0.6.602) The pill of the conversation and its small window (conversation-corner.mjs).
+    setupPill: () => ({ element: $('agent-open'), show() {} }),
+    setupConvWindow: () => ({ place() {}, box: () => null }),
+    pillView: () => ({ state: 'rest', text: '', fraction: null }),
+    lookedWords: () => '',
+    markTakes: body => body,
+    dictatedText: () => '',
+    takeMark: () => '',
+    DONE_MS: 1000,
+    TIP: '',
+    TIP_KEY: 'moodix.dictation.atelierTip',
+    setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
+    setupRemarks: () => ({ element: $('remarks'), answer() {} }),
+    setupChoice: () => ({ element: $('choice'), answer() {} }),
     // What the page finds of a creation made while no page followed it (0.6.82): nothing here.
     setupTakeRecovery: () => ({
       waiting: () => new Set(),

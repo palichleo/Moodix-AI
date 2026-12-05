@@ -444,16 +444,17 @@ test('in the conversation of its work, its Chat as its Studio, the miniature nev
 });
 
 test('(0.6.200) the page puts the miniature as its pill on the Bobine, as the user keeps it everywhere else', () => {
+  // (0.6.600) The Bobine is under the Studio, one page: the pill is the Studio's.
   const { mini, state, sync } = shownPage(),
     folded = () => mini.element.classList.contains('is-folded');
   state.work = { ...WORK };
   mini.begin(WORK);
   mini.take({ type: 'start', request: { workflowName: 'Krea 2', autoAllow: true } });
   state.conversationId = 'b2222222-2222-4222-8222-222222222222';
-  state.view = 'bobine';
+  state.view = 'studio';
   sync();
   assert.deepEqual([mini.element.hidden, folded()], [false, true]);
-  for (const view of ['library', 'chat', 'studio']) {
+  for (const view of ['library', 'chat']) {
     state.view = view;
     sync();
     assert.deepEqual([mini.element.hidden, folded()], [false, false], view);
@@ -777,17 +778,15 @@ test('(0.6.501) its line in the Studio: « Reprendre » in it, never over the se
   assert.equal(bottom(), '193px');
 });
 
-test('(0.6.478) the page puts the queue under the settings of its Studio, over the input of a narrow Chat', () => {
-  const docked = { left: 1148, width: 268, bottom: 200, room: 240, over: 380 },
-    form = { getBoundingClientRect: () => ({ width: 760, right: 964, top: 575 }) },
+test('(0.6.478, 0.6.600) the page puts the queue as its pill in its Studio, over the input of a narrow Chat', () => {
+  // (0.6.600) The settings it lay under are gone (the Studio and the Bobine are one page): its pill there, in its
+  // corner.
+  const form = { getBoundingClientRect: () => ({ width: 760, right: 964, top: 575 }) },
     screen = { clientWidth: 1168, clientHeight: 788 },
     told = [];
   let parts = [queuePart()];
   const { mini, part, state, sync } = shownPage({
-    studio: {
-      queueView: options => (told.push(options.docked), parts),
-      queueDock: () => docked,
-    },
+    studio: { queueView: options => (told.push(options.docked), parts) },
     elements: { 'chat-form': form },
     page: { body: { dataset: {} }, documentElement: screen },
   });
@@ -795,10 +794,10 @@ test('(0.6.478) the page puts the queue under the settings of its Studio, over t
     mini.element.hidden,
     ...['has-now', 'is-docked', 'is-raised', 'is-folded'].filter(name => mini.element.classList.contains(name)),
   ];
-  // Its Studio: the list alone, under the settings (and told so: « Reprendre » is its button's there).
+  // Its Studio: the list alone, as its pill (and told so: « Reprendre » is its button's there).
   state.view = 'studio';
   sync();
-  assert.deepEqual([where(), told.at(-1), part('work-mini-queue-back')], [[false, 'is-docked'], true, null]);
+  assert.deepEqual([where(), told.at(-1), part('work-mini-queue-back')], [[false, 'is-folded'], true, null]);
   // Its Chat at 1168 px: its pill over the input (open, it covered its end); at 1440 px, in its corner.
   state.view = 'chat';
   sync();

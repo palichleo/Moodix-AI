@@ -170,8 +170,13 @@ test('the interface names its places in French: Chat, Studio, Bobine, Archives; 
   // « Pellicule » in the texts only (0.6.0): the routes, the modules and the data keep « library ».
   assert.match(html, /id="chat-open"[^>]*>Chat<\/button>/);
   assert.match(html, /id="studio-open"[^>]*>Studio<\/button>/);
-  // (0.6.148) « Bobine » (ex-Montage) beside the Studio, « Archives » (ex-Pellicule).
-  assert.match(html, /id="bobine-open"[^>]*>Bobine<\/button>/);
+  // (0.6.148) « Bobine » (ex-Montage) beside the Studio, « Archives » (ex-Pellicule). (0.6.600) The Bobine under the
+  // Studio, one page: named there, no tab of its own.
+  assert.match(
+    html,
+    /<section id="atelier" [^>]*aria-label="Studio"[^>]*><section id="bobine-view" [^>]*aria-label="Bobine">/,
+  );
+  assert.doesNotMatch(html, /id="bobine-open"/);
   assert.match(html, /id="library-open"[^>]*>Archives<\/button>/);
   assert.doesNotMatch(html, />(Pellicule|Montage)</);
   assert.doesNotMatch(html, />Bibliothèque</);

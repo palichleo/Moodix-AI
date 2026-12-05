@@ -24815,3 +24815,1980 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   color: var(--text-3);
   opacity: 0.45;
 }
+
+/* --------------------------------------------------------------- (0.6.600) Studio et Bobine réunis : une seule page */
+/* La page « Studio » (canvas « Moodix — Studio et Bobine réunis », planches PlanVideo à Plan3D) : en haut le fil,
+   à gauche le panneau de création, au milieu l'écran, à droite les Prises ; en bas la bobine, sur toute la largeur. Le
+   Studio (studio.mjs) et la Bobine (montage.mjs) gardent leurs blocs : #studio-view et #bobine-view n’ont plus de boîte
+   (display: contents), leurs bureaux sont des sous-grilles de celle-ci. Rien ne change de place d'un type à l'autre. */
+#atelier {
+  --atelier-side: 300px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--atelier-side) minmax(0, 1fr) var(--atelier-side);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  padding: 0 var(--pad) 14px;
+}
+#atelier[hidden] {
+  display: none;
+}
+@media (min-width: 1700px) {
+  #atelier {
+    --atelier-side: 340px;
+  }
+}
+@media (max-width: 1200px) {
+  #atelier {
+    --atelier-side: 272px;
+  }
+}
+#atelier > #bobine-view,
+#atelier > #studio-view,
+#atelier #bobine-body,
+#atelier #studio-body {
+  display: contents;
+}
+#atelier > #studio-view > #studio-kinds {
+  display: none;
+}
+#atelier .bobine-head {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-height: 40px;
+  gap: 10px;
+}
+#atelier .atelier-agent {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+#atelier .atelier-agent:empty {
+  display: none;
+}
+/* La bobine : sa grille épouse celle de la page, ses blocs à leur place (Prises, écran de la bobine, timeline) ;
+   elle laisse passer le pointeur hors d'eux, vers le panneau de création et l'écran d'une prise. */
+#atelier #bobine-view .bobine-desk {
+  grid-area: 2 / 1 / 4 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+  grid-template-areas: none;
+  gap: inherit;
+  width: auto;
+  min-height: 0;
+  pointer-events: none;
+}
+#atelier #bobine-view .bobine-desk > * {
+  pointer-events: auto;
+}
+#atelier #bobine-view .bobine-desk > .montage-takes {
+  grid-area: 1 / 3 / 2 / 4;
+}
+#atelier #bobine-view .bobine-desk > .montage-screen {
+  grid-area: 1 / 2 / 2 / 3;
+}
+#atelier #bobine-view .bobine-desk > .montage-timeline {
+  grid-area: 2 / 1 / 3 / -1;
+}
+#atelier #studio-view .studio-desk {
+  grid-area: 2 / 1 / 3 / 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: none;
+  gap: inherit;
+  min-height: 0;
+  align-content: stretch;
+}
+#atelier #studio-view .studio-desk > .studio-block.is-input {
+  grid-area: 1 / 1 / 2 / 2;
+}
+#atelier #studio-view .studio-desk > .studio-block.is-preview {
+  grid-area: 1 / 2 / 2 / 3;
+}
+/* Ce qui tient la place du bureau du Studio (son squelette, un message, « Studio occupé ») : à gauche et au milieu. */
+#atelier #studio-body > :not(.studio-desk) {
+  grid-area: 2 / 1 / 3 / 3;
+  min-height: 0;
+  overflow: auto;
+}
+/* Les deux écrans au même endroit : celui d'une prise, ou celui de la bobine (studio.mjs, sayScreen). */
+#atelier[data-screen='reel'] #studio-view .studio-block.is-preview,
+#atelier:not([data-screen='reel']) #bobine-view .montage-screen {
+  visibility: hidden;
+}
+/* Les blocs du Studio, du même verre que ceux de la Bobine. */
+#atelier #studio-view .studio-block {
+  min-height: 0;
+  border: 1px solid rgba(238, 232, 222, 0.07);
+  border-radius: 12px;
+  background: rgba(18, 17, 22, 0.66);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+}
+body[data-view='studio'][data-chat='open'] #atelier {
+  filter: blur(8px);
+  opacity: 0.55;
+  transform: scale(0.985);
+}
+:root body[data-view='studio']:has(#atelier[data-screen='reel']) .room-reel {
+  display: block;
+}
+:root body[data-view='studio']:has(#atelier[data-screen='reel']) :is(.room-veil, .room-glow, .room-iris) {
+  display: none;
+}
+
+/* --- Le panneau de création, sans onglet ni titre, sur toute la hauteur */
+#atelier #studio-view .studio-block.is-input > .studio-block-body {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: hidden;
+}
+#atelier #studio-view .studio-block.is-input #studio-kinds {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(238, 232, 222, 0.04);
+}
+#atelier #studio-view #studio-kinds .kind-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+#atelier #studio-view #studio-kinds .kind-tab svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
+  display: inline;
+  font: 400 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ink);
+}
+#atelier #studio-view #studio-kinds .kind-tab:hover:enabled {
+  color: var(--ink);
+}
+/* La ligne : [lien vers la bobine] [Réglages] … [modèle ⌄]. Rien n'y est coupé par « … ». */
+#atelier #studio-view .studio-create-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+#atelier #studio-view .studio-create-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+#atelier #studio-view .studio-settings-pick,
+#atelier #studio-view .studio-look-back {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-settings-pick svg,
+#atelier #studio-view .studio-look-back svg {
+  width: 17px;
+  height: 17px;
+}
+#atelier #studio-view .studio-settings-pick:hover,
+#atelier #studio-view .studio-settings-pick.is-open,
+#atelier #studio-view .studio-look-back:hover:enabled {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ink);
+}
+#atelier #studio-view .studio-settings-pick.is-lit {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--accent);
+}
+#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick,
+#atelier #studio-view .studio-create-line .studio-model-name {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: 30px;
+  min-height: 0;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#atelier #studio-view .studio-create-line .studio-model-name {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+#atelier #studio-view .studio-create-line button.glass-select.studio-model-pick:hover:enabled {
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--ink);
+}
+#atelier #studio-view .studio-create-line :is(.studio-model-pick, .studio-model-name).is-absent {
+  color: var(--amber, #d9a24a);
+}
+/* La petite fenêtre des réglages, par-dessus le panneau, sous son icône (studio.mjs, showMore). */
+#atelier #studio-view .studio-settings-window {
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  min-width: 240px;
+  overflow: auto;
+  padding: 10px 12px 12px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 12px;
+  /* (Opaque, comme tout menu qui s'ouvre par-dessus du texte : reference-maquettes.md.) */
+  background: #121116;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
+}
+#atelier #studio-view .studio-settings-window .studio-rare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  grid-template-columns: none;
+}
+#atelier #studio-view .studio-settings-window .studio-set-block {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#atelier #studio-view .studio-settings-top {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px -6px 2px 0;
+}
+/* Le prompt prend la place libre ; à son pied, le micro et « Améliorer le prompt », puis « − 1 + » et « Créer ». */
+#atelier #studio-view .studio-block.is-input .studio-prompt-field {
+  flex: 1 1 auto;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--field-line);
+  border-radius: 10px;
+  background: var(--field);
+  overflow: hidden;
+}
+#atelier #studio-view .studio-block.is-input .studio-prompt-field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--field-line));
+}
+#atelier #studio-view .studio-block.is-input .studio-prompt-field > textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 10px 12px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  font: 400 14px/1.5 var(--font-ui);
+}
+#atelier #studio-view .studio-prompt-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px 8px;
+}
+#atelier #studio-view .studio-prompt-foot .studio-enrich {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  inset: auto;
+}
+#atelier #studio-view .studio-prompt-foot .studio-enrich button {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+}
+/* La bande de la dictée au-dessus du pied, à gauche ; le texte remonte pour ne pas passer dessous. */
+#atelier #studio-view .studio-prompt-field > .dictation-strip.in-studio {
+  left: 12px;
+  bottom: 50px;
+}
+#atelier #studio-view .studio-block.is-input .studio-prompt-field.is-dictating > textarea {
+  padding-bottom: 32px;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-group,
+#atelier #studio-view .studio-prompt-foot .studio-go-group:not(.is-checking) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+  height: auto;
+  overflow: visible;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-group.is-checking {
+  width: 100%;
+}
+#atelier #studio-view .studio-tries {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 2px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: none;
+}
+#atelier #studio-view .studio-tries-step {
+  width: 24px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-tries-step svg {
+  width: 12px;
+  height: 12px;
+}
+#atelier #studio-view .studio-tries-step:hover:enabled {
+  color: var(--ink);
+}
+#atelier #studio-view .studio-tries-step:disabled,
+#atelier #studio-view .studio-tries-step[aria-disabled='true'] {
+  color: var(--text-3);
+}
+#atelier #studio-view .studio-tries-count {
+  min-width: 14px;
+  text-align: center;
+  font: 400 13px/1 var(--font-mono);
+  color: var(--ink);
+}
+/* « Créer » : le bouton clair, son mot seul. */
+#atelier #studio-view .studio-prompt-foot .studio-go-glass {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  overflow: hidden;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go {
+  position: relative;
+  min-width: 72px;
+  height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #eee8de;
+  color: #121116;
+  font: 500 14px/1 var(--font-ui);
+  box-shadow: none;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go svg {
+  display: none;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go .studio-go-label {
+  position: relative;
+  z-index: 1;
+  color: inherit;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go:hover:enabled {
+  background: #fffaf1;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go:disabled,
+#atelier #studio-view .studio-prompt-foot .studio-go-glass > .studio-go[aria-disabled='true'] {
+  background: rgba(238, 232, 222, 0.16);
+  color: var(--text-2);
+}
+/* Pendant une création : le bouton est la barre qui se remplit, « Arrêter » à sa droite après un filet. */
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-working {
+  background: rgba(238, 232, 222, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass.is-working > .studio-go {
+  background: transparent;
+  color: var(--ink);
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass .studio-go-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--studio-progress, 0) * 100%);
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: inherit;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass:not(.is-working) .studio-go-bar {
+  display: none;
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass .studio-go-rule {
+  width: 1px;
+  margin: 7px 0;
+  background: rgba(238, 232, 222, 0.16);
+}
+#atelier #studio-view .studio-prompt-foot .studio-go-glass .studio-stop,
+#atelier #studio-view .studio-prompt-foot .studio-go-glass .studio-clear {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+/* Les pièces, puis la Caméra, sous le prompt ; leur place ne bouge pas. */
+#atelier #studio-view .studio-block.is-input .studio-inputs {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+#atelier #studio-view .studio-block.is-input .studio-plateau {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#atelier #studio-view .studio-block.is-input .studio-camera-block {
+  margin: 0;
+}
+
+/* --- L'écran : l'étiquette sur l'image, « Revenir à la bobine » en haut à droite, sa barre dessous */
+#atelier #studio-view .studio-block.is-preview {
+  align-items: stretch;
+}
+#atelier #studio-view .studio-block.is-preview > .studio-block-body {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 10px 12px 0;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 10px;
+  background: #0a090c;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen-head {
+  position: absolute;
+  z-index: 4;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 340px);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen-head > * {
+  pointer-events: auto;
+}
+/* La tête et le coin sur une rangée en haut de l'écran : le résumé de Moodix AI au milieu de la place laissée à gauche
+   du coin, jamais dessous. */
+#atelier #studio-view .studio-screen-top {
+  position: absolute;
+  z-index: 5;
+  top: 18px;
+  right: 22px;
+  left: 22px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  pointer-events: none;
+}
+#atelier #studio-view .studio-screen-top > * {
+  pointer-events: auto;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen-top > .studio-screen-head {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  transform: none;
+  pointer-events: none;
+}
+#atelier #studio-view .studio-screen-top > .studio-screen-corner {
+  position: static;
+  flex: none;
+  margin-left: auto;
+}
+#atelier .studio-screen-corner,
+#atelier .montage-screen-corner {
+  position: absolute;
+  z-index: 5;
+  top: 18px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#atelier :is(.studio-to-reel, .montage-back) {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(12, 11, 14, 0.6);
+  color: var(--ink);
+  font: 400 12.5px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#atelier :is(.studio-to-reel, .montage-back) svg {
+  width: 14px;
+  height: 14px;
+}
+#atelier :is(.studio-to-reel, .montage-back):hover {
+  background: rgba(238, 232, 222, 0.12);
+}
+#atelier .montage-back[hidden] {
+  display: none;
+}
+#atelier #studio-view .studio-under {
+  position: absolute;
+  z-index: 4;
+  left: 24px;
+  right: 24px;
+  bottom: 56px;
+  height: auto;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+#atelier #studio-view .studio-under > * {
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(12, 11, 14, 0.82);
+  pointer-events: auto;
+}
+#atelier #studio-view .studio-screen-bar {
+  flex: none;
+  height: 46px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+#atelier #studio-view .studio-bar-acts {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+#atelier #studio-view .studio-bar-acts .output-actions {
+  position: static;
+  display: flex;
+  flex-direction: row;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  width: auto;
+  height: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+#atelier #studio-view .studio-bar-acts .output-action {
+  width: 32px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-bar-acts .output-action > span {
+  display: none;
+}
+#atelier #studio-view .studio-bar-acts .output-action svg {
+  width: 17px;
+  height: 17px;
+}
+#atelier #studio-view .studio-bar-acts .output-action:hover:enabled,
+#atelier #studio-view .studio-bar-acts .output-action.is-on {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ink);
+}
+/* « Comparer » enfoncé : son icône à l'accent, comme dans la colonne d'actions d'avant. */
+#atelier #studio-view .studio-bar-acts .output-action-compare[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--accent);
+}
+#atelier #studio-view .studio-bar-acts .output-action:disabled,
+#atelier #studio-view .studio-bar-acts .output-action[aria-disabled='true'] {
+  color: var(--text-3);
+}
+#atelier #studio-view .studio-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#atelier #studio-view .studio-transport-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#atelier #studio-view .studio-times {
+  font: 400 13px/1 var(--font-mono);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+#atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) svg {
+  width: 14px;
+  height: 14px;
+}
+#atelier #studio-view .studio-transport .studio-play {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(238, 232, 222, 0.24);
+  border-radius: 50%;
+  background: rgba(238, 232, 222, 0.06);
+  color: var(--ink);
+}
+#atelier #studio-view .studio-transport .studio-play svg {
+  width: 14px;
+  height: 14px;
+}
+#atelier #studio-view .studio-transport button:hover {
+  color: var(--ink);
+}
+#atelier #studio-view .studio-tools {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#atelier #studio-view .studio-tools button.glass-select {
+  width: auto;
+  height: 28px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(238, 232, 222, 0.06);
+  box-shadow: none;
+  color: var(--text-1);
+  font: 400 12.5px/1 var(--font-mono);
+}
+#atelier #studio-view .studio-tools button.glass-select:disabled {
+  color: var(--text-3);
+}
+#atelier #studio-view .studio-tools .studio-full {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-tools .studio-full svg {
+  width: 15px;
+  height: 15px;
+}
+/* La position d'un clip ou d'un son, au pied du cadre : un trait fin qu'on glisse. */
+#atelier #studio-view .studio-seek {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  width: auto;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.85;
+}
+#atelier #studio-view .studio-seek::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.22);
+}
+#atelier #studio-view .studio-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #eee8de;
+}
+#atelier #studio-view .studio-frame-sound {
+  position: absolute;
+  inset: 0;
+}
+#atelier #studio-view .studio-frame-sound > audio {
+  display: none;
+}
+
+/* --- À droite, les Prises : recherche, grille ⇄ liste, « Tout ⌄ » ; chaque prise, un aperçu, « PRISE n », son icône */
+#atelier #bobine-view .montage-sort {
+  width: auto;
+  gap: 4px;
+  padding: 0 6px 0 8px;
+  font: 400 12.5px/1 var(--font-ui);
+  color: var(--text-1);
+  flex-direction: row-reverse;
+}
+#atelier #bobine-view .montage-sort svg {
+  width: 12px;
+  height: 12px;
+}
+#atelier #bobine-view .montage-sort.is-open svg {
+  transform: rotate(180deg);
+}
+#atelier #bobine-view .montage-filters[hidden] {
+  display: none;
+}
+#atelier #bobine-view .montage-take-foot .montage-take-kind {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-2);
+}
+#atelier #bobine-view .montage-take-foot .montage-take-kind svg {
+  width: 13px;
+  height: 13px;
+}
+#atelier #bobine-view .montage-take[data-kind='music'] .montage-take-picture,
+#atelier #bobine-view .montage-take[data-kind='effects'] .montage-take-picture {
+  background: rgba(238, 232, 222, 0.05);
+}
+#atelier #bobine-view .montage-take.is-coming .montage-take-flux {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, rgb(95, 154, 74), rgb(200, 166, 64), rgb(74, 95, 208), rgb(154, 74, 192));
+  filter: blur(8px);
+  opacity: 0.85;
+}
+#atelier #bobine-view .montage-take.is-coming .montage-take-picture {
+  position: relative;
+  overflow: hidden;
+}
+/* La liste : l'aperçu à gauche, « PRISE n » et l'icône à droite, sur une ligne. */
+#atelier #bobine-view .montage-grid[data-layout='list'] .montage-take {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#atelier #bobine-view .montage-grid[data-layout='list'] .montage-take-foot {
+  position: static;
+  align-self: center;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 0;
+  background: none;
+}
+/* Le menu d'une prise (un clic droit) : nos listes de verre. */
+.studio-take-menu {
+  min-width: 190px;
+}
+.studio-take-menu .glass-menu-item.is-danger {
+  color: var(--danger, #e08a7a);
+}
+/* « Supprimer la prise 9 ? » dans le menu : dans son verre, ✕ pour la garder, la corbeille pour l'enlever (le menu
+   s'ouvre dans les Prises, hors de #studio-view). */
+/* (Sa phrase entière y tient : pas la forme courte des petites tuiles.) */
+.studio-take-menu .studio-confirm-brief {
+  display: none;
+}
+.studio-take-menu .studio-item-confirm {
+  position: static;
+  inset: auto;
+  padding: 10px 8px 8px;
+  border-radius: 0;
+  background: none;
+}
+.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+}
+.studio-take-menu .studio-confirm-no {
+  background: #1c1f26;
+  color: var(--text-1);
+}
+.studio-take-menu .studio-confirm-yes {
+  background: #eceef2;
+  color: #0b0c0f;
+}
+.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) svg {
+  width: 12px;
+  height: 12px;
+}
+.studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes):focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+
+/* --- L'écran de la bobine : « BOBINE · PRISE 65 » en haut à gauche, « Revenir à l'image 183 » en haut à droite */
+#atelier #bobine-view .montage-screen .montage-stage {
+  position: relative;
+}
+#atelier #bobine-view .montage-frame-tag {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 12px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(12, 11, 14, 0.66);
+  font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+#atelier #bobine-view .montage-screen-corner {
+  top: 10px;
+  right: 12px;
+}
+
+/* --- En bas, la bobine : la piste Images garde ses 40 px ; Vidéo et Audio se resserrent */
+#atelier #bobine-view .bobine-desk,
+#atelier #bobine-view .bobine-desk[data-audio='1'] {
+  --line-h: auto;
+}
+#atelier #bobine-view .bobine-rule-row {
+  height: 26px;
+}
+#atelier #bobine-view .montage-track,
+#atelier #bobine-view .montage-track[data-track='plans'] {
+  height: 34px;
+}
+#atelier #bobine-view .montage-track[data-track='photos'] {
+  height: 40px;
+}
+#atelier #bobine-view .montage-track[data-track='plans'] {
+  height: 66px;
+}
+#atelier #bobine-view .montage-piece {
+  top: 3px;
+  height: 60px;
+}
+#atelier #bobine-view .montage-piece:not(.is-sound, .is-todo) {
+  background-size: auto 44px;
+}
+#atelier #bobine-view .montage-piece-frames {
+  height: 44px;
+}
+#atelier #bobine-view .montage-piece-frame {
+  width: 44px;
+  height: 44px;
+}
+#atelier #bobine-view .montage-piece-wave {
+  height: 16px;
+}
+#atelier #bobine-view .montage-piece.is-sound,
+#atelier #bobine-view .montage-track:not([data-track='plans']) .bobine-drop {
+  top: 3px;
+  height: 28px;
+}
+/* « Moodix AI », en haut à gauche de la page jusqu'à ce que la conversation y ait sa pastille (étape 2). */
+#atelier .atelier-agent .studio-agent {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 10px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 10px;
+  background: rgba(12, 11, 14, 0.4);
+  color: var(--text-1);
+  font: 500 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+#atelier .atelier-agent .studio-agent :is(svg, .eclipse) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+#atelier .atelier-agent .studio-agent .eclipse-ring {
+  stroke-opacity: 0.7;
+  stroke-width: 1.3px;
+}
+#atelier .atelier-agent .studio-agent-word {
+  display: inline;
+  white-space: nowrap;
+}
+#atelier .atelier-agent .studio-agent:is(:hover, :focus-visible) {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ink);
+}
+#atelier .atelier-agent .studio-agent[data-unread='true'] {
+  box-shadow: 0 0 16px rgba(236, 238, 242, 0.35);
+}
+#atelier .atelier-agent .studio-agent-light {
+  left: 10px;
+  right: 10px;
+  height: 1.5px;
+}
+#atelier #bobine-view .bobine-panel-tool.montage-sort {
+  display: inline-flex;
+  align-items: center;
+}
+/* (0.6.600) Ce que les requêtes de conteneur « studio » réglaient aux grandes largeurs (#studio-view sans boîte) :
+   les deux blocs sur toute la hauteur de leur rangée, l'écran qui prend la place libre. */
+#atelier #studio-view .studio-desk > .studio-block {
+  align-self: stretch;
+  min-height: 0;
+  max-height: none;
+}
+#atelier #studio-view .studio-block.is-input {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#atelier #studio-view .studio-block.is-input > .studio-block-body {
+  flex: 1 1 auto;
+}
+#atelier #studio-view .studio-block.is-preview {
+  overflow: hidden;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-self: stretch;
+}
+#atelier #studio-view .studio-stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 100px;
+  overflow: hidden;
+}
+/* (0.6.600) La demande à Moodix AI et l'Éclipse au milieu du fil (jusqu'à l'étape 2) ; ce qui est posé, dessous. */
+/* (div : la question « Supprimer « … » ? » du fil porte aussi la classe bobine-ask.) */
+#atelier .bobine-fil div.bobine-ask {
+  position: relative;
+  flex: 0 1 420px;
+  min-width: 160px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#atelier .bobine-fil .bobine-ask-stack {
+  display: block;
+}
+#atelier .bobine-fil .bobine-ask-answer {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 10px;
+  background: #121116;
+}
+#atelier .bobine-fil .bobine-ask-field {
+  align-items: center;
+  min-height: 34px;
+  max-height: 34px;
+  padding: 2px 4px 2px 12px;
+  overflow: hidden;
+}
+#atelier .bobine-fil textarea.bobine-ask-words {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  min-height: 0;
+  max-height: 28px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  font: 400 13px/20px var(--font-ui);
+  color: var(--ink);
+  resize: none;
+  outline: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#atelier .bobine-fil textarea.bobine-ask-words::placeholder {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+#atelier .bobine-fil textarea.bobine-ask-words:disabled {
+  opacity: 0.5;
+}
+#atelier .bobine-fil .bobine-write {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+}
+#atelier .bobine-fil .bobine-write svg {
+  width: 18px;
+  height: 18px;
+}
+#atelier .bobine-fil .bobine-write:hover:enabled {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--ink);
+}
+#atelier .bobine-fil .bobine-write:disabled {
+  opacity: 0.45;
+}
+/* Le lien d'une prise de la bobine réglée à gauche : « ↳ Suite de la 86 » et sa croix. */
+#atelier #studio-view .studio-reel-link {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(238, 232, 222, 0.06);
+}
+#atelier #studio-view .studio-reel-link-go {
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 500 12px/1 var(--font-mono);
+  white-space: nowrap;
+}
+#atelier #studio-view .studio-reel-link-free {
+  width: 22px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+#atelier #studio-view .studio-reel-link-free svg {
+  width: 11px;
+  height: 11px;
+}
+#atelier #studio-view .studio-reel-link-free:hover:enabled {
+  color: var(--ink);
+}
+#atelier #studio-view .studio-reel-choice .studio-tries-step {
+  width: auto;
+  min-width: 24px;
+  padding: 0 6px;
+  font: 400 13px/1 var(--font-mono);
+}
+#atelier #studio-view .studio-reel-choice .studio-tries-step.is-on {
+  border-radius: 6px;
+  background: rgba(238, 232, 222, 0.12);
+  color: var(--ink);
+}
+/* (0.6.600, lot 5) Un son à créer sur la piste Audio : en pointillés, « SON À CRÉER », son texte et sa durée. */
+#atelier #bobine-view .montage-piece.is-sound-todo {
+  border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.05) 0 6px, transparent 6px 12px);
+}
+#atelier #bobine-view .montage-piece.is-sound-todo .montage-piece-name {
+  font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+#atelier #bobine-view .montage-piece.is-sound-todo .montage-piece-kind {
+  position: absolute;
+  left: 110px;
+  right: 60px;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: hidden;
+  font: 400 12px/1.2 var(--font-ui);
+  color: var(--text-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#atelier #bobine-view .montage-piece.is-sound-todo.is-failed {
+  border-color: var(--alert);
+}
+#atelier #bobine-view .montage-piece.is-sound-todo[aria-pressed='true'] {
+  border-style: solid;
+}
+/* (0.6.600) Rien n'est coupé par « … » dans la ligne du modèle : trop longue avec le lien d'une prise de la bobine, le
+   modèle passe à la ligne suivante, à droite. */
+#atelier #studio-view .studio-create-line {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+#atelier #studio-view .studio-create-line > :last-child {
+  margin-left: auto;
+}
+#atelier #studio-view .studio-create-line .glass-select-text {
+  overflow: visible;
+  text-overflow: clip;
+}
+#atelier #studio-view .studio-create-left {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+/* (0.6.600) L'image | la maquette de LTX 2.5, côte à côte à gauche de « Revenir à la bobine ». */
+#atelier #studio-view .studio-screen-corner .maquette-vue {
+  position: static;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  inset: auto;
+}
+/* (0.6.600) Le nom de la bobine n'est pas coupé : la demande à Moodix AI lui laisse sa place. */
+#atelier .bobine-fil button.montage-pick.glass-select {
+  flex: 0 0 auto;
+  max-width: none;
+}
+#atelier .bobine-fil .glass-select-text {
+  overflow: visible;
+  text-overflow: clip;
+}
+/* (0.6.600) Une prise à créer à 60 px de haut : son texte sur deux lignes, à gauche de son modèle. */
+#atelier #bobine-view .montage-piece.is-todo:not(.is-sound-todo) > .montage-piece-kind {
+  top: 20px;
+  right: 62px;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 1.25;
+}
+#atelier #bobine-view .montage-piece-model {
+  bottom: 6px;
+  max-width: 54px;
+}
+/* (0.6.600, PlanVideo) Les noms des pistes, une petite icône devant. */
+#atelier #bobine-view .montage-track-name {
+  gap: 8px;
+}
+#atelier #bobine-view .montage-track-name svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.8;
+}
+/* --------------------------------------------------------- (0.6.602) l'atelier, étape 2 : la conversation partout */
+/* La pastille de la conversation et la dictée, en haut à gauche du Studio et des Archives (jamais dans le Chat) ; la
+   petite fenêtre qu'elle ouvre est le chat de la conversation posé sur la page (planches ConvPastille, PastilleEtats,
+   DicteeSimple, Invites). */
+.conv-corner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.conv-pill,
+.conv-dictate,
+.conv-dictate-cancel {
+  box-sizing: border-box;
+  height: 34px;
+  min-height: 0;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 10px;
+  background: rgba(16, 15, 20, 0.6);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.conv-pill {
+  gap: 8px;
+  max-width: 300px;
+  padding: 0 12px;
+  font: 400 13px/1 var(--font-ui);
+  white-space: nowrap;
+}
+.conv-pill:hover,
+.conv-dictate:hover:enabled,
+.conv-dictate-cancel:hover {
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--ink);
+}
+:is(.conv-pill, .conv-dictate, .conv-dictate-cancel, .conv-tip-ok, .conv-title, .conv-tool):focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.conv-pill-icon {
+  display: inline-flex;
+  flex: none;
+}
+.conv-pill-icon svg,
+.conv-dictate svg,
+.conv-dictate-cancel svg {
+  width: 15px;
+  height: 15px;
+}
+.conv-pill-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Elle travaille : un petit rond qui se remplit (rien ne tourne). */
+.conv-pill-ring {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ink) calc(var(--fill, 0.25) * 360deg), rgba(238, 232, 222, 0.18) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+}
+.conv-pill-ask {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #121116;
+  color: #eee8de;
+  font: 700 12px/1 var(--font-ui);
+}
+.conv-pill-ring[hidden],
+.conv-pill-ask[hidden],
+.conv-dictate-cancel[hidden] {
+  display: none;
+}
+.conv-pill[data-state='working'] {
+  color: var(--ink);
+}
+/* Seuls l'accord et la question s'allument en clair. */
+.conv-pill:is([data-state='waiting'], [data-state='question']) {
+  border-color: #eee8de;
+  background: #eee8de;
+  color: #121116;
+}
+.conv-pill:is([data-state='waiting'], [data-state='question']):hover {
+  background: #fff;
+  color: #121116;
+}
+/* Un échec, en ambre, la seule couleur d'alerte. */
+.conv-pill[data-state='failed'] {
+  border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+  background: rgba(214, 183, 126, 0.07);
+  color: var(--warning);
+}
+/* Fini : une seconde, les quatre couleurs de Moodix passent dans la pastille, avec la coche. */
+.conv-pill[data-state='done'] {
+  color: var(--ink);
+  background: linear-gradient(
+      90deg,
+      rgba(95, 154, 74, 0.5),
+      rgba(200, 166, 64, 0.5),
+      rgba(74, 95, 208, 0.5),
+      rgba(154, 74, 192, 0.5),
+      rgba(95, 154, 74, 0.5)
+    )
+    0 0 / 200% 100%;
+  animation: conv-done 1s linear 1 both;
+}
+@keyframes conv-done {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conv-pill[data-state='done'] {
+    animation: none;
+  }
+}
+/* La dictée : un seul bouton, le micro et l'image de ce qu'on regarde ; en dictée, l'onde à la place du micro. */
+.conv-dictate {
+  gap: 6px;
+  padding: 0 7px;
+}
+.conv-dictate[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+.conv-dictate.is-listening {
+  border-color: rgba(238, 232, 222, 0.32);
+  color: var(--ink);
+}
+.conv-dictate-picture {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.conv-dictate-sound {
+  display: inline-flex;
+}
+.conv-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: 18px;
+  height: 18px;
+}
+.conv-wave i {
+  width: 2px;
+  min-height: 4px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.conv-dictate-cancel {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+.conv-tip {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 300px;
+  padding: 12px 14px;
+  border: 1px solid rgba(238, 232, 222, 0.12);
+  border-radius: 12px;
+  background: #121116;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+.conv-tip-text {
+  margin: 0 0 10px;
+  font: 400 13px/1.45 var(--font-ui);
+  color: var(--text-1);
+}
+.conv-tip-ok {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #eee8de;
+  color: #121116;
+  font: 500 13px/1 var(--font-ui);
+}
+/* Dans les Archives, la pastille ouvre la tête de la page. */
+.library-head > #library-agent {
+  flex: none;
+  align-self: center;
+}
+#library-agent:empty {
+  display: none;
+}
+/* Une prise nommée dans un message (« Prise 183 »), et une dictée dite par sa tête (« DICTÉE · 0:42 »). */
+.take-chip {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(238, 232, 222, 0.1);
+  font: 500 12px/1.4 var(--font-mono);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.message-dictated {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0 0 6px;
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.message-dictated svg {
+  width: 12px;
+  height: 12px;
+}
+/* La petite fenêtre : le chat de la conversation, posé sur la page, sans voile ; on la déplace par son en-tête, on la
+   redimensionne par ses bords et son coin (app.js, conversation-corner.mjs : --conv-x, --conv-y, --conv-w, --conv-h). */
+.conv-head,
+.conv-edge {
+  display: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] .workspace > #chat-panel#chat-panel {
+  position: fixed;
+  z-index: 66;
+  inset: auto;
+  top: var(--conv-y, 108px);
+  left: var(--conv-x, 24px);
+  width: var(--conv-w, 420px);
+  height: var(--conv-h, 560px);
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(238, 232, 222, 0.12);
+  border-radius: 14px;
+  background: rgba(16, 15, 20, 0.84);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  translate: none;
+  transition: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] .chat-scrim {
+  display: none !important;
+}
+html body[data-view='studio'][data-chat='open'] #atelier,
+html body[data-view='studio'][data-chat='open'] #studio-view {
+  filter: none;
+  opacity: 1;
+  transform: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel > .conv-head:not([hidden]) {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 8px 0 6px;
+  border-bottom: 1px solid rgba(238, 232, 222, 0.08);
+  cursor: move;
+  user-select: none;
+}
+.conv-grip {
+  display: inline-flex;
+  color: var(--text-3);
+}
+.conv-grip svg {
+  width: 14px;
+  height: 14px;
+}
+.conv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: calc(100% - 100px);
+  height: 30px;
+  min-height: 0;
+  margin-right: auto;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: 500 14px/1 var(--font-ui);
+  cursor: pointer;
+}
+.conv-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conv-title svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--text-2);
+  rotate: 90deg;
+}
+.conv-tool {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.conv-tool svg {
+  width: 14px;
+  height: 14px;
+}
+:is(.conv-title, .conv-tool):hover {
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--ink);
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel > .conv-edge {
+  position: absolute;
+  z-index: 2;
+  display: block;
+}
+#chat-panel > .conv-edge[data-edge='n'] {
+  top: -3px;
+  left: 10px;
+  right: 10px;
+  height: 7px;
+  cursor: ns-resize;
+}
+#chat-panel > .conv-edge[data-edge='s'] {
+  bottom: -3px;
+  left: 10px;
+  right: 10px;
+  height: 7px;
+  cursor: ns-resize;
+}
+#chat-panel > .conv-edge[data-edge='e'] {
+  top: 10px;
+  bottom: 10px;
+  right: -3px;
+  width: 7px;
+  cursor: ew-resize;
+}
+#chat-panel > .conv-edge[data-edge='w'] {
+  top: 10px;
+  bottom: 10px;
+  left: -3px;
+  width: 7px;
+  cursor: ew-resize;
+}
+#chat-panel > .conv-edge:is([data-edge='ne'], [data-edge='nw'], [data-edge='se'], [data-edge='sw']) {
+  width: 14px;
+  height: 14px;
+}
+#chat-panel > .conv-edge[data-edge='ne'] {
+  top: -3px;
+  right: -3px;
+  cursor: nesw-resize;
+}
+#chat-panel > .conv-edge[data-edge='nw'] {
+  top: -3px;
+  left: -3px;
+  cursor: nwse-resize;
+}
+#chat-panel > .conv-edge[data-edge='se'] {
+  right: -3px;
+  bottom: -3px;
+  cursor: nwse-resize;
+}
+#chat-panel > .conv-edge[data-edge='sw'] {
+  left: -3px;
+  bottom: -3px;
+  cursor: nesw-resize;
+}
+#chat-panel.is-moving {
+  user-select: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .chat-area {
+  display: block !important;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px 6px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+  display: block !important;
+  flex: none;
+  padding: 6px 10px 10px;
+}
+/* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni modèle, ni jauge, ni accueil. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel :is(#welcome, #model-choice,
+  .tool-separator, #context-meter, #compose-state, #prompt-example) {
+  display: none !important;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
+  min-height: 0;
+  margin: 0;
+  padding: 10px 10px 8px 14px;
+  border: 1px solid rgba(238, 232, 222, 0.12);
+  border-radius: 12px;
+  background: rgba(11, 10, 14, 0.7);
+  box-shadow: none;
+}
+/* ---------------------------------------------------------------- (0.6.603) l'atelier, étape 3 : les blocs « Compris » */
+/* Ce que Moodix AI a compris avant une création, dans la petite fenêtre, à la place du reçu de sa proposition (planches
+   ConvEtapes, CompriscCase, DicteeSimple). La page Chat ne change pas : elle garde son reçu, sans ce bloc. */
+.compris {
+  display: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris {
+  display: block;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  .generation-grid:has(> .compris) > .generation-card.is-receipt:not(.has-take) {
+  display: none;
+}
+.compris {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 4px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 12px;
+  background: rgba(238, 232, 222, 0.03);
+  color: var(--text-1);
+}
+.compris.is-folded {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.compris-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.compris-head[hidden],
+.compris-words[hidden],
+.compris-question[hidden],
+.compris-foot[hidden],
+.compris-folded[hidden],
+.compris :is(.compris-auto, .compris-cancel, .compris-validate, .compris-stop)[hidden] {
+  display: none;
+}
+.compris-label {
+  font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.compris-corner {
+  display: inline-flex;
+  color: var(--text-2);
+}
+.compris-corner svg {
+  width: 14px;
+  height: 14px;
+}
+.compris-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ink) calc(var(--fill, 0.08) * 360deg), rgba(238, 232, 222, 0.18) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
+}
+.compris-words,
+.compris-question {
+  margin: 0;
+  font: 400 14px/1.6 var(--font-ui);
+}
+.compris-question {
+  margin-top: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+/* Un réglage, souligné en pointillés : un clic ouvre son petit menu. */
+.compris-setting {
+  display: inline;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed rgba(238, 232, 222, 0.55);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.compris-setting.is-still {
+  cursor: default;
+}
+.compris-setting:hover {
+  border-bottom-color: var(--ink);
+}
+.compris-setting:focus-visible,
+.compris :is(.compris-auto, .compris-cancel, .compris-validate, .compris-stop, .compris-folded):focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.compris-menu {
+  min-width: 140px;
+  max-height: 260px;
+  overflow: auto;
+}
+.compris-menu .glass-menu-item {
+  font-family: var(--font-mono);
+}
+.compris-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.compris-gap {
+  flex: 1 1 auto;
+}
+.compris-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.compris-auto-knob {
+  position: relative;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(238, 232, 222, 0.16);
+}
+.compris-auto-knob::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.compris-auto.is-on {
+  color: var(--ink);
+}
+.compris-auto.is-on .compris-auto-knob {
+  background: #eee8de;
+}
+.compris-auto.is-on .compris-auto-knob::after {
+  left: 14px;
+  background: #121116;
+}
+.compris-auto[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+.compris-cancel {
+  height: 30px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.compris-cancel:hover {
+  color: var(--ink);
+}
+.compris-validate {
+  height: 30px;
+  min-height: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #eee8de;
+  color: #121116;
+  font: 500 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.compris-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 1px solid rgba(238, 232, 222, 0.18);
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: 400 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.compris-stop svg {
+  width: 10px;
+  height: 10px;
+}
+/* Fini : une ligne, « COMPRIS · Un film de 1:30… ✓ », qu'un clic rouvre. */
+.compris-folded {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 1px solid rgba(238, 232, 222, 0.08);
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font: 400 13px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.compris-folded-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compris-folded-end.is-failed {
+  color: var(--warning);
+}
+.compris[data-state='failed'] .compris-label {
+  color: var(--warning);
+}
+/* Les blocs qui demandent (remarques sur plusieurs prises, un doute entre deux) se voient partout, la page Chat comprise :
+   rien n'avance sans la réponse. Les prises en ligne, en images ; sous chacune ce que Moodix AI a compris. */
+html body .compris.is-asking {
+  display: block;
+}
+.compris-takes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+.compris-take {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.compris-take-picture {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(238, 232, 222, 0.05);
+}
+.compris-take-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.compris-take-name {
+  font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.compris-take-words {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 400 13px/1.35 var(--font-ui);
+  resize: none;
+}
+.compris-take-words:hover,
+.compris-take-words:focus {
+  border-color: rgba(238, 232, 222, 0.16);
+  outline: none;
+}
+.compris-take-words:focus-visible {
+  outline: 2px solid #eee8de;
+}
+button.compris-take.is-choice {
+  height: auto;
+  min-height: 0;
+  padding: 4px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.compris-take.is-choice:hover:enabled,
+button.compris-take.is-choice.is-chosen {
+  border-color: #eee8de;
+}
+button.compris-take.is-choice:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.compris.is-asking[data-state='declined'] {
+  opacity: 0.6;
+}
+/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton). */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  padding: 0 4px 0 8px;
+  gap: 6px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look::after {
+  content: '';
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--looked) center / cover no-repeat;
+}
