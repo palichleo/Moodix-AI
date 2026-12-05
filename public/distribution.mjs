@@ -7,7 +7,7 @@
  * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `count()`, `carried()` (la carte
  * qu'on glisse), `body()` (le panneau), `fromTake(record, kind)` (« En faire un personnage », « En faire un lieu »).
  */
-import { CAST_LIMITS, KIND_WORDS, folded, mentions, pictureOf as referenceOf, sameTake } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetPrompt } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
@@ -37,6 +37,22 @@ export function setupDistribution({
   conversation = async () => null,
   page = globalThis.window,
   timers = { set: (work, delay) => setTimeout(work, delay), clear: id => clearTimeout(id) },
+  // (0.6.695, « Amener la bobine ») Ce que la fiche fait faire au Studio :
+  // - une image créée par le chemin normal d'une création (`create(wanted)` : la prise faite, rangée aux Archives) ;
+  // - le modèle qui modifie une image (Qwen-Image-Edit : { id, name, unavailable }, ou null), pour la planche ;
+  // - une image de l'ordinateur gardée comme prise du projet (`importFile(file)` : la prise) ;
+  // - une prise du projet comme entrée d'une création ; pourquoi rien ne peut être créé maintenant ('' sinon).
+  create = null,
+  composer = () => null,
+  importFile = null,
+  inputOf = record => ({ output: record.id }),
+  busyWith = () => '',
+  // Les plans de la bobine où un membre figure ([{ id, label, todo }]) et montrer l'un d'eux ; la prise à créer réglée
+  // dans le panneau de création (son id, ou null) et y poser un membre.
+  plans = () => [],
+  showPlan = () => {},
+  bound = () => null,
+  castInto = () => {},
 }) {
   let members = null,
     readFor = null,
@@ -53,6 +69,12 @@ export function setupDistribution({
     errors = new Map(),
     // Le panneau tel que dessiné la dernière fois : redessiné en place quand la Distribution change.
     shown = null;
+  // (0.6.695) Les membres dont une image est en train d'être faite (id → ce qui se fait) ; ceux créés vides par
+  // « Personnage » ou « Lieu » (id → leur premier nom), retirés si la fiche se ferme sans qu'on y ait rien mis ; la
+  // fiche où l'on décrit le membre.
+  const making = new Map(),
+    fresh = new Map();
+  let describing = null;
 
   const button = (className, text, onclick, glyph, tip = '') => {
     const control = node('button', className);
@@ -152,6 +174,7 @@ export function setupDistribution({
       // (Un changement plus récent attend : c'est lui que la fiche et les cartes montrent, jusqu'à ce qu'il soit gardé.)
     } else if (kept && members && local.has(id)) members = members.map(item => (item.id === id ? local.get(id) : item));
     if (kept) changed();
+    if (kept && sheet?.id === id) refreshSheet();
     sayError(id);
     return kept;
   }
@@ -187,6 +210,7 @@ export function setupDistribution({
     if (record && !isPicture(record)) return void notice('Seule une image peut faire un personnage ou un lieu.');
     const kept = await save({ kind, name: freeName(kind), ...(record ? { pictures: [sourceOf(record)] } : {}) });
     if (!kept) return;
+    if (!record) fresh.set(kept.id, kept.name);
     redraw();
     changed();
     page?.requestAnimationFrame?.(() => openSheet(kept.id, { focus: 'name' })) ?? openSheet(kept.id, { focus: 'name' });
@@ -223,9 +247,26 @@ export function setupDistribution({
     return box;
   }
   function redraw() {
+    if (sheet) refreshSheet();
     if (!shown?.isConnected) return;
     fill(shown);
     if (sheet) placeSheet();
+  }
+  /**
+   * (0.6.695) « Ses prises » et les actions de la fiche ouverte refaites d'après le membre et la bobine d'aujourd'hui (un
+   * nom tapé, un plan écrit) : le reste de la fiche, et ce qu'on y tape, ne bougent pas.
+   */
+  function refreshSheet() {
+    const member = sheet ? draftOf(sheet.id) : null;
+    if (!member) return;
+    const pane = sheet.pane,
+      before = pane.querySelector('.cast-sheet-uses'),
+      had = pane.querySelector('.cast-sheet-actions'),
+      actions = actionsOf(member);
+    if (before) before.replaceWith(usesOf(member, uses().get(member.id) ?? 0));
+    if (had && actions) had.replaceWith(actions);
+    else if (had) had.remove();
+    else if (actions) pane.querySelector('.cast-sheet-uses')?.before?.(actions);
   }
   function fill(box) {
     box.replaceChildren();
@@ -238,7 +279,7 @@ export function setupDistribution({
         grid = node('div', 'cast-grid' + (kind === 'place' ? ' is-places' : '')),
         own = members.filter(member => member.kind === kind);
       section.dataset.kind = kind;
-      head.append(node('h3', 'cast-section-name', title), button('cast-add', '', event => openChooser(event.currentTarget, record => void fromTake(record, kind), { blank: true, kind }), 'plus', add));
+      head.append(node('h3', 'cast-section-name', title), button('cast-add', '', () => void fromTake(null, kind), 'plus', add + ' : sa fiche s’ouvre'));
       for (const member of own) grid.append(cardOf(member, counts.get(member.id) ?? 0));
       if (!own.length) grid.append(node('p', 'cast-none', kind === 'place' ? 'Aucun lieu.' : 'Aucun personnage.'));
       section.append(head, grid);
@@ -256,8 +297,8 @@ export function setupDistribution({
       node('span', '', ' pour en faire un personnage ou un lieu, ou faites un clic droit sur une prise. Son nom, écrit dans le texte d’une prise à créer, y joint son image.'),
     );
     row.append(
-      button('cast-empty-add', 'Personnage', event => openChooser(event.currentTarget, record => void fromTake(record, 'character'), { blank: true, kind: 'character' }), 'plus'),
-      button('cast-empty-add', 'Lieu', event => openChooser(event.currentTarget, record => void fromTake(record, 'place'), { blank: true, kind: 'place' }), 'plus'),
+      button('cast-empty-add', 'Personnage', () => void fromTake(null, 'character'), 'plus', 'Un personnage : sa fiche s’ouvre, son image vient d’une prise, de l’ordinateur ou d’une description'),
+      button('cast-empty-add', 'Lieu', () => void fromTake(null, 'place'), 'plus', 'Un lieu : sa fiche s’ouvre, son image vient d’une prise, de l’ordinateur ou d’une description'),
     );
     box.append(icon('person'), said, row);
     takesDrops(box, record => fromTake(record, 'character'));
@@ -338,6 +379,8 @@ export function setupDistribution({
     placeSheet();
     page?.addEventListener?.('pointerdown', outside, true);
     page?.addEventListener?.('keydown', keys, true);
+    // (0.6.695) La fenêtre redimensionnée : la fiche reste contre sa carte.
+    page?.addEventListener?.('resize', placeSheet);
     redrawCards();
   }
   function placeSheet() {
@@ -348,7 +391,17 @@ export function setupDistribution({
   function closeSheet({ refocus = false } = {}) {
     if (!sheet) return;
     const { id, pane } = sheet;
-    if (saving.has(id)) void flush(id);
+    // (0.6.695) Un membre créé vide, laissé tel quel (ni image, ni ligne, ni autre nom, pas d'image en train d'être faite) :
+    // il n'est pas gardé.
+    const left = draftOf(id),
+      unused = fresh.has(id) && left && !making.has(id) && !left.pictures.length && !left.always && !left.aliases.length && left.name === fresh.get(id);
+    if (describing === id) describing = null;
+    if (unused) {
+      fresh.delete(id);
+      local.delete(id);
+      if (saving.has(id)) timers.clear(saving.get(id));
+      saving.delete(id);
+    } else if (saving.has(id)) void flush(id);
     // (Un nom refusé, déjà pris : la Distribution est relue telle que le serveur la garde.)
     else if (errors.delete(id)) {
       local.delete(id);
@@ -361,7 +414,9 @@ export function setupDistribution({
     pane.remove?.();
     page?.removeEventListener?.('pointerdown', outside, true);
     page?.removeEventListener?.('keydown', keys, true);
+    page?.removeEventListener?.('resize', placeSheet);
     redrawCards();
+    if (unused) return void remove(left);
     if (refocus) cardEl(id)?.focus?.();
   }
   const outside = event => {
@@ -481,7 +536,8 @@ export function setupDistribution({
       const choose = voice => edit(member.id, { voice }) && void flush(member.id);
       fields.append(voiceLine({ api, node, notice, member, choose, conversation, project }));
     }
-    const big = pictureEl(referenceOf(member), 'cast-sheet-picture');
+    // (0.6.695) Sans image : à sa place, les trois chemins qui lui en donnent une.
+    const big = referenceOf(member) ? pictureEl(referenceOf(member), 'cast-sheet-picture') : waysOf(member);
     main.append(big, fields);
 
     const strip = node('div', 'cast-sheet-strip');
@@ -501,16 +557,17 @@ export function setupDistribution({
     });
     if (member.pictures.length < CAST_LIMITS.pictures)
       strip.append(
-        button('cast-sheet-more', '', event => openChooser(event.currentTarget, record => void withPicture(member, record)), 'plus', 'Ajouter une image de vos prises'),
+        button('cast-sheet-more', '', event => openChooser(event.currentTarget, record => void withPicture(member, record), { more: member }), 'plus', 'Ajouter une image : de vos prises, de l’ordinateur ou d’une description'),
       );
     takesDrops(strip, record => withPicture(member, record));
 
-    const foot = node('p', 'cast-sheet-uses');
-    foot.append(node('b', '', String(count)), node('span', '', count > 1 ? ' prises de la bobine' : ' prise de la bobine'));
-    const error = node('p', 'cast-sheet-error', errors.get(member.id) ?? '');
+    const foot = usesOf(member, count),
+      actions = actionsOf(member),
+      error = node('p', 'cast-sheet-error', errors.get(member.id) ?? '');
     error.setAttribute('role', 'alert');
     error.hidden = !errors.has(member.id);
-    pane.replaceChildren(top, main, strip, foot, error);
+    pane.replaceChildren(top, main, ...(describing === member.id ? [describeBox(member)] : []), strip, ...(actions ? [actions] : []), foot, error);
+    if (describing === member.id && focus === 'describe') pane.querySelector('.cast-describe-words')?.focus?.();
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
     if (focus === 'name') {
       name.focus?.();
@@ -518,12 +575,172 @@ export function setupDistribution({
     }
   }
 
+  // (0.6.695) Amener la bobine : les chemins d'une image, ses prises, sa planche ----------------------------------------
+  /** Sans image : une de vos prises, une image de l'ordinateur, ou la décrire. Ce qui se fait se dit à leur place. */
+  function waysOf(member) {
+    const box = node('div', 'cast-sheet-picture cast-ways');
+    if (making.has(member.id)) {
+      box.classList.add('is-making');
+      box.append(node('span', 'cast-ways-making', making.get(member.id)));
+      return box;
+    }
+    box.append(
+      button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => void withPicture(member, record)), 'image', 'Son image : une image de vos prises'),
+      button('cast-way', 'De l’ordinateur', () => pickFile(member), 'folder', 'Son image : un fichier PNG ou JPEG de l’ordinateur, gardé comme une prise du projet'),
+      button('cast-way', 'La décrire', () => describe(member), 'wand', 'Son image : Moodix la crée d’après ce que vous en dites'),
+    );
+    return box;
+  }
+  /** Le champ de la description et « Créer l'image », sous la fiche, le temps d'écrire. */
+  function describeBox(member) {
+    const box = node('div', 'cast-describe'),
+      words = Object.assign(node('textarea', 'cast-field-input cast-describe-words'), { rows: 2, maxLength: 1200 }),
+      why = () => busyWith() || (create ? '' : 'La création d’images n’est pas disponible ici.'),
+      go = button('cast-describe-go', 'Créer l’image', () => {
+        const text = words.value.trim();
+        if (!text) return words.focus();
+        const held = why();
+        if (held) return notice(held);
+        describing = null;
+        void makePicture(member.id, {
+          verb: 'create_image',
+          args: { prompt: describePrompt(member.kind, text, draftOf(member.id)?.always), intention: `Image de ${member.name}, décrit dans sa fiche de la distribution.` },
+          size: member.kind === 'place' ? { width: 1344, height: 768 } : { width: 896, height: 1152 },
+        }, 'Création de son image…');
+      }),
+      cancel = button('cast-describe-cancel', 'Annuler', () => {
+        describing = null;
+        if (sheet?.id === member.id) drawSheet(draftOf(member.id));
+      });
+    words.placeholder = member.kind === 'place' ? 'An old red and white lighthouse on a cliff, at dusk' : 'A young woman, long dark hair, red raincoat';
+    words.title = 'Ce que l’image montre, de préférence en anglais : la ligne « Toujours » est ajoutée';
+    words.onkeydown = event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go.click();
+    };
+    if (why()) {
+      go.setAttribute('aria-disabled', 'true');
+      go.title = why();
+    }
+    const row = node('div', 'cast-describe-row');
+    row.append(cancel, go);
+    box.append(node('span', 'cast-field-name', 'Le décrire'), words, row);
+    return box;
+  }
+  function describe(member) {
+    describing = member.id;
+    closeChooser();
+    if (sheet?.id === member.id) drawSheet(draftOf(member.id), 'describe');
+  }
+  /** Un fichier de l'ordinateur, gardé comme une prise du projet, devient une de ses images. */
+  function pickFile(member) {
+    if (!importFile) return notice('Une image de l’ordinateur ne peut pas être prise ici.');
+    closeChooser();
+    const input = Object.assign(node('input'), { type: 'file', accept: 'image/png,image/jpeg' });
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      making.set(member.id, `Import de « ${file.name} »…`);
+      if (sheet?.id === member.id) drawSheet(draftOf(member.id));
+      let record = null;
+      try {
+        record = await importFile(file);
+      } catch (error) {
+        notice(error.message);
+      }
+      making.delete(member.id);
+      if (record) await withPicture(member, record);
+      else if (sheet?.id === member.id) drawSheet(draftOf(member.id));
+    };
+    input.click();
+  }
+  /** Une image faite par le Studio (décrite, ou sa planche) : ajoutée à ses images, sans remplacer sa référence. */
+  async function makePicture(id, wanted, word) {
+    if (!create) return void notice('La création d’images n’est pas disponible ici.');
+    const held = busyWith();
+    if (held) return void notice(held);
+    making.set(id, word);
+    if (sheet?.id === id) drawSheet(draftOf(id));
+    redraw();
+    let record = null;
+    try {
+      record = await create(wanted);
+    } catch (error) {
+      if (error?.message) notice(error.message);
+    }
+    making.delete(id);
+    fresh.delete(id);
+    if (record && draftOf(id)) await withPicture({ id }, record);
+    else if (sheet?.id === id) drawSheet(draftOf(id));
+    redraw();
+  }
+  /**
+   * Sous ses images : « Planche » pour un personnage (quatre vues en pied par Qwen-Image-Edit, grisé avec sa raison),
+   * « Dans la prise réglée » quand une prise à créer est réglée à gauche (l'équivalent au clic de glisser sa carte).
+   */
+  function actionsOf(member) {
+    const row = node('div', 'cast-sheet-actions'),
+      reference = referenceOf(member),
+      here = bound();
+    if (member.kind !== 'place') {
+      const tool = composer(),
+        why =
+          making.get(member.id) ||
+          (!reference ? 'Donnez-lui d’abord une image.' : !recordOf(reference) ? 'Son image n’est plus dans le projet.' : '') ||
+          (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
+          busyWith() ||
+          (create ? '' : 'La création d’images n’est pas disponible ici.'),
+        sheetButton = button('cast-sheet-action' + (why ? ' is-off' : ''), 'Planche', () => {
+          if (why) return notice(why);
+          void makePicture(member.id, {
+            verb: 'create_image',
+            args: {
+              prompt: sheetPrompt(draftOf(member.id)?.always),
+              intention: `Planche de ${member.name} : quatre vues en pied, pour la distribution.`,
+              workflow: tool.id,
+              source: inputOf(recordOf(reference)),
+            },
+          }, 'Création de sa planche…');
+        }, 'grid');
+      sheetButton.title = why || `Sa planche : face, profils et dos en pied, par ${tool.name}, ajoutée à ses images`;
+      if (why) sheetButton.setAttribute('aria-disabled', 'true');
+      row.append(sheetButton);
+    }
+    if (here) {
+      const inside = plans(member.id).some(plan => plan.id === here),
+        put = button('cast-sheet-action' + (inside ? ' is-off' : ''), inside ? 'Dans la prise réglée' : 'Mettre dans la prise réglée', () => {
+          if (inside) return notice(`${member.name} est déjà dans la prise réglée à gauche.`);
+          castInto(here, member.id);
+          if (sheet?.id === member.id) drawSheet(draftOf(member.id));
+        }, 'plus');
+      put.title = inside ? `${member.name} est déjà dans la prise réglée à gauche` : `Le mettre dans la prise réglée à gauche (comme glisser sa carte sur elle)`;
+      if (inside) put.setAttribute('aria-disabled', 'true');
+      row.append(put);
+    }
+    return row.children.length ? row : null;
+  }
+  /** « Ses prises » : les plans de la bobine où il figure ; un clic montre le plan (et règle une prise à créer). */
+  function usesOf(member, count) {
+    const box = node('div', 'cast-sheet-uses'),
+      list = plans(member.id);
+    box.append(node('span', 'cast-field-name', 'Ses prises'));
+    if (!list.length) {
+      box.append(node('span', 'cast-sheet-none', count ? `${count} dans la bobine` : 'Aucune dans la bobine : écrivez son nom dans le texte d’une prise à créer.'));
+      return box;
+    }
+    const chips = node('div', 'cast-sheet-plans');
+    for (const plan of list.slice(0, 12))
+      chips.append(button('cast-sheet-plan' + (plan.todo ? ' is-todo' : ''), plan.label, () => showPlan(plan.id), '', `Montrer ${plan.label.toLowerCase()} dans la bobine`));
+    if (list.length > 12) chips.append(node('span', 'cast-sheet-none', `et ${list.length - 12} autres`));
+    box.append(chips);
+    return box;
+  }
+
   // Le choix d'une image ---------------------------------------------------------------------------------------------
   /**
    * Les images du projet, en petit, contre `anchor` : un clic en prend une (`done(record)`). `blank` : une première
    * ligne « Sans image » (done(null)). Une prise se glisse aussi, sans passer par lui.
    */
-  function openChooser(anchor, done, { blank = false, kind = 'character' } = {}) {
+  function openChooser(anchor, done, { blank = false, kind = 'character', more = null } = {}) {
     if (chooser?.anchor === anchor) return closeChooser();
     closeChooser();
     const menu = node('div', 'cast-chooser'),
@@ -548,6 +765,12 @@ export function setupDistribution({
           closeChooser();
           done(null);
         }),
+      );
+    // (0.6.695) Les deux autres chemins d'une image : l'ordinateur, une description.
+    if (more)
+      menu.append(
+        button('cast-chooser-blank', 'Une image de l’ordinateur…', () => pickFile(more), 'folder'),
+        button('cast-chooser-blank', 'La décrire…', () => describe(more), 'wand'),
       );
     (page?.document?.body ?? shown?.ownerDocument?.body)?.append(menu);
     chooser = { menu, anchor };

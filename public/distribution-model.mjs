@@ -219,3 +219,26 @@ export function composePrompt(text, place, people = []) {
     .filter(Boolean)
     .join(' ');
 }
+/**
+ * (0.6.695, « Amener la bobine ») L'image d'un personnage ou d'un lieu décrit dans sa fiche, demandée au modèle d'images :
+ * la description telle qu'elle est écrite, sa ligne « Toujours », puis le cadre d'une image de référence (en pied sur un
+ * fond uni pour un personnage, un plan large sans personne pour un lieu).
+ */
+export function describePrompt(kind, text, always = '') {
+  const said = line => String(line ?? '').replace(/\s+/g, ' ').trim().replace(/[.!?…]+$/, ''),
+    frame =
+      kind === 'place'
+        ? 'Wide establishing shot of this place, nobody in it, natural light, sharp details.'
+        : 'Full-body character reference, standing, facing the camera, plain light grey background, even studio light.';
+  return [said(text), said(always)].filter(Boolean).map(part => part + '.').concat(frame).join(' ');
+}
+/**
+ * (0.6.695) La planche d'un personnage, demandée à Qwen-Image-Edit sur son image (mesurée le 05/12 : quatre vues en pied,
+ * face, deux profils, dos ; « three-quarter view » donne un second profil et n'est pas demandé), puis sa ligne « Toujours ».
+ */
+export const SHEET_PROMPT =
+  'Create a character reference sheet of this exact character on a plain light grey background: four full-body views side by side, from left to right front view, side profile facing right, side profile facing left and back view. Same face, same hair, same clothes, same proportions in every view. Even studio light, no text.';
+export const sheetPrompt = (always = '') => {
+  const said = String(always ?? '').replace(/\s+/g, ' ').trim();
+  return said ? `${SHEET_PROMPT} ${/[.!?…]$/.test(said) ? said : said + '.'}` : SHEET_PROMPT;
+};

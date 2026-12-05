@@ -195,6 +195,19 @@ test('the routes of the Distribution: read, save, remove, in a project that exis
   assert.deepEqual(await read('inbox'), { members: [] });
   assert.equal((await fetch(`${app.url}/api/distribution/..%2Fx`, { headers })).status, 400);
   assert.equal((await fetch(`${app.url}/distribution-model.mjs`)).status, 200);
+  // (0.6.695) An image of the computer: a take of the conversation, in the folder « image » of the outputs.
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([0, 0, 3, 0, 0, 0, 4, 0, 8, 2, 0, 0, 0, 0, 0, 0, 0])]),
+    imported = await fetch(app.url + '/api/distribution/import', {
+      method: 'POST',
+      headers: { Authorization: headers.Authorization, 'Content-Type': 'image/png', 'X-Cast-Name': encodeURIComponent('Mia de face.png'), 'X-Cast-Project': 'inbox', 'X-Cast-Conversation': C },
+      body: png,
+    }),
+    record = await imported.json();
+  assert.equal(imported.status, 201, JSON.stringify(record));
+  assert.deepEqual([record.mediaType, record.workflowName, record.prompt, record.outputs[0].width, record.outputs[0].height, record.outputs[0].take], ['image', 'Image importée', 'Mia de face.png', 768, 1024, 1]);
+  assert.match(record.outputs[0].source.filename, /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_image-importee_[a-z0-9]+\.png$/);
+  const refused = await fetch(app.url + '/api/distribution/import', { method: 'POST', headers: { Authorization: headers.Authorization, 'Content-Type': 'image/png', 'X-Cast-Conversation': C }, body: Buffer.from('pas une image') });
+  assert.equal(refused.status, 400);
 });
 
 test('a take to create follows its Distribution: pictures first, its own after, those removed by hand stay out', async () => {
@@ -262,4 +275,16 @@ test('the arrangeur is told the names of the Distribution, to write them in the 
   const [, user] = arrangeMessages({ montage: { plans: [] }, request: 'un film', cast });
   assert.ok(user.content.includes(said));
   assert.ok(!arrangeMessages({ montage: { plans: [] }, request: 'un film' })[1].content.includes('characters and places'));
+});
+
+test('(0.6.695) a member described in its sheet, and the reference sheet of a character', async () => {
+  const { describePrompt, sheetPrompt, SHEET_PROMPT } = await import('../public/distribution-model.mjs');
+  assert.equal(
+    describePrompt('character', 'a young lighthouse keeper.', 'red raincoat'),
+    'a young lighthouse keeper. red raincoat. Full-body character reference, standing, facing the camera, plain light grey background, even studio light.',
+  );
+  assert.equal(describePrompt('place', 'an old lighthouse'), 'an old lighthouse. Wide establishing shot of this place, nobody in it, natural light, sharp details.');
+  assert.equal(sheetPrompt(''), SHEET_PROMPT);
+  assert.equal(sheetPrompt('red raincoat'), SHEET_PROMPT + ' red raincoat.');
+  assert.ok(!/three-quarter/.test(SHEET_PROMPT));
 });

@@ -1082,6 +1082,33 @@ export function setupStudio({
       montage.castChanged();
       if (bound && !bound.sound) render();
     },
+    // (0.6.695, « Amener la bobine ») Une image créée par le chemin normal d'une création (sa prise rangée aux
+    // Archives) : décrite dans la fiche, ou la planche d'un personnage par Qwen-Image-Edit.
+    create: wanted => generate({ ...wanted, styles: [], edits: {}, montage: {} }),
+    composer: () => composerTool(),
+    inputOf: record => outputSource(record),
+    busyWith: () => whyNot(),
+    // Une image de l'ordinateur : une prise de la conversation du Studio, puis les prises lues à nouveau.
+    importFile: async file => {
+      const conversationId = await ensureConversation();
+      const made = await (
+        await api('distribution/import', file, {
+          raw: true,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-Cast-Name': encodeURIComponent(file.name ?? 'Image'),
+            'X-Cast-Project': encodeURIComponent(project()),
+            'X-Cast-Conversation': conversationId,
+          },
+        })
+      ).json();
+      await refresh().catch(() => {});
+      return runs.find(item => item.id === made.id) ?? made;
+    },
+    plans: member => montage.castPlans(member),
+    showPlan: id => montage.select(id),
+    bound: () => (bound && !bound.sound ? bound.id : null),
+    castInto: (id, member) => montage.castInto(id, member),
   });
   /** (0.6.690) Les membres de la Distribution du projet montré, null tant qu'ils ne sont pas lus (lus alors). */
   function castMembers() {
@@ -1093,6 +1120,9 @@ export function setupStudio({
     cast: () => castMembers(),
     castPanel: distribution,
     composer: () => composerTool(),
+    // (0.6.695) Un plan posé par « Premier plan » ou « + » : le curseur dans son texte, à gauche.
+    focusText: () =>
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('#studio-view .studio-prompt-field textarea')?.focus?.())),
     api,
     node,
     icon,

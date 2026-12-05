@@ -73,7 +73,7 @@ import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
 import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
 import { MontageSounds } from './lib/montage-sounds.mjs';
-import { Distribution } from './lib/distribution.mjs';
+import { Distribution, keepPicture } from './lib/distribution.mjs';
 import { takeSeconds } from './public/take-length.mjs';
 import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs';
 import { ReelExports, cpuEncoder, enginePython, galleryTakes } from './lib/reel-export.mjs';
@@ -1943,6 +1943,44 @@ export async function createApplication({
         if (project !== 'inbox') await projects.require(project);
         const sound = await montageSounds.add(req, { project, name, length: req.headers['content-length'] });
         return send(201, importedView(project, sound));
+      }
+      // (0.6.695, « Amener la bobine ») An image of the computer given to the sheet of a character or a place: a take of
+      // the conversation of the Studio, in the folder of the outputs (lib/distribution.mjs keepPicture), numbered in its
+      // project as any take. The Distribution keeps takes only.
+      if (path === '/api/distribution/import' && req.method === 'POST') {
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        let name, project;
+        try {
+          name = decodeURIComponent(req.headers['x-cast-name'] || '').trim().slice(0, 120) || 'Image importée';
+          project = projectId(decodeURIComponent(req.headers['x-cast-project'] || 'inbox'));
+        } catch (error) {
+          throw error.status ? error : problem('Nom de fichier invalide.');
+        }
+        const conversationId = String(req.headers['x-cast-conversation'] || '');
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(conversationId)) throw problem('Conversation invalide.');
+        if (project !== 'inbox') await projects.require(project);
+        namedProjects.set(conversationId, project);
+        const kept = await keepPicture(req, {
+          mime: (req.headers['content-type'] || '').split(';')[0],
+          length: req.headers['content-length'],
+          folder: outputDir,
+        });
+        const record = await gallery.put(
+          {
+            id: randomUUID(),
+            conversationId,
+            provider: 'native',
+            mediaType: 'image',
+            workflowId: 'image-importee',
+            workflowName: 'Image importée',
+            prompt: name,
+            parameters: { width: kept.width, height: kept.height },
+            createdAt: new Date().toISOString(),
+            outputs: [{ source: kept.source, width: kept.width, height: kept.height }],
+          },
+          { persist: preferences.saveHistory },
+        );
+        return send(201, galleryView(record));
       }
       if (req.method === 'GET' && path === '/api/tools/actions') return send(200, await runtime.tools.actions());
       // The Studio: where its results are kept, and the style LoRAs of the loras folders.
