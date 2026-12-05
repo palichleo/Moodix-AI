@@ -15,6 +15,7 @@ import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
+import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupInterfaceSettings } from './interface-settings.mjs';
 import { setupHelpTips } from './help-tips.mjs';
 import { HELD_TIP, HELD_WORDS, madeHeld, setupGenerationUI } from './generation-ui.mjs';
@@ -1740,7 +1741,9 @@ function newerThanInstalled(version) {
 
 /** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
 async function showCloudAmount() {
-  $('settings-cloud-amount').textContent = await cloudAmount();
+  // (0.6.685) Read in the register of the cloud (GET /api/cloud, cloud-settings.mjs): « 0,00 $ » without any.
+  if (state.cloudUI) await state.cloudUI.amount();
+  else $('settings-cloud-amount').textContent = await cloudAmount();
 }
 
 /**
@@ -5506,6 +5509,9 @@ const settingsTabs = setupSettingsTabs({
     // (0.6.650) A tab chosen shows its own page, never a sub-page left open in it.
     settingsPages.open(name);
     $('settings').dataset.tab = name;
+    // (0.6.685) Cloud reads its accounts each time it shows; Moodix AI takes its cards back (Cloud borrows them).
+    if (name === 'cloud') void state.cloudUI?.load().catch(error => notice(error.message));
+    if (name === 'ai') renderLLMList();
   },
   // A tab chosen while searching: the search is left for it.
   onLeaveSearch: () => settingsSearch.reset(),
@@ -5521,6 +5527,7 @@ const settingsPages = setupSettingsPages({
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
     if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
+    if (panel === 'cloud') state.cloudUI?.shown(page);
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
 });
@@ -6171,7 +6178,27 @@ state.remoteUI = setupRemoteModels({
     // Another provider, another list of models in the bar of the chat.
     void state.modelChoice?.refresh();
   },
-  onChange: () => renderLLMList(),
+  onChange: () => {
+    renderLLMList();
+    // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud.
+    state.cloudUI?.render();
+  },
+});
+/**
+ * (0.6.685) Paramètres › Cloud (cloud-settings.mjs): the accounts, the page of each, the agreement of the first
+ * activation, the spending of the month; its amount at the right of « Cloud ». The cards of Moodix AI are taken
+ * as they are (remote-llm-ui.mjs).
+ */
+state.cloudUI = setupCloudSettings({
+  pages: { home: $('cloud-home'), account: $('cloud-account'), add: $('cloud-add') },
+  api,
+  node,
+  icon,
+  remoteUI: state.remoteUI,
+  show: name => settingsPages.open('cloud', name),
+  onAmount: label => ($('settings-cloud-amount').textContent = label),
+  onGo: name => settingsTabs.select(name, { focus: true }),
+  visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
 const contextMeter = setupContextMeter({
   $,

@@ -4900,6 +4900,91 @@ try {
     await js(`document.getElementById('settings-tab-ai').click()`);
   }
   /**
+   * (0.6.685) Paramètres › Cloud, les comptes (public/cloud-settings.mjs). Sans compte : « 0,00 $ », la planche
+   * « aucun compte », et aucun mot « cloud » ailleurs, dans aucun autre onglet ni dans la page. Puis une clé de
+   * démonstration de Runware (un compte qui ne fait que créer) : l'interrupteur « Créer des images, des vidéos et des
+   * sons » demande l'accord, et « Activer les créations cloud » reste grisé tant qu'il manque les 18 ans, les points
+   * lus ou un plafond ; rien n'est envoyé (aucun appel au service : ses créations restent éteintes). Enfin le montant
+   * suit le registre des dépenses (data/cloud-spending.json). Les deux fichiers sont retirés ensuite.
+   */
+  async function cloudAccounts() {
+    const visibleText =
+      `[...document.querySelectorAll('[data-settings-panel]')].filter(panel => panel.getClientRects().length)` +
+      `.map(panel => panel.innerText).join(' ')`;
+    await run('Cloud : sans compte, « 0,00 $ » et la planche « aucun compte »', () => click('#settings-tab-cloud'), () =>
+      js(`(() => {
+        const home = document.getElementById('cloud-home'), text = home?.innerText ?? '';
+        return document.getElementById('settings-cloud-amount').textContent === '0,00 $' && /Aucun compte connecté/.test(text) &&
+          /Ce qu’un compte apporte/i.test(text) && !/Dépenses/i.test(text) &&
+          [...home.querySelectorAll('.cloud-row')].map(row => row.querySelector('.cloud-row-title > span')?.textContent).join('|') ===
+            'ChatGPT|Claude|OpenRouter|Runware|Hugging Face|Mistral, OpenAI, Groq…';
+      })()`), { within: 2500 });
+    await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
+      for (const tab of ['ai', 'generation', 'workflows', 'interface', 'application']) {
+        await js(`document.getElementById('settings-tab-${tab}').click()`);
+        await wait(150);
+        const said = await js(`(${visibleText}).match(/.{0,40}cloud.{0,40}/i)?.[0] ?? ''`);
+        if (said) {
+          problems.push([step, 'état', `« cloud » dans l’onglet ${tab} sans compte : ${said}`]);
+          return false;
+        }
+      }
+      return true;
+    }, () => js(`!/cloud/i.test([...document.querySelectorAll('#settings-tabs [role="tab"]:not(#settings-tab-cloud)')].map(tab => tab.textContent).join(' '))`));
+    await writeFile(join(data, 'cloud-keys.json'), JSON.stringify({ runware: 'demonstration-key' }));
+    const account = `document.getElementById('cloud-account')`,
+      toggle = `${account}.querySelector('[role="switch"][aria-label="Créer des images, des vidéos et des sons"]')`,
+      agree = `[...${account}.querySelectorAll('button')].find(button => button.textContent === 'Activer les créations cloud')`;
+    await run('Cloud : un compte qui crée, sa page, son interrupteur éteint', async () => {
+      await js(`document.getElementById('settings-tab-cloud').click()`);
+      await until(() => js(`Boolean(document.querySelector('#cloud-home [aria-label="Réglages de Runware"]'))`), 4000);
+      return js(`(() => { const open = document.querySelector('#cloud-home [aria-label="Réglages de Runware"]'); open?.click(); return Boolean(open); })()`);
+    }, () =>
+      js(`document.getElementById('settings-panel-cloud').dataset.page === 'account' && ${toggle}?.getAttribute('aria-checked') === 'false' &&
+        !${toggle}.disabled && /Clé · enregistrée/.test(${account}.innerText)`), { within: 2500 });
+    await run('Cloud : l’interrupteur ne s’allume pas sans l’accord complet', () => js(`(() => { ${toggle}.click(); return true; })()`), () =>
+      js(`(async () => {
+        const card = ${account}.querySelector('.cloud-accord');
+        if (!card || ${agree}?.getAttribute('aria-disabled') !== 'true' || !/Une vidéo lancée ne peut plus être arrêtée/.test(card.innerText)) return false;
+        // Les 18 ans et les points lus, sans plafond : toujours grisé ; un clic n'y fait rien.
+        // (Each box drawn anew after a change: looked for again.)
+        for (const index of [0, 1]) {
+          ${account}.querySelectorAll('.cloud-accord input[type="checkbox"]')[index].click();
+          await new Promise(requestAnimationFrame);
+        }
+        // (help-tips.mjs: the title becomes its bubble.)
+        const still = ${agree}.getAttribute('aria-disabled') === 'true' && /plafond/.test(${agree}.dataset.tip || ${agree}.title);
+        ${agree}.click();
+        [...${account}.querySelectorAll('.cloud-caps button')].find(button => button.textContent === '10 $').click();
+        await new Promise(requestAnimationFrame);
+        const ready = !${agree}.hasAttribute('aria-disabled');
+        [...${account}.querySelectorAll('button')].find(button => button.textContent === 'Annuler').click();
+        await new Promise(requestAnimationFrame);
+        return still && ready && !${account}.querySelector('.cloud-accord') && ${toggle}.getAttribute('aria-checked') === 'false';
+      })()`), { within: 2500 });
+    await writeFile(
+      join(data, 'cloud-spending.json'),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { id: 'check', at: new Date().toISOString(), account: 'runware', model: 'cloud:check', modelName: 'Essai',
+            estimate: 0.37, cost: 0.37, state: 'done' },
+        ],
+      }),
+    );
+    await run('Cloud : le montant suit le registre des dépenses', async () => {
+      await js(`document.querySelector('#cloud-account [data-settings-back]').click()`);
+      await js(`document.getElementById('settings-tab-ai').click()`);
+      await js(`document.getElementById('settings-tab-cloud').click()`);
+      return true;
+    }, () =>
+      js(`document.getElementById('settings-cloud-amount').textContent === '0,37 $' &&
+        /Runware\\s*il reste|Runware[\\s\\S]*0,37 \\$/.test(document.getElementById('cloud-home').innerText)`), { within: 3000 });
+    await rm(join(data, 'cloud-keys.json'), { force: true });
+    await rm(join(data, 'cloud-spending.json'), { force: true });
+    await js(`document.getElementById('settings-tab-ai').click()`);
+  }
+  /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,
    * this copy shows no prompt): at the left of the wand, never in its place (« dictée ne remplace pas la baguette
    * magique »), greyed without the model of the dictation; alone in Son, which has no wand. Then its model simulated:
@@ -5891,6 +5976,7 @@ try {
   // « Détecter », « ? »), nothing folded, nothing that scrolls sideways. (0.6.650) In Modèles › Localiser mes
   // modèles, with the folder of the models above them.
   await settingsFrame();
+  await cloudAccounts();
   const localiser = `document.querySelector('#settings-panel-workflows [data-settings-page="localiser"]')`;
   await run('Modèles › Localiser mes modèles : un dossier par ligne', async () => {
     if (!(await click('#settings-tab-workflows'))) return false;
