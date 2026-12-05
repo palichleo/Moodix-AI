@@ -838,7 +838,7 @@ export function withTodoMade(montage, id, record, { from = 0, limits = {}, partI
     const part = { ...made, id: partId },
       // (To the millisecond, not the tenth: the take ends where it ended, part after part.) (0.6.461) With its model,
       // (0.6.462) and its subjects.
-      left = { ...todoPlan(id, TODO_LIMITS.shortest, { at: endOf(part), todo: { prompt: plan.todo.prompt, suite: true, ...(plan.todo.model ? { model: plan.todo.model } : {}), ...(plan.todo.subjects?.length ? { subjects: plan.todo.subjects } : {}), ...(plan.todo.studio ? { studio: plan.todo.studio } : {}) } }), to: round(Math.max(TODO_LIMITS.shortest, plan.to - plan.from - (part.to - part.from))), frame: plan.frame, volume: plan.volume, ...(plan.photos?.end ? { photos: { end: plan.photos.end } } : {}) },
+      left = { ...todoPlan(id, TODO_LIMITS.shortest, { at: endOf(part), todo: { prompt: plan.todo.prompt, suite: true, ...(plan.todo.model ? { model: plan.todo.model } : {}), ...(plan.todo.subjects?.length ? { subjects: plan.todo.subjects } : {}), ...(plan.todo.studio ? { studio: plan.todo.studio } : {}), ...(plan.todo.cast ? { cast: plan.todo.cast } : {}) } }), to: round(Math.max(TODO_LIMITS.shortest, plan.to - plan.from - (part.to - part.from))), frame: plan.frame, volume: plan.volume, ...(plan.photos?.end ? { photos: { end: plan.photos.end } } : {}) },
       plans = [...montage.plans];
     plans.splice(index, 1, part, left);
     // (0.6.438) What started under the take goes on with its first part, which starts where it did.

@@ -2344,3 +2344,45 @@ test('(0.6.549) the maquette of the Studio: asked by hand, its guide given first
   const plain = await ask({ ...asked, start_image: { resource: START } });
   assert.throws(() => runtime.guideWanted(plain.requestId), { message: 'Cette proposition n’a pas de maquette.' });
 });
+
+test('(0.6.690) the « Toujours » of the Distribution of a take of the bobine: after the prompt of the job, before the camera, kept beside the prompt', async () => {
+  const list = shipped(),
+    ltx = of(list, 'ltx25'),
+    jobs = [],
+    client = {
+      status: async () => ({ idle: true }),
+      stage: async () => ({ path: join(tmpdir(), 'staged') }),
+      upload: async () => ({ path: join(tmpdir(), 'uploaded.png') }),
+      preflight: async job => void jobs.push(['preflight', job.parameters.prompt]),
+      run: async job => {
+        jobs.push(['run', job.parameters.prompt]);
+        return { outputs: [{ filename: 'made.mp4', subfolder: '', type: 'output' }], metadata: { parameters: job.parameters } };
+      },
+      free: async () => ({}),
+    },
+    { runtime, saved } = world({ workflows: list, client });
+  const place = { conversationId: A, turnId: turn, messages: [], byHand: true },
+    cast = [
+      { name: 'Mia', always: 'young lighthouse keeper, red raincoat' },
+      { name: 'Phare', always: 'white tower on black rocks.' },
+    ],
+    asked = { prompt: 'Mia climbs the lighthouse', intention: 'Prise d’une bobine.', duration: 5, workflow: ltx.id, cast, camera: 'dolly_in', camera_speed: 'slow' },
+    sentence = 'Mia: young lighthouse keeper, red raincoat. Phare: white tower on black rocks.';
+  const request = await runtime.request([call('create_video', asked)], place);
+  assert.equal(request.plan.prompt, 'Mia climbs the lighthouse');
+  assert.equal(request.cast, sentence);
+  assert.equal(request.args.cast, undefined);
+  await runtime.execute({ requestId: request.requestId, permission: 'once', approvalToken: request.approvalToken });
+  await runtime.finished;
+  assert.equal(runtime.status().state, 'done', runtime.status().error);
+  const given = `Mia climbs the lighthouse\n\n${sentence} The camera slowly dollies in.`;
+  assert.deepEqual(jobs, [['preflight', given], ['run', given]]);
+  const record = saved.at(-1);
+  assert.equal(record.prompt, 'Mia climbs the lighthouse');
+  assert.equal(record.parameters.cast_prompt, sentence);
+  // Moodix AI is never given it: an argument it does not know.
+  await assert.rejects(runtime.request([call('create_video', asked, 'call-ai')], { ...place, byHand: false, turnId: uid(3) }));
+  // Checked: names and lines of their size, nine at most.
+  await assert.rejects(runtime.request([call('create_video', { ...asked, cast: [{ name: '', always: 'x' }] }, 'call-x')], { ...place, turnId: uid(4) }), /Distribution, nom/);
+  await assert.rejects(runtime.request([call('create_video', { ...asked, cast: 'Mia' }, 'call-y')], { ...place, turnId: uid(5) }), /Distribution : valeur invalide/);
+});

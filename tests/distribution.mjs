@@ -196,3 +196,58 @@ test('the routes of the Distribution: read, save, remove, in a project that exis
   assert.equal((await fetch(`${app.url}/api/distribution/..%2Fx`, { headers })).status, 400);
   assert.equal((await fetch(`${app.url}/distribution-model.mjs`)).status, 200);
 });
+
+test('a take to create follows its Distribution: pictures first, its own after, those removed by hand stay out', async () => {
+  const { recastTodo, recastMontage } = await import('../public/distribution-model.mjs');
+  const own = take(20);
+  // Named: Mia's picture and the Phare's come before its own subject.
+  let todo = recastTodo({ prompt: 'Mia at the lighthouse', subjects: [own] }, cast);
+  assert.deepEqual(todo.subjects, [take(7), take(9), own]);
+  assert.deepEqual(todo.cast, { given: [take(7), take(9)] });
+  assert.equal(recastTodo(todo, cast), todo);
+  // Its × in the Studio: Mia's picture gone from its subjects, Mia is taken off the take, the text unchanged.
+  todo = recastTodo({ ...todo, subjects: [take(9), own] }, cast);
+  assert.deepEqual([todo.subjects, todo.cast], [[take(9), own], { off: [mia.id], given: [take(9)] }]);
+  // Her name taken out of the text: nothing of her left; the Phare's picture goes with its word.
+  todo = recastTodo({ ...todo, prompt: 'Léon alone' }, cast);
+  assert.deepEqual([todo.subjects, todo.cast], [[own], { off: [mia.id] }]);
+  // Put back by hand: there again.
+  todo = recastTodo({ ...todo, cast: castWith(todo.cast, mia.id) }, cast);
+  assert.deepEqual([todo.subjects, todo.cast], [[take(7), own], { hand: [mia.id], given: [take(7)] }]);
+  // A member gone from the Distribution: its picture goes too.
+  todo = recastTodo(todo, [leon, phare]);
+  assert.deepEqual([todo.subjects, todo.cast], [[own], { hand: [mia.id] }]);
+  // Nothing loaded yet: nothing touched.
+  assert.equal(recastTodo(todo, null), todo);
+  // Never more than nine subjects.
+  const nine = Array.from({ length: 9 }, (_, n) => take(30 + n));
+  assert.equal(recastTodo({ prompt: 'Mia', subjects: nine }, cast).subjects.length, 9);
+  // A bobine: only its takes to create.
+  const montage = { plans: [{ id: id(50), kind: 'video', source: take(1), from: 0, to: 2 }, { id: id(51), kind: 'video', todo: { prompt: 'Mia' }, from: 0, to: 5 }] },
+    recast = recastMontage(montage, cast);
+  assert.equal(recast.plans[0], montage.plans[0]);
+  assert.deepEqual(recast.plans[1].todo.subjects, [take(7)]);
+  assert.equal(recastMontage(recast, cast), recast);
+});
+
+test('a bobine keeps the Distribution of its takes to create, checked', async () => {
+  const { newMontage, validateMontage } = await import('../lib/montages.mjs');
+  const film = todo => ({
+    ...newMontage({ name: 'Le Phare', id: id(900), now: '2026-12-05T22:00:00.000Z' }),
+    plans: [{ id: id(1), kind: 'video', todo, from: 0, to: 5 }],
+  });
+  const kept = validateMontage(film({ prompt: 'Mia', subjects: [take(7)], cast: { hand: [mia.id, mia.id], off: [leon.id], given: [take(7)] } }));
+  assert.deepEqual(kept.plans[0].todo.cast, { hand: [mia.id], off: [leon.id], given: [take(7)] });
+  assert.equal(validateMontage(film({ prompt: 'Mia', cast: {} })).plans[0].todo.cast, undefined);
+  for (const cast of [{ hand: ['x'] }, { other: [] }, { given: [{ runId: 'x' }] }, []])
+    assert.throws(() => validateMontage(film({ prompt: 'Mia', cast })), /distribution|invalide/);
+});
+
+test('the start image composed by Qwen-Image-Edit: the place first, the characters after, in English', async () => {
+  const { composePrompt } = await import('../public/distribution-model.mjs');
+  assert.equal(
+    composePrompt('Mia climbs the lighthouse stairs.', phare, [mia, leon]),
+    'Keep the place of the first image, Phare (white tower on black rocks). Put Mia from image 2 and Léon from image 3 in it, exactly as they look in their images. The scene: Mia climbs the lighthouse stairs. Mia: young lighthouse keeper, red raincoat. One still picture, the first frame of the shot.',
+  );
+  assert.equal(composePrompt('', { name: 'Cuisine', always: '' }), 'Keep the place of the first image, Cuisine. One still picture, the first frame of the shot.');
+});

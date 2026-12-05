@@ -153,3 +153,67 @@ export function withCast(prompt, sentence) {
   if (text.endsWith(said)) return text;
   return text ? `${text}\n\n${said}` : said;
 }
+/**
+ * Une prise à créer de la bobine (son `todo`) dont les sujets suivent sa distribution : les images de ceux qu'elle
+ * contient (castOf) d'abord, puis ses sujets à elle, sans doublon, neuf au plus. `todo.cast.given` dit les images que la
+ * distribution y a mises : celles qui n'y sont plus ont été retirées à la main (le × d'une case, ou de la piste), et
+ * leur membre est retiré de la prise (`off`) ; celles d'un membre qui n'y est plus sont reprises. Le même objet quand
+ * rien ne change.
+ */
+export function recastTodo(todo, members) {
+  if (!todo || !Array.isArray(members)) return todo;
+  const subjects = todo.subjects ?? [],
+    given = todo.cast?.given ?? [];
+  let cast = keptCast(todo.cast);
+  // Retirées à la main : leur membre ne revient pas tant qu'on ne le repose pas.
+  for (const picture of given)
+    if (!subjects.some(item => sameTake(item, picture)))
+      for (const member of members) if (sameTake(pictureOf(member), picture)) cast = castWithout(cast, member.id);
+  const own = subjects.filter(item => !given.some(picture => sameTake(item, picture))),
+    pictures = [];
+  for (const member of castOf(todo.prompt, cast, members)) {
+    const picture = pictureOf(member);
+    if (picture && !pictures.some(item => sameTake(item, picture))) pictures.push(picture);
+  }
+  const placed = pictures.slice(0, CAST_LIMITS.perTake),
+    next = [...placed, ...own.filter(item => !placed.some(picture => sameTake(item, picture)))].slice(0, CAST_LIMITS.perTake),
+    kept = placed.filter(picture => next.some(item => sameTake(item, picture))),
+    whole = cast || kept.length ? { ...(cast ?? {}), ...(kept.length ? { given: kept } : {}) } : null;
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  if (same(next, todo.subjects ?? []) && same(whole, todo.cast ?? null)) return todo;
+  const { subjects: _subjects, cast: _cast, ...rest } = todo;
+  return { ...rest, ...(next.length ? { subjects: next } : {}), ...(whole ? { cast: whole } : {}) };
+}
+/** La bobine dont chaque prise à créer suit sa distribution (recastTodo) ; la même quand rien ne change. */
+export function recastMontage(montage, members) {
+  if (!montage || !Array.isArray(members)) return montage;
+  let changed = false;
+  const plans = montage.plans.map(plan => {
+    if (!plan.todo || plan.source) return plan;
+    const todo = recastTodo(plan.todo, members);
+    if (todo === plan.todo) return plan;
+    changed = true;
+    return { ...plan, todo };
+  });
+  return changed ? { ...montage, plans } : montage;
+}
+/** « A », « A and B », « A, B and C » : des noms dits en anglais, comme les prompts. */
+const listed = words => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+/**
+ * (« Comment le lieu tient avec LTX 2.5 ») La consigne donnée à Qwen-Image-Edit pour composer l'image de début d'une
+ * prise : le lieu en image à modifier (la première), les personnages en autres images (la deuxième, la troisième),
+ * puis ce qui se passe dans la prise et leurs lignes « Toujours ». En anglais, comme les prompts.
+ */
+export function composePrompt(text, place, people = []) {
+  const said = line => String(line ?? '').replace(/\s+/g, ' ').trim(),
+    who = people.map((member, at) => `${said(member.name)} from image ${at + 2}`);
+  return [
+    `Keep the place of the first image${place?.name ? `, ${said(place.name)}` : ''}${said(place?.always) ? ` (${said(place.always).replace(/[.!?…]+$/, '')})` : ''}.`,
+    who.length ? `Put ${listed(who)} in it, exactly as they look in their images.` : '',
+    said(text) ? `The scene: ${said(text)}` : '',
+    castSentence(people),
+    'One still picture, the first frame of the shot.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
