@@ -2387,7 +2387,7 @@ test('(0.6.690) the « Toujours » of the Distribution of a take of the bobine: 
   await assert.rejects(runtime.request([call('create_video', { ...asked, cast: 'Mia' }, 'call-y')], { ...place, turnId: uid(5) }), /Distribution : valeur invalide/);
 });
 
-test('(0.6.697) the optional width and height of Qwen-Image-Edit: given by the Planche only; an ordinary creation, the Studio and the tools of Moodix AI as before', async () => {
+test('(0.6.697) the optional width and height of Qwen-Image-Edit: given by hand only (no longer by the Planche, 0.6.760); an ordinary creation, the Studio and the tools of Moodix AI as before', async () => {
   const list = shipped(),
     qwen = of(list, 'qwen_image_edit'),
     jobs = [],
@@ -2440,7 +2440,7 @@ test('(0.6.697) the optional width and height of Qwen-Image-Edit: given by the P
     const unseeded = ({ seed: _seed, ...rest }) => rest;
     assert.deepEqual(unseeded(plain), unseeded(before.at(-1)));
   }
-  // The Planche: 2048 × 848.
+  // Given by hand (as the Planche of 0.6.697 did; since 0.6.760 it gives none): 2048 × 848.
   const sheet = await made(await ask({ prompt: 'A character sheet', workflow: qwen.id, source: { resource: IMAGE }, width: 2048, height: 848 }));
   assert.deepEqual([sheet.width, sheet.height], [2048, 848]);
   // Moodix AI (not by hand): never given them, left aside with a note as any setting this model does not take.

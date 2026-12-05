@@ -289,11 +289,23 @@ test('(0.6.695) a member described in its sheet, and the reference sheet of a ch
   assert.ok(!/three-quarter/.test(SHEET_PROMPT));
 });
 
-test('(0.6.697) the planche is made at 2048 × 848, an optional input of Qwen-Image-Edit that no ordinary creation gives', async () => {
+test('(0.6.760) the planche is made at the format of its image: no width nor height (the optional inputs of 0.6.697 stay)', async () => {
   const { readFile } = await import('node:fs/promises');
-  const { SHEET_SIZE } = await import('../public/distribution-model.mjs');
+  const model = await import('../public/distribution-model.mjs');
   const shipped = JSON.parse(await readFile(new URL('../runner/workflows/a7601a5d-e43b-4f4e-8871-2d9dc7138bd9.json', import.meta.url), 'utf8'));
-  assert.deepEqual(SHEET_SIZE, { width: 2048, height: 848 });
+  // Measured on the card on 05/12 (essai F): wide, a character framed at the knees stays so, with patterns in blocks; at
+  // the format of its image, the four views are full-body. What « Planche » asks is that, and nothing of a size.
+  const source = { take: { conversationId: 'c', runId: 'r', output: 0 } };
+  assert.deepEqual(model.sheetArgs({ name: 'Mia', always: 'red raincoat', tool: 'qwen', source }), {
+    prompt: model.SHEET_PROMPT + ' red raincoat.',
+    intention: 'Planche de Mia : quatre vues en pied, pour la distribution.',
+    workflow: 'qwen',
+    source,
+  });
+  assert.equal('SHEET_SIZE' in model, false);
+  const page = await readFile(new URL('../public/distribution.mjs', import.meta.url), 'utf8');
+  assert.ok(page.includes('args: sheetArgs({'), 'the button « Planche » asks sheetArgs');
+  assert.ok(!/SHEET_SIZE|width:\s*2048/.test(page));
   // Apart from its parameters (the Studio, the tools of Moodix AI, the page Modèles read those): tests/tool-proposals.mjs.
   assert.deepEqual(['width', 'height'].filter(key => key in shipped.parameters), []);
   assert.deepEqual(Object.keys(shipped.optional), ['width', 'height']);

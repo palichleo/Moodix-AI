@@ -7,7 +7,7 @@
  * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `count()`, `carried()` (la carte
  * qu'on glisse), `body()` (le panneau), `fromTake(record, kind)` (« En faire un personnage », « En faire un lieu »).
  */
-import { CAST_LIMITS, KIND_WORDS, SHEET_SIZE, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetPrompt } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
@@ -689,21 +689,17 @@ export function setupDistribution({
           (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
           busyWith() ||
           (create ? '' : 'La création d’images n’est pas disponible ici.'),
-        // (0.6.697) En 2048 × 848 : quatre vues en pied côte à côte (mesuré le 05/12 : 46 s, les quatre nettes). La largeur
-        // et la hauteur sont des entrées facultatives de Qwen-Image-Edit (lib/native-workflows.mjs) : seule la Planche les
-        // donne, une création ordinaire reste au format de son image.
+        // (0.6.760) Au format de son image de départ, sans largeur ni hauteur (sheetArgs : la mesure du 05/12 y est dite).
         sheetButton = button('cast-sheet-action' + (why ? ' is-off' : ''), 'Planche', () => {
           if (why) return notice(why);
           void makePicture(member.id, {
             verb: 'create_image',
-            args: {
-              prompt: sheetPrompt(draftOf(member.id)?.always),
-              intention: `Planche de ${member.name} : quatre vues en pied, pour la distribution.`,
-              workflow: tool.id,
+            args: sheetArgs({
+              name: member.name,
+              always: draftOf(member.id)?.always,
+              tool: tool.id,
               source: inputOf(recordOf(reference)),
-              width: SHEET_SIZE.width,
-              height: SHEET_SIZE.height,
-            },
+            }),
           }, 'Création de sa planche…');
         }, 'grid');
       sheetButton.title = why || `Sa planche : face, profils et dos en pied, par ${tool.name}, ajoutée à ses images`;
