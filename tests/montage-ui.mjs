@@ -220,6 +220,8 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(arguments[0]?.openConversation ? { openConversation: arguments[0].openConversation } : {}),
     // (0.6.519) The workflows of the Studio, their names and their sizes, when a test gives them (WORKFLOWS).
     ...(WORKFLOWS.of ? { workflowOf: WORKFLOWS.of } : {}),
+    // (0.6.750) The Distribution of the project (public/distribution.mjs), as a test gives it: its members, its panel.
+    ...(arguments[0]?.castPanel ? { castPanel: arguments[0].castPanel, cast: arguments[0].cast } : {}),
     halt: () => void halted++,
     api,
     // (`canvas`: a canvas that draws, for the Flux.)
@@ -5735,4 +5737,27 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
     f.calls.filter(call => call.route === 'open').map(call => call.body),
     [object.id],
   );
+});
+
+// (0.6.750) Mesuré le 05/12 : la Distribution lue à l'ouverture du Studio refaisait toutes les Prises (1 350 prises,
+// 11 300 nœuds remplacés à l'identique) pour changer le nombre de son onglet ; le Studio ouvert après les
+// Paramètres passait de 2,37 s à 2,99 s. Elles restent ; ce nombre seul change.
+test('the Distribution read beside the Prises leaves them as they are, only its number (0.6.750)', async () => {
+  let members = null;
+  const panel = { count: () => members?.length ?? 0, body: () => new Fake('div', 'cast-body'), tools: () => [] };
+  const f = await setup({ castPanel: panel, cast: () => members }).open();
+  const before = f.get('montage-takes')[0];
+  assert.ok(before, 'the Prises are shown');
+  assert.deepEqual(f.said('bobine-cast-count'), ['0']);
+  members = [
+    { id: id(901), kind: 'character', name: 'Mara', aliases: [], always: '', pictures: [] },
+    { id: id(902), kind: 'place', name: 'Le phare', aliases: [], always: '', pictures: [] },
+  ];
+  f.ui.castChanged();
+  assert.equal(f.get('montage-takes')[0], before, 'the same Prises, not made again');
+  assert.deepEqual(f.said('bobine-cast-count'), ['2']);
+  // Its tab chosen: the Distribution is drawn in their place, as before, with its number.
+  f.get('bobine-side-tab').find(tab => tab.dataset.side === 'cast').onclick();
+  assert.equal(f.get('cast-body').length, 1, 'the panel of the Distribution is shown');
+  assert.deepEqual(f.said('bobine-cast-count'), ['2']);
 });

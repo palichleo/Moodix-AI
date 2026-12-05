@@ -1949,7 +1949,10 @@ export function setupMontage({
       control.setAttribute('role', 'tab');
       control.setAttribute('aria-selected', String(side === which));
       control.dataset.side = which;
-      control.append(node('span', 'bobine-panel-name ' + named, name), node('span', 'bobine-panel-count ' + counted, String(number)));
+      const said = node('span', 'bobine-panel-count ' + counted, String(number));
+      control.append(node('span', 'bobine-panel-name ' + named, name), said);
+      // (0.6.750) Le nombre de « Distribution » : réécrit seul quand elle change (castChanged).
+      if (which === 'cast') live.castCount = said;
       control.onclick = () => {
         if (side === which) return;
         side = which;
@@ -6030,6 +6033,11 @@ export function setupMontage({
       const next = recast(montage);
       if (next !== montage && !refusal()) settle(next);
       if (side === 'cast') redrawTakes();
+      // (0.6.750) Les Prises ne suivent la Distribution que par le nombre de son onglet : lui seul est réécrit. Elles
+      // étaient refaites entières à sa lecture (1 350 prises : 11 300 nœuds remplacés à l'identique) ; mesuré le
+      // 05/12, le Studio ouvert après les Paramètres : 2,99 s → 2,37 s, médianes de 8 mesures alternées.
+      else if (parts?.takes && live.castCount && parts.takes.contains?.(live.castCount))
+        live.castCount.textContent = String(castPanel.count());
       else if (parts?.takes) redrawTakes();
     },
     /** (0.6.690) Combien de prises de la bobine contiennent chaque membre : Map id → nombre. */
