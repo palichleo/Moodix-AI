@@ -2263,7 +2263,12 @@ function renderLLMList() {
   }
   const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
   state.llmListPage = page;
+  // (0.6.732) Drawn anew with the focus in it (back from the page of a LLM, a fit to the room): the focus stays on the
+  // control of the same name.
+  const active = document.activeElement,
+    held = active && list.contains?.(active) ? active.getAttribute?.('aria-label') : null;
   list.replaceChildren(...lines.slice(from, to));
+  if (held) [...list.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === held)?.focus();
   if ($('llm-pages')) {
     $('llm-pages').hidden = pages < 2;
     $('llm-page-count').textContent = `${page + 1} / ${pages}`;

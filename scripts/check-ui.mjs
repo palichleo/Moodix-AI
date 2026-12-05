@@ -6152,13 +6152,15 @@ try {
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
     })()`), { within: 2500 });
-  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => click('#llm-list > .llm-row button.llm-settings'), () =>
+  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
       document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&
       document.getElementById('llm-stop').hidden &&
       document.activeElement?.matches('[data-settings-back]')`), { within: 2500 });
-  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
-    js(aiPage('')), { within: 2000 });
+  // (0.6.732) The focus back on the icon Réglages of its line, as on any button that opened a sub-page.
+  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet, le focus sur Réglages', () =>
+    click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
+    js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
   await run('Moodix AI : Ajouter un LLM, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
     js(`${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
       ['llm-add-account', 'add-api'].every(id => document.getElementById(id)) &&

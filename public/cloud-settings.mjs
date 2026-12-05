@@ -1002,11 +1002,20 @@ export function setupCloudSettings({
       room = rows.reduce((sum, item) => sum + item.offsetHeight, 0) + footHeight + inner - pages.home.offsetHeight,
       total = accountsOf({ cloud, remote, hf }).mine.length,
       per = linesThatHold(total, room, line, footHeight || 36);
-    if (per === homePer || (per >= total && homePer >= total)) return;
-    homePer = per >= total ? Infinity : per;
-    renderHome();
-    // Measured once more with the line of the pages in place (its height, the room it leaves).
-    if (!again) fitHome(true);
+    if (per !== homePer && !(per >= total && homePer >= total)) {
+      homePer = per >= total ? Infinity : per;
+      renderHome();
+      // Measured once more with the line of the pages in place (its height, the room it leaves).
+      if (!again) fitHome(true);
+    }
+    if (again) return;
+    // (0.6.732) What the measure misses (a margin, a line that wraps once narrower): one account less while it scrolls.
+    for (let left = 12; left > 0 && body.scrollHeight > body.clientHeight + 1; left--) {
+      const shown = pages.home.querySelectorAll('.cloud-row[data-account]').length;
+      if (shown <= 1) break;
+      homePer = shown - 1;
+      renderHome();
+    }
   }
 
   // ------------------------------------------------------------------ navigation
