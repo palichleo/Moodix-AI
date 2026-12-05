@@ -109,6 +109,8 @@ const staticFiles = new Map([
   ['/contact-sheet.mjs', ['contact-sheet.mjs', 'text/javascript; charset=utf-8']],
   ['/unexpected-errors.mjs', ['unexpected-errors.mjs', 'text/javascript; charset=utf-8']],
   ['/moodix.css', ['moodix.css', 'text/css; charset=utf-8']],
+  ['/distribution.css', ['distribution.css', 'text/css; charset=utf-8']],
+  ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
   // « Salle obscure » (0.6.0): the room behind the page, its two fonts, the tile of its dithering.
   ['/room.mjs', ['room.mjs', 'text/javascript; charset=utf-8']],
   ['/fonts/Gloock-latin.woff2', ['fonts/Gloock-latin.woff2', 'font/woff2']],
