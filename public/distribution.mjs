@@ -680,6 +680,10 @@ export function setupDistribution({
           (!tool ? 'Il faut Qwen-Image-Edit pour faire sa planche.' : tool.unavailable ? `${tool.name} : ${tool.unavailable}` : '') ||
           busyWith() ||
           (create ? '' : 'La création d’images n’est pas disponible ici.'),
+        // (0.6.696) Au format de son image (un mégapixel environ), pas en 2048 × 848 : le modèle Qwen-Image-Edit de Moodix
+        // ne prend ni largeur ni hauteur, et les lui ajouter casserait une création ordinaire (aucune valeur par défaut
+        // possible) et les ferait exiger de Moodix AI (tests/distribution.mjs le garde). À reprendre avec une largeur et
+        // une hauteur facultatives dans lib/native-workflows.mjs.
         sheetButton = button('cast-sheet-action' + (why ? ' is-off' : ''), 'Planche', () => {
           if (why) return notice(why);
           void makePicture(member.id, {
