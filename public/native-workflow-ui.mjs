@@ -669,6 +669,15 @@ export function setupNativeWorkflows(options) {
     // (0.6.784) Two windows: « Modifier », the settings and the LoRA of the model; « Localiser », its files.
     edit: (record, name) => edit(record, { name, part: 'settings' }),
     locate: (record, name) => edit(record, { name, part: 'files' }),
+    // (0.6.785) A folder chosen in the window of the system (the files of the voice); '' : nothing chosen.
+    pickFolder: async initial => {
+      try {
+        return (await run(signal => browse('directory', initial, signal))) || '';
+      } catch (failure) {
+        if (!controller.signal.aborted) importStatus(failure.message, true);
+        return '';
+      }
+    },
     setOffered: (record, enabled) => setOffered([record], enabled),
     words: async (model, text) => {
       try {

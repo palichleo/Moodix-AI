@@ -2233,3 +2233,112 @@ test('« Dossiers à part »: a folder a line (its name, the folder, « Localise
   kept.$('generation-vae-root-detect').onclick();
   assert.deepEqual([kept.$('generation-vae-root').value, kept.ui.values().vaeRoot], ['C:/atelier/models/VAE', '']);
 });
+
+test('(0.6.785) the model of the voice of a character: its row, its chip with its size, its page, its download, its folder', async t => {
+  // (Retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ».) ZONOS3 Mini, read from GET
+  // /api/voice: a row « Voix d'un personnage » after what makes the sounds, its chip in dashes with its size while it
+  // is to download, and a page of its own (no « Proposé à Moodix AI », no default, no settings).
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  const base = await setup(t);
+  const f = await modelsPage(t, {
+    table: {
+      usages: [usage('image', 'Créer une image', 'krea'), usage('sound', 'Bruitages', 'sfx'), usage('upscale', 'Agrandir', 'esr')],
+      models: [entry('krea', 'Krea 2', ['image']), entry('sfx', 'MOSS-SoundEffect v2', ['sound']), entry('esr', 'Real-ESRGAN', ['upscale'])],
+    },
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image'), made(base, 'sfx', 'MOSS-SoundEffect v2', 'krea2', 'audio'), made(base, 'esr', 'Real-ESRGAN', 'krea2', 'image')],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }, { name: 'MOSS-SoundEffect v2', workflows: [{ id: 'sfx' }] }, { name: 'Real-ESRGAN', workflows: [{ id: 'esr' }] }],
+  });
+  const left = 854726208 + 1142502880,
+    files = present => [
+      { file: 'ZONOS3-Mini-Q8_0.gguf', size: 854726208, present },
+      { file: 'mmproj-ZONOS3-Mini-F32.gguf', size: 1142502880, present },
+    ],
+    model = more => ({ id: 'zonos3-mini', name: 'ZONOS3 Mini', author: 'Zyphra', bytes: left, left, files: files(false), license: { name: 'Apache-2.0', url: 'https://www.apache.org/licenses/LICENSE-2.0' }, ...more });
+  let voice = { installed: false, reason: 'Voix indisponible : son modèle n’est pas installé.', model: model(), folder: 'C:/atelier/models/voice', job: { state: 'idle', error: '' } };
+  const asked = [],
+    answer = f.api;
+  f.api = async (route, body) => {
+    if (route === 'voice') return Response.json(voice);
+    if (route === 'files/choose') {
+      asked.push([route, body]);
+      return Response.json({ path: 'D:/voix' });
+    }
+    if (route.startsWith('voice/')) {
+      asked.push([route, body]);
+      if (route === 'voice/download') voice = { ...voice, job: { state: 'running', received: 0, total: left, current: 'ZONOS3-Mini-Q8_0.gguf' } };
+      if (route === 'voice/cancel') voice = { ...voice, job: { state: 'idle', error: '' } };
+      if (route === 'voice/settings') voice = { ...voice, folder: body.folder };
+      return Response.json(voice);
+    }
+    return answer(route, body);
+  };
+  await f.ui.refresh();
+  // Its row, after « Bruitages »; what it is for under the pointer of its name.
+  const rows = () => find(f.$('workflow-list'), 'mx-row');
+  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'voice', 'upscale']);
+  const name = find(f.row('voice'), 'mx-usage')[0];
+  assert.deepEqual([words(name), name.title], [['Voix d’un personnage'], 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.']);
+  // Its chip: to download, its size on it, in the cell PAR DÉFAUT (nothing is dropped there); the legend says it.
+  let chip = f.chip('voice', 'ZONOS3 Mini');
+  assert.deepEqual([chip.dataset.state, chip.dataset.model, find(chip, 'mx-chip-size').map(item => item.textContent), chip.title, chip.draggable], ['download', 'voice:zonos3-mini', ['1,9 Go'], 'À télécharger · 1,9 Go', undefined]);
+  assert.equal(chip.parent.dataset.fixed, 'true');
+  assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger · sa taille/);
+  // Its page: its download at the head, what it does, its files, their folder, its licence. Nothing of a creation.
+  chip.onclick();
+  assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent], ['modele', 'ZONOS3 Mini', 'LOCAL', 'Voix d’un personnage']);
+  assert.deepEqual(words(find(f.body(), 'mx-ai-head')[0]), ['ZONOS3 Mini n’est pas encore sur cet ordinateur', '1,9 Go', ' · Moodix le télécharge dans le dossier de la voix.']);
+  assert.deepEqual(find(f.body(), 'mx-group-title').map(item => item.textContent), ['Ce qu’il fait', 'Fichiers']);
+  const lineOf = kind => find(f.body(), 'mx-line').find(row => row.dataset.voice === kind);
+  assert.deepEqual(find(f.body(), 'mx-name').map(item => item.textContent), ['Voix d’un personnage', '2 fichiers', 'Dossier', 'Licence']);
+  assert.deepEqual(words(lineOf('role')), ['Voix d’un personnage', 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.', 'À télécharger']);
+  assert.deepEqual([words(lineOf('files'))[1], lineOf('files').sub.title], ['ZONOS3-Mini-Q8_0.gguf · mmproj-ZONOS3-Mini-F32.gguf', 'Manque : ZONOS3-Mini-Q8_0.gguf, mmproj-ZONOS3-Mini-F32.gguf']);
+  assert.equal(words(lineOf('folder'))[1], 'C:/atelier/models/voice');
+  const licence = find(f.body(), 'mx-license')[0];
+  assert.deepEqual([words(licence).slice(0, 2), under(licence).find(item => item.tagName === 'A').href], [['Licence', 'Apache-2.0'], 'https://www.apache.org/licenses/LICENSE-2.0']);
+  assert.deepEqual(['model-offered', 'model-settings-edit', 'model-when'].map(id => under(f.body()).some(item => item.id === id)), [false, false, false]);
+  // « Télécharger · 1,9 Go »: one request, its advance and « Arrêter » in its place, its chip says it.
+  const get = under(f.body()).find(item => item.id === 'voice-download');
+  assert.equal(words(get).join(' '), 'Télécharger · 1,9 Go');
+  await get.onclick();
+  assert.deepEqual(asked, [['voice/download', {}]]);
+  assert.equal(f.chip('voice', 'ZONOS3 Mini').dataset.state, 'downloading');
+  assert.equal(find(f.body(), 'mx-progress').length, 1);
+  assert.equal(under(f.body()).some(item => item.id === 'voice-download'), false);
+  // « Arrêter »: asked of the server, « Télécharger » again.
+  await f.button(f.body(), 'Arrêter').onclick();
+  assert.deepEqual(asked.at(-1), ['voice/cancel', {}]);
+  assert.equal(f.chip('voice', 'ZONOS3 Mini').dataset.state, 'download');
+  t.mock.timers.tick(1000);
+  await settled();
+  // Started again, followed each second: at its end its chip is one of this computer, its page says « Prêt ».
+  await under(f.body()).find(item => item.id === 'voice-download').onclick();
+  voice = { ...voice, installed: true, reason: '', model: model({ left: 0, files: files(true) }), job: { state: 'done', error: '' } };
+  t.mock.timers.tick(1000);
+  await settled();
+  await settled();
+  chip = f.chip('voice', 'ZONOS3 Mini');
+  assert.deepEqual([chip.dataset.state, find(chip, 'mx-chip-size'), chip.title], ['ready', [], 'ZONOS3 Mini']);
+  assert.deepEqual([find(f.body(), 'mx-get'), words(lineOf('role')).at(-1), lineOf('files').sub.title], [[], 'Prêt', undefined]);
+  assert.doesNotMatch(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger/);
+  // « Localiser »: the folder its files are in, chosen in the window of the system, kept at once (no « Enregistrer »).
+  await under(f.body()).find(item => item.id === 'voice-folder-locate').onclick();
+  assert.deepEqual(asked.slice(-2), [
+    ['files/choose', { kind: 'directory', initialPath: 'C:/atelier/models/voice' }],
+    ['voice/settings', { folder: 'D:/voix' }],
+  ]);
+  assert.equal(words(lineOf('folder'))[1], 'D:/voix');
+  // Its files here and nothing to say them with (llama.cpp missing): greyed, with why; nothing is hidden.
+  voice = { ...voice, installed: false, reason: 'Voix indisponible : installez llama.cpp dans Paramètres › Mise à jour › Composants.' };
+  await f.ui.refresh();
+  chip = f.chip('voice', 'ZONOS3 Mini');
+  assert.deepEqual([chip.dataset.state, chip.dataset.held, chip.title], ['unavailable', 'true', voice.reason]);
+  assert.deepEqual([lineOf('role').dataset.off, words(lineOf('role')).slice(1)], ['true', [voice.reason, 'Indisponible']]);
+  // « ‹ Modèles »: back to the table, the focus on its chip.
+  f.$('model-page-back').onclick();
+  assert.deepEqual([f.pages.at(-1), f.chip('voice', 'ZONOS3 Mini').focused], ['', true]);
+  // A server that does not answer for the voice: no row, the table as before.
+  f.api = async (route, body) => (route === 'voice' ? Response.json({ error: 'x' }, { status: 500 }) : answer(route, body));
+  await f.ui.refresh();
+  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'upscale']);
+});

@@ -29521,6 +29521,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-1);
   font: 400 12px/1 var(--font-mono);
 }
+/* (0.6.785) A line that cannot serve yet (no account that creates, the voice without its engine): greyed. */
+#settings .mx-line[data-off='true'] .mx-about {
+  opacity: 0.55;
+}
 #settings .mx-chip:is([data-state='download'], [data-state='downloading']):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -29925,7 +29929,8 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* Sous 760 px de haut (le programme Moodix : 675 px de page), tout se resserre comme le reste des Paramètres. */
 @media (max-height: 760px) {
   #settings {
-    --mx-row: 35px;
+    /* (0.6.785) Treize lignes avec « Voix d'un personnage » : 34 px chacune, le tableau tient à 675 px de page. */
+    --mx-row: 34px;
     --mx-step: 40px;
     --mx-purpose: 40px;
     --mx-zone: 84px;
@@ -29938,6 +29943,9 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   }
   #settings .mx-chip {
     height: 24px;
+  }
+  #settings .mx-chip[data-where='cloud'] {
+    height: 32px;
   }
   #settings .mx-legend {
     min-height: 30px;

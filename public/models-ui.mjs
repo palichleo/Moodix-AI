@@ -8,7 +8,8 @@
  *   settings on one line (« Modifier » opens those of before, native-workflow-ui.mjs), its files (its version,
  *   « Localiser », its licence); a model to download shows its download there, in three steps when Hugging Face
  *   asks for an account;
- * - « Modèles cloud »: the models of the accounts that create, one click to add one; nothing else is added there.
+ * - « Modèles cloud »: the models of the accounts that create, one click to add one; nothing else is added there;
+ * - (0.6.785) the model of the voice of a character (ZONOS3 Mini): its row, its chip, a page of its own.
  * Everything a line of before did keeps a place (its download, its licence to accept, its account, « Proposé à
  * Moodix AI », its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles
  * retirés »): the actions themselves are those of native-workflow-ui.mjs, given here (`kit`).
@@ -48,6 +49,9 @@ export function setupModelsUI(kit) {
     // (0.6.683) The accounts that create, and the catalogue of each (null: it could not be read).
     accounts = [],
     catalogs = {},
+    // (0.6.785) The voice of a character (GET /api/voice): its model has its row; null while the server is mute.
+    voice = null,
+    voiceFollowed = false,
     // A request of the page under way (a default, a text, a switch): one at a time.
     sending = false;
 
@@ -114,6 +118,13 @@ export function setupModelsUI(kit) {
     if (table?.usages) capabilities = table;
     followReading();
     licenses = known && typeof known === 'object' ? known : {};
+    // (0.6.785) The model of the voice of a character, its files and its download (lib/voice.mjs).
+    voice = await kit
+      .api('voice', undefined, { signal })
+      .then(answer => answer.json())
+      .then(answer => (answer?.model?.id ? answer : null))
+      .catch(() => null);
+    followVoice();
     // (0.6.683) An account that creates: its catalogue, read live (« Modèles cloud »). None: nothing is asked.
     accounts = [];
     catalogs = {};
@@ -199,6 +210,8 @@ export function setupModelsUI(kit) {
   function marks() {
     const cells = descendants(kit.el.table()).filter(item => String(item.className).split(' ').includes('mx-default'));
     for (const cell of cells) {
+      // (The cell of the voice: one model, nothing to drop.)
+      if (cell.dataset.fixed) continue;
       const refusal = dragged ? dropRefusal(capabilities, dragged, cell.dataset.usage, context()) : '';
       if (dragged && refusal) {
         cell.dataset.refused = 'true';
@@ -287,13 +300,17 @@ export function setupModelsUI(kit) {
       for (const chip of row.chips.also) also.append(chipControl(chip, row));
       line.append(name, first, also);
       card.append(line);
+      // (0.6.785) The voice of a character, after what makes the sounds.
+      if (row.id === 'sound' && voice) card.append(voiceRow());
     }
+    if (voice && !rows.some(row => row.id === 'sound')) card.append(voiceRow());
     const foot = node('div', 'mx-legend');
     const local = node('span', 'mx-key');
     local.append(node('i', 'mx-key-local'), node('span', '', 'Local · gratuit, sur votre carte'));
     foot.append(local);
     // (0.6.784) What a chip in dashes is, when the table holds one.
-    if (rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.state === 'download'))) {
+    const toGet = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.state === 'download'));
+    if (toGet || (voice && voiceState() === 'download')) {
       const get = node('span', 'mx-key mx-key-get');
       get.append(icon('download'), node('span', '', 'À télécharger · sa taille'));
       foot.append(get);
@@ -891,6 +908,7 @@ export function setupModelsUI(kit) {
   function renderModel() {
     const page = kit.el.page();
     if (!page || !opened) return;
+    if (opened.startsWith(VOICE)) return void renderVoice();
     const entry = entryOf(opened),
       title = kit.el.modelTitle(),
       badge = kit.el.modelBadge(),
@@ -962,11 +980,230 @@ export function setupModelsUI(kit) {
   /** The advance of the download of the page open, without drawing it again. */
   function progress() {
     const page = kit.el.page(),
-      job = kit.get().downloads?.job;
+      // (The page of the voice follows its own download.)
+      own = opened.startsWith(VOICE),
+      job = own ? voice?.job : kit.get().downloads?.job;
     const fill = page?.querySelector?.('.mx-bar > span'),
       text = page?.querySelector?.('.mx-progress-text');
     if (fill) fill.style.width = progressShare(job) + '%';
-    if (text) text.textContent = progressText(job, kit.speed());
+    if (text) text.textContent = progressText(job, own ? 0 : kit.speed());
+  }
+
+  // ---------------------------------------------------------------------------------- the voice of a character
+  /**
+   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, lib/voice.mjs) was nowhere in
+   * « Modèles »: it was downloaded from the sheet of a character alone. Its row in the table (« Voix d'un
+   * personnage »), its chip (in dashes, its size on it, while it is to download), and its page: what it is for, its
+   * download and « Arrêter », its files and the folder they are in (« Localiser »), its licence. It is no model of a
+   * creation: no « Proposé à Moodix AI », no default to choose, no settings.
+   */
+  const VOICE = 'voice:',
+    VOICE_USAGE = 'Voix d’un personnage',
+    VOICE_SAID = 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.';
+  const voiceState = () =>
+    voice.job?.state === 'running'
+      ? 'downloading'
+      : voice.model.left > 0
+        ? 'download'
+        : voice.installed
+          ? 'ready'
+          : 'unavailable';
+  function voiceRow() {
+    const { model } = voice,
+      state = voiceState(),
+      row = node('div', 'mx-row'),
+      name = node('span', 'mx-usage'),
+      first = node('span', 'mx-default mx-chips'),
+      also = node('span', 'mx-also mx-chips'),
+      chip = button('', () => openModel(VOICE + model.id, chip), 'mx-chip');
+    row.dataset.usage = 'voice';
+    row.setAttribute('role', 'row');
+    name.append(icon('mic'), node('span', '', VOICE_USAGE));
+    name.setAttribute('role', 'rowheader');
+    name.title = VOICE_SAID;
+    first.setAttribute('role', 'cell');
+    also.setAttribute('role', 'cell');
+    // (One model gives the voice: nothing is dropped on its cell.)
+    first.dataset.fixed = 'true';
+    chip.dataset.model = VOICE + model.id;
+    chip.dataset.usage = 'voice';
+    chip.dataset.state = state;
+    chip.dataset.default = 'moodix';
+    if (['download', 'downloading'].includes(state)) chip.append(icon('download'));
+    chip.append(node('span', '', model.name));
+    if (state === 'download') chip.append(node('span', 'mx-chip-size', sizeText(model.left)));
+    chip.title =
+      state === 'download'
+        ? 'À télécharger · ' + sizeText(model.left)
+        : state === 'downloading'
+          ? 'Téléchargement en cours'
+          : state === 'unavailable'
+            ? voice.reason
+            : model.name;
+    chip.setAttribute('aria-label', `${model.name} : ${chip.title === model.name ? 'ouvrir sa page' : chip.title}`);
+    if (state === 'unavailable') chip.dataset.held = 'true';
+    first.append(chip);
+    row.append(name, first, also);
+    return row;
+  }
+  /** Sends a choice of the voice (its download, « Arrêter », its folder): its state comes back, drawn at once. */
+  async function voiceSend(route, body = {}) {
+    kit.status('');
+    try {
+      const answer = await (await kit.api(route, body)).json();
+      if (answer?.model) voice = answer;
+      renderTable();
+      renderModel();
+      followVoice();
+      return true;
+    } catch (failure) {
+      kit.status(failure.message, true);
+      return false;
+    }
+  }
+  /** Follows its download while it runs (GET /api/voice each second); at its end, the table and its page say so. */
+  function followVoice() {
+    if (voiceFollowed || voice?.job?.state !== 'running') return;
+    voiceFollowed = true;
+    const step = async () => {
+      let next = null;
+      try {
+        next = await (await kit.api('voice')).json();
+      } catch {
+        // The next step tries again.
+      }
+      if (next?.model) {
+        const ended = next.job?.state !== 'running';
+        voice = next;
+        if (ended) {
+          voiceFollowed = false;
+          if (next.job?.state === 'error') kit.status('Téléchargement arrêté : ' + next.job.error, true);
+          renderTable();
+          return void renderModel();
+        }
+        if (opened.startsWith(VOICE)) progress();
+      }
+      setTimeout(step, 1000);
+    };
+    setTimeout(step, 1000);
+  }
+  /** Its download, at the head of its page while it lacks a file: its size, « Télécharger », or its advance. */
+  function voiceGet(state) {
+    const { model, job } = voice,
+      block = node('section', 'mx-ai mx-get'),
+      head = node('div', 'mx-ai-head'),
+      mark = node('span', 'mx-ai-mark'),
+      words = node('div', 'mx-about'),
+      sub = node('div', 'mx-sub'),
+      only = node('div', 'mx-step is-only'),
+      about = node('div', 'mx-about');
+    mark.append(icon('download'));
+    sub.append(
+      node('span', 'is-mono', sizeText(model.left)),
+      node('span', '', ' · Moodix le télécharge dans le dossier de la voix.'),
+    );
+    words.append(node('div', 'mx-ai-title', `${model.name} n’est pas encore sur cet ordinateur`), sub);
+    head.append(mark, words);
+    let get;
+    if (state === 'downloading') {
+      get = node('div', 'mx-progress');
+      const bar = node('span', 'mx-bar'),
+        fill = node('span'),
+        stop = button('Arrêter', () => voiceSend('voice/cancel'), 'text-button model-stop');
+      fill.style.width = progressShare(job) + '%';
+      bar.append(fill);
+      stop.title = 'Arrêter le téléchargement ; il reprendra où il en était.';
+      stop.dataset.nativeControl = 'true';
+      get.append(node('span', 'mx-progress-text is-mono', progressText(job)), bar, stop);
+    } else {
+      get = button('', () => voiceSend('voice/download'), 'mx-btn is-accent model-download');
+      withIcon(get, 'download', 'Télécharger · ' + sizeText(model.left));
+      get.id = 'voice-download';
+      get.dataset.nativeControl = 'true';
+    }
+    about.append(node('div', 'mx-sub', 'Le téléchargement reprend où il en était si vous l’arrêtez.'));
+    only.append(about, get);
+    const steps = node('div', 'mx-steps');
+    steps.append(only);
+    block.append(head, steps);
+    return block;
+  }
+  /** The page of the model of the voice, in the place of the page of a model of a creation. */
+  function renderVoice() {
+    const model = voice?.model;
+    if (!model || opened !== VOICE + model.id) {
+      opened = '';
+      kit.show('');
+      return;
+    }
+    const state = voiceState(),
+      page = kit.el.page(),
+      badge = kit.el.modelBadge(),
+      does = kit.el.modelDoes();
+    kit.el.modelTitle().textContent = model.name;
+    badge.textContent = 'LOCAL';
+    badge.title = 'Gratuit, sur cet ordinateur';
+    badge.hidden = false;
+    does.textContent = VOICE_USAGE;
+    does.hidden = false;
+    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', 'Modèles'));
+    kit.el.modelBack().setAttribute('aria-label', 'Revenir à Modèles');
+    page.dataset.model = VOICE + model.id;
+    page.dataset.state = state;
+    const shown = [];
+    if (['download', 'downloading'].includes(state)) shown.push(voiceGet(state));
+    // What it is for, and whether it is ready: greyed with why when it cannot speak (llama.cpp missing).
+    const said = { ready: 'Prêt', download: 'À télécharger', downloading: 'Téléchargement' }[state] ?? 'Indisponible',
+      mark = node('span', 'mx-badge' + (state === 'ready' ? ' is-accent' : ''), said),
+      role = line(VOICE_USAGE, VOICE_SAID, [mark]);
+    role.dataset.voice = 'role';
+    if (state === 'unavailable') {
+      role.dataset.off = 'true';
+      mark.title = voice.reason;
+      role.sub.textContent = voice.reason;
+    }
+    shown.push(group('Ce qu’il fait', role));
+    // Its files, each present or not, and the folder they are in: « Localiser » names another folder.
+    const files = model.files ?? [],
+      locate = withIcon(button('', () => voiceLocate()), 'target', 'Localiser'),
+      lines = [];
+    locate.id = 'voice-folder-locate';
+    locate.dataset.nativeControl = 'true';
+    locate.title =
+      state === 'ready' || state === 'unavailable'
+        ? 'Ses fichiers sont dans un autre dossier ? Désignez-le.'
+        : 'Vous avez déjà ses fichiers ? Désignez leur dossier.';
+    if (files.length) {
+      const missing = files.filter(file => !file.present).map(file => file.file),
+        row = line(
+          files.length > 1 ? `${files.length} fichiers` : '1 fichier',
+          files.map(file => file.file).join(' · '),
+          [],
+          { mono: true, title: missing.length ? 'Manque : ' + missing.join(', ') : '' },
+        );
+      row.dataset.voice = 'files';
+      lines.push(row);
+    }
+    const folder = line('Dossier', voice.folder || '—', [locate], { mono: true, title: voice.folder || '' });
+    folder.dataset.voice = 'folder';
+    lines.push(folder);
+    if (model.license?.name) {
+      const read = model.license.url ? outLink('Lire', model.license.url) : null;
+      if (read) read.title = 'Lire le texte de la licence (s’ouvre dans le navigateur)';
+      const row = line('Licence', model.license.name, [read]);
+      row.className += ' mx-license';
+      lines.push(row);
+    }
+    shown.push(group('Fichiers', ...lines));
+    kit.el.modelBody().replaceChildren(...shown);
+    kit.setBusy();
+  }
+  /** « Localiser » of the voice: the folder its files are in, chosen in the window of the system, kept at once. */
+  async function voiceLocate() {
+    const folder = await kit.pickFolder(voice?.folder ?? '');
+    if (!folder) return;
+    await voiceSend('voice/settings', { folder });
+    descendants(kit.el.modelBody()).find(item => item.id === 'voice-folder-locate')?.focus?.();
   }
 
   // -------------------------------------------------------------------------------------------- Modèles cloud

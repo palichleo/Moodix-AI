@@ -140,6 +140,9 @@ test('without its files the voice says why, and nothing is launched', async t =>
   const status = await voice.status();
   assert.equal(status.installed, false);
   assert.equal(status.reason, UNAVAILABLE);
+  // (0.6.785) Each of its files, here or not: said on its page, in Paramètres › Modèles.
+  assert.deepEqual(status.model.files.map(file => [file.file, file.present]), [[MODEL.model, false], [MODEL.projector, false]]);
+  assert.equal(status.model.left, status.model.files.reduce((sum, file) => sum + file.size, 0));
   await assert.rejects(voice.speak({ text: 'Bonjour.', conversationId: CONVERSATION }), error => error.status === 409);
   assert.equal(voice.engine.state, 'stopped');
 });
@@ -154,6 +157,7 @@ test('the folder of the setting is where its files are read (the files of a tria
   const status = await voice.status();
   assert.equal(status.installed, true);
   assert.equal(status.folder, elsewhere);
+  assert.deepEqual(status.model.files.map(file => [file.file, file.present]), [[MODEL.model, true], [MODEL.projector, true]]);
   const { bytes } = await voice.speak({ text: 'Bonjour.', keep: false });
   assert.equal(soundInfo(bytes).kind, 'wav');
   assert.equal(said(voice, 'Lancé')[0].model, join(elsewhere, MODEL.model));

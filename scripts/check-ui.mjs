@@ -6792,10 +6792,11 @@ try {
   await run('onglet Modèles : le tableau des usages', () => click('#settings-tab-workflows'), () =>
     js(`(() => {
       const rows = ${usageRows}, panel = document.getElementById('settings-panel-workflows');
-      return rows.length === 12 &&
+      // (0.6.785) Thirteen with « Voix d'un personnage », the model of the voice, after what makes the sounds.
+      return rows.length === 13 &&
         rows.map(row => row.querySelector('.mx-usage').textContent).join('|') ===
           'Créer une image|Retoucher une image|Créer une vidéo|Animer une image|Prolonger une vidéo|Remplacer un personnage|' +
-          'Changer la caméra|Musique|Bruitages|Objet 3D|Agrandir|Interpoler' &&
+          'Changer la caméra|Musique|Bruitages|Voix d’un personnage|Objet 3D|Agrandir|Interpoler' &&
         rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
         [...document.querySelectorAll('#workflow-list .mx-chip:not(.mx-more)')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
         ${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix' &&
@@ -7021,6 +7022,48 @@ try {
         /^Les modèles cloud demandent un compte qui crée/.test(home.querySelector('.cloud-lit-note')?.textContent ?? '') &&
         /Aucun compte connecté/.test(home.textContent) && ${fits};
     })()`), { within: 3000 });
+  // (0.6.785, retour du 05/12 : le modèle de clonage de voix n'était pas dans « Modèles ») ZONOS3 Mini has its row,
+  // « Voix d'un personnage », after what makes the sounds: its chip in dashes with its size (it is not here), and its
+  // page, with its download (never started here), what it does, its files, their folder and « Localiser », its
+  // licence. Nothing of a creation there (« Proposé à Moodix AI », a default, settings), and nothing scrolls.
+  await run('Modèles : la voix d’un personnage a sa ligne', async () => {
+    await js(`document.getElementById('settings-tab-workflows').click(); true`);
+    await wait(250);
+    if (await js(`!${modelPage}.hidden`)) {
+      await click('#model-page-back');
+      await wait(250);
+    }
+    return true;
+  }, () =>
+    js(`(() => {
+      const rows = ${usageRows}, at = rows.findIndex(row => row.dataset.usage === 'voice'),
+        chip = rows[at]?.querySelector('.mx-default .mx-chip'), name = rows[at]?.querySelector('.mx-usage');
+      return rows.length === 13 && at > 0 && rows[at - 1].dataset.usage === 'sound' &&
+        name.textContent.trim() === 'Voix d’un personnage' && /Distribution/.test(name.dataset.tip || name.title) &&
+        chip?.dataset.state === 'download' && / Go$/.test(chip.querySelector('.mx-chip-size')?.textContent ?? '') &&
+        getComputedStyle(chip).outlineStyle === 'dashed' && /^À télécharger · /.test(chip.dataset.tip || chip.title) &&
+        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 36) && ${fits};
+    })()`), { within: 3000 });
+  await run('Modèles : la page du modèle de la voix', () => tap('#workflow-list .mx-row[data-usage="voice"] .mx-chip'), () =>
+    js(`(() => {
+      const page = ${modelPage}, body = ${modelBody}, get = body.querySelector('#voice-download'),
+        line = kind => body.querySelector('.mx-line[data-voice="' + kind + '"]');
+      return !page.hidden && document.getElementById('model-page-title').textContent === 'ZONOS3 Mini' &&
+        document.getElementById('model-page-badge').textContent === 'LOCAL' &&
+        document.getElementById('model-page-does').textContent === 'Voix d’un personnage' &&
+        document.activeElement?.id === 'model-page-back' &&
+        /^Télécharger · \\d,\\d Go$/.test(get?.textContent.trim() ?? '') && !get.disabled &&
+        [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Ce qu’il fait|Fichiers' &&
+        /À télécharger/.test(line('role').textContent) &&
+        /ZONOS3-Mini-Q8_0\\.gguf · mmproj-ZONOS3-Mini-F32\\.gguf/.test(line('files').textContent) &&
+        /voice$/.test(line('folder').querySelector('.mx-sub').textContent) &&
+        line('folder').querySelector('#voice-folder-locate')?.textContent.trim() === 'Localiser' &&
+        /Apache/.test(body.querySelector('.mx-license .mx-sub')?.textContent ?? '') &&
+        Boolean(body.querySelector('.mx-license a[target="_blank"]')) &&
+        !body.querySelector('#model-offered, #model-settings-edit, #model-when') && ${fits};
+    })()`), { within: 2500 });
+  await run('Modèles : la voix, « ‹ Modèles » ramène au tableau', () => click('#model-page-back'), () =>
+    js(`${modelPage}.hidden && document.activeElement?.closest('.mx-row')?.dataset.usage === 'voice'`), { within: 2500 });
   // Back to the page of LTX 2.5 (the steps after are there).
   await run('Modèles : retour à la page de LTX 2.5', async () => {
     await js(`document.getElementById('settings-tab-workflows').click(); true`);
