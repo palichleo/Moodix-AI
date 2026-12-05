@@ -251,6 +251,21 @@ test('(0.6.155) data-tip-side="left": the bubble at the left of its control, at 
   assert.deepEqual([bubble.style.left, bubble.style.top], ['120px', '106px']);
 });
 
+test('(0.6.820) data-tip-side="under": the bubble under its control when there is room there, above it else', () => {
+  // (A take of the track of the Bobine, chosen: its small bar stands just above it, the bubble lay on that bar.)
+  const { body } = page();
+  const piece = new Element('button', { attributes: { 'data-tip': 'Prise 5 · 08.00 s', 'data-tip-side': 'under' }, box: { left: 400, top: 500, right: 520, bottom: 560 } });
+  const low = new Element('button', { attributes: { 'data-tip': 'Prise 9 · 07.00 s', 'data-tip-side': 'under' }, box: { left: 400, top: 740, right: 520, bottom: 780 } });
+  body.append(piece, low);
+  setupHelpTips(body);
+  const bubble = body.children.find(child => child.className === 'help-bubble');
+  body.fire('focusin', { target: piece });
+  assert.deepEqual([bubble.textContent, bubble.style.left, bubble.style.top], ['Prise 5 · 08.00 s', '400px', '568px']);
+  // No room under it (the foot of the window): above it, as every bubble.
+  body.fire('focusin', { target: low });
+  assert.deepEqual([bubble.style.left, bubble.style.top], ['400px', '706px']);
+});
+
 // (0.6.189, captures 94, 100, 101, 104) A list of glass lies above the page (a popover). Above its
 // choice, the bubble of a greyed one lay over the list, under it: its reason could not be read.
 function glassList(box) {

@@ -277,6 +277,87 @@ export function setupTakePlayer({
 }
 
 /**
+ * (0.6.821, his feedback of 05/12) The line of progress of a screen shown whole (the bobine, a take alone on the screen
+ * of the Studio): the time gone by, the line of this player (a click or a drag goes there, its keys too), the whole
+ * length. Laid over the foot of the picture (moodix.css, .screen-progress), never beside it: nothing moves when it
+ * goes or comes. `seek(seconds)`: where the line is pulled to. `home()`: what takes the focus back once the line is
+ * let go by the mouse, for the keys of the screen (the space bar, Origine, Fin) to go on. In the hand of the keyboard,
+ * the line has the keys of the player of a take: ← → a second, the space bar reads or pauses (`toggle`).
+ */
+export function screenProgress({ node, what = 'la prise', seek, home = null, toggle = null }) {
+  const bar = node('div', 'take-player-bar screen-progress'),
+    gone = node('span', 'take-player-time', figures(0)),
+    line = node('input', 'take-player-seek'),
+    whole = node('span', 'take-player-time', figures(0));
+  Object.assign(line, { type: 'range', min: '0', max: '1000', step: '1', value: '0' });
+  line.setAttribute('aria-label', 'Position dans ' + what);
+  let length = 0,
+    now = 0,
+    held = false,
+    byHand = false;
+  line.onpointerdown = () => void (byHand = true);
+  line.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const by = { ArrowLeft: -STEP, ArrowDown: -STEP, ArrowRight: STEP, ArrowUp: STEP }[event.key];
+    if (event.key === ' ' && toggle) toggle();
+    else if (by && length) seek(Math.min(length, Math.max(0, now + by)));
+    else return;
+    event.preventDefault?.();
+  };
+  line.oninput = () => {
+    held = true;
+    if (length > 0) seek((Number(line.value) / 1000) * length);
+  };
+  line.onchange = () => {
+    held = false;
+    if (byHand) home?.()?.focus?.({ preventScroll: true });
+    byHand = false;
+  };
+  bar.append(gone, line, whole);
+  return {
+    element: bar,
+    /** Where the screen is, in seconds, and how long what it shows lasts. */
+    say(at, total) {
+      length = Number(total) > 0 ? Number(total) : 0;
+      now = Math.min(length, Math.max(0, Number(at) || 0));
+      const share = length ? now / length : 0,
+        [passed, all] = [figures(now), figures(length)];
+      if (!held) line.value = String(Math.round(share * 1000));
+      line.style?.setProperty?.('--progress', (share * 100).toFixed(2) + '%');
+      line.setAttribute('aria-valuetext', passed + ' / ' + all);
+      if (gone.textContent !== passed) gone.textContent = passed;
+      if (whole.textContent !== all) whole.textContent = all;
+    },
+  };
+}
+/** How long the pointer rests before the line of a screen shown whole goes, in milliseconds. */
+export const IDLE_MS = 2500;
+const watched = new WeakSet();
+/**
+ * (0.6.821) Whether the pointer rests, said on the element shown whole (`data-idle`), for what goes with it then
+ * (moodix.css): the pointer moved or pressed, a key typed, and it is awake for IDLE_MS. Set once for a page.
+ */
+export function watchIdle(page = globalThis.document, timers = globalThis) {
+  if (!page?.addEventListener || watched.has(page)) return;
+  watched.add(page);
+  let timer = null,
+    last = null;
+  const wake = () => {
+    const full = page.fullscreenElement ?? null;
+    if (last && last !== full) delete last.dataset.idle;
+    last = full;
+    timers.clearTimeout(timer);
+    if (!full) return;
+    if (full.dataset.idle !== 'false') full.dataset.idle = 'false';
+    timer = timers.setTimeout(() => {
+      if (page.fullscreenElement === full) full.dataset.idle = 'true';
+    }, IDLE_MS);
+  };
+  for (const type of ['pointermove', 'pointerdown', 'keydown', 'fullscreenchange'])
+    page.addEventListener(type, wake, { capture: true, passive: true });
+}
+
+/**
  * A clip shown anywhere but in the window of a take (a card of the chat, the screen of the Studio, a
  * video joined to a message): the same player over it, `player.element` set beside the video in the
  * box that holds them (positioned). `length`: its length as its record says it.
