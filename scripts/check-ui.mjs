@@ -1446,14 +1446,16 @@ try {
     await run('Archives : recherche par numéro et modèle', () => searchArchives('2 trellis'), () =>
       js(`document.getElementById('library-total').textContent === '1 prise' &&
         document.querySelector('#library-grid .library-number')?.textContent === '2'`));
-    await run('Archives : filtre Objets 3D', () => click('#library-kinds [data-kind="object"]'), () =>
-      js(`document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
+    // (0.6.625) In the panel of filters: TYPE › 3D.
+    const three = '#library-sections [data-section="kinds"] [data-value="object"]';
+    await run('Archives : filtre 3D', () => click(three), () =>
+      js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
     await run('Retour dans les Archives avec la recherche et le filtre', () => click('#library-open'), () =>
       js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
-        document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
-    await searchArchives('');
-    await click('#library-kinds [data-kind="all"]');
+        document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
+    // Every filter back (« Tout remettre »).
+    await click('#library-reset:not([hidden])');
     await run('Chat après la recherche', () => click('#chat-open'), view('chat'));
   }
   /**
@@ -1551,10 +1553,8 @@ try {
       async () => {
         if (!(await click('#library-open'))) return false;
         await wait(300);
-        // Every project, every kind, no search.
-        // « Tous les projets »: the first line of the menu, above the projects (project-navigation.mjs).
-        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-        await click('#library-kinds [data-kind="all"]');
+        // Every project, every kind, no search: (0.6.625) « Tout remettre » when a filter is on.
+        await click('#library-reset:not([hidden])');
         return true;
       },
       () =>
@@ -2081,6 +2081,121 @@ try {
       const seen = await seeChoice();
       return !seen.chosen.length && !seen.choosing && !seen.shown;
     });
+    // (0.6.625, maquette « Deux projets choisis ») The panel of filters: 248 px, 20 px from the edges of the page and
+    // from its foot, the sheet 32 px at its right. TYPE: a line alone, then two, then « Tout » again, the number at the
+    // top following; the number of « Je n'aime pas » always there; FORMAT in three rows of chips at most, one without a
+    // take paler; « Sans projet » at the head of PROJETS, in italics, hatched; « Tout remettre » puts everything back.
+    const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
+      panelSeen = `(() => {
+        const view = document.getElementById('library-view').getBoundingClientRect(),
+          box = document.getElementById('library-filters'),
+          panel = box.getBoundingClientRect(),
+          grid = document.getElementById('library-grid').getBoundingClientRect(),
+          ticked = section => [...document.querySelectorAll(
+            '#library-sections [data-section="' + section + '"] [aria-checked="true"]',
+          )].map(item => item.dataset.value),
+          count = (section, value) => document.querySelector(
+            '#library-sections [data-section="' + section + '"] [data-value="' + value + '"] .library-choice-count',
+          )?.textContent ?? null,
+          chips = [...document.querySelectorAll('#library-sections [data-section="formats"] .library-chip')],
+          empty = chips.find(chip => chip.classList.contains('is-empty')),
+          projects = [...document.querySelectorAll('#library-sections [data-section="projects"] .library-choice')],
+          none = projects[1];
+        return JSON.stringify({
+          place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
+            .map(Math.round),
+          radius: getComputedStyle(box).borderTopLeftRadius,
+          ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
+          total: document.getElementById('library-total').textContent,
+          reset: document.getElementById('library-reset').hidden,
+          shown: document.getElementById('library-shown').hidden,
+          images: count('kinds', 'image'),
+          videos: count('kinds', 'video'),
+          dislikes: count('opinions', 'dislike'),
+          rows: new Set(chips.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
+          chips: chips.map(chip => chip.textContent).join(' '),
+          pale: empty ? Number(getComputedStyle(empty).opacity) : null,
+          none: none?.dataset.value,
+          italic: none ? getComputedStyle(none.querySelector('.library-choice-name')).fontStyle : '',
+          hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
+        });
+      })()`,
+      seePanel = async () => JSON.parse(await js(panelSeen)),
+      everything = [['all'], ['all'], ['all'], ['all']].join('|');
+    let panelTotal = '';
+    await run(
+      'Archives : le panneau des filtres, 248 px à 20 px des bords, la planche à 32 px',
+      () => js(`${sheet}.scrollTop = 0`).then(() => true),
+      async () => {
+        const seen = await seePanel(),
+          wanted = [];
+        panelTotal = seen.total;
+        if (seen.place.join() !== '20,248,20,32') wanted.push('sa place : ' + seen.place.join(', '));
+        if (seen.radius !== '14px') wanted.push('ses coins : ' + seen.radius);
+        if (seen.ticked.join('|') !== everything || !seen.reset)
+          wanted.push('« Tout » partout : ' + JSON.stringify(seen));
+        if (!/^\d+$/.test(seen.dislikes ?? '')) wanted.push('le nombre de « Je n’aime pas » : ' + seen.dislikes);
+        if (seen.chips !== 'Tout 16:9 9:16 1:1 4:3 3:4 3:2 2:3 21:9' || seen.rows > 3)
+          wanted.push('FORMAT : ' + seen.chips + ' sur ' + seen.rows + ' rangées');
+        if (!(Math.abs(seen.pale - 0.45) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
+        if (seen.none !== 'inbox' || seen.italic !== 'italic' || !/repeating-linear-gradient/.test(seen.hatched))
+          wanted.push('« Sans projet » : ' + JSON.stringify([seen.none, seen.italic, seen.hatched]));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    await run(
+      'Archives : TYPE, Images seules, puis avec Vidéos, le nombre en haut suit',
+      async () => {
+        await click(lineOf('kinds', 'image'));
+        const one = await seePanel();
+        if (one.ticked[0].join() !== 'image' || one.total !== one.images + ' prises' || one.reset) return false;
+        return click(lineOf('kinds', 'video'));
+      },
+      async () => {
+        const seen = await seePanel();
+        return (
+          seen.ticked[0].join() === 'image,video' &&
+          parseInt(seen.total, 10) === Number(seen.images) + Number(seen.videos) &&
+          !seen.reset
+        );
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : TYPE, « Tout » revient quand il ne reste rien',
+      async () => {
+        await click(lineOf('kinds', 'image'));
+        return click(lineOf('kinds', 'video'));
+      },
+      async () => {
+        const seen = await seePanel();
+        return seen.ticked.join('|') === everything && seen.total === panelTotal && seen.reset;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : « Tout remettre » remet tout (un projet, un format, une recherche)',
+      async () => {
+        await click(lineOf('projects', 'inbox'));
+        await click(lineOf('formats', '1:1'));
+        await js(`(() => {
+          const field = document.getElementById('library-search');
+          field.value = 'planche';
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`);
+        const some = await seePanel();
+        if (some.reset || some.shown) return false;
+        return click('#library-reset');
+      },
+      async () => {
+        const seen = await seePanel(),
+          search = await js(`document.getElementById('library-search').value`);
+        return seen.ticked.join('|') === everything && seen.reset && seen.shown && seen.total === panelTotal && !search;
+      },
+      { within: 2000 },
+    );
     await run(
       'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',
       async () => {
@@ -2309,8 +2424,7 @@ try {
         await wait(200);
         if (!(await click('#library-open'))) return false;
         await wait(300);
-        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-        await click('#library-kinds [data-kind="all"]');
+        await click('#library-reset:not([hidden])');
         // The newest take of all: at the top of the sheet, once it is laid out there.
         await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
         const tile = `#library-grid .library-tile[data-id="${shown}"] .library-pick`;
@@ -2618,8 +2732,7 @@ try {
     const openTile = async id => {
       if (!(await click('#library-open'))) return false;
       await wait(300);
-      await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-      await click('#library-kinds [data-kind="all"]');
+      await click('#library-reset:not([hidden])');
       await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
       const tile = `#library-grid .library-tile[data-id="${id}"] .library-pick`;
       if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 4000))) return false;
@@ -3663,9 +3776,9 @@ try {
               before = head();
             sheet.scrollTop = sheet.scrollHeight;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const kinds = document.getElementById('library-kinds').getBoundingClientRect(),
-              hit = document.elementFromPoint(kinds.left + kinds.width / 2, kinds.top + kinds.height / 2),
-              reached = Boolean(hit?.closest('#library-kinds')),
+            const field = document.getElementById('library-search').getBoundingClientRect(),
+              hit = document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2),
+              reached = Boolean(hit?.closest('.library-find')),
               seen = { before, after: head(), sheet: sheet.scrollTop, page: view.scrollTop, kinds: reached };
             sheet.scrollTop = 0;
             return JSON.stringify(seen);
@@ -3675,7 +3788,7 @@ try {
         if (!(seen.sheet > 0)) wanted.push('la planche ne défile pas : rien à mesurer');
         if (seen.after !== seen.before) wanted.push(`la tête des Archives a bougé de ${seen.after - seen.before} px`);
         if (seen.page !== 0) wanted.push('la page des Archives défile, pas sa planche');
-        if (!seen.kinds) wanted.push('Tout · Images · Vidéos · Sons hors de portée, la planche descendue');
+        if (!seen.kinds) wanted.push('la recherche des filtres hors de portée, la planche descendue');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -5337,20 +5450,28 @@ try {
     click('#thread-conversation').then(() => wait(200)).then(() => js(`(() => { const f = document.querySelector('.thread-menu input'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
   () => js(`!document.querySelector('.thread-empty')?.hidden`));
   await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed);
-  // The fil heads the Archives (0.6.40): « Tous les projets » alone, then a project and its
-  // conversations from its menus; « + Nouvelle conversation » opens the welcome in it.
+  // (0.6.625) The Archives: the panel of filters at their left, the fil no longer in their head; TYPE › Vidéos, then a
+  // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
   // any more here, its card is there.
   await run('Archives', () => click('#library-open'), () =>
-    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && (!document.getElementById('library-empty').hidden || document.getElementById('library-grid').childElementCount > 0)`));
-  await run('type Vidéos', () => click('#library-kinds [data-kind="video"]'), () =>
-    js(`document.querySelector('#library-kinds [data-kind="video"]')?.getAttribute('aria-checked') === 'true'`));
-  await run('menu des projets dans les Archives', () => click('#thread-project'), () =>
-    js(`document.querySelector('.thread-menu .thread-line .thread-choice-name')?.textContent === 'Tous les projets'`));
-  await run('projet dans les Archives', () => click('.thread-menu .thread-lines .thread-line:last-child .thread-choice'), () =>
-    js(`document.body.dataset.view === 'library' && document.getElementById('thread').dataset.scope === 'project' && document.getElementById('thread-project-name').textContent === 'Sans projet' && document.getElementById('thread-shown').textContent === 'Toutes les conversations' && !document.querySelector('.thread-menu')`));
-  await run('nouveau chat du projet', () => fromMenu('#thread-conversation', '.thread-action'), () =>
-    js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])') && !document.getElementById('conversation-title').hidden`));
+    js(`document.body.dataset.view === 'library' && document.getElementById('thread').hidden
+      && !!document.querySelector('#library-view > .library-filters #library-search')
+      && (!document.getElementById('library-empty').hidden
+        || document.getElementById('library-grid').childElementCount > 0)`));
+  const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;
+  await run('type Vidéos', () => click(line('kinds', 'video')), () =>
+    js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
+      && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
+      && !document.getElementById('library-reset').hidden`));
+  await run('projet dans les Archives', () => click(line('projects', 'inbox')), () =>
+    js(`document.body.dataset.view === 'library'
+      && document.querySelector('${line('projects', 'inbox')}')?.getAttribute('aria-checked') === 'true'
+      && document.getElementById('library-shown').textContent === 'Sans projet'`));
+  await run('nouveau chat du projet (le logo)', () => click('#brand-home'), () =>
+    js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])')
+      && !document.getElementById('conversation-title').hidden
+      && document.getElementById('thread-project-name').textContent === 'Sans projet'`));
   await run('Archives, de nouveau', () => click('#library-open'), view('library'));
   await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'));
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes

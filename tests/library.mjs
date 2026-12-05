@@ -95,8 +95,14 @@ class Element {
 const walk = element => [element, ...element.children.flatMap(walk)];
 const find = (element, className) => walk(element).find(item => item.className === className);
 const tiles = element => walk(element).filter(item => item.className?.startsWith?.('library-tile')).map(item => item.dataset.id);
-// A project chosen in the fil of the Pellicule (its menu calls `choose`, see the test of the fil below).
-const project = (f, id) => ({ onclick: () => f.library.choose({ project: id }) });
+// (0.6.625) A line of the panel of filters (`section`: kinds, opinions, formats or projects; `value` 'all': « Tout »),
+// its number, and a project there.
+const choice = (f, section, value) =>
+  walk(f.$('library-sections')).find(
+    item => item.parent?.parent?.dataset?.section === section && item.dataset?.value === value,
+  );
+const number = (f, section, value) => find(choice(f, section, value), 'library-choice-count')?.textContent;
+const project = (f, id) => choice(f, 'projects', id);
 const card = (f, id) => walk(f.$('library-grid')).find(item => item.className?.startsWith?.('library-tile') && item.dataset.id === id);
 
 const PROJECTS = [
@@ -203,11 +209,10 @@ test('Archives search the current output of each batch by number, prompt and mod
   field.value = ' ile ECLIPSE 81 ';
   field.oninput();
   assert.deepEqual(tiles(grid), ['r1']);
-  f.library.choose({ project: 'p1', conversation: 'c1', media: 'video' });
+  f.library.choose({ projects: ['p1'], kinds: ['video'] });
   assert.deepEqual(tiles(grid), []);
   assert.match(find(f.$('library-empty'), 'library-note').textContent, /ile ECLIPSE 81/);
   await f.library.show({ project: 'p1' });
-  f.library.choose({ conversation: 'all', media: 'all' });
   assert.deepEqual(tiles(grid), ['r1']);
   field.onkeydown({ key: 'Escape' });
   assert.equal(field.value, '');
@@ -228,9 +233,9 @@ test('Archives search reel names by words including digits in Tout and Bobines',
   field.oninput?.();
   assert.deepEqual(tiles(grid), ['b1']);
   assert.equal(f.$('library-total').textContent, '1 bobine');
-  f.library.choose({ media: 'bobine' });
+  f.library.choose({ kinds: ['bobine'] });
   assert.deepEqual(tiles(grid), ['b1']);
-  f.library.choose({ project: 'inbox' });
+  f.library.choose({ projects: ['inbox'] });
   assert.deepEqual(tiles(grid), []);
 });
 
@@ -238,7 +243,7 @@ test('a length rounded up to the next minute is said with it: « 2:00 », never 
   assert.deepEqual([6.04, 59.996, 75, 119.4, 119.6].map(lengthText), ['06.04 S', '1:00', '1:15', '1:59', '2:00']);
 });
 
-test('a creation is of its media type, or of what its file says; the filters keep a project, a kind, a conversation', () => {
+test('a creation is of its media type, or of what its file says; (0.6.625) the filters of the panel keep it', () => {
   assert.equal(mediaOf({ mediaType: 'video' }), 'video');
   assert.equal(mediaOf({ mediaType: 'audio' }), 'audio');
   assert.equal(mediaOf({ outputs: [{ source: { mime: 'video/webm' } }] }), 'video');
@@ -251,10 +256,23 @@ test('a creation is of its media type, or of what its file says; the filters kee
     { id: 'c', conversationId: 'c3', mediaType: 'audio' },
   ];
   assert.deepEqual(filtered(runs).map(run => run.id), ['a', 'b', 'c']);
-  assert.deepEqual(filtered(runs, { project: 'inbox' }).map(run => run.id), ['b', 'c']);
-  assert.deepEqual(filtered(runs, { media: 'video' }).map(run => run.id), ['b']);
-  assert.deepEqual(filtered(runs, { conversation: 'c1' }).map(run => run.id), ['a']);
-  assert.deepEqual(filtered(runs, { project: 'p1', media: 'video' }), []);
+  assert.deepEqual(filtered(runs, { projects: new Set(['inbox']) }).map(run => run.id), ['b', 'c']);
+  assert.deepEqual(filtered(runs, { kinds: new Set(['video', 'audio']) }).map(run => run.id), ['b', 'c']);
+  assert.deepEqual(filtered(runs, { projects: new Set(['p1']), kinds: new Set(['video']) }), []);
+  // « Tout » of AVIS leaves « Je n'aime pas » aside (a favorite too); Favoris keeps the stars; a format, its takes (a
+  // sound has none).
+  const marked = [
+    { id: 'liked', outputs: [{ favorite: true, width: 1344, height: 768 }] },
+    { id: 'disliked', mediaType: 'video', outputs: [{ favorite: true, opinion: 'dislike', width: 768, height: 1344 }] },
+    { id: 'plain', mediaType: 'audio', outputs: [{}] },
+  ];
+  const ids = chosen => filtered(marked, chosen).map(run => run.id);
+  assert.deepEqual(ids(), ['liked', 'plain']);
+  assert.deepEqual(ids({ opinions: new Set(['favorite']) }), ['liked']);
+  assert.deepEqual(ids({ opinions: new Set(['dislike']) }), ['disliked']);
+  assert.deepEqual(ids({ opinions: new Set(['favorite', 'dislike']) }), ['liked', 'disliked']);
+  assert.deepEqual(ids({ formats: new Set(['16:9']) }), ['liked']);
+  assert.deepEqual(ids({ formats: new Set(['9:16']), opinions: new Set(['dislike']) }), ['disliked']);
 });
 
 test('every project: each creation with its project and its conversation; a click shows it', async () => {
@@ -266,8 +284,11 @@ test('every project: each creation with its project and its conversation; a clic
   assert.deepEqual(tiles(grid), ['r1', 'r2', 'r3', 'r4']);
   assert.equal(f.$('library-total').textContent, '4 prises');
   assert.equal(f.$('library-empty').hidden, true);
-  // The numbers the menus of the fil say: every project, each project (« Sans projet » too).
-  assert.deepEqual([f.library.count(), f.library.count({ project: 'p1' }), f.library.count({ project: 'inbox' })], [4, 2, 2]);
+  // (0.6.625) The numbers of the panel of filters: each project (« Sans projet » too), each kind.
+  assert.deepEqual(
+    [number(f, 'projects', 'p1'), number(f, 'projects', 'inbox'), number(f, 'kinds', 'image')],
+    ['2', '2', '2'],
+  );
   // (0.6.621) One sheet by date: its takes in the sheet itself, no title of a day nor of a project between them.
   assert.ok(grid.children.every(item => item.className.startsWith('library-tile')));
   assert.equal(walk(grid).some(item => /library-day/.test(item.className ?? '')), false);
@@ -315,7 +336,7 @@ test('archives show, count, open and confirm deletion of the selected output of 
   await f.library.show();
   const grid = f.$('library-grid');
   assert.equal(f.$('library-total').textContent, '2 prises');
-  assert.equal(f.library.count({ project: 'p1', media: 'image' }), 2);
+  assert.equal(number(f, 'kinds', 'image'), '2');
   // (0.6.624) Made together: one pile, unfolded by « ▣ 2 ».
   find(grid, 'library-pile').onclick();
   const picks = walk(grid).filter(item => item.className === 'library-pick');
@@ -350,7 +371,7 @@ test('archives skip missing batch outputs and keep the original index of tiles a
   const f = fixture({ api: async () => Response.json({ runs: [batch], bobines }) });
   await f.library.show();
   const grid = f.$('library-grid');
-  assert.equal(f.library.count({ media: 'image' }), 2);
+  assert.equal(number(f, 'kinds', 'image'), '2');
   // (0.6.624) Its two takes left: one pile, unfolded.
   find(grid, 'library-pile').onclick();
   const picks = walk(grid).filter(item => item.className === 'library-pick' && item.children[0]?.tag === 'img');
@@ -361,39 +382,27 @@ test('archives skip missing batch outputs and keep the original index of tiles a
   assert.deepEqual(find(grid, 'library-reel').children.map(cell => cell.src ?? null), [null, '/fourth.jpg', null]);
 });
 
-test('on a project: its takes, its conversations counted, one of them chosen, then all of them again', async () => {
+test('(0.6.625) on a project: its takes, without its name; the search finds the name of a conversation', async () => {
   const f = fixture();
   await f.library.show({ project: 'p1' });
   assert.equal(f.$('library-total').textContent, '2 prises');
-  assert.deepEqual(f.library.filter(), { project: 'p1', media: 'all', conversation: 'all' });
-  // Each conversation with its number of takes; the open one, not saved yet, has its own.
-  assert.deepEqual(
-    [f.library.count({ project: 'p1', conversation: 'c1' }), f.library.count({ project: 'p1', conversation: 'open' })],
-    [1, 1],
-  );
-  f.library.choose({ conversation: 'c1' });
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  assert.equal(f.$('library-total').textContent, '1 prise');
-  assert.deepEqual(f.filters.at(-1), { project: 'p1', media: 'all', conversation: 'c1' });
-  assert.deepEqual(f.opened, [], 'the Chat does not open');
+  assert.deepEqual(f.library.filter(), { kinds: null, opinions: null, formats: null, projects: ['p1'], words: '' });
+  assert.deepEqual(f.filters.at(-1), { project: 'p1' });
   // Its creations only, the open conversation's among them, without the project in their line.
-  f.library.choose({ conversation: 'all' });
   assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3']);
   assert.equal(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], 'Image · Une plage · Plage · ' + november14);
-  // A conversation of another project is not one of this one: all of them again.
-  f.library.choose({ conversation: 'c2' });
-  assert.equal(f.library.filter().conversation, 'all');
+  // Every project: « Idées », the name of the conversation of the clip, finds it (without accents nor capitals).
+  await f.library.show({ project: 'all' });
+  f.$('library-search').value = 'IDEES';
+  f.$('library-search').oninput();
+  assert.deepEqual(tiles(f.$('library-grid')), ['r2']);
+  assert.deepEqual(f.opened, [], 'the Chat does not open');
 });
 
-/**
- * The fil of the Chat and the Studio heading the Pellicule (pellicule-fil-maquette.md, captures 35
- * to 39): the module of the fil itself, on the Pellicule itself.
- */
-function filFixture(t, options = {}) {
-  const f = fixture({ historyItems: HISTORY_FIL, ...options }),
+test('(0.6.625) the fil no longer heads the Archives: hidden there, its menu of projects that of the Chat', async t => {
+  const f = fixture(),
     previous = [globalThis.document, globalThis.window],
-    menus = [],
-    calls = [];
+    menus = [];
   globalThis.document = {
     body: { dataset: {}, append: element => menus.push(element) },
     querySelectorAll: () => [],
@@ -410,162 +419,44 @@ function filFixture(t, options = {}) {
     node: (...args) => new Element(...args),
     icon: name => new Element('svg', 'icon-' + name),
     api: async () => Response.json({}),
-    openConversation: id => calls.push(['open', id]),
-    newConversation: id => calls.push(['new', id]),
-    removeConversation: item => calls.push(['delete', item.id]),
+    openConversation() {},
+    newConversation() {},
+    removeConversation() {},
   });
-  fil.useLibrary(f.library);
-  // As app.js: the Pellicule filtered, the fil says it.
-  f.filters.push = filter => fil.render(filter);
-  const open = id => (f.$(id).onclick(), menus.at(-1));
-  const lines = menu =>
-    walk(menu)
-      .filter(item => /^thread-line(\s|$)/.test(item.className))
-      .map(line => ({
-        name: walk(line).find(item => item.className === 'thread-choice-name').textContent,
-        count: walk(line).find(item => item.className === 'thread-choice-count')?.textContent,
-        current: line.className.includes('is-current'),
-        tools: walk(line)
-          .filter(item => /^thread-tool(\s|$)/.test(item.className ?? ''))
-          .map(item => item.dataset.tip),
-        choose: () => walk(line).find(item => item.className === 'thread-choice').onclick(),
-        tool: tip => walk(line).find(item => item.dataset.tip === tip).onclick(),
-      }));
-  const said = () => [
-    f.$('thread').dataset.scope,
-    f.$('thread-project-name').textContent,
-    f.$('thread-shown').textContent,
-    f.$('library-total').textContent,
-  ];
-  return { ...f, fil, calls, menus, open, lines, said };
-}
-const HISTORY_FIL = [
-  ...HISTORY,
-  // Another conversation of the project with a take, one without any.
-  { id: 'c3', title: 'Croquis', projectId: 'p1', createdAt: '2026-11-15T10:00:00.000Z' },
-  { id: 'c4', title: 'Sans prise', projectId: 'p1', createdAt: '2026-11-16T10:00:00.000Z' },
-];
-const RUNS_FIL = [{ id: 'r5', conversationId: 'c3', projectId: 'p1', prompt: 'Un croquis', createdAt: '2026-11-15T10:00:00.000Z', outputs: [output('c3', 'r5')] }, ...RUNS];
-
-test('in the Pellicule, the fil heads the sheet: « Tous les projets » alone, its menu with the takes of each project', async t => {
-  const f = filFixture(t, { runs: RUNS_FIL });
   await f.library.show();
-  // One link, « Tous les projets », then the number of takes.
-  assert.deepEqual(f.said(), ['all', 'Tous les projets', 'Toutes les conversations', '5 prises']);
-  assert.equal(f.$('thread').hidden, false);
-  assert.equal(f.$('conversation-title').hidden, true, 'the title of the conversation open is kept, not shown');
-  assert.equal(f.$('thread-shown').hidden, false);
-  // Capture 36: « Tous les projets » first, the projects and « Sans projet » with their takes; the
-  // pencil and the bin on a project only; « + Nouveau projet » at the foot.
-  const menu = f.open('thread-project');
+  fil.render();
+  // Their panel of filters chooses the projects shown: the fil is hidden there, and knows nothing of the Archives.
+  assert.equal(f.$('thread').hidden, true);
+  assert.equal('useLibrary' in fil, false);
+  // Its menu of projects: those of the conversation open, as in the Chat; no « Tous les projets », no numbers.
+  f.$('thread-project').onclick();
+  const menu = menus.at(-1);
   assert.deepEqual(
-    f.lines(menu).map(line => [line.name, line.count, line.current, line.tools]),
-    [
-      ['Tous les projets', '5', true, []],
-      ['Voyage', '3', false, ['Renommer', 'Supprimer']],
-      ['Sans projet', '2', false, []],
-    ],
+    walk(menu)
+      .filter(item => item.className === 'thread-choice-name')
+      .map(item => item.textContent),
+    ['Voyage', 'Sans projet'],
   );
-  assert.equal(walk(menu).filter(item => item.className === 'thread-lines').length, 1, 'the projects scroll');
-  assert.deepEqual(walk(menu.children.at(-1)).map(item => item.textContent).filter(Boolean), ['Nouveau projet']);
-  // A project chosen: « Voyage / Toutes les conversations », its takes; nothing opens.
-  f.lines(menu)[1].choose();
-  assert.deepEqual(f.said(), ['project', 'Voyage', 'Toutes les conversations', '3 prises']);
-  assert.deepEqual(tiles(f.$('library-grid')), ['r5', 'r1', 'r3']);
-  assert.deepEqual(f.calls, []);
-  assert.equal(f.state.projectId, 'p1', 'the project of the conversation open is not changed');
-  // Back to every project from the first line.
-  f.lines(f.open('thread-project'))[0].choose();
-  assert.deepEqual(f.said(), ['all', 'Tous les projets', 'Toutes les conversations', '5 prises']);
+  assert.equal(walk(menu).some(item => /thread-choice-count|is-shelf/.test(item.className ?? '')), false);
 });
 
-test('in the Pellicule, a conversation chosen in the fil filters the takes and does not open the Chat', async t => {
-  const f = filFixture(t, { runs: RUNS_FIL });
-  await f.library.show({ project: 'p1' });
-  assert.deepEqual(f.said(), ['project', 'Voyage', 'Toutes les conversations', '3 prises']);
-  // Capture 38: « Toutes les conversations » first, then those that made takes, each with its number
-  // (the one without a take is not there), the pencil and the bin; « + Nouvelle conversation » at the foot.
-  const menu = f.open('thread-conversation');
-  assert.equal(menu.attributes['aria-label'], 'Conversations · Voyage');
-  assert.deepEqual(
-    f.lines(menu).map(line => [line.name, line.count, line.current, line.tools]),
-    [
-      ['Toutes les conversations', '3', true, []],
-      ['Croquis', '1', false, ['Renommer ou déplacer', 'Supprimer']],
-      ['Plage', '1', false, ['Renommer ou déplacer', 'Supprimer']],
-    ],
-  );
-  assert.equal(walk(menu).some(item => item.tag === 'input'), false, 'no search here');
-  f.lines(menu)[2].choose();
-  // The takes of « Plage » only; the fil says it; the Chat is not opened.
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  assert.deepEqual(f.said(), ['project', 'Voyage', 'Plage', '1 prise']);
-  assert.deepEqual(f.library.filter(), { project: 'p1', media: 'all', conversation: 'c1' });
-  assert.deepEqual(f.calls, []);
-  assert.equal(f.state.view, 'library');
-  assert.equal(f.$('thread-conversation').attributes['aria-label'], 'Conversation : Plage');
-  // Marked in its menu; the kind narrows it further, its number follows.
-  assert.deepEqual(
-    f.lines(f.open('thread-conversation')).filter(line => line.current).map(line => line.name),
-    ['Plage'],
-  );
-  f.library.choose({ media: 'video' });
-  assert.deepEqual(tiles(f.$('library-grid')), []);
-  assert.deepEqual(
-    f.lines(f.open('thread-conversation')).map(line => [line.name, line.count]),
-    [
-      ['Toutes les conversations', '0'],
-      ['Croquis', '0'],
-      ['Plage', '0'],
-    ],
-  );
-  f.library.choose({ media: 'all' });
-  // Its pencil opens the window of the conversation (rename or move), its bin asks first.
-  f.lines(f.open('thread-conversation'))[1].tool('Renommer ou déplacer');
-  assert.equal(f.$('conversation-dialog').open, true);
-  assert.equal(f.$('conversation-name').value, 'Croquis');
-  f.lines(f.open('thread-conversation'))[1].tool('Supprimer');
-  assert.deepEqual(f.calls, [['delete', 'c3']]);
-  // « Toutes les conversations » again; « + Nouvelle conversation » asks for the welcome in the project.
-  f.lines(f.open('thread-conversation'))[0].choose();
-  assert.deepEqual(f.said(), ['project', 'Voyage', 'Toutes les conversations', '3 prises']);
-  const create = f.open('thread-conversation').children.at(-1);
-  assert.equal(create.className, 'thread-action');
-  create.onclick();
-  assert.deepEqual(f.calls.at(-1), ['new', 'p1']);
-  // Another project: every conversation of it.
-  f.lines(f.open('thread-conversation'))[1].choose();
-  f.lines(f.open('thread-project'))[2].choose();
-  assert.deepEqual(f.said(), ['project', 'Sans projet', 'Toutes les conversations', '2 prises']);
-});
-
-test('back in the Chat, the fil is that of the conversation open again, its menus as before', async t => {
-  const f = filFixture(t, { runs: RUNS_FIL });
-  await f.library.show({ project: 'inbox' });
-  f.state.view = 'chat';
-  f.fil.render();
-  assert.equal(f.$('thread').dataset.scope, '');
-  assert.equal(f.$('thread-project-name').textContent, 'Voyage', 'the project of the conversation open');
-  assert.equal(f.$('conversation-title').hidden, false);
-  assert.equal(f.$('thread-shown').hidden, true);
-  const menu = f.open('thread-conversation');
-  assert.equal(walk(menu).some(item => item.tag === 'input'), true, 'the search of the Chat');
-  assert.equal(walk(menu).some(item => item.className === 'thread-choice-count'), false);
-  // A conversation chosen here opens it.
-  f.lines(menu)[0].choose();
-  assert.deepEqual(f.calls, [['open', 'c4']]);
-});
-
-test('returning to Archives restores the project, conversation and kind; removed selections are cleared', async () => {
+test('returning to Archives restores the filters; (0.6.625) a project gone leaves them', async () => {
   const f = fixture();
   await f.library.show();
-  f.library.choose({ project: 'p1', conversation: 'c1', media: 'image' });
+  f.library.choose({ projects: ['p1'], kinds: ['image'] });
   await f.library.show();
-  assert.deepEqual(f.library.filter(), { project: 'p1', conversation: 'c1', media: 'image' });
+  assert.deepEqual(f.library.filter(), {
+    kinds: ['image'],
+    opinions: null,
+    formats: null,
+    projects: ['p1'],
+    words: '',
+  });
   assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
   f.state.projects = f.state.projects.filter(project => project.id !== 'p1');
   await f.library.show();
-  assert.deepEqual(f.library.filter(), { project: 'all', conversation: 'all', media: 'image' });
+  assert.deepEqual(f.library.filter(), { kinds: ['image'], opinions: null, formats: null, projects: null, words: '' });
+  assert.deepEqual(f.filters.at(-1), { project: 'all' });
 });
 
 test('an older year appears on the take', async () => {
@@ -575,56 +466,180 @@ test('an older year appears on the take', async () => {
   assert.match(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], new RegExp(' · 14 nov\\. ' + year + '$'));
 });
 
-test('the kind and the conversation narrow the creations; ← → move between the kinds; a project keeps the kind', async () => {
-  const f = fixture();
+// (0.6.625) Two images 16:9 of « Voyage », one a favorite; a clip 9:16 « Je n'aime pas » and a sound of no project.
+const PANEL = [
+  ['v1', 'p1', 'c1', '', 'Une plage', { favorite: true, width: 1344, height: 768, thumbUrl: '/media/thumbs/v1' }],
+  ['v2', 'p1', 'c1', '', 'Une dune', { width: 1344, height: 768 }],
+  ['n1', 'inbox', 'c2', 'video', 'Un clip', { opinion: 'dislike', width: 768, height: 1344 }],
+  ['s1', 'inbox', 'c2', 'audio', 'Des vagues', {}],
+].map(([id, projectId, conversationId, mediaType, prompt, extra], at) => ({
+  id,
+  conversationId,
+  projectId,
+  ...(mediaType ? { mediaType } : {}),
+  prompt,
+  createdAt: new Date(Date.parse('2026-11-14T10:00:00.000Z') - at * 3600000).toISOString(),
+  outputs: [output(conversationId, id, extra)],
+}));
+const lines = (f, section) =>
+  f.$('library-sections').children.find(item => item.dataset.section === section).children[1].children;
+const ticked = (f, section) =>
+  lines(f, section)
+    .filter(row => row.attributes['aria-checked'] === 'true')
+    .map(row => row.dataset.value);
+
+test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, PROJETS, « Tout » at the head of each', async () => {
+  const f = fixture({ runs: PANEL });
   await f.library.show();
-  const kinds = f.$('library-kinds'),
-    kind = id => kinds.children.find(item => item.dataset.kind === id);
+  const sections = f.$('library-sections'),
+    said = section =>
+      lines(f, section).map(row => [
+        row.dataset.value,
+        row.attributes.role,
+        row.attributes['aria-checked'],
+        find(row, 'library-choice-name')?.textContent ?? row.textContent,
+        find(row, 'library-choice-count')?.textContent ?? null,
+      ]);
+  // Four groups, each named by its title.
   assert.deepEqual(
-    kinds.children.map(item => [item.dataset.kind, item.attributes.role, item.attributes['aria-checked'], item.tabIndex]),
+    sections.children.map(item => [
+      item.dataset.section,
+      item.attributes.role,
+      item.children[0].textContent,
+      item.attributes['aria-labelledby'] === item.children[0].id,
+    ]),
     [
-      ['all', 'radio', 'true', 0],
-      ['image', 'radio', 'false', -1],
-      ['video', 'radio', 'false', -1],
-      ['audio', 'radio', 'false', -1],
-      ['bobine', 'radio', 'false', -1],
+      ['kinds', 'group', 'Type', true],
+      ['opinions', 'group', 'Avis', true],
+      ['formats', 'group', 'Format', true],
+      ['projects', 'group', 'Projets', true],
     ],
   );
-  assert.deepEqual(kinds.children.map(item => item.children[1].textContent), ['Tout', 'Images', 'Vidéos', 'Sons', 'Bobines']);
-  kind('video').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r2']);
-  assert.equal(kind('video').attributes['aria-checked'], 'true');
-  assert.deepEqual(f.filters.at(-1), { project: 'all', media: 'video', conversation: 'all' });
-  // The numbers of the projects follow the kind.
-  assert.deepEqual([f.library.count(), f.library.count({ project: 'p1' }), f.library.count({ project: 'inbox' })], [1, 0, 1]);
-  assert.equal(f.library.count({ project: 'p1', media: 'all' }), 2, 'or the kind asked');
-  kinds.onkeydown({ key: 'ArrowRight', preventDefault() {} });
-  assert.deepEqual(tiles(f.$('library-grid')), ['r3']);
-  // (0.6.154) Then the bobines (none put in the Archives here), and after them the first.
-  kinds.onkeydown({ key: 'ArrowRight', preventDefault() {} });
-  assert.deepEqual([tiles(f.$('library-grid')), f.$('library-total').textContent], [[], '0 bobine']);
-  kinds.onkeydown({ key: 'ArrowRight', preventDefault() {} });
-  assert.equal(tiles(f.$('library-grid')).length, 4, 'after the last, the first');
-  kinds.onkeydown({ key: 'ArrowLeft', preventDefault() {} });
-  kinds.onkeydown({ key: 'ArrowLeft', preventDefault() {} });
-  assert.deepEqual(tiles(f.$('library-grid')), ['r3']);
-  kind('image').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r4']);
+  // « Tout » chosen in each, without a number; every other line its number, with the other sections as they are
+  // (the clip « Je n'aime pas » is out of « Tout »: counted only there).
+  assert.deepEqual(said('kinds'), [
+    ['all', 'checkbox', 'true', 'Tout', ''],
+    ['image', 'checkbox', 'false', 'Images', '2'],
+    ['video', 'checkbox', 'false', 'Vidéos', '0'],
+    ['audio', 'checkbox', 'false', 'Sons', '1'],
+    ['object', 'checkbox', 'false', '3D', '0'],
+    ['bobine', 'checkbox', 'false', 'Bobines', '0'],
+  ]);
+  assert.deepEqual(said('opinions'), [
+    ['all', 'checkbox', 'true', 'Tout', ''],
+    ['favorite', 'checkbox', 'false', 'Favoris', '1'],
+    ['dislike', 'checkbox', 'false', 'Je n’aime pas', '1'],
+  ]);
+  // FORMAT in chips: « Tout », then the formats Moodix makes; one without a take paler.
+  assert.deepEqual(
+    lines(f, 'formats').map(chip => [
+      chip.className,
+      chip.textContent,
+      chip.attributes['aria-checked'],
+      chip.marks.has('is-empty'),
+    ]),
+    [
+      ['library-chip', 'Tout', 'true', false],
+      ['library-chip', '16:9', 'false', false],
+      ['library-chip', '9:16', 'false', true],
+      ['library-chip', '1:1', 'false', true],
+      ['library-chip', '4:3', 'false', true],
+      ['library-chip', '3:4', 'false', true],
+      ['library-chip', '3:2', 'false', true],
+      ['library-chip', '2:3', 'false', true],
+      ['library-chip', '21:9', 'false', true],
+    ],
+  );
+  // PROJETS: « Sans projet » apart at the head (in italics, a hatched square for a picture), then the projects, the
+  // newest take first, each with its newest picture.
+  assert.deepEqual(said('projects'), [
+    ['all', 'checkbox', 'true', 'Tout', ''],
+    ['inbox', 'checkbox', 'false', 'Sans projet', '1'],
+    ['p1', 'checkbox', 'false', 'Voyage', '2'],
+  ]);
+  const none = project(f, 'inbox');
+  assert.deepEqual([none.className, none.children[0].className], ['library-choice is-none', 'library-cover is-none']);
+  assert.equal(find(project(f, 'p1'), 'library-cover').style['--cover'], 'url("/media/thumbs/v1")');
+  // Nothing on: no « Tout remettre »; the takes « Je n'aime pas » out of the sheet and of its number.
+  assert.deepEqual([f.$('library-reset').hidden, f.$('library-total').textContent], [true, '3 prises']);
+  assert.equal(walk(sections).some(item => /Écartées|Sans avis/.test(item.textContent ?? '')), false);
+});
+
+test('(0.6.625) a line alone, then others, « Tout » again; the number at the top; « Tout remettre »', async () => {
+  const f = fixture({ runs: PANEL });
+  await f.library.show();
+  const grid = f.$('library-grid'),
+    reset = f.$('library-reset'),
+    total = () => f.$('library-total').textContent;
+  // A line clicked: « Tout » left for it alone; the sheet, its number at the top and « Tout remettre » follow.
+  choice(f, 'kinds', 'audio').onclick();
+  assert.deepEqual([ticked(f, 'kinds'), tiles(grid), total(), reset.hidden], [['audio'], ['s1'], '1 prise', false]);
+  // The other sections count with it: no favorite among the sounds, none in Voyage.
+  assert.deepEqual(
+    [number(f, 'opinions', 'favorite'), number(f, 'projects', 'p1'), number(f, 'projects', 'inbox')],
+    ['0', '0', '1'],
+  );
+  // Another one added; both taken: « Tout » again.
+  choice(f, 'kinds', 'image').onclick();
+  assert.deepEqual([ticked(f, 'kinds'), tiles(grid), total()], [['image', 'audio'], ['v1', 'v2', 's1'], '3 prises']);
+  choice(f, 'kinds', 'audio').onclick();
+  choice(f, 'kinds', 'image').onclick();
+  assert.deepEqual([ticked(f, 'kinds'), reset.hidden], [['all'], true]);
+  // « Tout » puts its section back at once.
+  choice(f, 'kinds', 'video').onclick();
+  choice(f, 'kinds', 'all').onclick();
+  assert.deepEqual(ticked(f, 'kinds'), ['all']);
+  // AVIS: « Je n'aime pas » alone shows the clip out of « Tout »; with Favoris, the two of them, the clip paler.
+  choice(f, 'opinions', 'dislike').onclick();
+  assert.deepEqual([tiles(grid), card(f, 'n1').marks.has('is-disliked')], [['n1'], false]);
+  choice(f, 'opinions', 'favorite').onclick();
+  assert.deepEqual([tiles(grid), card(f, 'n1').marks.has('is-disliked')], [['v1', 'n1'], true]);
+  choice(f, 'opinions', 'all').onclick();
+  // FORMAT: its takes, never a sound.
+  choice(f, 'formats', '16:9').onclick();
+  assert.deepEqual(tiles(grid), ['v1', 'v2']);
+  choice(f, 'formats', 'all').onclick();
+  // PROJETS: the line above the sheet names them as they were typed, in the order of the panel; one alone is told to
+  // the page (the logo opens a chat there).
   project(f, 'p1').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  f.library.choose({ conversation: 'c1' });
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  kind('audio').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), []);
-  assert.equal(f.$('library-empty').hidden, false);
-  assert.equal(f.$('library-empty').children[0].textContent, 'Aucune création de ce type ici.');
-  // Another project: its conversation forgotten, the kind kept.
+  assert.deepEqual(
+    [tiles(grid), f.$('library-shown').textContent, f.$('library-shown').hidden, f.filters.at(-1)],
+    [['v1', 'v2'], 'Voyage', false, { project: 'p1' }],
+  );
   project(f, 'inbox').onclick();
-  assert.deepEqual(f.filters.at(-1), { project: 'inbox', media: 'audio', conversation: 'all' });
-  // Shown again from the sidebar: everything again.
-  await f.library.show({ project: 'inbox' });
-  assert.deepEqual(f.library.filter(), { project: 'inbox', media: 'all', conversation: 'all' });
-  assert.deepEqual(tiles(f.$('library-grid')), ['r2', 'r4']);
+  assert.deepEqual(
+    [tiles(grid), f.$('library-shown').textContent, f.filters.at(-1)],
+    [['v1', 'v2', 's1'], 'Sans projet, Voyage', { project: 'all' }],
+  );
+  // Several sections and words searched: « Tout remettre » puts back every section and the search, then the focus
+  // goes to the search.
+  choice(f, 'kinds', 'image').onclick();
+  f.$('library-search').value = 'dune';
+  f.$('library-search').oninput();
+  assert.deepEqual([tiles(grid), total(), reset.hidden], [['v2'], '1 prise', false]);
+  reset.onclick();
+  assert.deepEqual(
+    ['kinds', 'opinions', 'formats', 'projects'].map(section => ticked(f, section)),
+    [['all'], ['all'], ['all'], ['all']],
+  );
+  assert.deepEqual(
+    [f.$('library-search').value, reset.hidden, tiles(grid), total(), f.$('library-shown').hidden],
+    ['', true, ['v1', 'v2', 's1'], '3 prises', true],
+  );
+  assert.equal(Element.focused, f.$('library-search'));
+});
+
+test('(0.6.625) a star or « Je n’aime pas » on a tile: the numbers of AVIS at once, out of « Tout »', async () => {
+  const runs = structuredClone(PANEL),
+    f = fixture({ runs });
+  await f.library.show();
+  find(card(f, 'v2'), 'library-star').onclick();
+  assert.equal(number(f, 'opinions', 'favorite'), '2');
+  find(card(f, 'v2'), 'library-dislike').onclick();
+  assert.deepEqual(
+    [tiles(f.$('library-grid')), number(f, 'opinions', 'dislike'), number(f, 'opinions', 'favorite')],
+    [['v1', 's1'], '2', '1'],
+  );
 });
 
 test('(0.6.622) a sound: its wave read by the server once its tile is on screen, never its file; a click opens it', async t => {
@@ -801,8 +816,8 @@ test('a project gone shows every project again; an empty project offers one way 
   assert.deepEqual(f.created, ['p1']);
   f.state.projects = f.state.projects.filter(item => item.id !== 'p1');
   f.library.render();
-  assert.equal(f.library.filter().project, 'all');
-  assert.deepEqual(f.filters.at(-1), { project: 'all', media: 'all', conversation: 'all' });
+  assert.equal(f.library.filter().projects, null);
+  assert.deepEqual(f.filters.at(-1), { project: 'all' });
   assert.match(f.$('library-empty').children[0].textContent, /^Aucune création pour l’instant\. Les images, vidéos et sons/);
   const broken = fixture({ fail: 'Disque illisible.' });
   await broken.library.show();
@@ -1036,7 +1051,8 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   const grid = f.$('library-grid');
   // At the date they were put there, the newest first; not counted as takes (0.6.621: the takes alone are counted).
   assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1', 'r1', 'r2', 'r3', 'r4'], '4 prises']);
-  assert.equal(f.library.count({ project: 'p1' }), 3);
+  // (0.6.625) Counted in TYPE › Bobines; the number of a project is that of its takes.
+  assert.deepEqual([number(f, 'kinds', 'bobine'), number(f, 'projects', 'p1')], ['2', '2']);
   const reel = card(f, 'b1');
   assert.deepEqual([reel.className, reel.dataset.media], ['library-tile is-bobine', 'bobine']);
   // (0.6.622) A strip of film with three of its pictures (a take gone, or fewer takes: an empty frame), and at its
@@ -1060,17 +1076,19 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   // A click opens it again in the Studio, in its project.
   pick.onclick();
   assert.deepEqual(wanted, [{ project: 'p1', id: 'b1' }]);
-  // « Bobines »: they alone, counted as bobines; of a project, of none in a conversation.
-  const kind = id => f.$('library-kinds').children.find(item => item.dataset.kind === id);
+  // « Bobines »: they alone, counted as bobines (the numbers of the projects theirs then); of a project; never a
+  // favorite (a bobine has no opinion).
+  const kind = id => choice(f, 'kinds', id);
   kind('bobine').onclick();
   assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b2', 'b1'], '2 bobines']);
-  assert.deepEqual([f.library.count(), f.library.count({ project: 'p1' }), f.library.count({ conversation: 'c1' })], [2, 1, 0]);
+  assert.deepEqual([number(f, 'projects', 'p1'), number(f, 'projects', 'inbox')], ['1', '1']);
   project(f, 'p1').onclick();
   assert.deepEqual([tiles(grid), f.$('library-total').textContent], [['b1'], '1 bobine']);
-  f.library.choose({ conversation: 'c1' });
+  choice(f, 'opinions', 'favorite').onclick();
   assert.deepEqual([tiles(grid), f.$('library-empty').hidden], [[], false]);
+  choice(f, 'opinions', 'all').onclick();
   // Another kind: none of them.
-  f.library.choose({ conversation: 'all' });
+  kind('bobine').onclick();
   kind('image').onclick();
   assert.deepEqual(tiles(grid), ['r1']);
   // (0.6.160) A clip without its small picture: an empty place (its address was put in a picture, drawn
@@ -1089,7 +1107,7 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   // None in the Archives: said.
   const bare = fixture();
   await bare.library.show();
-  bare.library.choose({ media: 'bobine' });
+  bare.library.choose({ kinds: ['bobine'] });
   assert.equal(bare.$('library-empty').children[0].textContent, 'Aucune bobine ici : « Enregistrer », dans la Bobine, en range une dans les Archives.');
 });
 
@@ -1160,7 +1178,7 @@ test('a bobine card follows the bobine its click opens: length, takes, format (0
 });
 
 // (0.6.527) Objets 3D, lot 2: an object in 3D is a take of the Archives as an image is, shown by its picture.
-test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge', async () => {
+test('a 3D object appears in Tout and in « 3D », with its picture and a 3D badge', async () => {
   const picture = '/media/pictures/c1/o1/0?key=k',
     object = {
       id: 'o1',
@@ -1172,15 +1190,15 @@ test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge
       outputs: [output('c1', 'o1', { pictureUrl: picture, thumbUrl: picture })],
     };
   assert.equal(mediaOf(object), 'object');
-  assert.deepEqual(filtered([object], { media: 'image' }), []);
-  assert.deepEqual(filtered([object], { media: 'all' }), [object]);
+  assert.deepEqual(filtered([object], { kinds: new Set(['image']) }), []);
+  assert.deepEqual(filtered([object]), [object]);
   const f = fixture({ runs: [object, ...RUNS] });
   await f.library.show();
-  const kinds = f.$('library-kinds');
-  f.library.choose({ media: 'audio' });
-  kinds.onkeydown({ key: 'ArrowRight', preventDefault() {} });
-  assert.equal(f.library.filter().media, 'object');
-  assert.equal(kinds.children.find(button => button.dataset.kind === 'object').attributes['aria-label'], 'Objets 3D');
+  // (0.6.625) « 3D » in TYPE, with its number.
+  const three = choice(f, 'kinds', 'object');
+  assert.deepEqual([find(three, 'library-choice-name').textContent, number(f, 'kinds', 'object')], ['3D', '1']);
+  three.onclick();
+  assert.deepEqual(f.library.filter().kinds, ['object']);
   assert.deepEqual(tiles(f.$('library-grid')), ['o1']);
   const tile = card(f, 'o1'),
     pictures = walk(tile).filter(item => item.tag === 'img'),
@@ -1373,7 +1391,7 @@ test('(0.6.621) the line above the sheet: the project shown as it was typed, the
   const shownNames = f.$('library-shown');
   assert.deepEqual([shownNames.hidden, shownNames.textContent, shownNames.dataset.tip], [false, 'Voyage', 'Voyage']);
   assert.equal(f.$('library-total').textContent, '2 prises');
-  f.library.choose({ project: 'all' });
+  f.library.choose({ projects: null });
   assert.deepEqual([shownNames.hidden, shownNames.textContent, shownNames.dataset.tip], [true, '', undefined]);
 });
 
@@ -1692,6 +1710,12 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   act('Je n’aime pas').onclick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), ['dislike', 'dislike']);
+  // (0.6.625) Out of « Tout », so out of the choice; AVIS › Je n'aime pas shows them again.
+  assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [['r2'], true]);
+  choice(f, 'opinions', 'dislike').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r4']);
+  number('r1').onclick({});
+  number('r4').onclick({});
   // Supprimer: asked first, how many go, the bobines that use them; ✕ keeps them.
   act('Supprimer').onclick();
   const asked = () => bar.children.find(item => item.className === 'studio-item-confirm');
@@ -1716,7 +1740,9 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   find(asked(), 'studio-confirm-yes').onclick();
   for (let n = 0; n < 20 && tiles(f.$('library-grid')).length > 1; n++)
     await new Promise(resolve => setTimeout(resolve, 5));
-  assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], ['r2'], true]);
+  assert.deepEqual([removed, tiles(f.$('library-grid')), bar.hidden], [[['r1', 'r4']], [], true]);
+  choice(f, 'opinions', 'all').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['r2']);
   // ×: every take let go.
   number('r2').onclick({});
   bar.children.at(-1).onclick();

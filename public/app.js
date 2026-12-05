@@ -5590,7 +5590,7 @@ const libraryUI = setupLibrary({
   openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
-  // The project chosen in the Pellicule: the page follows it.
+  // (0.6.625) The project the panel of filters shows alone (else every one): the logo opens a conversation in it.
   onFilter: filter => {
     state.libraryProject = filter.project;
     projectUI.render();
@@ -5607,9 +5607,6 @@ const libraryUI = setupLibrary({
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
   toBobine: records => void bobineFromArchives(records),
 });
-// The fil heads the Pellicule (pellicule-fil-maquette.md): its menus choose the project and the
-// conversation shown, with their numbers of takes; projects are made, renamed and deleted there.
-projectUI.useLibrary(libraryUI);
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
   node,

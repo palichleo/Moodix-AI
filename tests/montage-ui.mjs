@@ -4088,11 +4088,11 @@ test('the kinds of takes of the Bobine are in the order of the Archives: Tout, I
   const f = await setup().open();
   f.get('montage-sort')[0].onclick();
   assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons', '3D']);
-  assert.deepEqual(
-    f.said('montage-filter').slice(0, 4),
-    KINDS.filter(kind => !['bobine', 'object'].includes(kind.id)).map(kind => kind.label),
-  );
-  assert.deepEqual(KINDS.map(kind => kind.id).indexOf('object'), 4);
+  // (0.6.625) In the order of TYPE in the panel of the Archives: « Tout », then its kinds (but the bobines).
+  assert.deepEqual(f.said('montage-filter'), [
+    'Tout',
+    ...KINDS.filter(kind => kind.id !== 'bobine').map(kind => kind.label),
+  ]);
   // Each shows what it says; the button says the kind shown.
   const shown = at => (f.get('montage-filter')[at].onclick(), f.said('montage-take-number'));
   assert.deepEqual(

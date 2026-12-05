@@ -1,12 +1,9 @@
 /**
- * The Archives (named the Pellicule until 0.6.148; pellicule-maquette.md, captures 30 to 34): every
- * creation of every project, images,
- * clips and sounds, the newest at the top left. Its head is one line (pellicule-fil-maquette.md,
- * captures 35 to 39): the fil « projet / conversation » of the Chat and the Studio, which the
- * navigation (project-navigation.mjs) puts there and whose menus choose the project and the
- * conversation shown, through `count` and `choose`; then the number of takes; Tout · Images ·
- * Vidéos · Sons at the right. A click on a take shows it whole with its details and its actions (0.6.566: none on the
- * take itself any more).
+ * The Archives (named the Pellicule until 0.6.148; pellicule-maquette.md, captures 30 to 34): every creation of
+ * every project, images, clips, sounds, objects and bobines, the newest at the top left. (0.6.625) At their left,
+ * always there, the panel of filters: the search, then TYPE, AVIS, FORMAT and PROJETS (the fil « projet /
+ * conversation » and the kinds of their head before). A click on a take shows it whole with its details and its
+ * actions (0.6.566: none on the take itself any more).
  * (0.6.147) Any take goes, after the Studio's question (take-delete.mjs), by the Studio's own deletion: (0.6.623)
  * chosen first (its number, Ctrl + clic, Maj + clic, the box above the sheet), then « Supprimer » in the bar of the
  * choice.
@@ -34,16 +31,30 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
 import { OBJECT_KIND, OBJECT_MARK } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
-import { nearestFormat } from './formats.mjs';
+import { FORMATS, nearestFormat } from './formats.mjs';
 
+/**
+ * (0.6.625, maquette « Deux projets choisis ») The panel of filters: TYPE, AVIS, FORMAT and PROJETS, each « Tout »
+ * (null) or what is chosen in it (a Set). « Tout » of AVIS leaves the takes « Je n'aime pas » aside.
+ */
 export const KINDS = [
-  { id: 'all', icon: 'grid', label: 'Tout' },
   { id: 'image', icon: 'image', label: 'Images' },
   { id: 'video', icon: 'video', label: 'Vidéos' },
   { id: 'audio', icon: 'wave', label: 'Sons' },
-  { id: 'object', icon: 'cube', label: 'Objets 3D' },
+  { id: 'object', icon: 'cube', label: '3D' },
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
+const OPINIONS = [
+  { id: 'favorite', icon: 'star', label: 'Favoris' },
+  { id: 'dislike', icon: 'dislike', label: 'Je n’aime pas' },
+];
+const SECTIONS = [
+  { id: 'kinds', title: 'Type' },
+  { id: 'opinions', title: 'Avis' },
+  { id: 'formats', title: 'Format' },
+  { id: 'projects', title: 'Projets' },
+];
+const SECTION_IDS = SECTIONS.map(section => section.id);
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /**
@@ -99,14 +110,37 @@ export function mediaOf(record) {
   return 'image';
 }
 
-/** The creations a filter keeps. */
-export function filtered(runs, { project = 'all', media = 'all', conversation = 'all' } = {}) {
-  return runs.filter(
-    run =>
-      (project === 'all' || (run.projectId || 'inbox') === project) &&
-      (media === 'all' || mediaOf(run) === media) &&
-      (conversation === 'all' || run.conversationId === conversation),
-  );
+/**
+ * (0.6.625) What the panel of filters reads of a take: its kind, its opinion (« Je n'aime pas » before the star), its
+ * format (that of an image or a clip; a sound and an object have none) and its project.
+ */
+export function facetsOf(record) {
+  const media = mediaOf(record),
+    output = outputOf(record),
+    width = output.width ?? record.parameters?.width,
+    height = output.height ?? record.parameters?.height;
+  return {
+    kinds: media,
+    opinions: output.opinion === 'dislike' ? 'dislike' : output.favorite === true ? 'favorite' : '',
+    formats: (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height).id : '',
+    projects: record.projectId || 'inbox',
+  };
+}
+/** (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format, its project. */
+const reelFacets = bobine => ({
+  kinds: 'bobine',
+  opinions: '',
+  formats: bobine.format ?? '',
+  projects: bobine.project || 'inbox',
+});
+/** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout », without « Je n'aime pas »). */
+const passes = (id, chosen, value) => (chosen ? chosen.has(value) : id !== 'opinions' || value !== 'dislike');
+/** The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. */
+export function filtered(runs, chosen = {}) {
+  return runs.filter(record => {
+    const facets = facetsOf(record);
+    return SECTION_IDS.every(id => passes(id, chosen[id] ?? null, facets[id]));
+  });
 }
 
 /** A length as everywhere (« 06.04 S » under a minute, « 1:45 » beyond). */
@@ -332,7 +366,8 @@ export function setupLibrary({
   // or null).
   thumbnail = missingThumbnail,
 }) {
-  const filter = { project: 'all', media: 'all', conversation: 'all' };
+  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set).
+  const filter = Object.fromEntries(SECTION_IDS.map(id => [id, null]));
   const search = $('library-search');
   search.oninput = () => {
     unaskAll();
@@ -354,7 +389,9 @@ export function setupLibrary({
     loaded = false,
     // (0.6.624) The pile of each take that has one (pilesOf), from all the takes read; the piles unfolded, by pile.
     piles = new Map();
-  const opened = new Set();
+  // (0.6.624) The piles unfolded: (0.6.625) each with the try it shows first, kept while it is unfolded (a star given
+  // there moves none of its tries under the pointer).
+  const opened = new Map();
   // The tiles drawn, kept from one drawing to the next (another filter, a project renamed):
   // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
   const cards = new Map();
@@ -365,61 +402,182 @@ export function setupLibrary({
   const titleOf = id =>
     (state.historyItems || []).find(item => item.id === id)?.title ?? (id === state.conversationId ? 'Nouvelle conversation' : 'Conversation');
 
-  /**
-   * A project gone (deleted) shows every project again; a conversation gone, or no more of the
-   * project, every conversation of it. The kinds at the right of the head.
-   */
-  function paintFilters() {
-    const gone = filter.project !== 'all' && !projects().some(project => project.id === filter.project);
-    if (gone) Object.assign(filter, { project: 'all', conversation: 'all' });
-    if (
-      filter.conversation !== 'all' &&
-      !(state.historyItems || []).some(
-        item => item.id === filter.conversation && (filter.project === 'all' || (item.projectId || 'inbox') === filter.project),
-      )
-    )
-      filter.conversation = 'all';
-    const kinds = $('library-kinds'),
-      choices = KINDS.filter(kind => kind.id !== 'object' || runs.some(record => mediaOf(record) === 'object'));
-    if (!choices.some(kind => kind.id === filter.media)) filter.media = 'all';
-    kinds.replaceChildren(
-      ...choices.map(kind => {
-        const choice = node('button', 'library-kind');
-        choice.type = 'button';
-        choice.dataset.kind = kind.id;
-        choice.setAttribute('role', 'radio');
-        choice.setAttribute('aria-checked', String(filter.media === kind.id));
-        choice.setAttribute('aria-label', kind.label);
-        choice.title = kind.label;
-        choice.tabIndex = filter.media === kind.id ? 0 : -1;
-        // Only the one chosen says its name (as Image · Vidéo · Son in the Studio).
-        choice.append(icon(kind.icon), node('span', 'library-kind-name', kind.label));
-        choice.onclick = () => choose({ media: kind.id });
-        return choice;
-      }),
-    );
-    // ← → move between the kinds, as in a group of radio buttons.
-    kinds.onkeydown = event => {
-      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
-      if (!step) return;
-      event.preventDefault();
-      const at = choices.findIndex(kind => kind.id === filter.media),
-        next = choices[(at + step + choices.length) % choices.length];
-      choose({ media: next.id });
-      kinds.querySelector?.('[aria-checked="true"]')?.focus?.();
-    };
-    return gone;
+  // (0.6.625) ------------------------------------------------------------- the panel of filters
+  // At the left of the Archives, always there (maquette « Deux projets choisis »): « FILTRES », « Tout remettre » once
+  // a filter is on, the search, then TYPE, AVIS, FORMAT and PROJETS. « Tout » heads each section and is chosen at
+  // first; a click on a line leaves « Tout » for that line alone, other clicks add lines or take them, none left is
+  // « Tout » again, « Tout » puts its section back. Each line its number, never « Tout »: what it would show with the
+  // other sections as they are. That of « Je n'aime pas » is always there: those takes are out of « Tout ».
+  const lists = {},
+    choices = new Map(),
+    reset = $('library-reset');
+  for (const { id, title } of SECTIONS) {
+    const box = node('div', 'library-section'),
+      head = node('h3', 'library-section-title', title),
+      list = node('div', id === 'formats' ? 'library-chips' : 'library-choices');
+    head.id = 'library-section-' + id;
+    box.dataset.section = id;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', head.id);
+    box.append(head, list);
+    lists[id] = list;
+    $('library-sections').append(box);
   }
   /**
-   * (0.6.621) The line above the sheet: the projects shown, as they were typed (none when every project is), and the
-   * number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the bobines only when none is a take.
+   * A line of a section (a chip of FORMAT), made once: its icon, or the picture of a project, its name, its number. A
+   * checkbox: chosen or not.
    */
-  function paintTotal(takes, reels) {
-    const bobines = filter.media === 'bobine' || (!takes && reels > 0);
+  function choiceOf(section, value, { glyph = 'grid', label = 'Tout', cover = false } = {}) {
+    const key = section + ' ' + value;
+    let kept = choices.get(key);
+    if (kept) return kept;
+    const chip = section === 'formats',
+      none = value === 'inbox',
+      button = node('button', chip ? 'library-chip' : 'library-choice' + (none ? ' is-none' : ''));
+    button.type = 'button';
+    button.dataset.value = value;
+    button.setAttribute('role', 'checkbox');
+    kept = { button, section, value };
+    if (chip) button.textContent = label;
+    else {
+      const mark = node('span', cover ? 'library-cover' + (none ? ' is-none' : '') : 'library-choice-icon');
+      mark.setAttribute('aria-hidden', 'true');
+      if (!cover) mark.append(icon(glyph));
+      kept.cover = cover ? mark : null;
+      kept.name = node('span', 'library-choice-name', label);
+      kept.count = node('span', 'library-choice-count');
+      button.append(mark, kept.name, kept.count);
+    }
+    button.onclick = () => pickChoice(section, value);
+    choices.set(key, kept);
+    return kept;
+  }
+  /** A line chosen or not, and its number (none for « Tout »). */
+  function markChoice(kept, on, count = null) {
+    kept.button.setAttribute('aria-checked', String(on));
+    if (!kept.count) return;
+    const said = count === null ? '' : String(count);
+    if (kept.count.textContent !== said) kept.count.textContent = said;
+  }
+  /** A line clicked: « Tout » puts its section back; another is added or taken (none left: « Tout »). */
+  function pickChoice(section, value) {
+    if (value === 'all') filter[section] = null;
+    else {
+      const chosen = new Set(filter[section] ?? []);
+      if (chosen.has(value)) chosen.delete(value);
+      else chosen.add(value);
+      filter[section] = chosen.size ? chosen : null;
+    }
+    changed();
+  }
+  /** Whether a filter is on: a section not at « Tout », or words searched. */
+  const active = () => SECTION_IDS.some(id => filter[id]) || Boolean(search.value.trim());
+  // « Tout remettre »: every section « Tout », no search; the focus on the search (the button goes).
+  reset.onclick = () => {
+    for (const id of SECTION_IDS) filter[id] = null;
+    search.value = '';
+    changed();
+    search.focus?.();
+  };
+  /**
+   * The projects in the order of the panel: « Sans projet » first, then the one with the newest take, down to those
+   * without any (the newest made first); each with the picture of its newest take that has one.
+   */
+  function projectOrder() {
+    const newest = new Map(),
+      covers = new Map();
+    for (const record of runs) {
+      const id = record.projectId || 'inbox';
+      if (!newest.has(id)) newest.set(id, String(record.createdAt ?? ''));
+      if (!covers.has(id)) {
+        const url = pictureOf(record, mediaOf(record));
+        if (url) covers.set(id, url);
+      }
+    }
+    const others = projects().filter(project => project.id !== 'inbox'),
+      dated = others.filter(project => newest.has(project.id)),
+      empty = others.filter(project => !newest.has(project.id)).reverse();
+    dated.sort((a, b) => newest.get(b.id).localeCompare(newest.get(a.id)));
+    return ['inbox', ...dated.map(project => project.id), ...empty.map(project => project.id)].map(id => ({
+      id,
+      cover: covers.get(id) ?? '',
+    }));
+  }
+  /** The panel as the filters and the takes are now: what is chosen, the numbers, the projects and their pictures. */
+  function paintPanel(counts, order) {
+    const all = section => {
+      const kept = choiceOf(section, 'all');
+      markChoice(kept, !filter[section]);
+      return kept.button;
+    };
+    const line = (section, value, options, count) => {
+      const kept = choiceOf(section, value, options);
+      markChoice(kept, filter[section]?.has(value) ?? false, count);
+      return kept;
+    };
+    const named = list => list.map(item => line(item.section, item.id, item, item.count).button);
+    put(lists.kinds, [
+      all('kinds'),
+      ...named(
+        KINDS.map(kind => ({ section: 'kinds', ...kind, glyph: kind.icon, count: counts.kinds.get(kind.id) ?? 0 })),
+      ),
+    ]);
+    put(lists.opinions, [
+      all('opinions'),
+      ...named(
+        OPINIONS.map(item => ({
+          section: 'opinions',
+          ...item,
+          glyph: item.icon,
+          count: counts.opinions.get(item.id) ?? 0,
+        })),
+      ),
+    ]);
+    put(lists.formats, [
+      all('formats'),
+      ...FORMATS.map(format => {
+        const kept = line('formats', format.id, { label: format.id }, null);
+        // A format without a take here: paler.
+        kept.button.classList.toggle('is-empty', !counts.formats.get(format.id));
+        return kept.button;
+      }),
+    ]);
+    put(lists.projects, [
+      all('projects'),
+      ...order.map(({ id, cover }) => {
+        const name = projectName(id),
+          kept = line('projects', id, { cover: true, label: name }, counts.projects.get(id) ?? 0),
+          url = id === 'inbox' || !cover ? 'none' : `url(${JSON.stringify(cover)})`;
+        // Its name as it was typed (renamed since), its newest picture.
+        if (kept.name.textContent !== name) kept.name.textContent = name;
+        if (kept.url !== url) {
+          kept.url = url;
+          setVar(kept.cover, '--cover', url);
+        }
+        return kept.button;
+      }),
+    ]);
+    reset.hidden = !active();
+  }
+  /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
+  const summary = () => ({ project: filter.projects?.size === 1 ? [...filter.projects][0] : 'all' });
+  /**
+   * (0.6.621) The line above the sheet: the projects shown, as they were typed and in the order of the panel (none
+   * when every project is), and the number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the
+   * bobines only when none is a take, or when only they are asked.
+   */
+  function paintTotal(takes, reels, order) {
+    const onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
+      bobines = onlyReels || (!takes && reels > 0);
     $('library-total').textContent = bobines
       ? reels + (reels > 1 ? ' bobines' : ' bobine')
       : takes + (takes > 1 ? ' prises' : ' prise');
-    const named = filter.project === 'all' ? '' : projectName(filter.project),
+    const named = filter.projects
+        ? order
+            .filter(item => filter.projects.has(item.id))
+            .map(item => projectName(item.id))
+            .join(', ')
+        : '',
       shownNames = $('library-shown');
     shownNames.hidden = !named;
     if (shownNames.textContent !== named) {
@@ -656,6 +814,8 @@ export function setupLibrary({
     kept.star.setAttribute('aria-pressed', String(favorite));
     kept.dislike.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
     kept.card.classList.toggle('is-favorite', favorite);
+    // (0.6.625) « Je n'aime pas » shown among other takes (AVIS: Favoris and Je n'aime pas): paler.
+    kept.card.classList.toggle('is-disliked', output.opinion === 'dislike' && (filter.opinions?.size ?? 0) > 1);
   }
   /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
   function marked(output, change) {
@@ -674,7 +834,7 @@ export function setupLibrary({
       before = { favorite: output.favorite === true, opinion: output.opinion ?? null };
     marked(output, change);
     paintMarks(kept);
-    restack(kept);
+    remarked(kept);
     try {
       await api('gallery/mark', {
         conversationId: record.conversationId,
@@ -685,20 +845,23 @@ export function setupLibrary({
     } catch (error) {
       marked(output, before);
       paintMarks(kept);
-      restack(kept);
+      remarked(kept);
       notice(error.message);
     }
   }
   /**
-   * (0.6.624) A pile folded shows its favorite, else its newest: a star given or taken on it may show another one, at
-   * once, which takes the focus the tile had. (Unfolded, its tries stay where they are under the pointer.)
+   * (0.6.624) A pile folded shows its favorite, else its newest: a star given or taken on it may show another one.
+   * (0.6.625) The numbers of AVIS follow the marks, and a take « Je n'aime pas » leaves « Tout »: the sheet is drawn
+   * again at once, the take where it was on the screen; the focus it had goes to the tile now at its place.
    */
-  function restack(kept) {
-    if (!kept.members) return;
-    const had = kept.card.contains?.(globalThis.document?.activeElement);
+  function remarked(kept) {
+    const had = kept.card.contains?.(globalThis.document?.activeElement),
+      at = model.findIndex(item => item.key === kept.key);
     paintGrid({ keep: true, anchor: kept.key });
-    const now = model.find(item => item.pile?.id === kept.pile.id);
-    if (had && now && now.key !== kept.key) focusKey(now.key);
+    if (!had || inPage.get(kept.key) === kept) return;
+    const now =
+      (kept.pile && model.find(item => item.pile?.id === kept.pile.id)) || model[Math.min(at, model.length - 1)];
+    if (now?.record) focusKey(now.key);
   }
   /** (0.6.598) A take of the sheet in hand: its row put in the page if it is not, its picture focused. */
   function focusKey(key) {
@@ -715,11 +878,6 @@ export function setupLibrary({
     ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine)]
       .concat(bobine.archived.seconds, bobine.archived.plans)
       .join('|');
-  /** (0.6.154) The bobines the filter keeps: of the project shown, every conversation, the kind « Tout » or « Bobines ». */
-  const reelsShown = ({ conversation, project, media } = filter) =>
-    conversation !== 'all' || (media !== 'all' && media !== 'bobine')
-      ? []
-      : bobines.filter(bobine => project === 'all' || bobine.project === project);
   /**
    * The picture of a take a bobine names, if it is still among the creations: (0.6.622) its thumbnail only, never its
    * file in the sheet (an image without one was put there whole).
@@ -797,12 +955,12 @@ export function setupLibrary({
     if (kept.record === record && kept.drawn === drawn) return kept;
     kept.record = record;
     kept.drawn = drawn;
-    // Its project said only when every project is shown.
+    // Its project said, (0.6.625) unless one project alone is shown.
     const where = record.legacy
       ? 'Sans conversation'
       : record.unsaved
         ? 'Conversation non enregistrée'
-        : (filter.project === 'all' ? projectName(record.projectId) + ' · ' : '') + titleOf(record.conversationId);
+        : (filter.projects?.size === 1 ? '' : projectName(record.projectId) + ' · ') + titleOf(record.conversationId);
     // For a screen reader, everything at once: its take (its kind without one), its prompt, where it was made and when.
     const output = outputOf(record),
       take = output.take;
@@ -1100,7 +1258,7 @@ export function setupLibrary({
   function unfold(kept) {
     if (!kept.pile || kept.pile.open) return;
     const had = kept.card.contains?.(globalThis.document?.activeElement);
-    opened.add(kept.pile.id);
+    opened.set(kept.pile.id, kept.key);
     paintGrid({ keep: true, anchor: kept.key });
     if (had) focusKey(kept.key);
   }
@@ -1512,8 +1670,9 @@ export function setupLibrary({
       change = kind === 'favorite' ? { favorite: !all } : { opinion: all ? null : 'dislike' };
     for (const record of records) marked(outputOf(record), change);
     for (const kept of inPage.values()) paintMarks(kept);
-    // (0.6.624) A pile shows its favorite, else its newest.
-    if (kind === 'favorite' && records.some(record => piles.has(takeId(record)))) paintGrid({ keep: true });
+    // (0.6.624) A pile shows its favorite, else its newest; (0.6.625) the numbers of AVIS, the takes « Je n'aime pas »
+    // out of « Tout »: the sheet drawn again.
+    paintGrid({ keep: true });
     paintBar();
     try {
       for (const record of records)
@@ -1594,12 +1753,44 @@ export function setupLibrary({
       return paintWaiting();
     }
     grid.setAttribute('aria-busy', 'false');
-    const words = search.value.trim();
-    shown = filtered(runs, filter);
-    if (words) shown = shown.filter(record => takeFound(record, words));
+    const words = search.value.trim(),
+      titles = words ? new Map((state.historyItems || []).map(item => [item.id, String(item.title ?? '')])) : null,
+      // (0.6.625) The search finds a take by the name of its conversation too.
+      found = record =>
+        !words ||
+        takeFound(
+          titles.has(record.conversationId)
+            ? { ...record, workflowName: `${record.workflowName ?? ''} ${titles.get(record.conversationId)}` }
+            : record,
+          words,
+        ),
+      onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
+      counts = Object.fromEntries(SECTION_IDS.map(id => [id, new Map()])),
+      // (0.6.625) Shown: what passes every section. It adds to the number of a line when it passes all the other
+      // sections (a project: its takes; its bobines when only they are asked).
+      tally = (facets, take) => {
+        let missed = null;
+        for (const id of SECTION_IDS)
+          if (!passes(id, filter[id], facets[id])) {
+            if (missed) return false;
+            missed = id;
+          }
+        for (const id of SECTION_IDS) {
+          const value = facets[id];
+          if ((missed && missed !== id) || !value || (id === 'projects' && take === onlyReels)) continue;
+          counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
+        }
+        return !missed;
+      };
+    shown = runs.filter(record => found(record) && tally(facetsOf(record), true));
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
-    const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
-      dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
+    const reels = bobines.filter(
+        bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine), false),
+      ),
+      dated = [
+        ...shown.map(record => ({ at: record.createdAt ?? '', record })),
+        ...reels.map(bobine => ({ at: bobine.archived.at, bobine })),
+      ];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     // (0.6.624) The tries shown of each pile, in the order of the sheet.
     const tries = new Map();
@@ -1628,7 +1819,9 @@ export function setupLibrary({
       }
       // Laid with the newest of its tries; the others are in it.
       if (list[0] !== record) continue;
-      const head = list.find(take => outputOf(take).favorite === true) ?? list[0],
+      // Its favorite, else its newest; (0.6.625) unfolded, the one it showed first, as long as it is there.
+      const first = opened.has(id) ? list.find(take => keyOf(take) === opened.get(id)) : null,
+        head = first ?? list.find(take => outputOf(take).favorite === true) ?? list[0],
         members = [head, ...list.filter(take => take !== head)],
         pile = { id, count: members.length, open: opened.has(id), head: keyOf(head) };
       if (!pile.open) model.push({ ...itemOf(head, at), pile, members });
@@ -1645,7 +1838,9 @@ export function setupLibrary({
     // The lines of the piles folded since go.
     for (const [key, kept] of folds) if (!opened.has(kept.pile)) folds.delete(key);
     relayout(keep, held);
-    paintTotal(shown.length, reels.length);
+    const order = projectOrder();
+    paintTotal(shown.length, reels.length, order);
+    paintPanel(counts, order);
     // (0.6.623) The takes chosen that are no longer shown let go.
     keepShown();
     empty.hidden = dated.length > 0;
@@ -1654,8 +1849,10 @@ export function setupLibrary({
       empty.replaceChildren(node('p', 'library-note', `Aucune création ne correspond à « ${words} ».`));
       return;
     }
-    // A project with nothing in it (capture 39): its sentence, and one way to begin.
-    if (!failed && filter.project !== 'all' && filter.media === 'all' && filter.conversation === 'all') {
+    // A project with nothing in it (capture 39): its sentence, and one way to begin. (0.6.625) One project chosen,
+    // nothing else.
+    const one = filter.projects?.size === 1 ? [...filter.projects][0] : null;
+    if (!failed && one && SECTION_IDS.every(id => id === 'projects' || !filter[id])) {
       empty.replaceChildren(
         node('p', 'library-empty-title', 'Rien dans ce projet pour l’instant.'),
         node('p', 'library-empty-text', 'Les images, les vidéos et les sons faits dans ce projet arrivent ici, la dernière en haut à gauche.'),
@@ -1663,8 +1860,8 @@ export function setupLibrary({
       const begin = node('button', 'library-door');
       begin.type = 'button';
       begin.append(icon('plus'), node('span', '', 'Nouvelle conversation'));
-      begin.setAttribute('aria-label', 'Nouvelle conversation dans ' + projectName(filter.project));
-      begin.onclick = () => newConversation(filter.project);
+      begin.setAttribute('aria-label', 'Nouvelle conversation dans ' + projectName(one));
+      begin.onclick = () => newConversation(one);
       empty.append(begin);
       return;
     }
@@ -1674,27 +1871,40 @@ export function setupLibrary({
         'library-note',
         failed
           ? 'Archives illisibles : ' + failed
-          : filter.media === 'bobine'
+          : onlyReels
             ? 'Aucune bobine ici : « Enregistrer », dans la Bobine, en range une dans les Archives.'
-            : filter.media !== 'all' || filter.conversation !== 'all'
-            ? 'Aucune création de ce type ici.'
-            : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat arrivent ici.',
+            : runs.length || bobines.length
+              ? 'Aucune prise avec ces filtres.'
+              : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat ' +
+                'arrivent ici.',
       ),
     );
   }
+  /** The sheet and the panel drawn again; a project deleted leaves the filter (none left: every project again). */
   function render({ keep = true } = {}) {
-    const gone = paintFilters();
+    let gone = false;
+    if (filter.projects) {
+      const known = new Set(['inbox', ...projects().map(project => project.id)]);
+      for (const id of [...filter.projects])
+        if (!known.has(id)) {
+          filter.projects.delete(id);
+          gone = true;
+        }
+      if (!filter.projects.size) filter.projects = null;
+    }
     paintGrid({ keep });
-    if (gone) onFilter({ ...filter });
+    if (gone) onFilter(summary());
   }
-  function choose(change) {
-    // Another filter: a question left open is not found again later on takes that come back.
+  /**
+   * (0.6.625) Another filter: the sheet from its top again (the newest first), a question left open not found later
+   * on takes that come back.
+   */
+  function changed() {
     unaskAll();
-    Object.assign(filter, change);
-    // Another project: every conversation of it.
-    if ('project' in change && !('conversation' in change)) filter.conversation = 'all';
+    const box = scroller();
+    if (box) box.scrollTop = 0;
     render({ keep: false });
-    onFilter({ ...filter });
+    onFilter(summary());
   }
   /** The creations again, from the server (every conversation, and the one open if not saved yet). */
   async function refresh() {
@@ -1718,7 +1928,7 @@ export function setupLibrary({
     // (0.6.624) The piles of all the takes read; those unfolded that are no more forgotten.
     piles = pilesOf(runs);
     const still = new Set(piles.values());
-    for (const id of [...opened]) if (!still.has(id)) opened.delete(id);
+    for (const id of [...opened.keys()]) if (!still.has(id)) opened.delete(id);
     // Only the tiles of these creations are kept.
     const keys = new Set([...runs.map(keyOf), ...bobines.map(reelKey)]);
     for (const [key, kept] of [...cards])
@@ -1732,26 +1942,27 @@ export function setupLibrary({
     /** Reopen the current selection, or start a fresh view of an explicitly requested project. */
     async show({ project } = {}) {
       unaskAll();
-      if (project !== undefined) Object.assign(filter, { project, media: 'all', conversation: 'all' });
+      if (project !== undefined) {
+        for (const id of SECTION_IDS) filter[id] = null;
+        if (project !== 'all') filter.projects = new Set([project]);
+      }
       render({ keep: false });
-      // The fil at its head says it at once.
-      onFilter({ ...filter });
+      // The page knows at once the project shown (the logo opens a chat in it).
+      onFilter(summary());
       await refresh();
     },
     refresh,
     render: () => render(),
-    filter: () => ({ ...filter }),
-    /**
-     * The fil in the Pellicule (its menus): a project or a conversation chosen there narrows the
-     * sheet (`{ project }`, `{ conversation }`); it opens nothing.
-     */
-    choose,
-    /**
-     * How many takes a line of the menus of the fil stands for: those of the kind shown, of a
-     * project (`all`: every one) or of a conversation; `media` another kind.
-     */
-    count: ({ project = 'all', conversation = 'all', media = filter.media } = {}) =>
-      filtered(runs, { project, conversation, media }).length + reelsShown({ project, conversation, media }).length,
+    /** (0.6.625) The filters as they are: each section null (« Tout ») or what is chosen in it; the words searched. */
+    filter: () => ({
+      ...Object.fromEntries(SECTION_IDS.map(id => [id, filter[id] ? [...filter[id]] : null])),
+      words: search.value.trim(),
+    }),
+    /** (0.6.625) Sections set at once, as the panel would (`{ kinds: ['video'], projects: null }`). */
+    choose(change) {
+      for (const id of SECTION_IDS) if (id in change) filter[id] = change[id]?.length ? new Set(change[id]) : null;
+      changed();
+    },
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
   };

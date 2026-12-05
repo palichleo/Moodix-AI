@@ -7251,17 +7251,6 @@ body[data-view='library'] .library-view {
   font-size: var(--size-3);
 }
 
-/* Tout / Images / Vidéos / Sons: a dark track, the one in use white, as the modes of the Studio. */
-.library-kind svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2;
-}
-.library-kind[aria-checked='true'],
-.library-kind[aria-checked='true']:hover:enabled {
-  background: var(--selected);
-  color: var(--on-selected);
-}
 .library-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -8334,10 +8323,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
 .thread-menu.is-conversations {
   width: 338px;
 }
-/* In the Pellicule, its two menus at one width (captures 36 and 38). */
-.thread-menu.is-shelf {
-  width: 310px;
-}
 .thread-menu.is-small {
   width: auto;
   min-width: 190px;
@@ -8443,23 +8428,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
 }
 .thread-line:is(:hover, :focus-within):has(.thread-tools) .thread-choice {
   padding-right: 64px;
-}
-/* In the Pellicule, its number of takes in mono at the right; the pencil and the bin come beside it. */
-.thread-choice-count {
-  flex: none;
-  min-width: 24px;
-  color: var(--text-4);
-  font: 400 12px/1 var(--font-mono);
-  text-align: right;
-}
-.thread-line.has-count .thread-tools {
-  right: 42px;
-}
-.thread-line.has-count:is(:hover, :focus-within):has(.thread-tools) .thread-choice {
-  padding-right: 10px;
-}
-.thread-line.has-count:is(:hover, :focus-within):has(.thread-tools) .thread-choice-name {
-  margin-right: 60px;
 }
 .thread-tool {
   display: grid;
@@ -11375,26 +11343,6 @@ body[data-view='library'] .library-view {
   gap: 18px;
   margin: 0 0 16px;
 }
-/* The fil of the Chat and the Studio, moved here (pellicule-fil-maquette.md): « Tous les projets ⌄ »
-   alone in ivory, or « test ⌄ / Toutes les conversations ⌄ »; its first word at the left edge of the
-   sheet. */
-.library-thread {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.library-thread > .thread {
-  min-width: 0;
-  margin: 0 0 0 -9px;
-}
-.thread[data-scope='all'] :is(.thread-slash, .thread-conversation) {
-  display: none;
-}
-.thread[data-scope='all'] .thread-project {
-  max-width: none;
-  color: var(--text-1);
-  font-weight: 500;
-}
 /* (0.6.621) The line above the sheet (maquette D1): the projects shown, as they were typed, cut by « … » past 460 px
    (whole under the pointer); the number of takes in mono capitals. Nothing else on it. */
 .library-line {
@@ -11405,7 +11353,7 @@ body[data-view='library'] .library-view {
   min-width: 0;
   height: 36px;
   /* (0.6.624) 8 px, and 8 more at the top of the sheet: room for the edges of a pile in its first row. */
-  margin: 0 36px 8px;
+  margin: 0 36px 8px 0;
 }
 .library-shown {
   min-width: 0;
@@ -11469,43 +11417,218 @@ body[data-view='library'] .library-view {
     transition: none;
   }
 }
-/* Tout · Images · Vidéos · Sons: the same small group as Image · Vidéo · Son in the Studio. */
-#library-view .library-kinds {
-  display: inline-flex;
-  gap: 2px;
-  margin-left: auto;
-  padding: 3px;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.26);
+/* (0.6.625, maquette « Deux projets choisis ») The panel of filters, at the left of the Archives, always there: a card
+   of glass 248 px wide, corners of 14, an ivory edge at 7 %, 20 px from the edges of the page, as high as the page
+   leaves it; it scrolls by itself. « FILTRES » in small mono capitals, « Tout remettre » in lilac once a filter is
+   on, the search, then TYPE, AVIS, FORMAT and PROJETS: lines of 29 px (an icon, the name in 13 px, the number in mono
+   11 px at the right), grey, the ones chosen ivory on ivory at 8 %; FORMAT in small mono chips that go to the line, a
+   format without a take paler; PROJETS with the newest take of each, 22 px, grey until the project is chosen. */
+.library-filters {
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 0 10px 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.18) transparent;
+  border-radius: 14px;
+  background: rgba(22, 20, 28, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
 }
-#library-view .library-kind {
-  display: inline-flex;
+.library-filters-head {
+  height: 50px;
+  padding: 0 6px 0 10px;
+  display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+}
+.library-filters-title {
+  flex: 1;
+  margin: 0;
+  color: #aaa7af;
+  font: 400 11px/1 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.library-reset {
+  height: 28px;
   min-height: 0;
-  padding: 0 10px;
+  padding: 0 4px;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-3);
-  font: 500 14px/1 var(--font-ui);
+  border-radius: 6px;
+  background: none;
+  color: #d0cadd;
+  font: 400 12.5px/1 var(--font-ui);
 }
-#library-view .library-kind:hover:enabled {
-  background: transparent;
-  color: var(--text-1);
+.library-reset:hover {
+  color: #eee8de;
 }
-#library-view .library-kind[aria-checked='true'] {
-  padding: 0 14px 0 12px;
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
-.library-kind-name {
+.library-reset[hidden] {
   display: none;
 }
-#library-view .library-kind[aria-checked='true'] .library-kind-name {
-  display: inline;
+.library-find {
+  box-sizing: border-box;
+  height: 36px;
+  margin: 0 4px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9px;
+  background: rgba(9, 8, 11, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+  color: #8b8891;
+}
+.library-find:focus-within {
+  outline: 2px solid #eee8de;
+  outline-offset: 0;
+}
+.library-find svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.library-find-words {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #eee8de;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.library-find-words::placeholder {
+  color: #8b8891;
+}
+.library-section-title {
+  margin: 22px 0 9px 10px;
+  color: #85818b;
+  font: 400 10.5px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.library-choice {
+  box-sizing: border-box;
+  width: 100%;
+  height: 29px;
+  min-height: 0;
+  margin: 0 0 1px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #85818b;
+  font: 400 13px/1 var(--font-ui);
+  text-align: left;
+}
+.library-choice:hover {
+  background: rgba(238, 232, 222, 0.04);
+}
+.library-choice[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.08);
+  color: #eee8de;
+}
+.library-choice[aria-checked='true']:hover {
+  background: rgba(238, 232, 222, 0.11);
+}
+:is(.library-choice, .library-chip, .library-reset):focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -2px;
+}
+.library-choice-icon {
+  flex: none;
+  width: 18px;
+  display: flex;
+  justify-content: center;
+}
+.library-choice-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-choice-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-choice-count {
+  flex: none;
+  color: #85818b;
+  font: 400 11px/1 var(--font-mono);
+}
+.library-choice[aria-checked='true'] .library-choice-count {
+  color: #aaa7af;
+}
+.library-cover {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #141318 var(--cover, none) center / cover no-repeat;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.library-choice[aria-checked='true'] .library-cover {
+  opacity: 1;
+  filter: none;
+}
+/* The takes without a project, apart at the head: in italics, a hatched square for a picture, a little room under. */
+.library-choice.is-none {
+  margin-bottom: 6px;
+}
+.library-choice.is-none .library-choice-name {
+  font-style: italic;
+}
+.library-cover.is-none {
+  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.08) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1.2px rgba(238, 232, 222, 0.3);
+  opacity: 1;
+  filter: none;
+}
+.library-chips {
+  padding: 0 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.library-chip {
+  height: 25px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #85818b;
+  font: 400 11px/1 var(--font-mono);
+}
+.library-chip:hover {
+  background: rgba(238, 232, 222, 0.04);
+  color: #aaa7af;
+}
+.library-chip[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.08);
+  color: #eee8de;
+}
+.library-chip.is-empty {
+  opacity: 0.45;
+}
+/* A take « Je n'aime pas » shown with others (AVIS: Favoris and Je n'aime pas): paler. */
+#library-view .library-tile.is-disliked {
+  opacity: 0.4;
 }
 /* (0.6.622, maquette D1) The tile of a take, the same for every kind: its filet ivory at 16 %, at 42 % under the pointer,
    corners of 8; nothing written on its picture but its number (top left, always there), its star and « Je n'aime pas »
@@ -13401,12 +13524,6 @@ body[data-view='library'] .library-view {
   }
 }
 /* The head of the Archives on one line of text. */
-.library-head {
-  align-items: baseline;
-}
-#library-view .library-kinds {
-  align-self: center;
-}
 /* In the column of the page, nothing shrinks: the sheet makes it scroll (a row of pills, which
    scrolls sideways, was crushed to nothing by a long sheet). */
 #library-view > * {
@@ -13418,15 +13535,32 @@ body[data-view='library'] .library-view {
    right edge of the window, as the bar of the page was. */
 body[data-view='library'] #library-view {
   overflow-y: hidden;
-  padding: 18px 0 0;
+  padding: 18px 0 0 20px;
+  /* (0.6.625, maquette « Deux projets choisis ») Two columns under the head: the panel of filters at the left, 20 px
+     from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it. */
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: 32px;
 }
 #library-view > .library-head {
-  margin: 0 36px 16px;
+  grid-column: 1 / -1;
+  margin: 0 36px 16px 16px;
+}
+#library-view > .library-filters {
+  grid-column: 1;
+  grid-row: 2 / 4;
+  margin-bottom: 20px;
+}
+#library-view > .library-line {
+  grid-column: 2;
+  grid-row: 2;
 }
 #library-view > .library-creations {
-  flex: 1 1 auto;
+  grid-column: 2;
+  grid-row: 3;
   min-height: 0;
-  padding: 8px 36px 48px;
+  padding: 8px 36px 48px 0;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -13436,14 +13570,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
 }
 @media (max-width: 720px) {
-  #library-view > .library-head {
-    margin: 0 16px 16px;
-  }
   #library-view > .library-line {
-    margin: 0 16px 8px;
+    margin: 0 16px 8px 0;
   }
   #library-view > .library-creations {
-    padding: 8px 16px 32px;
+    padding: 8px 16px 32px 0;
   }
 }
 
@@ -19591,7 +19722,7 @@ body[data-view='bobine'] .chat-panel {
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
-:is(#bobine-view, #library-view) .montage-search {
+#bobine-view .montage-search {
   flex: none;
   display: flex;
   align-items: center;
@@ -19603,16 +19734,16 @@ body[data-view='bobine'] .chat-panel {
   background: rgba(12, 11, 15, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
-:is(#bobine-view, #library-view) .montage-search:focus-within {
+#bobine-view .montage-search:focus-within {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.32);
 }
-:is(#bobine-view, #library-view) .montage-search > svg {
+#bobine-view .montage-search > svg {
   flex: none;
   width: 14px;
   height: 14px;
   color: var(--text-3);
 }
-:is(#bobine-view, #library-view) .montage-search-words {
+#bobine-view .montage-search-words {
   flex: 1 1 auto;
   min-width: 0;
   height: 30px;
@@ -19625,34 +19756,8 @@ body[data-view='bobine'] .chat-panel {
   font: 400 13px/1 var(--font-ui);
   outline: none;
 }
-:is(#bobine-view, #library-view) .montage-search-words::placeholder {
+#bobine-view .montage-search-words::placeholder {
   color: var(--text-4);
-}
-#library-view .library-head {
-  flex-wrap: wrap;
-}
-#library-view .montage-search {
-  flex: 0 1 255px;
-  min-width: 0;
-  align-self: center;
-  margin: 0 0 0 auto;
-}
-#library-view .library-kinds {
-  margin-left: 0;
-}
-@media (max-width: 720px) {
-  #library-view .library-head {
-    gap: 8px 12px;
-  }
-  #library-view .montage-search {
-    flex-basis: 100%;
-    order: 1;
-  }
-  #library-view .library-kinds {
-    max-width: 100%;
-    margin-left: auto;
-    overflow-x: auto;
-  }
 }
 #bobine-view .montage-filters {
   flex: none;
