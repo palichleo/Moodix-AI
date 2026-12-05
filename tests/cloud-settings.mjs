@@ -117,6 +117,17 @@ test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail'
   assert.equal(amountOf(cloud), '6,60 $');
 });
 
+test('Runware dit aussi ce qui reste de son plafond, comme OpenRouter', () => {
+  // (0.6.772, relecture de l'interface) Les deux lignes de VOS COMPTES disaient leur état différemment.
+  const cloud = emptyCloud();
+  cloud.accounts[1] = account('runware', 'Runware', { connected: true, creations: true, cap: 10, remaining: 9.59 });
+  const { mine } = accountsOf({ cloud, remote: emptyRemote(), hf: false });
+  assert.equal(mine.find(item => item.id === 'runware').state, 'Clé · enregistrée · il reste 9,59 $ sur 10 $');
+  cloud.accounts[1] = account('runware', 'Runware', { connected: true, creations: false, cap: 10, remaining: 9.59 });
+  const again = accountsOf({ cloud, remote: emptyRemote() }).mine;
+  assert.equal(again.find(item => item.id === 'runware').state, 'Clé · enregistrée');
+});
+
 test('l’accord de la première activation n’est complet qu’avec les 18 ans, les points lus et un plafond choisi', () => {
   assert.deepEqual(accordMissing({}), ['vos 18 ans', 'votre accord sur ces points', 'un plafond']);
   assert.equal(accordBody({ adult: true, understood: true }), null, 'aucun plafond choisi');

@@ -338,3 +338,31 @@ test('une vidéo CLOUD arrêtée : Moodix cesse de la suivre, dit qu’elle sera
   assert.equal(job.error, 'Moodix ne suit plus cette vidéo : elle continue chez OpenRouter et sera payée.');
   assert.equal((await api('/api/cloud')).body.month.label, '0,38 $');
 });
+
+test('deux comptes : la table a le prix dès l’ajout, la fenêtre du prix ne dit que le compte qui crée', async t => {
+  // (0.6.772, relecture de l'interface) Runware ne donne son prix qu'avec le schéma du modèle : ajouté, il était
+  // « prix inconnu » et grisé jusqu'à la réouverture des Paramètres. Et une création d'OpenRouter disait aussi
+  // « continue chez Runware » : les phrases de tous les comptes du modèle étaient réunies.
+  const openrouter = await fakeOpenRouter({ polls: 1 }),
+    runware = await fakeRunware();
+  t.after(openrouter.close);
+  t.after(runware.close);
+  const data = await folder(t);
+  await openRouterAccount(data);
+  const { api } = await start(t, data, {
+    bases: { openrouter: openrouter.base, runware: runware.base },
+    catalogBases: { runware: runware.catalogBase },
+  });
+  await api('/api/cloud/key', { account: 'runware', key: 'rw-test' });
+  await api('/api/cloud/creations', { account: 'runware', on: true, accord: ACCORD });
+  const added = (await api('/api/cloud/models', { model: 'cloud:mirelo-sfx-1-5', added: true })).body;
+  const mirelo = added.models.find(model => model.id === 'cloud:mirelo-sfx-1-5');
+  assert.equal(mirelo?.ready, true, JSON.stringify(mirelo));
+  assert.notEqual(mirelo.priceFrom, null);
+  await api('/api/cloud/creations', { account: 'openrouter', on: true, accord: ACCORD });
+  await api('/api/cloud/models', { model: 'cloud:seedance-2-0-mini', added: true });
+  const proposal = (await ask(api, {})).body;
+  assert.equal(proposal.cloud.accountName, 'OpenRouter', JSON.stringify(proposal));
+  assert.ok(proposal.cloud.limits.length > 0);
+  assert.ok(!proposal.cloud.limits.some(line => /Runware/.test(line)), proposal.cloud.limits.join(' | '));
+});
