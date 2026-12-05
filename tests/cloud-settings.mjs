@@ -517,3 +517,72 @@ test('(D-2) une création perdue de vue : sa phrase, « Retrouver » (dit sur sa
   assert.ok(calls.some(call => call.route === 'cloud/lost/seen' && call.body.id === 'l1'));
   assert.equal(lineOf(pages.home, 'l1'), null);
 });
+
+// ------------------------------------------------------------------ amené d'un autre onglet (0.6.784)
+test('(0.6.784) amené depuis Modèles : la liste, la raison dite, la ligne du compte en surbrillance, une fois', async t => {
+  // (Retour du 05/12 : le jeton de Hugging Face n'est demandé que par le téléchargement qui en a besoin, et « Modèles
+  // cloud » sans compte qui crée mène ici.) Ce qu'il faut du document pour cet essai seul : ses boutons, sa ligne.
+  let focused = null;
+  Object.assign(Element.prototype, {
+    querySelectorAll(selector) {
+      return selector === 'button' ? this.all.filter(item => item.tagName === 'BUTTON') : [];
+    },
+    closest(selector) {
+      for (let at = this; at; at = at.parent) if (at.classList.contains(selector.slice(1))) return at;
+      return null;
+    },
+    focus() {
+      focused = this;
+    },
+  });
+  t.after(() => {
+    for (const name of ['querySelectorAll', 'closest', 'focus']) delete Element.prototype[name];
+  });
+  const lit = root => root.all.filter(item => item.dataset.lit === 'true'),
+    note = root => root.querySelector('.cloud-lit-note'),
+    why = 'LTX 2.5 se télécharge avec votre jeton Hugging Face.';
+
+  // Sans aucun compte : la liste (jamais la page de Hugging Face, où l'on n'est pas passé), sa ligne en surbrillance.
+  const none = page({ cloud: emptyCloud() });
+  await none.ui.light('huggingface', why);
+  await settle();
+  assert.equal(none.ui.page(), '');
+  assert.deepEqual([note(none.pages.home).text, note(none.pages.home).attributes.role], [why, 'status']);
+  assert.equal(lit(none.pages.home).length, 1);
+  const [row] = lit(none.pages.home);
+  assert.ok(row.classList.contains('cloud-row') && /Hugging Face/.test(row.textContent), row.textContent);
+  // Le focus sur son action, « Coller un jeton », qui ouvre sa page : la raison est alors entendue.
+  assert.deepEqual([focused?.text, row.all.includes(focused)], ['Coller un jeton', true]);
+  focused.click();
+  assert.equal(none.ui.page(), 'account');
+  none.ui.go('');
+  assert.deepEqual([note(none.pages.home), lit(none.pages.home)], [null, []]);
+
+  // D'autres comptes connectés (Hugging Face serait sous « Ajouter un compte ») : sa ligne est amenée dans la liste.
+  const cloud = emptyCloud();
+  cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
+  const some = page({ cloud });
+  await some.ui.light('huggingface', why);
+  await settle();
+  assert.equal(some.ui.page(), '');
+  assert.deepEqual(
+    lit(some.pages.home).map(item => [item.classList.contains('cloud-row'), /Hugging Face/.test(item.textContent)]),
+    [[true, true]],
+  );
+  assert.equal(focused.text, 'Coller un jeton');
+  // L'onglet montré de nouveau (`load`, à chaque fois qu'il se montre) : dit une fois, pas deux.
+  await some.ui.load();
+  assert.deepEqual([note(some.pages.home), lit(some.pages.home)], [null, []]);
+
+  // « Modèles cloud » sans compte qui crée : la raison, et « Ajouter un compte » en surbrillance, le focus dessus.
+  const account2 = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
+  await some.ui.light('add', account2);
+  await settle();
+  assert.equal(note(some.pages.home).text, account2);
+  assert.deepEqual(lit(some.pages.home).map(item => [item.tagName, item.dataset.opens]), [['BUTTON', 'add']]);
+  assert.equal(focused.dataset.opens, 'add');
+  // Sans aucun compte, rien à mettre en surbrillance : la raison, au-dessus de ce qu'un compte apporte.
+  await none.ui.light('add', account2);
+  assert.equal(note(none.pages.home).text, account2);
+  assert.match(none.pages.home.textContent, /Aucun compte connecté/);
+});

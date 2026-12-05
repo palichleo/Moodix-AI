@@ -658,7 +658,7 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
     assert.doesNotMatch(await read('public/' + name), /Moodix Agent/, name);
 });
 
-test('(0.6.509) a token saved is said to « Ajouter un modèle » and to the cards', async () => {
+test('(0.6.509, then 0.6.784) a token saved is said to the page of the model and to the cards; it is asked for where it serves', async () => {
   // (27/11, a new installation) « Télécharger » of a model behind a Hugging Face account opened « Mise à jour »
   // since 0.5.15, then the field at the foot of « Modèles » (0.6.479): the friend was never asked for an account.
   // It is asked for under the line of the model (maquette A, 28/11, native-workflow-ui.mjs). (0.6.730) The token is
@@ -666,21 +666,24 @@ test('(0.6.509) a token saved is said to « Ajouter un modèle » and to the car
   const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const html = await read('public/index.html'),
     app = await read('public/app.js'),
-    before = html.slice(0, html.indexOf('id="hf-token-state"')),
-    [, panel] = [...before.matchAll(/role="tabpanel" id="[^"]+" [^>]*data-settings-panel="([^"]+)"/g)].at(-1),
     start = app.indexOf('function tokenSaved('),
     shown = app.slice(start, app.indexOf('\n}', start));
-  // Its state stays in « Modèles › Ajouter un modèle », leading to its field (« Coller un jeton », « Ouvrir »).
-  assert.equal(panel, 'workflows');
   assert.ok(start > 0);
-  assert.ok(shown.includes('renderToken(hasToken);'), shown);
   assert.ok(shown.includes("document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));"), shown);
+  // The page of the model open is read again: its step 1 says « Fait ».
+  assert.ok(shown.includes('void workflowsUI.refresh({ settings: false })'), shown);
   assert.ok(app.includes('onToken: hasToken => tokenSaved(hasToken),'));
   assert.doesNotMatch(app, /showTokenField/);
-  // Its state (« Jeton enregistré », « Retirer ») read as the settings open: it was only when « Mise à jour » showed.
-  const from = app.indexOf('function openSettings() {'),
-    opening = app.slice(from, app.indexOf('Promise.all([', from));
-  assert.ok(opening.includes('void refreshToken();'), opening);
+  // (0.6.784, retour du 05/12 : « ne demander le jeton que là où il sert ») No state of the token kept in the tab
+  // « Modèles » any more (its block « Hugging Face », read as the settings opened): the download that needs it leads
+  // to the list of Paramètres › Cloud, Hugging Face lit, and so does « Modèles cloud » without an account that creates.
+  assert.doesNotMatch(html, /hf-token/);
+  assert.doesNotMatch(app, /hf-token|renderToken|refreshToken/);
+  assert.ok(app.includes("onGoToken: why => openCloudLit('huggingface', why),"));
+  assert.ok(app.includes("onGoAccounts: why => openCloudLit('add', why),"));
+  const from = app.indexOf('function openCloudLit('),
+    lit = app.slice(from, app.indexOf('\n}', from));
+  assert.ok(lit.includes("settingsTabs.select('cloud');") && lit.includes('state.cloudUI?.light(id, why)'), lit);
 });
 
 test('(0.6.479) its files all here on a new installation, Moodix says its engine is missing, not a file', async () => {

@@ -156,6 +156,8 @@ async function settingsUI({
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),
     setupHelpTips: () => ({ hide() {}, refresh() {} }),
     setupGlassSelects() {},
+    // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
+    setupExternalLinks() {},
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),

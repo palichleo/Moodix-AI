@@ -1,6 +1,6 @@
 /**
  * (0.6.680-0.6.683) Paramètres › Modèles, refaits d'après la maquette du 05/12 (planches « Modèles », « Krea 2 »,
- * « LTX », « Localiser mes modèles », « Ajouter un modèle »):
+ * « LTX », « Localiser mes modèles », « Ajouter un modèle », devenue « Modèles cloud » en 0.6.784):
  * - the table of the usages (models-table.mjs): PAR DÉFAUT and AUSSI, a chip a model; a chip dropped on the cell
  *   PAR DÉFAUT of a row makes it the default there (« Prendre par défaut » on its page does the same, at the click and
  *   at the keys); a model that cannot be dropped there has the cell greyed, and why;
@@ -8,7 +8,8 @@
  *   settings on one line (« Modifier » opens those of before, native-workflow-ui.mjs), its files (its version,
  *   « Localiser », its licence); a model to download shows its download there, in three steps when Hugging Face
  *   asks for an account;
- * - « Ajouter un modèle »: what Moodix knows how to add, and nothing else.
+ * - « Modèles cloud »: the models of the accounts that create, one click to add one; nothing else is added there;
+ * - (0.6.785) the model of the voice of a character (ZONOS3 Mini): its row, its chip, a page of its own.
  * Everything a line of before did keeps a place (its download, its licence to accept, its account, « Proposé à
  * Moodix AI », its versions and « Utiliser », « Rétablir les réglages de Moodix », « Réafficher les modèles
  * retirés »): the actions themselves are those of native-workflow-ui.mjs, given here (`kit`).
@@ -48,6 +49,9 @@ export function setupModelsUI(kit) {
     // (0.6.683) The accounts that create, and the catalogue of each (null: it could not be read).
     accounts = [],
     catalogs = {},
+    // (0.6.785) The voice of a character (GET /api/voice): its model has its row; null while the server is mute.
+    voice = null,
+    voiceFollowed = false,
     // A request of the page under way (a default, a text, a switch): one at a time.
     sending = false;
 
@@ -114,7 +118,14 @@ export function setupModelsUI(kit) {
     if (table?.usages) capabilities = table;
     followReading();
     licenses = known && typeof known === 'object' ? known : {};
-    // (0.6.683) An account that creates: its catalogue, read live (« Ajouter un modèle »). None: nothing is asked.
+    // (0.6.785) The model of the voice of a character, its files and its download (lib/voice.mjs).
+    voice = await kit
+      .api('voice', undefined, { signal })
+      .then(answer => answer.json())
+      .then(answer => (answer?.model?.id ? answer : null))
+      .catch(() => null);
+    followVoice();
+    // (0.6.683) An account that creates: its catalogue, read live (« Modèles cloud »). None: nothing is asked.
     accounts = [];
     catalogs = {};
     if (!capabilities?.cloud?.on) return;
@@ -165,6 +176,8 @@ export function setupModelsUI(kit) {
     control.dataset.model = chip.id;
     control.dataset.usage = row.id;
     control.dataset.state = chip.state;
+    // (0.6.786) Its whole name, for « + n » that gathers it (its bubble opens with what it is, not with its name).
+    control.dataset.name = chip.name;
     if (chip.isDefault) control.dataset.default = chip.explicit ? 'chosen' : 'moodix';
     if (chip.held) control.dataset.held = 'true';
     if (chip.where === 'cloud') {
@@ -175,6 +188,9 @@ export function setupModelsUI(kit) {
     } else {
       if (['download', 'downloading'].includes(chip.state)) control.append(icon('download'));
       control.append(node('span', '', chip.short));
+      // (0.6.784, retour du 05/12) Not on this computer yet: its size written on its chip, in gigabytes.
+      if (chip.state === 'download' && chip.bytes > 0)
+        control.append(node('span', 'mx-chip-size', sizeText(chip.bytes)));
     }
     control.title = chip.title;
     control.setAttribute('aria-label', `${chip.name} : ${chip.title === chip.name ? 'ouvrir sa page' : chip.title}`);
@@ -196,6 +212,8 @@ export function setupModelsUI(kit) {
   function marks() {
     const cells = descendants(kit.el.table()).filter(item => String(item.className).split(' ').includes('mx-default'));
     for (const cell of cells) {
+      // (The cell of the voice: one model, nothing to drop.)
+      if (cell.dataset.fixed) continue;
       const refusal = dragged ? dropRefusal(capabilities, dragged, cell.dataset.usage, context()) : '';
       if (dragged && refusal) {
         cell.dataset.refused = 'true';
@@ -225,7 +243,10 @@ export function setupModelsUI(kit) {
       marks();
       const refusal = model ? dropRefusal(capabilities, model, row.id, context()) : 'Ce modèle n’est plus là.';
       if (refusal) return void kit.status(refusal, true);
-      if (usageOf(row.id)?.default?.id === model) return;
+      // (0.6.781) Its own default chosen by the user, dropped on itself: nothing. Moodix's own choice dropped there
+      // is sent: the server removes a choice kept from before that says the same.
+      const now = usageOf(row.id)?.default;
+      if (now?.id === model && now.explicit) return;
       return takeDefault(row.id, model);
     };
     return cell;
@@ -233,6 +254,8 @@ export function setupModelsUI(kit) {
   function renderTable() {
     const list = kit.el.table();
     if (!list) return;
+    // (Before the table is read too: « Modèles cloud » opens nothing while no account is known.)
+    cloudEntry();
     if (!capabilities) {
       list.replaceChildren(node('p', 'native-empty', 'La liste des modèles se lit…'));
       return;
@@ -279,11 +302,21 @@ export function setupModelsUI(kit) {
       for (const chip of row.chips.also) also.append(chipControl(chip, row));
       line.append(name, first, also);
       card.append(line);
+      // (0.6.785) The voice of a character, after what makes the sounds.
+      if (row.id === 'sound' && voice) card.append(voiceRow());
     }
+    if (voice && !rows.some(row => row.id === 'sound')) card.append(voiceRow());
     const foot = node('div', 'mx-legend');
     const local = node('span', 'mx-key');
     local.append(node('i', 'mx-key-local'), node('span', '', 'Local · gratuit, sur votre carte'));
     foot.append(local);
+    // (0.6.784) What a chip in dashes is, when the table holds one.
+    const toGet = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.state === 'download'));
+    if (toGet || (voice && voiceState() === 'download')) {
+      const get = node('span', 'mx-key mx-key-get');
+      get.append(icon('download'), node('span', '', 'À télécharger · sa taille'));
+      foot.append(get);
+    }
     // (Decision of 05/12: a word of the cloud only when an account brings its models.)
     if (cloud) {
       const far = node('span', 'mx-key');
@@ -292,14 +325,6 @@ export function setupModelsUI(kit) {
         node('span', '', 'Cloud · payant, avec votre compte et votre accord à chaque création'),
       );
       foot.append(far);
-    } else if (capabilities.cloud?.on) {
-      // An account creates, and none of its models is in the list yet.
-      const add = withIcon(
-        button('', () => kit.show('ajouter'), 'mx-btn is-text mx-add-cloud'),
-        'cloud',
-        'Ajouter des modèles cloud',
-      );
-      foot.append(add);
     }
     const hidden = kit.get().hiddenWorkflows ?? 0;
     if (hidden > 0) {
@@ -338,10 +363,18 @@ export function setupModelsUI(kit) {
       hidden.unshift(last);
       last.remove();
       more.textContent = '+ ' + hidden.length;
+      // (0.6.786) A model of an account among them: its cloud on « + n », where its chip would have shown it (drawn
+      // before the cell is measured again: it holds it).
+      if (hidden.some(chip => chip.dataset.where === 'cloud')) {
+        more.dataset.cloud = 'true';
+        more.prepend(icon('cloud'));
+      }
     }
     list.append(...hidden);
-    more.title = hidden.map(chip => chip.title.split(' · ')[0] || chip.textContent).join(', ');
-    more.setAttribute('aria-label', `${hidden.length} autres modèles : ${more.title}`);
+    // (0.6.786) Named by their names: the first words of a bubble are « Cloud » or « À télécharger » for some.
+    more.title = hidden.map(chip => chip.dataset.name || chip.textContent).join(', ');
+    const count = hidden.length > 1 ? hidden.length + ' autres modèles' : '1 autre modèle';
+    more.setAttribute('aria-label', `${count} : ${more.title}`);
     cell.parentElement?.append(list);
     function toggle(open = list.hidden) {
       list.hidden = !open;
@@ -362,10 +395,11 @@ export function setupModelsUI(kit) {
 
   // ------------------------------------------------------------------------------------- the page of a model
   /** Opens the page of a model, from its chip (the focus comes back to that chip with « ‹ Modèles »). */
-  function openModel(id, from = null) {
+  function openModel(id, from = null, page = '') {
     opened = id;
     versions = false;
-    back.from = from?.dataset ? { model: from.dataset.model, usage: from.dataset.usage } : null;
+    // (0.6.784) `page`: the sub-page it is opened from (« Modèles cloud »), where its « ‹ » comes back to.
+    back.from = from?.dataset ? { model: from.dataset.model, usage: from.dataset.usage, page } : null;
     kit.status('');
     renderModel();
     kit.show('modele');
@@ -380,9 +414,10 @@ export function setupModelsUI(kit) {
         return void kit.el.modelBack()?.focus?.();
       }
       opened = '';
-      kit.show('');
       const from = back.from,
-        chips = from ? descendants(kit.el.table()).filter(item => item.dataset?.model === from.model) : [],
+        holder = from?.page === 'ajouter' ? kit.el.add() : kit.el.table();
+      kit.show(from?.page ?? '');
+      const chips = from ? descendants(holder).filter(item => item.dataset?.model === from.model) : [],
         chip = chips.find(item => item.dataset.usage === from?.usage) ?? chips[0];
       chip?.focus?.();
     },
@@ -564,7 +599,7 @@ export function setupModelsUI(kit) {
       edit = button('Modifier', () => kit.edit(record, nameOf(entry, kit.get().lines)), 'mx-btn');
     edit.id = 'model-settings-edit';
     edit.dataset.nativeControl = 'true';
-    edit.title = 'Ses fichiers, ses réglages et ses LoRA';
+    edit.title = 'Ses réglages et ses LoRA';
     const actions = [edit];
     if (record?.customized) {
       const reset = kit.resetControl(record, nameOf(entry, kit.get().lines));
@@ -608,7 +643,7 @@ export function setupModelsUI(kit) {
       lines = [];
     locate.id = 'model-files-locate';
     locate.dataset.nativeControl = 'true';
-    locate.title = 'Désigner un fichier précis pour ce modèle';
+    locate.title = 'Ses fichiers : où ils sont, en désigner un autre';
     if (!['download', 'downloading'].includes(state.state) || parts.length > 1)
       lines.push(versionLine(entry, record, parts));
     if (files.total && !['download', 'downloading'].includes(state.state))
@@ -673,7 +708,7 @@ export function setupModelsUI(kit) {
         renderTable();
         renderAdd();
       }, 'mx-btn is-text mx-group-action');
-    take.title = 'Il reste au catalogue de son compte : « Ajouter un modèle » le remet.';
+    take.title = 'Il reste au catalogue de son compte : « Modèles cloud » le remet.';
     card.append(...lines);
     title.append(take);
     block.append(title, card);
@@ -726,11 +761,15 @@ export function setupModelsUI(kit) {
    * only, the page of Hugging Face in Paramètres › Cloud (« Coller un jeton » leads there, its field ready); its state
    * is the same everywhere (GET /api/downloads, `hasToken`).
    */
-  function tokenStep(hasToken) {
+  function tokenStep(hasToken, name = 'Ce modèle') {
     const holder = node('div', 'mx-token'),
-      paste = button('Coller un jeton', () => kit.goToken(), 'mx-btn is-accent');
+      paste = button(
+        'Coller un jeton',
+        () => kit.goToken(`${name} se télécharge avec votre jeton Hugging Face.`),
+        'mx-btn is-accent',
+      );
     paste.id = 'model-hf-token';
-    paste.title = 'Dans l’onglet Cloud, Hugging Face : le seul endroit où il se colle.';
+    paste.title = 'Dans l’onglet Cloud, à Hugging Face : le seul endroit où il se colle.';
     paste.dataset.nativeControl = 'true';
     const make = outLink('Créer un jeton', TOKENS, 'mx-btn is-text');
     make.title = 'Sur huggingface.co, avec votre compte (gratuit) : un jeton de lecture suffit.';
@@ -776,7 +815,7 @@ export function setupModelsUI(kit) {
     const locate = withIcon(button('', () => kit.locate(record, name)), 'target', 'Localiser');
     locate.id = 'model-files-locate';
     locate.dataset.nativeControl = 'true';
-    locate.title = 'Vous avez déjà ses fichiers ? Désignez-les dans ses réglages.';
+    locate.title = 'Vous avez déjà ses fichiers ? Désignez-les.';
     head.append(mark, words, locate);
     block.append(head);
     const steps = node('div', 'mx-steps');
@@ -793,16 +832,14 @@ export function setupModelsUI(kit) {
       // (Its click asks for the licences with conditions first, decision of 19/11, then « Accepter et télécharger ».)
       get = kit.downloadControl({ name }, record, offer, state.bytes);
       get.className = 'mx-btn is-accent model-download';
-      if (gated && !hasToken) {
-        get.disabled = true;
-        get.dataset.unavailable = 'true';
-        get.title = 'Votre jeton Hugging Face d’abord (étape 1).';
-      }
+      // (0.6.784, retour du 05/12) No token kept: its click leads to Paramètres › Cloud, Hugging Face lit
+      // (downloadControl); it was greyed until the token was pasted.
+      if (gated && !hasToken) get.title = 'Demande votre jeton Hugging Face : il se colle dans l’onglet Cloud.';
     }
     if (gated) {
       const open = offer?.page ? outLink('Ouvrir sa page', offer.page) : null;
       steps.append(
-        tokenStep(hasToken),
+        tokenStep(hasToken, name),
         step(
           2,
           `Accepter les conditions de ${name}`,
@@ -815,7 +852,8 @@ export function setupModelsUI(kit) {
           'Télécharger',
           'Dans votre dossier des modèles. Le téléchargement reprend où il en était si vous l’arrêtez.',
           get,
-          hasToken ? '' : 'waiting',
+          // (0.6.784) Never greyed: without a token, its click is what leads to Hugging Face in Paramètres › Cloud.
+          '',
         ),
       );
     } else {
@@ -855,7 +893,8 @@ export function setupModelsUI(kit) {
       else if (part.kind === 'other') {
         const use = kit.useControl(part);
         use.className = 'mx-btn model-use';
-        actions.push(kit.versionOffer(part), use);
+        // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
+        actions.push(use);
       } else if (part.kind === 'convert') actions.push(node('span', 'mx-badge', 'À convertir'));
       else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
       const row = line(part.label, part.note || (part.data ?? []).join(' · '), actions, {
@@ -865,11 +904,10 @@ export function setupModelsUI(kit) {
       row.dataset.kind = part.kind;
       if (part.held && !part.serves && part.kind !== 'other') row.dataset.held = 'true';
       lines.push(row);
-      // Its licences with conditions, or the account Hugging Face asks for, under its row at the click.
+      // Its licences with conditions, under its row at the click.
       const download = part.download;
       if (download && kit.licenseAsked() === download.id && restrictedOf(download.offer?.files).length)
         lines.push(confirmBlock({ id: download.id }, download.offer));
-      if (download && kit.tokenAsked() === download.id && download.offer?.needsToken) lines.push(tokenStep(false));
     }
     card.append(...lines);
     const block = node('section', 'mx-group');
@@ -880,6 +918,7 @@ export function setupModelsUI(kit) {
   function renderModel() {
     const page = kit.el.page();
     if (!page || !opened) return;
+    if (opened.startsWith(VOICE)) return void renderVoice();
     const entry = entryOf(opened),
       title = kit.el.modelTitle(),
       badge = kit.el.modelBadge(),
@@ -910,8 +949,9 @@ export function setupModelsUI(kit) {
       .filter(Boolean)
       .join(' · ');
     does.hidden = versions;
-    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', versions ? name : 'Modèles'));
-    kit.el.modelBack().setAttribute('aria-label', versions ? `Revenir à ${name}` : 'Revenir à Modèles');
+    const origin = versions ? name : back.from?.page === 'ajouter' ? 'Modèles cloud' : 'Modèles';
+    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', origin));
+    kit.el.modelBack().setAttribute('aria-label', 'Revenir à ' + origin);
     page.dataset.model = entry.id;
     page.dataset.state = state.state;
     const shown = [];
@@ -950,84 +990,286 @@ export function setupModelsUI(kit) {
   /** The advance of the download of the page open, without drawing it again. */
   function progress() {
     const page = kit.el.page(),
-      job = kit.get().downloads?.job;
+      // (The page of the voice follows its own download.)
+      own = opened.startsWith(VOICE),
+      job = own ? voice?.job : kit.get().downloads?.job;
     const fill = page?.querySelector?.('.mx-bar > span'),
       text = page?.querySelector?.('.mx-progress-text');
     if (fill) fill.style.width = progressShare(job) + '%';
-    if (text) text.textContent = progressText(job, kit.speed());
+    if (text) text.textContent = progressText(job, own ? 0 : kit.speed());
   }
 
-  // ---------------------------------------------------------------------------------------- Ajouter un modèle
+  // ---------------------------------------------------------------------------------- the voice of a character
   /**
-   * « Ajouter un modèle » (decision of 05/12: what the code knows how to do, nothing else): the models of the list
-   * that are not on this computer (a chip each, its page downloads it), a file of this computer (found by itself in
-   * the folders: « Localiser mes modèles »), a LoRA (in the settings of its model), the models of an account.
+   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, lib/voice.mjs) was nowhere in
+   * « Modèles »: it was downloaded from the sheet of a character alone. Its row in the table (« Voix d'un
+   * personnage »), its chip (in dashes, its size on it, while it is to download), and its page: what it is for, its
+   * download and « Arrêter », its files and the folder they are in (« Localiser »), its licence. It is no model of a
+   * creation: no « Proposé à Moodix AI », no default to choose, no settings.
    */
+  const VOICE = 'voice:',
+    VOICE_USAGE = 'Voix d’un personnage',
+    VOICE_SAID = 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.';
+  const voiceState = () =>
+    voice.job?.state === 'running'
+      ? 'downloading'
+      : voice.model.left > 0
+        ? 'download'
+        : voice.installed
+          ? 'ready'
+          : 'unavailable';
+  function voiceRow() {
+    const { model } = voice,
+      state = voiceState(),
+      row = node('div', 'mx-row'),
+      name = node('span', 'mx-usage'),
+      first = node('span', 'mx-default mx-chips'),
+      also = node('span', 'mx-also mx-chips'),
+      chip = button('', () => openModel(VOICE + model.id, chip), 'mx-chip');
+    row.dataset.usage = 'voice';
+    row.setAttribute('role', 'row');
+    name.append(icon('mic'), node('span', '', VOICE_USAGE));
+    name.setAttribute('role', 'rowheader');
+    name.title = VOICE_SAID;
+    first.setAttribute('role', 'cell');
+    also.setAttribute('role', 'cell');
+    // (One model gives the voice: nothing is dropped on its cell.)
+    first.dataset.fixed = 'true';
+    chip.dataset.model = VOICE + model.id;
+    chip.dataset.usage = 'voice';
+    chip.dataset.state = state;
+    chip.dataset.default = 'moodix';
+    if (['download', 'downloading'].includes(state)) chip.append(icon('download'));
+    chip.append(node('span', '', model.name));
+    if (state === 'download') chip.append(node('span', 'mx-chip-size', sizeText(model.left)));
+    chip.title =
+      state === 'download'
+        ? 'À télécharger · ' + sizeText(model.left)
+        : state === 'downloading'
+          ? 'Téléchargement en cours'
+          : state === 'unavailable'
+            ? voice.reason
+            : model.name;
+    chip.setAttribute('aria-label', `${model.name} : ${chip.title === model.name ? 'ouvrir sa page' : chip.title}`);
+    if (state === 'unavailable') chip.dataset.held = 'true';
+    first.append(chip);
+    row.append(name, first, also);
+    return row;
+  }
+  /** Sends a choice of the voice (its download, « Arrêter », its folder): its state comes back, drawn at once. */
+  async function voiceSend(route, body = {}) {
+    kit.status('');
+    try {
+      const answer = await (await kit.api(route, body)).json();
+      if (answer?.model) voice = answer;
+      renderTable();
+      renderModel();
+      followVoice();
+      return true;
+    } catch (failure) {
+      kit.status(failure.message, true);
+      return false;
+    }
+  }
+  /** Follows its download while it runs (GET /api/voice each second); at its end, the table and its page say so. */
+  function followVoice() {
+    if (voiceFollowed || voice?.job?.state !== 'running') return;
+    voiceFollowed = true;
+    const step = async () => {
+      let next = null;
+      try {
+        next = await (await kit.api('voice')).json();
+      } catch {
+        // The next step tries again.
+      }
+      if (next?.model) {
+        const ended = next.job?.state !== 'running';
+        voice = next;
+        if (ended) {
+          voiceFollowed = false;
+          if (next.job?.state === 'error') kit.status('Téléchargement arrêté : ' + next.job.error, true);
+          renderTable();
+          return void renderModel();
+        }
+        if (opened.startsWith(VOICE)) progress();
+      }
+      setTimeout(step, 1000);
+    };
+    setTimeout(step, 1000);
+  }
+  /** Its download, at the head of its page while it lacks a file: its size, « Télécharger », or its advance. */
+  function voiceGet(state) {
+    const { model, job } = voice,
+      block = node('section', 'mx-ai mx-get'),
+      head = node('div', 'mx-ai-head'),
+      mark = node('span', 'mx-ai-mark'),
+      words = node('div', 'mx-about'),
+      sub = node('div', 'mx-sub'),
+      only = node('div', 'mx-step is-only'),
+      about = node('div', 'mx-about');
+    mark.append(icon('download'));
+    sub.append(
+      node('span', 'is-mono', sizeText(model.left)),
+      node('span', '', ' · Moodix le télécharge dans le dossier de la voix.'),
+    );
+    words.append(node('div', 'mx-ai-title', `${model.name} n’est pas encore sur cet ordinateur`), sub);
+    head.append(mark, words);
+    let get;
+    if (state === 'downloading') {
+      get = node('div', 'mx-progress');
+      const bar = node('span', 'mx-bar'),
+        fill = node('span'),
+        stop = button('Arrêter', () => voiceSend('voice/cancel'), 'text-button model-stop');
+      fill.style.width = progressShare(job) + '%';
+      bar.append(fill);
+      stop.title = 'Arrêter le téléchargement ; il reprendra où il en était.';
+      stop.dataset.nativeControl = 'true';
+      get.append(node('span', 'mx-progress-text is-mono', progressText(job)), bar, stop);
+    } else {
+      get = button('', () => voiceSend('voice/download'), 'mx-btn is-accent model-download');
+      withIcon(get, 'download', 'Télécharger · ' + sizeText(model.left));
+      get.id = 'voice-download';
+      get.dataset.nativeControl = 'true';
+    }
+    about.append(node('div', 'mx-sub', 'Le téléchargement reprend où il en était si vous l’arrêtez.'));
+    only.append(about, get);
+    const steps = node('div', 'mx-steps');
+    steps.append(only);
+    block.append(head, steps);
+    return block;
+  }
+  /** The page of the model of the voice, in the place of the page of a model of a creation. */
+  function renderVoice() {
+    const model = voice?.model;
+    if (!model || opened !== VOICE + model.id) {
+      opened = '';
+      kit.show('');
+      return;
+    }
+    const state = voiceState(),
+      page = kit.el.page(),
+      badge = kit.el.modelBadge(),
+      does = kit.el.modelDoes();
+    kit.el.modelTitle().textContent = model.name;
+    badge.textContent = 'LOCAL';
+    badge.title = 'Gratuit, sur cet ordinateur';
+    badge.hidden = false;
+    does.textContent = VOICE_USAGE;
+    does.hidden = false;
+    kit.el.modelBack().replaceChildren(icon('chevron'), node('span', '', 'Modèles'));
+    kit.el.modelBack().setAttribute('aria-label', 'Revenir à Modèles');
+    page.dataset.model = VOICE + model.id;
+    page.dataset.state = state;
+    const shown = [];
+    if (['download', 'downloading'].includes(state)) shown.push(voiceGet(state));
+    // What it is for, and whether it is ready: greyed with why when it cannot speak (llama.cpp missing).
+    const said = { ready: 'Prêt', download: 'À télécharger', downloading: 'Téléchargement' }[state] ?? 'Indisponible',
+      mark = node('span', 'mx-badge' + (state === 'ready' ? ' is-accent' : ''), said),
+      role = line(VOICE_USAGE, VOICE_SAID, [mark]);
+    role.dataset.voice = 'role';
+    if (state === 'unavailable') {
+      role.dataset.off = 'true';
+      mark.title = voice.reason;
+      role.sub.textContent = voice.reason;
+    }
+    shown.push(group('Ce qu’il fait', role));
+    // Its files, each present or not, and the folder they are in: « Localiser » names another folder.
+    const files = model.files ?? [],
+      locate = withIcon(button('', () => voiceLocate()), 'target', 'Localiser'),
+      lines = [];
+    locate.id = 'voice-folder-locate';
+    locate.dataset.nativeControl = 'true';
+    locate.title =
+      state === 'ready' || state === 'unavailable'
+        ? 'Ses fichiers sont dans un autre dossier ? Désignez-le.'
+        : 'Vous avez déjà ses fichiers ? Désignez leur dossier.';
+    if (files.length) {
+      const missing = files.filter(file => !file.present).map(file => file.file),
+        row = line(
+          files.length > 1 ? `${files.length} fichiers` : '1 fichier',
+          files.map(file => file.file).join(' · '),
+          [],
+          { mono: true, title: missing.length ? 'Manque : ' + missing.join(', ') : '' },
+        );
+      row.dataset.voice = 'files';
+      lines.push(row);
+    }
+    const folder = line('Dossier', voice.folder || '—', [locate], { mono: true, title: voice.folder || '' });
+    folder.dataset.voice = 'folder';
+    lines.push(folder);
+    if (model.license?.name) {
+      const read = model.license.url ? outLink('Lire', model.license.url) : null;
+      if (read) read.title = 'Lire le texte de la licence (s’ouvre dans le navigateur)';
+      const row = line('Licence', model.license.name, [read]);
+      row.className += ' mx-license';
+      lines.push(row);
+    }
+    shown.push(group('Fichiers', ...lines));
+    kit.el.modelBody().replaceChildren(...shown);
+    kit.setBusy();
+  }
+  /** « Localiser » of the voice: the folder its files are in, chosen in the window of the system, kept at once. */
+  async function voiceLocate() {
+    const folder = await kit.pickFolder(voice?.folder ?? '');
+    if (!folder) return;
+    await voiceSend('voice/settings', { folder });
+    descendants(kit.el.modelBody()).find(item => item.id === 'voice-folder-locate')?.focus?.();
+  }
+
+  // -------------------------------------------------------------------------------------------- Modèles cloud
+  /**
+   * (0.6.784, retour du 05/12 : « Ajouter un modèle » ressemblait à un formulaire) The button at the head of the tab
+   * leads to the models of the accounts that create, and is named for it: « Modèles cloud ». Nothing else is added
+   * there: a model to download is a chip of the table (in dashes, its size on it), a file of this computer is found
+   * in the folders (« Localiser mes modèles »), a LoRA is in the settings of its model, and the token of Hugging Face
+   * is asked for by the download that needs it. No account that creates: greyed, with why, and its click leads to
+   * Paramètres › Cloud (nothing is asked of a service meanwhile: `load`).
+   */
+  function cloudEntry() {
+    const open = kit.el.cloudOpen?.();
+    if (!open) return;
+    const on = accounts.length > 0;
+    open.dataset.off = String(!on);
+    open.title = on
+      ? 'Les modèles de vos comptes : un clic en ajoute un à votre liste.'
+      : 'Aucun compte qui crée n’est connecté : ajoutez-en un dans l’onglet Cloud.';
+    if (on) {
+      open.dataset.settingsOpen = 'ajouter';
+      open.onclick = null;
+    } else {
+      // (No sub-page to open then: the frame of the settings opens what `data-settings-open` names.)
+      delete open.dataset.settingsOpen;
+      open.onclick = () => kit.goAccounts(NO_ACCOUNT);
+    }
+  }
+  const NO_ACCOUNT = 'Les modèles cloud demandent un compte qui crée : OpenRouter ou Runware.';
   function renderAdd() {
     const holder = kit.el.add();
     if (!holder) return;
-    const models = capabilities?.models ?? [],
-      context = { ...kit.get() },
-      seen = new Set(),
-      // (One row: those that do not fit gather in « + n », as in AUSSI.)
-      chips = node('div', 'mx-chips mx-add-chips');
-    for (const entry of models) {
-      if (entry.where !== 'local') continue;
-      const state = stateOf(entry, context);
-      if (!['download', 'downloading'].includes(state.state) || seen.has(entry.id)) continue;
-      seen.add(entry.id);
-      const name = nameOf(entry, context.lines),
-        chip = button('', () => openModel(entry.id, chip), 'mx-chip');
-      chip.dataset.model = entry.id;
-      chip.dataset.state = state.state;
-      chip.append(icon('download'), node('span', '', name));
-      chip.title = `${name} · ${state.state === 'downloading' ? 'téléchargement en cours' : sizeText(state.bytes)}`;
-      chips.append(chip);
+    cloudEntry();
+    if (accounts.length) holder.replaceChildren(...accounts.map(cloudGroup));
+    else {
+      // (Shown when its account was cut while the page was open: the same reason, the same way out.)
+      const none = line('Aucun compte qui crée', 'Un compte OpenRouter ou Runware apporte ses modèles ici.', [
+        withIcon(button('', () => kit.goAccounts(NO_ACCOUNT)), 'cloud', 'Ouvrir Cloud'),
+      ]);
+      none.dataset.off = 'true';
+      holder.replaceChildren(group('Vos comptes', none));
     }
-    // (A row of chips, its sentence under the pointer of its title: two accounts that create, and the page still fits
-    // at 1158 × 675.)
-    const listed = seen.size ? null : line('Un modèle de la liste', 'Tous sont sur cet ordinateur.');
-    const local = line(
-      'Un fichier sur cet ordinateur',
-      'Une autre version d’un modèle : Moodix la trouve seule dans ses dossiers.',
-      [
-      withIcon(button('', () => kit.show('localiser')), 'target', 'Localiser mes modèles'),
-    ]);
-    const lora = line('Un LoRA', 'Dans les réglages de son modèle : Modifier › LoRA.', [
-      button('Choisir le modèle', () => kit.show('')),
-    ]);
-    const account = line('Un compte', 'Les modèles d’un service arrivent ici dès que son compte est connecté.', [
-      button('Ajouter un compte', () => kit.goAccounts()),
-    ]);
-    const first = node('section', 'mx-group'),
-      card = node('div', 'mx-card');
-    if (listed) card.append(listed);
-    else card.append(chips);
-    const title = node('h3', 'mx-group-title', 'À télécharger');
-    if (seen.size)
-      title.title =
-        `${seen.size} modèle${seen.size > 1 ? 's' : ''} de la liste : ` +
-        'la page de chacun le télécharge, sa licence avec.';
-    first.append(title, card);
-    const others = group('Ou bien', local, lora, account);
-    holder.replaceChildren(first, ...accounts.map(cloudGroup), others);
     kit.setBusy();
-    // (Each row of chips on one line: those that do not fit gather in « + n ».)
-    globalThis.requestAnimationFrame?.(() => {
-      for (const cell of descendants(holder).filter(item => String(item.className).includes('mx-add-chips'))) fit(cell);
-    });
   }
 
   /**
-   * The catalogue of an account that creates (planche « Ajouter un modèle », « CLOUD · PAR VOTRE COMPTE … »): a chip a
-   * model, with its price; « + » adds it to the list (it enters the table and, offered, Moodix AI), one already there
-   * opens its page. What each makes is under the pointer.
+   * The catalogue of an account that creates (« CLOUD · PAR VOTRE COMPTE … »): a chip a model, with its price; « + »
+   * adds it to the list in one click (it enters the table and, offered, Moodix AI), one already there opens its page.
+   * What each makes is under the pointer. (0.6.784) Its chips on as many rows as they take: the page is theirs, and
+   * the card of an account scrolls by itself when its catalogue is long.
    */
   function cloudGroup(account) {
     const block = node('section', 'mx-group'),
       card = node('div', 'mx-card'),
       models = catalogs[account.id],
-      chips = node('div', 'mx-chips mx-add-chips'),
+      chips = node('div', 'mx-chips mx-cloud-chips'),
       inList = new Set((capabilities?.models ?? []).filter(entry => entry.where === 'cloud').map(entry => entry.id));
     block.append(node('h3', 'mx-group-title', 'Cloud · par votre compte ' + account.name));
     if (!models)
@@ -1036,7 +1278,7 @@ export function setupModelsUI(kit) {
       for (const model of models) {
         const added = inList.has(model.id),
           does = (model.usages ?? []).map(id => usageOf(id)?.label).filter(Boolean).join(' · '),
-          chip = button('', () => (added ? openModel(model.id, chip) : addCloud(model.id)), 'mx-chip');
+          chip = button('', () => (added ? openModel(model.id, chip, 'ajouter') : addCloud(model.id)), 'mx-chip');
         chip.dataset.where = 'cloud';
         chip.dataset.model = model.id;
         if (added) chip.dataset.default = 'moodix';
@@ -1057,7 +1299,9 @@ export function setupModelsUI(kit) {
         chip.setAttribute('aria-label', (added ? 'Ouvrir ' : 'Ajouter ') + model.name + ' · ' + chip.title);
         chips.append(chip);
       }
-      card.append(chips);
+      // (0.6.784) A catalogue with nothing Moodix knows how to use: said, where an empty card stood.
+      if (models.length) card.append(chips);
+      else card.append(line('Aucun modèle', 'Ce compte ne propose rien que Moodix sache utiliser.'));
     }
     block.append(card);
     return block;

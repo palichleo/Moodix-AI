@@ -829,7 +829,7 @@ test('the models of the card of a video proposal: what each takes of its inputs,
       [
         'Wan 2.2',
         false,
-        'Wan 2.2 n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » dans ses réglages (Paramètres › Modèles).',
+        'Wan 2.2 n’est pas proposé à Moodix AI : activez « Proposé à Moodix AI » sur sa page (Paramètres › Modèles).',
       ],
     ],
   );

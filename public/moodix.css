@@ -2021,26 +2021,12 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   padding: 11px;
   min-height: 84px;
 }
-.native-unsaved {
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  padding: 16px;
-  margin-bottom: 18px;
-  background: var(--surface);
-}
-.native-unsaved p {
-  margin: 0 0 14px;
-  font-size: var(--size-1);
-  line-height: 1.6;
-}
-.native-unsaved .dialog-actions {
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.native-unsaved button {
-  font-size: var(--size-1);
-  min-height: 38px;
-  padding: 9px 12px;
+/* (0.6.784, retour du 05/12) Two windows for a model: « Localiser », its files alone (found or not, where, one
+   « Localiser » a file); « Modifier », its settings and its LoRA alone. Each change is saved as it is made: no
+   « Enregistrer », and « Rétablir » where there are settings to give back to Moodix. */
+#workflow-editor[data-part='files'] :is(#native-settings-section, #native-lora-section, #native-workflow-footer),
+#workflow-editor[data-part='settings'] #native-files-section {
+  display: none;
 }
 @keyframes native-panel-in {
   from {
@@ -2058,9 +2044,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   }
 }
 @media (max-width: 480px) {
-  .native-unsaved .dialog-actions {
-    justify-content: flex-start;
-  }
   #workflow-editor .settings-footer {
     flex-wrap: wrap;
   }
@@ -18880,14 +18863,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   letter-spacing: 0.3em;
   text-transform: uppercase;
 }
-#settings .model-ai {
-  justify-content: center;
-  min-height: 0;
-  border: 0;
-}
-#settings .model-ai[data-held='true'] {
-  opacity: 0.35;
-}
 #settings .model-download {
   display: inline-flex;
   align-items: center;
@@ -28955,6 +28930,30 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .cloud-card .provider-error {
   margin: 0 0 10px;
 }
+/* (0.6.784) Amené ici d'un autre onglet pour un compte (le jeton Hugging Face d'un téléchargement) : sa ligne, ou
+   ce qui y mène, cernée d'accent, et pourquoi au-dessus de la liste. */
+#settings .cloud-lit-note {
+  margin: 0 0 12px;
+  color: var(--text-1);
+}
+#settings :is(.cloud-row, .settings-head-button)[data-lit='true'] {
+  border-radius: 10px;
+  outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
+  outline-offset: 3px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  animation: cloud-lit 1.4s ease-out 2;
+}
+@keyframes cloud-lit {
+  from {
+    outline-color: transparent;
+    outline-offset: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #settings :is(.cloud-row, .settings-head-button)[data-lit='true'] {
+    animation: none;
+  }
+}
 #settings .cloud-error {
   margin: 0 0 6px;
 }
@@ -29825,6 +29824,36 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-add-chips {
   padding: 2px 0 12px;
 }
+/* (0.6.784) « Modèles cloud » : le catalogue d'un compte sur autant de rangées qu'il en prend ; long, sa carte défile
+   seule (la fenêtre des Paramètres ne défile jamais). */
+#settings .model-add-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+}
+#settings .model-add-list .mx-group {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#settings .model-add-list .mx-card:has(.mx-cloud-chips) {
+  overflow-y: auto;
+  min-height: 58px;
+  scrollbar-width: thin;
+}
+#settings .mx-cloud-chips {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0;
+}
+/* « Modèles cloud » sans compte qui crée : grisé, sa raison en bulle, et son clic mène à l'onglet Cloud. */
+#settings .settings-head-button[data-off='true'] {
+  opacity: 0.45;
+}
+#settings .settings-head-button[data-off='true']:hover {
+  opacity: 0.7;
+}
 /* « + n » : les pastilles qui ne tiennent pas dans AUSSI, dans une liste sous la ligne. */
 #settings .mx-more-list {
   position: absolute;
@@ -29927,14 +29956,36 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-chip[data-default='chosen'] {
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 70%, transparent);
 }
+/* (0.6.784, retour du 05/12) Pas encore sur cet ordinateur : la pastille ressort d'une pastille présente. Tirets et
+   voile d'accent, flèche d'accent, et sa taille écrite en clair après un filet (« 27,3 Go »). */
 #settings .mx-chip:is([data-state='download'], [data-state='downloading']) {
   box-shadow: none;
-  outline: 1px dashed color-mix(in srgb, var(--ivory) 24%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 62%, transparent);
   outline-offset: -1px;
-  color: var(--text-3);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--text-2);
+}
+#settings .mx-chip:is([data-state='download'], [data-state='downloading']):hover {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+#settings .mx-chip:is([data-state='download'], [data-state='downloading']) svg {
+  color: var(--accent);
 }
 #settings .mx-chip:is([data-state='download'], [data-state='downloading'])[data-default] {
   color: var(--text-1);
+}
+#settings .mx-chip > .mx-chip-size {
+  flex: none;
+  overflow: visible;
+  margin-left: 2px;
+  padding-left: 7px;
+  border-left: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--text-1);
+  font: 400 12px/1 var(--font-mono);
+}
+/* (0.6.785) A line that cannot serve yet (no account that creates, the voice without its engine): greyed. */
+#settings .mx-line[data-off='true'] .mx-about {
+  opacity: 0.55;
 }
 #settings .mx-chip:is([data-state='download'], [data-state='downloading']):focus-visible {
   outline: 2px solid var(--focus);
@@ -29947,6 +29998,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 #settings .mx-chip[data-held] {
   opacity: 0.45;
+}
+/* (0.6.786) « + n » qui range un modèle cloud : son nuage, à l'accent comme sur sa pastille. */
+#settings .mx-more[data-cloud] svg {
+  color: var(--accent);
 }
 #settings .mx-chip[data-where='cloud'] {
   height: 34px;
@@ -29997,6 +30052,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 #settings .mx-legend .native-unhide {
   margin-left: auto;
+}
+#settings .mx-key-get svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* La page d'un modèle : sa tête (« ‹ Modèles », son nom, LOCAL, ce qu'il sait faire). */
@@ -30336,7 +30395,8 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* Sous 760 px de haut (le programme Moodix : 675 px de page), tout se resserre comme le reste des Paramètres. */
 @media (max-height: 760px) {
   #settings {
-    --mx-row: 35px;
+    /* (0.6.785) Treize lignes avec « Voix d'un personnage » : 34 px chacune, le tableau tient à 675 px de page. */
+    --mx-row: 34px;
     --mx-step: 40px;
     --mx-purpose: 40px;
     --mx-zone: 84px;
@@ -30349,6 +30409,9 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   }
   #settings .mx-chip {
     height: 24px;
+  }
+  #settings .mx-chip[data-where='cloud'] {
+    height: 32px;
   }
   #settings .mx-legend {
     min-height: 30px;
