@@ -1041,7 +1041,7 @@ test('a file dropped is refused by a sentence: no sound, several, the server, th
   // fil.
   const { pens, write } = pen();
   const { f: busy } = await series({ texts: ['', ''], write });
-  busy.get('bobine-write')[0].onclick();
+  void busy.ui.askAgent();
   await settle();
   busy.lanes()[1].ondrop(fromComputer(0, { name: 'pluie.mp3' }));
   assert.deepEqual([busy.notices.at(-1), busy.calls.some(call => call.route === 'montages/import-sound')], [
@@ -1999,19 +1999,12 @@ function pen() {
   };
 }
 
-test('the Éclipse has Moodix AI write the takes to create that have no text, from their photos; nothing is made (0.6.146, 0.6.148)', async () => {
+test('(0.6.710: no button any more, askAgent) the Éclipse has Moodix AI write the takes to create that have no text, from their photos; nothing is made (0.6.146, 0.6.148)', async () => {
   // (His words of 20/11: he lays photos, « et le modèle s'occupe de combler les trous ». In the Bobine
   // the Éclipse is the third part of the button of « À créer ».) (0.6.600) In the fil, beside the request to Moodix AI.
   let { pens, write } = pen();
   let { f, asked } = await series({ texts: ['', ''], write });
-  const agent = () => f.get('bobine-write')[0];
-  assert.deepEqual([agent().disabled, agent().attributes['aria-label'], agent().title, agent().children[0].className], [
-    false,
-    'Moodix AI écrit les prises sans texte',
-    'Moodix AI écrit les prises sans texte, d’après leurs images',
-    'icon-eclipse',
-  ]);
-  agent().onclick();
+  void f.ui.askAgent();
   await settle();
   // The first: from its photo to its photo, for its length.
   assert.deepEqual(pens[0].wanted, { verb: 'create_video', seconds: 5, start: { output: id(3) }, end: { output: id(5) } });
@@ -2021,11 +2014,8 @@ test('the Éclipse has Moodix AI write the takes to create that have no text, fr
     [f.names(), f.plans()[0].className, f.models()[0], f.states()[0][1]],
     [['Moodix AI écrit', '↳ Suite'], 'montage-piece is-todo is-writing', 'LTX 2.5', 'Moodix AI écrit'],
   );
-  // At work: it says so; nothing else is offered meanwhile. (0.6.600) The Éclipse of the fil is its « Arrêter » then.
-  assert.deepEqual(
-    [agent().disabled, agent().title, agent().attributes['aria-label'], f.get('montage-pick')[0].disabled],
-    [false, 'Arrêter : Moodix AI écrit les prises sans texte', 'Arrêter l’écriture des prises', true],
-  );
+  // At work: it says so; nothing else is offered meanwhile.
+  assert.equal(f.get('montage-pick')[0].disabled, true);
   f.plans()[1].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [2, 'Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.']);
   // Written: the second goes on from the photo the first arrives on, with what happens before it.
@@ -2041,18 +2031,13 @@ test('the Éclipse has Moodix AI write the takes to create that have no text, fr
     [['An old fisherman lifts his eyes.', 'He looks at the sea.'], 'He looks at the sea.'],
   );
   assert.deepEqual(
-    [f.ui.state().writing, asked.length, f.ui.toCreate(), agent().disabled, agent().title],
-    [null, 0, 2, true, 'Toutes les prises à créer ont leur texte.'],
+    [f.ui.state().writing, asked.length, f.ui.toCreate()],
+    [null, 0, 2],
   );
-  // While they are created, the pause and the stop take the place of the Éclipse (capture 87). (0.6.600) The Studio's
-  // pause and stop; the Éclipse greyed in the fil, why in its bubble.
-  void f.make(0, { all: true });
-  await settle();
-  assert.deepEqual([agent().disabled, agent().title], [true, 'La bobine travaille : attendez sa fin.']);
   // What the user wrote is left as it is: only the take without text is written, the other is its story before.
   ({ pens, write } = pen());
   ({ f } = await series({ texts: ['Il lève les yeux.', ''], write }));
-  agent().onclick();
+  void f.ui.askAgent();
   await settle();
   assert.deepEqual([pens.length, pens[0].wanted.previous], [1, 'Il lève les yeux.']);
   pens[0].resolve({ prompt: 'He looks at the sea.' });
@@ -2061,28 +2046,22 @@ test('the Éclipse has Moodix AI write the takes to create that have no text, fr
   // Every take written already: nothing for it to do.
   ({ pens, write } = pen());
   ({ f } = await series({ write }));
-  assert.equal(agent().disabled, true);
   await f.ui.askAgent();
   assert.equal(pens.length, 0);
-  // Without Moodix AI at hand (no `write`): no Éclipse. (0.6.600) In the fil, greyed.
-  ({ f } = await series());
-  assert.equal(agent().disabled, true);
 });
 
 test('what Moodix AI cannot write is said; its writing is stopped at once, and ends with the page (0.6.146, 0.6.148)', async () => {
   // Refused (a chat model that does not see images): said with the take, which is left to the user.
   let { pens, write } = pen();
   let { f } = await series({ texts: ['', ''], write });
-  // (0.6.600) The Éclipse in the fil.
-  const agent = () => f.get('bobine-write')[0];
-  agent().onclick();
+  void f.ui.askAgent();
   await settle();
   pens[0].reject(new Error('Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'));
   for (let turn = 0; turn < 3; turn++) await settle();
   assert.deepEqual([f.said('montage-status'), pens.length, f.ui.state().writing], [['Prise de 00.00 à 05.00 non écrite : Ce modèle de chat ne voit pas les images : écrivez vous-même ce qui se passe dans cette prise.'], 1, null]);
-  assert.deepEqual([f.ui.state().montage.plans.map(plan => plan.todo.prompt), agent().disabled], [['', ''], false]);
+  assert.deepEqual(f.ui.state().montage.plans.map(plan => plan.todo.prompt), ['', '']);
   // An answer with nothing in it is no text.
-  agent().onclick();
+  void f.ui.askAgent();
   await settle();
   pens[1].resolve({ prompt: '   ' });
   for (let turn = 0; turn < 3; turn++) await settle();
@@ -2091,7 +2070,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   // Leaving the page lets its request go; its answer, late, writes nothing.
   ({ pens, write } = pen());
   ({ f } = await series({ texts: ['', ''], write }));
-  agent().onclick();
+  void f.ui.askAgent();
   await settle();
   await f.ui.leave();
   assert.deepEqual([pens[0].signal.aborted, f.ui.state().writing], [true, null]);
@@ -2105,7 +2084,7 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   g.press(find(g.root, 'montage-grip')[1], 500);
   g.pointer.move(700);
   g.pointer.up();
-  g.get('bobine-write')[0].onclick();
+  void g.ui.askAgent();
   await settle();
   assert.deepEqual(pens[0].wanted, { verb: 'extend_video', seconds: 2, start: { output: id(1), frame: 'last' }, previous: 'Prise 1' });
   pens[0].reject(new Error('non'));
@@ -2119,30 +2098,9 @@ test('what Moodix AI cannot write is said; its writing is stopped at once, and e
   f.button('Retirer l’image de début').onclick();
   f.button('Retirer l’image de fin').onclick();
   assert.equal(f.ui.state().montage.plans[0].photos, undefined);
-  agent().onclick();
+  void f.ui.askAgent();
   for (let turn = 0; turn < 4; turn++) await settle();
   assert.deepEqual([pens.length, f.said('montage-status'), f.ui.state().writing], [0, ['Moodix AI n’a rien à regarder : posez une image de début ou de fin, ou écrivez vous-même.'], null]);
-});
-
-// (0.6.600) The Éclipse of the fil is « Arrêter » while it has the takes written: nothing else could stop it.
-test('(0.6.600) « Arrêter » while the Éclipse of the fil has a take written: its request let go', async () => {
-  const { pens, write } = pen(),
-    { f } = await series({ texts: ['', ''], write });
-  f.get('bobine-write')[0].onclick();
-  await settle();
-  pens[0].resolve({ prompt: 'An old fisherman lifts his eyes.' });
-  await settle();
-  const halt = f.get('bobine-write')[0];
-  assert.deepEqual([halt.disabled, halt.title], [false, 'Arrêter : Moodix AI écrit les prises sans texte']);
-  halt.onclick();
-  assert.deepEqual([pens[1].signal.aborted, f.halted()], [true, 0]);
-  pens[1].reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }));
-  for (let turn = 0; turn < 3; turn++) await settle();
-  // (0.6.155) Stopped by the hand: nothing said in the fil.
-  assert.deepEqual(
-    [f.said('montage-status'), f.ui.state().montage.plans.map(plan => plan.todo.prompt)],
-    [[''], ['An old fisherman lifts his eyes.', '']],
-  );
 });
 
 // (0.6.600) No « À créer » any more: its wand (« Enrichir » in mode, until Échap), the line of a take Moodix AI writes
@@ -2413,7 +2371,7 @@ test('the texts Moodix AI writes at once are one step of « Annuler » (0.6.154)
   const { pens, write } = pen();
   const { f } = await series({ texts: ['', ''], write });
   // (0.6.600) The Éclipse of the fil.
-  f.get('bobine-write')[0].onclick();
+  void f.ui.askAgent();
   await settle();
   pens[0].resolve({ prompt: 'An old fisherman lifts his eyes.' });
   await settle();
@@ -2773,7 +2731,7 @@ test('leaving the page while Moodix AI writes a take of the series ends the seri
   // The texts the Éclipse asks for, let go with the page too, are no series: nothing is said of them.
   const { pens: others, write: eclipse } = pen();
   const { f: g } = await series({ texts: ['', ''], write: eclipse });
-  g.get('bobine-write')[0].onclick();
+  void g.ui.askAgent();
   await settle();
   await g.ui.leave();
   assert.deepEqual([others[0].signal.aborted, [...g.ui.state().failed]], [true, []]);
@@ -2940,97 +2898,73 @@ test('what the download of 0.6.153 left behind is gone: the card of the chat is 
 });
 
 // ------------------------------------------------------------------ asking Moodix AI (0.6.162)
-// (Maquette A1 à A10, claude_design/arrangeur/maquette : le champ sous l'aperçu, son choix du 20/11.)
+// (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») No field « Demandez un film, une suite… » nor Éclipse
+// in the fil any more: a film or a suite is asked in the conversation, its small window (public/app.js, filmHere), which
+// lays it on the bobine open by `ui.arrange`, the same passage of the server (/api/montages/arrange).
 /** What Moodix AI is asked, held until the test answers; the page with a video laid and two photos at hand. */
 async function asking(more = {}) {
   const asked = [];
   const f = await setup({
     extra: photos(),
     create: async () => null,
-    arrange: (wanted, { signal }) =>
-      new Promise((resolve, reject) => asked.push({ request: wanted.request, previous: structuredClone(wanted.previous), plans: wanted.montage.plans.length, signal, resolve, reject })),
+    arrange: (wanted, { signal, onStatus }) =>
+      new Promise((resolve, reject) =>
+        asked.push({ request: wanted.request, previous: structuredClone(wanted.previous), plans: wanted.montage.plans.length, signal, onStatus, resolve, reject }),
+      ),
     ...more,
   }).open();
   f.get('montage-take')[0].ondblclick();
   await f.later();
-  // (0.6.600) Its box in the middle of the fil (the question of the fil, « Supprimer … ? », a line of its own).
-  const box = () => f.get('bobine-ask').find(item => item.tagName === 'DIV'),
-    field = () => find(box(), 'bobine-ask-words')[0],
-    send = () => find(box(), 'bobine-ask-send')[0],
-    state = () => find(box(), 'bobine-ask-field')[0].dataset.state,
-    type = words => Object.assign(field(), { value: words }).oninput(),
-    enter = (more = {}) => field().onkeydown({ key: 'Enter', preventDefault() {}, ...more }),
-    links = () => find(box(), 'bobine-ask-link'),
-    link = words => links().find(control => control.textContent === words),
-    answer = async (plan, problems = []) => {
-      asked.at(-1).resolve({ arrangement: plan, problems });
-      for (let turn = 0; turn < 4; turn++) await settle();
-    };
-  return { f, asked, box, field, send, state, type, enter, links, link, answer };
+  const answer = async (plan, problems = []) => {
+    asked.at(-1).resolve({ arrangement: plan, problems });
+    for (let turn = 0; turn < 4; turn++) await settle();
+  };
+  return { f, asked, answer };
 }
-// (0.6.604, l'atelier, étape 4) The words written in the demand stay with their bobine: a new bobine has its own field,
-// empty; the bobine chosen again finds its words.
-test('(0.6.604) the words of the demand stay with their bobine, never found in another one', async () => {
-  const { f, field, type } = await asking();
-  const first = f.ui.state().montage.id;
-  type('Invente la suite.');
-  Object.assign(f.get('montage-pick')[0], { value: 'new' }).onchange();
-  for (let turn = 0; turn < 4; turn++) await settle();
-  assert.notEqual(f.ui.state().montage.id, first);
-  assert.deepEqual([field().value, f.ui.state().wish], ['', '']);
-  Object.assign(f.get('montage-pick')[0], { value: first }).onchange();
-  for (let turn = 0; turn < 6; turn++) await settle();
-  assert.equal(f.ui.state().montage.id, first);
-  assert.deepEqual([field().value, f.ui.state().wish], ['Invente la suite.', 'Invente la suite.']);
-});
 const SUITE = { say: 'Deux prises : il se lève, puis la mer.', fill: [], add: [{ text: 'Il se lève lentement.', seconds: 4, link: 'suite', start: null, end: 5 }, { text: 'La mer, au matin.', seconds: 5, link: 'cut', start: 6, end: null }] };
 
-test('above « Créer » (under the preview until 0.6.456), a request is asked to Moodix AI; its plan is laid in takes to create, one step of « Annuler » (0.6.162)', async () => {
-  const { f, asked, box, field, send, state, type, enter, link, answer } = await asking();
-  // At rest: its words of invitation, nothing to send. (0.6.456, Bobine Pro, B01) Above « Créer » and what is said of
-  // it, no longer between the time and the format. (0.6.600, his choice 9 of 04/12) In the middle of the fil, the
-  // Éclipse beside it, until the conversation is everywhere.
-  const transport = f.get('montage-transport')[0],
-    fil = f.root.children[0],
-    first = box();
-  assert.deepEqual(transport.children.map(child => child.className.split(' ')[0]), ['montage-times', 'montage-controls', 'montage-tools']);
-  // (0.6.604, l'atelier, étape 4) No « Enregistrer » nor « Exporter » at its end any more.
-  assert.deepEqual(fil.children.map(child => child.className.split(' ')[0]), [
+test('(0.6.710) the fil: the bobine, what is said, Annuler, Rétablir; no field of the arrangeur nor Éclipse', async () => {
+  const { f } = await asking();
+  assert.deepEqual(f.root.children[0].children.map(child => child.className.split(' ')[0]), [
     'thread-slash',
     'montage-pick',
-    'bobine-fil-gap',
-    'bobine-ask',
-    'bobine-write',
     'bobine-fil-gap',
     'montage-status',
     'bobine-step',
     'bobine-step',
   ]);
-  // (No Éclipse at the left of its field any more: the field, the dictation, the arrow.)
-  assert.deepEqual(find(box(), 'bobine-ask-field')[0].children.map(child => child.className.split(' ')[0]), ['bobine-ask-words', 'bobine-ask-send']);
-  assert.deepEqual([field().placeholder, field().value, send().disabled, state(), box().attributes['aria-label']], ['Demandez un film, une suite…', '', true, 'rest', 'Moodix AI']);
-  // Written: the arrow lights up; spaces alone are no request. Maj+Entrée is a line, not a request.
-  type('   ');
-  assert.deepEqual([send().disabled, state()], [true, 'rest']);
-  enter();
+  assert.deepEqual([f.get('bobine-ask-words').length, f.get('bobine-write').length, f.get('bobine-ask').length], [0, 0, 0]);
+  const { readFile } = await import('node:fs/promises');
+  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
+  assert.doesNotMatch(await read('montage.mjs'), /placeholder: 'Demandez un film/);
+  assert.doesNotMatch(await read('moodix.css'), /\.bobine-ask-(field|words|send|said|link)|\.bobine-write|\.bobine-said \{/);
+  // (The question of the fil, « Supprimer … ? », keeps its class and its look.)
+  assert.match(await read('moodix.css'), /\n\.bobine-ask \{\r?\n/);
+});
+
+test('(0.6.710) a request of the conversation is laid in takes to create, one step of « Annuler »; what was laid is given back', async () => {
+  const { f, asked, answer } = await asking();
+  const saves = f.saves().length,
+    going = f.ui.arrange('  Invente la suite.  ');
   await settle();
-  assert.deepEqual([asked.length, f.ui.state().arranging], [0, null]);
-  type('Invente la suite.');
-  assert.deepEqual([send().disabled, state()], [false, 'typed']);
-  enter({ shiftKey: true });
-  assert.equal(asked.length, 0);
-  const saves = f.saves().length;
-  enter();
-  await settle();
-  // Asked with the bobine as it is: « MOODIX AI ARRANGE », its request under it, « Arrêter »; the bobine is not changed meanwhile.
+  // Asked with the bobine as it is; the bobine is held meanwhile.
   assert.deepEqual([asked.length, asked[0].request, asked[0].previous, asked[0].plans], [1, 'Invente la suite.', [], 1]);
-  assert.deepEqual([state(), find(box(), 'bobine-ask-label')[0].textContent, find(box(), 'bobine-ask-asked')[0].textContent, find(box(), 'bobine-halt')[0].textContent], ['working', 'Moodix AI arrange', 'Invente la suite.', 'Arrêter']);
-  assert.deepEqual([find(box(), 'bobine-ask-words').length, f.get('montage-format')[0].disabled, f.get('montage-pick')[0].disabled], [0, true, true]);
+  assert.deepEqual([Boolean(f.ui.state().arranging), f.get('montage-pick')[0].disabled], [true, true]);
   f.plans()[0].onkeydown({ key: 'Delete' });
   assert.deepEqual([f.plans().length, f.notices.at(-1)], [1, 'Moodix AI arrange la bobine : attendez la fin, ou arrêtez.']);
+  // The chat model starting first is told to who asked.
+  const heard = [];
+  await f.ui.stopArranging();
+  assert.deepEqual(await going, { stopped: true });
+  const again = f.ui.arrange('Invente la suite.', { onStatus: state => heard.push(state) });
+  await settle();
+  asked.at(-1).onStatus('loading');
+  asked.at(-1).onStatus('ready');
+  assert.deepEqual(heard, ['arranging', 'loading', 'arranging']);
   // Its plan laid by the application: a suite that arrives on a photo, then a cut that starts on another.
-  await answer(SUITE);
-  const plans = f.ui.state().montage.plans;
+  await answer(SUITE, ['Une image introuvable.']);
+  const plans = f.ui.state().montage.plans,
+    outcome = await again;
   assert.deepEqual(
     plans.map(plan => [plan.at, plan.to - plan.from, plan.todo?.prompt ?? null, Boolean(plan.todo?.suite), plan.photos ?? null]),
     [
@@ -3039,355 +2973,86 @@ test('above « Créer » (under the preview until 0.6.456), a request is asked t
       [9, 5, 'La mer, au matin.', false, { start: { conversationId: C, runId: id(6), output: 0 } }],
     ],
   );
-  // Said in one line, the facts counted here; the field is empty for the next request; kept at once.
-  assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, find(box(), 'bobine-ask-done').length, find(box(), 'bobine-ask-said').length], ['2 prises ajoutées', 1, 0]);
   assert.deepEqual(
-    [
-      field().value,
-      state(),
-      send().disabled,
-      f.ui.toCreate(),
-      f.saves().length > saves,
-      f.get('montage-frame')[0].dataset.asked,
-    ],
-    ['', 'rest', true, 2, true, undefined],
+    [outcome.count, outcome.filled, outcome.say, outcome.notes[0], outcome.bobine],
+    [2, 0, SUITE.say, 'Une image introuvable.', { id: f.ui.state().montage.id, name: f.ui.state().montage.name }],
   );
-  // (0.6.456) Drawn again since, « À créer » keeps the same box: its field is the one that was written in. (0.6.600)
-  // The
-  // fil keeps it.
-  assert.equal(box(), first);
-  assert.deepEqual(f.saves().at(-1).body.montage.plans.length, 3);
-  // (0.6.604, l'atelier, étape 4) At the end of what Moodix AI did, as at the end of a change by hand: put in the
-  // Archives, its files asked.
+  // Kept at once, put in the Archives, its files asked.
+  assert.equal(f.saves().length > saves, true);
   assert.deepEqual(
-    [f.saves().at(-1).body.archive, f.calls.filter(call => call.route === 'montages/autoexport').at(-1)?.body],
-    [true, { project: 'inbox', id: f.ui.state().montage.id }],
+    [f.saves().at(-1).body.montage.plans.length, f.saves().at(-1).body.archive, f.calls.filter(call => call.route === 'montages/autoexport').at(-1)?.body],
+    [3, true, { project: 'inbox', id: f.ui.state().montage.id }],
   );
-  // « Annuler » takes all of it out at once; « Rétablir » puts it back, and nothing is said of it any more.
-  link('Annuler').onclick();
-  assert.deepEqual([f.ui.state().montage.plans.length, f.ui.state().laid, find(box(), 'bobine-ask-done').length], [1, null, 0]);
-  f.ui.redo();
-  assert.deepEqual([f.ui.state().montage.plans.length, find(box(), 'bobine-ask-done').length], [3, 0]);
-  f.pageKey('z', { ctrlKey: true });
+  // « Annuler » takes all of it out at once; « Rétablir » puts it back.
+  f.ui.undo();
   assert.equal(f.ui.state().montage.plans.length, 1);
+  f.ui.redo();
+  assert.equal(f.ui.state().montage.plans.length, 3);
   // The next request says the one before, and what was answered.
-  type('Autre chose.');
-  send().onclick();
+  void f.ui.arrange('Autre chose.');
   await settle();
-  assert.deepEqual(asked[1].previous, [{ request: 'Invente la suite.', say: 'Deux prises : il se lève, puis la mer.' }]);
+  assert.deepEqual(asked.at(-1).previous, [{ request: 'Invente la suite.', say: SUITE.say }]);
 });
 
-/**
- * (0.6.514) The dictation of the field as public/dictation.mjs is to the Bobine: `listen()` begins it, `done(words)`
- * ends it as it does (its end said to who follows it, then its words in the field, then what the arrow armed).
- */
-function fakeDictation(field) {
-  const watchers = [],
-    d = { phase: '', armed: null, presses: [] },
-    changed = () => watchers.forEach(run => run());
-  return Object.assign(d, {
-    mic: () => new Fake('button', 'dictation-mic in-bobine'),
-    busy: where => Boolean(d.phase) && (!where || where === 'bobine'),
-    watch: run => watchers.push(run),
-    repaint() {},
-    sendTip: () => (d.armed ? 'Envoi prévu à la fin de la transcription' : d.phase ? 'Transcrire et envoyer' : ''),
-    sendAfter: (where, then) => {
-      d.presses.push(where + (then ? ' armed' : ' held'));
-      d.armed = then;
-      d.phase = 'writing';
-      changed();
-      return true;
-    },
-    listen: () => ((d.phase = 'listening'), changed()),
-    done: words => {
-      const then = d.armed;
-      Object.assign(d, { phase: '', armed: null });
-      changed();
-      Object.assign(field(), { value: field().value + words }).oninput();
-      then?.();
-    },
-  });
-}
-
-test('(0.6.514) the arrow of the field while the dictation listens: one press, it asks after it', async () => {
-  const dictation = Object.assign(fakeDictation(() => dictation.field()), { field: null }),
-    { f, asked, send, state } = await asking({ dictation });
-  dictation.field = () => find(f.get('bobine-ask')[0], 'bobine-ask-words')[0];
-  const arrow = () => [send().disabled, send().title, send().getAttribute('aria-label')];
-  // At rest, the field empty: greyed, as before.
-  assert.deepEqual(arrow(), [true, 'Demander à Moodix AI', 'Demander à Moodix AI']);
-  // Listening, the field still empty (its words to come): lit, and it says what it does.
-  dictation.listen();
-  assert.deepEqual([...arrow(), state()], [false, 'Transcrire et envoyer', 'Transcrire et envoyer', 'rest']);
-  send().onclick();
+test('(0.6.710) nothing laid, a refusal, « Arrêter », the page left, no Moodix AI: said to who asked, nothing changed', async () => {
+  let { f, asked, answer } = await asking();
+  // Nothing laid: what Moodix AI said.
+  let going = f.ui.arrange('Termine sur la prise 42.');
   await settle();
-  assert.deepEqual([dictation.presses, asked.length], [['bobine armed'], 0]);
-  assert.equal(send().title, 'Envoi prévu à la fin de la transcription');
-  // Its words written: asked with them, once.
-  dictation.done('Invente la suite.');
-  await settle();
-  assert.deepEqual([asked.length, asked[0].request], [1, 'Invente la suite.']);
-  assert.equal(f.ui.state().arranging.request, 'Invente la suite.');
-});
-
-test('(0.6.514) the arrow pressed while a work holds the Bobine: the dictation ends, nothing asked', async () => {
-  let why = 'Une création du Studio est en cours.',
-    dictation;
-  dictation = Object.assign(fakeDictation(() => dictation.field()), { field: null });
-  const { f, asked, send, enter } = await asking({ dictation, busyWith: () => why });
-  dictation.field = () => find(f.get('bobine-ask')[0], 'bobine-ask-words')[0];
-  dictation.listen();
-  // Greyed by that work: it says the dictation's words, not « Transcrire et envoyer ».
-  assert.deepEqual(
-    [send().disabled, send().title, send().getAttribute('aria-label')],
-    [true, 'La dictée n’a pas encore écrit son texte.', 'Demander à Moodix AI'],
-  );
-  // Entrée in the field: the listening ends, its words come, nothing is asked.
-  enter();
-  assert.deepEqual(dictation.presses, ['bobine held']);
-  dictation.done('Invente la suite.');
-  await settle();
-  assert.deepEqual([asked.length, dictation.field().value], [0, 'Invente la suite.']);
-  // That work over: asked by hand, as before.
-  why = null;
-  enter();
-  await settle();
-  assert.deepEqual([asked.length, asked[0].request], [1, 'Invente la suite.']);
-});
-
-test('what Moodix AI laid is said while it is the last step: a change by hand, and its line is gone (0.6.162)', async () => {
-  // (Its « Annuler » undoes the last step: after another change, it would undo that one.)
-  const { f, box, type, enter, answer } = await asking();
-  type('Invente la suite.');
-  enter();
-  await settle();
-  await answer(SUITE);
-  assert.equal(find(box(), 'bobine-ask-done').length, 1);
-  f.write(0, 'Il se lève, lentement, face à la mer.');
-  assert.deepEqual([f.ui.state().laid, find(box(), 'bobine-ask-done').length, f.ui.state().montage.plans.length], [null, 0, 3]);
-});
-
-test('the detail of what was laid: what Moodix AI said, and each adjustment with the instants of its take (0.6.162)', async () => {
-  // (Maquette A5. The application repairs its plan: a suite that started on a photo is a new shot, a
-  // take that is not of the project is no photo; what could not be read of the plan is said first.)
-  const { f, box, type, enter, link, answer } = await asking();
-  type('Invente la suite.');
-  enter();
-  await settle();
-  await answer(
-    { say: 'Deux prises.', fill: [], add: [{ text: 'Il se lève.', seconds: 4, link: 'suite', start: 5, end: null }, { text: 'La mer.', seconds: 5, link: 'cut', start: null, end: 42 }] },
-    ['Le 3e ajout du plan n’a ni texte ni prise : il est laissé de côté.'],
-  );
-  // Folded: « 3 ajustements », in place of « Détail ».
-  assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, link('Détail'), link('3 ajustements').attributes['aria-expanded'], find(box(), 'bobine-ask-said').length], ['2 prises ajoutées', undefined, 'false', 0]);
-  link('3 ajustements').onclick();
-  assert.deepEqual([link('3 ajustements').attributes['aria-expanded'], find(box(), 'bobine-ask-say')[0].textContent], ['true', 'Deux prises.']);
-  // (0.6.163) Unfolded, its plate lay across the text the preview shows of a take, which was not shown meanwhile.
-  // (0.6.456) Above « Créer », it lies over nothing: the preview keeps that text.
-  assert.equal(f.get('montage-frame')[0].dataset.asked, undefined);
-  assert.deepEqual(
-    find(box(), 'bobine-ask-notes')[0].children.map(item => item.children.map(part => part.textContent)),
-    [
-      ['Le 3e ajout du plan n’a ni texte ni prise : il est laissé de côté.'],
-      ['05.00 → 09.00', 'Elle commence sur la prise 5 : une suite ne commence pas sur une image, c’est une nouvelle prise.'],
-      ['09.00 → 14.00', 'La prise 42 n’est pas dans ce projet : pas d’image de fin.'],
-    ],
-  );
-  // « Annuler » is still there, unfolded; folded again by the same link.
-  assert.ok(link('Annuler'));
-  link('3 ajustements').onclick();
-  assert.equal(find(box(), 'bobine-ask-said').length, 0);
-  // Without adjustment: « Détail » shows what it said.
-  link('Annuler').onclick();
-  f.ask = null;
-  const again = await asking();
-  again.type('Invente la suite.');
-  again.enter();
-  await settle();
-  await again.answer(SUITE);
-  again.link('Détail').onclick();
-  assert.deepEqual([find(again.box(), 'bobine-ask-say')[0].textContent, find(again.box(), 'bobine-ask-notes').length], ['Deux prises : il se lève, puis la mer.', 0]);
-});
-
-test('nothing laid: what Moodix AI said, a cross, and the request still in its field; a refusal is said the same way (0.6.162)', async () => {
-  // (Maquette A6.)
-  const { f, asked, box, field, state, type, enter, links, link, answer } = await asking();
-  type('Termine sur la prise 42.');
-  enter();
-  await settle();
-  const saves = f.saves().length,
-    before = f.ui.state().montage;
   await answer({ say: 'Je ne trouve pas la prise 42 dans ce projet.', fill: [], add: [] });
-  assert.deepEqual([f.ui.state().montage === before, f.saves().length, f.ui.state().past], [true, saves, 1], 'the bobine is the same, nothing kept, no step to undo');
-  assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, find(box(), 'bobine-ask-say')[0].textContent, link('Annuler'), field().value, state()], ['Moodix AI', 'Je ne trouve pas la prise 42 dans ce projet.', undefined, 'Termine sur la prise 42.', 'typed']);
-  // The cross closes it.
-  links().find(control => control.attributes['aria-label'] === 'Fermer').onclick();
-  assert.deepEqual([f.ui.state().laid, find(box(), 'bobine-ask-said').length], [null, 0]);
-  // Refused (the chat model is not started, its answer could not be read): said in amber, the request stays.
-  enter();
+  let outcome = await going;
+  assert.deepEqual([outcome.count, outcome.filled, outcome.say, f.ui.state().montage.plans.length], [0, 0, 'Je ne trouve pas la prise 42 dans ce projet.', 1]);
+  // A refusal: its reason.
+  going = f.ui.arrange('Termine sur la prise 42.');
   await settle();
   asked.at(-1).reject(new Error('Le moteur n’est pas prêt. Configure-le puis démarre-le.'));
-  for (let turn = 0; turn < 4; turn++) await settle();
-  const said = find(box(), 'bobine-ask-say')[0];
-  assert.deepEqual([said.className, said.textContent, field().value, f.ui.state().arranging, f.ui.state().montage.plans.length], ['bobine-ask-say is-problem', 'Le moteur n’est pas prêt. Configure-le puis démarre-le.', 'Termine sur la prise 42.', null, 1]);
-});
-
-test('« Arrêter » lets the request go at once, and so does leaving the page; its words stay in the field (0.6.162)', async () => {
-  const { f, asked, box, field, type, enter, answer } = await asking();
-  type('Invente la suite.');
-  enter();
+  for (let turn = 0; turn < 3; turn++) await settle();
+  assert.deepEqual([await going, f.ui.state().arranging], [{ problem: 'Le moteur n’est pas prêt. Configure-le puis démarre-le.' }, null]);
+  // « Arrêter »: let go at once; its answer, late, lays nothing.
+  going = f.ui.arrange('Invente la suite.');
   await settle();
-  find(box(), 'bobine-halt')[0].onclick();
-  assert.deepEqual([asked[0].signal.aborted, f.ui.state().arranging, field().value, f.get('montage-format')[0].disabled], [true, null, 'Invente la suite.', false]);
-  // Its answer, late, lays nothing.
-  await answer(SUITE);
-  assert.deepEqual([f.ui.state().montage.plans.length, f.ui.state().laid], [1, null]);
-  // The page left while it arranges: let go. (0.6.600) Back on the page: below.
-  enter();
+  f.ui.stopArranging();
+  assert.deepEqual([asked.at(-1).signal.aborted, f.ui.state().arranging, await going], [true, null, { stopped: true }]);
+  asked.at(-1).resolve({ arrangement: SUITE, problems: [] });
+  for (let turn = 0; turn < 3; turn++) await settle();
+  assert.equal(f.ui.state().montage.plans.length, 1);
+  // The page left: the same.
+  going = f.ui.arrange('Invente la suite.');
   await settle();
   await f.ui.leave();
-  assert.deepEqual([asked[1].signal.aborted, f.ui.state().arranging], [true, null]);
+  assert.deepEqual([asked.at(-1).signal.aborted, await going], [true, { stopped: true }]);
+  // Nothing to ask.
+  ({ f } = await asking());
+  assert.deepEqual(await f.ui.arrange('   '), { problem: 'Rien à demander.' });
+  // Without Moodix AI at hand.
+  ({ f } = await asking({ arrange: null }));
+  assert.deepEqual(await f.ui.arrange('Invente la suite.'), { problem: 'Moodix AI ne peut pas poser de film ici.' });
 });
 
-// (0.6.600) The box of the request is in the fil, made again once the page was left (leave lets it go): the Studio
-// leaves the Bobine at each other page shown (app.js, switchView), and draws it again when it comes back.
-test('(0.6.600) back on the page left while Moodix AI arranged, the field of the request has its words', async () => {
-  const { f, asked, type, enter, answer } = await asking();
-  type('Invente la suite.');
-  enter();
+test('(0.6.710) a request asked while a work holds the bobine waits, then goes; another project lets it go', async () => {
+  let why = 'Attendez la fin de la réponse en cours.';
+  const { f, asked, answer } = await asking({ busyWith: () => why });
+  const heard = [],
+    going = f.ui.arrange('Invente la suite.', { onStatus: state => heard.push(state) });
   await settle();
-  await f.ui.leave();
-  assert.deepEqual([asked[0].signal.aborted, f.ui.state().arranging], [true, null]);
+  // (The answer of Moodix AI that asked it is still under way.)
+  assert.deepEqual([asked.length, heard, f.ui.state().arranging], [0, ['waiting'], null]);
+  why = '';
+  f.ui.busyChanged();
+  await settle();
+  assert.deepEqual([asked.length, asked[0].request], [1, 'Invente la suite.']);
   await answer(SUITE);
-  f.root = f.ui.desk();
-  const box = f.get('bobine-ask').find(item => item.tagName === 'DIV'),
-    field = find(box, 'bobine-ask-words')[0];
-  assert.deepEqual(
-    [f.ui.state().montage.plans.length, field?.value, find(box, 'bobine-halt').length],
-    [1, 'Invente la suite.', 0],
-  );
-  // Typed again: its arrow follows.
-  Object.assign(field, { value: 'Invente la fin.' }).oninput();
-  assert.equal(find(box, 'bobine-ask-send')[0].disabled, false);
-});
-
-test('nothing is asked while the bobine is at work, nor without Moodix AI at hand (0.6.162)', async () => {
-  // A take being created: the field is greyed, Entrée asks nothing.
-  const makes = [];
-  const { f, asked, field, send, type, enter, answer } = await asking({ create: () => new Promise(resolve => makes.push(resolve)) });
-  type('Invente la suite.');
-  enter();
+  assert.equal((await going).count, 2);
+  // Waiting when another project is chosen on the page: let go.
+  why = 'Attendez la fin de la réponse en cours.';
+  const left = f.ui.arrange('Encore.');
   await settle();
-  await answer(SUITE);
-  type('Encore une.');
-  void f.make(0, { all: true });
-  await settle();
-  assert.deepEqual([makes.length, field().disabled, send().disabled, field().value], [1, true, true, 'Encore une.']);
-  enter();
-  await settle();
+  f.move('p2');
+  f.ui.refreshed();
+  assert.deepEqual(await left, { stopped: true });
   assert.equal(asked.length, 1);
-  // Without it (a page that gives none): the row is as it was, with its empty middle. (0.6.600) The box in the fil
-  // asks nothing then.
-  const bare = await setup().open();
-  assert.deepEqual(
-    bare.get('montage-transport')[0].children.map(child => child.className.split(' ')[0]),
-    ['montage-times', 'montage-controls', 'montage-tools'],
-  );
-  const words = Object.assign(find(bare.root.children[0], 'bobine-ask-words')[0], { value: 'Invente la suite.' });
-  words.oninput();
-  words.onkeydown({ key: 'Enter', preventDefault() {} });
-  await settle();
-  assert.equal(bare.ui.state().arranging, null);
 });
 
-test('the styles of the request: above « Créer », what is laid is said above it, nothing over the preview (0.6.162, 0.6.456)', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => {
-    const at = css.lastIndexOf(selector + ' {');
-    assert.notEqual(at, -1, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  // (0.6.456, Bobine Pro, B01) In the flow of « À créer », 10 px above the button; its field 44 px high, growing
-  // upwards over the list, which narrows. (0.6.460, B06) The 10 px are the button's: they were 22 (both margins).
-  // (0.6.600) In the middle of the fil, one line of 420 px at most; what was laid opens under it, on its plate, over
-  // the
-  // page: nothing over the preview.
-  assert.match(
-    rule('#atelier .bobine-fil div.bobine-ask'),
-    /position: relative;\n  flex: 0 1 420px;\n  min-width: 160px;/,
-  );
-  assert.match(
-    rule('#atelier .bobine-fil .bobine-ask-answer'),
-    /position: absolute;\n  z-index: 20;\n  top: calc\(100% \+ 6px\);/,
-  );
-  assert.match(rule('#atelier .bobine-fil .bobine-ask-field'), /min-height: 34px;\n  max-height: 34px;/);
-  assert.match(rule('#atelier .bobine-fil textarea.bobine-ask-words'), /white-space: nowrap;\n  overflow: hidden;/);
-  assert.match(rule('#atelier .bobine-fil textarea.bobine-ask-words::placeholder'), /white-space: nowrap;/);
-  assert.match(rule('#atelier .bobine-fil .bobine-ask-stack'), /display: block;/);
-  // (Its own rules, under those of the fil.)
-  const own = selector =>
-    css.match(new RegExp('\\n' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*\\}'))?.[0] ?? '';
-  assert.doesNotMatch(own('.bobine-ask-stack'), /position: absolute/);
-  assert.match(own('.bobine-ask-field'), /box-sizing: border-box;\n  min-height: 44px;\n  padding: 6px 7px 6px 12px;/);
-  assert.match(rule('.bobine-ask-send'), /width: 30px;\n  height: 30px;/);
-  // (0.6.460, B06) What was laid, on the panel itself, 4 px in from the edges of the field: its plate only once unfolded.
-  const done = css.match(/\n\.bobine-ask-done \{[^}]*\}/)?.[0] ?? '';
-  assert.match(done, /padding: 0 4px;/);
-  assert.doesNotMatch(done, /background|border:/);
-  // (Seen in the real page: what is said above the field went out of its plate; at 1280 wide, the invitation of the
-  // field took two lines.)
-  assert.match(own('.bobine-ask-stack'), /white-space: normal;/);
-  assert.match(rule('#bobine-view .bobine-desk textarea.bobine-ask-words::placeholder'), /white-space: nowrap;\n  text-overflow: ellipsis;/);
-  assert.match(css, /#bobine-view \.bobine-desk textarea\.bobine-ask-words \{\n  flex: 1 1 auto;\n  field-sizing: content;[\s\S]*?max-height: calc\(5lh \+ 10px\);/);
-  assert.doesNotMatch(rule('.bobine-ask-answer'), /max-content/);
-  assert.match(rule('.bobine-ask-said'), /max-height: 260px;\n  overflow-y: auto;/);
-  assert.match(css, /\n\[hidden\] \{\n  display: none !important;\n\}/);
-  // (The text of a take to create no longer goes up, nor hides, under what is said: nothing is said over the preview.)
-  assert.doesNotMatch(css, /\[data-asked=|\.bobine-ask-mark/);
-});
-
-test('asked from its field, the keys are the field’s again once Moodix AI has answered (0.6.162)', async () => {
-  const { f, asked, field, type, enter, answer } = await asking();
-  type('Invente la suite.');
-  field().focus();
-  enter();
-  await settle();
-  assert.notEqual(f.focused(), field, 'its field is gone while Moodix AI arranges');
-  await answer(SUITE);
-  assert.equal(f.focused(), field());
-  // Refused: the same, its words are there to be said otherwise.
-  type('Termine sur la prise 42.');
-  enter();
-  await settle();
-  asked.at(-1).reject(new Error('Non.'));
-  for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([f.focused() === field(), field().value], [true, 'Termine sur la prise 42.']);
-  // Sent by its arrow from elsewhere, or the keys taken elsewhere meanwhile: they stay where they are.
-  const take = f.plans()[0];
-  take.focus();
-  find(f.get('bobine-ask')[0], 'bobine-ask-send')[0].onclick();
-  await settle();
-  await answer({ say: 'Rien.', fill: [], add: [] });
-  assert.notEqual(f.focused(), field());
-});
-
-test('another bobine: what was asked in the one before is not said again to Moodix AI (0.6.162)', async () => {
-  const { f, asked, type, enter, answer } = await asking();
-  type('Invente la suite.');
-  enter();
-  await settle();
-  await answer(SUITE);
-  f.pick('new');
-  for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([f.ui.state().laid, f.ui.state().asks], [null, []]);
-  type('Un film sur la mer.');
-  enter();
-  await settle();
-  assert.deepEqual([asked[1].request, asked[1].previous, asked[1].plans], ['Un film sur la mer.', [], 0]);
-});
-
-// ------------------------------------------------------------------ his returns of 21/11 (0.6.169)
 test('a click on a take of « Prises » opens it once the time of a double click is past; a double click lays it, unopened (0.6.169)', async () => {
   // (His words of 21/11: « un click simple dans un média à gauche dans bobine doit l'ouvrir en grand. Le
   // double click doit le mettre dans la timeline. ») (0.6.600) Opened on the screen of the page (showTake).
@@ -3914,12 +3579,12 @@ test('a take made for it is laid though the bobine was kept between its end and 
   assert.deepEqual([f.names(), f.todos().length], [[''], 1]);
 });
 
-test('a work going on outside the Bobine greys « Créer », the wand, the Éclipse and the request, and says why (0.6.175)', async () => {
+test('a work going on outside the Bobine holds what would ask the card or Moodix AI, and says why (0.6.175)', async () => {
   // (Audit of 21/11, A4 and B6. During a creation of the Chat or of the Studio, or while Moodix answered,
   // « Créer » stayed lit: its click was refused there without a word, and the take was noted « Échec · La
-  // création n'a pas pu commencer. »; the wand and the Éclipse said « La génération utilise le GPU. »)
-  // (0.6.600) « Créer » is the Studio's, greyed there with the same reason (whyNot); no wand any more. The Éclipse and
-  // the request in the fil: each says why in its bubble.
+  // création n'a pas pu commencer. ») (0.6.600) « Créer » is the Studio's, greyed there with the same reason (whyNot).
+  // (0.6.710) No Éclipse nor field in the fil any more: the writing of the takes (askAgent) is held and said; a request
+  // of the conversation waits for the end of the work (tests above).
   const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
   let why = '';
   const { f, asked } = await series({
@@ -3927,69 +3592,25 @@ test('a work going on outside the Bobine greys « Créer », the wand, the Écli
     write: () => new Promise(() => {}),
     more: { busyWith: () => why, enrich: () => new Promise(() => {}), arrange: () => new Promise(() => {}) },
   });
-  const agent = () => f.get('bobine-write')[0],
-    send = () => f.get('bobine-ask-send')[0],
-    field = () => f.get('bobine-ask-words')[0],
-    greyed = () => [agent().disabled, send().disabled];
-  Object.assign(field(), { value: 'Un film sur la mer' }).oninput();
-  assert.deepEqual([greyed(), field().disabled], [[false, false], false]);
-  // A work begins outside (the Studio says which): everything that would ask the card or Moodix AI waits,
-  // and the sentence above « Créer » says why. The words of a request can still be written. (0.6.200) Short, on
-  // one line at 1280 × 720; whole in its bubble, and in that of « Créer ».
-  // (0.6.600) The Éclipse: set aside below.
   why = HELD;
   f.ui.busyChanged();
-  assert.deepEqual([send().disabled, field().disabled], [true, false]);
-  // Asked all the same (a key, a click sent before the grey): said, and nothing begins.
+  // Asked all the same: said, and nothing begins.
   const said = f.notices.length;
-  agent().onclick();
-  field().onkeydown({ key: 'Enter', preventDefault() {} });
+  await f.ui.askAgent();
   await settle();
   const state = f.ui.state();
-  assert.deepEqual(
-    [f.notices.slice(said), asked.length, state.writing, state.arranging, state.filling],
-    [[HELD, HELD], 0, null, null, null],
-  );
-  // The work over: lit again, nothing said.
+  assert.deepEqual([f.notices.slice(said), asked.length, state.writing, state.arranging, state.filling], [[HELD], 0, null, null, null]);
+  // The work over: nothing said.
   why = '';
   f.ui.busyChanged();
-  assert.deepEqual([greyed(), f.notices.length], [[false, false], said + 2]);
+  assert.equal(f.notices.length, said + 1);
   // At a work of its own the Bobine says it itself, whatever goes on outside (the Studio never names
   // the take the Bobine is making; if it did, nothing of it is shown here).
   void f.make(0, { all: true });
   await settle();
   why = HELD;
   f.ui.busyChanged();
-  assert.deepEqual(
-    [asked.length, f.ui.state().filling.stage, agent().title],
-    [1, 'running', 'La bobine travaille : attendez sa fin.'],
-  );
-});
-
-// (0.6.600) The Éclipse of the fil follows a work outside (busyChanged), its reason in its bubble, never a notice.
-test('(0.6.600) the Éclipse of the fil follows a work outside: greyed, why in its bubble, no notice', async () => {
-  const HELD = 'Génération en cours dans cette conversation : attendez sa fin.';
-  let why = '';
-  const { f } = await series({
-    texts: ['Il lève les yeux.', ''],
-    write: () => new Promise(() => {}),
-    more: { busyWith: () => why },
-  });
-  const agent = () => f.get('bobine-write')[0],
-    said = f.notices.length;
-  why = HELD;
-  f.ui.busyChanged();
-  assert.deepEqual([agent().disabled, agent().title], [true, HELD]);
-  // The bobine drawn again meanwhile (a take chosen): nothing said, nothing was asked.
-  f.ui.select(f.todos()[0].id);
-  f.ui.select(null);
-  assert.equal(f.notices.length, said);
-  why = '';
-  f.ui.busyChanged();
-  assert.deepEqual(
-    [agent().disabled, agent().title],
-    [false, 'Moodix AI écrit les prises sans texte, d’après leurs images'],
-  );
+  assert.deepEqual([asked.length, f.ui.state().filling.stage], [1, 'running']);
 });
 
 test('a take the Studio refuses to begin is no failure: its reason is said, the series ends, the take is still to create (0.6.175)', async () => {
@@ -4163,6 +3784,7 @@ test('(0.6.210, 0.6.600) the images of a take given or taken away in the panel: 
     [true, { start: null, end: source(5) }, ['Fin']],
   );
 });
+
 test('(0.6.210, 0.6.462) the subjects of a take to create on its take: 18 px at its bottom left, square', async () => {
   // (0.6.600) The pieces of a line of « À créer », its cards, their field and their lists are gone with it: what is
   // left of their styles is of the timeline.
@@ -4247,7 +3869,7 @@ test('a bobine asked from the Archives is not opened in the place of one whose t
 
   // While Moodix AI writes the takes of a bobine, the same: it stays open, and why is said.
   const { f: written } = await series({ texts: ['', ''], write: pen().write });
-  written.get('bobine-write')[0].onclick();
+  void written.ui.askAgent();
   await settle();
   const open = written.ui.state().montage.id;
   written.kept.set(id(910), two()[1]);
@@ -4890,32 +4512,6 @@ test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn ag
     assert.notEqual(f.get('montage-screen')[0], section);
   } finally {
     delete shown.fullscreenElement;
-  }
-});
-
-test('(0.6.463) the field of the demand keeps the keys when « À créer » is drawn again under it', async () => {
-  const f = await setup({ create: async () => null, arrange: () => new Promise(() => {}) }).open();
-  for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
-  await f.later();
-  const field = f.get('bobine-ask-words')[0];
-  field.focus();
-  // As the page does it: what is appended elsewhere leaves where it was, and the keys with it.
-  const append = Fake.prototype.append;
-  Fake.prototype.append = function (...items) {
-    for (const item of items)
-      if (item instanceof Fake && item.parent && item.parent !== this) {
-        item.parent.children = item.parent.children.filter(child => child !== item);
-        if (under(item).includes(shown.activeElement)) shown.activeElement = null;
-      }
-    return append.apply(this, items);
-  };
-  try {
-    // A take chosen by a script, on the timeline: « À créer » is drawn again (update), the box of the demand in it.
-    f.plans()[0].onclick();
-    assert.equal(f.get('bobine-ask-words')[0], field, 'the same field');
-    assert.equal(shown.activeElement, field, 'it has the keys still');
-  } finally {
-    Fake.prototype.append = append;
   }
 });
 
@@ -5644,40 +5240,6 @@ test('(0.6.466, relecture du lot 7, n° 2) its model leaves the subjects of a ta
     assert.match(css, new RegExp(`\\n@container \\(max-width: ${21 * n + 48}\\.98px\\) \\{\\n  #bobine-view \\.montage-piece\\[data-subjects='${n}'\\] > \\.montage-piece-model \\{\\n    display: none;`));
 });
 
-// ------------------------------------------------------------------ (0.6.475) Défauts de la Bobine du 27/11
-test('(0.6.475, défauts de la Bobine, n° 1) the wand and the Éclipse beside « Créer », greyed, say why in their bubble, as « Créer » does; lit, what they do; their names stay what they do', async () => {
-  // (0.6.600) No wand any more; the Éclipse in the fil, greyed with why in its bubble, lit with what it does.
-  const lit = 'Moodix AI écrit les prises sans texte, d’après leurs images',
-    { write } = pen();
-  // Every take to create has its text: the Éclipse has nothing to write (it said « Moodix AI écrit ce qui se passe dans
-  // les prises sans texte »).
-  let { f } = await series({ write });
-  const agent = () => f.get('bobine-write')[0],
-    tipOf = part => [part.disabled, part.title];
-  assert.deepEqual(
-    [tipOf(agent()), agent().attributes['aria-label']],
-    [[true, 'Toutes les prises à créer ont leur texte.'], 'Moodix AI écrit les prises sans texte'],
-  );
-  // No text yet: lit, its bubble what it does.
-  ({ f } = await series({ texts: ['', ''], write }));
-  assert.deepEqual(tipOf(agent()), [false, lit]);
-  // While Moodix AI writes: (0.6.600) its « Arrêter ».
-  agent().onclick();
-  await settle();
-  assert.deepEqual(tipOf(agent()), [false, 'Arrêter : Moodix AI écrit les prises sans texte']);
-  // A work outside the Bobine: its words, as « Créer » says them.
-  const outside = 'Une vidéo du Chat est en cours : attendez sa fin.';
-  ({ f } = await series({ texts: ['', 'Il regarde la mer.'], write, more: { busyWith: () => outside } }));
-  assert.deepEqual(tipOf(agent()), [true, outside]);
-});
-
-// (0.6.600) The Éclipse of a bobine with no take to create says so (partWhy, 0.6.475).
-test('(0.6.600) the Éclipse of a bobine with nothing to create says so in its bubble', async () => {
-  const f = await setup({ write: pen().write, create: () => new Promise(() => {}) }).open();
-  const agent = f.get('bobine-write')[0];
-  assert.deepEqual([agent.disabled, agent.title], [true, 'Aucune prise à créer dans cette bobine.']);
-});
-
 // (0.6.604, l'atelier, étape 4) The point of « Enregistrer » and its bubble (none for a bobine never put in the
 // Archives, n° 2 of the défauts of 27/11) are gone with it: each change kept puts the bobine there.
 
@@ -5878,7 +5440,7 @@ const reel = (n, name, plans = []) => ({
   sounds: [],
 });
 
-test('(0.6.510) a film of the Chat: a new bobine named after the conversation, its request asked, « 3 prises du Chat »', async () => {
+test('(0.6.510) a film of the Chat: a new bobine named after the conversation, its request asked, its takes lit', async () => {
   const video = (family, name, more = {}) => ({
       family,
       name,
@@ -5888,30 +5450,22 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
     }),
     // LTX 2.5 lacks its files here; MiniMax H3 alone is ready.
     models = [video('ltx25', 'LTX 2.5', { missing: { files: [] } }), video('minimax_h3', 'MiniMax H3')],
-    backs = [],
-    { f, asked, box, field, link, answer } = await asking({
+    { f, asked, answer } = await asking({
       videoModels: () => models,
       stored: [reel(700, 'Un film d’astronaute')],
-      openConversation: () => backs.push(1),
     });
   const before = f.ui.state().montage.id;
   // Nothing holds it: said so to its card.
   assert.deepEqual(f.ui.filmWait(), { kind: '', said: '' });
-  // (0.6.553) With the words of Moodix AI in the Chat, for its summary over the field.
-  const said = 'Un astronaute marche sur la Lune, puis regarde la Terre.\n\nJe le pose dans la Bobine.';
-  const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute', said });
+  const made = await f.ui.film({ request: '  ' + ASTRONAUT + '  ', name: 'Un film  d’astronaute' });
   // Its name is taken in the project: « … 2 ». Kept at once, empty.
   assert.deepEqual([made.project, made.name, made.id === before], ['inbox', 'Un film d’astronaute 2', false]);
   assert.deepEqual([f.kept.get(made.id).name, f.kept.get(made.id).plans], ['Un film d’astronaute 2', []]);
   await turns();
-  // Opened in place of the bobine shown, and asked as if it had been typed there.
+  // Opened in place of the bobine shown, and asked at once.
   const now = f.ui.state();
   assert.deepEqual([now.montage.id, now.montage.name], [made.id, 'Un film d’astronaute 2']);
-  assert.deepEqual([asked.length, asked[0].request, asked[0].plans], [1, ASTRONAUT, 0]);
-  assert.deepEqual(
-    [find(box(), 'bobine-ask-label')[0].textContent, find(box(), 'bobine-ask-asked')[0].textContent],
-    ['Moodix AI arrange', ASTRONAUT],
-  );
+  assert.deepEqual([asked.length, asked[0].request, asked[0].plans, Boolean(now.arranging)], [1, ASTRONAUT, 0, true]);
   assert.equal(f.ui.filmQueued(made.id), false);
   await answer(THREE);
   // Laid in takes to create, each with LTX 2.5 by name though MiniMax H3 alone is ready here (his answer of 28/11).
@@ -5919,32 +5473,20 @@ test('(0.6.510) a film of the Chat: a new bobine named after the conversation, i
     f.ui.state().montage.plans.map(plan => [plan.todo.prompt, plan.to - plan.from, plan.todo.model]),
     THREE.add.map(item => [item.text, 10, 'ltx25']),
   );
-  // (0.6.553, the mock-up of 1/12, f1) Its summary over the field, in the place of « 3 prises du Chat »: « MOODIX AI »,
-  // the first sentence of the Chat, « ‹ Chat » back to the conversation. Its three takes lit; « Créer » waits.
-  assert.equal(find(box(), 'bobine-ask-facts').length, 0);
-  const [summary] = find(box(), 'bobine-said');
-  assert.deepEqual(
-    [find(summary, 'studio-explain-who')[0].textContent, find(summary, 'bobine-said-words')[0].textContent],
-    ['Moodix AI', 'Un astronaute marche sur la Lune, puis regarde la Terre.'],
-  );
-  find(summary, 'bobine-said-back')[0].onclick();
-  assert.equal(backs.length, 1);
+  // (0.6.553, the mock-up of 1/12, f1) Its three takes lit; « Créer » waits. (0.6.710) No summary over a field: the
+  // conversation says it.
   const litTakes = () => f.get('montage-piece').filter(piece => piece.dataset.aiLit === 'take');
-  assert.equal(litTakes().length, 3);
-  assert.deepEqual([field().value, f.ui.state().laid.chat, f.ui.state().making], ['', true, null]);
-  // One of them changed by the user (its text in « À créer »): its light goes, the others keep theirs. (0.6.600) In the
-  // panel of creation of the Studio.
+  assert.deepEqual([litTakes().length, f.ui.state().making, f.get('bobine-said').length], [3, null, 0]);
+  // One of them changed by the user: its light goes, the others keep theirs. (0.6.600) In the panel of creation.
   const first = f.ui.state().montage.plans[0].id;
   f.ui.editElement(first, { prompt: 'Un autre texte.' });
   await settle();
   assert.deepEqual([litTakes().length, litTakes().some(piece => piece.dataset.id === first)], [2, false]);
-  // The next request typed in that bobine is the user's own: « prise ajoutée » again, « Détail » closed.
-  Object.assign(field(), { value: 'Encore un plan.' }).oninput();
-  field().onkeydown({ key: 'Enter', preventDefault() {} });
+  // The next request, from the conversation, is the user's own: its takes made with the model last chosen, unlit.
+  const next = f.ui.arrange('Encore un plan.');
   await settle();
   await answer({ say: 'Un plan de plus.', fill: [], add: [THREE.add[0]] });
-  const laid = f.ui.state().laid;
-  assert.deepEqual([find(box(), 'bobine-ask-facts')[0].textContent, laid.chat, laid.open], ['1 prise ajoutée', false, false]);
+  assert.deepEqual([(await next).count, litTakes().length], [1, 0]);
 });
 
 test('(0.6.510) a film of the Chat while the Bobine creates a take: kept, then opened and asked when the series ends', async () => {
@@ -5974,27 +5516,19 @@ test('(0.6.510) a film of the Chat while the Bobine creates a take: kept, then o
   );
 });
 
-test('(0.6.510) a work outside holds the request in the field of the new bobine; the model starting is said; a receipt opens its bobine again', async () => {
-  let why = 'Génération en cours dans cette conversation : attendez sa fin.',
-    status = null;
+test('(0.6.510) a work outside holds the request of the new bobine; a receipt opens its bobine again and asks it (0.6.710)', async () => {
+  let why = 'Génération en cours dans cette conversation : attendez sa fin.';
   const asked = [],
     f = await setup({
       busyWith: () => why,
       create: async () => null,
-      arrange: (wanted, { onStatus }) =>
-        new Promise(resolve => {
-          status = onStatus;
-          asked.push({ request: wanted.request, resolve });
-        }),
-    }).open(),
-    box = () => f.get('bobine-ask')[0],
-    field = () => find(box(), 'bobine-ask-words')[0],
-    label = () => find(box(), 'bobine-ask-label')[0].textContent;
+      arrange: (wanted, { signal }) => new Promise(resolve => asked.push({ request: wanted.request, signal, resolve })),
+    }).open();
   assert.deepEqual(f.ui.filmWait(), { kind: 'outside', said: 'Une création est en cours.' });
   const made = await f.ui.film({ request: ASTRONAUT, name: '' });
   await turns();
-  // Without a name: « Film ». Its bobine is open, its words wait in the field; asked once the work is over.
-  assert.deepEqual([made.name, f.ui.state().montage.id, field().value], ['Film', made.id, ASTRONAUT]);
+  // Without a name: « Film ». Its bobine is open; asked once the work is over.
+  assert.deepEqual([made.name, f.ui.state().montage.id], ['Film', made.id]);
   assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [0, true]);
   // (Moodix answering is no creation: the card of a film says nothing of it.)
   why = 'Moodix répond dans cette conversation : attendez la fin de sa réponse.';
@@ -6002,37 +5536,19 @@ test('(0.6.510) a work outside holds the request in the field of the new bobine;
   why = '';
   f.ui.busyChanged();
   await turns();
-  assert.deepEqual([asked.length, asked[0].request, label()], [1, ASTRONAUT, 'Moodix AI arrange']);
-  // The chat model had left the card: « Chargement du modèle » while it starts, then « Moodix AI arrange ».
-  status('loading');
-  assert.equal(label(), 'Chargement du modèle');
-  status('ready');
-  assert.equal(label(), 'Moodix AI arrange');
-  // Stopped: nothing laid. Its receipt opens the bobine again with its request, left in the field for the user.
-  find(box(), 'bobine-halt')[0].onclick();
-  Object.assign(field(), { value: '' }).oninput();
+  assert.deepEqual([asked.length, asked[0].request, Boolean(f.ui.state().arranging)], [1, ASTRONAUT, true]);
+  // Stopped: nothing laid. (0.6.710) Its receipt opens the bobine again and asks it again: no field to leave it in.
+  f.ui.stopArranging();
   f.pick('new');
   await turns();
   assert.notEqual(f.ui.state().montage.id, made.id);
   f.ui.filmAgain({ id: made.id, request: ASTRONAUT });
   await turns();
-  assert.deepEqual([f.ui.state().montage.id, field().value], [made.id, ASTRONAUT]);
-  assert.deepEqual([asked.length, f.ui.filmQueued(made.id)], [1, false]);
-});
-
-test('(0.6.511) « Détail » of a film of the Chat names the button as it is: plans made in parts count as the button counts them', async () => {
-  // Its model makes 6 s at once: each plan of 10 s is made in two parts (his real trial of 28/11: « Créer 5 prises »
-  // on the button for three plans, « Créer 3 prises » in the sentence).
-  const { f, box, answer } = await asking({ longestFor: () => 6 });
-  const made = await f.ui.film({ request: ASTRONAUT, name: 'Astronaute' });
+  assert.deepEqual([f.ui.state().montage.id, asked.length, asked[1].request, f.ui.filmQueued(made.id)], [made.id, 2, ASTRONAUT, false]);
+  // What could not be laid is said in a notice.
+  asked[1].resolve({ arrangement: null });
   await turns();
-  assert.equal(f.ui.state().montage.id, made.id);
-  await answer(THREE);
-  assert.equal(f.ui.toCreate(), 6);
-  // (0.6.553, the mock-up of 1/12, f1) No sentence over it any more: the summary of the film, here what the Bobine's
-  // Moodix AI said as it laid it (no words of the Chat), and the button as it is.
-  assert.equal(find(box(), 'bobine-ask-say').length, 0);
-  assert.equal(find(box(), 'bobine-said-words')[0].textContent, THREE.say);
+  assert.equal(f.notices.at(-1), 'Le film n’a pas été posé : Moodix AI n’a rien répondu.');
 });
 
 test('(0.6.516) the styles of the timeline: square corners on what is laid there; lower', async () => {

@@ -595,7 +595,7 @@ export function setupStudio({
   // (0.6.253) Shows at once the bubble of a control (public/help-tips.mjs): « Générer » greyed and pressed says why.
   sayTip = () => {},
   // (0.6.452) The dictation (public/dictation.mjs): its microphone in the corner of the prompt, at the left of the
-  // wand, which it never replaces; alone there in Son, which has no wand. Handed to the Bobine too.
+  // wand, which it never replaces; alone there in Son, which has no wand.
   dictation = null,
   // (0.6.466) Where the queue of « Générer ensuite » is kept (the sessionStorage of the tab), and the identity of the
   // tab: found again by that same tab reloaded only (studio-queue.mjs). Without them, it lives in the page.
@@ -1110,8 +1110,6 @@ export function setupStudio({
     // (0.6.464) Read again once a download made in the Bobine ends, or the settings closed: its list said a model missing
     // that was there. (The Studio reads them so too, when it comes on screen.)
     relist: () => load(),
-    // (0.6.553) « ‹ Chat » of the summary of a film of the Chat, over the field of the Bobine.
-    openConversation: () => openConversation(),
     // (0.6.146) What happens in a plan, written by Moodix AI from its photos: the chat model comes
     // back first when it has left the card, as for « Enrichir le prompt »; the takes of the conversation shown
     // are named in the request, the others by their own conversation.
@@ -1154,8 +1152,6 @@ export function setupStudio({
           estimate: true,
         })
       ).json(),
-    // (0.6.452) The microphone of the dictation in the field of the Arrangeur.
-    dictation,
   });
   // What a setting is to Moodix AI (`data-ai`): the field it may set. (0.6.539) The fields it set wear a fixed light,
   // put on once the Studio is drawn (lightUp).
@@ -12162,6 +12158,8 @@ export function setupStudio({
      */
     activity: () => {
       const writes = montage.state?.().writing,
+        // (0.6.710) Moodix AI laying a film or a suite asked in the conversation (planche PastilleEtats).
+        arranges = montage.state?.().arranging,
         steps = working
           ? {
               label: working.label || 'Génération',
@@ -12169,9 +12167,11 @@ export function setupStudio({
             }
           : writes
             ? { label: 'Écrit les prises', fraction: writes.of ? (writes.at - 1) / writes.of : null }
-            : chaining
-              ? { label: 'Demande suivante…', fraction: null }
-              : null;
+            : arranges
+              ? { label: arranges.loading ? 'Le modèle se charge…' : 'Écrit les prises', fraction: null }
+              : chaining
+                ? { label: 'Demande suivante…', fraction: null }
+                : null;
       return {
         working: steps,
         proposing: answering() ? { question: proposal?.question || '', words: proposedWords(), take: null } : null,

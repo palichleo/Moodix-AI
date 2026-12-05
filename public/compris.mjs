@@ -176,7 +176,8 @@ export function setupCompris({
       on = Boolean(current.auto?.on),
       off = current.auto?.off || '';
     foot.hidden = !open || !Object.values(shown).some(Boolean);
-    toggle.hidden = !shown.auto;
+    // (0.6.710) Hidden where nothing is created (a film laid in the bobine: « Créer » waits there).
+    toggle.hidden = !shown.auto || Boolean(current.auto?.hidden);
     toggle.setAttribute('aria-checked', String(on));
     toggle.classList.toggle('is-on', on);
     toggle.setAttribute('aria-disabled', String(Boolean(off)));
@@ -241,6 +242,8 @@ export function setupCompris({
     update(next = {}) {
       const was = state;
       if (next.state) state = next.state;
+      // (0.6.710) What Moodix AI understood, said again once it knows more (a film laid: its own sentence).
+      if (typeof next.words === 'string' && next.words.trim()) words = next.words;
       current = {
         settings: next.settings ?? current.settings,
         auto: next.auto ?? current.auto,
@@ -257,6 +260,18 @@ export function setupCompris({
       return state;
     },
   };
+}
+
+/**
+ * (0.6.710, planche ConvPastille) The line under a block « Compris » once its work is done: a tick and what was made,
+ * « 9 prises créées », in grey, without a frame.
+ */
+export function doneLine({ node, icon, text, failed = false }) {
+  const line = node('p', 'compris-done' + (failed ? ' is-failed' : ''));
+  line.setAttribute('role', 'status');
+  if (icon) line.append(icon('check'));
+  line.append(node('span', '', text));
+  return line;
 }
 
 /**

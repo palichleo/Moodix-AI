@@ -1401,10 +1401,10 @@ export async function createApplication({
       body.tools !== false &&
       (runtime.turns.get(body.turnId) || 0) < toolConfig.maxIterations
     ) {
-      const shown = listed(await projectTakes(conversationId, project)),
-        // (0.6.510) In the Chat, a film longer than one clip is handed over to the Bobine (lib/film-tool.mjs); in the
-        // Studio, Moodix AI sets the Studio, as before.
-        inChat = body.inStudio !== true;
+      // (0.6.510) A film longer than one clip is handed over to the Bobine (lib/film-tool.mjs). (0.6.710) In the Studio
+      // too, since its field « Demandez un film, une suite… » went (Léo, 05/12): the small window lays it on the bobine
+      // open (public/app.js, filmHere), the Chat in a new one.
+      const shown = listed(await projectTakes(conversationId, project));
       let made, available;
       definitions.push(
         // (0.6.672, cloud-moteur) Adaptées à la table des modèles : inchangées pour qui n'a rien choisi.
@@ -1424,10 +1424,10 @@ export async function createApplication({
               draft:
                 run.mediaType === 'video' && run.parameters?.stage === 'draft' && Boolean(run.parameters?.replay_args),
             })),
-        }, { wording, film: inChat }), { available, capable: wording === CAPABLE })),
+        }, { wording, film: true }), { available, capable: wording === CAPABLE })),
       );
       // (Offered with the videos alone: where no model makes one, there is no film to lay.)
-      if (inChat && made.some(item => item.function.name === 'create_video'))
+      if (made.some(item => item.function.name === 'create_video'))
         definitions.push(filmToolFor({ capable: wording === CAPABLE, longest: made.longest }));
       // (0.6.603, l'atelier, étape 3) A message that names takes (« [Prise 183] »): what Moodix AI understood of each,
       // or a question between two of them, answered in a block « Compris » of the page (lib/remarks-tool.mjs).
@@ -4095,11 +4095,10 @@ export async function createApplication({
                   }
                   // (0.6.510) A new video asked much longer than one clip (FILM_NOTE, 0.6.461) though the model did not
                   // hand it over to the Bobine (the local one follows its instructions badly): the application does,
-                  // with the words of the user. Its proposal of one clip is let go. Not in the Studio.
+                  // with the words of the user. Its proposal of one clip is let go. (0.6.710) In the Studio too.
                   if (
                     request &&
                     !request.missing &&
-                    body.inStudio !== true &&
                     call.function.name === 'create_video' &&
                     request.notes?.includes(FILM_NOTE)
                   ) {

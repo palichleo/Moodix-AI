@@ -1,7 +1,7 @@
 // (0.6.603, l'atelier, étape 3) The block « Compris » of the conversation (public/compris.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { footOf, foldedWords, marked, setupCompris } from '../public/compris.mjs';
+import { doneLine, footOf, foldedWords, marked, setupCompris } from '../public/compris.mjs';
 
 test('the settings are underlined where the words of Moodix AI say them, the others after them', () => {
   const settings = [
@@ -159,4 +159,41 @@ test('a question asked first: its words, « Annuler » alone (the answer is writ
   const sound = setupCompris({ node, icon, page: null, words: 'Un bruit.', auto: { on: false, off: 'Un son demande toujours votre accord.' } });
   const [toggle] = sound.element.find('compris-auto');
   assert.deepEqual([toggle.attributes['aria-disabled'], toggle.title], ['true', 'Un son demande toujours votre accord.']);
+});
+
+test('(0.6.710) a film laid in the bobine: no « Lancer directement », « Arrêter » while it writes, its own words once laid', () => {
+  const said = [];
+  const block = setupCompris({
+    node,
+    icon,
+    page: null,
+    words: 'Un film de 1:30 en 1:1 : une navette qui décolle.',
+    auto: { hidden: true },
+    onStop: () => said.push('stop'),
+  });
+  const { element } = block,
+    shown = name => !element.find(name)[0].hidden;
+  block.update({ state: 'running', fraction: null, step: 'Écrit les prises' });
+  assert.deepEqual(['compris-auto', 'compris-cancel', 'compris-validate', 'compris-stop'].map(shown), [false, false, false, true]);
+  assert.equal(element.find('compris-corner')[0].title, 'Écrit les prises');
+  element.find('compris-stop')[0].onclick();
+  assert.deepEqual(said, ['stop']);
+  // Laid: what Moodix AI said of it, folded with its tick; empty words leave the request.
+  block.update({ state: 'done', words: 'Neuf plans de 10 s.' });
+  assert.equal(element.find('compris-folded')[0].textContent, 'ComprisNeuf plans de 10 s.✓');
+  block.update({ words: '  ' });
+  assert.equal(element.find('compris-folded')[0].textContent, 'ComprisNeuf plans de 10 s.✓');
+});
+
+test('(0.6.710, planche ConvPastille) the line under a block done: a tick and what was made; in amber, what could not be', () => {
+  const line = doneLine({ node, icon, text: '9 prises créées' });
+  assert.deepEqual([line.tagName, line.className, line.attributes.role, line.children[0].className, line.textContent], [
+    'P',
+    'compris-done',
+    'status',
+    'icon-check',
+    '9 prises créées',
+  ]);
+  const failed = doneLine({ node, icon: null, text: 'Moodix AI n’a rien répondu.', failed: true });
+  assert.deepEqual([failed.className, failed.children.length, failed.textContent], ['compris-done is-failed', 1, 'Moodix AI n’a rien répondu.']);
 });

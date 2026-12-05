@@ -21703,93 +21703,10 @@ body[data-view='bobine'] .chat-panel {
   line-height: 18px;
   white-space: nowrap;
 }
-/* Demander à Moodix AI (0.6.162, maquette A1 à A10 de claude_design/arrangeur, son choix du 20/11) : ce
-   qui vient d'être posé se dit juste au-dessus du champ, sur une plaque de verre. (0.6.456, Bobine Pro,
-   B01) Au-dessus de « Créer », de la largeur de « À créer », à 10 px du bouton : sous l'aperçu, il n'avait
-   plus la place (576 px pour tout le transport à 1280 × 720). Le champ fait 44 px ; il grandit vers le
-   haut, sur la liste, qui se resserre. */
-.bobine-ask {
-  flex: none;
-  min-width: 0;
-  margin: 10px 0 0;
-}
 /* (0.6.460, Bobine Pro, B06) 10 px entre le champ et le bouton (22 avant : la marge du champ et celle du bouton), comme
    entre ce qui est dit au-dessus du bouton et lui. */
 #bobine-view .bobine-create .bobine-foot {
   margin-top: 10px;
-}
-.bobine-ask-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  white-space: normal;
-}
-/* (0.6.460, Bobine Pro, B06) 44 px : la flèche de 30 px à 6 px du haut et 7 px du bord. */
-.bobine-ask-field {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-  box-sizing: border-box;
-  min-height: 44px;
-  padding: 6px 7px 6px 12px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
-  background: rgba(12, 11, 15, 0.62);
-}
-.bobine-ask-field[data-state='typed'],
-.bobine-ask-field:focus-within {
-  border-color: rgba(238, 232, 222, 0.32);
-}
-#bobine-view .bobine-desk textarea.bobine-ask-words {
-  flex: 1 1 auto;
-  field-sizing: content;
-  min-width: 0;
-  height: auto;
-  min-height: 0;
-  max-height: calc(5lh + 10px);
-  padding: 5px 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  font: 400 13px/20px var(--font-ui);
-  color: var(--ink);
-  resize: none;
-  outline: none;
-}
-/* (À 1280 de large le champ est étroit : son invitation reste sur une ligne, lui aussi.) (0.6.460, B06) En TX4, comme
-   celle du texte d'une prise. */
-#bobine-view .bobine-desk textarea.bobine-ask-words::placeholder {
-  overflow: hidden;
-  color: var(--text-4);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-#bobine-view .bobine-desk textarea.bobine-ask-words:disabled {
-  opacity: 0.5;
-}
-.bobine-ask-send {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--ink);
-  color: #141318;
-  cursor: pointer;
-}
-.bobine-ask-send svg {
-  width: 14px;
-  height: 14px;
-}
-.bobine-ask-send:disabled {
-  background: rgba(238, 232, 222, 0.08);
-  color: var(--muted);
-  cursor: default;
 }
 /* (0.6.460, Bobine Pro) Une fenêtre basse (1280 × 720 : 326 px pour « À créer ») : une carte tient entière sans que la
    liste défile, même quand le modèle manque et que « LTX 2.5 n’est pas sur cet ordinateur. » est dit au-dessus du
@@ -21807,7 +21724,6 @@ body[data-view='bobine'] .chat-panel {
   #bobine-view .bobine-desk textarea.bobine-line-words {
     min-height: calc(1lh + 18px);
   }
-  #bobine-view .bobine-create .bobine-ask,
   #bobine-view .bobine-create .bobine-foot {
     margin-top: 8px;
   }
@@ -21880,123 +21796,6 @@ body[data-view='bobine'] .chat-panel {
     margin-top: 8px;
   }
 }
-/* Moodix AI arrange : sa demande reste lisible, « Arrêter » à portée. */
-.bobine-ask-field[data-state='working'] {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  padding: 12px;
-}
-.bobine-ask-working {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.bobine-ask-working .bobine-halt {
-  height: 28px;
-  margin: 0;
-}
-.bobine-ask-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 500 10.5px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
-  white-space: nowrap;
-}
-/* (0.6.460, Bobine Pro, B06) Ce qui a été posé, en mots : « ✓ 1 texte écrit », la coche en ivoire. */
-.bobine-ask-facts {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font: 400 12.5px/1 var(--font-ui);
-  color: var(--text-2);
-  white-space: nowrap;
-}
-.bobine-ask-label::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink);
-  animation: bobine-breathe 1.6s ease-in-out infinite;
-}
-.bobine-ask-facts svg {
-  width: 11px;
-  height: 11px;
-  color: var(--text-1);
-}
-.bobine-ask-asked {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font: 400 12.5px/1.4 var(--font-ui);
-  color: var(--muted);
-}
-/* Ce qui vient d'être posé : une ligne (les faits, comptés par l'application), dépliée sur demande, de la
-   largeur du champ (0.6.456 : la colonne de « À créer » lui suffit). */
-.bobine-ask-answer {
-  flex: none;
-  box-sizing: border-box;
-  min-width: 0;
-}
-/* (0.6.460, Bobine Pro, B06) Repliée, la ligne est posée sur le panneau, sans plaque, à 4 px des bords du champ ;
-   dépliée, ce qu'il a dit est sur sa plaque de verre. */
-.bobine-ask-said {
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 12px;
-  background: rgba(20, 19, 24, 0.9);
-  backdrop-filter: blur(14px);
-}
-.bobine-ask-done {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-sizing: border-box;
-  min-height: 20px;
-  padding: 0 4px;
-}
-.bobine-ask-said {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  /* (Déplié, ce qu'il a dit défile dans sa plaque plutôt que de pousser la liste hors de la colonne.) */
-  max-height: 260px;
-  overflow-y: auto;
-}
-.bobine-ask-said > .bobine-ask-done {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  backdrop-filter: none;
-}
-/* (0.6.553, maquette du 1/12, f1) Le résumé d'un film du Chat au-dessus du champ, comme en tête de l'écran du
-   Studio : « MOODIX AI » et sa phrase (trois lignes au plus, entière dans sa bulle), puis « ‹ Chat ». */
-.bobine-said {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 0 4px;
-}
-.bobine-said-text {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-1);
-  font: 400 15px/20px var(--font-ui);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
 /* Les prises posées par ce film, tant qu'on n'y touche pas : la lumière de Moodix AI, un trait plein à la place
    des tirets d'une prise à créer (survolée ou choisie aussi), dans la prise (la piste coupe ce qui en sort) ; son
    Éclipse en haut à droite, sa durée juste avant. */
@@ -22023,78 +21822,6 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-piece > .ai-lit > .ai-lit-mark svg {
   width: 11px;
   height: 11px;
-}
-.bobine-ask-gap {
-  flex: 1 1 auto;
-}
-.bobine-ask-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: 400 12.5px/1 var(--font-ui);
-  color: var(--text-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.bobine-ask-link svg {
-  width: 12px;
-  height: 12px;
-}
-.bobine-ask-link.is-quiet {
-  color: var(--warning);
-}
-.bobine-ask-link.is-faint {
-  color: var(--text-3);
-}
-.bobine-ask-link:not(.is-quiet):is(:hover, :focus-visible) {
-  color: var(--text-1);
-}
-.bobine-ask-link.is-quiet svg,
-.bobine-ask-link.is-faint svg {
-  width: 9px;
-  height: 9px;
-}
-/* (0.6.460, Bobine Pro, B06) « Détail ⌄ » : la pointe vers le bas, vers le haut une fois déplié. */
-.bobine-ask-link[aria-expanded] svg {
-  transform: rotate(90deg);
-}
-.bobine-ask-link[aria-expanded='true'] svg {
-  transform: rotate(-90deg);
-}
-.bobine-ask-say {
-  margin: 0;
-  font: 400 13px/1.45 var(--font-ui);
-  color: var(--ink);
-}
-.bobine-ask-say.is-problem {
-  color: var(--warning);
-}
-.bobine-ask-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font: 400 12px/1.4 var(--font-ui);
-  color: var(--muted);
-}
-.bobine-ask-when {
-  display: block;
-  margin-bottom: 2px;
-  font: 400 12px/1 var(--font-mono);
-  letter-spacing: 0.04em;
-  color: var(--warning);
-}
-/* (0.6.163, maquette A8) Le texte d'une prise à créer remontait sur l'aperçu, ou ne s'y montrait plus, pendant
-   que Moodix AI parlait dessous (data-asked). (0.6.456) Ce qu'il dit est au-dessus de « Créer » : jamais sur l'aperçu. */
-/* (Dans sa boîte, à côté de la dictée et de la flèche : pas toute la largeur comme les champs du bureau.) */
-#bobine-view .bobine-desk textarea.bobine-ask-words {
-  width: auto;
-  transition: none;
 }
 
 /* ------------------------------------------------------------------ La Bobine, ses retours du 21/11 (0.6.169) */
@@ -25132,8 +24859,7 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 /* The strip of the listening: in the place of the choices of the bar of the chat (joindre, modèle, réflexion) while
    it listens; in the corner of the prompt of the Studio, at the left of its buttons, over the fade of the last lines
    (at level 1); in the field of the Bobine, in the place of its words. */
-.composer-options.is-dictating > :not(.dictation-strip),
-.bobine-ask-field.is-dictating > .bobine-ask-words {
+.composer-options.is-dictating > :not(.dictation-strip) {
   display: none !important;
 }
 .dictation-strip {
@@ -25222,11 +24948,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 }
 .dictation-strip.in-studio .dictation-bars {
   height: 18px;
-}
-.bobine-ask-field > .dictation-strip.in-bobine {
-  flex: 1 1 auto;
-  height: 30px;
-  gap: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
   .dictation-dot,
@@ -27014,87 +26735,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-height: 100px;
   overflow: hidden;
 }
-/* (0.6.600) La demande à Moodix AI et l'Éclipse au milieu du fil (jusqu'à l'étape 2) ; ce qui est posé, dessous. */
-/* (div : la question « Supprimer « … » ? » du fil porte aussi la classe bobine-ask.) */
-#atelier .bobine-fil div.bobine-ask {
-  position: relative;
-  flex: 0 1 420px;
-  min-width: 160px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-#atelier .bobine-fil .bobine-ask-stack {
-  display: block;
-}
-#atelier .bobine-fil .bobine-ask-answer {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  padding: 8px 10px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
-  background: #121116;
-}
-#atelier .bobine-fil .bobine-ask-field {
-  align-items: center;
-  min-height: 34px;
-  max-height: 34px;
-  padding: 2px 4px 2px 12px;
-  overflow: hidden;
-}
-#atelier .bobine-fil textarea.bobine-ask-words {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-  height: 28px;
-  min-height: 0;
-  max-height: 28px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  font: 400 13px/20px var(--font-ui);
-  color: var(--ink);
-  resize: none;
-  outline: none;
-  white-space: nowrap;
-  overflow: hidden;
-}
-#atelier .bobine-fil textarea.bobine-ask-words::placeholder {
-  color: var(--text-3);
-  white-space: nowrap;
-}
-#atelier .bobine-fil textarea.bobine-ask-words:disabled {
-  opacity: 0.5;
-}
-#atelier .bobine-fil .bobine-write {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-}
-#atelier .bobine-fil .bobine-write svg {
-  width: 18px;
-  height: 18px;
-}
-#atelier .bobine-fil .bobine-write:hover:enabled {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--ink);
-}
-#atelier .bobine-fil .bobine-write:disabled {
-  opacity: 0.45;
-}
 /* Le lien d'une prise de la bobine réglée à gauche : « ↳ Suite de la 86 » et sa croix. */
 #atelier #studio-view .studio-reel-link {
   display: inline-flex;
@@ -27972,4 +27612,136 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   height: 22px;
   border-radius: 4px;
   background: var(--looked) center / cover no-repeat;
+}
+/* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
+/* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
+   · Archives ; le fil « projet / bobine » dessous, sans le champ de l'arrangeur (Léo 05/12, planche ConvPastille). */
+.top-bar > .top-brand {
+  grid-column: 1;
+  grid-row: 1;
+}
+.top-bar > .top-places {
+  grid-column: 2;
+  grid-row: 1;
+}
+.top-bar > .top-capsule {
+  grid-column: 3;
+  grid-row: 1;
+}
+.top-bar > .top-agent {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(100% - 34px);
+  margin-left: 34px;
+}
+/* Dans la fenêtre de Moodix, le logo de la page est caché : la pastille au bord des blocs, comme sur la planche. */
+html[data-fenetre] .top-bar > .top-agent {
+  max-width: calc(100% + 12px);
+  margin-left: -12px;
+}
+html[data-fenetre] body[data-view='studio'] .top-bar > .top-brand {
+  display: none;
+}
+body:not([data-view='studio']) .top-bar > .top-agent,
+.top-bar > .top-agent:empty {
+  display: none;
+}
+.top-agent .conv-corner {
+  max-width: 100%;
+}
+.top-agent :is(.conv-pill, .conv-dictate, .conv-dictate-cancel) {
+  height: 36px;
+}
+.top-agent .conv-pill {
+  gap: 10px;
+  min-width: 0;
+  padding: 0 14px 0 11px;
+  font-size: 14px;
+}
+.top-agent .conv-dictate {
+  gap: 9px;
+  padding: 0 7px 0 11px;
+}
+.top-agent .conv-dictate-cancel {
+  width: 36px;
+}
+/* Sous un « Compris » fini : une coche et ce qui a été fait (« 9 prises créées »), sans cadre ; en ambre, ce qui n'a
+   pas pu l'être. Seulement dans la petite fenêtre : la page Chat garde le reçu du film. */
+.compris-done {
+  display: none;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  /* (18 px sous la ligne repliée, comme sur la planche : 10 de sa marge, 14 de la grille.) */
+  margin: -6px 0 0;
+  font: 400 13.5px/1.4 var(--font-ui);
+  color: var(--text-2);
+}
+.compris-done svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+}
+.compris-done.is-failed {
+  color: var(--warning);
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  .generation-grid:has(> .compris) > .film-receipt {
+  display: none;
+}
+/* (0.6.712, planches ConvPastille, ConvEtapes, Invites) La saisie de la petite fenêtre : 14 px, une ligne de 22 px
+   au repos, « + », la dictée et l'envoi de 30 à 32 px, posée sous un filet ; vos messages en bulle de 14 px, le coin
+   en bas à droite plus serré. La page Chat ne change pas. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
+  padding: 10px 8px 8px 12px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+  min-height: 22px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-tools {
+  margin-top: 6px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  :is(#attach, #send) {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 0;
+  border-radius: 8px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate {
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  min-height: 0;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 8px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.user .message-body {
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: rgba(238, 232, 222, 0.08);
+  font: 400 14px/1.5 var(--font-ui);
+}
+/* (0.6.712) Une dictée dite par sa tête au-dessus de la bulle, à droite (« DICTÉE · 0:42 »), comme sur la planche. */
+#messages .message.user > .message-dictated {
+  margin: 0 2px -4px;
+  color: var(--text-3);
 }

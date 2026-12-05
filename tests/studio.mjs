@@ -11364,7 +11364,7 @@ test('the wand of the bobine: the chat model brought back, with what can stop th
   }
 });
 
-test('a request written in the bobine: the chat model is brought back, then asked its plan with the bobine as the page has it (0.6.162)', async () => {
+test('a request of the conversation (0.6.710; written in the bobine before): the chat model is brought back, then asked its plan with the bobine as the page has it (0.6.162)', async () => {
   const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
     video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
@@ -11387,11 +11387,10 @@ test('a request written in the bobine: the chat model is brought back, then aske
   const { asked } = studio;
   try {
     const desk = studio.studio.bobine().desk();
-    await until(() => desk.find('bobine-ask-words').length === 1);
-    const field = desk.find('bobine-ask-words')[0];
-    Object.assign(field, { value: 'Une prise qui part de la prise 3.' }).oninput();
-    desk.find('bobine-ask-send')[0].onclick();
-    await until(() => desk.find('bobine-ask-facts').length === 1);
+    await until(() => desk.find('montage-pick').length === 1);
+    // (0.6.710) No field in the fil: asked from the small window of the conversation (app.js, filmHere).
+    assert.equal(desk.find('bobine-ask-words').length, 0);
+    const outcome = await studio.studio.bobine().arrange('Une prise qui part de la prise 3.');
     // The chat model first (it may have left the card for a creation), then the request, with the
     // project, the conversation open (its takes are of the project even before it is kept) and the bobine.
     assert.deepEqual(order, ['model', 'arrange']);
@@ -11400,7 +11399,7 @@ test('a request written in the bobine: the chat model is brought back, then aske
     assert.deepEqual([sent.project, sent.conversationId, sent.request, sent.previous, sent.montage.plans.length, sent.montage.schemaVersion], ['inbox', 'c1', 'Une prise qui part de la prise 3.', [], 0, 1]);
     // Its plan is laid by the page: a take to create that starts on the photo of the project; nothing is made.
     // (0.6.600) Its text is the take's, on the bobine (« À créer » before).
-    assert.equal(desk.find('bobine-ask-facts')[0].children.at(-1).textContent, '1 prise ajoutée');
+    assert.deepEqual([outcome.count, outcome.say], [1, 'Une prise.']);
     const [laid] = studio.studio.bobine().state().montage.plans;
     assert.deepEqual([laid.todo.prompt, laid.photos?.start?.runId], ['Le pêcheur lève les yeux.', 'p1']);
     assert.equal(asked.filter(([route, body]) => route === 'tools/action' && !body.estimate).length, 0);
@@ -11409,7 +11408,7 @@ test('a request written in the bobine: the chat model is brought back, then aske
   }
 });
 
-test('the Éclipse of the bobine: the chat model is brought back, then asked what happens in the take, in the conversation (0.6.146, 0.6.148)', async () => {
+test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the chat model is brought back, then asked what happens in the take, in the conversation (0.6.146, 0.6.148)', async () => {
   const photo = { id: 'p1', conversationId: 'c0', mediaType: 'image', prompt: 'Un pêcheur', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p1', thumbUrl: '/thumb/p1' }] },
     video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
@@ -11441,8 +11440,9 @@ test('the Éclipse of the bobine: the chat model is brought back, then asked wha
     // sans texte ».
     const desk = studio.studio.bobine().desk(),
       bobine = studio.studio.bobine();
-    await until(() => desk.find('bobine-write').length === 1 && !desk.find('bobine-write')[0].disabled);
-    desk.find('bobine-write')[0].onclick();
+    await until(() => bobine.element('a') !== null && bobine.element('a') !== undefined);
+    assert.equal(desk.find('bobine-write').length, 0);
+    void bobine.askAgent();
     await until(() => bobine.element('a')?.prompt === 'An old fisherman lifts his eyes towards the sea.');
     // The chat model first (it may have left the card for a creation), then the request, in the
     // conversation: the take of another conversation of the project is named with its own.

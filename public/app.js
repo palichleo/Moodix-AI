@@ -40,7 +40,7 @@ import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, setupConvWindow, setupPill, takeMark } from './conversation-corner.mjs';
-import { setupChoice, setupCompris, setupRemarks } from './compris.mjs';
+import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -53,7 +53,7 @@ import { setupFirstLaunch } from './first-launch.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
-import { saysGo, saysYes } from './studio-explain.mjs';
+import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
@@ -2793,7 +2793,11 @@ function userMessage(text, images, videos = []) {
   // (0.6.602) « [Prise 183] » as its chip, a dictation of the atelier said by its head (conversation-corner.mjs).
   if (text) {
     const body = markReferences(node('div', 'message-body', text), node);
-    article.append(state.corner?.mark(body) ?? body);
+    const marked = state.corner?.mark(body) ?? body,
+      // (0.6.712, planche ConvPastille) « DICTÉE · 0:42 » above the bubble, at its right, not in it.
+      said = marked.querySelector?.(':scope > .message-dictated');
+    if (said) article.append(said);
+    article.append(marked);
   }
   $('messages').append(article);
   return article;
@@ -3080,10 +3084,10 @@ async function keepFilm(talkId) {
  * the film (public/montage.mjs, film); the result of the call keeps it, and the page goes to the Bobine. While the
  * Bobine creates a take it cannot open another bobine: the page stays here, the receipt says what waits.
  * (0.6.553) At once in the turn (no card any more), or by « Poser dans la Bobine » of a receipt. `show`: false when
- * the Bobine is not to come on screen (mayLead); `said` and `call`: the words of Moodix AI and its call, for the
- * summary over the field of the Bobine.
+ * the Bobine is not to come on screen (mayLead). (0.6.710) No summary over a field of the Bobine any more: the
+ * conversation says it.
  */
-async function sendFilm(message, talkId, { show = true, said = '', call = null } = {}) {
+async function sendFilm(message, talkId, { show = true } = {}) {
   const data = filmOf(message.content);
   if (data?.status !== 'film_proposed') return;
   if (state.updating || state.closingApp || state.loadingHistory)
@@ -3098,7 +3102,7 @@ async function sendFilm(message, talkId, { show = true, said = '', call = null }
   if ((state.projectId || 'inbox') !== project) return;
   const reel = state.studio.bobine(),
     waits = reel.filmWait().kind === 'bobine',
-    bobine = await reel.film({ request: data.request, name: filmName(talkId), said, call });
+    bobine = await reel.film({ request: data.request, name: filmName(talkId) });
   message.content = JSON.stringify(filmSent(data.request, bobine));
   await keepFilm(talkId);
   if (!waits && show) showBobine();
@@ -4485,13 +4489,23 @@ async function sendMessage(event) {
           content: JSON.stringify(filmProposed(request.request)),
         };
         history.push(kept);
+        // (0.6.710, Léo le 05/12) Asked in the small window of the Studio: laid on the bobine open, by the passage of
+        // the field the fil had until 0.6.643, in a block « Compris » (filmHere). The Chat keeps its new bobine.
+        if (fromStudio && state.view === 'studio' && state.corner?.film) {
+          try {
+            state.corner.film({ view, request: request.request, kept, talkId });
+          } catch (error) {
+            notice(error.message);
+          }
+          scrollToBottom();
+          complete = true;
+          break;
+        }
         // (0.6.553, the mock-up of 1/12, f1) No card: laid at once in a new bobine, the Bobine brought on screen when
-        // nothing is taken from the user (mayLead), its takes lit, its summary over its field; « Créer » waits.
+        // nothing is taken from the user (mayLead), its takes lit; « Créer » waits.
         // Not laid (a creation in another project): its receipt « Film · non posé » offers it again.
         try {
-          // (The sentence of the application put in place of no words is no summary of this film.)
-          const said = calling.content === FILM_SAID ? '' : saidFor(history, request.call);
-          await sendFilm(kept, talkId, { show: mayLead(talkId), said, call: request.call });
+          await sendFilm(kept, talkId, { show: mayLead(talkId) });
         } catch (error) {
           notice(error.message);
         }
@@ -6882,16 +6896,24 @@ const convWindow = setupConvWindow({
 });
 let done = null,
   seenFailure = '';
-/** (0.6.602) The pill and the dictation in the corner of the page shown: the Studio (#atelier-agent), the Archives. */
+/**
+ * (0.6.602) The pill and the dictation in the corner of the page shown: the Studio, the Archives. (0.6.711, planche
+ * ConvPastille, Léo le 05/12) In the Studio, at the top left, in the row of Chat · Studio · Archives (#top-agent).
+ */
 function placeCorner() {
-  const slot = $(state.view === 'library' ? 'library-agent' : 'atelier-agent');
+  const slot = $(state.view === 'library' ? 'library-agent' : 'top-agent');
   if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
 }
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
+  // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
+  // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
+  if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   if (state.view === 'chat') return;
   placeCorner();
+  // (0.6.711) The head of the small window says the same name as the pill, at once.
+  $('conv-title-text').textContent = $('conversation-title')?.textContent || 'Nouvelle conversation';
   pill.show(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -6951,6 +6973,8 @@ function lookedNow(next) {
 /** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
 function sayAttach(windowed) {
   $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
+  // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
+  $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
 }
 /** The take looked at, as the server reads it (« celle-ci »): { take, media }, or null. */
 function lookedTake() {
@@ -6961,13 +6985,16 @@ const dictationContext = () =>
     ? { key: 'take:' + looked.take, label: `Prise ${looked.take}`, take: looked.take }
     : null;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
-let chatPlaceholder = null;
+let chatPlaceholder = null,
+  // (0.6.711) The words the small window put there last.
+  windowWords = null;
 function sayInput() {
   const prompt = $('prompt'),
     windowed = document.body.dataset.chat === 'open';
   chatPlaceholder ??= prompt.placeholder;
   if (state.dictation?.busy?.('chat')) return;
-  prompt.placeholder = windowed ? lookedWords(looked, state.view) : chatPlaceholder;
+  windowWords = windowed ? lookedWords(looked, state.view) : null;
+  prompt.placeholder = windowWords ?? chatPlaceholder;
   // The picture of what is looked at, stuck to the microphone of the input (moodix.css); none in the page Chat.
   const mic = $('dictate'),
     picture = windowed && looked?.thumb ? looked.thumb : '';
@@ -7088,7 +7115,8 @@ function windowOpened(open) {
   $('conv-head').hidden = !open;
   sayAttach(open);
   if (open) {
-    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 92) + 12));
+    // (0.6.711, planche ConvPastille) 8 px under the pill.
+    convWindow.place(Math.round(($('agent-open')?.getBoundingClientRect?.().bottom ?? 54) + 8));
     seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
   }
   sayInput();
@@ -7182,6 +7210,71 @@ function sayCompris() {
   }
 }
 /**
+ * (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio », planches ConvPastille, ConvEtapes) A film or a suite
+ * asked in the small window of the Studio: laid on the bobine open by the passage the field of the fil had until
+ * 0.6.643 (montage.mjs, arrange : /api/montages/arrange), in a block « Compris » of the conversation: the request, its
+ * ring and « Arrêter » while Moodix AI writes the takes (the pill says « Écrit les prises »); then what it laid,
+ * folded, and « 9 prises créées » under it. Nothing is generated: « Créer » waits in the Studio. The result of the
+ * call says where the takes are (filmSent), and its receipt shows it in the page Chat.
+ */
+const WORKING = { loading: 'Le modèle se charge…', waiting: 'Attend la fin en cours' };
+function filmHere({ view, request, kept, talkId }) {
+  const reel = state.studio.bobine(),
+    bobine = reel.state().montage,
+    block = setupCompris({
+      node,
+      icon,
+      words: request,
+      auto: { hidden: true },
+      onStop: () => reel.stopArranging(),
+    }),
+    step = said => block.update({ state: 'running', fraction: null, step: said });
+  kept.content = JSON.stringify(
+    filmSent(request, { project: state.projectId || 'inbox', id: bobine.id, name: bobine.name }),
+  );
+  view.generations.append(block.element);
+  step('Écrit les prises');
+  const after = line => {
+    block.element.after(line);
+    scrollToBottom();
+  };
+  void reel
+    .arrange(request, {
+      onStatus: status => {
+        step(WORKING[status] ?? 'Écrit les prises');
+        sayPill();
+      },
+    })
+    .then(outcome => {
+      // (Its receipt too, for the page Chat, once its bobine is kept: the small window shows the block in its place.)
+      if (outcome.bobine) showFilm(view, kept, talkId);
+      if (outcome.stopped) return block.update({ state: 'stopped' });
+      if (outcome.problem || !(outcome.count || outcome.filled)) {
+        const why = outcome.problem || firstWords(outcome.say) || 'Moodix AI n’a rien posé.';
+        block.update({ state: 'failed', why });
+        return after(doneLine({ node, icon: null, text: why, failed: true }));
+      }
+      const made = [
+        outcome.count ? `${outcome.count} ${outcome.count > 1 ? 'prises créées' : 'prise créée'}` : '',
+        outcome.filled ? `${outcome.filled} ${outcome.filled > 1 ? 'textes écrits' : 'texte écrit'}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      block.update({ state: 'done', words: filmSummary({ say: outcome.say, count: outcome.count }) });
+      const line = doneLine({ node, icon, text: made });
+      // (What was adjusted as it was laid, in its bubble.)
+      if (outcome.notes?.length) line.title = outcome.notes.join('\n');
+      after(line);
+      done = { text: made, at: Date.now() };
+      sayPill();
+      setTimeout(sayPill, DONE_MS + 30);
+    })
+    .finally(() => sayPill());
+  sayPill();
+}
+/** The first sentence of `text`, for a line. */
+const firstWords = text => String(text ?? '').trim().split(/(?<=[.!?…])\s/)[0] ?? '';
+/**
  * (0.6.603) A block « Compris » that asks (remarks about several takes, a doubt between two): drawn in the conversation
  * with the pictures of those takes; its answer, as the model reads it. The pill lights meanwhile.
  */
@@ -7233,6 +7326,7 @@ async function askTakes({ view, request, signal }) {
 state.corner = {
   askTakes,
   compris: comprisFor,
+  film: filmHere,
   place: placeCorner,
   made: madeNow,
   looked: lookedNow,
