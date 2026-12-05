@@ -190,7 +190,8 @@ test('a reply said with a voice of the model becomes a take of sound, its sheet 
   // What the engine was asked: the voice by its name, the language, the seed; a WAV back.
   const [asked] = said(voice, 'Reçu');
   const input = 'Tu entends ce silence ?';
-  assert.deepEqual(asked, { model: 'tts', input, lang: 'fr', seed: 7, response_format: 'wav', voice: 'Gaspard_fr_M_1' });
+  const wanted = { model: 'tts', input, lang: 'fr', seed: 7, response_format: 'wav', voice: 'Gaspard_fr_M_1' };
+  assert.deepEqual(asked, wanted);
   // On the card, with the build made for it.
   const [launched] = said(voice, 'Lancé');
   assert.equal(launched.layers, '999');
@@ -398,4 +399,32 @@ test('(0.6.722) a WAV put in the case « Réplique » is kept as a take of sound
   assert.equal(call.sent.status, 201);
   assert.equal(call.sent.value.record.prompt, 'r');
   assert.deepEqual(named, [[CONVERSATION, 'p2']]);
+});
+
+test('(0.6.723) a reply said by a character of the Distribution takes the voice of its sheet', async t => {
+  const { voice, gallery } = await setup(t);
+  const sheets = {
+    m1: { name: 'Estelle', voice: { builtin: 'Gaspard_fr_M_1' } },
+    m2: { name: 'Muet', voice: null },
+  };
+  const memberVoice = async (project, id) => (project === 'p1' ? (sheets[id] ?? null) : null);
+  const sent = { builtin: 'Imogen_en-British_F_1' };
+  const body = { text: 'Bonjour.', conversationId: CONVERSATION, project: 'p1', voice: sent };
+  let call = exchange('POST', '/api/voice/speak');
+  await voiceAction({ voice, ...call, body: { ...body, member: 'm1' }, memberVoice });
+  const [{ record }] = gallery.kept;
+  assert.deepEqual(record.parameters.voice, { builtin: 'Gaspard_fr_M_1', name: 'Gaspard' });
+  assert.equal(record.parameters.character, 'Estelle');
+  // One without a voice of its own: the voice the page sent.
+  call = exchange('POST', '/api/voice/speak');
+  await voiceAction({ voice, ...call, body: { ...body, member: 'm2' }, memberVoice });
+  assert.deepEqual(gallery.kept[1].record.parameters.voice, { builtin: 'Imogen_en-British_F_1', name: 'Imogen' });
+  // No voice at all, or a character gone: said.
+  const { voice: _sent, ...bare } = body;
+  call = exchange('POST', '/api/voice/speak');
+  const mute = voiceAction({ voice, ...call, body: { ...bare, member: 'm2' }, memberVoice });
+  await assert.rejects(mute, /Muet n’a pas de voix/);
+  call = exchange('POST', '/api/voice/speak');
+  const gone = voiceAction({ voice, ...call, body: { ...body, member: 'm9' }, memberVoice });
+  await assert.rejects(gone, error => error.status === 404);
 });

@@ -1072,6 +1072,8 @@ export function setupStudio({
     icon,
     notice,
     project: () => project(),
+    // (0.6.723) Où une réplique dite par un personnage est gardée : la conversation du Studio.
+    conversation: () => ensureConversation(),
     runs: () => runs,
     // Une prise des Prises glissée sur une carte ou une section.
     carriedTake: () => carried,

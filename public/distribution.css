@@ -602,3 +602,46 @@ span.cast-sheet-picture {
     display: none;
   }
 }
+/* (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs). */
+.cast-voice-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.cast-voice-pick:disabled,
+.cast-voice-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cast-voice-button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--text-2);
+  cursor: pointer;
+  font: 500 12px/1 var(--font-ui);
+}
+.cast-voice-button:not(:disabled):hover {
+  color: var(--text-1);
+  background: rgba(238, 232, 222, 0.12);
+}
+.cast-voice-consent {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  font: 400 12px/1.4 var(--font-ui);
+  color: var(--text-2);
+}
+.cast-voice-adding {
+  display: grid;
+  gap: 6px;
+}
+.cast-voice-adding[hidden] {
+  display: none;
+}
+.cast-voice-consent input {
+  margin: 2px 0 0;
+}

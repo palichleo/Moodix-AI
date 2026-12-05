@@ -9,7 +9,9 @@
  * - `aliases` : les « autres mots » qui le nomment aussi dans un texte (« lighthouse » pour le Phare : les textes des
  *   prises sont écrits en anglais) ;
  * - `always` : ce qui ne change pas d'une prise à l'autre, ajouté au prompt de chaque prise où il figure ;
- * - `voice` : réservé, rien ne s'en sert encore (aucun modèle de voix dans Moodix), toujours `null` aujourd'hui.
+ * - `voice` : (0.6.723) sa voix, `{ builtin }` (une voix du modèle) ou `{ sample, name }` (un enregistrement gardé avec
+ *   l'accord de l'utilisateur, data/voices), ou `null` ; choisie dans la fiche (public/cast-voice.mjs), prise par le
+ *   serveur pour une réplique qu'il dit (lib/voice-routes.mjs).
  *
  * Qui une prise contient : les membres nommés dans son texte (leur nom ou un de leurs autres mots, en mots entiers,
  * sans tenir compte des majuscules ni des accents), plus ceux posés à la main (`hand`), moins ceux retirés à la main

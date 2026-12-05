@@ -9,6 +9,7 @@
  */
 import { CAST_LIMITS, KIND_WORDS, folded, mentions, pictureOf as referenceOf, sameTake } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
+import { voiceLine } from './cast-voice.mjs';
 
 /** Une prise que la Distribution prend pour image : une image (pas une vidéo, un son ni un objet 3D). */
 const isPicture = record => Boolean(record) && (record.mediaType ?? 'image') === 'image' && !record.bobineTodo;
@@ -32,6 +33,8 @@ export function setupDistribution({
   uses = () => new Map(),
   // La Distribution a changé : la bobine suit, la colonne se redessine (`redraw` : seulement elle).
   changed = () => {},
+  // (0.6.723) La conversation où une réplique dite par un personnage est gardée (public/cast-voice.mjs).
+  conversation = async () => null,
   page = globalThis.window,
   timers = { set: (work, delay) => setTimeout(work, delay), clear: id => clearTimeout(id) },
 }) {
@@ -472,6 +475,12 @@ export function setupDistribution({
       field('Toujours', always, 'Ce qui ne change pas d’une prise à l’autre : ajouté au prompt de chaque prise où il figure'),
       field('Autres mots', others, 'D’autres mots qui le nomment dans un texte, séparés par des virgules (les prompts sont souvent en anglais)'),
     );
+    // (0.6.723) Sa voix (public/cast-voice.mjs) : un enregistrement ou une voix intégrée, « Écouter », « Dire ». Un
+    // lieu n’en a pas.
+    if (member.kind === 'character') {
+      const choose = voice => edit(member.id, { voice }) && void flush(member.id);
+      fields.append(voiceLine({ api, node, notice, member, choose, conversation, project }));
+    }
     const big = pictureEl(referenceOf(member), 'cast-sheet-picture');
     main.append(big, fields);
 

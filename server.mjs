@@ -113,6 +113,8 @@ const staticFiles = new Map([
   ['/moodix.css', ['moodix.css', 'text/css; charset=utf-8']],
   ['/distribution.css', ['distribution.css', 'text/css; charset=utf-8']],
   ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.723) The line « Voix » of the sheet of a character.
+  ['/cast-voice.mjs', ['cast-voice.mjs', 'text/javascript; charset=utf-8']],
   // « Salle obscure » (0.6.0): the room behind the page, its two fonts, the tile of its dithering.
   ['/room.mjs', ['room.mjs', 'text/javascript; charset=utf-8']],
   ['/fonts/Gloock-latin.woff2', ['fonts/Gloock-latin.woff2', 'font/woff2']],
@@ -2409,7 +2411,13 @@ export async function createApplication({
       }
       // (0.6.720) La voix: a reply said, a recording let go, its download and its settings.
       const nameProject = (conversation, project) => namedProjects.set(conversation, projectOf(project));
-      if (await voiceAction({ voice, path, body, res, send, nameProject })) return;
+      // (0.6.723) A reply said by a character of the Distribution: the voice kept in its sheet.
+      const memberVoice = async (project, id) => {
+        if (typeof project !== 'string' || typeof id !== 'string') return null;
+        const member = (await distribution.read(projectId(project))).members.find(item => item.id === id);
+        return member ? { name: member.name, voice: member.voice } : null;
+      };
+      if (await voiceAction({ voice, path, body, res, send, nameProject, memberVoice })) return;
       // The chat models reached by an address (Paramètres › Moodix AI) and the accounts of the user.
       // Keys and tokens stay here: the page only learns whether one is kept.
       if (path.startsWith('/api/remote/')) {
