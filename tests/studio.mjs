@@ -3799,13 +3799,13 @@ test('a model whose source asks for an account: « Télécharger » greyed, wher
     const whole =
       'LTX 2.5 demande un compte Hugging Face : acceptez sa licence sur https://huggingface.co/Lightricks/LTX-2 ' +
       'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-      'puis enregistrez votre jeton dans Paramètres › Modèles › Ajouter un modèle.';
+      'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.';
     const [get] = page.body.find('studio-get');
     assert.deepEqual([labelOf(get), get.disabled, get.title], ['Télécharger · 38,2 Go', true, whole]);
     const [line] = page.body.find('studio-absent-line');
     assert.deepEqual(
       [line.textContent, line.title],
-      ['LTX 2.5 demande un compte Hugging Face : Paramètres › Modèles › Ajouter un modèle.', whole],
+      ['LTX 2.5 demande un compte Hugging Face : Paramètres › Cloud › Hugging Face.', whole],
     );
     // Pressed all the same: why, in its bubble; nothing is downloaded.
     await get.onclick();

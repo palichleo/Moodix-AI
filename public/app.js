@@ -1802,32 +1802,28 @@ async function checkUpdates({ refresh = false } = {}) {
   }
 }
 
-/** The Hugging Face token: kept by the server on this computer, never sent back to the page. */
-function renderToken(hasToken, message) {
-  $('hf-token-remove').hidden = !hasToken;
-  // (0.6.119) Nothing written under it (maquette du 19/11): a token kept is said in its own field,
-  // where « Enregistrer » only shows once something is typed.
-  $('hf-token-save').hidden = hasToken && !$('hf-token').value.trim();
-  $('hf-token').placeholder = hasToken ? 'Jeton enregistré' : 'hf_…';
-  $('hf-token-status').textContent = message ?? '';
+/**
+ * The Hugging Face token: kept by the server on this computer, never sent back to the page. (0.6.730) It is typed in
+ * one place, its page in Paramètres › Cloud; « Ajouter un modèle » says whether it is kept and leads there.
+ */
+function renderToken(hasToken) {
+  $('hf-token-state').textContent = hasToken ? 'Jeton · enregistré' : 'Jeton · aucun';
+  $('hf-token-open').textContent = hasToken ? 'Ouvrir' : 'Coller un jeton';
+}
+/**
+ * (0.6.730) A token saved or taken off (Paramètres › Cloud › Hugging Face): said wherever it is shown, to the cards of
+ * the chat whose « Télécharger » waits for it (missing-file.mjs), and to the pages of the models.
+ */
+function tokenSaved(hasToken) {
+  renderToken(hasToken);
+  document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
+  void workflowsUI.refresh({ settings: false }).catch(() => {});
 }
 async function refreshToken() {
   try {
     renderToken((await (await api('downloads')).json()).hasToken);
   } catch {
     /* Said again at the next opening. */
-  }
-}
-async function saveToken(token) {
-  try {
-    const { hasToken } = await (await api('downloads/token', { token })).json();
-    $('hf-token').value = '';
-    renderToken(hasToken, hasToken ? 'Jeton enregistré sur cet ordinateur.' : 'Jeton retiré.');
-    // (0.6.479) Said to the cards of the chat whose « Télécharger » waits for it (missing-file.mjs).
-    document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
-    void workflowsUI.refresh({ settings: false }).catch(() => {});
-  } catch (error) {
-    $('hf-token-status').textContent = error.message;
   }
 }
 
@@ -2203,6 +2199,14 @@ function applyModelLibrary(library) {
     $('llm-home').textContent = state.llmFolders?.home ? '‎' + state.llmFolders.home + '‎' : '';
     $('llm-home').title = state.llmFolders?.home || '';
   }
+  // (0.6.730) « Ouvrir » it in the explorer (POST /api/files/open); greyed with its reason while it is not there.
+  if ($('llm-home-open')) {
+    const there = Boolean(state.llmFolders?.home && state.llmFolders.there);
+    $('llm-home-open').setAttribute('aria-disabled', String(!there));
+    $('llm-home-open').title = there
+      ? 'Ouvrir ce dossier dans l’explorateur'
+      : 'Ce dossier n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
+  }
   state.llmFollowChosen = true;
   renderLLMList();
 }
@@ -2245,8 +2249,7 @@ function renderLLMList() {
   });
   const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
   state.llmLines = lines;
-  // « Vos comptes » (Ajouter un LLM › Un compte): the cards of the three services, connected or not.
-  if ($('llm-accounts')) $('llm-accounts').replaceChildren(...(state.remoteUI?.cards?.(off) ?? []));
+  renderLLMAccounts(off);
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
     if ($('llm-pages')) $('llm-pages').hidden = true;
@@ -2260,7 +2263,12 @@ function renderLLMList() {
   }
   const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
   state.llmListPage = page;
+  // (0.6.732) Drawn anew with the focus in it (back from the page of a LLM, a fit to the room): the focus stays on the
+  // control of the same name.
+  const active = document.activeElement,
+    held = active && list.contains?.(active) ? active.getAttribute?.('aria-label') : null;
   list.replaceChildren(...lines.slice(from, to));
+  if (held) [...list.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === held)?.focus();
   if ($('llm-pages')) {
     $('llm-pages').hidden = pages < 2;
     $('llm-page-count').textContent = `${page + 1} / ${pages}`;
@@ -2268,6 +2276,21 @@ function renderLLMList() {
     $('llm-page-next').disabled = page === pages - 1;
   }
   scheduleLLMFit();
+}
+/**
+ * (0.6.730) « Vos comptes » (Ajouter un LLM): the accounts connected only, their round to choose them for the chat and
+ * their icon Réglages (their page in Paramètres › Cloud). An account is connected, left or given another key in
+ * Paramètres › Cloud alone: no key is typed here. Their row in « Ajouter un LLM » names them, and is there only when
+ * there is one; « Ajouter un compte » leads to Cloud.
+ */
+function renderLLMAccounts(off) {
+  const mine = (state.remoteUI?.lines?.(off) ?? []).filter(line => line.classList?.contains?.('is-provider'));
+  $('llm-accounts')?.replaceChildren(...mine);
+  if (!$('llm-add-mine-row')) return;
+  $('llm-add-mine-row').hidden = !mine.length;
+  $('llm-add-mine-names').textContent = mine.map(line => line.querySelector?.('.llm-name')?.textContent).join(', ');
+  // Left meanwhile (from Cloud): « Vos comptes » has nothing more to show.
+  if (!mine.length && settingsPages?.page?.('ai') === 'compte') settingsPages.open('ai', 'ajout');
 }
 /** Another page of « Vos LLM » (`step`: -1 or 1). */
 function turnLLMPage(step) {
@@ -5882,6 +5905,12 @@ const settingsSearch = setupSettingsSearch({
  */
 function openFound({ item, line, panel }) {
   settingsSearch.reset();
+  // (0.6.731) A place of Paramètres › Cloud, whose pages are drawn from its accounts: shown by it (cloud-settings.mjs).
+  if (item.dataset.settingsCloud) {
+    settingsTabs.select('cloud');
+    void state.cloudUI?.reveal(item.dataset.settingsCloud);
+    return;
+  }
   const tab = panel?.dataset.settingsPanel,
     page = item.closest?.('[data-settings-page]')?.dataset.settingsPage || '';
   if (tab) settingsTabs.select(tab);
@@ -6376,17 +6405,14 @@ const workflowsUI = setupNativeWorkflows({
     state.generationSettingsWorking = busy;
     updateControls();
   },
-  // (0.6.509) A token saved from the line of a model (its account, asked for under it): the field of « Fichiers »
-  // says it is kept, and the cards of the chat whose « Télécharger » waits for it are told (missing-file.mjs).
-  onToken: hasToken => {
-    renderToken(hasToken);
-    document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));
-  },
+  // (0.6.730) « Coller un jeton » (step 1 of a model behind a Hugging Face account): its one field, in Cloud.
+  onGoToken: () => openCloudAccount('huggingface', true),
   onHelpChange: target => helpTips.refresh(target),
   // (0.6.680) The pages of the tab « Modèles » (models-ui.mjs): the page of a model, « Ajouter un modèle ».
   onShowPage: page => settingsPages.open('workflows', page),
   // (0.6.683) « Ajouter un compte »: the tab of the accounts.
-  onGoAccounts: () => settingsTabs.select('cloud', { focus: true }),
+  // (0.6.730) Cloud › Ajouter un compte itself, as « Ajouter un LLM › Un compte ».
+  onGoAccounts: () => openCloudAdd(),
 });
 workflowsReady = true;
 /** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
@@ -6516,14 +6542,14 @@ state.remoteUI = setupRemoteModels({
   },
   onChange: () => {
     renderLLMList();
-    // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud.
-    state.cloudUI?.render();
+    // (0.6.685) The same cards, in the page of an account of Paramètres › Cloud; (0.6.730) its accounts follow.
+    state.cloudUI?.changed?.();
     // The editor of a server at an address saved or left: back to the tab.
     if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) settingsPages.open('ai', '');
   },
-  // (0.6.656) The icon Réglages of a service in « Vos LLM »: its card (« Vos comptes ») ; of a server at an address:
-  // its editor, in its sub-page.
-  onAccount: id => openAccounts(id),
+  // The icon Réglages of a service in « Vos LLM »: the page of its account in Paramètres › Cloud (0.6.730) ; of a
+  // server at an address: its editor, in its sub-page.
+  onAccount: id => openCloudAccount(id),
   onAddress: item => {
     $('api-remove').hidden = !item;
     state.addressItem = item;
@@ -6542,8 +6568,21 @@ state.cloudUI = setupCloudSettings({
   icon,
   remoteUI: state.remoteUI,
   show: name => settingsPages.open('cloud', name),
-  onAmount: label => ($('settings-cloud-amount').textContent = label),
+  onAmount: (label, summary) => {
+    $('settings-cloud-amount').textContent = label;
+    // (0.6.730) Génération: « Une création cloud · Jamais sans votre accord », only while an account creates.
+    $('generation-cloud').hidden = !summary?.creating;
+    // The accounts that create changed (their switch, a key): Modèles reads its table and their catalogues again.
+    const creating = (summary?.accounts ?? [])
+      .filter(account => account.creations && account.connected)
+      .map(account => account.id)
+      .join();
+    if (summary && state.cloudCreating !== undefined && creating !== state.cloudCreating && workflowsReady)
+      void workflowsUI.refresh({ settings: false }).catch(() => {});
+    if (summary) state.cloudCreating = creating;
+  },
   onGo: name => settingsTabs.select(name, { focus: true }),
+  onToken: hasToken => tokenSaved(hasToken),
   visible: () => $('settings').open && $('settings').dataset.tab === 'cloud',
 });
 /** (0.6.659) Ajouter un LLM: the LLM advised, the accounts (llm-add.mjs). */
@@ -6552,8 +6591,8 @@ state.llmAdd = setupLlmAdd({
   api,
   node,
   icon,
-  onAccount: id => openAccounts(id),
-  onAddress: preset => state.remoteUI?.openAddress(preset),
+  // (0.6.730) « Ajouter un compte »: Paramètres › Cloud, the one place where an account is connected.
+  onAddAccount: () => openCloudAdd(),
   // Downloaded: « Vos LLM » finds it.
   onDone: () =>
     void api('models')
@@ -6561,11 +6600,25 @@ state.llmAdd = setupLlmAdd({
       .then(library => $('settings').open && applyModelLibrary(library))
       .catch(() => {}),
 });
-/** (0.6.656) « Vos comptes » (the cards of ChatGPT, Claude, OpenRouter), the one of `id` in sight. */
-function openAccounts(id) {
-  settingsPages?.open?.('ai', 'compte', { focus: true });
-  const index = ['chatgpt', 'claude', 'openrouter'].indexOf(id);
-  $('llm-accounts')?.children?.[index]?.scrollIntoView?.({ block: 'nearest' });
+// (0.6.730) « Ouvrir » the folder of the LLMs (Ajouter un LLM) in the explorer: the server opens that one alone.
+$('llm-home-open').onclick = async () => {
+  if ($('llm-home-open').getAttribute('aria-disabled') === 'true' || !state.llmFolders?.home) return;
+  try {
+    await api('files/open', { path: state.llmFolders.home });
+  } catch (error) {
+    notice(error.message);
+  }
+};
+/** (0.6.730) The page of an account in Paramètres › Cloud (« Réglages » of a LLM CLOUD), the focus on « ‹ Cloud ». */
+function openCloudAccount(id, key = false) {
+  settingsTabs.select('cloud');
+  void state.cloudUI?.open(id, key);
+}
+/** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud ». */
+function openCloudAdd() {
+  settingsTabs.select('cloud');
+  state.cloudUI?.go('add');
+  $('cloud-add')?.querySelector?.('[data-settings-back]')?.focus?.();
 }
 const contextMeter = setupContextMeter({
   $,
@@ -6685,7 +6738,11 @@ $('llm-list').addEventListener('keydown', event => {
     $('llm-list').querySelector('button')?.focus();
   }
 });
-globalThis.addEventListener?.('resize', () => scheduleLLMFit());
+globalThis.addEventListener?.('resize', () => {
+  scheduleLLMFit();
+  // (0.6.731) « Vos comptes » of Paramètres › Cloud, in pages as « Vos LLM ».
+  state.cloudUI?.fit?.();
+});
 // (0.6.657) The memory and the computing of the LLM whose page is open, kept for it as they change.
 for (const id of ['context-size', 'output-tokens', 'gpu-layers'])
   $(id).addEventListener('input', () => rememberLLMValues());
@@ -6714,22 +6771,10 @@ async function recoverGPU() {
 $('composer-recover').onclick = () => void recoverGPU();
 // (0.6.474) Its bubble, the one of the button of the Studio: it had none, nor any words beside it.
 $('composer-recover').dataset.tip = HELD_TIP;
-$('hf-token-save').onclick = () => {
-  const token = $('hf-token').value.trim();
-  if (token) void saveToken(token);
-  else $('hf-token-status').textContent = 'Collez d’abord un jeton.';
-};
-$('hf-token-remove').onclick = () => void saveToken('');
-// Enter saves the token, not the whole settings form.
-$('hf-token').addEventListener('keydown', event => {
-  if (event.key !== 'Enter') return;
-  event.preventDefault();
-  $('hf-token-save').click();
-});
-// (0.6.119) « Enregistrer » shows once something is typed over a token that is kept.
-$('hf-token').addEventListener('input', () => {
-  if (!$('hf-token-remove').hidden) $('hf-token-save').hidden = !$('hf-token').value.trim();
-});
+// (0.6.730) The token of Hugging Face (Modèles › Ajouter un modèle): its page in Paramètres › Cloud, where it is typed;
+// none kept yet, its field ready there.
+$('hf-token-open').onclick = () =>
+  openCloudAccount('huggingface', $('hf-token-state').textContent !== 'Jeton · enregistré');
 // Nothing stops an update while it installs; failed, Échap or a click beside the panel closes it (56).
 $('update-dialog').addEventListener('cancel', event => {
   if (!$('update-dialog').classList.contains('is-failed')) event.preventDefault();

@@ -1303,6 +1303,7 @@ export async function createApplication({
    * first (`home`, shown in Ajouter un LLM).
    */
   async function libraryView() {
+    const home = join(generation.modelsDir(), 'LLMs');
     const saved = await models.list(),
       scanned = await models.scan(),
       every = [...saved, ...scanned.detected.filter(item => !saved.some(other => other.id === item.id))];
@@ -1318,7 +1319,12 @@ export async function createApplication({
       // The id of the LLM config.json runs, listed or not.
       active: config.modelPath ? modelId(config.modelPath, config.projectorPath) : '',
       facts,
-      folders: { home: join(generation.modelsDir(), 'LLMs'), searched: models.folders() },
+      // (0.6.730) `there`: the folder is on this computer (« Ouvrir » greyed with its reason until it is).
+      folders: {
+        home,
+        there: Boolean((await stat(home).catch(() => null))?.isDirectory()),
+        searched: models.folders(),
+      },
     };
   }
   /** (0.6.656) The build of llama.cpp the chat runs on: said by the folder of an official one, else by --version. */
@@ -2441,11 +2447,12 @@ export async function createApplication({
       }
       if (path === '/api/downloads/token') return send(200, { hasToken: await generation.downloads.setToken(body.token) });
       // (0.6.683) « Ouvrir » a folder of the models (Paramètres › Modèles › Localiser mes modèles): one the settings
-      // name, never another path.
+      // name, never another path. (0.6.730) And the folder of the LLMs (Moodix AI › Ajouter un LLM).
       if (path === '/api/files/open') {
         const folders = generation.folders(),
-          usual = generation.defaultFolders();
-        return send(200, await openFolder(body?.path, [...Object.values(folders), ...Object.values(usual)]));
+          usual = generation.defaultFolders(),
+          llms = join(generation.modelsDir(), 'LLMs');
+        return send(200, await openFolder(body?.path, [...Object.values(folders), ...Object.values(usual), llms]));
       }
       if (path.startsWith('/api/generation/')) {
         if (closing || relaunching) throw problem('L’application est en cours de fermeture.', 409);

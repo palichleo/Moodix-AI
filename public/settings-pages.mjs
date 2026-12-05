@@ -10,10 +10,26 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
   const pagesOf = panel => [...(panel?.querySelectorAll?.('[data-settings-page]') ?? [])];
   const panelNamed = name => root.querySelector?.(`[data-settings-panel="${name}"]`);
 
+  // (0.6.732) What had the focus when a sub-page opened from its tab (an icon Réglages of a line, a chip): the focus
+  // goes back to it, or to the control of the same name when its list was drawn anew meanwhile.
+  const openers = new WeakMap();
+  function opener(panel, name) {
+    const kept = openers.get(panel);
+    if (!kept) return null;
+    if (kept.element?.isConnected && !kept.element.closest?.('[hidden]')) return kept.element;
+    const page = panel.querySelector(`[data-settings-page="${name}"]`),
+      named = [...(page?.querySelectorAll?.('[aria-label]') ?? [])];
+    return kept.label ? (named.find(item => item.getAttribute('aria-label') === kept.label) ?? null) : null;
+  }
   function show(panel, name, { focus = false } = {}) {
     if (!panel) return;
     const from = panel.dataset.page || '';
     if (!pagesOf(panel).some(page => page.dataset.settingsPage === name)) name = '';
+    if (!from && name) {
+      const active = root.ownerDocument?.activeElement;
+      const label = active?.getAttribute?.('aria-label');
+      openers.set(panel, panel.contains?.(active) ? { element: active, label } : null);
+    }
     for (const page of pagesOf(panel)) page.hidden = page.dataset.settingsPage !== name;
     panel.dataset.page = name;
     onChange(panel.dataset.settingsPanel, name);
@@ -21,7 +37,7 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     // In a sub-page, the focus on « ‹ onglet »; back, on the button that had opened it.
     const target =
       panel.querySelector(`[data-settings-page="${name}"] [data-settings-open="${from}"]`) ||
-      (name ? panel.querySelector(`[data-settings-page="${name}"] [data-settings-back]`) : null);
+      (name ? panel.querySelector(`[data-settings-page="${name}"] [data-settings-back]`) : opener(panel, name));
     target?.focus?.();
   }
 
@@ -31,6 +47,26 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     if (control.dataset.settingsGo) return void onGo(control.dataset.settingsGo);
     const panel = control.closest('[data-settings-panel]');
     show(panel, control.dataset.settingsOpen ?? control.dataset.settingsBack ?? '', { focus: true });
+  });
+
+  // (0.6.731) Échap in a sub-page: back, as its « ‹ » (the focus on the button that had opened it). The bubble first
+  // (help-tips.mjs takes that Échap), then the sub-page, then the settings themselves (settings-guard.mjs). The editor
+  // of a model (« Modifier ») answers Échap itself.
+  // Heard on the page (the focus may be nowhere in the settings, a control hidden meanwhile), before the settings.
+  const dialog = root.closest?.('dialog');
+  (root.ownerDocument ?? root).addEventListener?.('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    if (dialog && !dialog.open) return;
+    // Another window over the settings (a question, the history to delete): the key is its own.
+    const over = [...(root.ownerDocument?.querySelectorAll?.('dialog[open]') ?? [])].some(other => other !== dialog);
+    if (over || root.querySelector?.('#workflow-editor:not([hidden])')) return;
+    const panel = [...(root.querySelectorAll?.('[data-settings-panel]') ?? [])].find(item => !item.hidden),
+      name = panel?.dataset.page;
+    if (!name) return;
+    const back = panel.querySelector(`[data-settings-page="${name}"] .settings-back`);
+    if (!back || back.disabled) return;
+    event.preventDefault();
+    back.click();
   });
 
   return {

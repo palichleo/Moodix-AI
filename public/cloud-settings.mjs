@@ -1,4 +1,5 @@
 import { PROVIDER_LINES } from './remote-llm-ui.mjs';
+import { linesThatHold, listPage } from './llm-lines.mjs';
 
 /**
  * (0.6.685) Paramètres › Cloud, les comptes (parametres-prompt-claude-code.md, étapes 7 et 8 ; maquette « Cloud · vos
@@ -205,7 +206,8 @@ export function accordPoints(lines, account) {
 
 /**
  * La page Cloud dans les Paramètres. `pages` : les trois boîtes `home`, `account`, `add` (une sous-page chacune) ;
- * `show(name)` : la sous-page montrée ('' : la liste) ; `onAmount(label)` : le montant à droite de « Cloud » ;
+ * `show(name)` : la sous-page montrée ('' : la liste) ; `onAmount(label, summary)` : le montant à droite de « Cloud »,
+ * et ce que le serveur dit des comptes (GET /api/cloud ; null s'il ne répond pas) ;
  * `onGo(tab)` : vers un autre onglet ; `remoteUI` : les fiches de Moodix AI (remote-llm-ui.mjs) ; `api(route, body)`.
  */
 export function setupCloudSettings({
@@ -217,6 +219,8 @@ export function setupCloudSettings({
   show = () => {},
   onAmount = () => {},
   onGo = () => {},
+  // (0.6.730) The token of Hugging Face saved or taken off here, its one field: said to the rest of the page.
+  onToken = () => {},
   confirmFn = text => confirm(text),
   visible = () => true,
 }) {
@@ -229,7 +233,14 @@ export function setupCloudSettings({
     error = '',
     accord = null,
     said = new Map(),
-    keyDraft = { open: false };
+    // A page of « Vos comptes » turned by hand: kept; else the page of the account last opened.
+    homeTurned = false,
+    keyDraft = { open: false },
+    // (0.6.730) Whether the account shown was connected when its page opened (left from its page: back to the list).
+    openedConnected = null,
+    // (0.6.731) « Vos comptes » in pages, as « Vos LLM »: how many hold in the room, the page shown.
+    homePer = Infinity,
+    homeAt = 0;
   const field = { key: null, token: null };
 
   // ------------------------------------------------------------------ lecture
@@ -247,7 +258,7 @@ export function setupCloudSettings({
     cloud = given;
     remote = connections ?? remote;
     if (downloads) hf = Boolean(downloads.hasToken);
-    onAmount(amountOf(cloud));
+    onAmount(amountOf(cloud), cloud);
     render();
     return cloud;
   }
@@ -255,9 +266,9 @@ export function setupCloudSettings({
   async function amount() {
     try {
       cloud = await json('cloud');
-      onAmount(amountOf(cloud));
+      onAmount(amountOf(cloud), cloud);
     } catch {
-      onAmount(money(0));
+      onAmount(money(0), null);
     }
     return amountOf(cloud);
   }
@@ -340,11 +351,13 @@ export function setupCloudSettings({
     }
     return block;
   }
-  /** Sa carte, qu'on peut chercher (mécanisme des Paramètres : `data-settings-item`, ses mots). */
+  /**
+   * Sa carte. (0.6.731) La recherche trouve les endroits de Cloud par des lignes fixes de la page (index.html,
+   * `data-settings-cloud`), qu'elles soient dessinées ou non : ses cartes ne sont plus des réglages à elles.
+   */
   function card(words, ...rows) {
     const box = node('div', 'settings-card cloud-card'),
       item = node('div', '');
-    item.dataset.settingsItem = '';
     item.dataset.settingsKeywords = words;
     item.append(...rows);
     box.append(item);
@@ -398,20 +411,14 @@ export function setupCloudSettings({
     return box;
   }
 
-  /** La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. */
-  function fiche(id) {
-    const rows = remoteUI?.rows?.(working) ?? [],
-      index = PROVIDER_LINES.findIndex(line => line.id === id);
-    return index >= 0 ? rows[index] ?? null : null;
-  }
-  /** La fiche d'un service à une adresse : sa ligne dans les « Autres services » de Moodix AI. */
-  function serviceFiche(service) {
-    const rows = remoteUI?.rows?.(working) ?? [],
-      others = (remote?.connections ?? []).filter(item => !PROVIDER_LINES.some(line => line.id === item.preset)),
-      index = others.findIndex(item => item.id === service.id);
-    // Les trois fournisseurs, puis le titre « Autres services », puis leurs lignes dans le même ordre.
-    return index >= 0 ? rows[PROVIDER_LINES.length + 1 + index] ?? null : null;
-  }
+  /**
+   * La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. Trouvée
+   * par son nom (`data-account` : chatgpt, claude, openrouter), jamais par son rang (0.6.730).
+   */
+  const ficheNamed = name => (remoteUI?.rows?.(working) ?? []).find(row => row?.dataset?.account === name) ?? null;
+  const fiche = id => ficheNamed(id);
+  /** La fiche d'un service à une adresse : sa ligne des « Autres services » de Moodix AI (`service:<id>`). */
+  const serviceFiche = service => ficheNamed('service:' + service.id);
   /** Ce qu'une fiche fait faire, hors de son rond : ses boutons, le champ de la clé, ce qui l'a arrêtée. */
   const ficheActions = row => (row ? [...row.children].filter(child => !child.classList?.contains('llm-pick')) : []);
   const chosen = account => {
@@ -499,7 +506,12 @@ export function setupCloudSettings({
       empty.append(cloudMark(), text);
       parts.push(empty, section('Ce qu’un compte apporte'), offersCard());
     } else {
-      const rows = mine.map(account => {
+      // (0.6.731) More accounts than the room holds: in pages (« 1 / 2 », two arrows), as « Vos LLM »; never scrolled.
+      const at = mine.findIndex(account => account.id === current),
+        wanted = at >= 0 && !homeTurned ? Math.floor(at / homePer) : homeAt,
+        { page: shown, pages: count, from, to } = listPage(mine.length, homePer, wanted);
+      homeAt = shown;
+      const rows = mine.slice(from, to).map(account => {
         const open = iconButton('sliders', `Réglages de ${account.name}`, () => openAccount(account.id));
         open.dataset.settingsOpen = 'account';
         open.dataset.opens = account.id;
@@ -508,6 +520,7 @@ export function setupCloudSettings({
         line.dataset.account = account.id;
         return line;
       });
+      if (count > 1) rows.push(pager(shown, count));
       parts.push(
         section(
           'Vos comptes',
@@ -832,6 +845,7 @@ export function setupCloudSettings({
     act(async () => {
       const answer = await json('downloads/token', { token });
       hf = Boolean(answer?.hasToken);
+      onToken(hf);
       await load();
     });
   function disconnect(account) {
@@ -851,6 +865,9 @@ export function setupCloudSettings({
   function renderAccount() {
     const account = [...Object.values(accountsOf({ cloud, remote, hf })).flat()].find(item => item.id === current);
     if (!account) return void go('');
+    // Un compte connecté, déconnecté depuis sa page (ses boutons, ceux de sa fiche) : retour à la liste, comme Runware.
+    openedConnected ??= account.connected;
+    if (openedConnected && !account.connected && account.kind !== 'create') return void go('');
     const parts = [],
       end = [];
     let ficheRow = null;
@@ -863,15 +880,16 @@ export function setupCloudSettings({
       ficheRow = serviceFiche(account.service);
       const edit = ficheRow?.querySelector?.('.llm-edit'),
         remove = ficheRow?.querySelector?.('.llm-remove');
+      // (0.6.730) Son éditeur, dans sa sous-page de Moodix AI (avant : l'onglet seul, l'éditeur ouvert hors de vue).
       if (edit)
         end.push(
           button('Modifier', () => {
-            edit.click();
             onGo('ai');
+            if (!remoteUI?.openService?.(account.service.id)) edit.click();
           }, 'settings-head-button'),
         );
       if (remove) end.push(button('Retirer', () => remove.click(), 'settings-head-button'));
-    } else if (account.connected) end.push(button('Déconnecter', () => disconnect(account), 'settings-head-button'));
+    } else if (account.connected) end.push(button('Se déconnecter', () => disconnect(account), 'settings-head-button'));
     parts.push(head(account.name, { back: true, badge: 'COMPTE', end }), problem());
     if (accord && accord.account === account.cloud?.id) {
       parts.push(accordCard(account));
@@ -949,6 +967,57 @@ export function setupCloudSettings({
     fill(pages.account, parts);
   }
 
+  /** The line of the pages of « Vos comptes » (the one of « Vos LLM »): « 1 / 2 », Page précédente, Page suivante. */
+  function pager(shown, count) {
+    const line = node('div', 'llm-pages cloud-pages'),
+      turn = (step, label) => {
+        const go = button('', () => {
+          homeAt = shown + step;
+          homeTurned = true;
+          render();
+        }, 'llm-page-turn' + (step > 0 ? ' is-next' : ''), { label, title: label });
+        go.append(icon('chevron'));
+        go.disabled = working || shown + step < 0 || shown + step >= count;
+        return go;
+      };
+    const said = node('span', 'llm-page-count', `${shown + 1} / ${count}`);
+    said.setAttribute('aria-live', 'polite');
+    line.append(turn(-1, 'Page précédente'), said, turn(1, 'Page suivante'));
+    return line;
+  }
+  /**
+   * (0.6.731) As many accounts as the room of the page holds, measured once drawn (as « Vos LLM », app.js fitLLMList);
+   * drawn again only when that number changes. Nothing to measure out of sight, nor in a page without layout (tests).
+   */
+  function fitHome(again = false) {
+    const body = pages.home?.closest?.('.settings-body'),
+      rows = [...(pages.home?.querySelectorAll?.('.cloud-row[data-account]') ?? [])];
+    if (!body || !rows.length || !pages.home.getClientRects?.().length) return;
+    if (typeof getComputedStyle !== 'function') return;
+    const style = getComputedStyle(body),
+      inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+      foot = pages.home.querySelector('.cloud-pages'),
+      footHeight = foot ? foot.offsetHeight : 0,
+      line = rows[0].offsetHeight,
+      room = rows.reduce((sum, item) => sum + item.offsetHeight, 0) + footHeight + inner - pages.home.offsetHeight,
+      total = accountsOf({ cloud, remote, hf }).mine.length,
+      per = linesThatHold(total, room, line, footHeight || 36);
+    if (per !== homePer && !(per >= total && homePer >= total)) {
+      homePer = per >= total ? Infinity : per;
+      renderHome();
+      // Measured once more with the line of the pages in place (its height, the room it leaves).
+      if (!again) fitHome(true);
+    }
+    if (again) return;
+    // (0.6.732) What the measure misses (a margin, a line that wraps once narrower): one account less while it scrolls.
+    for (let left = 12; left > 0 && body.scrollHeight > body.clientHeight + 1; left--) {
+      const shown = pages.home.querySelectorAll('.cloud-row[data-account]').length;
+      if (shown <= 1) break;
+      homePer = shown - 1;
+      renderHome();
+    }
+  }
+
   // ------------------------------------------------------------------ navigation
   /** Ce qui reconnaît un contrôle d'un dessin à l'autre : son nom (le focus du clavier y reste). */
   const keyOf = element => {
@@ -961,7 +1030,10 @@ export function setupCloudSettings({
       held = active && Object.values(pages).some(box => box?.contains?.(active)) ? keyOf(active) : '';
     if (page === 'account') renderAccount();
     else if (page === 'add') renderAdd();
-    else renderHome();
+    else {
+      renderHome();
+      fitHome();
+    }
     if (!held) return;
     const box = page === 'account' ? pages.account : page === 'add' ? pages.add : pages.home;
     [...(box.querySelectorAll?.('button, input, a[href]') ?? [])].find(item => keyOf(item) === held)?.focus?.();
@@ -983,6 +1055,7 @@ export function setupCloudSettings({
   }
   function openAccount(id, key = false) {
     current = id;
+    openedConnected = null;
     said.delete(id);
     accord = null;
     page = 'account';
@@ -992,15 +1065,57 @@ export function setupCloudSettings({
     render();
   }
 
+  /**
+   * (0.6.730) A connection of Moodix AI changed (a key kept, an account left, another LLM chosen, from here or from
+   * Moodix AI): its accounts drawn again from what it holds now, then the accounts of the server read again (an
+   * account that also creates follows its key), while the tab is shown.
+   */
+  function changed() {
+    if (!visible()) return;
+    remote = remoteUI?.view?.() ?? remote;
+    render();
+    void load().catch(() => {});
+  }
+
   return {
     load,
     amount,
     render,
+    changed,
     go,
+    /**
+     * (0.6.731) A place found by the search of the settings: 'home', 'add', 'spending' (the first account that
+     * spends), 'creations' (the first that creates), 'token' (Hugging Face), 'data' (the first with « Vos données »).
+     * None connected for it: the list, or « Ajouter un compte ». The focus on « ‹ Cloud » or in the list.
+     */
+    async reveal(kind) {
+      if (!cloud) await load().catch(() => null);
+      const { mine } = accountsOf({ cloud, remote, hf }),
+        first = test => mine.find(account => account.cloud && test(account.cloud));
+      const account =
+        kind === 'token'
+          ? { id: 'huggingface' }
+          : kind === 'spending'
+            ? first(() => true)
+            : kind === 'creations'
+              ? first(() => true)
+              : kind === 'data'
+                ? first(given => (given.privacy ?? []).length)
+                : null;
+      if (account) {
+        openAccount(account.id, kind === 'token' && !hf);
+        if (!(kind === 'token' && !hf)) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
+      } else go(kind === 'add' || (kind !== 'home' && !mine.length) ? 'add' : '');
+      return page;
+    },
+    /** (0.6.731) The window resized: « Vos comptes » holds as many accounts as its room. */
+    fit: () => visible() && page === '' && fitHome(),
     /** La page d'un compte (« Réglages » d'un LLM cloud, depuis Moodix AI) ; les comptes lus d'abord s'il le faut. */
     async open(id, key = false) {
       if (!cloud) await load().catch(() => null);
       openAccount(id, key);
+      // (0.6.730) Venu d'un autre onglet : le focus sur « ‹ Cloud », comme une sous-page ouverte ici.
+      if (!key) pages.account?.querySelector?.('[data-settings-back]')?.focus?.();
     },
     /** La sous-page montrée : '' (la liste), 'account', 'add'. */
     page: () => page,

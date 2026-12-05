@@ -43,9 +43,6 @@ export function setupModelsUI(kit) {
     // The model whose page is open (its id), and whether its versions are shown in its place.
     opened = '',
     versions = false,
-    // What is typed of a token (the page drawn again keeps it), and its field.
-    tokenDraft = '',
-    tokenField = null,
     // A chip being dragged: its model.
     dragged = '',
     // (0.6.683) The accounts that create, and the catalogue of each (null: it could not be read).
@@ -703,53 +700,26 @@ export function setupModelsUI(kit) {
     } else if (action) row.append(action);
     return row;
   }
-  /** Step 1 without the connection in one click: the token of a Hugging Face account, pasted here. */
+  /**
+   * Step 1 without the connection in one click: the token of a Hugging Face account. (0.6.730) It is typed in one place
+   * only, the page of Hugging Face in Paramètres › Cloud (« Coller un jeton » leads there, its field ready); its state
+   * is the same everywhere (GET /api/downloads, `hasToken`).
+   */
   function tokenStep(hasToken) {
     const holder = node('div', 'mx-token'),
-      field = node('input'),
-      keep = button('Enregistrer', () => save(), 'mx-btn is-accent'),
-      ready = () => {
-        keep.disabled = !tokenDraft.trim();
-        keep.title = keep.disabled ? 'Collez d’abord votre jeton.' : '';
-      },
-      focused = Boolean(tokenField) && globalThis.document?.activeElement === tokenField;
-    async function save() {
-      const token = tokenDraft.trim();
-      if (!token) return;
-      keep.disabled = true;
-      const kept = await kit.saveToken(token);
-      if (kept) tokenDraft = '';
-      else ready();
-    }
-    field.type = 'password';
-    field.id = 'model-hf-token';
-    field.placeholder = 'hf_…';
-    field.autocomplete = 'off';
-    field.spellcheck = false;
-    field.value = tokenDraft;
-    field.setAttribute('aria-label', 'Jeton Hugging Face');
-    field.oninput = () => {
-      tokenDraft = field.value;
-      ready();
-    };
-    field.onkeydown = event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault?.();
-      void save();
-    };
-    field.dataset.nativeControl = keep.dataset.nativeControl = 'true';
-    tokenField = field;
-    if (focused) queueMicrotask(() => field.focus());
-    ready();
+      paste = button('Coller un jeton', () => kit.goToken(), 'mx-btn is-accent');
+    paste.id = 'model-hf-token';
+    paste.title = 'Dans l’onglet Cloud, Hugging Face : le seul endroit où il se colle.';
+    paste.dataset.nativeControl = 'true';
     const make = outLink('Créer un jeton', TOKENS, 'mx-btn is-text');
     make.title = 'Sur huggingface.co, avec votre compte (gratuit) : un jeton de lecture suffit.';
-    holder.append(make, field, keep);
+    holder.append(make, paste);
     return step(
       1,
       'Votre compte Hugging Face',
       hasToken
         ? 'Son jeton est sur cet ordinateur, pour tous les modèles.'
-        : 'Créez un jeton de lecture sur votre compte (gratuit), puis collez-le ici. Une seule fois.',
+        : 'Créez un jeton de lecture sur votre compte (gratuit), puis collez-le. Une seule fois.',
       hasToken ? null : holder,
       hasToken ? 'done' : '',
     );
@@ -1089,8 +1059,6 @@ export function setupModelsUI(kit) {
     reset() {
       opened = '';
       versions = false;
-      tokenDraft = '';
-      tokenField = null;
     },
     tableData: () => capabilities,
   };

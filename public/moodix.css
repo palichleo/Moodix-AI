@@ -790,10 +790,6 @@ fieldset {
   background: var(--surface-raised);
 }
 
-.history-settings {
-  border-top: 1px solid var(--line);
-  padding: 18px 0 12px;
-}
 .history-toggle {
   display: flex;
   align-items: center;
@@ -806,21 +802,7 @@ fieldset {
   width: 16px;
   height: 16px;
 }
-.history-settings p {
-  color: var(--muted);
-  font-size: var(--size-1);
-  line-height: 1.7;
-}
 
-.history-settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.history-settings-row .history-toggle {
-  min-width: 0;
-}
 .history-toggle input {
   flex-shrink: 0;
 }
@@ -840,13 +822,6 @@ fieldset {
    when it went, « Restaurer » and « Supprimer définitivement ». */
 .history-trash {
   margin-top: 16px;
-}
-.history-settings .history-trash-label,
-.history-settings .history-trash-empty {
-  margin: 0 0 6px;
-}
-.history-trash-label {
-  color: var(--text-2);
 }
 .history-trash-list {
   display: grid;
@@ -1941,11 +1916,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   z-index: 4;
   margin: 0;
 }
-.settings-block .history-settings {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
 .settings-block .runtime-status {
   margin: 0;
   padding: 0;
@@ -2585,11 +2555,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
 #settings-form .settings-search {
   justify-self: end;
 }
-#settings .settings-frame {
-  flex: 1;
-  min-height: 0;
-  grid-template-columns: 200px minmax(0, 1fr);
-}
 #settings .settings-tabs {
   display: flex;
   flex-direction: column;
@@ -2682,11 +2647,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   max-height: 360px;
 }
 
-/* Update tab: Atelier's version and update, then the versions of what it runs on. */
-
-#settings .update-settings:has(#settings-update-install:not([hidden])) {
-  border-color: var(--update-line);
-}
 
 .components-list {
   display: grid;
@@ -2724,26 +2684,7 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   color: var(--muted);
   font-size: var(--size-1);
 }
-.component-version {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: var(--size-1);
-  color: var(--ink);
-}
-.component-state {
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  color: var(--muted);
-  font-size: var(--size-1);
-  white-space: nowrap;
-}
-.component-row[data-state='missing'] .component-state,
-.component-row[data-state='error'] .component-state {
-  color: var(--warning);
-  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
-}
-.component-row[data-state='off'] .component-name strong,
-.component-row[data-state='off'] .component-version {
+.component-row[data-state='off'] .component-name strong {
   color: var(--muted);
 }
 #settings #components-status {
@@ -2779,34 +2720,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   padding-right: 30px;
 }
 
-/* The Hugging Face token: one field, never filled back. */
-.token-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.token-row input {
-  flex: 1;
-  min-width: 0;
-  min-height: 34px;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--size-1);
-}
-.token-row input:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-#settings .token-row button {
-  min-height: 34px;
-  padding: 6px 12px;
-  font-size: var(--size-1);
-  white-space: nowrap;
-}
 #settings #hf-token-status {
   margin: 8px 0 0;
 }
@@ -2874,10 +2787,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
       'search search';
     gap: 10px;
     padding: 12px 14px;
-  }
-  #settings .settings-frame {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
   }
   #settings .settings-tabs {
     overflow-y: hidden;
@@ -6264,41 +6173,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   opacity: 0.8;
 }
 
-/* Under the llama.cpp row of the components: the official build for this computer. */
-.llama-install {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-.llama-install-text {
-  flex: 1;
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--size-1);
-  line-height: 1.4;
-}
-.llama-install-go {
-  flex: none;
-  min-height: 30px;
-  padding: 0 12px;
-  font-size: var(--size-1);
-}
-.llama-install-own {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: var(--size-1);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.llama-install-own:hover {
-  color: var(--ink);
-}
 /* The llama.cpp row takes the whole width: its line under it has room. */
 .component-row[data-id='llama'] {
   grid-column: 1 / -1;
@@ -14214,24 +14088,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border-color: rgba(238, 232, 222, 0.32);
   background: rgba(238, 232, 222, 0.05);
 }
-.settings-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 0;
-  padding: 6px 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-}
-.settings-add svg {
-  width: 13px;
-  height: 13px;
-}
-.settings-add:disabled {
-  opacity: 0.5;
-}
 /* Choices of several options: the same small group as the Studio. */
 .settings-segments {
   display: inline-flex;
@@ -14339,7 +14195,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
   color: var(--text-2);
-  font: 400 9.5px/1.2 var(--font-mono);
+  font: 400 var(--size-label)/1.2 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   vertical-align: 1px;
@@ -14360,7 +14216,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   gap: 7px;
   margin: var(--set-group) 4px 6px auto;
   color: var(--text-3);
-  font: 400 10px/22px var(--font-mono);
+  font: 400 var(--size-label)/22px var(--font-mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -14393,7 +14249,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .live-tile-name {
   margin-bottom: 5px !important;
   color: var(--text-3);
-  font: 400 9.5px/1.2 var(--font-mono);
+  font: 400 var(--size-label)/1.2 var(--font-mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -14492,7 +14348,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   justify-content: space-between;
   margin: 5px 0 0;
   color: var(--text-4);
-  font: 400 10px/1 var(--font-mono);
+  font: 400 var(--size-label)/1 var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -15118,7 +14974,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 /* (0.6.650) Dans une carte : des lignes de 44 px (36 sous 760 px de haut), leur nom en 14 px, la phrase grise en
    12,5 ; un filet entre deux. Les interrupteurs arrondis de la maquette, l'accent quand ils sont allumés ; les
    boutons d'une ligne en 32 px. */
-#settings .settings-card :is(.settings-row, .history-toggle, .history-settings-row) {
+#settings .settings-card :is(.settings-row, .history-toggle) {
   min-height: var(--set-row);
 }
 #settings .settings-card .settings-row + .settings-row,
@@ -15211,7 +15067,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .settings-found-path {
   margin-bottom: 3px;
   color: var(--text-3);
-  font: 400 10px/1.2 var(--font-mono);
+  font: 400 var(--size-label)/1.2 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -15544,11 +15400,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 15px;
   height: 15px;
 }
-.llm-adds {
-  display: flex;
-  gap: 24px;
-  padding: 10px 14px 0;
-}
 /* The editor of a LLM opens under the list (Modifier, Ajouter un LLM local): no « Chemins » to click. */
 #settings .model-paths > summary {
   display: none;
@@ -15561,7 +15412,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 
 /* Moteur et calcul in lines (capture 41): the name at the left, its setting at the right. */
-#settings :is(.engine-row, .token-field, .compute-field) {
+#settings :is(.token-field, .compute-field) {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -15570,15 +15421,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 52px;
   margin: 0;
 }
-#settings :is(.engine-row, .token-field, .compute-field) > label,
+#settings :is(.token-field, .compute-field) > label,
 #settings .token-title label {
   margin: 0;
   color: var(--text-1);
   font: 400 15px/1.3 var(--font-ui);
-}
-#settings .engine-row .path-input {
-  flex: 0 1 380px;
-  min-width: 0;
 }
 #settings .token-settings {
   display: grid;
@@ -16138,71 +15985,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   font-family: var(--font-ui);
 }
 
-/* Mise à jour (16/11, capture 48): « Version installée » and when it was looked for under it, the
-   number in mono at the right; a version waiting in a frame (a dot of accent, Installer). The
-   sentence of a component goes to the line rather than being cut. */
-.update-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  min-height: 52px;
-}
-.update-row-name {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
-}
-.update-row-name small {
-  color: var(--text-3);
-  font-size: 13px;
-}
-.update-version {
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-mono);
-}
-.update-offer {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-top: 6px;
-  padding: 14px 16px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 12px;
-  background: rgba(238, 232, 222, 0.04);
-}
-.update-offer-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.update-offer-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.update-offer-text p {
-  margin: 0;
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
-}
-.update-offer-text small {
-  color: var(--text-3);
-  font-size: 13px;
-  line-height: 1.4;
-}
-#settings .update-offer #settings-update-install {
-  flex: none;
-  min-height: 38px;
-  padding: 0 18px;
-  border-radius: 10px;
-}
 .component-detail {
   overflow: visible;
   white-space: normal;
@@ -16967,22 +16749,14 @@ body[data-setup='open'] :is(#top, .workspace) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.fl .room-choice,
 .fl .watermark-choice {
   gap: 6px;
   min-width: 0;
   color: var(--grey-1);
   font-size: 13px;
 }
-.fl .room-choice[aria-checked='true'],
 .fl .watermark-choice[aria-checked='true'] {
   color: var(--text-1);
-}
-.fl .room-swatch {
-  width: 100%;
-  height: 44px;
-  box-sizing: border-box;
-  border-radius: 8px;
 }
 .fl .watermark-frame {
   --s: 50px;
@@ -19102,39 +18876,12 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 #settings .models-page #workflow-list {
   display: block;
 }
-.model-group {
-  padding: 18px 0 10px;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-}
-.model-group:first-child {
-  padding-top: 2px;
-  border-top: 0;
-}
 .model-group-title {
   margin: 0 0 12px 12px;
   color: var(--text-3);
   font: 500 var(--size-label)/1 var(--font-ui);
   letter-spacing: 0.3em;
   text-transform: uppercase;
-}
-/* 0.6.130 (maquette M1). « Proposé à Moodix AI » sur chaque ligne : sa colonne, nommée une fois en
-   tête de la liste, entre la version et « Réglages ». */
-.model-group-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-#settings .model-ai-head {
-  width: 74px;
-  /* « Réglages » (32), le chevron (28), leurs deux écarts (8) et la marge de la ligne (4). */
-  margin: 0 80px 12px 0;
-  color: var(--text-2);
-  /* Écrit comme le titre d'un groupe. */
-  font: 500 var(--size-label) / 1 var(--font-ui);
-  letter-spacing: 0.3em;
-  text-align: center;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 #settings .model-ai {
   justify-content: center;
@@ -19143,90 +18890,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 }
 #settings .model-ai[data-held='true'] {
   opacity: 0.35;
-}
-.model-line {
-  border-radius: 12px;
-}
-.model-line[data-open] {
-  background: rgba(238, 232, 222, 0.04);
-}
-.model-row {
-  display: grid;
-  grid-template-columns: 194px minmax(0, 1fr) auto 74px 32px 28px;
-  align-items: center;
-  column-gap: 8px;
-  height: 46px;
-  padding: 0 4px 0 12px;
-  border-radius: 12px;
-}
-.model-line:not([data-open]) > .model-row:hover {
-  background: rgba(238, 232, 222, 0.04);
-}
-.model-name {
-  overflow: hidden;
-  color: var(--text-1);
-  font: 400 15px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-about {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.model-does,
-.model-note {
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 14px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-note {
-  font-size: 12px;
-}
-.model-note.is-warning {
-  color: var(--warning);
-}
-.model-line[data-state='unavailable'] :is(.model-name, .model-does, .model-version) {
-  opacity: 0.5;
-}
-.model-side {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-  padding-right: 6px;
-}
-.model-version,
-.model-version-data,
-.model-progress-text {
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-/* The advance of a download, under the description: a fine trait, what came and the time left. */
-.model-progress-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.model-progress {
-  flex: 0 1 240px;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 1px;
-  background: rgba(238, 232, 222, 0.14);
-}
-.model-progress > span {
-  display: block;
-  height: 100%;
-  border-radius: 1px;
-  background: var(--text-1);
-  transition: width 0.4s linear;
 }
 #settings .model-download {
   display: inline-flex;
@@ -19254,110 +18917,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
 }
-/* « Réglages », just before the chevron: there under the pointer, at the keys, and on a line unfolded. */
-#settings .model-settings,
-#settings .model-chevron {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-3);
-}
-#settings .model-settings {
-  opacity: 0;
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-}
-#settings .model-row:is(:hover, :focus-within) > .model-settings,
-#settings .model-line[data-open] > .model-row > .model-settings,
-#settings .model-version-row > .model-settings {
-  opacity: 1;
-}
-#settings .model-settings svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-#settings .model-chevron {
-  width: 28px;
-}
-#settings .model-chevron svg {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.16s ease;
-}
-#settings .model-chevron[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
-#settings .model-chevron:hover {
-  color: var(--text-1);
-}
 /* The versions of a model, unfolded: aligned on its description. */
 .model-versions {
   display: grid;
   gap: 2px;
   padding: 0 4px 12px 194px;
-}
-#settings .model-version-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 0;
-  width: 100%;
-  min-height: 0;
-  height: 36px;
-  margin: 0;
-  padding: 0 10px 0 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2, var(--text-3));
-  font: 400 14.5px/1.2 var(--font-ui);
-  text-align: left;
-}
-#settings button.model-version-row:hover:not(:disabled) {
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-1);
-}
-#settings .model-version-row[data-used] {
-  color: var(--text-1);
-}
-.model-version-row[data-used]::before {
-  content: '';
-  position: absolute;
-  left: -4px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-1);
-  transform: translateY(-50%);
-}
-.model-version-row[data-unavailable] {
-  opacity: 0.5;
-}
-.model-version-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-version-used {
-  color: var(--text-1);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
-.model-version-row:not([data-used]) > .model-version-used {
-  color: var(--text-3);
 }
 #settings .model-reset {
   justify-self: start;
@@ -19379,15 +18943,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   align-items: center;
   justify-content: flex-end;
   gap: 14px;
-}
-/* (0.6.509) The Hugging Face account a download asks for, in that place (maquette A du 27/11): three numbered
-   steps, each with its address in mono, the field of the token under the last. */
-.model-account > .license-block {
-  padding: 2px 0 2px 12px;
-  border-left: 2px solid var(--accent);
-}
-.model-account .license-head {
-  color: var(--text-1);
 }
 .account-lead {
   margin: 0 0 10px;
@@ -19434,14 +18989,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 .account-steps a:hover {
   color: var(--text-1);
 }
-.account-steps .token-row {
-  grid-column: 2 / 4;
-  margin-top: 2px;
-}
-.account-steps .token-row input {
-  max-width: 320px;
-  font: 400 13px/1.3 var(--font-mono);
-}
 .account-note {
   margin: 10px 0 0;
   color: var(--text-2);
@@ -19469,7 +19016,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   color: var(--text-1);
   font: 400 15px/1.2 var(--font-ui);
 }
-#settings .models-file-row :is(.path-input, .token-row) {
+#settings .models-file-row .path-input {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -19491,123 +19038,13 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   margin: 0 4px 0 12px;
   text-align: right;
 }
-/* 0.6.125. A row that carries its own « Réglages » (a model of several workflows) has a fourth
-   column for it: with three, the button fell under the name and over the next row. */
-#settings .model-version-row.has-settings {
-  grid-template-columns: 180px minmax(0, 1fr) auto 32px;
-  column-gap: 8px;
-  padding-right: 4px;
-}
-/* Two models unfolded one under the other: a gap between their blocks, which touched. */
-.model-line[data-open] + .model-line[data-open] {
-  margin-top: 6px;
-}
 @media (max-width: 1320px) {
-  .model-row {
-    grid-template-columns: 170px minmax(0, 1fr) auto 74px 32px 28px;
-  }
   .model-versions {
     padding-left: 170px;
   }
   .model-license {
     padding-left: 182px;
   }
-  #settings .model-version-row {
-    grid-template-columns: 150px minmax(0, 1fr) auto;
-  }
-  #settings .model-version-row.has-settings {
-    grid-template-columns: 150px minmax(0, 1fr) auto 32px;
-  }
-}
-/* (0.6.481) 27/11. A model made of several (MiniMax H3: Omni, De base, pi H3): its line opens at a click anywhere
-   on it, and each of them has its row, its own « Télécharger », « Proposé à Moodix AI » and « Réglages » in the
-   columns of those of a line. Each box stands apart from the others: a gap between all of them, a thin line round
-   the one that is open (his capture 2: a line under the pointer, under an open one, ran into it). */
-#settings .model-row {
-  cursor: pointer;
-}
-.model-line + .model-line {
-  margin-top: 4px;
-}
-.model-line + .model-line[data-open],
-.model-line[data-open] + .model-line,
-.model-line[data-open] + .model-line[data-open] {
-  margin-top: 10px;
-}
-.model-line[data-open] {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-}
-.model-line[data-open] > .model-row:hover {
-  background: rgba(238, 232, 222, 0.035);
-}
-.model-line > .model-row:active:not(:has(:is(button, input, label):active)) {
-  background: rgba(238, 232, 222, 0.08);
-}
-.model-row:has(> .model-chevron:focus-visible) {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.28);
-}
-#settings .model-section > .model-row > .model-chevron {
-  grid-column: 6;
-}
-/* Its models, under its description, a thin line between them and its own. */
-.model-parts {
-  display: grid;
-  gap: 2px;
-  margin: 0 4px 0 206px;
-  padding: 6px 0 10px;
-  border-top: 1px solid rgba(238, 232, 222, 0.08);
-}
-/* (Its name in 128 px: « Image vers vidéo » takes 105, and what follows it, « 4 étapes » 66, keeps its room beside
-   « Télécharger · 21,6 Go » in the 556 px of the list, as measured in the page.) */
-.model-part {
-  position: relative;
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr) auto 74px 32px 28px;
-  align-items: center;
-  column-gap: 8px;
-  height: 40px;
-  padding-left: 8px;
-  border-radius: 8px;
-}
-.model-part:hover {
-  background: rgba(238, 232, 222, 0.045);
-}
-/* (Both cut with « … » when too long, in lines as tall as their accents: at 1, `overflow` cut the É of
-   « 8 ÉTAPES ».) */
-.model-part-name {
-  overflow: hidden;
-  color: var(--text-1);
-  font: 400 14.5px/1.5 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-part:is([data-kind='other'], [data-kind='absent']) > .model-part-name {
-  color: var(--text-2, var(--text-3));
-}
-.model-part > .model-version-data {
-  min-width: 0;
-  overflow: hidden;
-  line-height: 1.6;
-  text-overflow: ellipsis;
-}
-.model-part[data-unavailable] > :is(.model-part-name, .model-version-data) {
-  opacity: 0.5;
-}
-/* The version its model makes with: the dot of before, left of its name. */
-.model-part[data-used]::before {
-  content: '';
-  position: absolute;
-  left: -8px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-1);
-  transform: translateY(-50%);
-}
-#settings .model-part .model-download {
-  height: 32px;
-  padding: 0 10px;
 }
 #settings .model-use {
   margin: 0;
@@ -19618,23 +19055,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 #settings .model-use:hover:enabled {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-#settings .model-part > .model-settings {
-  opacity: 1;
-}
-#settings .model-part > .model-settings[data-unavailable='true'] {
-  opacity: 0.35;
-}
-#settings .model-parts > .model-reset {
-  margin-left: 8px;
-}
-.model-parts > .model-license {
-  padding: 2px 4px 10px 8px;
-}
-@media (max-width: 1320px) {
-  .model-parts {
-    margin-left: 182px;
-  }
 }
 /* ------------------------------------------------------------- Réglages d'un modèle (0.6.128) */
 /* Maquette v2 du 19/11 (claude_design/maquettes-reglages-modele/v2), dans la direction de la page
@@ -28905,6 +28325,24 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   align-items: center;
   gap: 8px;
 }
+/* (0.6.730) The buttons of the card of an account, at the head of its page: those of every head of a sub-page. */
+#settings .cloud-head .provider-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+  text-decoration: none;
+}
+#settings .cloud-head .provider-actions :is(button:hover:enabled, a:hover) {
+  background: var(--set-pick);
+}
 #settings .cloud-icon-button {
   display: inline-grid;
   place-items: center;
@@ -29466,7 +28904,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   flex: 0 1 560px;
   min-width: 0;
 }
-#settings :is(.llm-file-row, .llm-engine, .api-editor) .path-input input,
+#settings :is(.llm-file-row, .api-editor) .path-input input,
 #settings .llm-file-row .llm-name-input,
 #settings .api-editor input:not([type='checkbox']),
 #settings .api-editor select {
@@ -29481,7 +28919,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-2);
   font: 400 12px/1 var(--font-mono);
 }
-#settings :is(.llm-file-row, .llm-engine, .api-editor) .path-input input {
+#settings :is(.llm-file-row, .api-editor) .path-input input {
   flex: 1 1 auto;
   text-align: right;
 }
@@ -29490,22 +28928,12 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-1);
   font: 400 13.5px/1 var(--font-ui);
 }
-#settings :is(.llm-file-row, .llm-engine, .api-editor, .llm-add-ways) .secondary {
+#settings :is(.llm-file-row, .api-editor, .llm-add-ways) .secondary {
   flex: none;
   min-height: 0;
   height: 30px;
   padding: 0 11px;
   font-size: 13px;
-}
-#settings .llm-engine {
-  margin-top: 8px;
-}
-#settings .llm-engine .path-input {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 0 1 520px;
-  min-width: 0;
 }
 #settings .llm-compute .compute-field {
   margin: 0;
@@ -29519,10 +28947,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-add-ways .secondary svg {
   width: 14px;
   height: 14px;
-}
-#settings .llm-add-accounts {
-  display: flex;
-  gap: 8px;
 }
 #settings .llm-add-ways .settings-row-name {
   flex: 1 1 auto;
@@ -29636,13 +29060,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-advice-error {
   margin: 10px 0 0;
 }
-/* Les comptes et le serveur à une adresse. */
-#settings .llm-accounts-list .llm-row.is-provider {
-  padding: 0;
-}
-#settings .llm-accounts-list .llm-row + .llm-row {
-  border-top: 1px solid var(--set-rule);
-}
+/* Le serveur à une adresse. */
 #settings .api-editor fieldset {
   min-width: 0;
   margin: 0;
@@ -29927,11 +29345,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-width: 0;
   min-height: 34px;
   overflow: hidden;
-}
-#settings .mx-chips.mx-wrap {
-  flex-wrap: wrap;
-  padding: 2px 0 12px;
-  overflow: visible;
 }
 #settings .mx-default {
   margin: 0 -4px;
@@ -30358,16 +29771,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-#settings .mx-get-foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
-}
-#settings .mx-get-foot .mx-sub {
-  flex: 1;
-  margin: 0;
-}
 #settings .mx-progress {
   display: flex;
   flex: none;
@@ -30439,9 +29842,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   /* (La phrase de chaque étape, en bulle : la page tient à 1158 × 675.) */
   #settings .mx-step .mx-sub {
     display: none;
-  }
-  #settings .mx-get-foot {
-    margin-top: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

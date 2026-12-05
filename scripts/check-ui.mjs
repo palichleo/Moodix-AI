@@ -5139,6 +5139,9 @@ try {
    */
   const FRAME_PAGES = [
     ['generation', ''],
+    // (0.6.731) Every page there is without an account (Moodix AI has its own step).
+    ['workflows', ''],
+    ['workflows', 'ajouter'],
     ['workflows', 'localiser'],
     ['cloud', ''],
     ['interface', ''],
@@ -5175,6 +5178,16 @@ try {
             rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
         })()`), { within: 1500 });
+    // (0.6.731) The places of Cloud are found without any account, its pages not drawn yet (index.html,
+    // data-settings-cloud): « plafond » finds its spending, « jeton » the token of Hugging Face there too.
+    await run('Paramètres : « plafond » et « jeton » trouvent Cloud sans compte', async () => {
+      await search('plafond');
+      const spending = await js(`${found}.map(row => row.querySelector('.settings-found-path').textContent).join('|')`);
+      await search('jeton');
+      return spending === 'Cloud › Un compte › Dépenses';
+    }, () =>
+      js(`${found}.map(row => row.querySelector('.settings-found-path').textContent).includes('Cloud › Hugging Face')`),
+      { within: 1500 });
     await run('Paramètres : « Ouvrir » mène au moteur llama.cpp, dans Application › Ordinateur et moteurs', async () => {
       // Its field takes the focus once the settings are read (locked while they load, as the engine's settings).
       await until(() => js(`document.getElementById('engine-fields').disabled === false`), 8000);
@@ -5327,6 +5340,18 @@ try {
     }, () =>
       js(`document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
         document.activeElement?.dataset.settingsOpen === 'journaux' && document.activeElement.closest('[data-settings-page="systeme"]')`), { within: 1500 });
+    // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
+    // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
+    await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
+      await key('Escape', 'Escape', 27);
+      await wait(100);
+      if (await js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`))
+        await key('Escape', 'Escape', 27);
+      return true;
+    }, () =>
+      js(`document.getElementById('settings').open &&
+        document.getElementById('settings-panel-application').dataset.page === '' &&
+        document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
   }
   /**
    * (0.6.664) Génération, the groups of the maquette with the words and bubbles of the application; the two settings
@@ -6457,22 +6482,28 @@ try {
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
         document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
     })()`), { within: 2500 });
-  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => click('#llm-list > .llm-row button.llm-settings'), () =>
+  await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>
     js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0 &&
       document.querySelectorAll('#compute-segments > [role="radio"]').length === 3 && !document.getElementById('context-size').disabled &&
       document.getElementById('llm-stop').hidden &&
       document.activeElement?.matches('[data-settings-back]')`), { within: 2500 });
-  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
-    js(aiPage('')), { within: 2000 });
+  // (0.6.732) The focus back on the icon Réglages of its line, as on any button that opened a sub-page.
+  await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet, le focus sur Réglages', () =>
+    click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
+    js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
   await run('Moodix AI : Ajouter un LLM, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
     js(`${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
-      ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral', 'add-api'].every(id => document.getElementById(id)) &&
+      ['llm-add-account', 'add-api'].every(id => document.getElementById(id)) &&
+      document.getElementById('llm-add-mine-row').hidden && !document.querySelector('#llm-accounts > .llm-row') &&
       /LLMs\\W*$/.test(document.getElementById('llm-home').textContent)`), { within: 2500 });
-  await run('Moodix AI : un compte, ses fiches de connexion', () => click('#llm-add-claude'), () =>
-    js(`${aiPage('compte')} && document.querySelectorAll('#llm-accounts > .llm-row').length === 3 &&
-      !/@/.test(document.getElementById('llm-accounts').textContent)`), { within: 2500 });
+  // (0.6.730) An account is connected in Paramètres › Cloud alone: « Ajouter un compte » leads to its page there.
+  await run('Moodix AI : « Ajouter un compte » mène à Cloud › Ajouter un compte', () => click('#llm-add-account'), () =>
+    js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'cloud' &&
+      document.getElementById('settings-panel-cloud').dataset.page === 'add' &&
+      /ChatGPT/.test(document.getElementById('cloud-add').textContent) &&
+      document.activeElement?.matches('#cloud-add [data-settings-back]')`), { within: 2500 });
   await run('Moodix AI : un serveur à une adresse, sa liste habillée', async () => {
-    await click('#settings-panel-ai [data-settings-page="compte"] [data-settings-back]');
+    await click('#settings-tab-ai');
     await click('#llm-add-open');
     return click('#add-api');
   }, () => js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
@@ -6482,7 +6513,6 @@ try {
     ['', ''],
     ['llm', `document.querySelector('#llm-list > .llm-row button.llm-settings').click();`],
     ['ajout', `document.getElementById('llm-add-open').click();`],
-    ['compte', `document.getElementById('llm-add-open').click(); document.getElementById('llm-add-chatgpt').click();`],
     ['adresse', `document.getElementById('llm-add-open').click(); document.getElementById('add-api').click();`],
     ['dictee', `document.getElementById('dictation-open').click();`],
   ];
@@ -6664,7 +6694,9 @@ try {
         field = document.getElementById('model-hf-token'), get = body.querySelector('.model-download'),
         small = [...body.querySelectorAll('.mx-name, .mx-sub, button, a, input')].filter(item => parseFloat(getComputedStyle(item).fontSize) < 12);
       return document.getElementById('model-page-title').textContent === 'LTX 2.5' && steps.length === 3 &&
-        steps.map(step => step.dataset.state).join('|') === '|waiting|waiting' && field?.type === 'password' &&
+        steps.map(step => step.dataset.state).join('|') === '|waiting|waiting' &&
+        field?.tagName === 'BUTTON' && field.textContent === 'Coller un jeton' &&
+        !body.querySelector('input[type="password"]') &&
         Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && get.disabled &&
         Boolean(steps[1].querySelector('a[target="_blank"]')) && !small.length && ${fits};
     })()`), { within: 2500 });

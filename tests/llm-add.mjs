@@ -132,19 +132,19 @@ test('a llama.cpp too old: « Mettre à jour llama.cpp » in the place of « Té
   assert.ok(asked.includes('llama/install'));
 });
 
-test('the accounts lead to their cards, Mistral to a server at its address', () => {
+test('an account is added in Paramètres › Cloud alone: « Ajouter un compte » leads there (0.6.730)', () => {
   const page = fakePage(),
-    accounts = [],
-    addresses = [];
+    asked = [];
   setupLlmAdd({
     ...page,
     api: async () => Response.json({ advice: null }),
-    onAccount: id => accounts.push(id),
-    onAddress: preset => addresses.push(preset),
+    onAddAccount: () => asked.push('cloud-add'),
   });
-  for (const id of ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral']) page.$(id).onclick();
-  assert.deepEqual(accounts, ['chatgpt', 'claude', 'openrouter']);
-  assert.deepEqual(addresses, ['mistral']);
+  page.$('llm-add-account').onclick();
+  assert.deepEqual(asked, ['cloud-add']);
+  // No button of its own for an account any more: no key is typed in Moodix AI.
+  for (const id of ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral'])
+    assert.equal(page.$(id).onclick, undefined);
 });
 
 test('the line of the dictation: its settings in a few words, before its model what is left to download', () => {

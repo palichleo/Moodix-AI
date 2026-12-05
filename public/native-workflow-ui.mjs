@@ -103,15 +103,14 @@ export function setupNativeWorkflows(options) {
       node,
       notice,
       onSettingsBusyChange = () => {},
-      // (0.6.509) A Hugging Face token was saved from the line of a model: said to the field of « Fichiers »
-      // and to the cards that wait for it.
-      onToken = () => {},
       // A help bubble whose text changed while it may be shown.
       onHelpChange = () => {},
       // (0.6.680) A page of the tab « Modèles » to show ('' : the table; 'modele', 'ajouter', 'localiser').
       onShowPage = () => {},
       // (0.6.683) « Ajouter un compte »: the tab of the accounts.
       onGoAccounts = () => {},
+      // (0.6.730) « Coller un jeton »: the page of Hugging Face in Paramètres › Cloud, the one field of the token.
+      onGoToken = () => {},
     } = options,
     $ = id => document.getElementById(id);
   const runtime = setupGenerationRuntime(options);
@@ -178,9 +177,8 @@ export function setupNativeWorkflows(options) {
     licenseAsked = '',
     confirmFocus = null,
     // (0.6.509) The download whose Hugging Face account is asked for (0.6.683: step 1 of the page of its model,
-    // models-ui.mjs, which keeps what is typed of it); what the field of before kept.
+    // models-ui.mjs; 0.6.730: its token pasted in Paramètres › Cloud).
     tokenAsked = '',
-    tokenDraft = '',
     // (0.6.102) A workflow saved, set back, deleted or shown again since the settings opened: the
     // Studio reads its tools again once they close (takeChanges, app.js).
     changedWorkflows = false;
@@ -391,7 +389,7 @@ export function setupNativeWorkflows(options) {
     try {
       importStatus('');
       licenseAsked = '';
-      tokenAsked = tokenDraft = '';
+      tokenAsked = '';
       speed = 0;
       sampled = null;
       downloads.job = await (await api('downloads/start', { id: record.id, ...(accepted ? { accepted: true } : {}) })).json();
@@ -433,7 +431,7 @@ export function setupNativeWorkflows(options) {
           // of « Fichiers », at the foot of the page, was where it sent before.
           if (offer.needsToken) {
             tokenAsked = record.id;
-            licenseAsked = tokenDraft = '';
+            licenseAsked = '';
             importStatus('');
             renderList();
             // (0.6.683) The cursor in the field of its token: step 1 of the page of its model (models-ui.mjs).
@@ -687,6 +685,7 @@ export function setupNativeWorkflows(options) {
     },
     show: page => onShowPage(page),
     goAccounts: () => onGoAccounts(),
+    goToken: () => onGoToken(),
     status: (message, failed) => importStatus(message, failed),
     changed: () => {
       changedWorkflows = true;
@@ -707,19 +706,6 @@ export function setupNativeWorkflows(options) {
       } catch (failure) {
         importStatus(failure.message, true);
         return null;
-      }
-    },
-    saveToken: async token => {
-      try {
-        importStatus('');
-        const { hasToken } = await (await api('downloads/token', { token })).json();
-        tokenAsked = tokenDraft = '';
-        onToken(hasToken);
-        await refresh({ settings: false });
-        return true;
-      } catch (failure) {
-        importStatus(failure.message, true);
-        return false;
       }
     },
     unhide: async () => {
@@ -1987,7 +1973,7 @@ export function setupNativeWorkflows(options) {
     // A licence left unconfirmed is asked again from the start the next time.
     licenseAsked = '';
     // (0.6.509) And an account: what was typed of a token does not wait in the page.
-    tokenAsked = tokenDraft = '';
+    tokenAsked = '';
     modelsUI.reset();
   }
   $('generation-test').onclick = async () => {

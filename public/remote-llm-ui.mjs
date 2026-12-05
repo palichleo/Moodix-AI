@@ -12,8 +12,8 @@
  *
  * (0.6.656) Paramètres › Moodix AI, refait : « Vos LLM » ne montre un service que connecté (`lines`, un compte apporte
  * des modèles), sous le badge CLOUD, avec ce qui le relie et son état, jamais l'adresse e-mail du compte. Les fiches
- * de connexion d'aujourd'hui (`cards`) sont un composant à part, montré dans « Ajouter un LLM › Un compte » et, plus
- * tard, dans l'onglet Cloud. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
+ * de connexion d'aujourd'hui (`rows`) ne se montrent plus que dans la page d'un compte de l'onglet Cloud (0.6.730) :
+ * un compte se connecte là seulement. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
 import { addressBadge } from './llm-lines.mjs';
 
@@ -431,7 +431,7 @@ export function setupRemoteModels({
       else if (library !== 'ready') box.append(button('Installer', () => void installClaude(), 'secondary'));
       else if (ofProvider('claude')?.hasKey) {
         box.append(button('Changer la clé', () => ((keyOpen = focusKey = true), onChange())));
-        box.append(button('Retirer', () => void forget('claude')));
+        box.append(button('Se déconnecter', () => void forget('claude')));
       } else if (!keyOpen) box.append(button('Associer une clé', () => ((keyOpen = focusKey = true), onChange()), 'secondary'));
     } else if (view.openrouter?.pending) {
       if (links.openrouter) {
@@ -491,6 +491,8 @@ export function setupRemoteModels({
       row = node('div', 'llm-row is-provider' + (lit ? ' is-chosen' : '')),
       pick = node('button', 'llm-pick'),
       head = node('span', 'llm-head');
+    // (0.6.730) Its name, for Paramètres › Cloud, which takes this card for the page of its account.
+    (row.dataset ??= {}).account = line.id;
     pick.type = 'button';
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
@@ -516,6 +518,7 @@ export function setupRemoteModels({
       head = node('span', 'llm-head'),
       edit = node('button', 'llm-edit'),
       removing = node('button', 'llm-remove');
+    (row.dataset ??= {}).account = 'service:' + item.id;
     pick.type = edit.type = removing.type = 'button';
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
@@ -618,11 +621,10 @@ export function setupRemoteModels({
     );
     return [...linked, ...servers];
   }
-  /** (0.6.656) The cards of the three services, connected or not: to connect them, change their key, leave them. */
-  function cards(busy) {
-    return PROVIDER_LINES.map(provider => providerRow(provider, busy));
-  }
-  /** The cards of the services, then the servers at an address (the block of Moodix AI before 0.6.656). */
+  /**
+   * The cards of the services, then the servers at an address (the block of Moodix AI before 0.6.656): Paramètres ›
+   * Cloud takes each one by its name (`data-account`: chatgpt, claude, openrouter, service:<id>), never by its rank.
+   */
   function rows(busy) {
     const rest = others();
     return [
@@ -703,12 +705,26 @@ export function setupRemoteModels({
   $('api-list').onclick = () => void listModels();
   $('api-remove-key').onclick = () => void removeKey();
 
+  /** (0.6.730) The editor of a server at an address opened on it (« Modifier » of its account, Paramètres › Cloud). */
+  function openService(id) {
+    const item = view.connections.find(connection => connection.id === id);
+    if (!item) return false;
+    if (editing?.id !== id) {
+      if (dirty() && !confirmFn('Abandonner les modifications de ce service ?')) return false;
+      open(item);
+    }
+    onAddress(item);
+    return true;
+  }
+
   return {
     load,
     rows,
     lines,
-    cards,
     openAddress,
+    openService,
+    /** (0.6.730) The connections as last read (Paramètres › Cloud draws its accounts from them, never stale). */
+    view: () => view,
     /** Whether `id` (chatgpt, claude, openrouter) is connected: its line is in « Vos LLM ». */
     connected: id => associated(id),
     /** The editor of a server at an address is open (its sub-page shows it). */

@@ -161,6 +161,30 @@ test('le défaut choisi passe avant les règles, dans le chat (steer) et dans le
   assert.equal((again.create_video.workflows ?? again.create_video)[0].name, before.name);
 });
 
+test('un défaut qui n’est plus proposé à Moodix AI : le chat ne l’emploie pas, ni ne le lit (0.6.730)', async t => {
+  const data = await folder(t),
+    workflows = await shippedWorkflows(),
+    choices = new ModelChoices(data),
+    director = new ModelDirector({ workflows: { list: async () => workflows }, choices }),
+    catalog = new ToolCatalog({ list: async () => workflows }),
+    wan = workflows.find(item => item.name === 'Wan 2.2');
+  const image = { image: 0 },
+    animate = () => director.steer({ verb: 'create_video', args: { prompt: 'x', start_image: image } }),
+    said = async () =>
+      (await director.adapt(await catalog.definitions(), {})).find(tool => tool.function?.name === 'create_video')
+        .function.description;
+  await choices.setDefault('animate', wan.id);
+  assert.equal((await animate()).args.workflow, wan.id);
+  assert.match(await said(), /Default for animating an image: Wan 2\.2;/);
+  // Mis par défaut, puis plus proposé à Moodix AI (son interrupteur) : les règles d'avant, et rien n'en est dit.
+  wan.enabled = false;
+  assert.equal(await animate(), null);
+  assert.doesNotMatch(await said(), /Default for animating an image/);
+  // Proposé de nouveau : il revient.
+  wan.enabled = true;
+  assert.equal((await animate()).args.workflow, wan.id);
+});
+
 test('« Quand il le choisit » se réécrit et revient au texte d’origine', async t => {
   const data = await folder(t),
     workflows = await shippedWorkflows(),

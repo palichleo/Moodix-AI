@@ -201,6 +201,11 @@ test('the LLMs are searched in the folder LLMs of the folder of the models as we
   assert.equal(library.folders.home, join(chosen, 'LLMs'));
   assert.deepEqual(library.folders.searched, [join(models, 'LLMs'), models, join(chosen, 'LLMs')]);
   await assert.rejects(stat(join(chosen, 'LLMs')), { code: 'ENOENT' });
+  // (0.6.730) « Ouvrir » the folder of the LLMs: allowed, said absent while it is not there (nothing opened here);
+  // any other folder refused.
+  assert.equal(library.folders.there, false);
+  await assert.rejects(request('files/open', { path: join(chosen, 'LLMs') }), { status: 404 });
+  await assert.rejects(request('files/open', { path: root }), { status: 400 });
   const placed = await gguf(join(chosen, 'LLMs', 'Placed'), 'placed.Q6_K.gguf', { 'general.architecture': 'qwen35' });
   await gguf(join(models, 'LLMs', 'Before'), 'before.gguf');
   library = await request('models');
@@ -210,6 +215,7 @@ test('the LLMs are searched in the folder LLMs of the folder of the models as we
   );
   assert.equal(library.detected[1].modelPath, placed);
   assert.equal(library.facts[modelId(placed)].quant, 'Q6_K');
+  assert.equal(library.folders.there, true);
 });
 
 test('what the list says of a LLM is read in its header: size, quantification, placed by Moodix or not', async t => {

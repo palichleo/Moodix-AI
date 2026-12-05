@@ -6,7 +6,8 @@
  *   old for it, the download started once it is updated. Nothing advised (the table holds only what its publisher puts
  *   out): the block is not shown.
  * - a file of this computer (« Localiser un fichier .gguf », app.js, addLLM), and the folder where Moodix searches;
- * - an account (ChatGPT, Claude, OpenRouter: their cards, remote-llm-ui.mjs; Mistral: a server at its address);
+ * - an account: those connected (« Vos comptes », to choose their LLM), « Ajouter un compte » leading to Paramètres ›
+ *   Cloud, where an account is connected (0.6.730);
  * - a server at an address (the editor of « Autre service »).
  */
 const POLL_MS = 700;
@@ -25,7 +26,7 @@ export function adviceLine(advice) {
   return { lead: `La version pour ${card} : `, mono: [advice.params, advice.quant, go].filter(Boolean).join(' · ') };
 }
 
-export function setupLlmAdd({ $, api, node, icon, onAccount = () => {}, onAddress = () => {}, onDone = () => {} }) {
+export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDone = () => {} }) {
   const block = $('llm-advice'),
     card = $('llm-advice-card');
   let view = { advice: null, job: { state: 'idle' } },
@@ -166,14 +167,9 @@ export function setupLlmAdd({ $, api, node, icon, onAccount = () => {}, onAddres
     void follow();
   }
 
-  // The accounts: their cards (ChatGPT, Claude, OpenRouter); Mistral is a server at its address.
-  for (const [id, account] of [
-    ['llm-add-chatgpt', 'chatgpt'],
-    ['llm-add-claude', 'claude'],
-    ['llm-add-openrouter', 'openrouter'],
-  ])
-    if ($(id)) $(id).onclick = () => onAccount(account);
-  if ($('llm-add-mistral')) $('llm-add-mistral').onclick = () => onAddress('mistral');
+  // (0.6.730) An account is connected in Paramètres › Cloud alone (« Ajouter un compte » leads there); « Vos comptes »
+  // (the accounts connected, to choose their LLM) is a sub-page of the frame (data-settings-open).
+  if ($('llm-add-account')) $('llm-add-account').onclick = () => onAddAccount();
 
   return { load, paint, view: () => view };
 }
