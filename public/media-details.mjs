@@ -17,6 +17,7 @@ import { orbitLabel, orbitOf } from './camera-orbit.mjs';
 import { LAYOUT_NAMES, layoutOf } from './layout-boxes.mjs';
 import { detailWord } from './objects.mjs';
 import { CHOICE_NAMES, VALUE_NAMES } from './setting-names.mjs';
+import { cloudTake } from './studio-cloud.mjs';
 
 const NBSP = String.fromCharCode(0xa0);
 /** « Bruitages » for « Bruitages (MOSS-SoundEffect v2) »: a model without what its brackets add; whole otherwise. */
@@ -67,6 +68,9 @@ export const hasPrompt = (record, media) =>
 export function essentials(record, media, { width, height, seconds } = {}, now = new Date()) {
   const name = String(record?.workflowName ?? '').trim(),
     lines = [{ key: 'model', label: 'Modèle', value: shortModel(name) || 'Non disponible', title: name }];
+  // (0.6.714) A take made by a CLOUD model: by which account, and what it cost.
+  const cloud = cloudTake(record);
+  if (cloud) lines.push({ key: 'cloud', label: 'CLOUD', value: cloud.value || 'Non disponible', title: cloud.title });
   if (media === 'image' || media === 'video') {
     const known = width > 0 && height > 0,
       format = known ? (formatOf(width, height)?.id ?? 'Autre') : '';

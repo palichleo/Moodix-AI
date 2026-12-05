@@ -31,6 +31,7 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
 import { OBJECT_KIND, OBJECT_MARK } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
+import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
 
 /**
@@ -1005,6 +1006,8 @@ export function setupLibrary({
   const fiche = node('div', 'library-fiche'),
     ficheTake = node('span', 'library-fiche-take'),
     ficheInfo = node('span', 'library-fiche-info'),
+    // (0.6.714) A take of a CLOUD model: « CLOUD · OpenRouter · 0,37 $ », a line of its own under its head.
+    ficheCloud = node('span', 'library-fiche-info library-fiche-cloud'),
     fichePrompt = node('p', 'library-fiche-prompt'),
     ficheTalk = node('span', 'library-fiche-talk'),
     ficheDate = node('span', 'library-fiche-date');
@@ -1013,7 +1016,7 @@ export function setupLibrary({
       where = node('div', 'library-fiche-where');
     head.append(ficheTake, ficheInfo);
     where.append(icon('bubble'), ficheTalk, ficheDate);
-    fiche.append(head, fichePrompt, where);
+    fiche.append(head, ficheCloud, fichePrompt, where);
     fiche.setAttribute('aria-hidden', 'true');
   }
   let ficheTimer = 0,
@@ -1051,6 +1054,9 @@ export function setupLibrary({
     const words = hasPrompt(record, media) ? String(layoutCaption(record.prompt) ?? '') : '';
     fichePrompt.textContent = words;
     fichePrompt.hidden = !words;
+    const cloud = cloudTake(record);
+    ficheCloud.textContent = cloud ? ['CLOUD', cloud.value].filter(Boolean).join(' · ') : '';
+    ficheCloud.hidden = !cloud;
     ficheTalk.textContent = whereOf(record, ' / ');
     const when = dateWord(record.createdAt);
     ficheDate.textContent = when ? '· ' + when : '';
