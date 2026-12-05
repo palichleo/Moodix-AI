@@ -6423,6 +6423,9 @@ export function setupStudio({
           ...(wanted.styles.length ? { styles: wanted.styles } : {}),
           // (0.6.144) A plan of the montage: at the size of its film, set by the server for the model it chooses.
           ...(wanted.size ? { size: wanted.size } : {}),
+          // (0.6.624) A version of several asked at once (« − 1 + »): their request in the queue, kept with each take,
+          // which piles them in the Archives.
+          ...(series && asking ? { versions: asking.id } : {}),
         })
       ).json();
       // (Merged with 0.6.480) Its model not on this computer any more, the tools read before had it (its files taken
@@ -7839,12 +7842,39 @@ export function setupStudio({
    * the Sortie and of the Pellicule (0.6.147, take-delete.mjs). Whether it went: refused, it says why.
    */
   async function remove(record) {
-    let gone = false;
+    return (await removeAll([record])).length === 1;
+  }
+  /**
+   * (0.6.623) Several takes leave their conversations (« Supprimer » of the choice of the Archives): each by the same
+   * deletion, the Studio read again once at the end. Resolves with those that went; a refusal stops there, said.
+   */
+  async function removeAll(records) {
+    const gone = [];
     try {
-      const where = record.conversationId ?? conversation(), index = record.outputIndex;
-      // A creation of another conversation of the project leaves that conversation.
-      await api('studio/delete', { id: record.id, conversationId: where, ...(index !== undefined ? { outputIndex: index } : {}) });
-      gone = true;
+      for (const record of records) {
+        await forgetTake(record);
+        gone.push(record);
+      }
+      if (gone.length) {
+        await refresh();
+        // A take deleted here leaves the settings in hand as they are (not those of the take before it).
+        settledHere();
+      }
+    } catch (error) {
+      notice(error.message);
+    }
+    render();
+    return gone;
+  }
+  /**
+   * (0.6.623) A take gone from the server, then from what the page held of it. Thrown when the server refuses it; once
+   * it is gone, what goes wrong after is said, the take gone all the same.
+   */
+  async function forgetTake(record) {
+    const where = record.conversationId ?? conversation(), index = record.outputIndex;
+    // A creation of another conversation of the project leaves that conversation.
+    await api('studio/delete', { id: record.id, conversationId: where, ...(index !== undefined ? { outputIndex: index } : {}) });
+    try {
       // A later reply of the chat that names it no longer draws it from what was read before.
       forgetCitedTakes();
       const matches = take => take?.id === record.id && (index === undefined || (take.outputIndex ?? 0) === index);
@@ -7872,14 +7902,9 @@ export function setupStudio({
         left.newest =
           remaining.find(run => run.conversationId === where && !run.gone)?.id ?? null;
       }
-      await refresh();
-      // A take deleted here leaves the settings in hand as they are (not those of the take before it).
-      settledHere();
     } catch (error) {
       notice(error.message);
     }
-    render();
-    return gone;
   }
   // ------------------------------------------------------------------ the Sortie
   // (moodix-design.md 15, 15 bis, 22-24; 7 bis 7, 8, 11): pictures only, the newest at the left
@@ -12160,6 +12185,8 @@ export function setupStudio({
      * Studio forgets it too, its Sortie and its montage read again. Whether it went.
      */
     remove,
+    /** (0.6.623) Several takes at once (the choice of the Archives): those that went. */
+    removeAll,
     /** (0.6.148) The Bobine, a page of its own (public/montage.mjs): its takes are made by the Studio. */
     bobine: () => montage,
     /** (0.6.148) A take of the bobine is being made: the bobine shows it, no miniature is needed. */

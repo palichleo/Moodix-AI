@@ -5596,7 +5596,7 @@ const libraryUI = setupLibrary({
   openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
-  // The project chosen in the Pellicule: the page follows it.
+  // (0.6.625) The project the panel of filters shows alone (else every one): the logo opens a conversation in it.
   onFilter: filter => {
     state.libraryProject = filter.project;
     projectUI.render();
@@ -5604,14 +5604,15 @@ const libraryUI = setupLibrary({
   // (0.6.147) « Supprimer » on any take: the deletion of the Studio itself (its Sortie and its montage
   // read again), never during a generation (the server refuses it then): the bin says why.
   remove: record => studioUI.remove(record),
+  // (0.6.623) Several takes chosen: deleted at once, the Studio read once.
+  removeAll: records => studioUI.removeAll(records),
   busy: () => (state.work || state.generating ? 'Attendez la fin de la génération en cours pour supprimer.' : ''),
   notice,
   // (0.6.154) A bobine of the Archives: opened again in the Bobine.
   openBobine: ({ project, id }) => void openBobine(project, id),
+  // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
+  toBobine: records => void bobineFromArchives(records),
 });
-// The fil heads the Pellicule (pellicule-fil-maquette.md): its menus choose the project and the
-// conversation shown, with their numbers of takes; projects are made, renamed and deleted there.
-projectUI.useLibrary(libraryUI);
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
   node,
@@ -5623,6 +5624,11 @@ const citedTakes = setupCitedTakes({
 });
 // Leaving the Pellicule (switchView): its sound stops.
 state.hushLibrary = () => libraryUI.hush();
+// (0.6.623) A take shown in its window over the Archives: its star, its opinion, a take made from it (Refaire, Animer)
+// are said by the sheet once the window closes, read again.
+$('original-dialog').addEventListener('close', () => {
+  if (state.view === 'library') void libraryUI.refresh();
+});
 /**
  * (0.6.256, lot 4 of the Studio) A button of a take: Agrandir and Interpoler prepare their page in the Studio, as
  * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).
@@ -6347,10 +6353,14 @@ function showLibrary({ project } = {}) {
       const held = state.status?.toolJob && (!state.historyDirty || state.work?.conversationId === state.conversationId);
       if (!(await assetsUI.flush()) || !(held || (await persistConversation()))) return;
       await switchView('library', () => {
+        const arriving = state.view !== 'library';
         state.view = 'library';
         state.libraryProject = project ?? state.libraryProject ?? 'all';
         delete document.body.dataset.chat;
         projectUI.render();
+        // (0.6.620) Nothing is clicked in the Archives as one arrives: the dictation is the microphone alone (the take
+        // looked at in the Studio is no longer on screen). A take opened here becomes the one looked at, as before.
+        if (arriving) state.corner?.looked(null);
         void libraryUI.show({ project });
       });
     } catch (error) {
@@ -6384,6 +6394,21 @@ async function openBobine(project, id) {
   if ((state.projectId || 'inbox') !== project) await newConversation(project);
   if ((state.projectId || 'inbox') !== project) return;
   studioUI.bobine().wanted(id);
+  showBobine();
+}
+/**
+ * (0.6.623) « Mettre dans une bobine », in the bar of the choice of the Archives: the takes chosen (of one project) at
+ * the end of the bobine of the Studio in their project, the Studio shown on it; a new conversation there first when the
+ * page is in another project, as a bobine of the Archives opens (openBobine).
+ */
+async function bobineFromArchives(records) {
+  const project = records[0]?.projectId || 'inbox';
+  if (!records.length || state.updating || state.closingApp || state.loadingHistory) return;
+  const held = studioUI.heldProject();
+  if (held && held !== project) return notice('Une création est en cours dans un autre projet : attendez sa fin.');
+  if ((state.projectId || 'inbox') !== project) await newConversation(project);
+  if ((state.projectId || 'inbox') !== project) return;
+  studioUI.bobine().bring(records);
   showBobine();
 }
 // The line under the tab of the view, which glides to the tab chosen (moodix.css, top-line).

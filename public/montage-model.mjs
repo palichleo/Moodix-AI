@@ -299,7 +299,8 @@ export function takeFound(record, sought) {
 }
 
 // (0.6.517) A sound brought from the computer (public/montage.mjs importedRecord) is named by its file alone.
-const sourceOf = (record, output = 0) =>
+// (0.6.623) A take of a run of several (a batch, as the Archives give it: `outputIndex`) is that output, not the first.
+const sourceOf = (record, output = record.outputIndex ?? 0) =>
   record.imported ? { file: record.id } : { conversationId: record.conversationId, runId: record.id, output };
 
 /**

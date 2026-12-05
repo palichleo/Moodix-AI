@@ -58,6 +58,27 @@ test('what the sheet reads: the grain is its base times the dose; the light and 
   assert.equal(roomStyle({ grain: 'aucun' }).variables['--grain-image'], 'none');
 });
 
+test('(0.6.620) in the Archives, colours are judged: no light of a take nor iridescent one, a neutral halo at the top', async () => {
+  const html = await read('index.html'),
+    css = await read('moodix.css');
+  // Behind the vignette and the grain, as the other lights.
+  assert.ok(html.indexOf('class="room-iris"') < html.indexOf('class="room-archives"'));
+  assert.ok(html.indexOf('class="room-archives"') < html.indexOf('class="room-vignette"'));
+  assert.match(css, /\n:root body\[data-view='library'\] \.room-archives \{\n {2}display: block;\n\}/);
+  assert.match(
+    css,
+    /\n:root body\[data-view='library'\] :is\(\.room-veil, \.room-glow, \.room-halos, \.room-reel, \.room-iris, \.room-vignette\) \{\n {2}display: none;\n\}/,
+  );
+  // Ivory at 3.5 % at most, fading in many steps, never a blur (« Dégradés sans bandes »); nowhere but there.
+  const rule = css.match(/\n\.room-archives \{[^}]*\}/)?.[0] ?? '',
+    alphas = [...rule.matchAll(/rgba\(238, 232, 222, ([\d.]+)\)/g)].map(match => Number(match[1]));
+  assert.match(rule, /display: none;/);
+  assert.ok(alphas.length >= 8, 'in steps');
+  assert.equal(Math.max(...alphas), 0.035);
+  assert.deepEqual(alphas, [...alphas].sort((a, b) => b - a), 'it only fades');
+  assert.doesNotMatch(rule, /blur|var\(--accent\)/);
+});
+
 test('the light stays that of the last take unless the user chooses « Irisée »: nothing sets it by itself', async () => {
   // The default, and what every setting saved before 0.6.81 (without the field) becomes.
   assert.equal(DEFAULTS.lighting, 'prise');

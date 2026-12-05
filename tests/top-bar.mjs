@@ -61,29 +61,58 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Arch
   assert.match(html, /<span id="top-line" class="top-line" aria-hidden="true" hidden><\/span>/);
 });
 
-test('the Archives: a page of its own, headed by the fil of the Chat and the Studio, its number of takes, the kinds', async () => {
+test('(0.6.625) the Archives: a page of its own, the panel of filters at its left, its number of takes', async () => {
   const html = await read('index.html'),
     app = await read('app.js'),
     navigation = await read('project-navigation.mjs'),
     css = await read('moodix.css');
-  const page = html.match(/<section id="library-view"[^]*?<\/section><\/section>/)?.[0] ?? '';
+  // (0.6.621) Its line of the page, whole: the month of the sheet is its last element.
+  const page = html.match(/<section id="library-view"[^\r\n]*/)?.[0] ?? '';
   // Its name for a screen reader only: no title, no pills any more (pellicule-fil-maquette.md).
   assert.match(page, /^<section id="library-view" class="library-view" aria-labelledby="library-heading"><h1 id="library-heading" class="sr-only">Archives<\/h1><header class="library-head">/);
-  // One line: the place of the fil, the number of takes, the kinds; then the sheet.
-  const order = ['id="library-thread"', 'id="library-total"', 'id="library-search"', 'id="library-kinds"', 'id="library-grid"', 'id="library-empty"'].map(mark =>
-    page.indexOf(mark),
-  );
+  // Its head (the pill of the conversation); (0.6.625) the panel of filters: its title, « Tout remettre », the search,
+  // its sections; (0.6.621) then the line above the sheet (the projects shown, the number of takes), the bar of the
+  // choice, the sheet, and the month that follows the handle of its bar.
+  const order = [
+    'id="library-agent"',
+    'id="library-filters"',
+    'id="library-reset"',
+    'id="library-search"',
+    'id="library-sections"',
+    'id="library-all"',
+    'id="library-shown"',
+    'id="library-total"',
+    'id="library-bar"',
+    'id="library-grid"',
+    'id="library-empty"',
+    'id="library-when"',
+  ].map(mark => page.indexOf(mark));
   assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), 'in this order');
-  assert.match(page, /<span id="library-total" class="library-total" role="status">0 prise<\/span>/);
-  assert.match(page, /<div id="library-kinds" class="library-kinds" role="radiogroup" aria-label="Type de création">/);
+  // (0.6.623) First on it, the box that chooses every take shown, or lets all go: three states; after it, the bar of
+  // the choice (its place in the order of the keys, before the sheet; at the foot of the page for the eyes).
+  assert.match(
+    page,
+    /<div class="library-line"><button id="library-all" class="library-all" type="button" role="checkbox" aria-checked="false" aria-label="Tout choisir ou tout désélectionner" data-tip="Tout choisir ou tout désélectionner">[^]*?<\/button><span id="library-shown" class="library-shown" hidden><\/span><span id="library-total" class="library-total" role="status">0 prise<\/span><\/div><div id="library-bar" class="library-bar" hidden><\/div><section class="library-creations"/,
+  );
+  assert.match(page, /<div id="library-when" class="library-when" aria-hidden="true"><\/div><\/section>$/);
+  // (0.6.625) « FILTRES », « Tout remettre » hidden until a filter is on, then the search (« Prompt, numéro… »).
+  assert.match(
+    page,
+    /<aside id="library-filters" class="library-filters" aria-labelledby="library-filters-title"><div class="library-filters-head"><h2 id="library-filters-title" class="library-filters-title">Filtres<\/h2><button id="library-reset" class="library-reset" type="button" hidden>Tout remettre<\/button><\/div><label class="library-find">/,
+  );
+  assert.match(
+    page,
+    /<input id="library-search" class="library-find-words" type="search" aria-label="Rechercher dans les Archives : prompt, numéro, modèle, conversation ou bobine" aria-controls="library-grid" placeholder="Prompt, numéro…"/,
+  );
+  assert.doesNotMatch(html, /library-thread|library-kinds|thread-shown/);
   assert.doesNotMatch(page, /<select|library-pill|library-projects|library-conversations|library-title/, 'no more pills nor title');
-  // The fil is one element, put there by its module; in it, what the Pellicule shows of the conversations.
+  // The fil is one element, put there by its module: (0.6.148) in the head of the Studio; (0.6.625) never in the
+  // Archives any more, whose panel chooses the projects shown.
   assert.equal(html.split('<nav id="thread"').length, 2, 'the same fil, not a copy');
-  assert.match(html, /<span id="conversation-title">Nouvelle conversation<\/span><span id="thread-shown" hidden><\/span>/);
-  // (0.6.148) Put in the head of the Archives, or of the Bobine.
-  assert.match(navigation, /settle\(shown \? 'library-thread' : bobine \? 'bobine-thread' : null\);/);
+  assert.match(navigation, /settle\(bobine \? 'bobine-thread' : null\);/);
   assert.match(navigation, /slot = where \? \$\(where\) : null;/);
-  assert.match(app, /\nprojectUI\.useLibrary\(libraryUI\);\r?\n/);
+  assert.doesNotMatch(navigation, /useLibrary|shelf\(|library\.choose|thread-shown/);
+  assert.doesNotMatch(app, /useLibrary/);
   assert.match(app, /\$\('library-open'\)\.onclick = \(\) => showLibrary\(\);/);
   // The logo opens the accueil (16/11: a new conversation of the project, from any view).
   assert.match(app, /\$\('brand-home'\)\.onclick = event => \{\n {2}event\.preventDefault\(\);\n {2}goHome\(\);/);
@@ -101,15 +130,20 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   // (0.6.474) The sheet alone scrolls, under the head, which stays at the top with the fil and the kinds (étude du
   // 27/11, défaut 8: they went up with the sheet). Its bar at the right edge of the window, the foot kept for the
   // miniature of a work.
+  // (0.6.625) Two columns under its head: the panel of filters (248 px, 20 px from the edges of the page and from its
+  // foot), the line and the sheet 32 px at its right.
   assert.match(
     css,
-    /body\[data-view='library'\] #library-view \{\n {2}overflow-y: hidden;\n {2}padding: 18px 0 0;\n\}/,
+    /body\[data-view='library'\] #library-view \{\n {2}overflow-y: hidden;\n {2}padding: 18px 0 0 20px;\n[^}]*display: grid;\n {2}grid-template-columns: 248px minmax\(0, 1fr\);\n {2}grid-template-rows: auto auto minmax\(0, 1fr\);\n {2}column-gap: 32px;\n\}/,
   );
-  assert.match(css, /#library-view > \.library-head \{\n {2}margin: 0 36px 16px;\n\}/);
+  assert.match(css, /#library-view > \.library-head \{\n {2}grid-column: 1 \/ -1;\n {2}margin: 0 36px 16px 16px;\n\}/);
+  assert.match(css, /#library-view > \.library-filters \{\n {2}grid-column: 1;\n {2}grid-row: 2 \/ 4;\n {2}margin-bottom: 20px;\n\}/);
   assert.match(
     css,
-    /#library-view > \.library-creations \{\n {2}flex: 1 1 auto;\n {2}min-height: 0;\n {2}padding: 0 36px 48px;\n/,
+    /#library-view > \.library-creations \{\n {2}grid-column: 2;\n {2}grid-row: 3;\n {2}min-height: 0;\n {2}padding: 8px 36px 48px 0;\n/,
   );
+  // (0.6.624) 8 px at the top of the sheet, 8 px less under the line above it: room for the edges of a pile.
+  assert.match(css, /\.library-line \{[^}]*margin: 0 36px 8px 0;/);
   assert.match(css, /#library-view > \.library-creations \{[^}]*overflow-y: auto;/);
   // (Merged with 0.6.478) Under the window at the bottom right, however tall it is with the queue of the Studio, and
   // 56 px more (280 px fixed, as 224 + 56, left the last row under a window that lists the queue).
@@ -118,28 +152,46 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
-  assert.match(css, /\.library-row \{\n {2}display: flex;\n {2}flex-wrap: wrap;\n {2}gap: 10px;/);
-  assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 6px;[^}]*outline: 1px solid rgba\(238, 232, 222, 0\.1\);/);
-  // (0.6.281) The rule that sizes them: 204 px times their ratio as a start (0.6.567: 232 px, a little taller than
-  // 196 px; 0.6.585: a little smaller again), at their format (the width and the height written before it never acted).
-  assert.match(css, /#library-view \.library-tile,\n#library-view \.library-tile\.is-sound \{\n  flex: var\(--ratio, 1\) 1 calc\(204px \* var\(--ratio, 1\)\);[^}]*aspect-ratio: var\(--ratio, 1\);/);
+  // (0.6.622, maquette D1) Its filet ivory at 16 %, at 42 % under the pointer, corners of 8; its focus ring 2 px ivory.
+  assert.match(css, /#library-view \.library-tile::after \{[^}]*border-radius: 8px;[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
+  assert.match(css, /#library-view \.library-tile:hover::after \{\n {2}box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.42\);/);
+  assert.match(css, /#library-view \.library-pick:focus-visible \{\n {2}outline: 2px solid #eee8de;/);
+  // (0.6.621) Each take at the place the sheet gives it (library.mjs, justify): no row of the page sizes them any more.
+  assert.doesNotMatch(css, /\.library-row|\.library-day|flex: var\(--ratio, 1\) 1 calc\(/);
+  assert.match(css, /#library-view #library-grid \.library-tile \{[^}]*position: absolute;[^}]*width: var\(--tile-w, 160px\);/);
   // (0.6.566) No action on a take of the Archives: its bin alone, the rest once it is opened.
   assert.doesNotMatch(css, /#library-view \.library-tile \.output-actions|@container library-tile/);
   assert.doesNotMatch(css, /\.library-pill|\.library-project-more|\.library-title|\.library-doors/);
-  // « Tous les projets » alone; the number of takes of a line of the menus in mono.
-  assert.match(css, /\.thread\[data-scope='all'\] :is\(\.thread-slash, \.thread-conversation\) \{\n {2}display: none;/);
-  assert.match(css, /\.thread-choice-count \{[^}]*font: 400 12px\/1 var\(--font-mono\);/);
-  // (0.6.566) Its bin alone on a take, 16 px in the 28 px inside its line: centred to the pixel (15 px sat half a
-  // pixel up and to the left).
-  assert.match(css, /#library-view \.library-del \{[^}]*top: 10px;\s+left: 10px;[^}]*width: 30px;\s+height: 30px;/);
-  assert.match(css, /#library-view \.library-del svg \{\n {2}display: block;\n {2}width: 16px;\n {2}height: 16px;\n {2}margin: 0;/);
-  // The words of a tile over its foot, under the pointer or the keyboard's focus only.
-  assert.match(css, /\.library-veil \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
-  assert.match(css, /\.library-tile:hover \.library-veil,\n\.library-tile:focus-within \.library-veil \{\n {2}opacity: 1;/);
-  assert.match(css, /\.library-prompt \{[^}]*color: #eceef2;[^}]*font-size: var\(--size-2\);[^}]*-webkit-line-clamp: 2;/);
-  assert.match(css, /\.library-meta \{[^}]*color: #aeb4bf;[^}]*font-size: var\(--size-1\);/);
+  // (0.6.625) Nothing left of the fil nor of the kinds in the head of the Archives. The panel of filters: a card of
+  // glass, corners of 14, an ivory edge at 7 %; its title in mono 11 px, « Tout remettre » lilac; the titles of its
+  // sections in mono 10.5 px, 22 px above and 9 px under; lines of 29 px (the name 13 px, the number mono 11 px), the
+  // chosen ones ivory on ivory at 8 %; FORMAT in chips, one without a take paler; « Sans projet » in italics; the
+  // picture of a project 22 px, grey until it is chosen.
+  assert.doesNotMatch(css, /\.thread\[data-scope='all'\]|\.thread-choice-count|\.thread-menu\.is-shelf|\.library-kind\b|\.library-thread/);
+  assert.match(css, /\.library-filters \{[^}]*border-radius: 14px;[^}]*background: rgba\(22, 20, 28, 0\.5\);[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.07\);/);
+  assert.match(css, /\.library-filters-title \{[^}]*font: 400 11px\/1 var\(--font-mono\);[^}]*text-transform: uppercase;/);
+  assert.match(css, /\.library-reset \{[^}]*color: #d0cadd;/);
+  assert.match(css, /\.library-section-title \{\n {2}margin: 22px 0 9px 10px;[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
+  assert.match(css, /\.library-choice \{[^}]*height: 29px;[^}]*font: 400 13px\/1 var\(--font-ui\);/);
+  assert.match(css, /\.library-choice\[aria-checked='true'\] \{\n {2}background: rgba\(238, 232, 222, 0\.08\);\n {2}color: #eee8de;/);
+  assert.match(css, /\.library-choice-count \{[^}]*font: 400 11px\/1 var\(--font-mono\);/);
+  assert.match(css, /\.library-chip \{[^}]*font: 400 11px\/1 var\(--font-mono\);/);
+  assert.match(css, /\.library-chip\.is-empty \{\n {2}opacity: 0\.45;/);
+  assert.match(css, /\.library-choice\.is-none \.library-choice-name \{\n {2}font-style: italic;/);
+  assert.match(css, /\.library-cover \{[^}]*width: 22px;[^}]*opacity: 0\.35;\n {2}filter: grayscale\(1\);/);
+  // (0.6.623) No bin on a take any more: it is chosen, then « Supprimer » in the bar of the choice; a take chosen, its
+  // label in lilac and a lilac filet of 2 px.
+  assert.doesNotMatch(css, /\.library-del\b/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen \.library-number \{\n {2}background: #d0cadd;/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen::after \{\n {2}box-shadow: inset 0 0 0 2px #d0cadd;/);
+  assert.match(css, /\.library-bar \{[^}]*bottom: 28px;[^}]*height: 52px;[^}]*background: #16151a;/);
+  // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
+  // when it was made in its fiche, under it.
+  assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
+  assert.match(css, /#library-view \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
+  assert.match(css, /#library-view \.library-fiche \{[^}]*width: min\(320px, 100%\);[^}]*pointer-events: none;/);
+  assert.match(css, /\.library-fiche-prompt \{[^}]*-webkit-line-clamp: 3;/);
   assert.doesNotMatch(css, /library-words|library-top|project-empty/);
-  assert.match(css, /\.library-kind\[aria-checked='true'\],\n\.library-kind\[aria-checked='true'\]:hover:enabled \{\n {2}background: var\(--selected\);/);
   // Nothing left of the home page in the sheet.
   assert.doesNotMatch(css, /home-view|\.home-header|project-card|project-cover|project-grid|#home-open|data-view='home'/);
 });

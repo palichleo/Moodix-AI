@@ -276,6 +276,80 @@ test('the record of a take says when its seed was named, not drawn: the Studio g
   assert.deepEqual(stamped, [[5, 42], [5, 777]], 'each take recorded, then written in its file with its number');
 });
 
+test('(0.6.624) the versions asked together in the Studio keep their request in the record of each take', async () => {
+  const workflow = {
+    schemaVersion: 1,
+    id: 'image',
+    name: 'Image',
+    description: '',
+    digest: 'a'.repeat(64),
+    mediaType: 'image',
+    pipeline: 'krea2',
+    enabled: true,
+    ready: true,
+    parameters: { prompt: { policy: 'model', type: 'string' }, seed: { policy: 'random', type: 'integer' } },
+    references: [],
+  };
+  const saved = [];
+  const engine = {
+    busy: false,
+    state: 'ready',
+    stop: async () => (engine.state = 'stopped'),
+    start: async () => (engine.state = 'ready'),
+  };
+  const runtime = new ToolRuntime({
+    engine,
+    catalog: {
+      list: async () => [workflow],
+      read: async () => workflow,
+      prepare: async (_id, _args, options) => ({
+        workflow,
+        job: {
+          schemaVersion: 1,
+          id,
+          pipeline: 'krea2',
+          mediaType: 'image',
+          workflowId: 'image',
+          workflowDigest: workflow.digest,
+          parameters: { prompt: 'boat', seed: options.seed ?? 777, width: 512, height: 512 },
+          components: {},
+          loras: [],
+          references: [],
+        },
+        outputNodes: [],
+      }),
+    },
+    gallery: { put: async record => (saved.push(record), record) },
+    getConfig: () => ({ enabled: true, autoAllow: false, maxIterations: 5, baseUrl: 'native' }),
+    engineConfig: () => ({}),
+    clientFactory: () => ({
+      status: async () => ({ idle: true }),
+      preflight: async () => {},
+      run: async () => ({ outputs: [{ filename: 'image.png', subfolder: '', type: 'output' }] }),
+      free: async () => {},
+    }),
+  });
+  const make = async versions => {
+    const call = { id: 'call', type: 'function', function: { name: 'create_image', arguments: '{"prompt":"boat"}' } },
+      request = await runtime.request([call], {
+        conversationId: id,
+        turnId: id,
+        messages: [],
+        byHand: true,
+        ...(versions === undefined ? {} : { versions }),
+      });
+    await runtime.execute({ requestId: request.requestId, permission: 'once' });
+    await runtime.finished;
+    assert.equal(runtime.status().state, 'done', runtime.status().error);
+    return saved.at(-1).parameters;
+  };
+  // Its request in the queue of the Studio, the same for each of its versions: one pile in the Archives.
+  const asked = '5f0c2a8e-3b1d-4c6e-9a7f-2d4b6c8e0a1b';
+  assert.deepEqual([(await make(asked)).versions, (await make(asked)).versions], [asked, asked]);
+  // A take asked alone says none, nor one whose request is not an identifier.
+  assert.deepEqual([(await make()).versions, (await make('../x y')).versions], [undefined, undefined]);
+});
+
 test('the time of a take is counted by the server from the go to its file written, the same for every page, and kept with it (0.6.93)', async () => {
   const workflow = {
     schemaVersion: 1,

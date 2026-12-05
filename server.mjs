@@ -66,6 +66,8 @@ import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
 import { setupView } from './lib/first-launch.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
+import { waveLevels } from './lib/wave-levels.mjs';
+import { ZIP_FILES, ZIP_LIMIT, writeZip, zipLength, zipNames } from './lib/takes-zip.mjs';
 import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
@@ -1028,6 +1030,8 @@ export async function createApplication({
                 : {}),
               // (0.6.459) What its piece shows on the timeline of the Bobine: read when first asked (filmOf).
               ...(['video', 'audio'].includes(record.mediaType) ? { filmUrl: filmUrl(record.conversationId, record.id, index) } : {}),
+              // (0.6.622) A sound: its wave for its tile in the Archives (never its file in the page).
+              ...(record.mediaType === 'audio' ? { waveUrl: waveUrl(record.conversationId, record.id, index) } : {}),
               // (0.6.598) The colours of its thumbnail, for the gradient the page draws while it loads.
               ...colorsOf(record.conversationId, record.id, index),
             }
@@ -1077,6 +1081,9 @@ export async function createApplication({
     `/media/films/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'film')}`;
   const stripUrl = (conversationId, runId, index) =>
     `/media/strips/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'strip')}`;
+  // (0.6.622) The wave of a sound for its tile in the Archives (waveOf): its small picture, read by the server.
+  const waveUrl = (conversationId, runId, index) =>
+    `/media/waves/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'wave')}`;
   // (0.6.517) A sound brought from the computer for the bobines of a project (lib/montage-sounds.mjs), as the Bobine
   // plays it (`originalUrl`) and draws its wave (`filmUrl`, what the film of a take gives: frames 0).
   const importedView = (project, sound) => {
@@ -1123,6 +1130,42 @@ export async function createApplication({
     const film = await reading;
     if (!film) throw problem('Le film de cette prise n’a pas pu être gardé.', 500);
     return film;
+  }
+  /**
+   * (0.6.622) The wave of a sound of the gallery for its tile in the Archives (lib/wave-levels.mjs): read from its WAV by
+   * Node, a few milliseconds, kept for this session (the last WAVES read). Null when it cannot be read: a take gone or
+   * of another kind, a file that is not a WAV of the engine, or longer than WAVE_BYTES.
+   */
+  const waves = new Map(),
+    WAVES = 4000,
+    WAVE_BYTES = 96 * 1024 * 1024;
+  // (0.6.623) The archives of takes asked for download (POST /api/takes/zip): id → { files, at }, kept a few minutes.
+  const zips = new Map(),
+    ZIPS_KEPT = 30;
+  async function waveOf(conversationId, runId, index) {
+    const key = Thumbnails.key(conversationId, runId, index);
+    if (waves.has(key)) return waves.get(key);
+    let levels = null;
+    try {
+      const record = await gallery.get(conversationId, runId, { includeImages: false }),
+        source = record.outputs[index]?.source;
+      if (record.provider === 'native' && record.mediaType === 'audio' && source) {
+        const { handle, info } = await generatedMedia(outputDir, source);
+        try {
+          if (info.size <= WAVE_BYTES) levels = waveLevels(await handle.readFile());
+        } finally {
+          await handle.close();
+        }
+      }
+    } catch {
+      // Unread: a flat wave.
+    }
+    // (Only what was read is kept: a take whose file comes back later is read again.)
+    if (levels) {
+      waves.set(key, levels);
+      if (waves.size > WAVES) waves.delete(waves.keys().next().value);
+    }
+    return levels;
   }
   /**
    * (0.6.463) The readings of films under way or waiting whose key starts with `start` (« conversation. », a take:
@@ -1470,6 +1513,51 @@ export async function createApplication({
           'Content-Type': 'application/json; charset=utf-8',
           'Content-Length': body.length,
           'Cache-Control': 'private, max-age=31536000, immutable',
+        });
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
+      // (0.6.622) The wave of a sound for its tile in the Archives (waveOf): { levels } from 0 to 1, or { levels: null }
+      // when its file cannot be read (gone, of another kind), said so without an error: the tile keeps a flat wave.
+      // (0.6.623) The ZIP of the takes chosen in the Archives (POST /api/takes/zip): written as it is sent, each file
+      // read in its turn, its length said first.
+      const zip = path.match(/^\/media\/zips\/([0-9a-f-]{36})$/);
+      if (zip) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        checkKey(requestURL, zip[1], 'zip');
+        const kept = zips.get(zip[1]);
+        if (!kept) throw problem('Cette archive n’est plus là : choisissez de nouveau les prises.', 404);
+        const name = `Moodix · ${kept.files.length} ${kept.files.length > 1 ? 'prises' : 'prise'}.zip`;
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': zipLength(kept.files),
+          // (Its name in plain letters for an old browser, whole in UTF-8 for the others.)
+          'Content-Disposition':
+            `attachment; filename="${name.replace('·', '-')}"; filename*=UTF-8''` + encodeURIComponent(name),
+          'Cache-Control': 'no-store',
+        });
+        if (req.method === 'HEAD') return res.end();
+        try {
+          const sent = bytes => new Promise(resolve => (res.write(bytes) ? resolve() : res.once('drain', resolve)));
+          await writeZip(kept.files, sent);
+          res.end();
+        } catch (error) {
+          // (Half sent: cut, the browser says the download failed.)
+          console.error('Archive des prises :', error.message);
+          res.destroy();
+        }
+        return;
+      }
+      const wave = path.match(/^\/media\/waves\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9]{1,3})$/);
+      if (wave) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        checkKey(requestURL, wave.slice(1).join('/'), 'wave');
+        const levels = await waveOf(wave[1], wave[2], Number(wave[3])),
+          body = Buffer.from(JSON.stringify({ levels }));
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': body.length,
+          // The file of a take never changes: the browser keeps what was read of it, not what could not be.
+          'Cache-Control': levels ? 'private, max-age=31536000, immutable' : 'no-store',
         });
         return res.end(req.method === 'HEAD' ? undefined : body);
       }
@@ -2719,6 +2807,9 @@ export async function createApplication({
           ...(body.styles !== undefined ? { styles: body.styles } : {}),
           // The user's own hand (0.6.94): a workflow not offered to Moodix AI stays theirs.
           byHand: true,
+          // (0.6.624) The versions asked together in the Studio (« − 1 + »): their request, the same for each, which
+          // piles them in the Archives.
+          ...(studio && typeof body.versions === 'string' ? { versions: body.versions } : {}),
         });
         // (0.6.144) `size`: a plan of a montage, made at the size of its film (ToolRuntime.sized).
         const sized = studio && body.size !== undefined ? await runtime.sized(proposed, body.size) : proposed;
@@ -3057,6 +3148,38 @@ export async function createApplication({
           ...(body.opinion !== undefined ? { opinion: body.opinion } : {}),
         });
         return send(200, galleryView(marked));
+      }
+      // (0.6.623) « Télécharger » several takes chosen in the Archives: one ZIP of their files as they are
+      // (lib/takes-zip.mjs), at an address of its own the browser downloads (/media/zips/…), kept ZIPS_KEPT minutes. A
+      // take without its file here (gone, of ComfyUI) is left out; none: refused.
+      if (path === '/api/takes/zip') {
+        const asked = Array.isArray(body.takes) ? body.takes.slice(0, ZIP_FILES) : [],
+          files = [];
+        for (const take of asked) {
+          try {
+            const index = Number.isInteger(take?.index) ? take.index : 0,
+              record = await gallery.get(take?.conversationId, take?.id, { includeImages: false }),
+              output = record.outputs[index];
+            if (record.provider !== 'native' || !output?.source || output.removed) continue;
+            const { path: file } = await generatedFile(outputDir, output.source),
+              info = await stat(file);
+            if (info.isFile())
+              files.push({ name: output.source.filename, path: file, size: info.size, date: new Date(record.createdAt) });
+          } catch {
+            // Gone, or not a take: left out.
+          }
+        }
+        if (!files.length) throw problem('Aucun fichier à télécharger.', 404);
+        zipNames(files.map(file => file.name)).forEach((name, at) => (files[at].name = name));
+        if (zipLength(files) > ZIP_LIMIT)
+          throw problem('Trop lourd pour une seule archive : choisissez moins de prises.', 413);
+        const id = randomUUID();
+        zips.set(id, { files, at: Date.now() });
+        for (const [kept, { at }] of zips) if (Date.now() - at > ZIPS_KEPT * 60000) zips.delete(kept);
+        return send(200, {
+          url: `/media/zips/${id}?key=${mediaKey(id, 'zip')}`,
+          name: `Moodix · ${files.length} ${files.length > 1 ? 'prises' : 'prise'}.zip`,
+        });
       }
       if (path === '/api/gallery/analysis' || path === '/api/gallery/review') {
         if ((runtime.active && !runtime.gpuBlocked) || clearingHistory || disablingHistory || persistingGallery)

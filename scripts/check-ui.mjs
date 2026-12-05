@@ -1428,8 +1428,16 @@ try {
     await run('Échap (fenêtre de l’objet 3D)', () => key('Escape', 'Escape', 27), () =>
       // (0.6.555) Its viewer in the window gone; the one of the screen of the Studio (« Objet 3D ») stays.
       js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
-    await run('Archives : un objet 3D, son image et « 3D »', () => click('#library-open'), () =>
-      js(small('#library-view .library-tile[data-media="object"]', '.library-length')), { within: 3000 });
+    // (0.6.622) In the Archives, its thumbnail made from its picture (never the picture itself, which may be large,
+    // never its GLB), « 3D » and the cube at its bottom left.
+    await run('Archives : un objet 3D, sa miniature faite de son image et « 3D »', () => click('#library-open'), () =>
+      js(`(() => {
+        const tile = document.querySelector('#library-view .library-tile[data-media="object"]'), shown = tile?.querySelector('img'),
+          kind = tile?.querySelector('.library-type');
+        return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/thumbs\\//.test(shown.src)
+          && kind?.textContent === '3D' && kind.querySelector('use[href="#i-cube"]') && !tile.querySelector('video')
+          && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
+      })()`), { within: 6000 });
     const searchArchives = words => js(`(() => {
       const field = document.getElementById('library-search');
       field.value = ${JSON.stringify(words)};
@@ -1437,15 +1445,17 @@ try {
     })()`);
     await run('Archives : recherche par numéro et modèle', () => searchArchives('2 trellis'), () =>
       js(`document.getElementById('library-total').textContent === '1 prise' &&
-        document.querySelector('#library-grid .library-number')?.textContent === 'PRISE 2'`));
-    await run('Archives : filtre Objets 3D', () => click('#library-kinds [data-kind="object"]'), () =>
-      js(`document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
+        document.querySelector('#library-grid .library-number')?.textContent === '2'`));
+    // (0.6.625) In the panel of filters: TYPE › 3D.
+    const three = '#library-sections [data-section="kinds"] [data-value="object"]';
+    await run('Archives : filtre 3D', () => click(three), () =>
+      js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
     await run('Retour dans les Archives avec la recherche et le filtre', () => click('#library-open'), () =>
       js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
-        document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
-    await searchArchives('');
-    await click('#library-kinds [data-kind="all"]');
+        document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
+    // Every filter back (« Tout remettre »).
+    await click('#library-reset:not([hidden])');
     await run('Chat après la recherche', () => click('#chat-open'), view('chat'));
   }
   /**
@@ -1496,6 +1506,30 @@ try {
         { persist: true },
       );
     }
+    // (0.6.624) Three versions of one request of the Studio (« − 1 + »), made after the tenth take: one pile.
+    for (let n = 0; n < 3; n++)
+      await gallery.put(
+        {
+          id: randomUUID(),
+          conversationId: conversation,
+          provider: 'native',
+          mediaType: 'image',
+          workflowId: 'verification',
+          workflowName: 'Vérification',
+          prompt: 'Essai ' + n,
+          parameters: { width: 1024, height: 1024, versions: 'verification-essais' },
+          createdAt: new Date(at - 9 * 60000 - (n + 1) * 10000).toISOString(),
+          outputs: [
+            {
+              source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
+              width: 1024,
+              height: 1024,
+              take: 401 + n,
+            },
+          ],
+        },
+        { persist: true },
+      );
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       saved = await fetch(app.url + '/api/history/save', {
         method: 'POST',
@@ -1519,10 +1553,8 @@ try {
       async () => {
         if (!(await click('#library-open'))) return false;
         await wait(300);
-        // Every project, every kind, no search.
-        // « Tous les projets »: the first line of the menu, above the projects (project-navigation.mjs).
-        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-        await click('#library-kinds [data-kind="all"]');
+        // Every project, every kind, no search: (0.6.625) « Tout remettre » when a filter is on.
+        await click('#library-reset:not([hidden])');
         return true;
       },
       () =>
@@ -1547,29 +1579,35 @@ try {
         rows.get(top).push({ left: box.left - origin.left, right: box.right - origin.left, top: box.top - origin.top,
           bottom: box.bottom - origin.top, height: box.height });
       }
+      // (0.6.621) Justified rows: from one edge to the other at about 160 px (± 20 % here), 6 px exactly between two
+      // takes, 12 px between two rows; the last row of the sheet at 160 px, in the middle.
       const lines = [...rows.values()].sort((a, b) => a[0].top - b[0].top);
       lines.forEach((row, at) => {
         row.sort((a, b) => a.left - b.left);
-        const top = Math.round(row[0].top), high = row[0].height;
-        if (Math.abs(row[0].left) > 1) wrong.push('la rangée à ' + top + ' px commence à ' + row[0].left.toFixed(1));
+        const top = Math.round(row[0].top), high = row[0].height, end = row.at(-1).right,
+          last = Math.abs(row[0].bottom - origin.height) < 1;
         row.slice(1).forEach((tile, n) => {
           const gap = tile.left - row[n].right;
-          if (Math.abs(gap - 10) > 1) wrong.push('écart de ' + gap.toFixed(1) + ' px à ' + top);
+          if (Math.abs(gap - 6) > 0.5) wrong.push('écart de ' + gap.toFixed(1) + ' px à ' + top);
         });
-        if (row.some(tile => Math.abs(tile.height - high) > 1)) wrong.push('hauteurs différentes à ' + top);
-        if (high < 203.5) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
-        const end = row.at(-1).right;
-        if (end > width + 1) wrong.push('la rangée à ' + top + ' dépasse : ' + end.toFixed(1));
-        if (high > 204.5 && Math.abs(end - width) > 1)
-          wrong.push('la rangée à ' + top + ' finit à ' + end.toFixed(1) + ' sur ' + width);
+        if (row.some(tile => Math.abs(tile.height - high) > 0.5)) wrong.push('hauteurs différentes à ' + top);
+        if (last) {
+          if (Math.abs(high - 160) > 0.5) wrong.push('dernière rangée de ' + high.toFixed(1) + ' px');
+          if (Math.abs(row[0].left - (width - end)) > 1) wrong.push('dernière rangée hors du milieu');
+        } else {
+          if (Math.abs(row[0].left) > 0.5) wrong.push('la rangée à ' + top + ' px commence à ' + row[0].left.toFixed(1));
+          if (Math.abs(end - width) > 0.5) wrong.push('la rangée à ' + top + ' finit à ' + end.toFixed(1) + ' sur ' + width);
+          if (high < 128 || high > 192) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
+        }
         const next = lines[at + 1];
-        if (next && next[0].top - Math.max(...row.map(tile => tile.bottom)) < 9)
-          wrong.push('rangées l’une sur l’autre à ' + top);
+        if (next && Math.abs(next[0].top - Math.max(...row.map(tile => tile.bottom)) - 12) > 0.5)
+          wrong.push('entre les rangées à ' + top + ' : ' + (next[0].top - row[0].bottom).toFixed(1) + ' px');
       });
       return wrong.slice(0, 6);
     })()`;
     for (const [width, height] of [
       [1280, 720],
+      [1295, 733],
       [1912, 948],
     ])
       await run(
@@ -1606,6 +1644,36 @@ try {
         })()`),
       { within: 2000 },
     );
+    // (0.6.621) While it scrolls, the month of its first row in sight beside the handle of its bar, at the right, over the
+    // page (it takes neither room nor the pointer); gone once it stops.
+    const month = `(() => {
+      const label = document.getElementById('library-when'), box = label.getBoundingClientRect(),
+        view = ${sheet}.getBoundingClientRect(), look = getComputedStyle(label);
+      return JSON.stringify({ text: label.textContent, shown: label.classList.contains('is-shown'),
+        opacity: Number(look.opacity), right: view.right - box.right, middle: box.top + box.height / 2 - view.top,
+        room: view.height, position: look.position, pointer: look.pointerEvents, font: look.fontFamily });
+    })()`;
+    await run(
+      'Archives : pendant le défilement, le mois près de la poignée, puis il s’efface',
+      () => js(`(async () => { const sheet = ${sheet}; sheet.scrollTop += 400; await ${frames}; return true; })()`),
+      async () => {
+        const seen = JSON.parse(await js(month)),
+          wanted = [];
+        if (!/^[A-ZÀ-Ü]{3,5}\.? \d{4}$/.test(seen.text)) wanted.push('le mois : « ' + seen.text + ' »');
+        if (!seen.shown || seen.opacity < 0.99) wanted.push('l’étiquette ne se voit pas pendant le défilement');
+        if (!(seen.right > 0 && seen.right < 40)) wanted.push(`pas contre la barre : ${seen.right.toFixed(1)} px du bord`);
+        if (!(seen.middle > 0 && seen.middle < seen.room)) wanted.push('hors de la planche en hauteur');
+        if (seen.position !== 'absolute' || seen.pointer !== 'none') wanted.push('elle prend de la place ou le pointeur');
+        if (!/JetBrains Mono/.test(seen.font)) wanted.push('pas en mono');
+        await wait(1400);
+        const after = JSON.parse(await js(month));
+        if (after.shown || after.opacity > 0.01) wanted.push('toujours là 1,4 s après l’arrêt');
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      // (Read at once: the label goes 0.8 s after the sheet stops.)
+      { within: 4000 },
+    );
     await run(
       'Archives : les miniatures des prises à l’écran faites par la page, ni clip ni original dans une tuile',
       () => js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; return true; })()`),
@@ -1626,8 +1694,8 @@ try {
       'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
       async () => {
         await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
-        // Its picture, the button of its conversation, its bin; then the next take.
-        for (let n = 0; n < 3; n++) await key('Tab', 'Tab', 9);
+        // Its picture, its number, « Je n'aime pas », its star; then the next take.
+        for (let n = 0; n < 4; n++) await key('Tab', 'Tab', 9);
         return true;
       },
       async () => {
@@ -1652,6 +1720,481 @@ try {
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
+    );
+    // (0.6.622) Half a second under the pointer, the fiche of a take under its tile: « PRISE n », its kind, its model and
+    // its format, its prompt, where and when it was made, 320 px wide inside the sheet; gone as the pointer leaves.
+    const fiche = `(() => {
+      const fiche = document.querySelector('#library-grid .library-fiche');
+      if (!fiche) return 'null';
+      const box = fiche.getBoundingClientRect(), view = ${sheet}.getBoundingClientRect(),
+        text = selector => fiche.querySelector(selector)?.textContent ?? '';
+      return JSON.stringify({ take: text('.library-fiche-take'), info: text('.library-fiche-info'),
+        prompt: text('.library-fiche-prompt'), talk: text('.library-fiche-talk'), date: text('.library-fiche-date'),
+        width: Math.round(box.width), inside: box.left >= view.left - 0.5 && box.right <= view.right + 0.5,
+        pointer: getComputedStyle(fiche).pointerEvents });
+    })()`;
+    await run(
+      'Archives : la fiche d’une prise sous le pointeur, après une demi-seconde',
+      async () => {
+        await js(`document.activeElement?.blur?.()`);
+        // (A take of the sheet of 400, not one made by the steps before it, which may be newer.)
+        const at = JSON.parse(
+          await js(`(() => {
+            const box = [...document.querySelectorAll('#library-grid .library-tile[data-media="image"]')]
+              .find(tile => /Planche \\d+/.test(tile.querySelector('.library-pick').getAttribute('aria-label')))
+              .getBoundingClientRect();
+            return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+          })()`),
+        );
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        await wait(200);
+        // Not before half a second.
+        return (await js(fiche)) === 'null';
+      },
+      async () => {
+        const seen = JSON.parse(await js(fiche));
+        if (!seen) return false;
+        const wanted = [];
+        if (!/^PRISE \d+$/.test(seen.take)) wanted.push('son numéro : ' + seen.take);
+        if (!/^IMAGE · Vérification · (1:1|16:9|9:16|21:9)$/.test(seen.info)) wanted.push('sa ligne : ' + seen.info);
+        if (!/^Planche \d+$/.test(seen.prompt)) wanted.push('son prompt : ' + seen.prompt);
+        if (!seen.talk.includes(' / ') || !/^· \d+ \S+ \d\d:\d\d$/.test(seen.date))
+          wanted.push('où et quand : ' + seen.talk + ' ' + seen.date);
+        if (seen.width !== 320 || !seen.inside || seen.pointer !== 'none') wanted.push('sa place : ' + JSON.stringify(seen));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 2500 },
+    );
+    await run(
+      'Archives : la fiche s’en va avec le pointeur',
+      () => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 }),
+      () => js(`!document.querySelector('#library-grid .library-fiche')`),
+      { within: 1500 },
+    );
+    // (0.6.622) The star of a tile: kept with its take (POST /api/gallery/mark), there at rest on a favorite; pressed
+    // again, it goes.
+    const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
+    const starred = `(() => {
+      const tile = ${starOf}, star = tile.querySelector('.library-star');
+      return JSON.stringify({ id: tile.dataset.id, pressed: star.getAttribute('aria-pressed'), label: star.getAttribute('aria-label'),
+        opacity: Number(getComputedStyle(star).opacity) });
+    })()`;
+    const favoriteKept = async id => {
+      const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+        listed = await (await fetch(app.url + '/api/library?images=0', { headers: { Authorization: 'Bearer ' + token } })).json();
+      return listed.runs.find(run => run.id === id)?.outputs?.[0]?.favorite === true;
+    };
+    await run(
+      'Archives : l’étoile d’une prise gardée avec elle, visible au repos',
+      () => js(`(() => { const star = ${starOf}?.querySelector('.library-star'); star?.click(); return Boolean(star); })()`),
+      async () => {
+        const seen = JSON.parse(await js(starred));
+        return seen.pressed === 'true' && seen.label === 'Retirer des favoris' && seen.opacity === 1 && (await favoriteKept(seen.id));
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : l’étoile retirée',
+      () => js(`(() => { ${starOf}.querySelector('.library-star').click(); return true; })()`),
+      async () => {
+        const seen = JSON.parse(await js(starred));
+        return seen.pressed === 'false' && seen.opacity === 0 && !(await favoriteKept(seen.id));
+      },
+      { within: 3000 },
+    );
+    // (0.6.623) Choosing takes: by their number, Ctrl + clic, Maj + clic (as a person clicks), the box above the sheet;
+    // Échap and Ctrl + A while the sheet has the focus; the bar at the foot of the page, in its middle, its question
+    // before a deletion; × lets all go.
+    const clickAt = async (selector, modifiers = 0) => {
+      const spot = JSON.parse(
+        await js(`(() => {
+          const box = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+          if (!box) return 'null';
+          return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+        })()`),
+      );
+      if (!spot) return false;
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+        await send('Input.dispatchMouseEvent', {
+          type,
+          x: spot.x,
+          y: spot.y,
+          button: 'left',
+          clickCount: type === 'mouseMoved' ? 0 : 1,
+          modifiers,
+        });
+      return true;
+    };
+    // (0.6.624) A pile: one tile, two edges of cards above it (4 and 8 px), « ▣ 3 » at its bottom right; a click on it
+    // unfolds the tries in place, after it, a fine line under them, « Replier les 3 essais » under the last one, 22 px
+    // more under their row; « Replier » folds them again. By the mouse, then by the keys. (The three « Essai » of the
+    // sheet of 400 takes, one request of the Studio.)
+    let pileOf = '';
+    const pileTile = () => `#library-grid .library-tile[data-id="${pileOf}"]`,
+      folding = `#library-grid .library-fold-button:not([hidden])`,
+      piled = `(() => {
+        const tile = [...document.querySelectorAll('#library-grid .library-tile.is-pile')]
+          .find(item => / · Essai 0 · /.test(item.querySelector('.library-pick').getAttribute('aria-label')));
+        if (!tile) return 'null';
+        const box = tile.getBoundingClientRect(),
+          edge = side => {
+            const part = tile.querySelector('.library-edge.' + side)?.getBoundingClientRect();
+            if (!part?.height) return null;
+            return [part.top - box.top, part.left - box.left, box.right - part.right].map(Math.round);
+          },
+          button = tile.querySelector('.library-pile'),
+          spot = button.getBoundingClientRect(),
+          over = document.elementFromPoint(spot.left + spot.width / 2, spot.top + spot.height / 2);
+        return JSON.stringify({
+          id: tile.dataset.id,
+          near: edge('is-near'),
+          far: edge('is-far'),
+          button: [box.right - spot.right, box.bottom - spot.bottom].map(Math.round),
+          words: button.textContent,
+          label: button.getAttribute('aria-label'),
+          reached: over?.closest('.library-pile') === button,
+          focus: document.activeElement?.closest('.library-tile')?.dataset.id ?? '',
+          lines: document.querySelectorAll('#library-grid .library-fold').length,
+        });
+      })()`,
+      unfolded = () => `(() => {
+        const grid = document.getElementById('library-grid'),
+          tiles = [...grid.querySelectorAll('.library-tile')],
+          at = tiles.findIndex(tile => tile.dataset.id === ${JSON.stringify(pileOf)}),
+          button = grid.querySelector(${JSON.stringify(folding)});
+        if (at < 0 || !button) return 'null';
+        const tries = tiles.slice(at, at + 3),
+          last = tries[2].getBoundingClientRect(),
+          line = button.parentElement.querySelector('.library-fold-line').getBoundingClientRect(),
+          spot = button.getBoundingClientRect(),
+          next = tiles.slice(at + 3).map(tile => tile.getBoundingClientRect()).find(box => box.top > last.bottom);
+        return JSON.stringify({
+          names: tries.map(tile => tile.querySelector('.library-pick').getAttribute('aria-label').split(' · ')[1]),
+          folded: tries[0].classList.contains('is-pile'),
+          line: [line.top - last.bottom, line.height, line.right - last.right].map(Math.round),
+          button: [spot.top - last.bottom, spot.right - last.right].map(Math.round),
+          words: button.textContent,
+          start: button.parentElement.classList.contains('is-start'),
+          next: next ? Math.round(next.top - last.bottom) : null,
+          focus: document.activeElement?.closest('.library-tile')?.dataset.id ?? '',
+        });
+      })()`;
+    await run(
+      'Archives : une pile, deux bords de cartes au-dessus, « ▣ 3 » en bas à droite',
+      () =>
+        js(`(() => {
+          const tile = [...document.querySelectorAll('#library-grid .library-tile.is-pile')]
+            .find(item => / · Essai 0 · /.test(item.querySelector('.library-pick').getAttribute('aria-label')));
+          tile?.scrollIntoView({ block: 'center' });
+          return Boolean(tile);
+        })()`),
+      async () => {
+        const seen = JSON.parse(await js(piled)),
+          wanted = [];
+        if (!seen) return false;
+        pileOf = seen.id;
+        if (seen.near?.join() !== '-4,5,5' || seen.far?.join() !== '-8,10,10')
+          wanted.push('les bords : ' + JSON.stringify([seen.near, seen.far]));
+        if (seen.button.join() !== '6,6' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
+          wanted.push('« ▣ 3 » : ' + JSON.stringify(seen));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 3000 },
+    );
+    const sayUnfolded = seen => {
+      const wanted = [];
+      if (!seen) return false;
+      if (seen.names.join() !== 'Essai 0,Essai 1,Essai 2' || seen.folded)
+        wanted.push('les essais à la suite : ' + JSON.stringify(seen));
+      if (seen.line.join() !== '11,2,0') wanted.push('le trait sous les essais : ' + seen.line.join());
+      if (seen.words !== 'Replier les 3 essais' || seen.button[0] !== 2 || (!seen.start && seen.button[1] !== 0))
+        wanted.push('« Replier » : ' + JSON.stringify(seen));
+      if (seen.next !== null && seen.next !== 34) wanted.push('la rangée suivante à ' + seen.next + ' px');
+      if (seen.focus !== pileOf) wanted.push('le focus : « ' + seen.focus + ' »');
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    };
+    await run(
+      'Archives : « ▣ 3 » déplie les essais sur place, un trait fin dessous, « Replier les 3 essais »',
+      () => clickAt(pileTile() + ' .library-pile'),
+      async () => sayUnfolded(JSON.parse(await js(unfolded()))),
+      { within: 3000 },
+    );
+    await run(
+      'Archives : « Replier les 3 essais » remet la pile',
+      async () => {
+        // Under the last try, which may be under the screen: brought in sight first, as a person scrolls to it.
+        await js(`(async () => {
+          document.querySelector(${JSON.stringify(folding)})?.scrollIntoView({ block: 'center' });
+          await ${frames};
+          return true;
+        })()`);
+        return clickAt(folding);
+      },
+      async () => {
+        const seen = JSON.parse(await js(piled));
+        return Boolean(seen) && seen.id === pileOf && seen.lines === 0;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : la pile dépliée puis repliée au clavier, le focus gardé',
+      async () => {
+        await js(`document.querySelector(${JSON.stringify(pileTile() + ' .library-pile')}).focus()`);
+        await press('Enter', 'Enter', 13, '\r');
+        await wait(100);
+        if (!sayUnfolded(JSON.parse(await js(unfolded())))) return false;
+        await js(`document.querySelector(${JSON.stringify(folding)}).focus()`);
+        await press('Enter', 'Enter', 13, '\r');
+        return true;
+      },
+      async () => {
+        const seen = JSON.parse(await js(piled));
+        return Boolean(seen) && seen.focus === pileOf && seen.lines === 0;
+      },
+      { within: 3000 },
+    );
+    await js(`${sheet}.scrollTop = 0`);
+    const firsts = JSON.parse(
+        await js(`JSON.stringify([...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')]
+          .slice(0, 6).map(tile => tile.dataset.id))`),
+      ),
+      tileOf = id => `#library-grid .library-tile[data-id="${id}"]`,
+      choice = `(() => {
+        const bar = document.getElementById('library-bar'), box = bar.getBoundingClientRect();
+        return JSON.stringify({
+          chosen: [...document.querySelectorAll('#library-grid .library-tile.is-chosen')].map(tile => tile.dataset.id),
+          choosing: document.getElementById('library-grid').classList.contains('is-choosing'),
+          all: document.getElementById('library-all').getAttribute('aria-checked'),
+          count: bar.querySelector('.library-bar-count')?.textContent ?? '',
+          total: parseInt(document.getElementById('library-total').textContent, 10),
+          shown: !bar.hidden && box.width > 0,
+          names: [...bar.querySelectorAll('.library-act')]
+            .map(button => button.textContent || button.getAttribute('aria-label')),
+          centred: Math.abs(box.left + box.width / 2 - innerWidth / 2) < 2,
+          inside: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+          fiche: Boolean(document.querySelector('#library-grid .library-fiche')),
+        });
+      })()`;
+    const seeChoice = async () => JSON.parse(await js(choice));
+    await run(
+      'Archives : choisir une prise par son numéro, la barre au pied de la page',
+      () => clickAt(tileOf(firsts[1]) + ' .library-number'),
+      async () => {
+        const seen = await seeChoice(),
+          wanted = [];
+        if (seen.chosen.join() !== firsts[1] || !seen.choosing || seen.all !== 'mixed')
+          wanted.push('le choix : ' + JSON.stringify(seen));
+        if (seen.count !== '1 prise choisie' || !seen.shown || !seen.centred || !seen.inside)
+          wanted.push('la barre : ' + JSON.stringify(seen));
+        const names = 'Télécharger · Mettre dans une bobine · Favoris · Je n’aime pas · Supprimer · ' +
+          'Tout désélectionner';
+        if (seen.names.join(' · ') !== names)
+          wanted.push('ses actions : ' + seen.names.join(' · '));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    await run(
+      'Archives : Ctrl + clic, puis Maj + clic, sans ouvrir de prise ni de fiche',
+      async () => {
+        await clickAt(tileOf(firsts[3]) + ' .library-pick', 2);
+        await wait(100);
+        return clickAt(tileOf(firsts[5]) + ' .library-pick', 8);
+      },
+      async () => {
+        const seen = await seeChoice(),
+          range = JSON.parse(
+            await js(`(() => {
+              const tiles = [...document.querySelectorAll('#library-grid .library-tile:not(.is-bobine)')]
+                .map(tile => tile.dataset.id);
+              const from = tiles.indexOf(${JSON.stringify(firsts[3])}),
+                to = tiles.indexOf(${JSON.stringify(firsts[5])});
+              return JSON.stringify(tiles.slice(from, to + 1));
+            })()`),
+          ),
+          wanted = [firsts[1], ...range];
+        await wait(700);
+        const later = await seeChoice();
+        const opened = await js(`Boolean(document.querySelector('dialog[open]'))`);
+        return seen.chosen.join() === wanted.join() && !opened && !later.fiche;
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : la case du haut désélectionne tout, puis choisit tout',
+      async () => {
+        await click('#library-all');
+        const none = await seeChoice();
+        if (none.chosen.length || none.choosing || none.shown) return false;
+        return click('#library-all');
+      },
+      async () => {
+        const seen = await seeChoice();
+        return seen.all === 'true' && seen.count === seen.total + ' prises choisies' && seen.chosen.length > 6;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : Échap sur la planche désélectionne tout, Ctrl + A choisit tout',
+      async () => {
+        await js(`document.querySelector('#library-grid .library-tile:not(.is-bobine) .library-pick').focus()`);
+        await key('Escape', 'Escape', 27);
+        const none = await seeChoice();
+        if (none.chosen.length || none.choosing) return false;
+        await key('a', 'KeyA', 65, 2);
+        return true;
+      },
+      async () => {
+        const seen = await seeChoice();
+        return seen.all === 'true' && seen.count === seen.total + ' prises choisies';
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : « Supprimer » demande d’abord, combien de prises partent ; Échap les garde',
+      async () => {
+        await click('#library-view .library-act.is-close');
+        await clickAt(tileOf(firsts[0]) + ' .library-number');
+        await clickAt(tileOf(firsts[2]) + ' .library-number');
+        return js(`(() => {
+          const button = [...document.querySelectorAll('#library-bar .library-act')]
+            .find(item => item.textContent === 'Supprimer');
+          button?.click();
+          return Boolean(button);
+        })()`);
+      },
+      async () => {
+        const said = await js(`document.querySelector('#library-bar .studio-confirm-text')?.textContent ?? ''`);
+        if (said !== 'Supprimer ces 2 prises ?') return false;
+        await key('Escape', 'Escape', 27);
+        await wait(200);
+        const seen = await seeChoice();
+        const asked = await js(`Boolean(document.querySelector('#library-bar .studio-item-confirm'))`);
+        return !asked && seen.chosen.length === 2;
+      },
+      { within: 2000 },
+    );
+    await run('Archives : × désélectionne tout', () => click('#library-view .library-act.is-close'), async () => {
+      const seen = await seeChoice();
+      return !seen.chosen.length && !seen.choosing && !seen.shown;
+    });
+    // (0.6.625, maquette « Deux projets choisis ») The panel of filters: 248 px, 20 px from the edges of the page and
+    // from its foot, the sheet 32 px at its right. TYPE: a line alone, then two, then « Tout » again, the number at the
+    // top following; the number of « Je n'aime pas » always there; FORMAT in three rows of chips at most, one without a
+    // take paler; « Sans projet » at the head of PROJETS, in italics, hatched; « Tout remettre » puts everything back.
+    const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
+      panelSeen = `(() => {
+        const view = document.getElementById('library-view').getBoundingClientRect(),
+          box = document.getElementById('library-filters'),
+          panel = box.getBoundingClientRect(),
+          grid = document.getElementById('library-grid').getBoundingClientRect(),
+          ticked = section => [...document.querySelectorAll(
+            '#library-sections [data-section="' + section + '"] [aria-checked="true"]',
+          )].map(item => item.dataset.value),
+          count = (section, value) => document.querySelector(
+            '#library-sections [data-section="' + section + '"] [data-value="' + value + '"] .library-choice-count',
+          )?.textContent ?? null,
+          chips = [...document.querySelectorAll('#library-sections [data-section="formats"] .library-chip')],
+          empty = chips.find(chip => chip.classList.contains('is-empty')),
+          projects = [...document.querySelectorAll('#library-sections [data-section="projects"] .library-choice')],
+          none = projects[1];
+        return JSON.stringify({
+          place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
+            .map(Math.round),
+          radius: getComputedStyle(box).borderTopLeftRadius,
+          ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
+          total: document.getElementById('library-total').textContent,
+          reset: document.getElementById('library-reset').hidden,
+          shown: document.getElementById('library-shown').hidden,
+          images: count('kinds', 'image'),
+          videos: count('kinds', 'video'),
+          dislikes: count('opinions', 'dislike'),
+          rows: new Set(chips.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
+          chips: chips.map(chip => chip.textContent).join(' '),
+          pale: empty ? Number(getComputedStyle(empty).opacity) : null,
+          none: none?.dataset.value,
+          italic: none ? getComputedStyle(none.querySelector('.library-choice-name')).fontStyle : '',
+          hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
+        });
+      })()`,
+      seePanel = async () => JSON.parse(await js(panelSeen)),
+      everything = [['all'], ['all'], ['all'], ['all']].join('|');
+    let panelTotal = '';
+    await run(
+      'Archives : le panneau des filtres, 248 px à 20 px des bords, la planche à 32 px',
+      () => js(`${sheet}.scrollTop = 0`).then(() => true),
+      async () => {
+        const seen = await seePanel(),
+          wanted = [];
+        panelTotal = seen.total;
+        if (seen.place.join() !== '20,248,20,32') wanted.push('sa place : ' + seen.place.join(', '));
+        if (seen.radius !== '14px') wanted.push('ses coins : ' + seen.radius);
+        if (seen.ticked.join('|') !== everything || !seen.reset)
+          wanted.push('« Tout » partout : ' + JSON.stringify(seen));
+        if (!/^\d+$/.test(seen.dislikes ?? '')) wanted.push('le nombre de « Je n’aime pas » : ' + seen.dislikes);
+        if (seen.chips !== 'Tout 16:9 9:16 1:1 4:3 3:4 3:2 2:3 21:9' || seen.rows > 3)
+          wanted.push('FORMAT : ' + seen.chips + ' sur ' + seen.rows + ' rangées');
+        if (!(Math.abs(seen.pale - 0.45) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
+        if (seen.none !== 'inbox' || seen.italic !== 'italic' || !/repeating-linear-gradient/.test(seen.hatched))
+          wanted.push('« Sans projet » : ' + JSON.stringify([seen.none, seen.italic, seen.hatched]));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+    );
+    await run(
+      'Archives : TYPE, Images seules, puis avec Vidéos, le nombre en haut suit',
+      async () => {
+        await click(lineOf('kinds', 'image'));
+        const one = await seePanel();
+        if (one.ticked[0].join() !== 'image' || one.total !== one.images + ' prises' || one.reset) return false;
+        return click(lineOf('kinds', 'video'));
+      },
+      async () => {
+        const seen = await seePanel();
+        return (
+          seen.ticked[0].join() === 'image,video' &&
+          parseInt(seen.total, 10) === Number(seen.images) + Number(seen.videos) &&
+          !seen.reset
+        );
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : TYPE, « Tout » revient quand il ne reste rien',
+      async () => {
+        await click(lineOf('kinds', 'image'));
+        return click(lineOf('kinds', 'video'));
+      },
+      async () => {
+        const seen = await seePanel();
+        return seen.ticked.join('|') === everything && seen.total === panelTotal && seen.reset;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : « Tout remettre » remet tout (un projet, un format, une recherche)',
+      async () => {
+        await click(lineOf('projects', 'inbox'));
+        await click(lineOf('formats', '1:1'));
+        await js(`(() => {
+          const field = document.getElementById('library-search');
+          field.value = 'planche';
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`);
+        const some = await seePanel();
+        if (some.reset || some.shown) return false;
+        return click('#library-reset');
+      },
+      async () => {
+        const seen = await seePanel(),
+          search = await js(`document.getElementById('library-search').value`);
+        return seen.ticked.join('|') === everything && seen.reset && seen.shown && seen.total === panelTotal && !search;
+      },
+      { within: 2000 },
     );
     await run(
       'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',
@@ -1881,8 +2424,7 @@ try {
         await wait(200);
         if (!(await click('#library-open'))) return false;
         await wait(300);
-        await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-        await click('#library-kinds [data-kind="all"]');
+        await click('#library-reset:not([hidden])');
         // The newest take of all: at the top of the sheet, once it is laid out there.
         await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
         const tile = `#library-grid .library-tile[data-id="${shown}"] .library-pick`;
@@ -2190,8 +2732,7 @@ try {
     const openTile = async id => {
       if (!(await click('#library-open'))) return false;
       await wait(300);
-      await fromMenu('#thread-project', '> .thread-line:first-child .thread-choice');
-      await click('#library-kinds [data-kind="all"]');
+      await click('#library-reset:not([hidden])');
       await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
       const tile = `#library-grid .library-tile[data-id="${id}"] .library-pick`;
       if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 4000))) return false;
@@ -3177,6 +3718,43 @@ try {
           document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Que créer ?'`),
       { within: 1500 },
     );
+    // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
+    // says so (« Que voulez-vous faire ? »), the dictation is the microphone alone. The room has neither the light of
+    // the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its neutral halo at the top,
+    // its grain.
+    await run(
+      'Archives : rien de cliqué en arrivant, le micro seul, la lumière neutre',
+      async () => {
+        if (!(await click('#library-open'))) return false;
+        await wait(600);
+        return click('#agent-open');
+      },
+      () =>
+        js(`(() => {
+          const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
+            root = document.documentElement,
+            before = root.dataset.lighting;
+          root.dataset.lighting = 'irisee';
+          const iris = shown('.room-iris');
+          root.dataset.lighting = before;
+          return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
+            && !document.querySelector('#library-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
+            && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
+            && !iris && shown('.room-archives') && shown('.room-grain');
+        })()`),
+      { within: 1500 },
+    );
+    await run(
+      'Archives : Échap replie la petite fenêtre',
+      async () => {
+        await js(`document.getElementById('prompt').focus()`);
+        await key('Escape', 'Escape', 27);
+        await wait(150);
+        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+      },
+      () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
+      { within: 1500 },
+    );
   }
   async function stillInPlace() {
     const viewport = (width, height) =>
@@ -3347,9 +3925,9 @@ try {
               before = head();
             sheet.scrollTop = sheet.scrollHeight;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            const kinds = document.getElementById('library-kinds').getBoundingClientRect(),
-              hit = document.elementFromPoint(kinds.left + kinds.width / 2, kinds.top + kinds.height / 2),
-              reached = Boolean(hit?.closest('#library-kinds')),
+            const field = document.getElementById('library-search').getBoundingClientRect(),
+              hit = document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2),
+              reached = Boolean(hit?.closest('.library-find')),
               seen = { before, after: head(), sheet: sheet.scrollTop, page: view.scrollTop, kinds: reached };
             sheet.scrollTop = 0;
             return JSON.stringify(seen);
@@ -3359,7 +3937,7 @@ try {
         if (!(seen.sheet > 0)) wanted.push('la planche ne défile pas : rien à mesurer');
         if (seen.after !== seen.before) wanted.push(`la tête des Archives a bougé de ${seen.after - seen.before} px`);
         if (seen.page !== 0) wanted.push('la page des Archives défile, pas sa planche');
-        if (!seen.kinds) wanted.push('Tout · Images · Vidéos · Sons hors de portée, la planche descendue');
+        if (!seen.kinds) wanted.push('la recherche des filtres hors de portée, la planche descendue');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -5021,20 +5599,28 @@ try {
     click('#thread-conversation').then(() => wait(200)).then(() => js(`(() => { const f = document.querySelector('.thread-menu input'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
   () => js(`!document.querySelector('.thread-empty')?.hidden`));
   await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed);
-  // The fil heads the Archives (0.6.40): « Tous les projets » alone, then a project and its
-  // conversations from its menus; « + Nouvelle conversation » opens the welcome in it.
+  // (0.6.625) The Archives: the panel of filters at their left, the fil no longer in their head; TYPE › Vidéos, then a
+  // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
   // any more here, its card is there.
   await run('Archives', () => click('#library-open'), () =>
-    js(`document.body.dataset.view === 'library' && !!document.querySelector('#library-thread > #thread:not([hidden])') && document.getElementById('thread').dataset.scope === 'all' && document.getElementById('thread-project-name').textContent === 'Tous les projets' && (!document.getElementById('library-empty').hidden || document.getElementById('library-grid').childElementCount > 0)`));
-  await run('type Vidéos', () => click('#library-kinds [data-kind="video"]'), () =>
-    js(`document.querySelector('#library-kinds [data-kind="video"]')?.getAttribute('aria-checked') === 'true'`));
-  await run('menu des projets dans les Archives', () => click('#thread-project'), () =>
-    js(`document.querySelector('.thread-menu .thread-line .thread-choice-name')?.textContent === 'Tous les projets'`));
-  await run('projet dans les Archives', () => click('.thread-menu .thread-lines .thread-line:last-child .thread-choice'), () =>
-    js(`document.body.dataset.view === 'library' && document.getElementById('thread').dataset.scope === 'project' && document.getElementById('thread-project-name').textContent === 'Sans projet' && document.getElementById('thread-shown').textContent === 'Toutes les conversations' && !document.querySelector('.thread-menu')`));
-  await run('nouveau chat du projet', () => fromMenu('#thread-conversation', '.thread-action'), () =>
-    js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])') && !document.getElementById('conversation-title').hidden`));
+    js(`document.body.dataset.view === 'library' && document.getElementById('thread').hidden
+      && !!document.querySelector('#library-view > .library-filters #library-search')
+      && (!document.getElementById('library-empty').hidden
+        || document.getElementById('library-grid').childElementCount > 0)`));
+  const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;
+  await run('type Vidéos', () => click(line('kinds', 'video')), () =>
+    js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
+      && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
+      && !document.getElementById('library-reset').hidden`));
+  await run('projet dans les Archives', () => click(line('projects', 'inbox')), () =>
+    js(`document.body.dataset.view === 'library'
+      && document.querySelector('${line('projects', 'inbox')}')?.getAttribute('aria-checked') === 'true'
+      && document.getElementById('library-shown').textContent === 'Sans projet'`));
+  await run('nouveau chat du projet (le logo)', () => click('#brand-home'), () =>
+    js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])')
+      && !document.getElementById('conversation-title').hidden
+      && document.getElementById('thread-project-name').textContent === 'Sans projet'`));
   await run('Archives, de nouveau', () => click('#library-open'), view('library'));
   await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'));
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes

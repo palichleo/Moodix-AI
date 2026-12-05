@@ -1751,6 +1751,8 @@ test('the last creation stays on the screen; another conversation starts from an
     const [, action] = asked.find(([route]) => route === 'tools/action');
     assert.equal(action.conversationId, 'c1');
     assert.equal(action.studio, true);
+    // (0.6.624) One take asked: no versions to pile.
+    assert.equal(action.versions, undefined);
     assert.equal(asked.find(([route]) => route === 'tools/execute')[1].studio, true);
     const [kept] = body.find('studio-frame-result');
     assert.equal(kept.tag, 'img');
@@ -5534,6 +5536,13 @@ test('(0.6.260) a series ends at « Arrêter » pressed once its take is saved, 
       [made, where.map(([, action]) => action.conversationId), away],
       [5, ['c1', 'c1', 'c1'], [1, 1, 1]],
     );
+    // (0.6.624) Its three versions say their request (`versions`, the same for the three, another for the request
+    // before): one pile in the Archives.
+    const versions = where.map(([, action]) => action.versions),
+      [first] = page.asked.find(([route]) => route === 'tools/action').slice(1);
+    assert.ok(typeof versions[0] === 'string' && versions[0].length > 0, String(versions[0]));
+    assert.deepEqual(versions, [versions[0], versions[0], versions[0]]);
+    assert.notEqual(first.versions, versions[0]);
     assert.ok(!notices.some(text => /Série arrêtée/.test(text)), notices.join(' | '));
     assert.deepEqual([page.studio.holds(), body.find('studio-away').length], [false, 0]);
   } finally {

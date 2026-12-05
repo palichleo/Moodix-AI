@@ -1,54 +1,91 @@
 /**
- * The Archives (named the Pellicule until 0.6.148; pellicule-maquette.md, captures 30 to 34): every
- * creation of every project, images,
- * clips and sounds, the newest at the top left. Its head is one line (pellicule-fil-maquette.md,
- * captures 35 to 39): the fil « projet / conversation » of the Chat and the Studio, which the
- * navigation (project-navigation.mjs) puts there and whose menus choose the project and the
- * conversation shown, through `count` and `choose`; then the number of takes; Tout · Images ·
- * Vidéos · Sons at the right. The takes are a contact sheet by day (« AUJOURD'HUI · 16 NOV. »),
- * each in its own format at one height; a sound is a card that plays. Under the pointer, a veil
- * with its prompt and where and when it was made. A click shows it whole with its details and its
- * actions (0.6.566: none on the take itself any more); on its conversation, opens it.
- * (0.6.147) At its top left, the bin of the Sortie of the Studio: any take goes, after the Studio's
- * question asked on it (take-delete.mjs), by the Studio's own deletion.
+ * The Archives (named the Pellicule until 0.6.148; pellicule-maquette.md, captures 30 to 34): every creation of
+ * every project, images, clips, sounds, objects and bobines, the newest at the top left. (0.6.625) At their left,
+ * always there, the panel of filters: the search, then TYPE, AVIS, FORMAT and PROJETS (the fil « projet /
+ * conversation » and the kinds of their head before). A click on a take shows it whole with its details and its
+ * actions (0.6.566: none on the take itself any more).
+ * (0.6.147) Any take goes, after the Studio's question (take-delete.mjs), by the Studio's own deletion: (0.6.623)
+ * chosen first (its number, Ctrl + clic, Maj + clic, the box above the sheet), then « Supprimer » in the bar of the
+ * choice.
  * (0.6.154, capture 92) The bobines « Enregistrer » put there take their place in the days too, at the
  * date they were put there, each a card of its own (a strip of film); « Bobines » among the kinds. A
  * click opens one again in the Bobine. They are not takes: « 32 PRISES » does not count them.
- * (0.6.598) The sheet is laid out here, as moodix.css drew its rows (204 px high, each take as wide as its format,
- * 10 px apart, each row filled to the right edge but the last of a day): its whole height is known, and only the rows
- * within two screens of the one shown are in the page. The tiles that leave it are kept for a while, then made again.
- * No clip is ever played in a tile: a take without its thumbnail shows a gradient of its colors (or of its kind) under
- * the grain of the room, while the thumbnails of the takes on screen are made from their file, two at a time.
+ * (0.6.598) The sheet is laid out here: its whole height is known, and only the rows within two screens of the one
+ * shown are in the page. The tiles that leave it are kept for a while, then made again. No clip is ever played in a
+ * tile: a take without its thumbnail shows a gradient of its colors (or of its kind) under the grain of the room,
+ * while the thumbnails of the takes on screen are made from their file, two at a time.
+ * (0.6.621, claude_design/archives-plan.md) One sheet by date, the newest at the top left, without a title of a day nor
+ * of a project: rows justified from one edge to the other (justify), 160 px high give or take 15 %, 6 px between two
+ * takes and 12 px between two rows, the last one at 160 px in the middle. While it scrolls, the month and the year of
+ * its first row in sight follow the handle of its bar. Above it, one line: the projects shown, the number of takes.
+ * (0.6.622) One tile for every kind of take (build): its number at its top left, its star and « Je n'aime pas » at its
+ * top right, its kind at its bottom left, nothing else written on it; a sound is a square with its wave and its name, a
+ * bobine a strip of film. Half a second under the pointer, the fiche of the take: where and when it was made.
+ * (0.6.624) The tries of one request in one tile (pilesOf): its favorite, else its newest, two edges of cards above it
+ * and « ▣ 3 » at its bottom right, which unfolds them in place, after it, a fine line under them.
  */
-import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
+import { deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
-import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
+import { OBJECT_KIND, OBJECT_MARK } from './objects.mjs';
+import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
+import { FORMATS, nearestFormat } from './formats.mjs';
 
+/**
+ * (0.6.625, maquette « Deux projets choisis ») The panel of filters: TYPE, AVIS, FORMAT and PROJETS, each « Tout »
+ * (null) or what is chosen in it (a Set). « Tout » of AVIS leaves the takes « Je n'aime pas » aside.
+ */
 export const KINDS = [
-  { id: 'all', icon: 'grid', label: 'Tout' },
   { id: 'image', icon: 'image', label: 'Images' },
   { id: 'video', icon: 'video', label: 'Vidéos' },
   { id: 'audio', icon: 'wave', label: 'Sons' },
-  { id: 'object', icon: 'cube', label: 'Objets 3D' },
+  { id: 'object', icon: 'cube', label: '3D' },
   { id: 'bobine', icon: 'reel', label: 'Bobines' },
 ];
+const OPINIONS = [
+  { id: 'favorite', icon: 'star', label: 'Favoris' },
+  { id: 'dislike', icon: 'dislike', label: 'Je n’aime pas' },
+];
+const SECTIONS = [
+  { id: 'kinds', title: 'Type' },
+  { id: 'opinions', title: 'Avis' },
+  { id: 'formats', title: 'Format' },
+  { id: 'projects', title: 'Projets' },
+];
+const SECTION_IDS = SECTIONS.map(section => section.id);
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
-/** The height of a row of the sheet; a take is as wide as its format makes it at that height. */
-const ROW = 204;
 /**
- * (0.6.598) The sheet as moodix.css drew it: 10 px between two takes and two rows, 26 px between two days, 24 px for
- * the head of a day (its line, 12 px, then 12 px); rows of 164 px in a window of 720 px at most; a sound as wide as
- * `.library-tile.is-sound` says.
+ * (0.6.621) The height of a row of the sheet, the room between two takes of a row and between two rows; how far a row
+ * that goes from one edge to the other may be from ROW (± 15 %). A take is as wide as its format makes it.
  */
-const GAP = 10,
-  DAY_GAP = 26,
-  HEAD = 24,
-  NARROW_ROW = 164,
-  SOUND = 1.6939;
+export const ROW = 160,
+  GAP = 6,
+  LINE_GAP = 12,
+  SLACK = 0.15;
+/** (0.6.622) A sound: a square tile; its wave in as many bars (lib/wave-levels.mjs gives as many levels). */
+const SOUND = 1,
+  BARS = 40;
+/**
+ * (0.6.622) A bobine: a strip of film with three of its pictures, square, as high as the row but 10 px above and under
+ * them (its holes), 3 px apart, 6 px from its ends.
+ */
+const REEL_PICTURES = 3,
+  REEL = (REEL_PICTURES * (ROW - 20) + (REEL_PICTURES - 1) * 3 + 12) / ROW;
+/** (0.6.622) The fiche of a take: half a second under the pointer, 320 px wide. */
+const FICHE_MS = 500,
+  FICHE = 320;
+/**
+ * (0.6.624, maquette « Une pile ouverte ») Under a row that holds tries of a pile unfolded: room for their fine line
+ * and « Replier les 3 essais » (20 px high, 2 px under the row). A line shorter than FOLD_ROOM has its button at its
+ * left.
+ */
+const PILE_FOOT = 22,
+  FOLD_ROOM = 170;
+/** (0.6.621) How long the month of the sheet stays beside the handle of its bar once it stops scrolling. */
+export const WHEN_MS = 800;
 /** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
 const AROUND = 2;
 /** (0.6.598) The tiles kept out of the page, the last seen, for them not to be made again when they come back. */
@@ -73,14 +110,37 @@ export function mediaOf(record) {
   return 'image';
 }
 
-/** The creations a filter keeps. */
-export function filtered(runs, { project = 'all', media = 'all', conversation = 'all' } = {}) {
-  return runs.filter(
-    run =>
-      (project === 'all' || (run.projectId || 'inbox') === project) &&
-      (media === 'all' || mediaOf(run) === media) &&
-      (conversation === 'all' || run.conversationId === conversation),
-  );
+/**
+ * (0.6.625) What the panel of filters reads of a take: its kind, its opinion (« Je n'aime pas » before the star), its
+ * format (that of an image or a clip; a sound and an object have none) and its project.
+ */
+export function facetsOf(record) {
+  const media = mediaOf(record),
+    output = outputOf(record),
+    width = output.width ?? record.parameters?.width,
+    height = output.height ?? record.parameters?.height;
+  return {
+    kinds: media,
+    opinions: output.opinion === 'dislike' ? 'dislike' : output.favorite === true ? 'favorite' : '',
+    formats: (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height).id : '',
+    projects: record.projectId || 'inbox',
+  };
+}
+/** (0.6.625) A bobine kept in the Archives, as the panel reads it: no opinion, its format, its project. */
+const reelFacets = bobine => ({
+  kinds: 'bobine',
+  opinions: '',
+  formats: bobine.format ?? '',
+  projects: bobine.project || 'inbox',
+});
+/** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout », without « Je n'aime pas »). */
+const passes = (id, chosen, value) => (chosen ? chosen.has(value) : id !== 'opinions' || value !== 'dislike');
+/** The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. */
+export function filtered(runs, chosen = {}) {
+  return runs.filter(record => {
+    const facets = facetsOf(record);
+    return SECTION_IDS.every(id => passes(id, chosen[id] ?? null, facets[id]));
+  });
 }
 
 /** A length as everywhere (« 06.04 S » under a minute, « 1:45 » beyond). */
@@ -103,6 +163,60 @@ const byTake = runs =>
     (record.outputs ?? []).flatMap((output, outputIndex) =>
       output.gone || output.removed ? [] : [record.outputs.length === 1 ? record : { ...record, outputIndex }]),
   );
+/** (0.6.624) A take, wherever it is: its conversation, its run, its place in the run. */
+const takeId = record => `${record.conversationId}/${record.id}/${record.outputIndex ?? 0}`;
+/**
+ * (0.6.624, claude_design/archives-plan.md § 4) The tries of one request, which the sheet piles in one tile: the takes
+ * of one run (made together), those of one request of the Studio (`parameters.versions`: its « − 1 + », made one after
+ * the other) and a take with the one it was made again from (« Refaire », `parameters.remade_from`), from one to the
+ * next. Never two requests that only have the same prompt. `records`: by take (byTake), every one of them, whatever
+ * the filters (a try hidden by one still holds the others together). Returns, for each take of a pile of two or more
+ * (takeId), its pile: the smallest takeId of its takes, the same whatever their order.
+ */
+export function pilesOf(records) {
+  const parent = new Map(),
+    firsts = new Map();
+  const root = id => {
+    let at = id;
+    while (parent.get(at) !== at) at = parent.get(at);
+    // Each one on the way straight to it: the next search is short.
+    for (let next = id; next !== at; ) {
+      const up = parent.get(next);
+      parent.set(next, at);
+      next = up;
+    }
+    return at;
+  };
+  const join = (one, two) => {
+    const a = root(one),
+      b = root(two);
+    if (a !== b) parent.set(a < b ? b : a, a < b ? a : b);
+  };
+  // The first take of a run, of a request: the others join it.
+  const together = (group, id) => {
+    if (firsts.has(group)) join(id, firsts.get(group));
+    else firsts.set(group, id);
+  };
+  for (const record of records) parent.set(takeId(record), takeId(record));
+  for (const record of records) {
+    const id = takeId(record),
+      { versions, remade_from: again } = record.parameters ?? {};
+    together('run ' + record.conversationId + '/' + record.id, id);
+    if (typeof versions === 'string' && versions) together('versions ' + record.conversationId + '/' + versions, id);
+    if (typeof again?.output_id === 'string') {
+      const conversation =
+          typeof again.output_conversation === 'string' ? again.output_conversation : record.conversationId,
+        index = Number.isInteger(again.output_index) ? again.output_index : 0,
+        from = `${conversation}/${again.output_id}/${index}`;
+      if (parent.has(from)) join(id, from);
+    }
+  }
+  const sizes = new Map(),
+    piles = new Map();
+  for (const id of parent.keys()) sizes.set(root(id), (sizes.get(root(id)) ?? 0) + 1);
+  for (const id of parent.keys()) if (sizes.get(root(id)) > 1) piles.set(id, root(id));
+  return piles;
+}
 /** The length of a creation, from its settings: a clip continued is as long as its file (take-length.mjs). */
 const secondsOf = takeSeconds;
 /** The shape of a creation, width over height: its file, its settings, or that of its kind. */
@@ -112,12 +226,6 @@ const ratioOf = (record, media) => {
     height = output.height ?? record.parameters?.height;
   if (width > 0 && height > 0) return width / height;
   return media === 'video' ? 16 / 9 : 1;
-};
-/** (0.6.154) A bobine as wide as its pictures at the height of the row, inside the holes of its strip. */
-const reelRatio = bobine => {
-  const [wide, high] = String(bobine.format || '16:9').split(':').map(Number),
-    cells = Math.max(1, Math.min(2, bobine.archived.pictures.length));
-  return Math.min(3.2, Math.max(0.8, (cells * (wide > 0 && high > 0 ? wide / high : 16 / 9) * (ROW - 32)) / ROW));
 };
 // (0.6.598) One way of writing a date, made once: `toLocaleDateString` made one at each call, 32 µs each, nine
 // tenths of the time the sheet took at 10 000 takes.
@@ -132,66 +240,103 @@ function shortDate(value, now = new Date()) {
   if (!date) return '';
   return (date.getFullYear() === now.getFullYear() ? DAY_MONTH : DAY_MONTH_YEAR).format(date);
 }
-/** The day of a creation, as the sheet groups them (local time), and its words. */
-function dayOf(value, now = new Date()) {
+// (0.6.621) « NOV. 2026 »: the month of the first row in sight, beside the handle of the bar while the sheet scrolls.
+const MONTH_YEAR = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: 'numeric' });
+export function monthOf(value) {
   const date = dateOf(value);
-  if (!date) return { key: 'unknown', label: 'Sans date' };
-  const key = date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate(),
-    short = shortDate(date, now),
-    today = new Date(now.getFullYear(), now.getMonth(), now.getDate()),
-    that = new Date(date.getFullYear(), date.getMonth(), date.getDate()),
-    days = Math.round((today - that) / 86400000);
-  return { key, label: days === 0 ? 'Aujourd’hui · ' + short : days === 1 ? 'Hier · ' + short : short };
+  return date ? MONTH_YEAR.format(date).toUpperCase() : '';
 }
 
 /**
- * (0.6.598) The days of the sheet laid out at `width`, rows of `row` px: each day at its height (`top`, `height`), its
- * lines (`top` under its head, `height`) and, in each, its takes (`x`, `w`), as the flexible rows of moodix.css placed
- * them: a take is `row` × its format wide; a row takes the takes that fit, then grows to the right edge, all of its
- * takes at one height; the last row of a day keeps its height (the `::after` of `.library-row` takes what is left),
- * unless the gap before that `::after` does not fit: then it grows too, and an empty row follows it.
+ * (0.6.621, « des rangées justifiées, comme Flickr ou Google Photos ») `items` ({ ratio }, width over height) laid
+ * out in rows `width` px wide, in their order: each keeps its format, the takes of a row at one height, `gap` px
+ * between two, `lineGap` px between two rows. The breaks are chosen over the whole sheet, as the lines of a paragraph
+ * are: every row but the last goes from one edge to the other at the height closest to `row` it can (the square of
+ * the difference, ten times dearer beyond ± SLACK); the last row keeps `row` and stands in the middle. Each edge of a
+ * take is rounded on its own, so that the gap stays `gap` px exactly and a full row ends on the right edge. Known
+ * from the formats alone, without the pictures: 10 000 takes in a few milliseconds. (0.6.624) A row that holds an item
+ * with a `foot` has that much more room under it (the line of a pile unfolded). Returns { lines: [{ index, top, height,
+ * foot, cells: [{ item, x, w }] }], height }.
  */
-export function layoutSheet(days, width, row = ROW) {
-  const byKey = new Map();
-  let y = 0,
-    position = 0;
-  days.forEach((day, at) => {
-    if (at) y += DAY_GAP;
-    day.top = y;
-    day.lines = [];
-    let line = [],
-      used = 0,
-      below = 0;
-    const close = full => {
-      const sum = line.reduce((total, cell) => total + cell.item.ratio, 0),
-        height = full ? (width - (line.length - 1) * GAP) / sum : row;
-      let x = 0;
-      for (const cell of line) {
-        cell.x = x;
-        cell.w = cell.item.ratio * height;
-        x += cell.w + GAP;
-      }
-      day.lines.push({ top: below, height, cells: line });
-      below += height + GAP;
-      line = [];
-      used = 0;
+export function justify(items, width, { row = ROW, gap = GAP, lineGap = LINE_GAP } = {}) {
+  const count = items.length,
+    lines = [];
+  if (!count || !(width > 0)) return { lines, height: 0 };
+  const sums = new Float64Array(count + 1);
+  for (let at = 0; at < count; at++) sums[at + 1] = sums[at] + Math.max(0.05, Number(items[at].ratio) || 1);
+  const best = new Float64Array(count + 1).fill(Infinity),
+    from = new Int32Array(count + 1).fill(0),
+    lowest = row * 0.4,
+    cost = height => {
+      const off = Math.abs(height - row) / row;
+      return off * off + (off > SLACK ? 10 * (off - SLACK) * (off - SLACK) : 0);
     };
-    for (const item of day.items) {
-      const basis = row * item.ratio;
-      if (line.length && used + GAP + basis > width) close(true);
-      used += (line.length ? GAP : 0) + basis;
-      const cell = { item };
-      line.push(cell);
-      item.position = ++position;
-      byKey.set(item.key, { day, line: null, cell });
+  best[0] = 0;
+  for (let end = 1; end <= count; end++)
+    for (let start = end - 1; start >= 0; start--) {
+      const many = end - start,
+        height = (width - (many - 1) * gap) / (sums[end] - sums[start]);
+      // More takes only make the row lower: none of them is worth it past this one (a take alone always is).
+      if (many > 1 && height < lowest) break;
+      const total = best[start] + cost(height);
+      if (total < best[end]) {
+        best[end] = total;
+        from[end] = start;
+      }
     }
-    const wrapped = line.length > 0 && used + GAP > width;
-    if (line.length) close(wrapped);
-    day.height = HEAD + Math.max(0, wrapped ? below : below - GAP);
-    for (const line of day.lines) for (const cell of line.cells) byKey.get(cell.item.key).line = line;
-    y += day.height;
+  // The last row: the takes that fit at `row` px, after the best rows for those before them.
+  let last = count - 1,
+    least = Infinity;
+  for (let start = count - 1; start >= 0; start--) {
+    const natural = (sums[count] - sums[start]) * row + (count - start - 1) * gap;
+    if (start < count - 1 && natural > width + 0.01) break;
+    if (best[start] <= least) {
+      least = best[start];
+      last = start;
+    }
+  }
+  const starts = [];
+  for (let at = last; at > 0; at = from[at]) starts.push(from[at]);
+  starts.reverse().push(last);
+  let top = 0;
+  starts.forEach((start, at) => {
+    const end = at + 1 < starts.length ? starts[at + 1] : count,
+      many = end - start,
+      ratio = sums[end] - sums[start],
+      full = end < count,
+      exact = Math.min(full ? Infinity : row, (width - (many - 1) * gap) / ratio),
+      height = Math.max(1, Math.round(exact)),
+      cells = [];
+    let x = full ? 0 : (width - ratio * exact - (many - 1) * gap) / 2,
+      foot = 0;
+    for (let n = start; n < end; n++) {
+      const wide = (sums[n + 1] - sums[n]) * exact,
+        left = Math.round(x);
+      cells.push({ item: items[n], x: left, w: Math.max(1, Math.round(x + wide) - left) });
+      x += wide + gap;
+      foot = Math.max(foot, Number(items[n].foot) || 0);
+    }
+    lines.push({ index: lines.length, top, height, foot, cells });
+    top += height + foot + lineGap;
   });
-  return { days, height: y, width, row, byKey, size: position };
+  const end = lines.at(-1);
+  return { lines, height: end.top + end.height + end.foot };
+}
+
+/**
+ * (0.6.621) The sheet at `width`: its rows (justify), the place of each take among them all (`position`, for a screen
+ * reader), and where each one is (`byKey`: its row and its cell).
+ */
+export function layoutSheet(items, width, row = ROW) {
+  const { lines, height } = justify(items, width, { row }),
+    byKey = new Map();
+  let position = 0;
+  for (const line of lines)
+    for (const cell of line.cells) {
+      cell.item.position = ++position;
+      byKey.set(cell.item.key, { line, cell });
+    }
+  return { lines, height, width, row, byKey, size: position };
 }
 
 export function setupLibrary({
@@ -201,24 +346,31 @@ export function setupLibrary({
   icon,
   api,
   viewOutput,
-  openConversation,
+  // (0.6.622) No longer here: the conversation of a take opens from the window of the take (media-window.mjs).
+  openConversation: _openConversation,
   newConversation,
   onFilter = () => {},
   // (0.6.147) `remove(record)`: the take leaves its conversation (the Studio's deletion); whether it
-  // went. Without it, no bin. `busy()`: why nothing can be deleted now ('' when it can), said by `notice`.
+  // went. `busy()`: why nothing can be deleted now ('' when it can), said by `notice`. (0.6.623) `removeAll(records)`:
+  // several at once, those that went.
   remove = null,
+  removeAll = null,
   busy = () => '',
   notice = () => {},
   // (0.6.154) `openBobine({ project, id })`: a bobine of the Archives opened again in the Bobine.
   openBobine = null,
+  // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
+  // bobine »).
+  toBobine = null,
   // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
   // or null).
   thumbnail = missingThumbnail,
 }) {
-  const filter = { project: 'all', media: 'all', conversation: 'all' };
+  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set).
+  const filter = Object.fromEntries(SECTION_IDS.map(id => [id, null]));
   const search = $('library-search');
   search.oninput = () => {
-    unask();
+    unaskAll();
     paintGrid();
   };
   search.onkeydown = event => {
@@ -235,8 +387,11 @@ export function setupLibrary({
     failed = '',
     // (0.6.598) The creations read once: until then, the sheet waits (« Aucune création » was said meanwhile).
     loaded = false,
-    playing = null, // { audio, button }: the sound that plays
-    asking = null; // { kept, question }: the take whose deletion waits for its answer
+    // (0.6.624) The pile of each take that has one (pilesOf), from all the takes read; the piles unfolded, by pile.
+    piles = new Map();
+  // (0.6.624) The piles unfolded: (0.6.625) each with the try it shows first, kept while it is unfolded (a star given
+  // there moves none of its tries under the pointer).
+  const opened = new Map();
   // The tiles drawn, kept from one drawing to the next (another filter, a project renamed):
   // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
   const cards = new Map();
@@ -247,211 +402,330 @@ export function setupLibrary({
   const titleOf = id =>
     (state.historyItems || []).find(item => item.id === id)?.title ?? (id === state.conversationId ? 'Nouvelle conversation' : 'Conversation');
 
+  // (0.6.625) ------------------------------------------------------------- the panel of filters
+  // At the left of the Archives, always there (maquette « Deux projets choisis »): « FILTRES », « Tout remettre » once
+  // a filter is on, the search, then TYPE, AVIS, FORMAT and PROJETS. « Tout » heads each section and is chosen at
+  // first; a click on a line leaves « Tout » for that line alone, other clicks add lines or take them, none left is
+  // « Tout » again, « Tout » puts its section back. Each line its number, never « Tout »: what it would show with the
+  // other sections as they are. That of « Je n'aime pas » is always there: those takes are out of « Tout ».
+  const lists = {},
+    choices = new Map(),
+    reset = $('library-reset');
+  for (const { id, title } of SECTIONS) {
+    const box = node('div', 'library-section'),
+      head = node('h3', 'library-section-title', title),
+      list = node('div', id === 'formats' ? 'library-chips' : 'library-choices');
+    head.id = 'library-section-' + id;
+    box.dataset.section = id;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', head.id);
+    box.append(head, list);
+    lists[id] = list;
+    $('library-sections').append(box);
+  }
   /**
-   * A project gone (deleted) shows every project again; a conversation gone, or no more of the
-   * project, every conversation of it. The kinds at the right of the head.
+   * A line of a section (a chip of FORMAT), made once: its icon, or the picture of a project, its name, its number. A
+   * checkbox: chosen or not.
    */
-  function paintFilters() {
-    const gone = filter.project !== 'all' && !projects().some(project => project.id === filter.project);
-    if (gone) Object.assign(filter, { project: 'all', conversation: 'all' });
-    if (
-      filter.conversation !== 'all' &&
-      !(state.historyItems || []).some(
-        item => item.id === filter.conversation && (filter.project === 'all' || (item.projectId || 'inbox') === filter.project),
-      )
-    )
-      filter.conversation = 'all';
-    const kinds = $('library-kinds'),
-      choices = KINDS.filter(kind => kind.id !== 'object' || runs.some(record => mediaOf(record) === 'object'));
-    if (!choices.some(kind => kind.id === filter.media)) filter.media = 'all';
-    kinds.replaceChildren(
-      ...choices.map(kind => {
-        const choice = node('button', 'library-kind');
-        choice.type = 'button';
-        choice.dataset.kind = kind.id;
-        choice.setAttribute('role', 'radio');
-        choice.setAttribute('aria-checked', String(filter.media === kind.id));
-        choice.setAttribute('aria-label', kind.label);
-        choice.title = kind.label;
-        choice.tabIndex = filter.media === kind.id ? 0 : -1;
-        // Only the one chosen says its name (as Image · Vidéo · Son in the Studio).
-        choice.append(icon(kind.icon), node('span', 'library-kind-name', kind.label));
-        choice.onclick = () => choose({ media: kind.id });
-        return choice;
-      }),
-    );
-    // ← → move between the kinds, as in a group of radio buttons.
-    kinds.onkeydown = event => {
-      const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
-      if (!step) return;
-      event.preventDefault();
-      const at = choices.findIndex(kind => kind.id === filter.media),
-        next = choices[(at + step + choices.length) % choices.length];
-      choose({ media: next.id });
-      kinds.querySelector?.('[aria-checked="true"]')?.focus?.();
-    };
-    return gone;
-  }
-  function paintTotal(takes, reels) {
-    const parts = [];
-    if (takes || (!reels && filter.media !== 'bobine')) parts.push(takes + (takes > 1 ? ' prises' : ' prise'));
-    if (reels || filter.media === 'bobine') parts.push(reels + (reels > 1 ? ' bobines' : ' bobine'));
-    $('library-total').textContent = parts.join(' · ');
-  }
-  /** A sound plays in its card; another one stops it. */
-  function play(record, button) {
-    if (playing?.button === button) {
-      playing.audio.pause();
-      playing.button.classList.remove('is-playing');
-      playing = null;
-      return;
+  function choiceOf(section, value, { glyph = 'grid', label = 'Tout', cover = false } = {}) {
+    const key = section + ' ' + value;
+    let kept = choices.get(key);
+    if (kept) return kept;
+    const chip = section === 'formats',
+      none = value === 'inbox',
+      button = node('button', chip ? 'library-chip' : 'library-choice' + (none ? ' is-none' : ''));
+    button.type = 'button';
+    button.dataset.value = value;
+    button.setAttribute('role', 'checkbox');
+    kept = { button, section, value };
+    if (chip) button.textContent = label;
+    else {
+      const mark = node('span', cover ? 'library-cover' + (none ? ' is-none' : '') : 'library-choice-icon');
+      mark.setAttribute('aria-hidden', 'true');
+      if (!cover) mark.append(icon(glyph));
+      kept.cover = cover ? mark : null;
+      kept.name = node('span', 'library-choice-name', label);
+      kept.count = node('span', 'library-choice-count');
+      button.append(mark, kept.name, kept.count);
     }
-    if (playing) {
-      playing.audio.pause();
-      playing.button.classList.remove('is-playing');
+    button.onclick = () => pickChoice(section, value);
+    choices.set(key, kept);
+    return kept;
+  }
+  /** A line chosen or not, and its number (none for « Tout »). */
+  function markChoice(kept, on, count = null) {
+    kept.button.setAttribute('aria-checked', String(on));
+    if (!kept.count) return;
+    const said = count === null ? '' : String(count);
+    if (kept.count.textContent !== said) kept.count.textContent = said;
+  }
+  /** A line clicked: « Tout » puts its section back; another is added or taken (none left: « Tout »). */
+  function pickChoice(section, value) {
+    if (value === 'all') filter[section] = null;
+    else {
+      const chosen = new Set(filter[section] ?? []);
+      if (chosen.has(value)) chosen.delete(value);
+      else chosen.add(value);
+      filter[section] = chosen.size ? chosen : null;
     }
-    const audio = node('audio');
-    audio.src = outputOf(record).originalUrl || '';
-    // (0.6.598) Its button is that of its tile as it is now (made again after it left the page for long).
-    const stop = () => {
-      button.classList.remove('is-playing');
-      if (playing?.audio === audio) playing.button.classList.remove('is-playing');
-    };
-    audio.onended = () => {
-      stop();
-      if (playing?.audio === audio) playing = null;
-    };
-    playing = { audio, button, key: keyOf(record) };
-    button.classList.add('is-playing');
-    void audio.play?.()?.catch?.(stop);
+    changed();
   }
-  /** The sound that plays stops (the Pellicule left, its card gone from the sheet). */
-  function hush() {
-    playing?.audio.pause();
-    playing?.button.classList.remove('is-playing');
-    playing = null;
-  }
+  /** Whether a filter is on: a section not at « Tout », or words searched. */
+  const active = () => SECTION_IDS.some(id => filter[id]) || Boolean(search.value.trim());
+  // « Tout remettre »: every section « Tout », no search; the focus on the search (the button goes).
+  reset.onclick = () => {
+    for (const id of SECTION_IDS) filter[id] = null;
+    search.value = '';
+    changed();
+    search.focus?.();
+  };
   /**
-   * A tile: the picture alone (a click shows it whole), at its format; the length of a clip at its
-   * bottom right; a sound, a card (« PRISE n » and its kind, its stripes, ▶, its name and length).
-   * Over its foot, under the pointer or the keyboard's focus: its prompt, then where it was made (a
-   * click opens it) and when.
+   * The projects in the order of the panel: « Sans projet » first, then the one with the newest take, down to those
+   * without any (the newest made first); each with the picture of its newest take that has one.
+   */
+  function projectOrder() {
+    const newest = new Map(),
+      covers = new Map();
+    for (const record of runs) {
+      const id = record.projectId || 'inbox';
+      if (!newest.has(id)) newest.set(id, String(record.createdAt ?? ''));
+      if (!covers.has(id)) {
+        const url = pictureOf(record, mediaOf(record));
+        if (url) covers.set(id, url);
+      }
+    }
+    const others = projects().filter(project => project.id !== 'inbox'),
+      dated = others.filter(project => newest.has(project.id)),
+      empty = others.filter(project => !newest.has(project.id)).reverse();
+    dated.sort((a, b) => newest.get(b.id).localeCompare(newest.get(a.id)));
+    return ['inbox', ...dated.map(project => project.id), ...empty.map(project => project.id)].map(id => ({
+      id,
+      cover: covers.get(id) ?? '',
+    }));
+  }
+  /** The panel as the filters and the takes are now: what is chosen, the numbers, the projects and their pictures. */
+  function paintPanel(counts, order) {
+    const all = section => {
+      const kept = choiceOf(section, 'all');
+      markChoice(kept, !filter[section]);
+      return kept.button;
+    };
+    const line = (section, value, options, count) => {
+      const kept = choiceOf(section, value, options);
+      markChoice(kept, filter[section]?.has(value) ?? false, count);
+      return kept;
+    };
+    const named = list => list.map(item => line(item.section, item.id, item, item.count).button);
+    put(lists.kinds, [
+      all('kinds'),
+      ...named(
+        KINDS.map(kind => ({ section: 'kinds', ...kind, glyph: kind.icon, count: counts.kinds.get(kind.id) ?? 0 })),
+      ),
+    ]);
+    put(lists.opinions, [
+      all('opinions'),
+      ...named(
+        OPINIONS.map(item => ({
+          section: 'opinions',
+          ...item,
+          glyph: item.icon,
+          count: counts.opinions.get(item.id) ?? 0,
+        })),
+      ),
+    ]);
+    put(lists.formats, [
+      all('formats'),
+      ...FORMATS.map(format => {
+        const kept = line('formats', format.id, { label: format.id }, null);
+        // A format without a take here: paler.
+        kept.button.classList.toggle('is-empty', !counts.formats.get(format.id));
+        return kept.button;
+      }),
+    ]);
+    put(lists.projects, [
+      all('projects'),
+      ...order.map(({ id, cover }) => {
+        const name = projectName(id),
+          kept = line('projects', id, { cover: true, label: name }, counts.projects.get(id) ?? 0),
+          url = id === 'inbox' || !cover ? 'none' : `url(${JSON.stringify(cover)})`;
+        // Its name as it was typed (renamed since), its newest picture.
+        if (kept.name.textContent !== name) kept.name.textContent = name;
+        if (kept.url !== url) {
+          kept.url = url;
+          setVar(kept.cover, '--cover', url);
+        }
+        return kept.button;
+      }),
+    ]);
+    reset.hidden = !active();
+  }
+  /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
+  const summary = () => ({ project: filter.projects?.size === 1 ? [...filter.projects][0] : 'all' });
+  /**
+   * (0.6.621) The line above the sheet: the projects shown, as they were typed and in the order of the panel (none
+   * when every project is), and the number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the
+   * bobines only when none is a take, or when only they are asked.
+   */
+  function paintTotal(takes, reels, order) {
+    const onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
+      bobines = onlyReels || (!takes && reels > 0);
+    $('library-total').textContent = bobines
+      ? reels + (reels > 1 ? ' bobines' : ' bobine')
+      : takes + (takes > 1 ? ' prises' : ' prise');
+    const named = filter.projects
+        ? order
+            .filter(item => filter.projects.has(item.id))
+            .map(item => projectName(item.id))
+            .join(', ')
+        : '',
+      shownNames = $('library-shown');
+    shownNames.hidden = !named;
+    if (shownNames.textContent !== named) {
+      shownNames.textContent = named;
+      // Cut by « … » past its room: whole under the pointer.
+      if (named) shownNames.dataset.tip = named;
+      else delete shownNames.dataset.tip;
+    }
+  }
+  /** (0.6.622) Nothing plays in the sheet any more: a sound is heard in the window of its take. */
+  function hush() {}
+  // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
+  const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };
+  const kindWord = (record, media) =>
+    media === 'audio'
+      ? /musi|ace-?step|song/i.test(record.workflowName || '')
+        ? 'MUSIQUE'
+        : 'BRUITAGE'
+      : KIND_WORDS[media];
+  /** (0.6.622) The name of a sound, the only words on a tile: the first line of its prompt (never laid out). */
+  const soundName = record => String(layoutCaption(record.prompt) ?? '').split('\n')[0].trim().slice(0, 60) || 'Son';
+  /**
+   * (0.6.622) What a tile shows at its bottom left, in mono: ▶ and its length for a clip, the cube and « 3D » for an
+   * object, the wave and its length for a sound; nothing for an image.
+   */
+  function kindOf(record, media) {
+    if (media === 'video') return { mark: 'play', words: lengthText(secondsOf(record)) };
+    if (media === 'object') return { mark: 'cube', words: OBJECT_MARK };
+    if (media === 'audio') return { mark: 'wave', words: lengthText(secondsOf(record)) };
+    return null;
+  }
+  /** Where a take was made: its project and its conversation (`joiner` between them), or why it has none. */
+  const whereOf = (record, joiner) =>
+    record.legacy
+      ? 'Sans conversation'
+      : record.unsaved
+        ? 'Conversation non enregistrée'
+        : projectName(record.projectId) + joiner + titleOf(record.conversationId);
+  /**
+   * (0.6.622, maquette D1) A tile, the same for every kind of take: its picture, nothing written on it but, each at its
+   * place, its number at its top left, always there (« la prise 147 » can be said aloud without opening it); under the
+   * pointer at its top right, the star (there whenever the take is a favorite) and « Je n'aime pas » at its left; its
+   * kind at its bottom left. A sound is a square dark tile, its wave in ivory and its name, small and grey, under its
+   * number. A click opens the take in its window; half a second under the pointer, its fiche comes under it.
    */
   function build(record) {
     const media = mediaOf(record),
       output = outputOf(record),
-      at = record.outputIndex ?? 0,
       card = node('article', 'library-tile' + (media === 'audio' ? ' is-sound' : '')),
-      kept = { card, record };
+      kept = { card, record, media };
     card.dataset.id = record.id;
     card.dataset.media = media;
-    if (media !== 'audio') card.style?.setProperty?.('--ratio', ratioOf(record, media).toFixed(4));
     const pick = node('button', 'library-pick');
     pick.type = 'button';
-    pick.onclick = () =>
-      viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
-        list: () => shownList(),
-        at: () => shownList().indexOf(kept.record),
-      });
+    // (0.6.623) Maj + clic: every take from the last chosen; Ctrl + clic, or a click while takes are chosen: this one
+    // chosen or let go; else it opens.
+    pick.onclick = event => {
+      if (event?.shiftKey) return void stretch(kept);
+      if (event?.ctrlKey || event?.metaKey || choosing()) return void toggle(kept);
+      openTake(kept);
+    };
     kept.pick = pick;
-    kept.media = media;
     if (media === 'audio') {
-      const head = node('span', 'library-sound-head'),
+      // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
+      const name = node('span', 'library-sound-name', soundName(record)),
         wave = node('span', 'library-wave');
-      head.setAttribute('aria-hidden', 'true');
-      // (0.6.348) Its number written by tile, at each reading.
-      kept.number = node('span', '');
-      head.append(
-        kept.number,
-        node('span', '', /musi|ace-?step|song/i.test(record.workflowName || '') ? 'MUSIQUE' : 'BRUITAGE'),
-      );
+      name.setAttribute('aria-hidden', 'true');
       wave.setAttribute('aria-hidden', 'true');
-      pick.append(head, wave);
-      const foot = node('div', 'library-sound-foot'),
-        listen = node('button', 'library-listen'),
-        name = String(record.prompt || 'Son').split('\n')[0].slice(0, 60);
-      listen.type = 'button';
-      listen.setAttribute('aria-label', 'Écouter');
-      listen.title = 'Écouter';
-      listen.onclick = () => play(kept.record, listen);
-      foot.append(listen, node('span', 'library-sound-name', [name, lengthText(secondsOf(record))].filter(Boolean).join(' · ')));
-      kept.foot = foot;
-      kept.listen = listen;
+      kept.bars = Array.from({ length: BARS }, () => node('i'));
+      wave.append(...kept.bars);
+      pick.append(name, wave);
+      kept.lacks = Boolean(output.waveUrl);
     } else {
-      // (0.6.598) Its thumbnail, never its original nor a player of the browser (a clip made 402 of them at 10 000
-      // takes, each one reading its file): until it comes, the gradient of the tile (moodix.css), which it covers in a
-      // tenth of a second. Without one, it is made from the file, off the page, once the tile is on screen (`lacks`).
-      // (0.6.527) An object in 3D: its picture, never its GLB.
+      // (0.6.598) Its thumbnail, never its original nor a player of the browser: until it comes, the gradient of the
+      // tile (moodix.css), which it covers in a tenth of a second. Without one, it is made from the file, off the page,
+      // once the tile is on screen (`lacks`). (0.6.622) An object in 3D: from the picture beside its GLB.
       const picture = node('img');
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async' });
       picture.hidden = true;
       picture.onload = () => seen(kept);
       kept.picture = picture;
       pick.append(picture);
-      const url = media === 'object' ? objectPicture(output) : output.thumbUrl;
+      const url = pictureOf(record, media);
       if (url) show(kept, url);
       else kept.lacks = wanting(record, media);
     }
-    // On a clip, its length only (« 06.04 S »), at its bottom right.
-    // (0.6.527) On an object in 3D, « 3D » at the same place.
-    const length = media === 'video' ? lengthText(secondsOf(record)) : media === 'object' ? OBJECT_MARK : '';
-    if (length) {
-      const badge = node('span', 'library-length', length);
-      badge.setAttribute('aria-hidden', 'true');
-      pick.append(badge);
+    const kind = kindOf(record, media);
+    if (kind) {
+      const label = node('span', 'library-type');
+      label.setAttribute('aria-hidden', 'true');
+      label.append(icon(kind.mark), node('span', '', kind.words));
+      pick.append(label);
     }
-    // Said whole by the label of the picture: what the veil shows is for the eyes only, but its
-    // button that opens the conversation.
-    // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
-    const veil = node('div', 'library-veil'),
-      said = node('p', 'library-prompt', layoutCaption(record.prompt) || NAMES[media] || 'Création'),
-      meta = node('p', 'library-meta');
-    if (media !== 'audio') {
-      kept.number = node('span', 'library-number');
-      kept.number.setAttribute('aria-hidden', 'true');
-      veil.append(kept.number);
-    }
-    said.setAttribute('aria-hidden', 'true');
-    if (record.legacy || record.unsaved) {
-      // The Studio of before had no conversation, one never saved cannot be opened.
-      meta.append(node('span', 'library-from', record.legacy ? 'Sans conversation' : 'Conversation non enregistrée'));
-    } else {
-      const from = node('button', 'library-from');
-      from.type = 'button';
-      from.onclick = () => openConversation(kept.record.conversationId);
-      meta.append(from);
-      kept.from = from;
-    }
-    const dot = node('span', 'library-dot', '·'),
-      when = node('time', 'library-date', shortDate(record.createdAt));
-    dot.setAttribute('aria-hidden', 'true');
-    when.setAttribute('aria-hidden', 'true');
-    if (record.createdAt) when.dateTime = record.createdAt;
-    meta.append(dot, when);
-    veil.append(said, meta);
-    card.append(pick, veil);
-    if (kept.foot) card.append(kept.foot);
-    // (0.6.566) No action on the take itself: they are at the foot of its window, once it is opened.
-    // (0.6.147) The bin at its top left, under the pointer, as in the Sortie of the Studio: on every
-    // take, those of the Studio of before and of a conversation never saved too.
-    if (remove) {
-      const bin = node('button', 'library-del');
-      bin.type = 'button';
-      bin.append(icon('trash'));
-      // (Its name written by tile, at each reading.)
-      bin.onclick = () => ask(kept);
-      kept.bin = bin;
-      held(kept);
-      // Greyed during a generation, why under the pointer: said again when the pointer comes.
-      card.addEventListener?.('pointerenter', () => held(kept));
-      card.append(bin);
-    }
+    // (Its number written by tile, at each reading: it may change, its conversation moved to another project.)
+    // (0.6.623) A button: « Choisir la prise 147 ». While takes are chosen, its small box shows, ticked once chosen.
+    kept.number = node('button', 'library-number');
+    kept.number.type = 'button';
+    const tick = node('span', 'library-box');
+    tick.setAttribute('aria-hidden', 'true');
+    tick.append(icon('check'));
+    kept.numberText = node('span', 'library-number-text');
+    kept.number.append(tick, kept.numberText);
+    kept.number.setAttribute('aria-pressed', 'false');
+    kept.number.onclick = event => (event?.shiftKey ? stretch(kept) : toggle(kept));
+    kept.dislike = node('button', 'library-dislike');
+    kept.star = node('button', 'library-star');
+    kept.dislike.type = kept.star.type = 'button';
+    kept.dislike.append(icon('dislike'));
+    kept.star.append(icon('star'));
+    kept.dislike.setAttribute('aria-label', 'Je n’aime pas');
+    kept.dislike.dataset.tip = 'Je n’aime pas';
+    kept.dislike.onclick = () =>
+      void mark(kept, { opinion: outputOf(kept.record).opinion === 'dislike' ? null : 'dislike' });
+    kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
+    card.append(pick, kept.number, kept.dislike, kept.star);
+    // (0.6.623) No bin on the take any more: it is chosen, then « Supprimer » in the bar of the choice.
+    // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
+    card.addEventListener?.('pointerenter', () => hover(kept));
+    card.addEventListener?.('pointerleave', () => unhover(kept));
+    pick.addEventListener?.('focus', () => pick.matches?.(':focus-visible') && hover(kept));
+    pick.addEventListener?.('blur', () => unhover(kept));
     owners.set(card, kept);
     return kept;
   }
-  /** (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix). */
-  const wanting = (record, media) =>
-    (media === 'image' || media === 'video') && record.provider === 'native' && Boolean(outputOf(record).originalUrl);
+  /** (0.6.622) A take opened in its window; the takes shown, which its arrows go through. */
+  function openTake(kept) {
+    hideFiche();
+    viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
+      list: () => shownList(),
+      at: () => shownList().indexOf(kept.record),
+    });
+  }
+  /** (0.6.622) The picture of a tile: its thumbnail; an object's, made from the picture beside its GLB, once kept. */
+  const pictureOf = (record, media) => {
+    const output = outputOf(record);
+    if (media === 'object') return output.thumbUrl && output.thumbUrl !== output.pictureUrl ? output.thumbUrl : '';
+    return output.thumbUrl || '';
+  };
+  /**
+   * (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix);
+   * (0.6.622) an object in 3D from its picture.
+   */
+  const wanting = (record, media) => {
+    const output = outputOf(record);
+    if (record.provider !== 'native') return false;
+    if (media === 'object') return Boolean(output.pictureUrl);
+    return (media === 'image' || media === 'video') && Boolean(output.originalUrl);
+  };
   /**
    * (0.6.598) The picture of a tile at `url`. The first time, it covers the gradient once loaded and decoded (seen),
    * at once when the browser already holds it; another one (made again) takes its place once it is there.
@@ -507,52 +781,93 @@ export function setupLibrary({
     kept.tint = said;
     four.forEach((color, at) => kept.card.style?.setProperty?.('--tint-' + (at + 1), color));
   }
-  /** Why the bin of a take is greyed now ('' when it is not), said on it. */
-  function held(kept) {
-    const why = busy() || '';
-    kept.bin.setAttribute('aria-disabled', why ? 'true' : 'false');
-    kept.bin.title = why ? DELETE_TIP + '\n' + why : DELETE_TIP;
-    return why;
+  /** (0.6.622) The wave of a sound, read by the server from its file (waveOf), drawn in the bars of its tile. */
+  async function readWave(kept) {
+    const url = outputOf(kept.record).waveUrl;
+    if (!url || typeof globalThis.fetch !== 'function') return;
+    const answer = await fetch(url);
+    if (!answer.ok) return;
+    const { levels } = await answer.json();
+    kept.lacks = false;
+    watching?.unobserve(kept.card);
+    paintWave(kept, Array.isArray(levels) ? levels : null);
   }
-  /** The question of the Studio, on the take: one at a time; ✕ (or Échap) keeps it. */
-  function ask(kept) {
-    const why = held(kept);
-    if (why) return void notice(why);
-    unask();
-    const question = deleteQuestion({
-      node,
-      icon,
-      record: kept.record,
-      media: kept.media,
-      name: kept.name,
-      onKeep: () => {
-        unask();
-        kept.bin.focus?.();
-      },
-      onDelete: () => void erase(kept),
+  /** Its levels (from 0 to 1) in its bars, as many as it has; none known: a flat wave. */
+  function paintWave(kept, levels) {
+    kept.levels = levels;
+    kept.bars.forEach((bar, at) => {
+      const level = levels?.length ? Number(levels[Math.floor((at * levels.length) / kept.bars.length)]) || 0 : 0;
+      setVar(bar, '--level', String(Math.round(Math.max(0, Math.min(1, level)) * 100) / 100));
     });
-    asking = { kept, question };
-    kept.card.append(question);
-    question.querySelector?.('.studio-confirm-no')?.focus?.();
   }
-  function unask() {
-    asking?.question.remove();
-    asking = null;
+  // (0.6.622) ------------------------------------------------- the star and « Je n'aime pas » of a tile
+  /** As its take says them (kept with it: lib/gallery.mjs, mark); the star stays in sight on a favorite. */
+  function paintMarks(kept) {
+    if (!kept.star) return;
+    const output = outputOf(kept.record),
+      favorite = output.favorite === true,
+      said = favorite ? 'Retirer des favoris' : 'Mettre en favori';
+    if (kept.star.getAttribute('aria-label') !== said) {
+      kept.star.setAttribute('aria-label', said);
+      kept.star.dataset.tip = said;
+    }
+    kept.star.setAttribute('aria-pressed', String(favorite));
+    kept.dislike.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
+    kept.card.classList.toggle('is-favorite', favorite);
+    // (0.6.625) « Je n'aime pas » shown among other takes (AVIS: Favoris and Je n'aime pas): paler.
+    kept.card.classList.toggle('is-disliked', output.opinion === 'dislike' && (filter.opinions?.size ?? 0) > 1);
   }
-  /** The light bin: the take goes; the one after it has the focus, or the one before it at the end. */
-  async function erase(kept) {
-    unask();
-    const at = shown.indexOf(kept.record);
-    if (!(await remove(kept.record))) return;
-    await refresh();
-    const next = shown[at] ?? shown[at - 1];
-    if (next) focusTake(next);
+  /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
+  function marked(output, change) {
+    if (change.favorite === true) output.favorite = true;
+    else if (change.favorite === false) delete output.favorite;
+    if (change.opinion) output.opinion = change.opinion;
+    else if (change.opinion === null) delete output.opinion;
+  }
+  /**
+   * A star or « Je n'aime pas » pressed on a tile: shown at once, kept with the take (POST /api/gallery/mark, as the
+   * window of a take keeps it), put back as it was when the server refuses it, the refusal said.
+   */
+  async function mark(kept, change) {
+    const record = kept.record,
+      output = outputOf(record),
+      before = { favorite: output.favorite === true, opinion: output.opinion ?? null };
+    marked(output, change);
+    paintMarks(kept);
+    remarked(kept);
+    try {
+      await api('gallery/mark', {
+        conversationId: record.conversationId,
+        id: record.id,
+        index: record.outputIndex ?? 0,
+        ...change,
+      });
+    } catch (error) {
+      marked(output, before);
+      paintMarks(kept);
+      remarked(kept);
+      notice(error.message);
+    }
+  }
+  /**
+   * (0.6.624) A pile folded shows its favorite, else its newest: a star given or taken on it may show another one.
+   * (0.6.625) The numbers of AVIS follow the marks, and a take « Je n'aime pas » leaves « Tout »: the sheet is drawn
+   * again at once, the take where it was on the screen; the focus it had goes to the tile now at its place.
+   */
+  function remarked(kept) {
+    const had = kept.card.contains?.(globalThis.document?.activeElement),
+      at = model.findIndex(item => item.key === kept.key);
+    paintGrid({ keep: true, anchor: kept.key });
+    if (!had || inPage.get(kept.key) === kept) return;
+    const now =
+      (kept.pile && model.find(item => item.pile?.id === kept.pile.id)) || model[Math.min(at, model.length - 1)];
+    if (now?.record) focusKey(now.key);
   }
   /** (0.6.598) A take of the sheet in hand: its row put in the page if it is not, its picture focused. */
-  function focusTake(record) {
-    focused = keyOf(record);
+  function focusKey(key) {
+    focused = key;
     paintWindow(true);
-    cards.get(focused)?.pick.focus?.();
+    cards.get(key)?.pick.focus?.();
   }
   const keyOf = record => [record.conversationId, record.id, record.outputIndex ?? 0, outputOf(record).originalUrl || ''].join('|');
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
@@ -563,26 +878,25 @@ export function setupLibrary({
     ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine)]
       .concat(bobine.archived.seconds, bobine.archived.plans)
       .join('|');
-  /** (0.6.154) The bobines the filter keeps: of the project shown, every conversation, the kind « Tout » or « Bobines ». */
-  const reelsShown = ({ conversation, project, media } = filter) =>
-    conversation !== 'all' || (media !== 'all' && media !== 'bobine')
-      ? []
-      : bobines.filter(bobine => project === 'all' || bobine.project === project);
-  /** The picture of a take a bobine names, if it is still among the creations. */
-  // (0.6.160) Its small picture; without one, the file itself only when it is an image. The kind is that
-  // of the creation (mediaOf): the outputs of the sheet say no `mime`, and the address of a clip without
-  // its small picture was put in a picture, drawn broken.
-  const pictureOf = source => {
-    const run = runs.find(run => run.id === source.runId && run.conversationId === source.conversationId && (run.outputIndex ?? 0) === (source.output ?? 0)),
-      output = run && outputOf(run);
-    return output?.thumbUrl || (output && mediaOf(run) === 'image' ? output.originalUrl : '') || '';
-  };
-  /** The pictures of the first takes of a bobine, as its card shows them ('' : an empty place). */
-  const reelPictures = bobine => bobine.archived.pictures.slice(0, 2).map(pictureOf);
   /**
-   * (0.6.154, capture 92) A bobine put in the Archives: a strip of film, its holes along it, the pictures
-   * of its first takes, « BOBINE », its name, its length and its number of takes. A click opens it again
-   * in the Bobine.
+   * The picture of a take a bobine names, if it is still among the creations: (0.6.622) its thumbnail only, never its
+   * file in the sheet (an image without one was put there whole).
+   */
+  const reelPicture = source => {
+    const run = runs.find(
+      run =>
+        run.id === source.runId &&
+        run.conversationId === source.conversationId &&
+        (run.outputIndex ?? 0) === (source.output ?? 0),
+    );
+    return (run && outputOf(run).thumbUrl) || '';
+  };
+  /** The pictures of the first three takes of a bobine, as its strip shows them ('' : an empty frame). */
+  const reelPictures = bobine => bobine.archived.pictures.slice(0, 3).map(reelPicture);
+  /**
+   * (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated along it, with three of its
+   * pictures (an empty frame for a take without one), and at its foot « ▤ its name · its length ». A click opens it
+   * again in the Studio. It is not a take: no number, no star, no fiche.
    */
   function reel(bobine, key = reelKey(bobine)) {
     let kept = cards.get(key);
@@ -593,7 +907,6 @@ export function setupLibrary({
       return kept;
     }
     const { archived } = bobine,
-      cells = Math.max(1, Math.min(2, archived.pictures.length)),
       card = node('article', 'library-tile is-bobine'),
       pick = node('button', 'library-pick'),
       strip = node('span', 'library-reel'),
@@ -601,11 +914,9 @@ export function setupLibrary({
       length = lengthText(archived.seconds);
     card.dataset.media = 'bobine';
     card.dataset.id = bobine.id;
-    // As wide as its pictures at the height of the row, inside the holes of the strip.
-    card.style?.setProperty?.('--ratio', reelRatio(bobine).toFixed(4));
     strip.setAttribute('aria-hidden', 'true');
     const urls = reelPictures(bobine);
-    for (let at = 0; at < cells; at++) {
+    for (let at = 0; at < REEL_PICTURES; at++) {
       const url = urls[at] ?? '';
       if (!url) {
         strip.append(node('span', 'library-reel-blank'));
@@ -615,16 +926,19 @@ export function setupLibrary({
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: url });
       strip.append(picture);
     }
-    const said = node('span', 'library-reel-said');
+    const said = node('span', 'library-type is-reel');
     said.setAttribute('aria-hidden', 'true');
-    said.append(
-      node('span', 'library-reel-label', 'Bobine'),
-      node('span', 'library-reel-name', bobine.name),
-      node('span', 'library-reel-meta', [length, count].filter(Boolean).join(' · ')),
-    );
+    said.append(icon('reel'), node('span', 'library-reel-name', [bobine.name, length].filter(Boolean).join(' · ')));
     pick.type = 'button';
-    pick.setAttribute('aria-label', [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans la Bobine'].filter(Boolean).join(' · '));
-    pick.onclick = () => openBobine?.({ project: bobine.project, id: bobine.id });
+    pick.setAttribute(
+      'aria-label',
+      [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans le Studio']
+        .filter(Boolean)
+        .join(' · '),
+    );
+    pick.dataset.tip = 'Ouvrir dans le Studio';
+    // (0.6.623) Never chosen: while takes are, a click on it does nothing.
+    pick.onclick = () => void (choosing() || openBobine?.({ project: bobine.project, id: bobine.id }));
     pick.append(strip, said);
     card.append(pick);
     kept = { card, pick, key };
@@ -641,27 +955,26 @@ export function setupLibrary({
     if (kept.record === record && kept.drawn === drawn) return kept;
     kept.record = record;
     kept.drawn = drawn;
-    // Its project said only when every project is shown.
+    // Its project said, (0.6.625) unless one project alone is shown.
     const where = record.legacy
       ? 'Sans conversation'
       : record.unsaved
         ? 'Conversation non enregistrée'
-        : (filter.project === 'all' ? projectName(record.projectId) + ' · ' : '') + titleOf(record.conversationId);
-    if (kept.from) {
-      kept.from.textContent = where;
-      kept.from.setAttribute('aria-label', 'Ouvrir la conversation : ' + titleOf(record.conversationId));
-    }
+        : (filter.projects?.size === 1 ? '' : projectName(record.projectId) + ' · ') + titleOf(record.conversationId);
     // For a screen reader, everything at once: its take (its kind without one), its prompt, where it was made and when.
     const output = outputOf(record),
       take = output.take;
     // (0.6.348) Its number may change from one reading to the next (its conversation gone to another project, a
-    // project deleted): the card is kept, « PRISE 7 » stayed at the head of a sound and on its bin.
-    if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : kept.media === 'audio' ? 'SON' : '';
-    if (kept.bin) {
-      // (0.6.198) « Prise 12 », as its badge says it (« Image #12 » before); without a number, what it is.
-      kept.name = Number.isInteger(take) ? 'Prise ' + take : (NAMES[kept.media] ?? 'Création');
-      kept.bin.setAttribute('aria-label', 'Supprimer · ' + kept.name);
+    // project deleted): the card is kept. (0.6.622) Alone, at its top left; none, none written.
+    const number = Number.isInteger(take) ? String(take) : '';
+    if (kept.numberText.textContent !== number) {
+      kept.numberText.textContent = number;
+      // (0.6.623) Without a number, its label shows only while takes are chosen: its box alone.
+      const said = number ? 'Choisir la prise ' + number : 'Choisir cette prise';
+      kept.number.setAttribute('aria-label', said);
+      kept.number.dataset.tip = said;
     }
+    kept.number.hidden = !number;
     kept.pick.setAttribute(
       'aria-label',
       [
@@ -673,22 +986,90 @@ export function setupLibrary({
         .filter(Boolean)
         .join(' · '),
     );
+    paintMarks(kept);
     // (0.6.598) Its colors and its thumbnail as the server says them now (one made elsewhere since, made again).
     tint(kept, output.colors);
-    if (kept.media === 'image' || kept.media === 'video') {
-      if (output.thumbUrl) show(kept, output.thumbUrl);
+    if (kept.picture) {
+      const url = pictureOf(record, kept.media);
+      if (url) show(kept, url);
       else if (!kept.src) kept.lacks = wanting(record, kept.media);
-    }
-    // (0.6.598) The sound that plays, its tile made again: its button says it.
-    if (kept.listen && playing?.key === key && playing.button !== kept.listen) {
-      playing.button = kept.listen;
-      kept.listen.classList.add('is-playing');
     }
     return kept;
   }
-  // The creations shown, in their order: what the arrows of a take opened go through.
+  // (0.6.622) ------------------------------------------------------------- the fiche of a take
+  // Half a second under the pointer (or the keyboard's focus), its fiche comes under the tile, 320 px wide, without a
+  // button: « PRISE 147 » in the hollow label of the window of a take, « IMAGE · Krea 2 · 9:16 » in grey mono, its
+  // prompt on three lines at most, « Space / Astronaute dans une grotte de lave · 30 nov., 22:41 ». The only place of
+  // the Archives where the conversation of a take and its date are seen. Above the tile when the screen has no room
+  // under it; gone as the pointer leaves, the sheet scrolls, or the take opens.
+  const fiche = node('div', 'library-fiche'),
+    ficheTake = node('span', 'library-fiche-take'),
+    ficheInfo = node('span', 'library-fiche-info'),
+    fichePrompt = node('p', 'library-fiche-prompt'),
+    ficheTalk = node('span', 'library-fiche-talk'),
+    ficheDate = node('span', 'library-fiche-date');
+  {
+    const head = node('div', 'library-fiche-head'),
+      where = node('div', 'library-fiche-where');
+    head.append(ficheTake, ficheInfo);
+    where.append(icon('bubble'), ficheTalk, ficheDate);
+    fiche.append(head, fichePrompt, where);
+    fiche.setAttribute('aria-hidden', 'true');
+  }
+  let ficheTimer = 0,
+    ficheOn = null;
+  function hover(kept) {
+    clearTimeout(ficheTimer);
+    // (0.6.623) No fiche while takes are chosen.
+    if (choosing()) return;
+    ficheTimer = setTimeout(() => showFiche(kept), FICHE_MS);
+  }
+  function unhover(kept) {
+    clearTimeout(ficheTimer);
+    if (ficheOn === kept) hideFiche();
+  }
+  function hideFiche() {
+    clearTimeout(ficheTimer);
+    if (!ficheOn) return;
+    ficheOn = null;
+    fiche.remove?.();
+  }
+  function showFiche(kept) {
+    if (!kept.box || inPage.get(kept.key) !== kept || choosing()) return;
+    const record = kept.record,
+      media = kept.media,
+      output = outputOf(record),
+      take = output.take,
+      width = output.width ?? record.parameters?.width,
+      height = output.height ?? record.parameters?.height,
+      format =
+        (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height)?.id : '';
+    ficheTake.textContent = Number.isInteger(take) ? 'PRISE ' + take : (NAMES[kept.media] ?? 'Création').toUpperCase();
+    ficheInfo.textContent = [kindWord(record, media), shortModel(record.workflowName), format]
+      .filter(Boolean)
+      .join(' · ');
+    const words = hasPrompt(record, media) ? String(layoutCaption(record.prompt) ?? '') : '';
+    fichePrompt.textContent = words;
+    fichePrompt.hidden = !words;
+    ficheTalk.textContent = whereOf(record, ' / ');
+    const when = dateWord(record.createdAt);
+    ficheDate.textContent = when ? '· ' + when : '';
+    ficheOn = kept;
+    grid.append(fiche);
+    const room = widthOf(),
+      wide = Math.min(FICHE, room),
+      box = kept.box,
+      high = fiche.offsetHeight || 0,
+      { top, height: screen } = screenOf();
+    let y = box.y + box.h + 10;
+    if (y + high > top + screen && box.y - 10 - high >= top) y = box.y - 10 - high;
+    setVar(fiche, '--fiche-x', px(Math.max(0, Math.min(room - wide, box.x + box.w / 2 - wide / 2))));
+    setVar(fiche, '--fiche-y', px(y));
+  }
+  // The creations shown, in their order (a pile folded: all its tries). (0.6.624) What the arrows of a take opened go
+  // through: the takes the sheet shows, in its order (a pile folded: the one in sight).
   let shown = [];
-  const shownList = () => shown;
+  const shownList = () => model.flatMap(item => (item.record ? [item.record] : []));
 
   // (0.6.598) ------------------------------------------------------------- the sheet in the page
   const grid = $('library-grid');
@@ -696,16 +1077,27 @@ export function setupLibrary({
   const scroller = () => grid.parentElement ?? null;
   // The tiles of the cards (card → kept), for the focus and the thumbnails to find their take.
   const owners = new WeakMap();
-  let model = [], // the days of the sheet, each with its creations (`items`)
+  // (0.6.621) `model`: the creations of the sheet in their order ({ key, ratio, date, record | bobine }).
+  let model = [],
     sheet = layoutSheet([], WIDTH),
     band = null, // { from, to }: the part of the sheet in the page, in its pixels
     drawn = 0, // the drawing of the sheet: what a tile says follows it
     focused = null, // the key of the tile that has the focus: never taken out of the page
     waiting = null; // the sheet that waits for the creations
-  const inPage = new Map(), // key → kept: the tiles in the page
-    sections = new Map(); // key of a day → its section in the page
-  const rowOf = () => (globalThis.matchMedia?.('(max-width: 720px)').matches ? NARROW_ROW : ROW);
+  const inPage = new Map(); // key → kept: the tiles in the page
   const widthOf = () => grid.clientWidth || sheet.width || WIDTH;
+  /** (0.6.621) The first row of the sheet whose foot is at `y` or under it (its rows are in their order, top down). */
+  function rowAt(y) {
+    const { lines } = sheet;
+    let low = 0,
+      high = lines.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (lines[middle].top + lines[middle].height < y) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
   /** Where the screen is on the sheet, and how high it is. */
   function screenOf() {
     const box = scroller();
@@ -729,37 +1121,11 @@ export function setupLibrary({
       else parent.insertBefore(element, next);
     }
   }
-  /** The section of a day in the page: its head (its words, its line, its number), its row. */
-  function section(day) {
-    let kept = sections.get(day.key);
-    if (!kept) {
-      const element = node('section', 'library-day'),
-        head = node('div', 'library-day-head'),
-        label = node('span', 'library-day-label', ''),
-        count = node('span', 'library-day-count', ''),
-        row = node('div', 'library-row');
-      head.append(label, node('span', 'library-day-rule'), count);
-      head.setAttribute('aria-hidden', 'true');
-      element.append(head, row);
-      sections.set(day.key, (kept = { element, label, count, row }));
-    }
-    if (kept.label.textContent !== day.label) {
-      kept.label.textContent = day.label;
-      kept.element.setAttribute('aria-label', day.label);
-    }
-    const count = String(day.items.length);
-    if (kept.count.textContent !== count) kept.count.textContent = count;
-    if (kept.top !== day.top || kept.height !== day.height) {
-      kept.top = day.top;
-      kept.height = day.height;
-      setVar(kept.element, '--day-top', px(day.top));
-      setVar(kept.element, '--day-height', px(day.height));
-    }
-    return kept;
-  }
   /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
   function place(kept, cell, line) {
     const at = [cell.x, line.top, cell.w, line.height].map(px);
+    // (0.6.622) Where it is on the sheet, for its fiche.
+    kept.box = { x: cell.x, y: line.top, w: cell.w, h: line.height };
     if (kept.at !== at.join()) {
       kept.at = at.join();
       TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
@@ -783,33 +1149,29 @@ export function setupLibrary({
       under = band && (band.to >= sheet.height || top + 2 * height <= band.to);
     if (!force && above && under) return;
     band = { from: top - AROUND * height, to: top + (AROUND + 1) * height };
-    const pinned = [focused, asking && keyOf(asking.kept.record)],
-      pins = new Set(pinned.map(key => key && sheet.byKey.get(key)?.line).filter(Boolean)),
+    const pinned = [focused],
+      rows = new Set(pinned.map(key => key && sheet.byKey.get(key)?.line.index).filter(Number.isInteger)),
       now = new Map(),
-      shownDays = [];
-    for (const day of sheet.days) {
-      const near = day.top + day.height >= band.from && day.top <= band.to;
-      if (!near && !day.lines.some(line => pins.has(line))) continue;
-      const lines = day.lines.filter(line => {
-        const from = day.top + HEAD + line.top;
-        return (near && from + line.height >= band.from && from <= band.to) || pins.has(line);
+      tiles = [];
+    for (let at = rowAt(band.from); at < sheet.lines.length && sheet.lines[at].top <= band.to; at++) rows.add(at);
+    // (0.6.621) The tiles in the order of the sheet (that of the keyboard), each row whole.
+    for (const at of [...rows].sort((a, b) => a - b)) {
+      const line = sheet.lines[at];
+      line.cells.forEach((cell, n) => {
+        const { item } = cell,
+          kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
+        place(kept, cell, line);
+        if (item.record) paintPile(kept, item);
+        paintChosen(kept);
+        now.set(item.key, kept);
+        tiles.push(kept.card);
+        // (0.6.624) After the last try of a pile unfolded on this row: the line under them, then « Replier ».
+        if (item.pile?.open && line.cells[n + 1]?.item.pile !== item.pile) tiles.push(foldOf(line, n));
       });
-      if (!lines.length) continue;
-      const shownDay = section(day),
-        tiles = [];
-      for (const line of lines)
-        for (const cell of line.cells) {
-          const { item } = cell,
-            kept = item.bobine ? reel(item.bobine, item.key) : tile(item.record, item.key);
-          place(kept, cell, line);
-          now.set(item.key, kept);
-          tiles.push(kept.card);
-        }
-      put(shownDay.row, tiles);
-      shownDays.push(shownDay);
     }
-    put(grid, shownDays.map(kept => kept.element));
-    for (const key of sections.keys()) if (!shownDays.includes(sections.get(key))) sections.delete(key);
+    // (0.6.622) The fiche shown stays over the tiles while its take is in the page.
+    if (ficheOn && now.get(ficheOn.key) !== ficheOn) hideFiche();
+    put(grid, ficheOn ? [...tiles, fiche] : tiles);
     for (const [key, kept] of inPage) if (now.get(key) !== kept) leave(kept);
     for (const [key, kept] of now) {
       if (!inPage.has(key) && kept.lacks) watcher()?.observe(kept.card);
@@ -817,6 +1179,95 @@ export function setupLibrary({
     }
     for (const key of [...inPage.keys()]) if (!now.has(key)) inPage.delete(key);
     trim();
+  }
+  /**
+   * (0.6.624) A tile and its pile. Folded, it stands for all its tries (chosen with it): two edges of cards above it (4
+   * and 8 px) and at its bottom right « ▣ 3 » (« Voir les 3 essais »), which unfolds them; unfolded, or a take alone,
+   * nothing of it (made the first time it is a pile).
+   */
+  function paintPile(kept, item) {
+    const pile = item.pile && !item.pile.open ? item.pile : null;
+    kept.pile = item.pile ?? null;
+    kept.members = pile ? item.members.map(keyOf) : null;
+    if (!pile && !kept.pileButton) return;
+    if (!kept.pileButton) {
+      kept.edges = ['is-far', 'is-near'].map(side => {
+        const edge = node('span', 'library-edge ' + side);
+        edge.setAttribute('aria-hidden', 'true');
+        return edge;
+      });
+      kept.card.prepend(...kept.edges);
+      const button = (kept.pileButton = node('button', 'library-pile'));
+      button.type = 'button';
+      kept.pileCount = node('span', 'library-pile-count');
+      button.append(icon('pile'), kept.pileCount);
+      button.onclick = () => unfold(kept);
+      kept.card.append(button);
+    }
+    kept.card.classList.toggle('is-pile', Boolean(pile));
+    for (const edge of kept.edges) edge.hidden = !pile;
+    kept.pileButton.hidden = !pile;
+    if (!pile) return;
+    const count = String(pile.count),
+      said = `Voir les ${pile.count} essais`;
+    if (kept.pileCount.textContent !== count) kept.pileCount.textContent = count;
+    if (kept.pileButton.getAttribute('aria-label') !== said) {
+      kept.pileButton.setAttribute('aria-label', said);
+      kept.pileButton.dataset.tip = said;
+    }
+  }
+  // (0.6.624) The fine line under the tries of a pile unfolded, row by row, and under the last one « Replier les 3
+  // essais » at its right end (at its left when the line is too short for it). Kept from one drawing to the next (its
+  // button keeps its focus); its focus holds its row in the page, as a tile's does.
+  const folds = new Map();
+  function foldOf(line, end) {
+    const { cells } = line,
+      { pile } = cells[end].item;
+    let start = end;
+    while (start > 0 && cells[start - 1].item.pile === pile) start--;
+    const key = pile.id + ' ' + cells[start].item.key;
+    let kept = folds.get(key);
+    if (!kept) {
+      const box = node('div', 'library-fold'),
+        rule = node('span', 'library-fold-line'),
+        button = node('button', 'library-fold-button');
+      rule.setAttribute('aria-hidden', 'true');
+      button.type = 'button';
+      box.append(rule, button);
+      kept = { box, button };
+      folds.set(key, kept);
+      owners.set(box, kept);
+    }
+    const x = cells[start].x,
+      right = cells[end].x + cells[end].w,
+      last = cells[end].item.last === true;
+    Object.assign(kept, { key: cells[end].item.key, pile: pile.id });
+    kept.button.hidden = !last;
+    kept.box.classList.toggle('is-start', right < FOLD_ROOM);
+    setVar(kept.box, '--fold-x', px(x));
+    setVar(kept.box, '--fold-y', px(line.top + line.height + 2));
+    setVar(kept.box, '--fold-w', px(right - x));
+    if (last) {
+      const words = `Replier les ${pile.count} essais`;
+      if (kept.button.textContent !== words) kept.button.textContent = words;
+      kept.button.onclick = () => fold(pile, kept.button);
+    }
+    return kept.box;
+  }
+  /** (0.6.624) « ▣ 3 »: the tries unfolded in place, after it (the rows laid out again), the focus on it. */
+  function unfold(kept) {
+    if (!kept.pile || kept.pile.open) return;
+    const had = kept.card.contains?.(globalThis.document?.activeElement);
+    opened.set(kept.pile.id, kept.key);
+    paintGrid({ keep: true, anchor: kept.key });
+    if (had) focusKey(kept.key);
+  }
+  /** « Replier les 3 essais »: one tile again, the favorite or the newest, which takes the focus the button had. */
+  function fold(pile, button) {
+    const had = globalThis.document?.activeElement === button;
+    opened.delete(pile.id);
+    paintGrid({ keep: true, anchor: pile.head });
+    if (had) focusKey(model.find(item => item.pile?.id === pile.id)?.key ?? pile.head);
   }
   /** A tile out of the page: its thumbnail is no longer waited for. */
   function leave(kept) {
@@ -830,30 +1281,33 @@ export function setupLibrary({
     if (over <= 0) return;
     for (const [key, kept] of cards) {
       if (over <= 0) break;
-      if (inPage.has(key) || key === playing?.key || kept === asking?.kept) continue;
+      if (inPage.has(key) || kept === ficheOn) continue;
       cards.delete(key);
       leave(kept);
       over--;
     }
   }
-  /** The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there. */
-  function relayout(keep = false) {
+  /**
+   * The sheet laid out at its width, then put in the page; `keep`: the take at the top of the screen stays there.
+   * (0.6.624) `held`: that take instead, while its row is in sight (a pile folded or unfolded stays under the pointer).
+   */
+  function relayout(keep = false, held = null) {
     const box = scroller();
     let anchor = null;
     if (keep && box?.scrollTop > 0) {
-      const { top } = screenOf();
-      for (const day of sheet.days) {
-        const line = day.lines.find(line => day.top + HEAD + line.top + line.height > top);
-        if (line) {
-          anchor = { key: line.cells[0].item.key, offset: day.top + HEAD + line.top - top };
-          break;
-        }
-      }
+      const { top, height } = screenOf(),
+        mine = held && sheet.byKey.get(held)?.line,
+        line = mine && mine.top + mine.height > top && mine.top < top + height ? mine : sheet.lines[rowAt(top + 0.5)];
+      if (line) anchor = { key: line === mine ? held : line.cells[0].item.key, offset: line.top - top };
     }
-    sheet = layoutSheet(model, widthOf(), rowOf());
+    sheet = layoutSheet(model, widthOf());
     setVar(grid, '--sheet-height', px(sheet.height));
     const found = anchor && sheet.byKey.get(anchor.key);
-    if (found) box.scrollTop = found.day.top + HEAD + found.line.top - anchor.offset + (grid.offsetTop || 0);
+    if (found) {
+      // (0.6.621) Moved by the page, not by the user: the month of the sheet is not said for it.
+      quietUntil = Date.now() + 150;
+      box.scrollTop = found.line.top - anchor.offset + (grid.offsetTop || 0);
+    }
     paintWindow(true);
   }
   /**
@@ -863,11 +1317,50 @@ export function setupLibrary({
   function resized() {
     if (!loaded) return paintWaiting();
     const width = grid.clientWidth;
-    if ((width && Math.abs(width - sheet.width) > 0.5) || rowOf() !== sheet.row) relayout(true);
+    if (width && Math.abs(width - sheet.width) > 0.5) relayout(true);
     else paintWindow();
   }
-  // Scrolled: the rows in the page follow (a scroll is said once a frame, before it is drawn).
-  scroller()?.addEventListener?.('scroll', () => paintWindow(), { passive: true });
+  // (0.6.621) ----------------------------------------------------- the month beside the handle of the bar
+  // While the sheet scrolls (the wheel, the keys, the handle of its bar dragged), a small label follows the handle at
+  // the right: the month and the year of the first row in sight (« NOV. 2026 »), in mono on a little glass. It fades
+  // WHEN_MS after the sheet stops (moodix.css), and never takes room in the page.
+  const when = $('library-when');
+  let whenTimer = 0,
+    quietUntil = 0;
+  function sayWhen() {
+    const box = scroller();
+    if (!loaded || !box || !sheet.lines.length || !(box.scrollHeight > box.clientHeight + 1)) return hideWhen();
+    const { top } = screenOf(),
+      first = sheet.lines[rowAt(top + 0.5)],
+      words = monthOf(first?.cells[0]?.item.date);
+    if (!words) return hideWhen();
+    if (when.textContent !== words) when.textContent = words;
+    // The middle of the handle: as long against the bar as the screen is against the sheet (24 px at least).
+    const room = box.clientHeight,
+      whole = box.scrollHeight,
+      handle = Math.max(24, (room * room) / whole),
+      along = (Math.min(box.scrollTop, whole - room) / Math.max(1, whole - room)) * (room - handle) + handle / 2;
+    setVar(when, '--when-y', px((box.offsetTop || 0) + along));
+    setVar(when, '--when-bar', px(Math.max(0, (box.offsetWidth || 0) - (box.clientWidth || 0))));
+    when.classList.add('is-shown');
+    clearTimeout(whenTimer);
+    whenTimer = setTimeout(hideWhen, WHEN_MS);
+  }
+  function hideWhen() {
+    clearTimeout(whenTimer);
+    when.classList.remove('is-shown');
+  }
+  // Scrolled: the rows in the page follow (a scroll is said once a frame, before it is drawn), and the month.
+  scroller()?.addEventListener?.(
+    'scroll',
+    () => {
+      // (0.6.622) The fiche of a take goes as the sheet moves under the pointer.
+      hideFiche();
+      paintWindow();
+      if (Date.now() >= quietUntil) sayWhen();
+    },
+    { passive: true },
+  );
   if (globalThis.ResizeObserver) {
     const sizes = new ResizeObserver(resized);
     sizes.observe(grid);
@@ -887,30 +1380,23 @@ export function setupLibrary({
       { height } = screenOf();
     if (!waiting || waiting.width !== width) {
       const items = WAITING.concat(WAITING, WAITING, WAITING).map((ratio, at) => ({ key: 'waiting-' + at, ratio })),
-        laid = layoutSheet([{ key: 'waiting', label: '', items }], width, rowOf()),
-        [day] = laid.days,
-        element = node('section', 'library-day is-waiting'),
-        head = node('div', 'library-day-head'),
-        row = node('div', 'library-row'),
-        lines = day.lines.filter(line => HEAD + line.top < Math.max(height, HEIGHT));
-      head.append(node('span', 'library-day-rule'));
-      element.setAttribute('aria-hidden', 'true');
+        lines = justify(items, width).lines.filter(line => line.top < Math.max(height, HEIGHT)),
+        tiles = [];
+      // (0.6.621) Its tiles in the sheet itself, as the takes will be, kept from the eyes of a screen reader.
       for (const line of lines)
         for (const cell of line.cells) {
           const card = node('article', 'library-tile is-waiting');
+          card.setAttribute('aria-hidden', 'true');
           card.append(node('span', 'library-pick'));
           [cell.x, line.top, cell.w, line.height].forEach((value, n) => setVar(card, TILE[n], px(value)));
-          row.append(card);
+          tiles.push(card);
         }
-      element.append(head, row);
       const last = lines.at(-1);
-      waiting = { width, element, height: last ? HEAD + last.top + last.height : 0 };
-      setVar(element, '--day-top', '0px');
-      setVar(element, '--day-height', px(waiting.height));
+      waiting = { width, tiles, height: last ? last.top + last.height : 0 };
     }
     grid.setAttribute('aria-busy', 'true');
     setVar(grid, '--sheet-height', px(waiting.height));
-    put(grid, [waiting.element]);
+    put(grid, waiting.tiles);
   }
 
   // (0.6.598) --------------------------------------------------- the thumbnails the sheet lacks
@@ -959,6 +1445,8 @@ export function setupLibrary({
     }
   }
   async function make(kept, job) {
+    // (0.6.622) A sound: its wave, read by the server from its file.
+    if (kept.media === 'audio') return readWave(kept);
     const record = kept.record,
       at = record.outputIndex ?? 0;
     if (job === 'heal') {
@@ -978,51 +1466,393 @@ export function setupLibrary({
     for (const kept of inPage.values()) if (kept.near && kept.lacks) want(kept, 'make');
   });
 
-  /** The contact sheet: a section a day, its line and its number, its takes in a row that wraps. */
-  function paintGrid({ keep = false } = {}) {
+  // (0.6.623) ------------------------------------------------------------- the choice of several takes
+  // A take is chosen by a click on its number (« Choisir la prise 147 »), by Ctrl + clic on it, by Maj + clic (every
+  // take between the last chosen and this one, in the order of the sheet), or by the box above the sheet (every take
+  // shown). As soon as one is, the number of every take becomes a box, a simple click on a take chooses it or lets it
+  // go instead of opening it, no fiche comes, and the bar at the foot of the page acts on those chosen; when none is
+  // any more, the choice ends. Échap lets go of all and Ctrl + A chooses all, only while the sheet has the focus. A
+  // bobine is not a take: it is never chosen. Those no longer shown (another filter) are let go. (0.6.624) A pile
+  // folded stands for all its tries: chosen, they all are (« 3 prises choisies »).
+  const chosen = new Set();
+  // The takes of the tile chosen last (a pile folded: all its tries), where Maj + clic starts from.
+  let anchor = null;
+  const choosing = () => chosen.size > 0;
+  /** The takes of a tile of the sheet: the tries of a pile folded, else its own. */
+  const takesOf = item => item.members ?? [item.record];
+  /** The keys of the takes shown, in the order of the sheet. */
+  const shownKeys = () => model.flatMap(item => (item.record ? takesOf(item).map(keyOf) : []));
+  /** The takes chosen, in the order of the sheet. */
+  const chosenRecords = () =>
+    model.flatMap(item => (item.record ? takesOf(item) : [])).filter(record => chosen.has(keyOf(record)));
+  function setChosen(keys, on) {
+    for (const key of keys) {
+      if (on) chosen.add(key);
+      else chosen.delete(key);
+    }
+    if (!chosen.size) anchor = null;
+    sayChoice();
+  }
+  function toggle(kept) {
+    const keys = kept.members ?? [kept.key],
+      on = !keys.every(key => chosen.has(key));
+    if (on) anchor = keys;
+    setChosen(keys, on);
+  }
+  /** Maj + clic: every take from the last chosen to this one, in the order of the sheet (it alone without one). */
+  function stretch(kept) {
+    const keys = shownKeys(),
+      mine = kept.members ?? [kept.key],
+      ends = [...(anchor ?? []), ...mine].map(key => keys.indexOf(key)).filter(at => at >= 0);
+    if (!anchor?.some(key => keys.includes(key)) || !mine.some(key => keys.includes(key))) return toggle(kept);
+    anchor = mine;
+    setChosen(keys.slice(Math.min(...ends), Math.max(...ends) + 1), true);
+  }
+  const chooseAll = () => setChosen(shownKeys(), true);
+  const letGo = () => setChosen([...chosen], false);
+  /** A tile chosen or not: its label in lilac, its tick, its lilac filet (moodix.css, `.is-chosen`). */
+  function paintChosen(kept) {
+    if (!kept.number) return;
+    const on = (kept.members ?? [kept.key]).every(key => chosen.has(key));
+    if (kept.on === on) return;
+    kept.on = on;
+    kept.card.classList.toggle('is-chosen', on);
+    kept.number.setAttribute('aria-pressed', String(on));
+  }
+  /** What the page shows of the choice: the boxes, the tiles chosen, the box above the sheet, the bar at the foot. */
+  function sayChoice() {
+    grid.classList.toggle('is-choosing', choosing());
+    for (const kept of inPage.values()) paintChosen(kept);
+    if (choosing()) hideFiche();
+    const keys = shownKeys(),
+      some = keys.reduce((count, key) => count + (chosen.has(key) ? 1 : 0), 0);
+    allBox.setAttribute('aria-checked', some === 0 ? 'false' : some === keys.length ? 'true' : 'mixed');
+    allBox.setAttribute('aria-disabled', String(!keys.length));
+    paintBar();
+  }
+  /** Those no longer shown let go (another filter, a take gone): never acted on unseen. */
+  function keepShown() {
+    const shownNow = new Set(shownKeys());
+    for (const key of [...chosen]) if (!shownNow.has(key)) chosen.delete(key);
+    if (anchor && !anchor.some(key => shownNow.has(key))) anchor = null;
+    sayChoice();
+  }
+  // The box above the sheet: every take shown chosen, or none if one is.
+  const allBox = $('library-all');
+  allBox.onclick = () => {
+    if (allBox.getAttribute('aria-disabled') === 'true') return;
+    if (choosing()) letGo();
+    else chooseAll();
+  };
+  // Échap and Ctrl + A while the sheet has the focus (a take, or the sheet itself): never anywhere else.
+  scroller()?.addEventListener?.('keydown', event => {
+    if (event.key === 'Escape' && choosing()) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      letGo();
+    } else if ((event.ctrlKey || event.metaKey) && !event.altKey && /^a$/i.test(event.key ?? '')) {
+      event.preventDefault?.();
+      chooseAll();
+    }
+  });
+
+  // (0.6.623) ---------------------------------------------------------------- the bar of the choice
+  // At the foot of the page, in its middle, in opaque glass: « 4 prises choisies », Télécharger · Mettre dans une
+  // bobine · Favoris · Je n’aime pas · Supprimer, each its icon and its name, then a × that lets go of all. What
+  // cannot be done is greyed, why under the pointer.
+  const bar = $('library-bar'),
+    barCount = node('span', 'library-bar-count'),
+    acts = {};
+  {
+    const act = (id, glyph, words, run) => {
+      const button = node('button', 'library-act');
+      button.type = 'button';
+      button.append(icon(glyph), node('span', '', words));
+      button.onclick = () => {
+        if (button.getAttribute('aria-disabled') === 'true') return void notice(button.dataset.tip || words);
+        run();
+      };
+      return (acts[id] = button);
+    };
+    const rule = () => {
+      const line = node('span', 'library-bar-rule');
+      line.setAttribute('aria-hidden', 'true');
+      return line;
+    };
+    const close = node('button', 'library-act is-close');
+    close.type = 'button';
+    close.append(icon('close'));
+    close.setAttribute('aria-label', 'Tout désélectionner');
+    close.dataset.tip = 'Tout désélectionner (Échap)';
+    close.onclick = () => letGo();
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Prises choisies');
+    barCount.setAttribute('role', 'status');
+    bar.append(
+      barCount,
+      rule(),
+      act('download', 'download', 'Télécharger', () => void download(chosenRecords())),
+      act('bobine', 'reel', 'Mettre dans une bobine', () => void toBobine?.(chosenRecords())),
+      act('favorite', 'star', 'Favoris', () => void markAll('favorite')),
+      act('dislike', 'dislike', 'Je n’aime pas', () => void markAll('dislike')),
+      act('remove', 'trash', 'Supprimer', () => askRemove()),
+      rule(),
+      close,
+    );
+    bar.hidden = true;
+  }
+  /** Greyed with why (a reason under the pointer, still reached by the keys), or not. */
+  function held(button, why) {
+    button.setAttribute('aria-disabled', String(Boolean(why)));
+    if (why) button.dataset.tip = why;
+    else delete button.dataset.tip;
+  }
+  function paintBar() {
+    const records = chosenRecords();
+    bar.hidden = !records.length;
+    if (!records.length) return unaskAll();
+    barCount.textContent = records.length + (records.length > 1 ? ' prises choisies' : ' prise choisie');
+    const files = records.some(record => outputOf(record).originalUrl);
+    held(acts.download, files ? '' : 'Ces prises n’ont pas leur fichier ici.');
+    const places = new Set(records.map(record => record.projectId || 'inbox'));
+    held(
+      acts.bobine,
+      !toBobine
+        ? 'Les bobines ne sont pas disponibles ici.'
+        : places.size > 1
+          ? 'Choisissez des prises d’un seul projet.'
+          : records.every(record => mediaOf(record) === 'object')
+            ? 'Un objet 3D ne va pas sur une bobine.'
+            : '',
+    );
+    acts.favorite.setAttribute('aria-pressed', String(records.every(record => outputOf(record).favorite === true)));
+    acts.dislike.setAttribute('aria-pressed', String(records.every(record => outputOf(record).opinion === 'dislike')));
+    held(acts.remove, busy() || '');
+  }
+  /**
+   * « Télécharger »: one take, its file; several, one ZIP of their files made by the server (POST /api/takes/zip), with
+   * the browser's own download in both cases.
+   */
+  async function download(records) {
+    const files = records.filter(record => outputOf(record).originalUrl);
+    if (!files.length) return;
+    try {
+      if (files.length === 1) {
+        const output = outputOf(files[0]);
+        return save(output.originalUrl, output.source?.filename ?? '');
+      }
+      const asked = files.map(record => ({
+          conversationId: record.conversationId,
+          id: record.id,
+          index: record.outputIndex ?? 0,
+        })),
+        { url, name } = await (await api('takes/zip', { takes: asked })).json();
+      save(url, name);
+    } catch (error) {
+      notice(error.message);
+    }
+  }
+  function save(url, name) {
+    const link = node('a');
+    link.href = url;
+    link.download = name;
+    link.click?.();
+  }
+  /**
+   * « Favoris » and « Je n'aime pas » on the takes chosen: set on all of them, or taken from all of them when they all
+   * have it already; kept with each take as the star of a tile is. A refusal is said, the sheet read again.
+   */
+  async function markAll(kind) {
+    const records = chosenRecords(),
+      all = records.every(record =>
+        kind === 'favorite' ? outputOf(record).favorite === true : outputOf(record).opinion === 'dislike',
+      ),
+      change = kind === 'favorite' ? { favorite: !all } : { opinion: all ? null : 'dislike' };
+    for (const record of records) marked(outputOf(record), change);
+    for (const kept of inPage.values()) paintMarks(kept);
+    // (0.6.624) A pile shows its favorite, else its newest; (0.6.625) the numbers of AVIS, the takes « Je n'aime pas »
+    // out of « Tout »: the sheet drawn again.
+    paintGrid({ keep: true });
+    paintBar();
+    try {
+      for (const record of records)
+        await api('gallery/mark', {
+          conversationId: record.conversationId,
+          id: record.id,
+          index: record.outputIndex ?? 0,
+          ...change,
+        });
+    } catch (error) {
+      notice(error.message);
+      await refresh();
+    }
+  }
+  /** « Supprimer »: asked above the bar first, how many takes go, the bobines that use them; ✕ or Échap keep them. */
+  let askingAll = null;
+  function askRemove() {
+    const records = chosenRecords(),
+      why = busy();
+    if (!records.length) return;
+    if (why) return void notice(why);
+    unaskAll();
+    const montages = [...new Set(records.flatMap(record => outputOf(record).montages ?? []))],
+      question = deleteQuestion({
+        node,
+        icon,
+        record: { outputs: records.map(record => outputOf(record)), montages },
+        media: mediaOf(records[0]),
+        many: records.length > 1,
+        onKeep: () => {
+          unaskAll();
+          acts.remove.focus?.();
+        },
+        onDelete: () => void eraseAll(records),
+      });
+    askingAll = question;
+    bar.append(question);
+    question.querySelector?.('.studio-confirm-no')?.focus?.();
+  }
+  function unaskAll() {
+    askingAll?.remove?.();
+    askingAll = null;
+  }
+  /** The takes chosen leave their conversations (the Studio's own deletion); the take after them has the focus. */
+  async function eraseAll(records) {
+    unaskAll();
+    const keys = shownKeys(),
+      at = Math.min(...records.map(record => keys.indexOf(keyOf(record))).filter(index => index >= 0));
+    const gone = removeAll ? await removeAll(records) : await removeEach(records);
+    for (const record of gone) chosen.delete(keyOf(record));
+    await refresh();
+    // (0.6.624) A tile of the sheet (a pile folded: the one in sight).
+    const tiles = model.filter(item => item.record),
+      next = tiles.find(item => keys.indexOf(item.key) >= at) ?? tiles.at(-1);
+    if (next) focusKey(next.key);
+  }
+  /** Without the Studio's deletion of several takes: one after the other. */
+  async function removeEach(records) {
+    const gone = [];
+    for (const record of records) if (await remove?.(record)) gone.push(record);
+    return gone;
+  }
+  /**
+   * The contact sheet: (0.6.621) one sheet by date, the newest at the top left, the bobines among the takes at the date
+   * they were put there; no title of a day, of a project nor of a conversation. (0.6.624) The tries of a pile at the
+   * place of the newest: folded, one tile (its favorite, else its newest); unfolded, that one then the others, newest
+   * first. `anchor`: the take that stays where it is on the screen (relayout).
+   */
+  function paintGrid({ keep = false, anchor: held = null } = {}) {
     drawn++;
     const empty = $('library-empty');
     if (!loaded) {
       // (0.6.598) Nothing is said until the creations are there: they may be many.
       $('library-total').textContent = '';
+      $('library-shown').hidden = true;
       empty.hidden = true;
       empty.replaceChildren();
       return paintWaiting();
     }
     grid.setAttribute('aria-busy', 'false');
     const words = search.value.trim(),
-      now = new Date();
-    shown = filtered(runs, filter);
-    if (words) shown = shown.filter(record => takeFound(record, words));
-    // The card of the sound that plays leaves the sheet (another kind chosen, another project): it
-    // stops. It went on with nothing on screen to stop it.
-    if (playing && !shown.some(record => keyOf(record) === playing.key)) hush();
+      titles = words ? new Map((state.historyItems || []).map(item => [item.id, String(item.title ?? '')])) : null,
+      // (0.6.625) The search finds a take by the name of its conversation too.
+      found = record =>
+        !words ||
+        takeFound(
+          titles.has(record.conversationId)
+            ? { ...record, workflowName: `${record.workflowName ?? ''} ${titles.get(record.conversationId)}` }
+            : record,
+          words,
+        ),
+      onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
+      counts = Object.fromEntries(SECTION_IDS.map(id => [id, new Map()])),
+      // (0.6.625) Shown: what passes every section. It adds to the number of a line when it passes all the other
+      // sections (a project: its takes; its bobines when only they are asked).
+      tally = (facets, take) => {
+        let missed = null;
+        for (const id of SECTION_IDS)
+          if (!passes(id, filter[id], facets[id])) {
+            if (missed) return false;
+            missed = id;
+          }
+        for (const id of SECTION_IDS) {
+          const value = facets[id];
+          if ((missed && missed !== id) || !value || (id === 'projects' && take === onlyReels)) continue;
+          counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
+        }
+        return !missed;
+      };
+    shown = runs.filter(record => found(record) && tally(facetsOf(record), true));
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
-    const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
-      dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
+    const reels = bobines.filter(
+        bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine), false),
+      ),
+      dated = [
+        ...shown.map(record => ({ at: record.createdAt ?? '', record })),
+        ...reels.map(bobine => ({ at: bobine.archived.at, bobine })),
+      ];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-    const days = [];
-    for (const { at, record, bobine } of dated) {
-      const day = dayOf(at, now),
-        media = record && mediaOf(record);
-      if (days.at(-1)?.key !== day.key) days.push({ ...day, items: [] });
-      days.at(-1).items.push(
-        bobine
-          ? { key: reelKey(bobine), bobine, ratio: reelRatio(bobine) }
-          : { key: keyOf(record), record, ratio: media === 'audio' ? SOUND : ratioOf(record, media) },
-      );
+    // (0.6.624) The tries shown of each pile, in the order of the sheet.
+    const tries = new Map();
+    for (const record of shown) {
+      const pile = piles.get(takeId(record));
+      if (!pile) continue;
+      const list = tries.get(pile);
+      if (list) list.push(record);
+      else tries.set(pile, [record]);
     }
-    model = days;
-    relayout(keep);
-    paintTotal(shown.length, reels.length);
+    const itemOf = (record, at) => {
+      const media = mediaOf(record);
+      return { key: keyOf(record), record, date: at, ratio: media === 'audio' ? SOUND : ratioOf(record, media) };
+    };
+    model = [];
+    for (const { at, record, bobine } of dated) {
+      if (bobine) {
+        model.push({ key: reelKey(bobine), bobine, date: at, ratio: REEL });
+        continue;
+      }
+      const id = piles.get(takeId(record)),
+        list = id ? tries.get(id) : null;
+      if (!list || list.length < 2) {
+        model.push(itemOf(record, at));
+        continue;
+      }
+      // Laid with the newest of its tries; the others are in it.
+      if (list[0] !== record) continue;
+      // Its favorite, else its newest; (0.6.625) unfolded, the one it showed first, as long as it is there.
+      const first = opened.has(id) ? list.find(take => keyOf(take) === opened.get(id)) : null,
+        head = first ?? list.find(take => outputOf(take).favorite === true) ?? list[0],
+        members = [head, ...list.filter(take => take !== head)],
+        pile = { id, count: members.length, open: opened.has(id), head: keyOf(head) };
+      if (!pile.open) model.push({ ...itemOf(head, at), pile, members });
+      else
+        members.forEach((take, n) =>
+          model.push({
+            ...itemOf(take, at),
+            pile,
+            foot: PILE_FOOT,
+            ...(n === members.length - 1 ? { last: true } : {}),
+          }),
+        );
+    }
+    // The lines of the piles folded since go.
+    for (const [key, kept] of folds) if (!opened.has(kept.pile)) folds.delete(key);
+    relayout(keep, held);
+    const order = projectOrder();
+    paintTotal(shown.length, reels.length, order);
+    paintPanel(counts, order);
+    // (0.6.623) The takes chosen that are no longer shown let go.
+    keepShown();
     empty.hidden = dated.length > 0;
     if (dated.length) return empty.replaceChildren();
     if (!failed && words) {
       empty.replaceChildren(node('p', 'library-note', `Aucune création ne correspond à « ${words} ».`));
       return;
     }
-    // A project with nothing in it (capture 39): its sentence, and one way to begin.
-    if (!failed && filter.project !== 'all' && filter.media === 'all' && filter.conversation === 'all') {
+    // A project with nothing in it (capture 39): its sentence, and one way to begin. (0.6.625) One project chosen,
+    // nothing else.
+    const one = filter.projects?.size === 1 ? [...filter.projects][0] : null;
+    if (!failed && one && SECTION_IDS.every(id => id === 'projects' || !filter[id])) {
       empty.replaceChildren(
         node('p', 'library-empty-title', 'Rien dans ce projet pour l’instant.'),
         node('p', 'library-empty-text', 'Les images, les vidéos et les sons faits dans ce projet arrivent ici, la dernière en haut à gauche.'),
@@ -1030,8 +1860,8 @@ export function setupLibrary({
       const begin = node('button', 'library-door');
       begin.type = 'button';
       begin.append(icon('plus'), node('span', '', 'Nouvelle conversation'));
-      begin.setAttribute('aria-label', 'Nouvelle conversation dans ' + projectName(filter.project));
-      begin.onclick = () => newConversation(filter.project);
+      begin.setAttribute('aria-label', 'Nouvelle conversation dans ' + projectName(one));
+      begin.onclick = () => newConversation(one);
       empty.append(begin);
       return;
     }
@@ -1041,27 +1871,40 @@ export function setupLibrary({
         'library-note',
         failed
           ? 'Archives illisibles : ' + failed
-          : filter.media === 'bobine'
+          : onlyReels
             ? 'Aucune bobine ici : « Enregistrer », dans la Bobine, en range une dans les Archives.'
-            : filter.media !== 'all' || filter.conversation !== 'all'
-            ? 'Aucune création de ce type ici.'
-            : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat arrivent ici.',
+            : runs.length || bobines.length
+              ? 'Aucune prise avec ces filtres.'
+              : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat ' +
+                'arrivent ici.',
       ),
     );
   }
+  /** The sheet and the panel drawn again; a project deleted leaves the filter (none left: every project again). */
   function render({ keep = true } = {}) {
-    const gone = paintFilters();
+    let gone = false;
+    if (filter.projects) {
+      const known = new Set(['inbox', ...projects().map(project => project.id)]);
+      for (const id of [...filter.projects])
+        if (!known.has(id)) {
+          filter.projects.delete(id);
+          gone = true;
+        }
+      if (!filter.projects.size) filter.projects = null;
+    }
     paintGrid({ keep });
-    if (gone) onFilter({ ...filter });
+    if (gone) onFilter(summary());
   }
-  function choose(change) {
-    // Another filter: a question left open is not found again later on a take that comes back.
-    unask();
-    Object.assign(filter, change);
-    // Another project: every conversation of it.
-    if ('project' in change && !('conversation' in change)) filter.conversation = 'all';
+  /**
+   * (0.6.625) Another filter: the sheet from its top again (the newest first), a question left open not found later
+   * on takes that come back.
+   */
+  function changed() {
+    unaskAll();
+    const box = scroller();
+    if (box) box.scrollTop = 0;
     render({ keep: false });
-    onFilter({ ...filter });
+    onFilter(summary());
   }
   /** The creations again, from the server (every conversation, and the one open if not saved yet). */
   async function refresh() {
@@ -1082,40 +1925,44 @@ export function setupLibrary({
       failed = error.message;
     }
     loaded = true;
-    // Only the tiles of these creations are kept; a question on one gone goes with it.
+    // (0.6.624) The piles of all the takes read; those unfolded that are no more forgotten.
+    piles = pilesOf(runs);
+    const still = new Set(piles.values());
+    for (const id of [...opened.keys()]) if (!still.has(id)) opened.delete(id);
+    // Only the tiles of these creations are kept.
     const keys = new Set([...runs.map(keyOf), ...bobines.map(reelKey)]);
     for (const [key, kept] of [...cards])
       if (!keys.has(key)) {
         cards.delete(key);
         leave(kept);
       }
-    if (asking && !keys.has(keyOf(asking.kept.record))) unask();
     render();
   }
   return {
     /** Reopen the current selection, or start a fresh view of an explicitly requested project. */
     async show({ project } = {}) {
-      unask();
-      if (project !== undefined) Object.assign(filter, { project, media: 'all', conversation: 'all' });
+      unaskAll();
+      if (project !== undefined) {
+        for (const id of SECTION_IDS) filter[id] = null;
+        if (project !== 'all') filter.projects = new Set([project]);
+      }
       render({ keep: false });
-      // The fil at its head says it at once.
-      onFilter({ ...filter });
+      // The page knows at once the project shown (the logo opens a chat in it).
+      onFilter(summary());
       await refresh();
     },
     refresh,
     render: () => render(),
-    filter: () => ({ ...filter }),
-    /**
-     * The fil in the Pellicule (its menus): a project or a conversation chosen there narrows the
-     * sheet (`{ project }`, `{ conversation }`); it opens nothing.
-     */
-    choose,
-    /**
-     * How many takes a line of the menus of the fil stands for: those of the kind shown, of a
-     * project (`all`: every one) or of a conversation; `media` another kind.
-     */
-    count: ({ project = 'all', conversation = 'all', media = filter.media } = {}) =>
-      filtered(runs, { project, conversation, media }).length + reelsShown({ project, conversation, media }).length,
+    /** (0.6.625) The filters as they are: each section null (« Tout ») or what is chosen in it; the words searched. */
+    filter: () => ({
+      ...Object.fromEntries(SECTION_IDS.map(id => [id, filter[id] ? [...filter[id]] : null])),
+      words: search.value.trim(),
+    }),
+    /** (0.6.625) Sections set at once, as the panel would (`{ kinds: ['video'], projects: null }`). */
+    choose(change) {
+      for (const id of SECTION_IDS) if (id in change) filter[id] = change[id]?.length ? new Set(change[id]) : null;
+      changed();
+    },
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
   };

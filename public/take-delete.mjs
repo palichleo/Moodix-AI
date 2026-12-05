@@ -21,7 +21,7 @@ const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son', obj
  */
 export function deleteWords(record, media, shown = null) {
   const count = record?.outputs?.filter(output => !output.removed).length ?? 0;
-  if (record?.outputIndex === undefined && count > 1) return `Supprimer ces ${count} prises ?`;
+  if (record?.outputIndex === undefined && count > 1) return `Supprimer ces ${count} prises ?`;
   const take = record?.outputs?.[record.outputIndex ?? 0]?.take;
   if (Number.isInteger(take)) return `Supprimer la prise ${take} ?`;
   if (Number.isInteger(shown)) return `Supprimer #${shown} ?`;
@@ -32,10 +32,15 @@ export function deleteWords(record, media, shown = null) {
  * What the question says of the montages that use the take (their names, from the server): '' for
  * none. `short`: on a take too small for their names (the Sortie of the Studio), « Dans un montage ».
  */
-export function montageWords(names, short = false) {
+export function montageWords(names, short = false, many = false) {
   const list = (Array.isArray(names) ? names : []).filter(name => typeof name === 'string' && name);
   if (!list.length) return '';
   if (short) return list.length === 1 ? 'Dans une bobine' : `Dans ${list.length} bobines`;
+  // (0.6.623) Several takes asked at once (the choice of the Archives): where they serve, without saying which.
+  if (many)
+    return list.length === 1
+      ? `Dans la bobine « ${list[0]} »`
+      : `Dans ${list.length} bobines : ${list.map(name => `« ${name} »`).join(', ')}`;
   if (list.length === 1) return `Elle sert dans la bobine « ${list[0]} »`;
   return `Elle sert dans ${list.length} bobines : ${list.map(name => `« ${name} »`).join(', ')}`;
 }
@@ -47,11 +52,23 @@ export function montageWords(names, short = false) {
  * shows in their place on a take narrower than them; `onKeep` (✕, Échap) and `onDelete` (the light
  * bin) answer it.
  */
-export function deleteQuestion({ node, icon, record, media, shown = null, name, short = false, onKeep, onDelete }) {
+export function deleteQuestion({
+  node,
+  icon,
+  record,
+  media,
+  shown = null,
+  name,
+  short = false,
+  // (0.6.623) Several takes asked at once: the bobines that use them said without « Elle sert ».
+  many = false,
+  onKeep,
+  onDelete,
+}) {
   const words = deleteWords(record, media, shown),
     montages = record?.outputIndex === undefined ? record?.montages : record.outputs[record.outputIndex]?.montages,
-    note = montageWords(montages),
-    shownNote = montageWords(montages, short),
+    note = montageWords(montages, false, many),
+    shownNote = montageWords(montages, short, many),
     ask = node('div', 'studio-item-confirm'),
     row = node('div', 'studio-confirm-row'),
     no = node('button', 'studio-confirm-no'),

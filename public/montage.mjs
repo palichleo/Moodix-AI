@@ -419,6 +419,8 @@ export function setupMontage({
     // { id, kind: 'add' | 'start' | 'end', menu, anchor, beside }, or null.
     pieceMenu = null,
     wantedId = null,
+    // (0.6.623) The takes chosen in the Archives for the bobine of their project (« Mettre dans une bobine »).
+    brought = null,
     reading = null,
     // (0.6.169) The click on a take of « Prises » that waits to open it (a second one lays it instead); the
     // take dragged along its track; where the take carried from « Prises » would go, as last shown.
@@ -822,6 +824,30 @@ export function setupMontage({
     }
     if (reading === mine) reading = null;
     draw();
+    layBrought();
+  }
+  /**
+   * (0.6.623) The takes chosen in the Archives for a bobine (« Mettre dans une bobine »): laid at the end of the bobine
+   * of their project once it is read, as a double click on a take of « Prises » lays one, all in one step of
+   * « Annuler »; an object in 3D never goes. A bobine that is full keeps those it can take. The project without a
+   * bobine: this new one, kept with its first takes.
+   */
+  function layBrought() {
+    if (!brought || reading || !montage || readFor !== project()) return;
+    const records = brought;
+    brought = null;
+    let next = montage,
+      last = null;
+    for (const record of records) {
+      const id = newId(),
+        placed = withTake(next, record, { id });
+      if (placed === next) continue;
+      next = placed;
+      last = id;
+    }
+    if (last) change(next, { select: last });
+    // (Objects alone: nothing to lay; the Archives grey their button.)
+    else if (records.some(record => record.mediaType !== 'object')) refused('Cette bobine est pleine.');
   }
   /** (0.6.154) The bobine asked from the Archives, opened once those of its project are read. */
   function opened() {
@@ -5895,6 +5921,8 @@ export function setupMontage({
         opened();
         // (0.6.181) A take made for it while another page was shown: at its place.
         layMissed();
+        // (0.6.623) Takes chosen in the Archives for it.
+        layBrought();
       }
       // (0.6.346) A model said missing may have been downloaded while another page was shown.
       doubt();
@@ -5919,6 +5947,14 @@ export function setupMontage({
     wanted(id) {
       wantedId = id;
       if (root && montage && readFor === project()) opened();
+    },
+    /**
+     * (0.6.623) Takes chosen in the Archives, laid at the end of the bobine of the page: at once when it is read, else
+     * once it is (the page is in their project then: app.js, bobineFromArchives).
+     */
+    bring(records) {
+      brought = records;
+      if (root && montage && readFor === project()) layBrought();
     },
     /**
      * (0.6.510) A film handed over by the Chat (public/film-card.mjs): a new bobine of the project, named `name`
