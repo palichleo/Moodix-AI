@@ -7295,84 +7295,9 @@ body[data-view='library'] .library-view {
 .library-tile:hover .library-pick > video {
   transform: scale(1.02);
 }
-/* A sound: grey stripes, as in the Sortie of the Studio. */
-.library-wave {
-  position: absolute;
-  inset: 34% 14px;
-  border-radius: 4px;
-  background: repeating-linear-gradient(90deg, #6e7480 0 3px, transparent 3px 7px);
-}
-
-/* Over the foot of the picture, shown under the pointer or the keyboard's focus: dark below, clear
-   above. Its words in the two lightest greys of the dark theme whatever the theme (they lie on the
-   dark veil); only its button catches the pointer, the rest of the picture still shows it whole. */
-.library-veil {
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 30px 10px 8px;
-  border-radius: 0 0 6px 6px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0.55) 55%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-.library-tile:hover .library-veil,
-.library-tile:focus-within .library-veil {
-  opacity: 1;
-}
-.library-prompt {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  color: #eceef2;
-  font-size: var(--size-2);
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-.library-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-  margin: 0;
-  color: #aeb4bf;
-  font-size: var(--size-1);
-  white-space: nowrap;
-}
-.library-from {
-  min-width: 0;
-  max-width: 100%;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-dot,
-.library-date {
-  flex: none;
-}
-.library-tile:hover button.library-from,
-.library-tile:focus-within button.library-from {
-  pointer-events: auto;
-}
-button.library-from:hover {
-  color: #eceef2;
-  text-decoration: underline;
-}
 @media (prefers-reduced-motion: reduce) {
   .library-pick > img,
-  .library-pick > video,
-  .library-veil {
+  .library-pick > video {
     transition: none;
   }
 }
@@ -11581,154 +11506,201 @@ body[data-view='library'] .library-view {
 #library-view .library-kind[aria-checked='true'] .library-kind-name {
   display: inline;
 }
-/* Each take in its format: upright ones narrow, square ones square, wide ones wide. */
+/* (0.6.622, maquette D1) The tile of a take, the same for every kind: its filet ivory at 16 %, at 42 % under the pointer,
+   corners of 8; nothing written on its picture but its number (top left, always there), its star and « Je n'aime pas »
+   (top right, under the pointer; the star stays on a favorite) and its kind (bottom left, over a light dark gradient).
+   Each take in its format: upright ones narrow, square ones square, wide ones wide. */
 #library-view .library-tile {
   position: relative;
-  border-radius: 6px;
+  border-radius: 8px;
+}
+#library-view .library-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  pointer-events: none;
+  transition: box-shadow 0.15s ease;
+}
+#library-view .library-tile:hover::after {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.42);
 }
 #library-view .library-pick {
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.3);
-  outline: 1px solid rgba(238, 232, 222, 0.1);
-  outline-offset: -1px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: #141318;
+  outline: none;
 }
-#library-view .library-tile:hover .library-pick,
-#library-view .library-tile:focus-within .library-pick {
-  outline: 1.5px solid var(--text-1);
+#library-view .library-pick:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
 }
 #library-view .library-tile:hover .library-pick > :is(img, video) {
   transform: none;
 }
-/* On a clip, only its length, at its bottom right. */
-.library-length {
+#library-view .library-tile svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Its number at its top left, always: a small dark label (20 px, corners of 5), the number in mono ivory. */
+#library-view .library-number {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
-  z-index: 1;
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: rgba(12, 11, 14, 0.72);
-  color: var(--text-1);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  transition: opacity 0.15s ease;
-}
-#library-view .library-tile:is(:hover, :focus-within) .library-length {
-  opacity: 0;
-}
-/* A sound: a card of glass, « PRISE n » and its kind, its stripes, ▶, its name and its length. */
-#library-view .library-tile.is-sound .library-pick {
-  background: rgba(var(--room-glass), 0.5);
-  outline-color: rgba(238, 232, 222, 0.12);
-}
-.library-sound-head {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  left: 16px;
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.18em;
-}
-#library-view .library-tile.is-sound .library-wave {
-  inset: 34% 16px 34%;
-  background: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 2px, transparent 2px 6px);
-  -webkit-mask: linear-gradient(to bottom, transparent, #000 30% 70%, transparent);
-  mask: linear-gradient(to bottom, transparent, #000 30% 70%, transparent);
-}
-.library-sound-foot {
-  position: absolute;
-  right: 16px;
-  bottom: 14px;
-  left: 16px;
+  top: 6px;
+  left: 6px;
   z-index: 2;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-width: 0;
+  gap: 5px;
+  border-radius: 5px;
+  background: rgba(7, 6, 9, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  color: #eee8de;
+  font: 400 10.5px/1 var(--font-mono);
+  letter-spacing: 0.06em;
   pointer-events: none;
 }
-.library-listen {
-  display: grid;
+#library-view .library-number[hidden] {
+  display: none;
+}
+/* Its kind at its bottom left, in mono 11 px: ▶ and its length, the cube and « 3D », the wave and its length. */
+#library-view .library-type {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 8px 7px;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
+  color: #eee8de;
+  font: 400 11px/1 var(--font-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+#library-view .library-type svg {
   flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 12px;
+  height: 12px;
+}
+#library-view .library-tile[data-media='video'] .library-type svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+  stroke: none;
+}
+/* The star and « Je n'aime pas » at its top right, under the pointer or the keyboard: two icons without a background,
+   a small shadow to be read on any picture; the star of a favorite always there, full. */
+#library-view :is(.library-star, .library-dislike) {
+  position: absolute;
+  top: 3px;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
   min-height: 0;
   padding: 0;
+  display: grid;
+  place-items: center;
   border: 0;
   border-radius: 8px;
-  background: rgba(238, 232, 222, 0.1);
-  pointer-events: auto;
+  background: none;
+  color: #eee8de;
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
-.library-listen::before {
-  content: '';
-  margin-left: 2px;
-  border-top: 5px solid transparent;
-  border-bottom: 5px solid transparent;
-  border-left: 8px solid var(--text-1);
+#library-view .library-star {
+  right: 3px;
 }
-.library-listen.is-playing::before {
-  width: 8px;
-  height: 10px;
-  margin: 0;
-  border: 0;
-  border-right: 3px solid var(--text-1);
-  border-left: 3px solid var(--text-1);
+#library-view .library-dislike {
+  right: 31px;
 }
-.library-sound-name {
-  min-width: 0;
+#library-view :is(.library-star, .library-dislike) svg {
+  width: 15px;
+  height: 15px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+#library-view :is(.library-star, .library-dislike)[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+#library-view .library-tile:is(:hover, :focus-within) :is(.library-star, .library-dislike),
+#library-view .library-tile.is-favorite .library-star {
+  opacity: 1;
+}
+#library-view :is(.library-star, .library-dislike):hover {
+  color: #ffffff;
+}
+#library-view :is(.library-star, .library-dislike):focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 0;
+}
+@media (hover: none) {
+  #library-view :is(.library-star, .library-dislike) {
+    opacity: 1;
+  }
+}
+/* A sound: a square dark tile, its wave in ivory between its name and its kind (its levels read by the server, flat
+   until then), its name small and grey under its number; its kind without a gradient. */
+#library-view .library-sound-name {
+  position: absolute;
+  top: 34px;
+  right: 10px;
+  left: 10px;
   overflow: hidden;
-  color: var(--text-2);
-  font: 400 14px/1.2 var(--font-ui);
+  color: #aaa7af;
+  font: 400 12.5px/1.3 var(--font-ui);
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#library-view .library-tile.is-sound .library-veil {
-  display: none;
+#library-view .library-wave {
+  position: absolute;
+  top: 54px;
+  right: 14px;
+  bottom: 38px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-/* Under the pointer: the veil rises from the foot (its prompt, where and when), the filet lights up. */
-#library-view .library-veil {
-  padding: 40px 14px 12px;
-  border-radius: 0 0 6px 6px;
-  background: linear-gradient(to top, rgba(10, 9, 12, 0.9), rgba(10, 9, 12, 0.6) 55%, transparent);
-  transform: translateY(6px);
-  transition:
-    opacity 0.18s ease,
-    transform 0.18s ease;
+#library-view .library-wave > i {
+  flex: none;
+  width: 2px;
+  height: max(2px, calc(var(--level, 0) * 100%));
+  border-radius: 1px;
+  background: rgba(238, 232, 222, 0.7);
 }
-#library-view .library-tile:is(:hover, :focus-within) .library-veil {
-  transform: none;
+#library-view .library-tile.is-sound .library-type {
+  background: none;
 }
-#library-view .library-prompt {
-  color: var(--text-1);
-  font: 400 14px/1.4 var(--font-ui);
-}
-.library-number {
-  color: var(--text-2);
-  font: 500 11px/1.4 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.library-number:empty {
-  display: none;
-}
-#library-view .library-meta {
-  color: var(--text-2);
-  font: 400 12px/1.4 var(--font-ui);
+@media (prefers-reduced-motion: reduce) {
+  #library-view .library-tile::after,
+  #library-view :is(.library-star, .library-dislike) {
+    transition: none;
+  }
 }
 /* (0.6.566, his word of 1/12: « retire les boutons de la galerie, à part le bouton supprimer ») No action on a take
    of the Archives any more: they are at the foot of the take once opened (a click). Its bin alone stays.
-   (0.6.147) The bin of a take, at its top left under the pointer or the keyboard, as in the Sortie of
-   the Studio (pellicule-suppression-maquette.md, B). */
+   (0.6.147) The bin of a take, under the pointer or the keyboard, as in the Sortie of the Studio
+   (pellicule-suppression-maquette.md, B); (0.6.622) at its bottom right, until the choice of several takes. */
 #library-view .library-del {
   position: absolute;
-  top: 10px;
-  left: 10px;
+  right: 6px;
+  bottom: 6px;
   z-index: 3;
   display: grid;
   place-items: center;
@@ -11769,13 +11741,96 @@ body[data-view='library'] .library-view {
   color: var(--text-3);
   cursor: not-allowed;
 }
-/* On a sound, the bin and the actions cover « PRISE 4 » and « BRUITAGE »: they fade under the pointer,
-   as the length of a clip does. */
-#library-view .library-sound-head {
-  transition: opacity 0.15s ease;
+/* (0.6.622) The fiche of a take, under its tile after half a second (maquette « Survol »): 320 px wide, without a
+   button; « PRISE 147 » in the hollow label of the window of a take, its kind, model and format in grey mono, its
+   prompt on three lines at most, where and when it was made. Over the tiles, never the pointer. */
+#library-view .library-fiche {
+  position: absolute;
+  top: var(--fiche-y, 0px);
+  left: var(--fiche-x, 0px);
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(320px, 100%);
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: #131216;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 18px 40px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
 }
-#library-view .library-tile.is-sound:is(:hover, :focus-within) .library-sound-head {
-  opacity: 0;
+.library-fiche-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.library-fiche-take {
+  flex: none;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.07),
+    inset 0 1px 3px rgba(0, 0, 0, 0.6);
+  color: #eee8de;
+  font: 400 12px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+}
+.library-fiche-info {
+  min-width: 0;
+  overflow: hidden;
+  color: #aaa7af;
+  font: 400 11px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-fiche-prompt {
+  display: -webkit-box;
+  margin: 10px 0 0;
+  overflow: hidden;
+  color: #eee8de;
+  font: 400 13.5px/20px var(--font-ui);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.library-fiche-prompt[hidden] {
+  display: none;
+}
+.library-fiche-where {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 10px;
+  color: #8b8891;
+  font: 400 12.5px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+.library-fiche-where svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.library-fiche-talk {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library-fiche-date {
+  flex: none;
+  font: 400 11px/1.2 var(--font-mono);
 }
 /* A project with nothing in it (capture 39): in the middle of the page, its sentence in Gloock, a
    line, one way to begin (« + Nouvelle conversation », in glass). */
@@ -20626,18 +20681,25 @@ body[data-view='bobine'] .chat-panel {
 
 /* Une bobine dans les Archives (capture 92) : une bande de film perforée, les images de ses premières
    prises, « BOBINE » en haut à gauche, son nom en bas à gauche, sa durée et ses prises en bas à droite. */
+/* (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated above and under (4 px), three of its
+   pictures between, 3 px apart and 6 px from its ends, and at its foot « ▤ its name · its length » in mono. */
 #library-view .library-tile.is-bobine .library-pick {
-  padding: 16px 0;
-  background-color: rgb(14, 13, 16);
-  background-image: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 10px, transparent 10px 22px),
-    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 10px, transparent 10px 22px);
-  background-position: 8px 6px, 8px calc(100% - 6px);
-  background-size: calc(100% - 16px) 4px, calc(100% - 16px) 4px;
+  padding: 10px 6px;
+  background-color: #060508;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 6px, transparent 6px 13px),
+    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 6px, transparent 6px 13px);
+  background-position:
+    6px 3px,
+    6px calc(100% - 3px);
+  background-size:
+    calc(100% - 12px) 4px,
+    calc(100% - 12px) 4px;
   background-repeat: no-repeat;
 }
 .library-reel {
   display: flex;
-  gap: 2px;
+  gap: 3px;
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -20646,45 +20708,21 @@ body[data-view='bobine'] .chat-panel {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
+  border-radius: 2px;
   object-fit: cover;
   background: rgba(238, 232, 222, 0.04);
-  transition: transform 0.3s ease;
 }
-.library-reel-said {
-  position: absolute;
-  inset: 16px 0;
-  pointer-events: none;
-}
-.library-reel-label,
-.library-reel-meta {
-  position: absolute;
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: rgba(12, 11, 14, 0.72);
-  color: var(--text-1);
-  font: 400 10.5px/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.library-reel-label {
-  top: 10px;
-  left: 10px;
-}
-.library-reel-meta {
-  right: 10px;
+#library-view .library-type.is-reel {
+  right: 6px;
   bottom: 10px;
+  left: 6px;
+  width: auto;
+  border-radius: 0 0 2px 2px;
 }
 .library-reel-name {
-  position: absolute;
-  left: 12px;
-  bottom: 12px;
-  max-width: 52%;
+  min-width: 0;
   overflow: hidden;
-  color: #f4f1ec;
-  font: 500 15px/1.2 var(--font-ui);
   text-overflow: ellipsis;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ La Bobine, ses retours du 20/11 (0.6.155) */

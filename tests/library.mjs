@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { WHEN_MS, filtered, justify, layoutSheet, lengthText, mediaOf, monthOf, setupLibrary } from '../public/library.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
+import { dateWord } from '../public/media-details.mjs';
 import { setupProjectNavigation } from '../public/project-navigation.mjs';
 import { createApplication } from '../server.mjs';
 import { Gallery } from '../lib/gallery.mjs';
@@ -46,8 +47,11 @@ class Element {
   get parentElement() {
     return this.parent ?? null;
   }
-  // What the fil and its menus ask of an element (project-navigation.mjs).
-  addEventListener() {}
+  // What the fil and its menus ask of an element (project-navigation.mjs). (0.6.622) The last listener of each event
+  // kept, for a test to call it (the pointer over a tile).
+  addEventListener(name, listener) {
+    (this.listeners ??= {})[name] = listener;
+  }
   querySelector() {
     return null;
   }
@@ -175,9 +179,10 @@ test('Archives search the current output of each batch by number, prompt and mod
   field.value = '81';
   field.oninput?.();
   assert.deepEqual(tiles(grid), ['r1', 'r2']);
+  // (0.6.622) Its number alone, at the top left of its tile, always there.
   const numbers = walk(grid).filter(item => item.className === 'library-number');
-  assert.deepEqual(numbers.map(item => item.textContent), ['PRISE 81', 'PRISE 810']);
-  assert.ok(numbers.every(item => item.parent.className === 'library-veil'));
+  assert.deepEqual(numbers.map(item => item.textContent), ['81', '810']);
+  assert.ok(numbers.every(item => item.parent.className.startsWith('library-tile') && !item.hidden));
   find(grid, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['r1', 1]]);
   field.value = ' ile ECLIPSE 81 ';
@@ -235,7 +240,7 @@ test('a creation is of its media type, or of what its file says; the filters kee
   assert.deepEqual(filtered(runs, { project: 'p1', media: 'video' }), []);
 });
 
-test('every project: each creation with its project and its conversation; a click shows it, another opens its chat', async () => {
+test('every project: each creation with its project and its conversation; a click shows it', async () => {
   const f = fixture();
   await f.library.show();
   // The open conversation is asked for too, even before it is saved.
@@ -252,47 +257,35 @@ test('every project: each creation with its project and its conversation; a clic
   // Every project shown: no name on the line above the sheet.
   assert.equal(f.$('library-shown').hidden, true);
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
-  // The picture alone (0.5.126); over its foot, under the pointer or the focus: its prompt (for the
-  // eyes: the label of the picture says it all), where it was made and when.
+  // (0.6.622) One tile for every kind: its picture (a click opens it), its number, « Je n'aime pas », its star;
+  // nothing else written on it, its prompt and where it was made in its fiche (below).
   assert.deepEqual(
     image.children.map(item => item.className),
-    ['library-pick', 'library-veil'],
-  );
-  const veil = find(image, 'library-veil');
-  assert.equal(find(veil, 'library-prompt').textContent, 'Une plage');
-  assert.equal(find(veil, 'library-prompt').attributes['aria-hidden'], 'true');
-  assert.deepEqual(
-    find(veil, 'library-meta').children.map(item => [item.className, item.textContent]),
-    [
-      ['library-from', 'Voyage · Plage'],
-      ['library-dot', '·'],
-      ['library-date', november14],
-    ],
+    ['library-pick', 'library-number', 'library-dislike', 'library-star'],
   );
   assert.equal(find(image, 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage · ' + november14);
-  assert.equal(find(sound, 'library-from').textContent, 'Voyage · Nouvelle conversation', 'the open one, not saved yet');
-  // The Studio of before had no conversation: « Sans conversation », and nothing to open.
-  assert.equal(find(before, 'library-from').tag, 'span');
-  assert.equal(find(before, 'library-from').textContent, 'Sans conversation');
-  // The picture: its thumbnail; the first frame of a clip and its length alone; a sound, a card that
-  // plays (« PRISE n » and its kind, its stripes, ▶, its name and its length).
+  assert.equal(find(sound, 'library-pick').attributes['aria-label'], 'Son · Des vagues · Voyage · Nouvelle conversation');
+  assert.equal(find(before, 'library-pick').attributes['aria-label'], 'Image · Sans conversation');
+  // The picture: its thumbnail; (0.6.598) never a player in the sheet, nor the file of a take in its tile: a clip
+  // without its thumbnail waits on its gradient, its picture not shown yet (the thumbnails the sheet lacks: see below).
   assert.equal(walk(image).find(item => item.tag === 'img').src, '/media/thumbnail/r1');
-  // (0.6.598) Never a player in the sheet, nor the file of a take in its tile: a clip without its thumbnail waits on
-  // its gradient, its picture not shown yet (the thumbnails the sheet lacks: see below).
   assert.equal(walk(grid).some(item => item.tag === 'video'), false);
   assert.deepEqual(['hidden', 'src'].map(name => walk(clip).find(item => item.tag === 'img')[name]), [true, undefined]);
-  assert.equal(find(clip, 'library-length').textContent, '14.71 S');
-  assert.equal(find(image, 'library-length'), undefined);
-  assert.ok(find(sound, 'library-wave'));
-  assert.deepEqual(find(sound, 'library-sound-head').children.map(item => item.textContent), ['SON', 'BRUITAGE']);
+  // Its kind at its bottom left: ▶ and the length of a clip, the wave and the length of a sound; an image none.
+  const kind = item => find(item, 'library-type')?.children.map(part => part.className || part.textContent);
+  assert.deepEqual(kind(clip), ['icon-play', '14.71 S']);
+  assert.equal(find(clip, 'library-type').children[1].textContent, '14.71 S');
+  assert.equal(find(image, 'library-type'), undefined);
+  // A sound: square, its name small under its number, its wave (flat until it is read), no player, nothing that plays.
+  assert.deepEqual(find(sound, 'library-type').children.map(part => part.className || part.textContent), ['icon-wave', '']);
   assert.equal(find(sound, 'library-sound-name').textContent, 'Des vagues');
-  assert.ok(find(sound, 'library-listen'));
-  // (0.6.198) Without a number of take, what it is as the filters say it: « Vidéo » (« Clip » before).
+  assert.equal(find(sound, 'library-wave').children.length, 40);
+  assert.equal(walk(grid).some(item => item.tag === 'audio' || /library-listen/.test(item.className ?? '')), false);
+  // (0.6.198) Without a number of take, what it is as the filters say it: « Vidéo » (« Clip » before); no label.
   assert.equal(find(clip, 'library-pick').attributes['aria-label'], 'Vidéo · Un clip · Sans projet · Idées');
+  assert.equal(find(clip, 'library-number').hidden, true);
   find(image, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['r1', 0]]);
-  find(clip, 'library-from').onclick();
-  assert.deepEqual(f.opened, ['c2']);
 });
 
 test('archives show, count, open and confirm deletion of the selected output of a batch', async () => {
@@ -339,7 +332,8 @@ test('archives skip missing batch outputs and keep the original index of tiles a
   assert.deepEqual(picks.map(pick => pick.children[0].src), ['/second.jpg', '/fourth.jpg']);
   for (const pick of picks) pick.onclick();
   assert.deepEqual(f.viewed, [[batch.id, 1], [batch.id, 3]]);
-  assert.deepEqual(find(grid, 'library-reel').children.map(cell => cell.src ?? null), [null, '/fourth.jpg']);
+  // (0.6.622) Three frames: a take gone, an empty one.
+  assert.deepEqual(find(grid, 'library-reel').children.map(cell => cell.src ?? null), [null, '/fourth.jpg', null]);
 });
 
 test('on a project: its takes, its conversations counted, one of them chosen, then all of them again', async () => {
@@ -360,7 +354,7 @@ test('on a project: its takes, its conversations counted, one of them chosen, th
   // Its creations only, the open conversation's among them, without the project in their line.
   f.library.choose({ conversation: 'all' });
   assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r3']);
-  assert.equal(find(f.$('library-grid'), 'library-from').textContent, 'Plage');
+  assert.equal(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], 'Image · Une plage · Plage · ' + november14);
   // A conversation of another project is not one of this one: all of them again.
   f.library.choose({ conversation: 'c2' });
   assert.equal(f.library.filter().conversation, 'all');
@@ -553,7 +547,7 @@ test('an older year appears on the take', async () => {
   const year = new Date().getFullYear() - 1;
   const f = fixture({ runs: [{ ...RUNS[0], createdAt: new Date(year, 10, 14, 12).toISOString() }] });
   await f.library.show();
-  assert.equal(find(f.$('library-grid'), 'library-date').textContent, '14 nov. ' + year);
+  assert.match(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], new RegExp(' · 14 nov\\. ' + year + '$'));
 });
 
 test('the kind and the conversation narrow the creations; ← → move between the kinds; a project keeps the kind', async () => {
@@ -608,62 +602,144 @@ test('the kind and the conversation narrow the creations; ← → move between t
   assert.deepEqual(tiles(f.$('library-grid')), ['r2', 'r4']);
 });
 
-test('a sound plays in its card, and stops when its card leaves the sheet', async () => {
-  const sounds = [];
-  const f = fixture({
-    node: (tag, ...rest) => {
-      const element = new Element(tag, ...rest);
-      if (tag !== 'audio') return element;
-      sounds.push(element);
-      return Object.assign(element, {
-        paused: true,
-        play() {
-          this.paused = false;
-          return Promise.resolve();
-        },
-        pause() {
-          this.paused = true;
-        },
-      });
-    },
-  });
+test('(0.6.622) a sound: its wave read by the server once its tile is on screen, never its file; a click opens it', async t => {
+  const watched = new Set(),
+    previous = [globalThis.IntersectionObserver, globalThis.fetch],
+    asked = [];
+  let tell;
+  globalThis.IntersectionObserver = class {
+    constructor(callback) {
+      tell = callback;
+    }
+    observe(target) {
+      watched.add(target);
+    }
+    unobserve(target) {
+      watched.delete(target);
+    }
+  };
+  globalThis.fetch = async url => {
+    asked.push(url);
+    return Response.json({ levels: [0, 0.5, 1, 0.25] });
+  };
+  t.after(() => ([globalThis.IntersectionObserver, globalThis.fetch] = previous));
+  const sound = { ...RUNS[2], provider: 'native', outputs: [output('open', 'r3', { waveUrl: '/media/waves/r3?key=k', take: 4 })] },
+    f = fixture({ runs: [sound] });
   await f.library.show();
-  const kinds = f.$('library-kinds'),
-    kind = id => kinds.children.find(item => item.dataset.kind === id),
-    listen = () => find(card(f, 'r3'), 'library-listen');
-  listen().onclick();
-  assert.equal(sounds.length, 1);
-  assert.equal(sounds[0].paused, false);
-  assert.ok(listen().marks.has('is-playing'));
-  // Still on the sheet under another filter (its project, the sounds alone): it plays on.
-  project(f, 'p1').onclick();
-  kind('audio').onclick();
-  assert.equal(sounds[0].paused, false);
-  // Another kind: its card is gone, and nothing on screen could stop it any more. It stops.
-  kind('image').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  assert.equal(sounds[0].paused, true);
-  // Back among the sounds: its button is a ▶ again, and plays it from a new start.
-  kind('audio').onclick();
-  assert.ok(!listen().marks.has('is-playing'));
-  listen().onclick();
-  assert.equal(sounds.length, 2);
-  assert.equal(sounds[1].paused, false);
-  // Another project, where it is not: stopped too. Leaving the Pellicule stops it as before.
-  project(f, 'inbox').onclick();
-  assert.equal(sounds[1].paused, true);
+  const tile = card(f, 'r3'),
+    levels = () => find(tile, 'library-wave').children.map(bar => bar.style['--level'] ?? null);
+  assert.ok(watched.has(tile));
+  assert.ok(levels().every(level => level === null), 'flat until it is read');
+  tell([{ target: tile, isIntersecting: true }]);
+  for (let n = 0; n < 40 && levels()[0] === null; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  // Its 40 bars: the four levels, each as wide as it is in the sound.
+  assert.deepEqual(asked, ['/media/waves/r3?key=k']);
+  assert.deepEqual(levels(), [...Array(10).fill('0'), ...Array(10).fill('0.5'), ...Array(10).fill('1'), ...Array(10).fill('0.25')]);
+  assert.equal(watched.has(tile), false);
+  // Never its file in the page, nothing that plays: a click opens it in its window.
+  assert.equal(walk(f.$('library-grid')).some(item => ['audio', 'video'].includes(item.tag)), false);
+  find(tile, 'library-pick').onclick();
+  assert.deepEqual(f.viewed, [['r3', 0]]);
   f.library.hush();
 });
 
-test('a creation of a conversation never saved says so, and opens nothing', async () => {
+test('(0.6.622) the star and « Je n’aime pas » of a tile: kept with the take, said at once, put back when refused', async () => {
+  const marks = [];
+  let refuse = false;
+  const runs = [{ ...RUNS[0], outputs: [output('c1', 'r1', { thumbUrl: '/media/thumbnail/r1', take: 7, opinion: 'like' })] }],
+    f = fixture({
+      runs,
+      api: async (route, body) => {
+        if (route === 'gallery/mark') {
+          marks.push(body);
+          if (refuse) throw new Error('Sortie introuvable.');
+          return Response.json({});
+        }
+        return Response.json({ runs });
+      },
+      notice: text => marks.push(text),
+    });
+  await f.library.show();
+  const tile = card(f, 'r1'),
+    star = find(tile, 'library-star'),
+    dislike = find(tile, 'library-dislike'),
+    state = () => [star.attributes['aria-pressed'], star.attributes['aria-label'], dislike.attributes['aria-pressed'], tile.marks.has('is-favorite')];
+  // Its J'aime (the window of a take) is not shown on a tile: neither pressed.
+  assert.deepEqual(state(), ['false', 'Mettre en favori', 'false', false]);
+  assert.deepEqual([dislike.attributes['aria-label'], dislike.dataset.tip, star.dataset.tip], ['Je n’aime pas', 'Je n’aime pas', 'Mettre en favori']);
+  star.onclick();
+  assert.deepEqual(state(), ['true', 'Retirer des favoris', 'false', true]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  dislike.onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(marks, [
+    { conversationId: 'c1', id: 'r1', index: 0, favorite: true },
+    { conversationId: 'c1', id: 'r1', index: 0, opinion: 'dislike' },
+  ]);
+  assert.deepEqual(state(), ['true', 'Retirer des favoris', 'true', true]);
+  // Pressed again, it goes; refused by the server, it comes back as it was, and why is said.
+  refuse = true;
+  dislike.onclick();
+  assert.equal(dislike.attributes['aria-pressed'], 'false');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(marks.slice(2), [{ conversationId: 'c1', id: 'r1', index: 0, opinion: null }, 'Sortie introuvable.']);
+  assert.deepEqual(state(), ['true', 'Retirer des favoris', 'true', true]);
+});
+
+test('(0.6.622) the fiche of a take: half a second under the pointer, under its tile, where and when it was made', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runs = [
+      {
+        ...RUNS[0],
+        workflowName: 'Krea 2 (dev)',
+        parameters: { width: 768, height: 1344 },
+        outputs: [output('c1', 'r1', { thumbUrl: '/media/thumbnail/r1', take: 147 })],
+      },
+      { ...RUNS[2], workflowName: 'Bruitages (MOSS-SoundEffect v2)' },
+      { ...RUNS[3], mediaType: 'object', workflowName: 'TRELLIS.2', prompt: '', createdAt: '2026-11-30T21:41:00.000Z' },
+    ],
+    f = fixture({ runs, sheet: { width: 1180, height: 700 } });
+  await f.library.show();
+  const grid = f.$('library-grid'),
+    over = id => card(f, id).listeners?.pointerenter,
+    fiche = () => grid.children.find(item => item.className === 'library-fiche'),
+    said = () => walk(fiche()).filter(item => item.tag !== 'svg' && !item.children.length && item.textContent).map(item => item.textContent);
+  // The cards of this fixture hear nothing: their listeners are read from what the module added.
+  for (const id of ['r1', 'r3', 'r4']) assert.equal(typeof over(id), 'function', id);
+  over('r1')();
+  t.mock.timers.tick(499);
+  assert.equal(fiche(), undefined, 'not before half a second');
+  t.mock.timers.tick(1);
+  assert.deepEqual(said(), ['PRISE 147', 'IMAGE · Krea 2 · 9:16', 'Une plage', 'Voyage / Plage', '· ' + dateWord(runs[0].createdAt)]);
+  assert.equal(fiche().attributes['aria-hidden'], 'true');
+  // Under its tile, inside the sheet.
+  const box = card(f, 'r1');
+  assert.equal(fiche().style['--fiche-y'], parseFloat(box.style['--tile-y']) + parseFloat(box.style['--tile-h']) + 10 + 'px');
+  // The pointer leaves: gone; a sound, an object (no prompt, a take of the Studio of before).
+  card(f, 'r1').listeners.pointerleave();
+  assert.equal(fiche(), undefined);
+  over('r3')();
+  t.mock.timers.tick(500);
+  assert.deepEqual(said(), ['SON', 'BRUITAGE · Bruitages', 'Des vagues', 'Voyage / Nouvelle conversation']);
+  card(f, 'r3').listeners.pointerleave();
+  over('r4')();
+  t.mock.timers.tick(500);
+  assert.deepEqual(said(), ['OBJET 3D', 'OBJET 3D · TRELLIS.2', 'Sans conversation', '· ' + dateWord(runs[2].createdAt)]);
+  // The sheet scrolls under the pointer: gone. A take opened: gone, and none comes.
+  f.scroller.listeners.scroll();
+  assert.equal(fiche(), undefined);
+  over('r1')();
+  find(card(f, 'r1'), 'library-pick').onclick();
+  t.mock.timers.tick(500);
+  assert.equal(fiche(), undefined);
+});
+
+test('a creation of a conversation never saved says so', async () => {
   const f = fixture({
     runs: [{ id: 'u1', conversationId: 'gone', projectId: 'inbox', unsaved: true, prompt: 'Un renard', outputs: [output('gone', 'u1')] }],
   });
   await f.library.show();
-  const from = find(f.$('library-grid'), 'library-from');
-  assert.equal(from.tag, 'span');
-  assert.equal(from.textContent, 'Conversation non enregistrée');
-  assert.equal(from.onclick, undefined);
+  assert.equal(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], 'Image · Un renard · Conversation non enregistrée');
 });
 
 test('the tiles are kept from one drawing to the next: their pictures are not loaded again', async () => {
@@ -672,7 +748,7 @@ test('the tiles are kept from one drawing to the next: their pictures are not lo
   const first = card(f, 'r1');
   project(f, 'p1').onclick();
   assert.equal(card(f, 'r1'), first);
-  assert.equal(find(first, 'library-from').textContent, 'Plage', 'its line follows the filter');
+  assert.equal(find(first, 'library-pick').attributes['aria-label'], 'Image · Une plage · Plage · ' + november14, 'its words follow the filter');
   await f.library.refresh();
   assert.equal(card(f, 'r1'), first, 'the same creation read again');
   find(first, 'library-pick').onclick();
@@ -1067,21 +1143,25 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   assert.equal(f.library.count({ project: 'p1' }), 3);
   const reel = card(f, 'b1');
   assert.deepEqual([reel.className, reel.dataset.media], ['library-tile is-bobine', 'bobine']);
-  // A strip with the pictures of its first takes (a take gone: an empty place), « BOBINE », its name, its length and takes.
+  // (0.6.622) A strip of film with three of its pictures (a take gone, or fewer takes: an empty frame), and at its
+  // foot « ▤ its name · its length »; no number, no star: it is not a take.
   const strip = find(reel, 'library-reel');
   assert.deepEqual(strip.children.map(cell => [cell.tag, cell.className, cell.src ?? null]), [
     ['img', '', '/media/thumbnail/r1'],
     ['span', 'library-reel-blank', null],
+    ['span', 'library-reel-blank', null],
   ]);
-  assert.deepEqual(find(reel, 'library-reel-said').children.map(part => [part.className, part.textContent]), [
-    ['library-reel-label', 'Bobine'],
-    ['library-reel-name', 'Le renard en hiver'],
-    ['library-reel-meta', '22.04 S · 7 prises'],
+  assert.deepEqual(find(reel, 'library-type is-reel').children.map(part => part.className || part.textContent), [
+    'icon-reel',
+    'library-reel-name',
   ]);
+  assert.equal(find(reel, 'library-reel-name').textContent, 'Le renard en hiver · 22.04 S');
+  assert.equal(find(reel, 'library-number'), undefined);
+  assert.equal(find(reel, 'library-star'), undefined);
   const pick = find(reel, 'library-pick');
-  assert.equal(pick.attributes['aria-label'], 'Bobine Le renard en hiver · 22.04 S · 7 prises · enregistrée le ' + november14 + ' · l’ouvrir dans la Bobine');
-  assert.deepEqual(find(card(f, 'b2'), 'library-reel').children.map(cell => cell.className), ['library-reel-blank']);
-  // A click opens it again in the Bobine, in its project.
+  assert.equal(pick.attributes['aria-label'], 'Bobine Le renard en hiver · 22.04 S · 7 prises · enregistrée le ' + november14 + ' · l’ouvrir dans le Studio');
+  assert.deepEqual(find(card(f, 'b2'), 'library-reel').children.map(cell => cell.className), Array(3).fill('library-reel-blank'));
+  // A click opens it again in the Studio, in its project.
   pick.onclick();
   assert.deepEqual(wanted, [{ project: 'p1', id: 'b1' }]);
   // « Bobines »: they alone, counted as bobines; of a project, of none in a conversation.
@@ -1098,16 +1178,18 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
   kind('image').onclick();
   assert.deepEqual(tiles(grid), ['r1']);
   // (0.6.160) A clip without its small picture: an empty place (its address was put in a picture, drawn
-  // broken); an image without one: the image itself. Its small picture made since: the card is drawn again.
+  // broken); (0.6.622) an image without one too: never the file of a take in the sheet. Its small picture made since:
+  // the card is drawn again.
   const clips = [{ id: 'b3', name: 'Le clip', format: '16:9', project: 'inbox', archived: { at: '2026-11-16T09:00:00.000Z', seconds: 8, plans: 2, pictures: [{ conversationId: 'c2', runId: 'r2', output: 0 }, { conversationId: STUDIO_ID, runId: 'r4', output: 0 }] } }];
   let seen = RUNS;
   const g = fixture({ api: async () => Response.json({ runs: seen, bobines: clips }) });
   await g.library.show();
   const cells = () => find(card(g, 'b3'), 'library-reel').children.map(cell => [cell.tag, cell.className, cell.src ?? null]);
-  assert.deepEqual(cells(), [['span', 'library-reel-blank', null], ['img', '', RUNS[3].outputs[0].originalUrl]]);
+  const blank = ['span', 'library-reel-blank', null];
+  assert.deepEqual(cells(), [blank, blank, blank]);
   seen = RUNS.map(run => (run.id === 'r2' ? { ...run, outputs: [{ ...run.outputs[0], thumbUrl: '/media/thumbnail/r2' }] } : run));
   await g.library.refresh();
-  assert.deepEqual(cells(), [['img', '', '/media/thumbnail/r2'], ['img', '', RUNS[3].outputs[0].originalUrl]]);
+  assert.deepEqual(cells(), [['img', '', '/media/thumbnail/r2'], blank, blank]);
   // None in the Archives: said.
   const bare = fixture();
   await bare.library.show();
@@ -1117,23 +1199,22 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
 
 test('a take numbered again (its conversation moved) is said with its new number on its card (0.6.348)', async () => {
   // The card is kept from one reading to the next: « PRISE 7 » at the head of a sound and on its bin stayed, its
-  // name for a screen reader said « Prise 12 ».
+  // name for a screen reader said « Prise 12 ». (0.6.622) Its number alone, at its top left.
   const sound = { ...RUNS[2], conversationId: 'c1', outputs: [output('c1', 'r3', { take: 7 })] },
     runs = [sound],
     f = fixture({ runs, remove: async () => true });
   await f.library.show();
   const said = () => {
-    const tile = card(f, 'r3'),
-      head = find(tile, 'library-sound-head').children.map(item => item.textContent);
-    return [head, find(tile, 'library-del').attributes['aria-label']];
+    const tile = card(f, 'r3');
+    return [find(tile, 'library-number').textContent, find(tile, 'library-del').attributes['aria-label']];
   };
-  assert.deepEqual(said(), [['PRISE 7', 'BRUITAGE'], 'Supprimer · Prise 7']);
+  assert.deepEqual(said(), ['7', 'Supprimer · Prise 7']);
   const first = card(f, 'r3');
   runs[0] = { ...sound, projectId: 'inbox', outputs: [output('c1', 'r3', { take: 12 })] };
   f.library.choose({ project: 'all' });
   await f.library.refresh();
-  assert.deepEqual(said(), [['PRISE 12', 'BRUITAGE'], 'Supprimer · Prise 12']);
-  // The same card (a sound that plays goes on), and its question says it so too.
+  assert.deepEqual(said(), ['12', 'Supprimer · Prise 12']);
+  // The same card, and its question says it so too.
   assert.equal(card(f, 'r3'), first);
   find(card(f, 'r3'), 'library-del').onclick();
   assert.equal(find(card(f, 'r3'), 'studio-confirm-text').textContent, 'Supprimer la prise 12 ?');
@@ -1166,14 +1247,14 @@ test('a bobine card follows the bobine its click opens: length, takes, format (0
     archived = { at: '2026-11-14T12:00:00.000Z', seconds: 22.04, plans: 7, pictures: [picture] };
   let bobines = [{ id: 'b1', name: 'Le renard', format: '16:9', project: 'p1', archived }];
   const f = fixture({ api: async () => Response.json({ runs: RUNS, bobines }) }),
-    meta = () => find(card(f, 'b1'), 'library-reel-meta').textContent;
+    meta = () => find(card(f, 'b1'), 'library-reel-name').textContent;
   await f.library.show();
-  assert.equal(meta(), '22.04 S · 7 prises');
+  assert.equal(meta(), 'Le renard · 22.04 S');
   bobines = [{ ...bobines[0], archived: { ...archived, seconds: 4, plans: 2 } }];
   await f.library.refresh();
-  assert.equal(meta(), '04.00 S · 2 prises');
+  assert.equal(meta(), 'Le renard · 04.00 S');
   assert.match(find(card(f, 'b1'), 'library-pick').attributes['aria-label'], / · 04\.00 S · 2 prises · /);
-  // Another format: drawn again, as wide as its pictures are now.
+  // Another format: drawn again.
   const drawn = card(f, 'b1');
   bobines = [{ ...bobines[0], format: '9:16' }];
   await f.library.refresh();
@@ -1207,17 +1288,25 @@ test('a 3D object appears in Tout and Objets 3D, with its picture and a 3D badge
     pictures = walk(tile).filter(item => item.tag === 'img'),
     videos = walk(tile).filter(item => item.tag === 'video');
   assert.equal(tile.dataset.media, 'object');
-  assert.deepEqual(pictures.map(item => item.src), [picture]);
+  // (0.6.622) Never the picture written beside its GLB in the sheet (it may be large): its thumbnail, made from that
+  // picture once the tile is on screen (the thumbnails the sheet lacks), its gradient until then; « 3D » at its bottom
+  // left, with the cube.
+  assert.deepEqual(pictures.map(item => [item.src, item.hidden]), [[undefined, true]]);
   assert.deepEqual(videos, []);
-  assert.equal(find(tile, 'library-length').textContent, '3D');
-  // No page makes a thumbnail of it: its picture is one already. (0.6.598) Loaded, it is shown, nothing more.
-  pictures[0].onload();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.ok(pictures[0].marks.has('is-shown'));
-  assert.deepEqual(f.asked.filter(route => !route.startsWith('library')), []);
+  assert.deepEqual(find(tile, 'library-type').children.map(part => part.className || part.textContent), ['icon-cube', '3D']);
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['o1', 0]]);
   assert.match(deleteWords({ outputs: [{}] }, 'object'), /^Supprimer cet objet 3D\s\?$/);
+  // Its thumbnail kept by the server: shown; loaded, it covers the gradient, nothing more.
+  const kept = { ...object, provider: 'native', outputs: [output('c1', 'o1', { pictureUrl: picture, thumbUrl: '/media/thumbs/o1' })] },
+    g = fixture({ runs: [kept] });
+  await g.library.show();
+  const shown = walk(card(g, 'o1')).find(item => item.tag === 'img');
+  assert.equal(shown.src, '/media/thumbs/o1');
+  shown.onload();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.ok(shown.marks.has('is-shown'));
+  assert.deepEqual(g.asked.filter(route => !route.startsWith('library')), []);
 });
 
 // (0.6.598) The sheet laid out by the page, as the rows of moodix.css placed the takes.
@@ -1549,5 +1638,5 @@ test('(0.6.598) a take without a date, or with one that is not, is shown all the
   const f = fixture({ runs: [{ ...RUNS[0], createdAt: 'pas une date' }] });
   await f.library.show();
   assert.deepEqual(tiles(f.$('library-grid')), ['r1']);
-  assert.equal(find(f.$('library-grid'), 'library-date').textContent, '');
+  assert.equal(find(f.$('library-grid'), 'library-pick').attributes['aria-label'], 'Image · Une plage · Voyage · Plage');
 });

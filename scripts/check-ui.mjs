@@ -1428,8 +1428,16 @@ try {
     await run('Échap (fenêtre de l’objet 3D)', () => key('Escape', 'Escape', 27), () =>
       // (0.6.555) Its viewer in the window gone; the one of the screen of the Studio (« Objet 3D ») stays.
       js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
-    await run('Archives : un objet 3D, son image et « 3D »', () => click('#library-open'), () =>
-      js(small('#library-view .library-tile[data-media="object"]', '.library-length')), { within: 3000 });
+    // (0.6.622) In the Archives, its thumbnail made from its picture (never the picture itself, which may be large,
+    // never its GLB), « 3D » and the cube at its bottom left.
+    await run('Archives : un objet 3D, sa miniature faite de son image et « 3D »', () => click('#library-open'), () =>
+      js(`(() => {
+        const tile = document.querySelector('#library-view .library-tile[data-media="object"]'), shown = tile?.querySelector('img'),
+          kind = tile?.querySelector('.library-type');
+        return Boolean(shown?.complete && shown.naturalWidth && /\\/media\\/thumbs\\//.test(shown.src)
+          && kind?.textContent === '3D' && kind.querySelector('use[href="#i-cube"]') && !tile.querySelector('video')
+          && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
+      })()`), { within: 6000 });
     const searchArchives = words => js(`(() => {
       const field = document.getElementById('library-search');
       field.value = ${JSON.stringify(words)};
@@ -1437,7 +1445,7 @@ try {
     })()`);
     await run('Archives : recherche par numéro et modèle', () => searchArchives('2 trellis'), () =>
       js(`document.getElementById('library-total').textContent === '1 prise' &&
-        document.querySelector('#library-grid .library-number')?.textContent === 'PRISE 2'`));
+        document.querySelector('#library-grid .library-number')?.textContent === '2'`));
     await run('Archives : filtre Objets 3D', () => click('#library-kinds [data-kind="object"]'), () =>
       js(`document.querySelector('#library-kinds [data-kind="object"]').getAttribute('aria-checked') === 'true'`));
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
@@ -1639,6 +1647,8 @@ try {
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
+      // (Read at once: the label goes 0.8 s after the sheet stops.)
+      { within: 4000 },
     );
     await run(
       'Archives : les miniatures des prises à l’écran faites par la page, ni clip ni original dans une tuile',
@@ -1660,8 +1670,8 @@ try {
       'Archives : Tab d’une prise à la suivante, la prise qui a le focus reste dans la page',
       async () => {
         await js(`document.querySelector('#library-grid .library-tile .library-pick')?.focus()`);
-        // Its picture, the button of its conversation, its bin; then the next take.
-        for (let n = 0; n < 3; n++) await key('Tab', 'Tab', 9);
+        // Its picture, « Je n'aime pas », its star, its bin; then the next take.
+        for (let n = 0; n < 4; n++) await key('Tab', 'Tab', 9);
         return true;
       },
       async () => {
@@ -1686,6 +1696,88 @@ try {
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
+    );
+    // (0.6.622) Half a second under the pointer, the fiche of a take under its tile: « PRISE n », its kind, its model and
+    // its format, its prompt, where and when it was made, 320 px wide inside the sheet; gone as the pointer leaves.
+    const fiche = `(() => {
+      const fiche = document.querySelector('#library-grid .library-fiche');
+      if (!fiche) return 'null';
+      const box = fiche.getBoundingClientRect(), view = ${sheet}.getBoundingClientRect(),
+        text = selector => fiche.querySelector(selector)?.textContent ?? '';
+      return JSON.stringify({ take: text('.library-fiche-take'), info: text('.library-fiche-info'),
+        prompt: text('.library-fiche-prompt'), talk: text('.library-fiche-talk'), date: text('.library-fiche-date'),
+        width: Math.round(box.width), inside: box.left >= view.left - 0.5 && box.right <= view.right + 0.5,
+        pointer: getComputedStyle(fiche).pointerEvents });
+    })()`;
+    await run(
+      'Archives : la fiche d’une prise sous le pointeur, après une demi-seconde',
+      async () => {
+        await js(`document.activeElement?.blur?.()`);
+        // (A take of the sheet of 400, not one made by the steps before it, which may be newer.)
+        const at = JSON.parse(
+          await js(`(() => {
+            const box = [...document.querySelectorAll('#library-grid .library-tile[data-media="image"]')]
+              .find(tile => /Planche \\d+/.test(tile.querySelector('.library-pick').getAttribute('aria-label')))
+              .getBoundingClientRect();
+            return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+          })()`),
+        );
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        await wait(200);
+        // Not before half a second.
+        return (await js(fiche)) === 'null';
+      },
+      async () => {
+        const seen = JSON.parse(await js(fiche));
+        if (!seen) return false;
+        const wanted = [];
+        if (!/^PRISE \d+$/.test(seen.take)) wanted.push('son numéro : ' + seen.take);
+        if (!/^IMAGE · Vérification · (1:1|16:9|9:16|21:9)$/.test(seen.info)) wanted.push('sa ligne : ' + seen.info);
+        if (!/^Planche \d+$/.test(seen.prompt)) wanted.push('son prompt : ' + seen.prompt);
+        if (!seen.talk.includes(' / ') || !/^· \d+ \S+ \d\d:\d\d$/.test(seen.date))
+          wanted.push('où et quand : ' + seen.talk + ' ' + seen.date);
+        if (seen.width !== 320 || !seen.inside || seen.pointer !== 'none') wanted.push('sa place : ' + JSON.stringify(seen));
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 2500 },
+    );
+    await run(
+      'Archives : la fiche s’en va avec le pointeur',
+      () => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 }),
+      () => js(`!document.querySelector('#library-grid .library-fiche')`),
+      { within: 1500 },
+    );
+    // (0.6.622) The star of a tile: kept with its take (POST /api/gallery/mark), there at rest on a favorite; pressed
+    // again, it goes.
+    const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
+    const starred = `(() => {
+      const tile = ${starOf}, star = tile.querySelector('.library-star');
+      return JSON.stringify({ id: tile.dataset.id, pressed: star.getAttribute('aria-pressed'), label: star.getAttribute('aria-label'),
+        opacity: Number(getComputedStyle(star).opacity) });
+    })()`;
+    const favoriteKept = async id => {
+      const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+        listed = await (await fetch(app.url + '/api/library?images=0', { headers: { Authorization: 'Bearer ' + token } })).json();
+      return listed.runs.find(run => run.id === id)?.outputs?.[0]?.favorite === true;
+    };
+    await run(
+      'Archives : l’étoile d’une prise gardée avec elle, visible au repos',
+      () => js(`(() => { const star = ${starOf}?.querySelector('.library-star'); star?.click(); return Boolean(star); })()`),
+      async () => {
+        const seen = JSON.parse(await js(starred));
+        return seen.pressed === 'true' && seen.label === 'Retirer des favoris' && seen.opacity === 1 && (await favoriteKept(seen.id));
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Archives : l’étoile retirée',
+      () => js(`(() => { ${starOf}.querySelector('.library-star').click(); return true; })()`),
+      async () => {
+        const seen = JSON.parse(await js(starred));
+        return seen.pressed === 'false' && seen.opacity === 0 && !(await favoriteKept(seen.id));
+      },
+      { within: 3000 },
     );
     await run(
       'Archives : une prise ouverte montre sa miniature tout de suite, son original ensuite',

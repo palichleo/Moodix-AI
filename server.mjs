@@ -66,6 +66,7 @@ import { relocate } from './lib/relocate.mjs';
 import { GenerationService, generationConfig } from './lib/generation-service.mjs';
 import { setupView } from './lib/first-launch.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
+import { waveLevels } from './lib/wave-levels.mjs';
 import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
@@ -1028,6 +1029,8 @@ export async function createApplication({
                 : {}),
               // (0.6.459) What its piece shows on the timeline of the Bobine: read when first asked (filmOf).
               ...(['video', 'audio'].includes(record.mediaType) ? { filmUrl: filmUrl(record.conversationId, record.id, index) } : {}),
+              // (0.6.622) A sound: its wave for its tile in the Archives (never its file in the page).
+              ...(record.mediaType === 'audio' ? { waveUrl: waveUrl(record.conversationId, record.id, index) } : {}),
               // (0.6.598) The colours of its thumbnail, for the gradient the page draws while it loads.
               ...colorsOf(record.conversationId, record.id, index),
             }
@@ -1077,6 +1080,9 @@ export async function createApplication({
     `/media/films/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'film')}`;
   const stripUrl = (conversationId, runId, index) =>
     `/media/strips/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'strip')}`;
+  // (0.6.622) The wave of a sound for its tile in the Archives (waveOf): its small picture, read by the server.
+  const waveUrl = (conversationId, runId, index) =>
+    `/media/waves/${conversationId}/${runId}/${index}?key=${mediaKey(conversationId + '/' + runId + '/' + index, 'wave')}`;
   // (0.6.517) A sound brought from the computer for the bobines of a project (lib/montage-sounds.mjs), as the Bobine
   // plays it (`originalUrl`) and draws its wave (`filmUrl`, what the film of a take gives: frames 0).
   const importedView = (project, sound) => {
@@ -1123,6 +1129,39 @@ export async function createApplication({
     const film = await reading;
     if (!film) throw problem('Le film de cette prise n’a pas pu être gardé.', 500);
     return film;
+  }
+  /**
+   * (0.6.622) The wave of a sound of the gallery for its tile in the Archives (lib/wave-levels.mjs): read from its WAV by
+   * Node, a few milliseconds, kept for this session (the last WAVES read). Null when it cannot be read: a take gone or
+   * of another kind, a file that is not a WAV of the engine, or longer than WAVE_BYTES.
+   */
+  const waves = new Map(),
+    WAVES = 4000,
+    WAVE_BYTES = 96 * 1024 * 1024;
+  async function waveOf(conversationId, runId, index) {
+    const key = Thumbnails.key(conversationId, runId, index);
+    if (waves.has(key)) return waves.get(key);
+    let levels = null;
+    try {
+      const record = await gallery.get(conversationId, runId, { includeImages: false }),
+        source = record.outputs[index]?.source;
+      if (record.provider === 'native' && record.mediaType === 'audio' && source) {
+        const { handle, info } = await generatedMedia(outputDir, source);
+        try {
+          if (info.size <= WAVE_BYTES) levels = waveLevels(await handle.readFile());
+        } finally {
+          await handle.close();
+        }
+      }
+    } catch {
+      // Unread: a flat wave.
+    }
+    // (Only what was read is kept: a take whose file comes back later is read again.)
+    if (levels) {
+      waves.set(key, levels);
+      if (waves.size > WAVES) waves.delete(waves.keys().next().value);
+    }
+    return levels;
   }
   /**
    * (0.6.463) The readings of films under way or waiting whose key starts with `start` (« conversation. », a take:
@@ -1470,6 +1509,22 @@ export async function createApplication({
           'Content-Type': 'application/json; charset=utf-8',
           'Content-Length': body.length,
           'Cache-Control': 'private, max-age=31536000, immutable',
+        });
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
+      // (0.6.622) The wave of a sound for its tile in the Archives (waveOf): { levels } from 0 to 1, or { levels: null }
+      // when its file cannot be read (gone, of another kind), said so without an error: the tile keeps a flat wave.
+      const wave = path.match(/^\/media\/waves\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9]{1,3})$/);
+      if (wave) {
+        if (!['GET', 'HEAD'].includes(req.method)) throw problem('Méthode non prise en charge.', 405);
+        checkKey(requestURL, wave.slice(1).join('/'), 'wave');
+        const levels = await waveOf(wave[1], wave[2], Number(wave[3])),
+          body = Buffer.from(JSON.stringify({ levels }));
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': body.length,
+          // The file of a take never changes: the browser keeps what was read of it, not what could not be.
+          'Cache-Control': levels ? 'private, max-age=31536000, immutable' : 'no-store',
         });
         return res.end(req.method === 'HEAD' ? undefined : body);
       }

@@ -128,7 +128,10 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
-  assert.match(css, /#library-view \.library-pick \{[^}]*border-radius: 6px;[^}]*outline: 1px solid rgba\(238, 232, 222, 0\.1\);/);
+  // (0.6.622, maquette D1) Its filet ivory at 16 %, at 42 % under the pointer, corners of 8; its focus ring 2 px ivory.
+  assert.match(css, /#library-view \.library-tile::after \{[^}]*border-radius: 8px;[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
+  assert.match(css, /#library-view \.library-tile:hover::after \{\n {2}box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.42\);/);
+  assert.match(css, /#library-view \.library-pick:focus-visible \{\n {2}outline: 2px solid #eee8de;/);
   // (0.6.621) Each take at the place the sheet gives it (library.mjs, justify): no row of the page sizes them any more.
   assert.doesNotMatch(css, /\.library-row|\.library-day|flex: var\(--ratio, 1\) 1 calc\(/);
   assert.match(css, /#library-view #library-grid \.library-tile \{[^}]*position: absolute;[^}]*width: var\(--tile-w, 160px\);/);
@@ -138,15 +141,16 @@ test('the Archives: a page of its own, headed by the fil of the Chat and the Stu
   // « Tous les projets » alone; the number of takes of a line of the menus in mono.
   assert.match(css, /\.thread\[data-scope='all'\] :is\(\.thread-slash, \.thread-conversation\) \{\n {2}display: none;/);
   assert.match(css, /\.thread-choice-count \{[^}]*font: 400 12px\/1 var\(--font-mono\);/);
-  // (0.6.566) Its bin alone on a take, 16 px in the 28 px inside its line: centred to the pixel (15 px sat half a
-  // pixel up and to the left).
-  assert.match(css, /#library-view \.library-del \{[^}]*top: 10px;\s+left: 10px;[^}]*width: 30px;\s+height: 30px;/);
+  // (0.6.566) Its bin, 16 px in the 28 px inside its line: centred to the pixel (15 px sat half a pixel up and to the
+  // left). (0.6.622) At its bottom right: its number holds its top left.
+  assert.match(css, /#library-view \.library-del \{[^}]*right: 6px;\s+bottom: 6px;[^}]*width: 30px;\s+height: 30px;/);
   assert.match(css, /#library-view \.library-del svg \{\n {2}display: block;\n {2}width: 16px;\n {2}height: 16px;\n {2}margin: 0;/);
-  // The words of a tile over its foot, under the pointer or the keyboard's focus only.
-  assert.match(css, /\.library-veil \{[^}]*opacity: 0;[^}]*pointer-events: none;/);
-  assert.match(css, /\.library-tile:hover \.library-veil,\n\.library-tile:focus-within \.library-veil \{\n {2}opacity: 1;/);
-  assert.match(css, /\.library-prompt \{[^}]*color: #eceef2;[^}]*font-size: var\(--size-2\);[^}]*-webkit-line-clamp: 2;/);
-  assert.match(css, /\.library-meta \{[^}]*color: #aeb4bf;[^}]*font-size: var\(--size-1\);/);
+  // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
+  // when it was made in its fiche, under it.
+  assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
+  assert.match(css, /#library-view \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
+  assert.match(css, /#library-view \.library-fiche \{[^}]*width: min\(320px, 100%\);[^}]*pointer-events: none;/);
+  assert.match(css, /\.library-fiche-prompt \{[^}]*-webkit-line-clamp: 3;/);
   assert.doesNotMatch(css, /library-words|library-top|project-empty/);
   assert.match(css, /\.library-kind\[aria-checked='true'\],\n\.library-kind\[aria-checked='true'\]:hover:enabled \{\n {2}background: var\(--selected\);/);
   // Nothing left of the home page in the sheet.

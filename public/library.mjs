@@ -5,12 +5,10 @@
  * captures 35 to 39): the fil « projet / conversation » of the Chat and the Studio, which the
  * navigation (project-navigation.mjs) puts there and whose menus choose the project and the
  * conversation shown, through `count` and `choose`; then the number of takes; Tout · Images ·
- * Vidéos · Sons at the right. The takes are a contact sheet by day (« AUJOURD'HUI · 16 NOV. »),
- * each in its own format at one height; a sound is a card that plays. Under the pointer, a veil
- * with its prompt and where and when it was made. A click shows it whole with its details and its
- * actions (0.6.566: none on the take itself any more); on its conversation, opens it.
- * (0.6.147) At its top left, the bin of the Sortie of the Studio: any take goes, after the Studio's
- * question asked on it (take-delete.mjs), by the Studio's own deletion.
+ * Vidéos · Sons at the right. A click on a take shows it whole with its details and its actions (0.6.566: none on the
+ * take itself any more).
+ * (0.6.147) The bin of the Sortie of the Studio: any take goes, after the Studio's question asked on it
+ * (take-delete.mjs), by the Studio's own deletion.
  * (0.6.154, capture 92) The bobines « Enregistrer » put there take their place in the days too, at the
  * date they were put there, each a card of its own (a strip of film); « Bobines » among the kinds. A
  * click opens one again in the Bobine. They are not takes: « 32 PRISES » does not count them.
@@ -22,13 +20,18 @@
  * of a project: rows justified from one edge to the other (justify), 160 px high give or take 15 %, 6 px between two
  * takes and 12 px between two rows, the last one at 160 px in the middle. While it scrolls, the month and the year of
  * its first row in sight follow the handle of its bar. Above it, one line: the projects shown, the number of takes.
+ * (0.6.622) One tile for every kind of take (build): its number at its top left, its star and « Je n'aime pas » at its
+ * top right, its kind at its bottom left, nothing else written on it; a sound is a square with its wave and its name, a
+ * bobine a strip of film. Half a second under the pointer, the fiche of the take: where and when it was made.
  */
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { reelNameFound, takeFound } from './montage-model.mjs';
-import { OBJECT_KIND, OBJECT_MARK, objectPicture } from './objects.mjs';
+import { OBJECT_KIND, OBJECT_MARK } from './objects.mjs';
+import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
+import { nearestFormat } from './formats.mjs';
 
 export const KINDS = [
   { id: 'all', icon: 'grid', label: 'Tout' },
@@ -48,8 +51,18 @@ export const ROW = 160,
   GAP = 6,
   LINE_GAP = 12,
   SLACK = 0.15;
-/** A sound, as wide as `.library-tile.is-sound` says. */
-const SOUND = 1.6939;
+/** (0.6.622) A sound: a square tile; its wave in as many bars (lib/wave-levels.mjs gives as many levels). */
+const SOUND = 1,
+  BARS = 40;
+/**
+ * (0.6.622) A bobine: a strip of film with three of its pictures, square, as high as the row but 10 px above and under
+ * them (its holes), 3 px apart, 6 px from its ends.
+ */
+const REEL_PICTURES = 3,
+  REEL = (REEL_PICTURES * (ROW - 20) + (REEL_PICTURES - 1) * 3 + 12) / ROW;
+/** (0.6.622) The fiche of a take: half a second under the pointer, 320 px wide. */
+const FICHE_MS = 500,
+  FICHE = 320;
 /** (0.6.621) How long the month of the sheet stays beside the handle of its bar once it stops scrolling. */
 export const WHEN_MS = 800;
 /** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
@@ -115,12 +128,6 @@ const ratioOf = (record, media) => {
     height = output.height ?? record.parameters?.height;
   if (width > 0 && height > 0) return width / height;
   return media === 'video' ? 16 / 9 : 1;
-};
-/** (0.6.154) A bobine as wide as its pictures at the height of the row, inside the holes of its strip. */
-const reelRatio = bobine => {
-  const [wide, high] = String(bobine.format || '16:9').split(':').map(Number),
-    cells = Math.max(1, Math.min(2, bobine.archived.pictures.length));
-  return Math.min(3.2, Math.max(0.8, (cells * (wide > 0 && high > 0 ? wide / high : 16 / 9) * (ROW - 32)) / ROW));
 };
 // (0.6.598) One way of writing a date, made once: `toLocaleDateString` made one at each call, 32 µs each, nine
 // tenths of the time the sheet took at 10 000 takes.
@@ -237,7 +244,8 @@ export function setupLibrary({
   icon,
   api,
   viewOutput,
-  openConversation,
+  // (0.6.622) No longer here: the conversation of a take opens from the window of the take (media-window.mjs).
+  openConversation: _openConversation,
   newConversation,
   onFilter = () => {},
   // (0.6.147) `remove(record)`: the take leaves its conversation (the Studio's deletion); whether it
@@ -271,7 +279,6 @@ export function setupLibrary({
     failed = '',
     // (0.6.598) The creations read once: until then, the sheet waits (« Aucune création » was said meanwhile).
     loaded = false,
-    playing = null, // { audio, button }: the sound that plays
     asking = null; // { kept, question }: the take whose deletion waits for its answer
   // The tiles drawn, kept from one drawing to the next (another filter, a project renamed):
   // their pictures are not loaded again. (0.6.598) The last seen at the end: those out of the page beyond KEPT go.
@@ -347,142 +354,96 @@ export function setupLibrary({
       else delete shownNames.dataset.tip;
     }
   }
-  /** A sound plays in its card; another one stops it. */
-  function play(record, button) {
-    if (playing?.button === button) {
-      playing.audio.pause();
-      playing.button.classList.remove('is-playing');
-      playing = null;
-      return;
-    }
-    if (playing) {
-      playing.audio.pause();
-      playing.button.classList.remove('is-playing');
-    }
-    const audio = node('audio');
-    audio.src = outputOf(record).originalUrl || '';
-    // (0.6.598) Its button is that of its tile as it is now (made again after it left the page for long).
-    const stop = () => {
-      button.classList.remove('is-playing');
-      if (playing?.audio === audio) playing.button.classList.remove('is-playing');
-    };
-    audio.onended = () => {
-      stop();
-      if (playing?.audio === audio) playing = null;
-    };
-    playing = { audio, button, key: keyOf(record) };
-    button.classList.add('is-playing');
-    void audio.play?.()?.catch?.(stop);
-  }
-  /** The sound that plays stops (the Pellicule left, its card gone from the sheet). */
-  function hush() {
-    playing?.audio.pause();
-    playing?.button.classList.remove('is-playing');
-    playing = null;
-  }
+  /** (0.6.622) Nothing plays in the sheet any more: a sound is heard in the window of its take. */
+  function hush() {}
+  // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
+  const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };
+  const kindWord = (record, media) =>
+    media === 'audio' ? (/musi|ace-?step|song/i.test(record.workflowName || '') ? 'MUSIQUE' : 'BRUITAGE') : KIND_WORDS[media];
+  /** (0.6.622) The name of a sound, the only words on a tile: the first line of its prompt (a sound is never laid out). */
+  const soundName = record => String(layoutCaption(record.prompt) ?? '').split('\n')[0].trim().slice(0, 60) || 'Son';
   /**
-   * A tile: the picture alone (a click shows it whole), at its format; the length of a clip at its
-   * bottom right; a sound, a card (« PRISE n » and its kind, its stripes, ▶, its name and length).
-   * Over its foot, under the pointer or the keyboard's focus: its prompt, then where it was made (a
-   * click opens it) and when.
+   * (0.6.622) What a tile shows at its bottom left, in mono: ▶ and its length for a clip, the cube and « 3D » for an
+   * object, the wave and its length for a sound; nothing for an image.
+   */
+  function kindOf(record, media) {
+    if (media === 'video') return { mark: 'play', words: lengthText(secondsOf(record)) };
+    if (media === 'object') return { mark: 'cube', words: OBJECT_MARK };
+    if (media === 'audio') return { mark: 'wave', words: lengthText(secondsOf(record)) };
+    return null;
+  }
+  /** Where a take was made: its project and its conversation (`joiner` between them), or why it has none. */
+  const whereOf = (record, joiner) =>
+    record.legacy
+      ? 'Sans conversation'
+      : record.unsaved
+        ? 'Conversation non enregistrée'
+        : projectName(record.projectId) + joiner + titleOf(record.conversationId);
+  /**
+   * (0.6.622, maquette D1) A tile, the same for every kind of take: its picture, nothing written on it but, each at its
+   * place, its number at its top left, always there (« la prise 147 » can be said aloud without opening it); under the
+   * pointer at its top right, the star (there whenever the take is a favorite) and « Je n'aime pas » at its left; its kind
+   * at its bottom left. A sound is a square dark tile, its wave in ivory and its name, small and grey, under its number.
+   * A click opens the take in its window; half a second under the pointer, its fiche comes under it.
    */
   function build(record) {
     const media = mediaOf(record),
       output = outputOf(record),
-      at = record.outputIndex ?? 0,
       card = node('article', 'library-tile' + (media === 'audio' ? ' is-sound' : '')),
-      kept = { card, record };
+      kept = { card, record, media };
     card.dataset.id = record.id;
     card.dataset.media = media;
-    if (media !== 'audio') card.style?.setProperty?.('--ratio', ratioOf(record, media).toFixed(4));
     const pick = node('button', 'library-pick');
     pick.type = 'button';
-    pick.onclick = () =>
-      viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
-        list: () => shownList(),
-        at: () => shownList().indexOf(kept.record),
-      });
+    pick.onclick = () => openTake(kept);
     kept.pick = pick;
-    kept.media = media;
     if (media === 'audio') {
-      const head = node('span', 'library-sound-head'),
+      // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
+      const name = node('span', 'library-sound-name', soundName(record)),
         wave = node('span', 'library-wave');
-      head.setAttribute('aria-hidden', 'true');
-      // (0.6.348) Its number written by tile, at each reading.
-      kept.number = node('span', '');
-      head.append(
-        kept.number,
-        node('span', '', /musi|ace-?step|song/i.test(record.workflowName || '') ? 'MUSIQUE' : 'BRUITAGE'),
-      );
+      name.setAttribute('aria-hidden', 'true');
       wave.setAttribute('aria-hidden', 'true');
-      pick.append(head, wave);
-      const foot = node('div', 'library-sound-foot'),
-        listen = node('button', 'library-listen'),
-        name = String(record.prompt || 'Son').split('\n')[0].slice(0, 60);
-      listen.type = 'button';
-      listen.setAttribute('aria-label', 'Écouter');
-      listen.title = 'Écouter';
-      listen.onclick = () => play(kept.record, listen);
-      foot.append(listen, node('span', 'library-sound-name', [name, lengthText(secondsOf(record))].filter(Boolean).join(' · ')));
-      kept.foot = foot;
-      kept.listen = listen;
+      kept.bars = Array.from({ length: BARS }, () => node('i'));
+      wave.append(...kept.bars);
+      pick.append(name, wave);
+      kept.lacks = Boolean(output.waveUrl);
     } else {
-      // (0.6.598) Its thumbnail, never its original nor a player of the browser (a clip made 402 of them at 10 000
-      // takes, each one reading its file): until it comes, the gradient of the tile (moodix.css), which it covers in a
-      // tenth of a second. Without one, it is made from the file, off the page, once the tile is on screen (`lacks`).
-      // (0.6.527) An object in 3D: its picture, never its GLB.
+      // (0.6.598) Its thumbnail, never its original nor a player of the browser: until it comes, the gradient of the tile
+      // (moodix.css), which it covers in a tenth of a second. Without one, it is made from the file, off the page, once
+      // the tile is on screen (`lacks`). (0.6.622) An object in 3D: from the picture beside its GLB, never the GLB.
       const picture = node('img');
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async' });
       picture.hidden = true;
       picture.onload = () => seen(kept);
       kept.picture = picture;
       pick.append(picture);
-      const url = media === 'object' ? objectPicture(output) : output.thumbUrl;
+      const url = pictureOf(record, media);
       if (url) show(kept, url);
       else kept.lacks = wanting(record, media);
     }
-    // On a clip, its length only (« 06.04 S »), at its bottom right.
-    // (0.6.527) On an object in 3D, « 3D » at the same place.
-    const length = media === 'video' ? lengthText(secondsOf(record)) : media === 'object' ? OBJECT_MARK : '';
-    if (length) {
-      const badge = node('span', 'library-length', length);
-      badge.setAttribute('aria-hidden', 'true');
-      pick.append(badge);
+    const kind = kindOf(record, media);
+    if (kind) {
+      const label = node('span', 'library-type');
+      label.setAttribute('aria-hidden', 'true');
+      label.append(icon(kind.mark), node('span', '', kind.words));
+      pick.append(label);
     }
-    // Said whole by the label of the picture: what the veil shows is for the eyes only, but its
-    // button that opens the conversation.
-    // (0.6.477) A take made with boxes (MOSS Image) by its caption, never by their JSON.
-    const veil = node('div', 'library-veil'),
-      said = node('p', 'library-prompt', layoutCaption(record.prompt) || NAMES[media] || 'Création'),
-      meta = node('p', 'library-meta');
-    if (media !== 'audio') {
-      kept.number = node('span', 'library-number');
-      kept.number.setAttribute('aria-hidden', 'true');
-      veil.append(kept.number);
-    }
-    said.setAttribute('aria-hidden', 'true');
-    if (record.legacy || record.unsaved) {
-      // The Studio of before had no conversation, one never saved cannot be opened.
-      meta.append(node('span', 'library-from', record.legacy ? 'Sans conversation' : 'Conversation non enregistrée'));
-    } else {
-      const from = node('button', 'library-from');
-      from.type = 'button';
-      from.onclick = () => openConversation(kept.record.conversationId);
-      meta.append(from);
-      kept.from = from;
-    }
-    const dot = node('span', 'library-dot', '·'),
-      when = node('time', 'library-date', shortDate(record.createdAt));
-    dot.setAttribute('aria-hidden', 'true');
-    when.setAttribute('aria-hidden', 'true');
-    if (record.createdAt) when.dateTime = record.createdAt;
-    meta.append(dot, when);
-    veil.append(said, meta);
-    card.append(pick, veil);
-    if (kept.foot) card.append(kept.foot);
-    // (0.6.566) No action on the take itself: they are at the foot of its window, once it is opened.
-    // (0.6.147) The bin at its top left, under the pointer, as in the Sortie of the Studio: on every
-    // take, those of the Studio of before and of a conversation never saved too.
+    // (Its number written by tile, at each reading: it may change, its conversation moved to another project.)
+    kept.number = node('span', 'library-number');
+    kept.number.setAttribute('aria-hidden', 'true');
+    kept.dislike = node('button', 'library-dislike');
+    kept.star = node('button', 'library-star');
+    kept.dislike.type = kept.star.type = 'button';
+    kept.dislike.append(icon('dislike'));
+    kept.star.append(icon('star'));
+    kept.dislike.setAttribute('aria-label', 'Je n’aime pas');
+    kept.dislike.dataset.tip = 'Je n’aime pas';
+    kept.dislike.onclick = () =>
+      void mark(kept, { opinion: outputOf(kept.record).opinion === 'dislike' ? null : 'dislike' });
+    kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
+    card.append(pick, kept.number, kept.dislike, kept.star);
+    // (0.6.147) The bin of the Studio's deletion, under the pointer, on every take, those of the Studio of before and of
+    // a conversation never saved too.
     if (remove) {
       const bin = node('button', 'library-del');
       bin.type = 'button';
@@ -495,12 +456,38 @@ export function setupLibrary({
       card.addEventListener?.('pointerenter', () => held(kept));
       card.append(bin);
     }
+    // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
+    card.addEventListener?.('pointerenter', () => hover(kept));
+    card.addEventListener?.('pointerleave', () => unhover(kept));
+    pick.addEventListener?.('focus', () => pick.matches?.(':focus-visible') && hover(kept));
+    pick.addEventListener?.('blur', () => unhover(kept));
     owners.set(card, kept);
     return kept;
   }
-  /** (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix). */
-  const wanting = (record, media) =>
-    (media === 'image' || media === 'video') && record.provider === 'native' && Boolean(outputOf(record).originalUrl);
+  /** (0.6.622) A take opened in its window; the takes shown, which its arrows go through. */
+  function openTake(kept) {
+    hideFiche();
+    viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
+      list: () => shownList(),
+      at: () => shownList().indexOf(kept.record),
+    });
+  }
+  /** (0.6.622) The picture of a tile: its thumbnail; an object's, made from the picture beside its GLB, once kept. */
+  const pictureOf = (record, media) => {
+    const output = outputOf(record);
+    if (media === 'object') return output.thumbUrl && output.thumbUrl !== output.pictureUrl ? output.thumbUrl : '';
+    return output.thumbUrl || '';
+  };
+  /**
+   * (0.6.598) Whether a take without a thumbnail can have one made from its file (a picture or a clip of Moodix);
+   * (0.6.622) an object in 3D from its picture.
+   */
+  const wanting = (record, media) => {
+    const output = outputOf(record);
+    if (record.provider !== 'native') return false;
+    if (media === 'object') return Boolean(output.pictureUrl);
+    return (media === 'image' || media === 'video') && Boolean(output.originalUrl);
+  };
   /**
    * (0.6.598) The picture of a tile at `url`. The first time, it covers the gradient once loaded and decoded (seen),
    * at once when the browser already holds it; another one (made again) takes its place once it is there.
@@ -555,6 +542,70 @@ export function setupLibrary({
     if (!four || kept.tint === said) return;
     kept.tint = said;
     four.forEach((color, at) => kept.card.style?.setProperty?.('--tint-' + (at + 1), color));
+  }
+  /** (0.6.622) The wave of a sound, read by the server from its file (waveOf), drawn in the bars of its tile. */
+  async function readWave(kept) {
+    const url = outputOf(kept.record).waveUrl;
+    if (!url || typeof globalThis.fetch !== 'function') return;
+    const answer = await fetch(url);
+    if (!answer.ok) return;
+    const { levels } = await answer.json();
+    kept.lacks = false;
+    watching?.unobserve(kept.card);
+    paintWave(kept, Array.isArray(levels) ? levels : null);
+  }
+  /** Its levels (from 0 to 1) in its bars, as many as it has; none known: a flat wave. */
+  function paintWave(kept, levels) {
+    kept.levels = levels;
+    kept.bars.forEach((bar, at) => {
+      const level = levels?.length ? Number(levels[Math.floor((at * levels.length) / kept.bars.length)]) || 0 : 0;
+      setVar(bar, '--level', String(Math.round(Math.max(0, Math.min(1, level)) * 100) / 100));
+    });
+  }
+  // (0.6.622) ------------------------------------------------- the star and « Je n'aime pas » of a tile
+  /** As its take says them (kept with it: lib/gallery.mjs, mark); the star stays in sight on a favorite. */
+  function paintMarks(kept) {
+    if (!kept.star) return;
+    const output = outputOf(kept.record),
+      favorite = output.favorite === true,
+      said = favorite ? 'Retirer des favoris' : 'Mettre en favori';
+    if (kept.star.getAttribute('aria-label') !== said) {
+      kept.star.setAttribute('aria-label', said);
+      kept.star.dataset.tip = said;
+    }
+    kept.star.setAttribute('aria-pressed', String(favorite));
+    kept.dislike.setAttribute('aria-pressed', String(output.opinion === 'dislike'));
+    kept.card.classList.toggle('is-favorite', favorite);
+  }
+  /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
+  function marked(output, change) {
+    if (change.favorite === true) output.favorite = true;
+    else if (change.favorite === false) delete output.favorite;
+    if (change.opinion) output.opinion = change.opinion;
+    else if (change.opinion === null) delete output.opinion;
+  }
+  /**
+   * A star or « Je n'aime pas » pressed on a tile: shown at once, kept with the take (POST /api/gallery/mark, as the
+   * window of a take keeps it), put back as it was when the server refuses it, the refusal said.
+   */
+  async function mark(kept, change) {
+    const record = kept.record,
+      output = outputOf(record),
+      before = { favorite: output.favorite === true, opinion: output.opinion ?? null };
+    marked(output, change);
+    paintMarks(kept);
+    try {
+      await api('gallery/mark', {
+        conversationId: record.conversationId,
+        id: record.id,
+        index: record.outputIndex ?? 0,
+        ...change,
+      });
+    } catch (error) {
+      marked(output, before);
+      paintMarks(kept);
+      notice(error.message);
+    }
   }
   /** Why the bin of a take is greyed now ('' when it is not), said on it. */
   function held(kept) {
@@ -617,21 +668,20 @@ export function setupLibrary({
     conversation !== 'all' || (media !== 'all' && media !== 'bobine')
       ? []
       : bobines.filter(bobine => project === 'all' || bobine.project === project);
-  /** The picture of a take a bobine names, if it is still among the creations. */
-  // (0.6.160) Its small picture; without one, the file itself only when it is an image. The kind is that
-  // of the creation (mediaOf): the outputs of the sheet say no `mime`, and the address of a clip without
-  // its small picture was put in a picture, drawn broken.
-  const pictureOf = source => {
-    const run = runs.find(run => run.id === source.runId && run.conversationId === source.conversationId && (run.outputIndex ?? 0) === (source.output ?? 0)),
-      output = run && outputOf(run);
-    return output?.thumbUrl || (output && mediaOf(run) === 'image' ? output.originalUrl : '') || '';
-  };
-  /** The pictures of the first takes of a bobine, as its card shows them ('' : an empty place). */
-  const reelPictures = bobine => bobine.archived.pictures.slice(0, 2).map(pictureOf);
   /**
-   * (0.6.154, capture 92) A bobine put in the Archives: a strip of film, its holes along it, the pictures
-   * of its first takes, « BOBINE », its name, its length and its number of takes. A click opens it again
-   * in the Bobine.
+   * The picture of a take a bobine names, if it is still among the creations: (0.6.622) its thumbnail only, never its
+   * file in the sheet (an image without one was put there whole).
+   */
+  const reelPicture = source => {
+    const run = runs.find(run => run.id === source.runId && run.conversationId === source.conversationId && (run.outputIndex ?? 0) === (source.output ?? 0));
+    return (run && outputOf(run).thumbUrl) || '';
+  };
+  /** The pictures of the first three takes of a bobine, as its strip shows them ('' : an empty frame). */
+  const reelPictures = bobine => bobine.archived.pictures.slice(0, 3).map(reelPicture);
+  /**
+   * (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated along it, with three of its pictures
+   * (an empty frame for a take without one), and at its foot « ▤ its name · its length ». A click opens it again in the
+   * Studio. It is not a take: no number, no star, no fiche.
    */
   function reel(bobine, key = reelKey(bobine)) {
     let kept = cards.get(key);
@@ -642,7 +692,6 @@ export function setupLibrary({
       return kept;
     }
     const { archived } = bobine,
-      cells = Math.max(1, Math.min(2, archived.pictures.length)),
       card = node('article', 'library-tile is-bobine'),
       pick = node('button', 'library-pick'),
       strip = node('span', 'library-reel'),
@@ -650,11 +699,9 @@ export function setupLibrary({
       length = lengthText(archived.seconds);
     card.dataset.media = 'bobine';
     card.dataset.id = bobine.id;
-    // As wide as its pictures at the height of the row, inside the holes of the strip.
-    card.style?.setProperty?.('--ratio', reelRatio(bobine).toFixed(4));
     strip.setAttribute('aria-hidden', 'true');
     const urls = reelPictures(bobine);
-    for (let at = 0; at < cells; at++) {
+    for (let at = 0; at < REEL_PICTURES; at++) {
       const url = urls[at] ?? '';
       if (!url) {
         strip.append(node('span', 'library-reel-blank'));
@@ -664,15 +711,17 @@ export function setupLibrary({
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: url });
       strip.append(picture);
     }
-    const said = node('span', 'library-reel-said');
+    const said = node('span', 'library-type is-reel');
     said.setAttribute('aria-hidden', 'true');
-    said.append(
-      node('span', 'library-reel-label', 'Bobine'),
-      node('span', 'library-reel-name', bobine.name),
-      node('span', 'library-reel-meta', [length, count].filter(Boolean).join(' · ')),
-    );
+    said.append(icon('reel'), node('span', 'library-reel-name', [bobine.name, length].filter(Boolean).join(' · ')));
     pick.type = 'button';
-    pick.setAttribute('aria-label', [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans la Bobine'].filter(Boolean).join(' · '));
+    pick.setAttribute(
+      'aria-label',
+      [`Bobine ${bobine.name}`, length, count, 'enregistrée le ' + shortDate(archived.at), 'l’ouvrir dans le Studio']
+        .filter(Boolean)
+        .join(' · '),
+    );
+    pick.dataset.tip = 'Ouvrir dans le Studio';
     pick.onclick = () => openBobine?.({ project: bobine.project, id: bobine.id });
     pick.append(strip, said);
     card.append(pick);
@@ -696,16 +745,14 @@ export function setupLibrary({
       : record.unsaved
         ? 'Conversation non enregistrée'
         : (filter.project === 'all' ? projectName(record.projectId) + ' · ' : '') + titleOf(record.conversationId);
-    if (kept.from) {
-      kept.from.textContent = where;
-      kept.from.setAttribute('aria-label', 'Ouvrir la conversation : ' + titleOf(record.conversationId));
-    }
     // For a screen reader, everything at once: its take (its kind without one), its prompt, where it was made and when.
     const output = outputOf(record),
       take = output.take;
     // (0.6.348) Its number may change from one reading to the next (its conversation gone to another project, a
-    // project deleted): the card is kept, « PRISE 7 » stayed at the head of a sound and on its bin.
-    if (kept.number) kept.number.textContent = Number.isInteger(take) ? 'PRISE ' + take : kept.media === 'audio' ? 'SON' : '';
+    // project deleted): the card is kept. (0.6.622) Alone, at its top left; none, none written.
+    const number = Number.isInteger(take) ? String(take) : '';
+    if (kept.number.textContent !== number) kept.number.textContent = number;
+    kept.number.hidden = !number;
     if (kept.bin) {
       // (0.6.198) « Prise 12 », as its badge says it (« Image #12 » before); without a number, what it is.
       kept.name = Number.isInteger(take) ? 'Prise ' + take : (NAMES[kept.media] ?? 'Création');
@@ -722,18 +769,80 @@ export function setupLibrary({
         .filter(Boolean)
         .join(' · '),
     );
+    paintMarks(kept);
     // (0.6.598) Its colors and its thumbnail as the server says them now (one made elsewhere since, made again).
     tint(kept, output.colors);
-    if (kept.media === 'image' || kept.media === 'video') {
-      if (output.thumbUrl) show(kept, output.thumbUrl);
+    if (kept.picture) {
+      const url = pictureOf(record, kept.media);
+      if (url) show(kept, url);
       else if (!kept.src) kept.lacks = wanting(record, kept.media);
     }
-    // (0.6.598) The sound that plays, its tile made again: its button says it.
-    if (kept.listen && playing?.key === key && playing.button !== kept.listen) {
-      playing.button = kept.listen;
-      kept.listen.classList.add('is-playing');
-    }
     return kept;
+  }
+  // (0.6.622) ------------------------------------------------------------- the fiche of a take
+  // Half a second under the pointer (or the keyboard's focus), its fiche comes under the tile, 320 px wide, without a
+  // button: « PRISE 147 » in the hollow label of the window of a take, « IMAGE · Krea 2 · 9:16 » in grey mono, its
+  // prompt on three lines at most, « Space / Astronaute dans une grotte de lave · 30 nov., 22:41 ». The only place of the
+  // Archives where the conversation of a take and its date are seen. Above the tile when the screen has no room under
+  // it; gone as the pointer leaves, the sheet scrolls, or the take opens.
+  const fiche = node('div', 'library-fiche'),
+    ficheTake = node('span', 'library-fiche-take'),
+    ficheInfo = node('span', 'library-fiche-info'),
+    fichePrompt = node('p', 'library-fiche-prompt'),
+    ficheTalk = node('span', 'library-fiche-talk'),
+    ficheDate = node('span', 'library-fiche-date');
+  {
+    const head = node('div', 'library-fiche-head'),
+      where = node('div', 'library-fiche-where');
+    head.append(ficheTake, ficheInfo);
+    where.append(icon('bubble'), ficheTalk, ficheDate);
+    fiche.append(head, fichePrompt, where);
+    fiche.setAttribute('aria-hidden', 'true');
+  }
+  let ficheTimer = 0,
+    ficheOn = null;
+  function hover(kept) {
+    clearTimeout(ficheTimer);
+    ficheTimer = setTimeout(() => showFiche(kept), FICHE_MS);
+  }
+  function unhover(kept) {
+    clearTimeout(ficheTimer);
+    if (ficheOn === kept) hideFiche();
+  }
+  function hideFiche() {
+    clearTimeout(ficheTimer);
+    if (!ficheOn) return;
+    ficheOn = null;
+    fiche.remove?.();
+  }
+  function showFiche(kept) {
+    if (!kept.box || inPage.get(kept.key) !== kept) return;
+    const record = kept.record,
+      media = kept.media,
+      output = outputOf(record),
+      take = output.take,
+      width = output.width ?? record.parameters?.width,
+      height = output.height ?? record.parameters?.height,
+      format = (media === 'image' || media === 'video') && width > 0 && height > 0 ? nearestFormat(width, height)?.id : '';
+    ficheTake.textContent = Number.isInteger(take) ? 'PRISE ' + take : (NAMES[kept.media] ?? 'Création').toUpperCase();
+    ficheInfo.textContent = [kindWord(record, media), shortModel(record.workflowName), format].filter(Boolean).join(' · ');
+    const words = hasPrompt(record, media) ? String(layoutCaption(record.prompt) ?? '') : '';
+    fichePrompt.textContent = words;
+    fichePrompt.hidden = !words;
+    ficheTalk.textContent = whereOf(record, ' / ');
+    const when = dateWord(record.createdAt);
+    ficheDate.textContent = when ? '· ' + when : '';
+    ficheOn = kept;
+    grid.append(fiche);
+    const room = widthOf(),
+      wide = Math.min(FICHE, room),
+      box = kept.box,
+      high = fiche.offsetHeight || 0,
+      { top, height: screen } = screenOf();
+    let y = box.y + box.h + 10;
+    if (y + high > top + screen && box.y - 10 - high >= top) y = box.y - 10 - high;
+    setVar(fiche, '--fiche-x', px(Math.max(0, Math.min(room - wide, box.x + box.w / 2 - wide / 2))));
+    setVar(fiche, '--fiche-y', px(y));
   }
   // The creations shown, in their order: what the arrows of a take opened go through.
   let shown = [];
@@ -791,6 +900,8 @@ export function setupLibrary({
   /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
   function place(kept, cell, line) {
     const at = [cell.x, line.top, cell.w, line.height].map(px);
+    // (0.6.622) Where it is on the sheet, for its fiche.
+    kept.box = { x: cell.x, y: line.top, w: cell.w, h: line.height };
     if (kept.at !== at.join()) {
       kept.at = at.join();
       TILE.forEach((name, n) => setVar(kept.card, name, at[n]));
@@ -830,7 +941,9 @@ export function setupLibrary({
         tiles.push(kept.card);
       }
     }
-    put(grid, tiles);
+    // (0.6.622) The fiche shown stays over the tiles while its take is in the page.
+    if (ficheOn && now.get(ficheOn.key) !== ficheOn) hideFiche();
+    put(grid, ficheOn ? [...tiles, fiche] : tiles);
     for (const [key, kept] of inPage) if (now.get(key) !== kept) leave(kept);
     for (const [key, kept] of now) {
       if (!inPage.has(key) && kept.lacks) watcher()?.observe(kept.card);
@@ -851,7 +964,7 @@ export function setupLibrary({
     if (over <= 0) return;
     for (const [key, kept] of cards) {
       if (over <= 0) break;
-      if (inPage.has(key) || key === playing?.key || kept === asking?.kept) continue;
+      if (inPage.has(key) || kept === asking?.kept || kept === ficheOn) continue;
       cards.delete(key);
       leave(kept);
       over--;
@@ -920,6 +1033,8 @@ export function setupLibrary({
   scroller()?.addEventListener?.(
     'scroll',
     () => {
+      // (0.6.622) The fiche of a take goes as the sheet moves under the pointer.
+      hideFiche();
       paintWindow();
       if (Date.now() >= quietUntil) sayWhen();
     },
@@ -1009,6 +1124,8 @@ export function setupLibrary({
     }
   }
   async function make(kept, job) {
+    // (0.6.622) A sound: its wave, read by the server from its file.
+    if (kept.media === 'audio') return readWave(kept);
     const record = kept.record,
       at = record.outputIndex ?? 0;
     if (job === 'heal') {
@@ -1047,15 +1164,12 @@ export function setupLibrary({
     const words = search.value.trim();
     shown = filtered(runs, filter);
     if (words) shown = shown.filter(record => takeFound(record, words));
-    // The card of the sound that plays leaves the sheet (another kind chosen, another project): it
-    // stops. It went on with nothing on screen to stop it.
-    if (playing && !shown.some(record => keyOf(record) === playing.key)) hush();
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
     const reels = words ? reelsShown().filter(bobine => reelNameFound(bobine.name, words)) : reelsShown(),
       dated = [...shown.map(record => ({ at: record.createdAt ?? '', record })), ...reels.map(bobine => ({ at: bobine.archived.at, bobine }))];
     if (reels.length) dated.sort((a, b) => String(b.at).localeCompare(String(a.at)));
     model = dated.map(({ at, record, bobine }) => {
-      if (bobine) return { key: reelKey(bobine), bobine, date: at, ratio: reelRatio(bobine) };
+      if (bobine) return { key: reelKey(bobine), bobine, date: at, ratio: REEL };
       const media = mediaOf(record);
       return { key: keyOf(record), record, date: at, ratio: media === 'audio' ? SOUND : ratioOf(record, media) };
     });

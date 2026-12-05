@@ -258,9 +258,15 @@ export function sendColors(api, record, index, colors) {
  */
 export async function missingThumbnail(api, record, index) {
   const output = record?.outputs?.[index],
-    video = record?.mediaType === 'video';
-  if (!output || output.thumbUrl || record.provider !== 'native' || !output.originalUrl) return null;
-  if (!['image', 'video', undefined].includes(record.mediaType) || !globalThis.document?.createElement) return null;
+    video = record?.mediaType === 'video',
+    // (0.6.622) An object in 3D: made from the picture written beside its GLB, never from the GLB; the server says that
+    // picture as its `thumbUrl` until a thumbnail of it is kept.
+    object = record?.mediaType === 'object',
+    from = object ? output?.pictureUrl : output?.originalUrl,
+    kept = object ? output?.thumbUrl && output.thumbUrl !== output.pictureUrl : output?.thumbUrl;
+  if (!output || kept || record.provider !== 'native' || !from) return null;
+  if (!['image', 'video', 'object', undefined].includes(record.mediaType) || !globalThis.document?.createElement)
+    return null;
   const id = `${record.conversationId}/${record.id}/${index}`;
   if (tried.has(id) || sent.has(id) || hidden()) return null;
   tried.add(id);
@@ -270,7 +276,7 @@ export async function missingThumbnail(api, record, index) {
   else {
     const picture = document.createElement('img');
     picture.decoding = 'async';
-    picture.src = output.originalUrl;
+    picture.src = from;
     try {
       await picture.decode();
       // An image decoded is drawn whole: one that is black is black, and kept so.
