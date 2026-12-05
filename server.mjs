@@ -28,7 +28,7 @@ import { capableOutputTool, outputToolFor, readOutput, takesToRead } from './lib
 import { FILM_TOOL, filmRequest, filmToolFor } from './lib/film-tool.mjs';
 import { CHOICE_TOOL, REMARKS_TOOL, takeToolRequest, takeToolsFor } from './lib/remarks-tool.mjs';
 import { FILM_NOTE } from './lib/tool-catalog.mjs';
-import { withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
+import { withChosenDefault, withoutUnnamedWorkflow } from './lib/unnamed-workflow.mjs';
 import { refusedCall } from './lib/refused-call.mjs';
 import { sendResourceMedia } from './lib/resource-media.mjs';
 import { GUIDE_MOST_BYTES, Maquette } from './lib/maquette.mjs';
@@ -4138,6 +4138,19 @@ export async function createApplication({
                   calls[0].function.name,
                   body.messages,
                   await runtime.tools.videoModels(),
+                );
+              // (0.6.765) For every verb, one the user did not name when the usage of the call has a default the user
+              // chose (Paramètres › Modèles): that default is made, as ModelDirector.steer takes it.
+              if (
+                body.inStudio !== true &&
+                /"workflow"/.test(calls[0].function.arguments) &&
+                Object.keys((await director.choices.read()).defaults).length
+              )
+                calls[0].function.arguments = withChosenDefault(
+                  calls[0].function.arguments,
+                  calls[0].function.name,
+                  body.messages,
+                  await director.state({ wait: false }),
                 );
             } catch (error) {
               takeError = error;
