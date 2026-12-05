@@ -29117,6 +29117,9 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   #settings .mx-steps {
     margin-top: 8px;
   }
+  #settings .mx-add-chips {
+    padding: 4px 0;
+  }
   /* (La phrase de chaque étape, en bulle : la page tient à 1158 × 675.) */
   #settings .mx-step .mx-sub {
     display: none;

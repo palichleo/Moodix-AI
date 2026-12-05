@@ -993,12 +993,9 @@ export function setupModelsUI(kit) {
       chip.title = `${name} · ${state.state === 'downloading' ? 'téléchargement en cours' : sizeText(state.bytes)}`;
       chips.append(chip);
     }
-    const listed = line(
-      'Un modèle de la liste',
-      seen.size
-        ? `${seen.size} à télécharger : la page de chacun le télécharge, sa licence avec.`
-        : 'Tous sont sur cet ordinateur.',
-    );
+    // (A row of chips, its sentence under the pointer of its title: two accounts that create, and the page still fits
+    // at 1158 × 675.)
+    const listed = seen.size ? null : line('Un modèle de la liste', 'Tous sont sur cet ordinateur.');
     const local = line(
       'Un fichier sur cet ordinateur',
       'Une autre version d’un modèle : Moodix la trouve seule dans ses dossiers.',
@@ -1013,13 +1010,21 @@ export function setupModelsUI(kit) {
     ]);
     const first = node('section', 'mx-group'),
       card = node('div', 'mx-card');
-    card.append(listed);
-    if (seen.size) card.append(chips);
-    first.append(node('h3', 'mx-group-title', 'À télécharger'), card);
+    if (listed) card.append(listed);
+    else card.append(chips);
+    const title = node('h3', 'mx-group-title', 'À télécharger');
+    if (seen.size)
+      title.title =
+        `${seen.size} modèle${seen.size > 1 ? 's' : ''} de la liste : ` +
+        'la page de chacun le télécharge, sa licence avec.';
+    first.append(title, card);
     const others = group('Ou bien', local, lora, account);
     holder.replaceChildren(first, ...accounts.map(cloudGroup), others);
     kit.setBusy();
-    if (seen.size) globalThis.requestAnimationFrame?.(() => fit(chips));
+    // (Each row of chips on one line: those that do not fit gather in « + n ».)
+    globalThis.requestAnimationFrame?.(() => {
+      for (const cell of descendants(holder).filter(item => String(item.className).includes('mx-add-chips'))) fit(cell);
+    });
   }
 
   /**
@@ -1031,7 +1036,7 @@ export function setupModelsUI(kit) {
     const block = node('section', 'mx-group'),
       card = node('div', 'mx-card'),
       models = catalogs[account.id],
-      chips = node('div', 'mx-chips mx-wrap'),
+      chips = node('div', 'mx-chips mx-add-chips'),
       inList = new Set((capabilities?.models ?? []).filter(entry => entry.where === 'cloud').map(entry => entry.id));
     block.append(node('h3', 'mx-group-title', 'Cloud · par votre compte ' + account.name));
     if (!models)

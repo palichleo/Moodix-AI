@@ -1034,8 +1034,9 @@ test('« Ajouter un modèle »: what Moodix knows how to add, and nothing else; 
   const add = f.$('model-add-list');
   assert.deepEqual(find(add, 'mx-group-title').map(item => item.textContent), ['À télécharger', 'Ou bien']);
   assert.deepEqual(find(add, 'mx-chip').map(chip => words(chip).join('')), ['MOSS Image']);
+  // (The models of the list to download: a row of chips, what they are under the pointer of its title.)
+  assert.equal(find(add, 'mx-group-title')[0].title, '1 modèle de la liste : la page de chacun le télécharge, sa licence avec.');
   assert.deepEqual(find(add, 'mx-name').map(item => item.textContent), [
-    'Un modèle de la liste',
     'Un fichier sur cet ordinateur',
     'Un LoRA',
     'Un compte',

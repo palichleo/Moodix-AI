@@ -98,6 +98,9 @@ test('the rows are the twelve usages of the server, each with an icon of the spr
   );
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const icon of Object.values(USAGE_ICONS)) assert.match(html, new RegExp(`<symbol id="i-${icon}"`), icon);
+  // (And those of the page: a model of an account, « Localiser », « + » and ✓ of a catalogue, to download.)
+  for (const icon of ['cloud', 'target', 'plus', 'check', 'download', 'spark', 'open'])
+    assert.match(html, new RegExp(`<symbol id="i-${icon}"`), icon);
   // Today's rules, unchanged until the user chooses (B.1 c): Krea 2 creates, Qwen-Image-Edit retouches, LTX 2.5 films.
   const by = id => rows.find(row => row.id === id);
   assert.equal(by('image').chips.default.name, 'Krea 2');
