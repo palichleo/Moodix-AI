@@ -4006,7 +4006,7 @@ test('the engine stopped or failed, no model ready: that is said, not « vérifi
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
     assert.deepEqual(said(), [
-      'Moteur de génération arrêté : préparez-le dans Paramètres › Mise à jour › Composants ' +
+      'Moteur de génération arrêté : préparez-le dans Paramètres › Application › Ordinateur et moteurs ' +
         '(« Vérifier l’environnement »).',
     ]);
     // A model not on this computer all the same (a new installation): the Studio whole, its download offered.

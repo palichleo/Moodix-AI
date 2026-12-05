@@ -13,6 +13,8 @@ const untitled = title => title === UNTITLED || title === 'Nouveau chat';
 import { setupProjectNavigation } from './project-navigation.mjs';
 import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
+import { setupSettingsPages } from './settings-pages.mjs';
+import { cloudAmount } from './cloud-spending.mjs';
 import { setupInterfaceSettings } from './interface-settings.mjs';
 import { setupHelpTips } from './help-tips.mjs';
 import { HELD_TIP, HELD_WORDS, madeHeld, setupGenerationUI } from './generation-ui.mjs';
@@ -1406,6 +1408,8 @@ function updateControls() {
     state.operation ||
     state.generating ||
     !state.connected;
+  // (0.6.650) The engine of the chat, in Application › Ordinateur et moteurs: locked as the rest of its settings.
+  $('engine-fields').disabled = $('config-fields').disabled;
   $('shutdown-app').disabled =
     state.projectWorking ||
     state.resourceWorking ||
@@ -1734,34 +1738,53 @@ function newerThanInstalled(version) {
   return false;
 }
 
+/** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
+async function showCloudAmount() {
+  $('settings-cloud-amount').textContent = await cloudAmount();
+}
+
 /**
- * Updates live in the first tab of the settings. The server looks for one at launch; when it
- * finds one, the settings button and the tab wear a dot, and the tab offers to install it.
+ * (0.6.651) The update of Moodix, at the bottom left of the settings, and nothing else there (Léo, 05/12):
+ * « Moodix 0.6.650 · À jour · vérifié à 06:40 » with its round button to look again, or « Moodix 0.6.660 est
+ * disponible » and « Mettre à jour Moodix ». Nothing is downloaded before the click: « disponible », never « prête ».
+ * The server looks at the launch; the settings button wears a dot when one is there.
  */
 async function checkUpdates({ refresh = false } = {}) {
+  const box = $('settings-update');
+  if (refresh) {
+    box.dataset.state = 'checking';
+    $('settings-update-checked').textContent = 'Recherche d’une mise à jour…';
+    $('settings-update-check').disabled = true;
+  }
   try {
     const update = await (await api(refresh ? 'updates?refresh=1' : 'updates')).json();
+    state.updatesChecked = Date.now();
     // Offered only when newer than the version installed (16/11): no box, no dot otherwise.
     state.updateAvailable = update.available === true && newerThanInstalled(update.version);
     state.updateVersion = state.updateAvailable ? update.version : '';
-    // Under « Version installée » (capture 48): when it was looked for, at the launch or since.
     const at = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    $('settings-update-checked').textContent = (refresh ? 'Vérifié aujourd’hui à ' : 'Vérifié au lancement, aujourd’hui à ') + at + '.';
-    $('settings-update-status').textContent = state.updateAvailable ? 'La version ' + update.version + ' est disponible' : '';
+    box.dataset.state = state.updateAvailable ? 'available' : 'current';
+    $('settings-update-checked').textContent = state.updateAvailable ? '' : 'À jour · vérifié à ' + at;
+    $('settings-update-status').textContent = state.updateAvailable ? ' est disponible' : '';
+    $('settings-version').textContent = state.updateAvailable ? update.version : state.version || '';
     $('settings-update-offer').hidden = !state.updateAvailable;
     $('settings-update-install').hidden = !state.updateAvailable;
-    $('settings-update-install').textContent = 'Installer';
-    $('settings-update-install').setAttribute('aria-label', state.updateAvailable ? 'Installer la version ' + update.version : 'Installer');
+    $('settings-update-install').setAttribute(
+      'aria-label',
+      state.updateAvailable ? 'Mettre à jour Moodix vers la version ' + update.version : 'Mettre à jour Moodix',
+    );
     const opener = $('settings-open');
     opener.classList.toggle('has-update', state.updateAvailable);
     const label = state.updateAvailable ? 'Paramètres · une mise à jour est disponible' : 'Paramètres';
     opener.setAttribute('aria-label', label);
     opener.title = label;
-    settingsTabs.mark('update', state.updateAvailable);
     if (refresh) $('live-status').textContent = state.updateAvailable ? 'Mise à jour disponible.' : 'Aucune mise à jour trouvée.';
   } catch {
     // Offline: said under the version, quietly (nothing else changes).
-    $('settings-update-checked').textContent = 'Vérification impossible pour l’instant (hors ligne ?).';
+    box.dataset.state = state.updateAvailable ? 'available' : 'current';
+    $('settings-update-checked').textContent = 'Vérification impossible (hors ligne ?)';
+  } finally {
+    $('settings-update-check').disabled = false;
   }
 }
 
@@ -1806,19 +1829,14 @@ function llamaLine() {
     line = node('div', 'llama-install');
     const text = node('span', 'llama-install-text'),
       go = node('button', 'secondary llama-install-go'),
-      own = node('button', 'text-button llama-install-own', 'Choisir le mien…');
+      own = node('button', 'text-button llama-install-own', 'Localiser le mien');
     go.type = 'button';
     go.hidden = true;
-    // Their own llama-server stays theirs to choose: the field of the engine, in Paramètres › Moodix AI › Moteur et
-    // calcul (0.6.198: the bubble named « Réglages › Génération › Moteur llama.cpp », and the click opened Génération,
-    // where the field is not).
+    // Their own llama-server stays theirs to choose (0.6.650: its field is on the same page, Application ›
+    // Ordinateur et moteurs): the same « Localiser » as the field's.
     own.type = 'button';
-    own.title = 'Utiliser votre propre llama-server : Paramètres › Moodix AI › Moteur et calcul';
-    own.onclick = () => {
-      $('settings-tab-ai').click();
-      $('engine-path').scrollIntoView({ block: 'center' });
-      $('engine-path').focus();
-    };
+    own.title = 'Utiliser votre propre llama-server';
+    own.onclick = () => document.querySelector('[data-file-kind="engine"]')?.click();
     line.append(text, go, own);
     row.append(line);
   }
@@ -1926,7 +1944,7 @@ async function checkComponents({ again = false } = {}) {
   try {
     // Versions read for an earlier opening are still true: they are shown all the same.
     const result = await (await api('components')).json();
-    $('settings-version').textContent = result.version;
+    if (!state.updateAvailable) $('settings-version').textContent = result.version;
     $('components-list').replaceChildren(
       ...result.components.map(component => {
         const row = node('li', 'component-row');
@@ -2366,6 +2384,10 @@ function openSettings() {
   $('settings-body').scrollTop = 0;
   settingsTabs.opened();
   updateControls();
+  // (0.6.650) The amount of the month at the right of « Cloud », and the update of Moodix at the bottom left: looked
+  // for at the launch, and again here when the last look is ten minutes old.
+  void showCloudAmount();
+  if (Date.now() - (state.updatesChecked || 0) > 600000) void checkUpdates({ refresh: true });
   // The bin of the history, read each time (0.6.103).
   void refreshTrash();
   // (0.6.479) The Hugging Face token: its field is in « Modèles › Fichiers » since 0.6.119, and its state (« Jeton
@@ -5481,28 +5503,64 @@ setupGlassSelects(document.body);
 const settingsTabs = setupSettingsTabs({
   list: $('settings-tabs'),
   onShow: name => {
+    // (0.6.650) A tab chosen shows its own page, never a sub-page left open in it.
+    settingsPages.open(name);
+    $('settings').dataset.tab = name;
+  },
+  // A tab chosen while searching: the search is left for it.
+  onLeaveSearch: () => settingsSearch.reset(),
+});
+/**
+ * (0.6.650) The sub-pages, « ‹ onglet » before their title (settings-pages.mjs). « Ordinateur et moteurs » reads
+ * the versions of the programs when it opens, as the tab « Mise à jour » did.
+ */
+const settingsPages = setupSettingsPages({
+  root: $('settings-form'),
+  onChange: (panel, page) => {
     helpTips.hide();
     $('settings-body').scrollTop = 0;
-    // Interface: the page stays sharp behind, to see each setting at once (moodix.css); its defaults
-    // come back from the foot.
-    $('settings').dataset.tab = name;
-    $('room-reset').hidden = name !== 'interface';
-    if (name === 'update' && $('settings').open) {
-      void checkComponents();
-      void refreshToken();
-      // No « Rechercher une mise à jour » any more (16/11): looked for at the launch and here.
-      void checkUpdates({ refresh: true });
-    }
+    $('settings').dataset.page = page;
+    if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
   },
+  onGo: name => settingsTabs.select(name, { focus: true }),
 });
 const settingsSearch = setupSettingsSearch({
   dialog: $('settings'),
   input: $('settings-search'),
   empty: $('settings-empty'),
   title: $('settings-results'),
+  results: $('settings-search-results'),
+  list: $('settings-found'),
+  note: $('settings-neighbours'),
   scroller: $('settings-body'),
+  tabName: panel =>
+    $('settings-tab-' + panel?.dataset?.settingsPanel)?.querySelector('.settings-tab-label')?.textContent || '',
+  onOpen: entry => openFound(entry),
   onRefresh: searching => settingsTabs.matches(searching),
 });
+/**
+ * (0.6.652) « Ouvrir » on a place found: its tab, its sub-page, the place itself in sight, marked a moment and
+ * given the focus. `data-settings-click`: a button that opens it (« Ajouter un LLM local » for a file .gguf);
+ * `data-settings-target`: the element to show when the place is a part of a page.
+ */
+function openFound({ item, line, panel }) {
+  settingsSearch.reset();
+  const tab = panel?.dataset.settingsPanel,
+    page = item.closest?.('[data-settings-page]')?.dataset.settingsPage || '';
+  if (tab) settingsTabs.select(tab);
+  if (tab && page) settingsPages.open(tab, page);
+  const click = item.dataset.settingsClick && $(item.dataset.settingsClick);
+  if (click && !click.disabled) click.click();
+  const target = (item.dataset.settingsTarget && $(item.dataset.settingsTarget)) || line;
+  const place = target.closest?.('.settings-row, .set-line, .field-group, .models-file-row, .history-toggle') || target;
+  place.scrollIntoView?.({ block: 'center' });
+  place.classList.add('is-found');
+  setTimeout(() => place.classList.remove('is-found'), 1600);
+  const control = target.matches?.('input, select, textarea, button')
+    ? target
+    : target.querySelector?.('input:not([type="hidden"]):not(:disabled), select, textarea');
+  (control || $('settings-tab-' + tab))?.focus?.({ preventScroll: true });
+}
 dismissSettingsOnOutsideClick($('settings'), () => requestSettingsClose());
 // Fond, éclairage, grain (the Interface tab): applied at once, kept with « Enregistrer ».
 const interfaceUI = setupInterfaceSettings({ $, node, api });
@@ -6216,6 +6274,8 @@ $('save-llm').onclick = () => saveLLM();
 $('cancel-llm').onclick = cancelLLM;
 $('remove-llm').onclick = removeLLM;
 $('settings-update-install').onclick = installUpdate;
+// (0.6.651) The round button of the bottom left: Moodix looks for a version at once (16/11 removed it; 05/12 wants it).
+$('settings-update-check').onclick = () => void checkUpdates({ refresh: true });
 /** « Libérer le GPU » (the composer, the Studio): the engine of the last generation lets the card go. */
 async function recoverGPU() {
   try {

@@ -54,6 +54,9 @@ async function pickerUI() {
     // The voice, read as the settings open (0.6.525): nor is it.
     // The state of the Hugging Face token, read as the settings open (0.6.479): nor is it.
     refreshToken: async () => {},
+    // (0.6.650) The amount of the cloud and the update of Moodix, read as the settings open: nor are they.
+    showCloudAmount: async () => {},
+    checkUpdates: async () => {},
     document: { querySelectorAll: () => buttons },
     api: (_route, _body, options) =>
       _route === 'models'
