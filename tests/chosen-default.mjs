@@ -265,3 +265,28 @@ test('le serveur le fait dans le Chat, après le retrait d’une vidéo non nomm
     chosen = server.search(/withChosenDefault\(\r?\n/);
   assert.ok(stripped > 0 && chosen > stripped);
 });
+
+test('(0.6.781) un choix gardé qui est celui de Moodix n’est « choisi par vous » ni au chat ni au Studio', async t => {
+  // Retour du 05/12 : pi H3 glissé par défaut d'« Animer une image », puis LTX 2.5 remis ; la bulle disait « choisi
+  // par vous ». Le choix écrit avant 0.6.781 (data/model-choices.json) se lit comme celui de Moodix tant qu'il l'est.
+  const { choices, director, id } = await setup(t),
+    animate = async () => (await director.table()).usages.find(usage => usage.id === 'animate').default,
+    asked = { verb: 'create_video', args: { prompt: 'x', start_image: { image: 0 } }, mediaOf: async () => 'image' },
+    mine = { id: id('LTX 2.5'), explicit: false };
+  assert.deepEqual(await animate(), mine);
+  await choices.setDefault('animate', id('pi H3'));
+  assert.deepEqual(await animate(), { id: id('pi H3'), explicit: true });
+  assert.equal((await director.steer(asked)).args.workflow, id('pi H3'));
+  await choices.setDefault('animate', id('LTX 2.5'));
+  assert.deepEqual(await animate(), mine);
+  const table = await director.table();
+  assert.ok(!table.models.find(model => model.id === id('pi H3')).defaultFor.includes('animate'));
+  assert.ok(table.models.find(model => model.id === id('LTX 2.5')).defaultFor.includes('animate'));
+  // Le chat : aucun défaut imposé, la demande part comme sans choix (le routeur d'avant décide).
+  assert.equal(await director.steer(asked), null);
+  // Le Studio : rien en main qu'il n'aurait pas pris seul.
+  await choices.setDefault('video', id('LTX 2.5'));
+  assert.deepEqual(await director.firsts(), {});
+  await choices.setDefault('video', id('pi H3'));
+  assert.deepEqual(await director.firsts(), { create_video: id('pi H3') });
+});

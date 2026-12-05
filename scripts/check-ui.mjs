@@ -6856,6 +6856,37 @@ try {
       return true;
     })()`), () =>
     js(`window.__refused === true && Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
+  // (0.6.781, retour du 05/12) Moodix's own model put back as the default is no longer « choisi par vous »: Krea 2
+  // dragged back on « Créer une image » (MOSS Image was chosen there), then Qwen-Image-Edit taken again for « Retoucher
+  // une image » from its page (Krea 2 was chosen there). The choice is removed: « choix de Moodix », no « Rendre à
+  // Moodix », and the server keeps no default.
+  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (glissé)', () =>
+    js(`(() => {
+      const krea = ${chip('image', 'Krea 2')}, data = new DataTransfer(),
+        cell = document.querySelector('#workflow-list .mx-row[data-usage="image"] .mx-default');
+      krea.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
+      cell.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+      cell.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      return true;
+    })()`), () =>
+    js(`(() => {
+      const krea = ${chip('image', 'Krea 2')};
+      return Boolean(krea?.closest('.mx-default')) && krea.dataset.default === 'moodix' &&
+        /choix de Moodix/.test(krea.dataset.tip || krea.title) && !/choisi par vous/.test(krea.dataset.tip || krea.title);
+    })()`), { within: 2500 });
+  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (sa page)', async () => {
+    if (!(await tap('#workflow-list .mx-row[data-usage="image_edit"] .mx-also .mx-chip'))) return false;
+    if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Qwen-Image-Edit'`), 2500)) === false) return false;
+    await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
+    await press('Enter', 'Enter', 13, '\r');
+    return true;
+  }, () =>
+    js(`(async () => {
+      const row = document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"]');
+      if (!row?.textContent.includes('Choix de Moodix') || /Choisi par vous|Rendre à Moodix/.test(row.textContent)) return false;
+      const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
+      return ['image', 'image_edit'].every(id => table.usages.find(usage => usage.id === id).default.explicit === false);
+    })()`), { within: 2500 });
   // Given back to Moodix, both (the steps after see the table of before).
   await run('Modèles : rendus à Moodix', async () => {
     await js(`(async () => {

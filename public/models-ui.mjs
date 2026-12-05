@@ -225,7 +225,10 @@ export function setupModelsUI(kit) {
       marks();
       const refusal = model ? dropRefusal(capabilities, model, row.id, context()) : 'Ce modèle n’est plus là.';
       if (refusal) return void kit.status(refusal, true);
-      if (usageOf(row.id)?.default?.id === model) return;
+      // (0.6.781) Its own default chosen by the user, dropped on itself: nothing. Moodix's own choice dropped there
+      // is sent: the server removes a choice kept from before that says the same.
+      const now = usageOf(row.id)?.default;
+      if (now?.id === model && now.explicit) return;
       return takeDefault(row.id, model);
     };
     return cell;
