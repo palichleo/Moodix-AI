@@ -4888,7 +4888,7 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
       ['output-action-object', 'Objet 3D', true, 'Aucun modèle ne fait d’objet 3D ici.'],
     ]);
     // Its words are still said to a screen reader.
-    assert.equal(buttons()[1].attributes['aria-label'], 'Agrandir et affiner ce résultat');
+    assert.equal(buttons()[1].attributes['aria-label'], 'Upscale : agrandir et affiner les détails');
     // (0.6.261) Greyed, it still answers, as « Générer »: by aria-disabled (Tab reaches it), its reason in its bubble
     // at its click, nothing done (« Animer » went to Vidéo meanwhile).
     assert.deepEqual([buttons()[2].attributes['aria-disabled'], buttons()[1].attributes['aria-disabled']], ['true', undefined]);
@@ -12258,7 +12258,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       [
         'glass-menu-item is-off',
         'true',
-        'Changer la caméra : la même vidéo, filmée d’un autre angle\nFichier absent : crossview-warp.safetensors.',
+        'Changer la caméra : la même scène, vue d’un autre angle\nFichier absent : crossview-warp.safetensors.',
       ],
     );
     held.onclick();
@@ -12296,7 +12296,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     // Its entry in the menu of the clip, beside « Prolonger »: its name, its words under the pointer.
     assert.deepEqual(takeMenuOf(page, 'film').words().slice(0, 2), ['Prolonger', 'Changer la caméra']);
     const [button] = second(page);
-    assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer la caméra : la même vidéo, filmée d’un autre angle']);
+    assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer la caméra : la même scène, vue d’un autre angle']);
     button.onclick();
     // Its tool open at once: it is what the action is for.
     assert.equal(body.find('studio-orbit-window').length, 1);

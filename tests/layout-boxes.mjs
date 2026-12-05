@@ -604,8 +604,9 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
   // helper of public/layout-boxes.mjs (or reads its boxes: take-eye.mjs).
   const allowed = [
     // On purpose: the JSON whole in « Plus de détails », the same JSON left out of « Paramètres ».
-    ['assets-ui.mjs', "row('Prompt des boîtes (lu par le modèle)', record.prompt"],
-    ['assets-ui.mjs', 'other[key]?.prompt !== record.prompt'],
+    ['media-details.mjs', "label: 'Prompt des boîtes (lu par le modèle)', text: String(record.prompt)"],
+    // (0.6.611) Whether a take has a prompt at all (an object in 3D, an upscale have none): never shown from here.
+    ['media-details.mjs', "Boolean(String(record?.prompt ?? '').trim())"],
     // takeContent: the take is told by its caption on the line before (layoutRecord).
     ['generation-runtime.mjs', 'prompt: record.prompt,'],
     // Sounds: never made with boxes.

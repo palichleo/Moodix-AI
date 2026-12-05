@@ -977,18 +977,6 @@ fieldset {
 .dialog-actions button {
   font-size: var(--size-1);
 }
-#original-dialog header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-#original-image {
-  display: block;
-  width: 100%;
-  height: calc(100% - 50px);
-  object-fit: contain;
-}
 .attachments {
   max-height: 180px;
   overflow: auto;
@@ -1449,78 +1437,7 @@ dialog::backdrop {
   text-align: center;
 }
 
-#original-dialog {
-  height: fit-content;
-  min-height: 0;
-  margin: auto;
-  inset: 0;
-}
-#original-dialog header {
-  height: auto;
-  min-height: 32px;
-  margin-bottom: 15px;
-  font-size: var(--size-1);
-}
-#original-name {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
 /* A creation has no name at the top left (its file is in « Fichier »): the cross stays at the right. */
-#original-close {
-  margin-left: auto;
-}
-.media-details-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(230px, 320px);
-  gap: 20px;
-}
-.media-stage {
-  min-width: 0;
-  display: grid;
-  place-items: center;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  min-height: 240px;
-}
-#original-dialog .media-stage #original-image,
-#original-video {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-height: 73dvh;
-  object-fit: contain;
-}
-#original-video.is-audio {
-  width: calc(100% - 32px);
-  height: 54px;
-}
-.media-information {
-  min-width: 0;
-  max-height: 73dvh;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-#media-metadata dt:first-child {
-  margin-top: 0;
-}
-#media-metadata dd {
-  margin: 0;
-  font-size: var(--size-1);
-  line-height: 1.75;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-}
-#media-error {
-  font-size: var(--size-1);
-  color: var(--warning);
-  line-height: 1.7;
-}
-#media-error:empty {
-  display: none;
-}
 
 @media (max-width: 900px) and (min-width: 641px) {
   body {
@@ -1530,10 +1447,6 @@ dialog::backdrop {
 @media (max-width: 640px) {
   body {
     min-height: 100dvh;
-  }
-  #original-dialog .media-stage #original-image,
-  #original-video {
-    max-height: 50dvh;
   }
 }
 
@@ -2473,26 +2386,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
 }
 
 /* Before/after comparison of an upscale: the source over the result, cut at the pointer. */
-#original-frame {
-  display: contents;
-  --compare-stage-height: 73dvh;
-}
-#original-frame.image-compare {
-  display: block;
-  position: relative;
-  width: min(100%, calc(var(--compare-stage-height) * var(--compare-ratio, 1)));
-  aspect-ratio: var(--compare-ratio, 1);
-}
-#original-dialog .media-stage #original-frame.image-compare #original-image {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-@media (max-width: 640px) {
-  #original-frame {
-    --compare-stage-height: 50dvh;
-  }
-}
 .image-compare {
   position: relative;
   --compare-split: 50%;
@@ -11911,313 +11804,1247 @@ body[data-view='library'] .library-view {
   }
 }
 
-/* ------------------------------------------------------------------ a take opened (phase 4) */
-/* Une prise ouverte (capture 33) : derrière, la page en mise au point ; la prise en grand à son format
-   dans son filet, « PRISE 31 » en haut à gauche ; à côté, un panneau de verre (« PRISE 31 · VIDÉO »,
-   « 2 / 46 », la conversation, le prompt avec Copier, ses lignes en mono, « Plus de détails », puis
-   Télécharger et les actions en icônes) ; ‹ › de part et d'autre ; pas de bouton fermer (Échap, ou un
-   clic à côté). */
+/* ------------------------------------------------------------------ the window of a take (0.6.611) */
+/* La fenêtre d'un média (claude_design, canvas « Moodix — la fenêtre d'un média ») : une scène de 720 × 720 et un
+   panneau de 360 × 720, opaques, de la même matière, 20 px entre eux ; ‹ › dans deux colonnes de 64 px qui font toute
+   la hauteur. Rien ne bouge d'une prise à l'autre. Le tout (1 240 × 720) est réduit dans les mêmes proportions quand la
+   page est plus petite (--media-scale, media-window.mjs). Derrière, la page en mise au point ; pas de bouton fermer. */
 #original-dialog {
-  width: min(1180px, 94vw);
-  max-height: 92dvh;
-  padding: 0 64px;
-  overflow: visible;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  color: #eee8de;
+  font-family: var(--font-ui);
 }
 #original-dialog::backdrop {
   background: transparent;
 }
-#original-dialog > header {
+#original-dialog:focus {
+  outline: none;
+}
+#original-dialog :focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+#original-dialog .media-box {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+  top: 50%;
+  left: 50%;
+  display: grid;
+  grid-template-columns: 64px 6px 720px 20px 360px 6px 64px;
+  width: 1240px;
+  height: 720px;
+  transform: translate(-50%, -50%) scale(var(--media-scale, 1));
 }
-#original-dialog .media-details-layout {
-  grid-template-columns: minmax(0, auto) 360px;
-  justify-content: center;
-  align-items: stretch;
-  gap: 18px;
-}
-#original-dialog .media-stage {
+/* ‹ › (planche F4) : un chevron fin de 30 px, sans boîte ni fond, toute la colonne se clique ; ivoire au survol. Au
+   bout d'une conversation, « Conversation suivante » et son nom sous le chevron. Au bout de tout, rien. */
+#original-dialog .media-step {
   position: relative;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.35);
-  outline: 1px solid rgba(238, 232, 222, 0.16);
-  outline-offset: -1px;
-}
-#original-dialog .media-stage #original-image,
-#original-dialog #original-video {
-  max-height: 80dvh;
-  border-radius: 8px;
-}
-.media-take {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 3;
-  padding: 5px 7px;
-  border-radius: 6px;
-  background: rgba(12, 11, 14, 0.72);
-  color: var(--text-1);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  pointer-events: none;
-}
-#original-dialog .media-information {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  max-height: 80dvh;
-  padding: 22px 22px 18px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 14px;
-  background: rgba(16, 15, 20, 0.84);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
-}
-.media-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0;
-  color: var(--text-2);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-.media-position {
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  letter-spacing: 0.08em;
-}
-.media-conversation {
-  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 720px;
   min-height: 0;
+  margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 14px;
   background: none;
-  color: var(--text-2);
-  font: 400 14px/1.3 var(--font-ui);
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-color: rgba(238, 232, 222, 0.3);
-  text-underline-offset: 3px;
+  color: #85818b;
+  cursor: pointer;
+  transition: color 0.15s ease;
 }
-.media-conversation:hover {
-  color: var(--text-1);
+#original-dialog .media-step.is-prev {
+  grid-column: 1;
 }
-.media-prompt-row {
+#original-dialog .media-step.is-next {
+  grid-column: 7;
+}
+#original-dialog .media-step:not(.is-none):hover {
+  color: #eee8de;
+}
+#original-dialog .media-step > svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+#original-dialog .media-step.is-none {
+  cursor: default;
+}
+#original-dialog .media-step.is-none > svg {
+  visibility: hidden;
+}
+#original-dialog .media-step-note {
+  position: absolute;
+  top: calc(50% + 26px);
+  right: -24px;
+  left: -24px;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.media-prompt {
-  flex: 1 1 auto;
-  margin: 0;
-  color: var(--text-1);
-  font: 400 15px/1.6 var(--font-ui);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-#original-dialog .media-copy {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  border-radius: 8px;
-  color: var(--text-3);
-}
-#original-dialog .media-copy:hover {
-  color: var(--text-1);
-}
-#original-dialog #media-metadata {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  margin: 0;
-}
-#original-dialog #media-metadata dt,
-#original-dialog #media-metadata dd {
-  margin: 0;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(238, 232, 222, 0.07);
-}
-#original-dialog #media-metadata dt {
-  color: var(--text-2);
-  font: 400 13px/1.3 var(--font-ui);
-}
-#original-dialog #media-metadata dd {
-  color: var(--text-1);
-  font: 400 13px/1.3 var(--font-mono);
-  text-align: right;
-  white-space: nowrap;
-}
-/* Several values under one name (the LoRAs of a take): one a line, a long file name cut. */
-#original-dialog #media-metadata dd.media-lines {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.media-more > summary {
-  display: inline-flex;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  color: var(--text-2);
-  font: 400 13px/1 var(--font-ui);
-  list-style: none;
+  color: #85818b;
+  font: 400 11.5px/1.35 var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+}
+#original-dialog .media-step-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: #aaa7af;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+/* La scène : éclairée par la prise elle-même (media-light.mjs, une image opaque faite une fois, tramée), le tramage
+   de la salle par-dessus la lumière ; les barres de la conversation en haut, la prise à son format dans sa zone, la
+   barre des actions en bas. */
+#original-dialog .media-scene {
+  position: relative;
+  grid-column: 3;
+  width: 720px;
+  height: 720px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0f0e12;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.09),
+    0 30px 80px rgba(0, 0, 0, 0.45);
+  isolation: isolate;
+}
+#original-dialog .media-light {
+  position: absolute;
+  top: -108px;
+  left: -108px;
+  width: 936px;
+  height: 936px;
+  pointer-events: none;
+}
+#original-dialog .media-dither {
+  position: absolute;
+  inset: 0;
+  background: url('/assets/tramage-64.png') repeat;
+  opacity: 0.018;
+  pointer-events: none;
+}
+/* Les barres, comme des stories : 3 px, une zone de 18 px, 4 px entre elles ; la plus récente à gauche. Avant la prise
+   montrée : ivoire à 62 % ; elle : ivoire ; après : 38 % ; au survol : 80 %. Au-delà de 24, chacune garde 28 px et la
+   rangée glisse (0,35 s), ses bords s'effacent vers le fond. */
+#original-dialog .media-bars {
+  position: absolute;
+  top: 5px;
+  left: 20px;
+  z-index: 2;
+  width: 680px;
+  height: 18px;
+}
+#original-dialog .media-bars-row {
+  display: flex;
+  gap: 4px;
+  height: 18px;
+}
+#original-dialog .media-bars-take {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
   cursor: pointer;
 }
-.media-more > summary::-webkit-details-marker {
+#original-dialog .media-bars-take:focus-visible {
+  outline-offset: -2px;
+}
+#original-dialog .media-bars-line {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.38);
+  transition: background-color 0.3s ease;
+}
+#original-dialog .media-bars-take.is-before .media-bars-line {
+  background: rgba(238, 232, 222, 0.62);
+}
+#original-dialog .media-bars-take:hover .media-bars-line {
+  background: rgba(238, 232, 222, 0.8);
+}
+#original-dialog .media-bars-take.is-shown .media-bars-line {
+  background: #eee8de;
+}
+/* (0.6.612) La prise en cours (Animer, Refaire, planche Animer) : en tête des barres, le dégradé de Flux de ses quatre
+   couleurs qui glisse ; sa barre arrive en grandissant (0,5 s). Pas une prise où aller : ‹ › la passent. */
+@keyframes media-flux {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 300% 50%;
+  }
+}
+#original-dialog .media-bars-take.is-making {
+  cursor: default;
+  transition:
+    flex-grow 0.5s ease,
+    opacity 0.5s ease;
+}
+#original-dialog .media-bars-take.is-arriving {
+  flex-grow: 0;
+  opacity: 0;
+}
+#original-dialog .media-bars-take.is-making .media-bars-line {
+  background: linear-gradient(
+    120deg,
+    rgb(95, 154, 74),
+    rgb(200, 166, 64),
+    rgb(74, 95, 208),
+    rgb(154, 74, 192),
+    rgb(95, 154, 74)
+  );
+  background-size: 300% 300%;
+  animation: media-flux 3.2s linear infinite;
+}
+:root[data-motion='fige'] #original-dialog .media-bars-take.is-making .media-bars-line {
+  animation-play-state: paused;
+}
+#original-dialog .media-bars.is-sliding {
+  top: 2px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
+}
+#original-dialog .media-bars.is-sliding .media-bars-row {
+  position: relative;
+  display: block;
+  transform: translateX(var(--bars-offset, 0px));
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+#original-dialog .media-bars.is-sliding .media-bars-take {
+  position: absolute;
+  top: 0;
+  left: calc(var(--bar-at, 0) * 32px);
+  width: 28px;
+}
+#original-dialog .media-bars.is-still .media-bars-row {
+  transition: none;
+}
+/* La prise à son format, centrée dans sa zone de 680 × 608, son filet (ivoire à 16 %, coins de 8) et son ombre. */
+#original-dialog .media-zone {
+  position: absolute;
+  top: 28px;
+  left: 20px;
+  z-index: 1;
+  width: 680px;
+  height: 608px;
+}
+#original-dialog .media-frame {
+  position: absolute;
+  top: calc((608px - var(--frame-height, 608px)) / 2);
+  left: calc((680px - var(--frame-width, 680px)) / 2);
+  width: var(--frame-width, 680px);
+  height: var(--frame-height, 608px);
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  isolation: isolate;
+}
+#original-dialog .media-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  pointer-events: none;
+}
+#original-dialog .media-frame.is-video {
+  background: #000;
+}
+#original-dialog .media-frame.is-object {
+  background: #171619;
+}
+#original-dialog .media-scene[data-media='audio'] .media-frame {
   display: none;
 }
-.media-more > summary::after {
+#original-dialog #original-frame {
+  position: absolute;
+  inset: 0;
+}
+#original-dialog #original-image,
+#original-dialog #original-video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  object-fit: cover;
+}
+#original-dialog #original-video {
+  cursor: pointer;
+}
+#original-dialog #original-video.is-audio {
+  display: none;
+}
+/* (0.6.598) Sa miniature tout de suite, l'original par-dessus une fois décodé, en un dixième de seconde ; sans
+   miniature, le dégradé de ses couleurs. */
+#original-dialog .media-frame {
+  --tint-1: #2c2826;
+  --tint-2: #272321;
+  --tint-3: #1e1b1a;
+  --tint-4: #191716;
+}
+#original-dialog .media-frame.is-video {
+  --tint-1: #24272d;
+  --tint-2: #202328;
+  --tint-3: #191b1f;
+  --tint-4: #15171a;
+}
+#original-dialog .media-frame.has-still {
+  background: center / cover no-repeat var(--media-still, none), rgba(0, 0, 0, 0.35);
+}
+#original-dialog .media-frame.is-tinted {
+  background: linear-gradient(to right, var(--tint-3), var(--tint-4));
+}
+#original-dialog .media-frame.is-tinted::before {
   content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1.2px solid currentColor;
-  border-bottom: 1.2px solid currentColor;
-  transform: rotate(45deg) translateY(-2px);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to right, var(--tint-1), var(--tint-2));
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
+  pointer-events: none;
 }
-.media-more[open] > summary::after {
-  transform: rotate(-135deg) translateY(-1px);
+#original-dialog #original-image {
+  transition: opacity 0.1s ease-out;
 }
-#media-more-list {
-  margin: 10px 0 0;
+#original-dialog #original-image.is-coming {
+  opacity: 0;
 }
-#media-more-list dt {
-  margin: 12px 0 4px;
-  color: var(--text-3);
-  font: 400 12px/1.3 var(--font-ui);
+/* Avant / après d'une image agrandie (image-compare.mjs), sur toute la prise. */
+#original-dialog #original-frame.image-compare #original-image {
+  width: 100%;
+  height: 100%;
 }
-#media-more-list dd {
-  margin: 0;
-  color: var(--text-2);
-  font: 400 13px/1.6 var(--font-ui);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* (0.6.613) L'image à 100 % (un double-clic) : à sa taille, là où elle a été pressée ; on s'y déplace en glissant, à la
+   molette ou aux flèches. Ni miniature derrière, ni avant / après, ni œil pendant ce temps. */
+#original-dialog .media-frame.is-zoomed {
+  background: rgb(11, 10, 13);
+  cursor: grab;
 }
-.media-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 8px;
+#original-dialog .media-frame.is-zoomed::before {
+  display: none;
 }
-#original-dialog #media-download {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 38px;
+#original-dialog .media-frame.is-zoomed.is-panning {
+  cursor: grabbing;
+}
+#original-dialog .media-frame.is-zoomed:focus-visible {
+  outline-offset: -2px;
+}
+#original-dialog .media-frame.is-zoomed #original-image {
+  top: 0;
+  left: 0;
+  width: var(--zoom-width);
+  height: var(--zoom-height);
+  max-width: none;
+  object-fit: fill;
+  transform: translate(var(--zoom-x, 0px), var(--zoom-y, 0px));
+}
+#original-dialog .media-frame.is-zoomed :is(.compare-before, .compare-line, .compare-tag, .take-eye) {
+  display: none;
+}
+/* Le lecteur d'une vidéo (take-player.mjs) : un rond de lecture de 56 px en verre au milieu ; en bas, sur un léger
+   dégradé, lecture, avancée, « 00.00 / 05.04 » en mono, son, plein écran. */
+#original-dialog .media-frame .take-player::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 76px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0.38) 55%, rgba(0, 0, 0, 0));
+  pointer-events: none;
+}
+#original-dialog .media-frame .take-player > .take-player-play {
+  width: 56px;
+  height: 56px;
+  border: 0;
+  background: rgba(12, 11, 14, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
+}
+#original-dialog .media-frame .take-player-bar {
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  gap: 6px;
+  height: 30px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+#original-dialog .media-frame .take-player :is(.take-player-small, .take-player-sound, .take-player-whole) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   min-height: 0;
   margin: 0;
-  padding: 0 16px;
-  border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 10px;
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-ui);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #eee8de;
 }
-#original-dialog #media-download svg {
+#original-dialog .media-frame .take-player :is(.take-player-small, .take-player-sound, .take-player-whole) svg {
+  width: 14px;
+  height: 14px;
+}
+#original-dialog .media-frame .take-player-small svg {
+  fill: currentColor;
+  stroke: none;
+}
+#original-dialog .media-frame .take-player-seek::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #eee8de var(--progress), rgba(238, 232, 222, 0.22) var(--progress));
+}
+#original-dialog .media-frame .take-player-seek::-webkit-slider-thumb {
+  margin-top: -3.5px;
+  background: #eee8de;
+}
+#original-dialog .media-frame .take-player-time {
+  font: 400 11.5px/1 var(--font-mono);
+  letter-spacing: 0;
+}
+#original-dialog .media-frame:fullscreen {
+  border-radius: 0;
+  background: #000;
+}
+#original-dialog .media-frame:fullscreen :is(#original-video, #original-image) {
+  object-fit: contain;
+}
+/* Un objet 3D : l'objet sur toute la zone ; « Glissez pour tourner autour » en bas au milieu, Recentrer et Tourner tout
+   seul en petites icônes en bas à droite, « Chargement de l'original » en gris en haut à droite. */
+#original-dialog .media-object {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+#original-dialog .media-object .object-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#original-dialog .media-object .object-viewer:active {
+  cursor: grabbing;
+}
+#original-dialog .media-object .object-viewer:focus-visible {
+  outline-offset: -3px;
+}
+#original-dialog .media-object-tools {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+#original-dialog .media-object-loading {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 6px;
+  background: rgba(12, 11, 14, 0.62);
+  color: #aaa7af;
+  font: 400 12px/1 var(--font-ui);
+}
+#original-dialog .media-object-hint {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: rgba(12, 11, 14, 0.55);
+  color: #aaa7af;
+  font: 400 12.5px/1 var(--font-ui);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+#original-dialog .media-object-hint .media-glyph {
+  width: 13px;
+  height: 13px;
+}
+#original-dialog .media-object-button {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(12, 11, 14, 0.55);
+  color: #d6d2cc;
+  pointer-events: auto;
+}
+#original-dialog .media-object-button:first-of-type {
+  right: 48px;
+}
+#original-dialog .media-object-button:hover:not(:disabled),
+#original-dialog .media-object-button[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.14);
+  color: #eee8de;
+}
+#original-dialog .media-object-button:disabled {
+  opacity: 0.38;
+}
+#original-dialog .media-glyph {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Le petit rond qui se remplit (12 px). */
+#original-dialog .media-ring {
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+}
+#original-dialog .media-ring circle {
+  fill: none;
+  stroke-width: 1.4;
+}
+#original-dialog .media-ring-back {
+  stroke: rgba(238, 232, 222, 0.18);
+}
+#original-dialog .media-ring-front {
+  stroke: #eee8de;
+  stroke-dasharray: 28.9;
+  stroke-dashoffset: calc(28.9 * (1 - var(--ring, 0)));
+  stroke-linecap: round;
+}
+/* Un son : sa forme d'onde sur la scène, sans couleur (ce qui est lu en ivoire, la tête de lecture en trait) ; c'est un
+   curseur : un clic ou un glissé y va, ← → une seconde. */
+#original-dialog .media-wave {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+#original-dialog .media-wave:focus-visible {
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+#original-dialog .media-wave-bars {
+  position: absolute;
+  top: 204px;
+  right: 20px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 200px;
+}
+#original-dialog .media-wave-bar {
+  flex: none;
+  width: 3px;
+  height: var(--level, 18%);
+  border-radius: 1.5px;
+  background: rgba(238, 232, 222, 0.26);
+}
+#original-dialog .media-wave-bar.is-played {
+  background: #eee8de;
+}
+#original-dialog .media-wave-head {
+  position: absolute;
+  top: 192px;
+  left: calc(20px + (100% - 40px) * var(--played, 0));
+  width: 1.5px;
+  height: 224px;
+  background: #eee8de;
+  pointer-events: none;
+}
+/* La barre des actions, sous la prise : 64 px, un fond sombre léger, un trait au-dessus ; son trait à la même hauteur
+   que celui du pied du panneau. */
+#original-dialog .media-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0 14px;
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+  background: rgba(12, 11, 14, 0.35);
+}
+#original-dialog .media-bar.is-sound {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+/* (0.6.612) Ses actions (planches Image, Vidéo) : chacune son icône et son nom, 36 px, coins de 9, liseré ivoire à
+   13 %, fond sombre léger ; au survol, fond ivoire à 10 % et liseré à 26 %. « Refaire » à droite, un peu plus clair.
+   Grisée, elle dit pourquoi au survol ; celle qui fait sa prise montre le petit rond qui se remplit. */
+#original-dialog .media-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  min-width: 0;
+}
+#original-dialog .media-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 13px 0 11px;
+  border: 1px solid rgba(238, 232, 222, 0.13);
+  border-radius: 9px;
+  background: rgba(12, 11, 14, 0.38);
+  color: #e6e1d9;
+  font: 400 13px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+#original-dialog .media-action.is-again {
+  margin-left: auto;
+  background: rgba(238, 232, 222, 0.07);
+  color: #eee8de;
+}
+#original-dialog .media-bar.is-sound .media-action.is-again {
+  justify-self: end;
+  margin-left: 0;
+}
+#original-dialog .media-action:not(.is-off):not(.is-making):hover {
+  border-color: rgba(238, 232, 222, 0.26);
+  background: rgba(238, 232, 222, 0.1);
+}
+#original-dialog .media-action.is-making {
+  border-color: rgba(238, 232, 222, 0.26);
+  cursor: default;
+}
+#original-dialog .media-action.is-off {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+#original-dialog .media-action-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
   width: 15px;
   height: 15px;
 }
-.media-take-actions .output-actions {
-  display: flex;
-  gap: 8px;
+#original-dialog .media-action .media-glyph {
+  display: block;
+}
+#original-dialog .media-action .media-ring {
+  width: 15px;
+  height: 15px;
+}
+#original-dialog .media-action .media-ring circle {
+  stroke-width: 1.3;
+}
+#original-dialog .media-action .media-ring-back {
+  stroke: rgba(238, 232, 222, 0.2);
+}
+#original-dialog .media-sound-time {
+  justify-self: start;
+  color: #eee8de;
+  font: 400 12.5px/1 var(--font-mono);
+  white-space: nowrap;
+}
+#original-dialog .media-sound-total {
+  color: #aaa7af;
+}
+#original-dialog .media-sound-play {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  background: none;
+  border-radius: 50%;
+  background: #eee8de;
+  color: #121116;
 }
-.media-take-actions .output-action {
+#original-dialog .media-sound-play svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+  stroke: none;
+}
+/* Le panneau : 360 × 720, le même fond et le même liseré que la scène, opaque. En haut, la conversation et « PRISE n »
+   dans un cartouche creusé (plus sombre que le panneau : une information ; plus clair : ça se clique). */
+#original-dialog .media-panel {
+  display: flex;
+  grid-column: 5;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 360px;
+  height: 720px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #0f0e12;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.09),
+    0 30px 80px rgba(0, 0, 0, 0.45);
+}
+#original-dialog .media-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 0;
+}
+#original-dialog .media-conversation {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #8b8891;
+  font: 400 13px/1 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+#original-dialog .media-conversation svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+#original-dialog .media-conversation-project {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: #8b8891;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-conversation-slash {
+  flex: none;
+  color: #85818b;
+}
+#original-dialog .media-conversation-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #d6d2cc;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-conversation:hover .media-conversation-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#original-dialog .media-take {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 7px;
+  /* (Darker than the panel: an information, not something to click.) */
+  background: rgb(7, 6, 9);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.07),
+    inset 0 1px 3px rgba(0, 0, 0, 0.6);
+  color: #eee8de;
+  font: 400 14px/1 var(--font-mono);
+  letter-spacing: 0.08em;
+}
+#original-dialog .media-take.is-empty {
+  visibility: hidden;
+}
+#original-dialog .media-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 20px 6px;
+}
+/* Le prompt : 15 px, Copier en haut à droite ; long, replié à 7 lignes qui s'effacent, un rond posé à cheval sur la
+   dernière ligne effacée ; déplié, le rond passe sous le texte et son chevron se retourne. */
+#original-dialog .media-prompt-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 12px;
+}
+#original-dialog .media-prompt-row.is-folded,
+#original-dialog .media-prompt-row.is-open {
+  margin-bottom: 0;
+}
+#original-dialog .media-prompt {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: #eee8de;
+  font: 400 15px/23px var(--font-ui);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#original-dialog .media-prompt-row.is-folded .media-prompt {
+  max-height: 161px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
+}
+#original-dialog .media-copy {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  margin: -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #aaa7af;
+}
+#original-dialog .media-copy:hover {
+  color: #eee8de;
+}
+#original-dialog .media-copy svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.5;
+}
+#original-dialog .media-prompt-fold {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  height: 30px;
+  margin: -18px 0 8px;
+}
+#original-dialog .media-prompt-fold.is-open {
+  margin-top: 6px;
+}
+#original-dialog .media-prompt-more {
   display: grid;
   place-items: center;
+  width: 30px;
+  height: 30px;
   min-height: 0;
+  margin: 0;
   padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  background: transparent;
-  color: var(--text-1);
+  border: 0;
+  border-radius: 50%;
+  background: #17161b;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.5);
+  color: #d6d2cc;
 }
-/* (0.6.240) A clip opened has five actions with « Changer la caméra »: on one line beside « Télécharger », closer
-   to one another, the button a little narrower. */
-.media-take-actions .output-actions {
-  flex-wrap: nowrap;
+#original-dialog .media-prompt-more svg,
+#original-dialog .media-more-toggle svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.5;
+  transform: rotate(90deg);
 }
-.media-take-actions .output-action {
-  flex: none;
+#original-dialog .media-prompt-fold.is-open .media-prompt-more svg,
+#original-dialog .media-more-toggle.is-open svg {
+  transform: rotate(-90deg);
 }
-.media-take-actions .output-actions:has(> .output-action:nth-child(5)) {
-  gap: 4px;
-}
-#original-dialog .media-actions:has(.output-action:nth-child(5)) #media-download {
-  gap: 7px;
-  padding: 0 12px;
-}
-.media-take-actions .output-action > span {
-  display: none;
-}
-.media-take-actions .output-action svg {
+/* Les lignes : 40 px, le nom à gauche en #aaa7af, la valeur à droite sur une ligne (« … », entière dans sa bulle) ; les
+   nombres en mono, les noms en lettres. Rien ne dépasse du panneau, qui ne défile que vers le bas. */
+#original-dialog .media-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 16px;
   margin: 0;
 }
-.media-take-actions .output-action:disabled {
-  opacity: 0.38;
+#original-dialog .media-rows > dt,
+#original-dialog .media-rows > dd {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin: 0;
+  border-top: 1px solid rgba(238, 232, 222, 0.06);
 }
-/* ‹ › on either side. */
-.media-step {
-  position: absolute;
-  top: 50%;
-  z-index: 2;
+#original-dialog .media-rows > dt {
+  color: #aaa7af;
+  font: 400 13.5px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+#original-dialog .media-rows > dd {
+  justify-content: flex-end;
+  min-width: 0;
+  color: #eee8de;
+  font: 400 13.5px/1.2 var(--font-ui);
+  text-align: right;
+}
+#original-dialog .media-rows > dd.media-value {
+  display: block;
+  overflow: hidden;
+  line-height: 39px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-rows .is-mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+#original-dialog .media-rows > dd.has-copy {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#original-dialog .media-rows > dd.has-copy > .media-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-line-copy {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 40px;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #aaa7af;
+}
+#original-dialog .media-line-copy:hover {
+  color: #eee8de;
+}
+#original-dialog .media-line-copy svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+#original-dialog .media-rows > dd.media-lines {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 9px 0;
+}
+#original-dialog .media-rows > dd.media-lines > span {
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog .media-rows > dt.media-text-label {
+  grid-column: 1 / -1;
+  min-height: 0;
+  padding: 12px 0 0;
+}
+#original-dialog .media-rows > dd.media-text {
+  display: block;
+  grid-column: 1 / -1;
+  min-height: 0;
+  padding: 6px 0 12px;
+  border-top: 0;
+  color: #d6d2cc;
+  font: 400 13px/1.55 var(--font-ui);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* La filiation : de petites pastilles (vignette de 24 px, numéro en mono, icône du genre et rôle en gris) qui vont à la
+   ligne ; la ligne grandit en hauteur, jamais en largeur ; un clic ouvre la prise. */
+#original-dialog .media-rows > dd.media-pieces {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 0;
+}
+#original-dialog .media-piece {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 9px 0 3px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(238, 232, 222, 0.05);
+  color: #eee8de;
+  cursor: pointer;
+}
+#original-dialog .media-piece:hover:not(:disabled) {
+  background: rgba(238, 232, 222, 0.1);
+}
+#original-dialog .media-piece:disabled {
+  cursor: default;
+}
+#original-dialog .media-piece-picture {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: rgba(238, 232, 222, 0.06);
+  object-fit: cover;
+}
+#original-dialog .media-piece-number {
+  flex: none;
+  color: #eee8de;
+  font: 400 11.5px/1 var(--font-mono);
+}
+#original-dialog .media-piece-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: #8b8891;
+  font: 400 12px/1 var(--font-ui);
+  white-space: nowrap;
+}
+#original-dialog .media-piece-role > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#original-dialog .media-piece-role svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.5;
+}
+/* (0.6.613) Dans « A donné », la prise en cours (Animer, Refaire) : le dégradé de Flux et le petit rond qui se remplit
+   à la place de sa vignette (planche Animer). */
+#original-dialog .media-piece.is-making {
+  cursor: default;
+}
+#original-dialog .media-piece-flux {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: linear-gradient(
+    120deg,
+    rgb(95, 154, 74),
+    rgb(200, 166, 64),
+    rgb(74, 95, 208),
+    rgb(154, 74, 192),
+    rgb(95, 154, 74)
+  );
+  background-size: 300% 300%;
+  animation: media-flux 3.2s linear infinite;
+}
+:root[data-motion='fige'] #original-dialog .media-piece-flux {
+  animation-play-state: paused;
+}
+#original-dialog .media-piece-flux .media-ring {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}
+#original-dialog .media-piece-flux .media-ring circle {
+  stroke-width: 1.6;
+}
+#original-dialog .media-piece-flux .media-ring-back {
+  stroke: rgba(12, 11, 14, 0.35);
+}
+#original-dialog .media-piece-number:empty {
+  display: none;
+}
+/* « Plus de détails ⌄ », replié. */
+#original-dialog .media-more-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
   height: 40px;
   min-height: 0;
+  margin: 0;
   padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.14);
+  border: 0;
+  border-top: 1px solid rgba(238, 232, 222, 0.06);
+  border-radius: 0;
+  background: none;
+  color: #aaa7af;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+#original-dialog .media-more-toggle:hover {
+  color: #eee8de;
+}
+#original-dialog .media-error {
+  margin: 10px 0 0;
+  color: var(--alert, #e7b76a);
+  font: 400 13px/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+#original-dialog .media-error:empty {
+  display: none;
+}
+/* Le pied du panneau : 64 px, son trait à la même hauteur que celui de la barre des actions de la scène. */
+#original-dialog .media-panel-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0 20px;
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+  background: rgba(12, 11, 14, 0.35);
+}
+#original-dialog .media-download {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(238, 232, 222, 0.16);
   border-radius: 10px;
-  background: rgba(16, 15, 20, 0.7);
-  color: var(--text-1);
-  transform: translateY(-50%);
+  background: rgba(238, 232, 222, 0.06);
+  color: #eee8de;
 }
-.media-step.is-prev {
-  left: 4px;
+#original-dialog .media-download:hover:not(:disabled) {
+  border-color: rgba(238, 232, 222, 0.26);
+  background: rgba(238, 232, 222, 0.1);
 }
-.media-step.is-next {
-  right: 4px;
+#original-dialog .media-download:disabled {
+  opacity: 0.38;
 }
-.media-step.is-prev svg {
-  transform: scaleX(-1);
+#original-dialog .media-download svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.5;
 }
-.media-step svg {
-  width: 16px;
-  height: 16px;
+/* (0.6.613) L'étoile (lilas une fois mise), « J'aime » et « Je n'aime pas » à droite : 34 px, sans liseré ; mis, un
+   fond ivoire à 10 % et le dessin plein. */
+#original-dialog .media-opinions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
 }
-.media-step:hover {
-  border-color: rgba(238, 232, 222, 0.3);
+#original-dialog .media-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #aaa7af;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
-@media (max-width: 900px) {
-  #original-dialog {
-    padding: 0 48px;
+#original-dialog .media-mark:hover {
+  background: rgba(238, 232, 222, 0.06);
+  color: #eee8de;
+}
+#original-dialog .media-mark[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: #eee8de;
+}
+#original-dialog #media-favorite[aria-pressed='true'] {
+  color: #d0cadd;
+}
+#original-dialog .media-mark svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog .media-mark[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog .media-bars-row,
+  #original-dialog .media-bars-line,
+  #original-dialog .media-bars-take,
+  #original-dialog #original-image,
+  #original-dialog .media-step {
+    transition: none !important;
   }
-  #original-dialog .media-details-layout {
-    grid-template-columns: 1fr;
+  #original-dialog .media-bars-take.is-making .media-bars-line,
+  #original-dialog .media-piece-flux {
+    animation: none;
   }
 }
-/* The head on one line of text; a long prompt scrolls in its place, the panel keeps its foot. */
+/* The head of the Archives on one line of text. */
 .library-head {
   align-items: baseline;
 }
 #library-view .library-kinds {
   align-self: center;
-}
-#original-dialog .media-information {
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 /* In the column of the page, nothing shrinks: the sheet makes it scroll (a row of pills, which
    scrolls sideways, was crushed to nothing by a long sheet). */
@@ -12806,18 +13633,15 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   padding: 0;
   border: 0;
 }
-#original-dialog:focus { outline: none; }
 /* The actions on a take (claude_design/icones-actions): drawn at 18 px in a button of 34 px with
    corners of 8 over a take and in the panel of a take opened; 46 px with corners of 10 under the
    screen of the Studio. */
-#messages .output-action,
-.media-take-actions .output-action {
+#messages .output-action {
   width: 34px;
   height: 34px;
   border-radius: 8px;
 }
 #messages .output-action svg,
-.media-take-actions .output-action svg,
 #studio-view .studio-actionbar .output-action svg {
   width: 18px;
   height: 18px;
@@ -13329,103 +14153,6 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   overflow-y: auto;
 }
 
-/* A take opened (16/11). The prompt whole: the panel scrolls, never the prompt cut. */
-#original-dialog .media-information > * {
-  flex-shrink: 0;
-}
-/* (17/11) Its actions stay at the foot of its panel, never scrolled away: what is above passes
-   under them, blurred as it nears them. The prompt takes the room that is left (three lines at
-   least, its own height when it is shorter): cut, it fades into a blur where a round arrow
-   shows it whole; the panel scrolls then, the actions still at its foot. */
-#original-dialog .media-information {
-  padding-bottom: 0;
-}
-#original-dialog .media-information > .media-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin: auto -22px 0;
-  padding: 12px 22px 18px;
-  border-radius: 0 0 14px 14px;
-  background: rgba(16, 15, 20, 0.82);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-}
-#original-dialog .media-information > .media-actions::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: 28px;
-  background: linear-gradient(to bottom, rgba(16, 15, 20, 0), rgba(16, 15, 20, 0.82));
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000);
-  mask-image: linear-gradient(to bottom, transparent, #000);
-  pointer-events: none;
-}
-/* The last line above the actions keeps clear of their blur when nothing scrolls. */
-#original-dialog .media-information > .media-more {
-  margin-bottom: 14px;
-}
-#original-dialog .media-information > .media-prompt-row {
-  position: relative;
-  flex: 0 1 auto;
-  min-height: min(72px, var(--prompt-height, 72px));
-  overflow: hidden;
-}
-#original-dialog .media-information > .media-prompt-row.is-open {
-  flex-shrink: 0;
-  padding-bottom: 38px;
-}
-#original-dialog .media-prompt-row.is-cut::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 68px;
-  background: linear-gradient(to bottom, rgba(16, 15, 20, 0), rgba(16, 15, 20, 0.9));
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 75%);
-  mask-image: linear-gradient(to bottom, transparent, #000 75%);
-  pointer-events: none;
-}
-#original-dialog .media-prompt-more {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-  margin: 0 0 0 -15px;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 50%;
-  background: rgba(24, 23, 29, 0.86);
-  color: var(--text-1);
-}
-#original-dialog .media-prompt-more:hover {
-  border-color: rgba(238, 232, 222, 0.42);
-}
-#original-dialog .media-prompt-more svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transform: rotate(90deg);
-}
-#original-dialog .media-prompt-row.is-open .media-prompt-more svg {
-  transform: rotate(-90deg);
-}
 /* Its player: none of the browser's controls. The round ▶ in the middle of the picture; at its
    foot, a fine line of progress in the accent, the time in mono (« 02.00 / 06.04 »), the sound.
    (0.6.97) The player of every clip of the page (take-player.mjs): a card of the chat, the screen
@@ -13657,12 +14384,6 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   gap: 4px;
   padding-left: 12px;
 }
-#original-dialog #original-video:not(.is-audio) {
-  cursor: pointer;
-}
-#original-dialog #original-video.is-audio {
-  display: none;
-}
 
 /* The sheet of the Pellicule (16/11): its rows go to the right edge, their height growing so that
    the takes fill the line, each at its format; the last row of a day keeps 232 px (0.6.567; 196 px before:
@@ -13741,15 +14462,13 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
    its top left to its bottom right (`--tint-1` to `--tint-4`, the means of the quarters of its thumbnail, library.mjs),
    else a dark one of its kind, under the grain of the room (room.mjs), never over the picture: the picture covers both
    once it is decoded, in a tenth of a second. A sheet that waits for its takes has the same tiles, empty and still. */
-#library-view .library-tile,
-#original-dialog .media-stage {
+#library-view .library-tile {
   --tint-1: #2c2826;
   --tint-2: #272321;
   --tint-3: #1e1b1a;
   --tint-4: #191716;
 }
-#library-view .library-tile[data-media='video'],
-#original-dialog .media-stage.is-video {
+#library-view .library-tile[data-media='video'] {
   --tint-1: #24272d;
   --tint-2: #202328;
   --tint-3: #191b1f;
@@ -13761,36 +14480,30 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
   --tint-3: #141416;
   --tint-4: #141416;
 }
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick,
-#original-dialog .media-stage.is-tinted {
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick {
   isolation: isolate;
   background: linear-gradient(to right, var(--tint-3), var(--tint-4));
 }
 #library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before,
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after,
-#original-dialog .media-stage.is-tinted::before,
-#original-dialog .media-stage.is-tinted::after {
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
 }
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before,
-#original-dialog .media-stage.is-tinted::before {
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before {
   background: linear-gradient(to right, var(--tint-1), var(--tint-2));
   -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
   mask-image: linear-gradient(to bottom, #000, transparent);
 }
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after,
-#original-dialog .media-stage.is-tinted::after {
+#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after {
   background-image: var(--grain-image, none);
   background-size: 256px 256px;
   opacity: var(--grain-opacity, 0.2);
   mix-blend-mode: var(--grain-blend, overlay);
 }
-:root[data-grain='aucun'] #library-view #library-grid .library-pick::after,
-:root[data-grain='aucun'] #original-dialog .media-stage.is-tinted::after {
+:root[data-grain='aucun'] #library-view #library-grid .library-pick::after {
   display: none;
 }
 #library-view #library-grid .library-pick > img {
@@ -13800,64 +14513,12 @@ body:has(#settings[data-tab='interface'][open]) :is(#top, .workspace) {
 #library-view #library-grid .library-pick > img.is-shown {
   opacity: 1;
 }
-/* (0.6.598) The window of a take: its thumbnail at once, the picture of its stage (the browser holds it since the
-   Archives showed it), or the gradient above; its original over it once the window is open and it is decoded. */
-#original-dialog .media-stage {
-  isolation: isolate;
-}
-#original-dialog .media-stage.has-still {
-  background: center / cover no-repeat var(--media-still, none), rgba(0, 0, 0, 0.35);
-}
-#original-dialog .media-stage #original-image {
-  transition: opacity 0.1s ease-out;
-}
-#original-dialog .media-stage #original-image.is-coming {
-  opacity: 0;
-}
 @media (prefers-reduced-motion: reduce) {
-  #library-view #library-grid .library-pick > img,
-  #original-dialog .media-stage #original-image {
+  #library-view #library-grid .library-pick > img {
     transition: none;
   }
 }
 
-/* The stage hugs the take at its format (16/11): as large as the window allows, no band above or
-   under it, « PRISE n » on its corner; the panel is as high as the take (560 px at least) and its
-   own content scrolls. */
-#original-dialog .media-stage {
-  --stage-room: calc(min(1180px, 94vw) - 128px - 378px);
-  display: block;
-  align-self: center;
-  width: min(var(--stage-room), calc(80dvh * var(--media-ratio, 1)));
-  min-height: 0;
-  aspect-ratio: var(--media-ratio, 1);
-  overflow: hidden;
-}
-#original-dialog .media-stage > #original-video,
-#original-dialog .media-stage #original-frame,
-#original-dialog .media-stage #original-image {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  object-fit: cover;
-}
-#original-dialog .media-stage.is-audio {
-  width: min(var(--stage-room), 640px);
-  aspect-ratio: auto;
-}
-@media (min-width: 901px) {
-  #original-dialog .media-information {
-    contain: size;
-    min-height: min(560px, 80dvh);
-  }
-}
-@media (max-width: 900px) {
-  #original-dialog .media-stage {
-    --stage-room: calc(94vw - 96px);
-    justify-self: center;
-    width: min(var(--stage-room), calc(50dvh * var(--media-ratio, 1)));
-  }
-}
 /* Its menu « Projet » goes past the foot of the window rather than being cut by it. */
 #conversation-dialog:has(.project-picker-menu:not([hidden])) {
   overflow: visible;
@@ -24771,30 +25432,6 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   #bobine-view .montage-transport :is(.montage-step, .montage-tool) {
     width: 28px;
   }
-}
-/* (0.6.528) Objets 3D: the object in the window of its take, on the whole stage (capture 2a of objets-3d-30-11),
-   turned by the pointer. Nothing moves by itself: the viewer draws only when it is turned. */
-#original-dialog .media-stage.is-object {
-  background: radial-gradient(ellipse at 50% 58%, #2a2727, #141416 72%);
-}
-#original-dialog .media-stage .media-object {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-}
-#original-dialog .media-stage .object-viewer {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-  touch-action: none;
-}
-#original-dialog .media-stage .object-viewer:active {
-  cursor: grabbing;
-}
-#original-dialog .media-stage .object-viewer:focus-visible {
-  outline: 1px solid rgba(238, 232, 222, 0.4);
-  outline-offset: -2px;
 }
 /* (0.6.528) An object in 3D among « Prises » of the Bobine: there, greyed (its reason in its bubble), never laid. */
 .montage-take.is-refused {

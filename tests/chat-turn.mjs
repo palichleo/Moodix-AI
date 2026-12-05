@@ -1357,9 +1357,9 @@ test('the message a button of a take writes is not one to edit nor to send again
   // As runOutputAction writes it today: by the number of the take, by its run when it has none,
   // the second output of a run.
   for (const [record, index, action, words] of [
-    [take(), 0, 'upscale', 'Agrandir et affiner la prise 4.'],
+    [take(), 0, 'upscale', 'Upscale de la prise 4.'],
     [take(), 0, 'interpolate', 'Interpoler la prise 4 pour une vidéo plus fluide.'],
-    [take({ outputs: [{}, {}] }), 1, 'upscale', `Agrandir et affiner la sortie ${VIDEO} (sortie 2).`],
+    [take({ outputs: [{}, {}] }), 1, 'upscale', `Upscale de la sortie ${VIDEO} (sortie 2).`],
     [take({ outputs: [{}] }), 0, 'interpolate', `Interpoler la sortie ${VIDEO} pour une vidéo plus fluide.`],
   ]) {
     const acted = page({ state: { conversationId: ID, messages: exchange() }, routes: actionRoutes, requestTool: async () => made() });

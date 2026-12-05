@@ -12017,6 +12017,9 @@ export function setupStudio({
     show,
     // (0.6.240) « Changer la caméra » of a take, asked from the Chat or the Archives.
     refilm: record => actionsOf(record).find(action => action.id === 'refilm')?.run(),
+    // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
+    // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
+    turn: record => actFromAfar(record, 'reangle'),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

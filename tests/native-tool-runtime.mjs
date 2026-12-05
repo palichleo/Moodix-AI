@@ -1136,3 +1136,160 @@ test('the tab of a page is heard only once its key is checked (0.6.87)', async (
   assert.ok(heard > key, 'runtime.seen after it');
   assert.equal(source.split('runtime.seen(').length - 1, 1, 'and only there');
 });
+
+test('(0.6.612) « Refaire »: the same creation from its own record, a new seed, the take it comes from', async () => {
+  const workflow = {
+    schemaVersion: 1,
+    id: 'image',
+    name: 'Krea 2',
+    description: '',
+    digest: 'a'.repeat(64),
+    mediaType: 'image',
+    pipeline: 'krea2',
+    enabled: true,
+    ready: true,
+    parameters: {
+      prompt: { policy: 'model', type: 'string' },
+      seed: { policy: 'random', type: 'integer' },
+      steps: { policy: 'fixed', value: 4, type: 'integer' },
+    },
+    references: [],
+  };
+  const first = 'b2222222-2222-4222-8222-222222222222',
+    other = 'c3333333-3333-4333-8333-333333333333';
+  const made = (more = {}) => ({
+    id: first,
+    conversationId: id,
+    provider: 'native',
+    workflowId: 'image',
+    workflowName: 'Krea 2',
+    prompt: 'un phare dans la brume',
+    createdAt: '2026-12-05T10:00:00Z',
+    parameters: {
+      seed: 42,
+      width: 1344,
+      height: 768,
+      pipeline: 'krea2',
+      replay_args: { workflow_id: 'image', prompt: 'un phare dans la brume', seed: 42 },
+      user_overrides: { steps: 6, seed: 42 },
+      styles: [{ name: 'brume.safetensors', strength: 0.7 }],
+      camera: { move: 'angle:front_right:level:medium', speed: 'normal' },
+    },
+    outputs: [{ source: { filename: 'phare.png', subfolder: '', type: 'output' }, take: 7 }],
+    ...more,
+  });
+  let record = made(),
+    readable = true;
+  const prepared = [],
+    saved = [];
+  const engine = {
+    busy: false,
+    state: 'ready',
+    stop: async () => (engine.state = 'stopped'),
+    start: async () => (engine.state = 'ready'),
+  };
+  const runtime = new ToolRuntime({
+    engine,
+    catalog: {
+      list: async () => [workflow],
+      read: async () => {
+        if (!readable) throw new Error('Workflow introuvable.');
+        return workflow;
+      },
+      prepare: async (_id, args, options) => {
+        prepared.push({ args: structuredClone(args), options: structuredClone(options) });
+        return {
+          workflow,
+          job: {
+            schemaVersion: 1,
+            id: other,
+            pipeline: 'krea2',
+            mediaType: 'image',
+            workflowId: 'image',
+            workflowDigest: workflow.digest,
+            parameters: { prompt: args.prompt, seed: 777, width: 1344, height: 768, steps: 6 },
+            components: {},
+            loras: [],
+            references: [],
+          },
+          outputNodes: [],
+        };
+      },
+    },
+    gallery: {
+      get: async (conversation, run) => {
+        if (conversation !== id || run !== first) throw Object.assign(new Error('Introuvable.'), { status: 404 });
+        return structuredClone(record);
+      },
+      put: async kept => (saved.push(kept), kept),
+    },
+    getConfig: () => ({ enabled: true, autoAllow: false, maxIterations: 5, baseUrl: 'native' }),
+    engineConfig: () => ({}),
+    clientFactory: () => ({
+      status: async () => ({ idle: true }),
+      preflight: async () => {},
+      run: async () => ({ outputs: [{ filename: 'phare2.png', subfolder: '', type: 'output' }] }),
+      free: async () => {},
+    }),
+  });
+  const proposal = await runtime.remake({ conversationId: id, id: first });
+  // Its own arguments and what the user had changed on it, its size, its LoRA, its angle: all but its seed.
+  const [{ args, options }] = prepared;
+  assert.deepEqual(args, { workflow_id: 'image', prompt: 'un phare dans la brume' });
+  assert.deepEqual(
+    [options.seed, options.overrides, options.aspect],
+    [undefined, { steps: 6 }, { width: 1344, height: 768 }],
+  );
+  assert.equal(proposal.tool, 'create_image');
+  assert.deepEqual(JSON.parse(proposal.call.function.arguments), {
+    prompt: 'un phare dans la brume',
+    remake: { output: first },
+  });
+  assert.deepEqual(proposal.styles, [{ name: 'brume.safetensors', strength: 0.7 }]);
+  assert.equal(proposal.camera.move, 'angle:front_right:level:medium');
+  await runtime.execute({ requestId: proposal.requestId, permission: 'once' });
+  await runtime.finished;
+  assert.equal(runtime.status().state, 'done', runtime.status().error);
+  const again = saved.at(-1).parameters;
+  // A new seed, the same settings, and the take it was made again from (« A donné : Refaite »).
+  assert.deepEqual([again.seed, again.seed_given], [777, undefined]);
+  assert.deepEqual(again.remade_from, { output_id: first });
+  assert.deepEqual(again.replay_args, { workflow_id: 'image', prompt: 'un phare dans la brume' });
+  assert.deepEqual(again.user_overrides, { steps: 6 });
+  // What cannot be made again says why, in the words of its button (public/take-remake.mjs).
+  const refused = async (change, words) => {
+    record = made(change);
+    await assert.rejects(runtime.remake({ conversationId: id, id: first }), { message: words });
+  };
+  await refused({ provider: 'comfyui' }, 'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.');
+  await refused(
+    { parameters: { ...made().parameters, replay_args: undefined } },
+    'Cette prise est trop ancienne : ses réglages n’ont pas tous été gardés.',
+  );
+  await refused(
+    { parameters: { ...made().parameters, maquette: true } },
+    'Refaites-la dans le Studio : la maquette qui l’a guidée se dessine là.',
+  );
+  await refused({ outputs: [{ removed: true }] }, 'Cette prise n’est plus là.');
+  record = made();
+  readable = false;
+  await assert.rejects(runtime.remake({ conversationId: id, id: first }), {
+    message: 'Krea 2 n’est plus là : cette prise ne peut pas être refaite.',
+  });
+  await assert.rejects(runtime.remake({ conversationId: id, id: 'rien' }), { message: 'Prise invalide.' });
+  // A model never asks it: « remake » is the window's alone.
+  readable = true;
+  await assert.rejects(
+    runtime.request(
+      [
+        {
+          id: 'call',
+          type: 'function',
+          function: { name: 'create_image', arguments: JSON.stringify({ remake: { output: first } }) },
+        },
+      ],
+      { conversationId: id, turnId: id, messages: [{ role: 'user', content: 'refais-la' }] },
+    ),
+    { message: 'Refaire se fait depuis la fenêtre d’une prise.' },
+  );
+});

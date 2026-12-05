@@ -169,7 +169,9 @@ test('the camera is taken by LTX 2.5, Wan 2.2 and MiniMax H3 for a new video; th
   for (const family of CAMERA_FAMILIES) assert.equal(JSON.parse(await readFile(new URL(`../runner/families/${family}.json`, import.meta.url), 'utf8')).mediaType ?? 'video', 'video', family);
   // One table: the page is served it, the server and the Studio import it, neither writes a sentence of its own.
   assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera\.mjs', \['camera\.mjs',/);
-  for (const name of ['../lib/tool-runtime.mjs', '../lib/tool-catalog.mjs', '../public/studio.mjs', '../public/assets-ui.mjs']) {
+  // (0.6.611) The window of a take says its camera in media-details.mjs.
+  const readers = ['../lib/tool-runtime.mjs', '../lib/tool-catalog.mjs', '../public/studio.mjs'];
+  for (const name of [...readers, '../public/media-details.mjs']) {
     const text = await readFile(new URL(name, import.meta.url), 'utf8');
     assert.match(text, /from '(\.\.\/public|\.)\/camera\.mjs'/, name);
     // (In a string of its code: its comments speak of the camera too.)

@@ -46,9 +46,18 @@ export function stillClip(video) {
 /**
  * `onExpand`: « Voir en grand » at the end of the bar (a card: the take in its window). `label`:
  * the name of the player for a screen reader (« Lecteur · PRISE 12 »); `what`: what its line is
- * the position in (« la prise », « la vidéo »).
+ * the position in (« la prise », « la vidéo »). (0.6.611, the window of a take) `inline`: a ▶ at the start of the bar
+ * too; `fullscreen()`: the element shown in full screen by a button at the end of the bar.
  */
-export function setupTakePlayer({ host, node, onExpand = null, label = '', what = 'la prise' }) {
+export function setupTakePlayer({
+  host,
+  node,
+  onExpand = null,
+  label = '',
+  what = 'la prise',
+  inline = false,
+  fullscreen = null,
+}) {
   if (!host) return { attach() {}, detach() {}, toggle: () => false, element: null };
   const symbol = name => {
     const page = globalThis.document;
@@ -78,6 +87,19 @@ export function setupTakePlayer({ host, node, onExpand = null, label = '', what 
     expand.title = 'Voir en grand : la prise dans sa fenêtre, avec ses détails';
     bar.append(expand);
     host.classList.add('has-expand');
+  }
+  // (0.6.611) The ▶ of the bar, and the full screen (the window of a take: claude_design, planche Vidéo 9:16).
+  const small = inline ? node('button', 'take-player-small') : null,
+    whole = fullscreen ? node('button', 'take-player-whole') : null;
+  if (small) {
+    small.type = 'button';
+    small.append(symbol('play'));
+    bar.prepend(small);
+  }
+  if (whole) {
+    whole.type = 'button';
+    whole.append(symbol('fullscreen'));
+    bar.append(whole);
   }
   host.replaceChildren(play, bar);
   host.setAttribute?.('role', 'group');
@@ -118,6 +140,25 @@ export function setupTakePlayer({ host, node, onExpand = null, label = '', what 
     sound.setAttribute('aria-pressed', String(Boolean(media.muted)));
     sound.setAttribute('aria-label', media.muted ? 'Remettre le son' : 'Couper le son');
     sound.title = media.muted ? 'Remettre le son' : 'Couper le son';
+    if (small) {
+      const said = playing ? 'Mettre en pause' : 'Lire';
+      if (small.dataset.shows !== said) {
+        small.replaceChildren(symbol(playing ? 'pause' : 'play'));
+        small.dataset.shows = said;
+      }
+      small.setAttribute('aria-label', said);
+      small.title = said;
+    }
+    if (whole) {
+      const full = Boolean(globalThis.document?.fullscreenElement),
+        said = full ? 'Quitter le plein écran' : 'Plein écran';
+      if (whole.dataset.shows !== said) {
+        whole.replaceChildren(symbol(full ? 'fullscreen-exit' : 'fullscreen'));
+        whole.dataset.shows = said;
+      }
+      whole.setAttribute('aria-label', said);
+      whole.title = said;
+    }
   }
   /** Plays what is shown, or pauses it; false with nothing to play. */
   const toggle = () => {
@@ -127,6 +168,16 @@ export function setupTakePlayer({ host, node, onExpand = null, label = '', what 
     return true;
   };
   play.onclick = toggle;
+  if (small) small.onclick = toggle;
+  if (whole) {
+    // (0.6.611) The frame of the clip in full screen, with these controls over it; pressed again, back.
+    whole.onclick = () => {
+      const page = globalThis.document;
+      if (page?.fullscreenElement) void page.exitFullscreen?.()?.catch?.(() => {});
+      else void fullscreen()?.requestFullscreen?.()?.catch?.(() => {});
+    };
+    globalThis.document?.addEventListener?.('fullscreenchange', () => paint());
+  }
   sound.onclick = () => {
     if (!media) return;
     media.muted = !media.muted;
@@ -214,6 +265,12 @@ export function setupTakePlayer({ host, node, onExpand = null, label = '', what 
       play.classList.remove('is-playing');
       play.setAttribute('aria-label', 'Lire');
       play.title = 'Lire';
+      if (small && small.dataset.shows !== 'Lire') {
+        small.replaceChildren(symbol('play'));
+        small.dataset.shows = 'Lire';
+        small.setAttribute('aria-label', 'Lire');
+        small.title = 'Lire';
+      }
       host.hidden = true;
     },
   };
