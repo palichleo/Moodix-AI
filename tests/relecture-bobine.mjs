@@ -278,3 +278,15 @@ test('(relecture F4) the sheet stays inside the window when what it shows grows 
   assert.ok(Number.isFinite(top), 'placed');
   assert.ok(top + 542 <= 675, `inside the window (bottom ${top + 542})`);
 });
+
+/** Bytes that look like nothing, always the same (SHA-256 in counter mode). */
+function noise(size) {
+  const parts = [];
+  for (let n = 0, made = 0; made < size; n++, made += 32) parts.push(createHash('sha256').update(String(n)).digest());
+  return Buffer.concat(parts).subarray(0, size);
+}
+
+test('(relecture V1) bytes that are no sound are not read as an MP3 of several seconds', async () => {
+  const { soundInfo } = await import('../lib/voice.mjs');
+  assert.throws(() => soundInfo(noise(5 * 1024 * 1024)), error => error.status === 415);
+});
