@@ -633,7 +633,7 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
   const token = placeOf('hf-token'),
     engine = placeOf('engine-path');
   assert.deepEqual([token.path, engine.path], [
-    'Paramètres › Modèles › Fichiers',
+    'Paramètres › Modèles › Ajouter un modèle',
     'Paramètres › Application › Ordinateur et moteurs',
   ]);
   // (0.6.650) llama.cpp to install: the engine of the chat and the dictation send there, where its line is.

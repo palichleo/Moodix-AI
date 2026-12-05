@@ -3228,7 +3228,7 @@ export function setupMontage({
           const account =
             `${name} demande un compte Hugging Face : acceptez sa licence${offer.page ? ' sur ' + offer.page : ''} ` +
             'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-            'puis enregistrez votre jeton dans Paramètres › Modèles › Fichiers.';
+            'puis enregistrez votre jeton dans Paramètres › Modèles › Ajouter un modèle.';
           // (0.6.479) Greyed, its bubble says why, as in the Studio and on the card of the chat (not its licences). The
           // engine its button counts is said once the token is there: with it, the line took seven lines at 1440 × 900,
           // and the card of « À créer » could not be seen whole any more.

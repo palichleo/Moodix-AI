@@ -148,7 +148,7 @@ export function missingFileCard({
     `${request.workflowName || 'Ce modèle'} demande un compte Hugging Face : acceptez la licence` +
     `${missing.page ? ' sur ' + missing.page : ''} avec ce compte, ` +
     'créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-    'puis enregistrez votre jeton dans Paramètres › Modèles › Fichiers.';
+    'puis enregistrez votre jeton dans Paramètres › Modèles › Ajouter un modèle.';
 
   function button(className, text, onclick, glyph) {
     const element = node('button', className);
@@ -346,7 +346,10 @@ export function missingFileCard({
     card.remove();
     host.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
   }
-  /** (0.6.479) A token saved in Paramètres › Modèles › Fichiers (app.js, saveToken): « Télécharger » comes back. */
+  /**
+   * (0.6.479) A token saved in Paramètres › Modèles › Ajouter un modèle (app.js, saveToken): « Télécharger » comes
+   * back.
+   */
   function tokenSaved(event) {
     if (gone || card.isConnected === false)
       return globalThis.document?.removeEventListener?.('moodix:token', tokenSaved);

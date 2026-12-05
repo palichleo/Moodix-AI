@@ -245,7 +245,8 @@ test('(0.6.601) the pieces of the home as they are ready, usable before the Stud
     "interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);",
     "piecesReady(...(state.setupOpen ? PIECES : ['barre', 'capsule']));",
     'await projectUI.refresh()',
-    'await workflowsUI.refresh();',
+    // (0.6.680) Without the table of the page « Modèles », read when the settings open.
+    'await workflowsUI.refresh({ table: false });',
     "piecesReady('fil', 'saisie');",
     'void recentReady();',
     'void firstScreens();',

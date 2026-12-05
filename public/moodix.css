@@ -28969,3 +28969,765 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   width: 100%;
   margin-bottom: 12px;
 }
+
+
+/* ------------------------------------------------------------------ Paramètres › Modèles (0.6.680-0.6.683) */
+/* (Maquette du 05/12, planches « Modèles », « Krea 2 », « LTX », « Localiser mes modèles », « Ajouter un modèle ».)
+   Le tableau des usages : une ligne par chose que Moodix sait faire, PAR DÉFAUT (une pastille pleine) et AUSSI (des
+   pastilles au liseré fin) ; une pastille se glisse sur la case PAR DÉFAUT d'une ligne. La page d'un modèle : le
+   grand bloc « Proposé à Moodix AI » au liseré d'accent, puis ses réglages sur une ligne et ses fichiers. Tout vient
+   de la salle : l'ivoire, l'accent, ses gris ; rien n'est écrit en dur. Sous 760 px de haut, tout se resserre. */
+#settings {
+  --mx-rule: var(--set-rule, color-mix(in srgb, var(--ivory) 6%, transparent));
+  --mx-edge: var(--set-button, color-mix(in srgb, var(--ivory) 14%, transparent));
+  --mx-well: var(--set-well, color-mix(in srgb, var(--room-bg) 60%, transparent));
+  --mx-pick: var(--set-pick, color-mix(in srgb, var(--ivory) 7%, transparent));
+  --mx-row: 41px;
+  --mx-line: var(--set-row, 44px);
+  --mx-group: var(--set-group, 16px);
+  --mx-step: 58px;
+  --mx-purpose: 50px;
+  --mx-zone: 118px;
+}
+#settings .mx-card {
+  margin: 0;
+  padding: 2px 16px;
+  border-radius: 12px;
+  background: var(--mx-well);
+  box-shadow: inset 0 0 0 1px var(--mx-rule);
+}
+#settings .mx-group-title {
+  height: 22px;
+  margin: var(--mx-group) 4px 6px;
+  padding: 0;
+  color: var(--text-2);
+  font: 400 var(--size-label, 10.5px) / 22px var(--font-mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+#settings .mx-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--mx-edge);
+  color: var(--text-1);
+  font: 400 12.5px/1 var(--font-ui);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#settings .mx-btn:hover:not(:disabled) {
+  background: var(--mx-pick);
+}
+#settings .mx-btn.is-accent {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+  font-weight: 500;
+}
+#settings .mx-btn.is-text {
+  padding: 0 6px;
+  box-shadow: none;
+  color: var(--text-2);
+}
+#settings .mx-btn.is-text:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-1);
+}
+#settings .mx-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+#settings .mx-btn svg {
+  width: 14px;
+  height: 14px;
+}
+#settings :is(.mx-btn, .mx-chip, .mx-help, .mx-switch input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#settings .mx-badge {
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
+  color: var(--text-2);
+  font: 400 var(--size-label) / 1.3 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+#settings .mx-badge.is-accent {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--accent);
+}
+
+/* Le tableau. */
+#settings #workflow-list {
+  display: block;
+}
+#settings .mx-head,
+#settings .mx-row {
+  display: grid;
+  grid-template-columns: 208px 196px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+}
+#settings .mx-head {
+  height: 28px;
+  border-bottom: 1px solid var(--mx-rule);
+  color: var(--text-3);
+  font: 400 var(--size-label) / 1 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .mx-head-default {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#settings .mx-help {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: var(--text-4);
+  font: 400 12px/1 var(--font-ui);
+  letter-spacing: 0;
+  cursor: help;
+}
+#settings .mx-help:hover {
+  color: var(--text-2);
+}
+#settings .mx-row {
+  position: relative;
+  min-height: var(--mx-row);
+  border-top: 1px solid var(--mx-rule);
+}
+/* (0.6.683) Un modèle d'un compte : son compte et son prix (un choix quand deux comptes le donnent), « À savoir ». */
+#settings .mx-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#settings .mx-group-head .mx-btn {
+  height: 22px;
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#settings .mx-price {
+  color: var(--text-1);
+  font: 400 12.5px/1 var(--font-mono);
+  white-space: nowrap;
+}
+#settings .mx-radio {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+#settings .mx-radio:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#settings .mx-know {
+  margin: 0;
+  padding: 10px 0 10px 18px;
+  color: var(--text-2);
+  font: 400 12.5px/1.6 var(--font-ui);
+}
+#settings .mx-know li::marker {
+  color: var(--accent);
+}
+#settings .mx-know-more {
+  color: var(--text-3);
+  cursor: help;
+}
+#settings .model-add-list .mx-card {
+  position: relative;
+}
+#settings .mx-add-chips {
+  padding: 2px 0 12px;
+}
+/* « + n » : les pastilles qui ne tiennent pas dans AUSSI, dans une liste sous la ligne. */
+#settings .mx-more-list {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% - 4px);
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 420px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--room-menu);
+  box-shadow: inset 0 0 0 1px var(--mx-edge), 0 12px 30px color-mix(in srgb, var(--room-bg) 70%, transparent);
+}
+#settings .mx-more-list[hidden] {
+  display: none;
+}
+#settings .mx-head + .mx-row {
+  border-top: 0;
+}
+#settings .mx-usage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text-1);
+  font: 400 14px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+#settings .mx-usage svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-2);
+}
+#settings .mx-row[data-off] :is(.mx-usage, .mx-usage svg) {
+  color: var(--text-4);
+}
+#settings .mx-none {
+  color: var(--text-4);
+  font-size: 12.5px;
+}
+#settings .mx-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 34px;
+  overflow: hidden;
+}
+#settings .mx-chips.mx-wrap {
+  flex-wrap: wrap;
+  padding: 2px 0 12px;
+  overflow: visible;
+}
+#settings .mx-default {
+  margin: 0 -4px;
+  padding: 0 4px;
+  border-radius: 9px;
+  transition: background 0.15s, opacity 0.15s;
+}
+#settings .mx-default[data-dragging='true']:not([data-refused]) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#settings .mx-default[data-refused] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+#settings .mx-default[data-over] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+#settings .mx-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  color: var(--text-2);
+  font: 400 12.5px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+#settings .mx-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings .mx-chip:hover {
+  background: color-mix(in srgb, var(--ivory) 6%, transparent);
+  color: var(--text-1);
+}
+#settings .mx-chip[data-default] {
+  background: color-mix(in srgb, var(--ivory) 14%, transparent);
+  box-shadow: none;
+  color: var(--text-1);
+}
+/* Choisi par vous : un trait d'accent sous la pastille pleine (la bulle le dit en mots). */
+#settings .mx-chip[data-default='chosen'] {
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 70%, transparent);
+}
+#settings .mx-chip:is([data-state='download'], [data-state='downloading']) {
+  box-shadow: none;
+  outline: 1px dashed color-mix(in srgb, var(--ivory) 24%, transparent);
+  outline-offset: -1px;
+  color: var(--text-3);
+}
+#settings .mx-chip:is([data-state='download'], [data-state='downloading'])[data-default] {
+  color: var(--text-1);
+}
+#settings .mx-chip:is([data-state='download'], [data-state='downloading']):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#settings .mx-chip svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+#settings .mx-chip[data-held] {
+  opacity: 0.45;
+}
+#settings .mx-chip[data-where='cloud'] {
+  height: 34px;
+  gap: 7px;
+  padding: 0 10px 0 8px;
+}
+#settings .mx-chip[data-where='cloud'] svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+#settings .mx-chip-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 1.15;
+}
+#settings .mx-chip-price {
+  color: var(--text-2);
+  font: 400 12px/1.1 var(--font-mono);
+}
+#settings .mx-legend {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  min-height: 36px;
+  padding: 2px 4px 0;
+  color: var(--text-3);
+  font: 400 12.5px/1.2 var(--font-ui);
+}
+#settings .mx-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .mx-key svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+#settings .mx-key-local {
+  width: 14px;
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ivory) 20%, transparent);
+}
+#settings .mx-legend .native-unhide {
+  margin-left: auto;
+}
+
+/* La page d'un modèle : sa tête (« ‹ Modèles », son nom, LOCAL, ce qu'il sait faire). */
+#settings .mx-page-does {
+  overflow: hidden;
+  min-width: 0;
+  margin-left: 4px;
+  color: var(--text-3);
+  font: 400 var(--size-label) / 1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .mx-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--mx-line);
+  padding: 5px 0;
+  box-sizing: border-box;
+  border-top: 1px solid var(--mx-rule);
+}
+#settings .mx-card > .mx-line:first-child,
+#settings .mx-card > :first-child {
+  border-top: 0;
+}
+#settings .mx-about {
+  flex: 1;
+  min-width: 0;
+}
+#settings .mx-name {
+  color: var(--text-1);
+  font: 400 14px/1.3 var(--font-ui);
+}
+#settings .mx-sub {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 12.5px/1.35 var(--font-ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#settings .mx-sub.is-mono,
+#settings .mx-sub .is-mono {
+  font: 400 12px/1.4 var(--font-mono);
+}
+#settings .mx-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+#settings .mx-line[data-held] :is(.mx-name, .mx-sub) {
+  color: var(--text-4);
+}
+#settings .mx-license .mx-sub[data-limits] {
+  text-decoration: underline dotted color-mix(in srgb, var(--ivory) 30%, transparent);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* Le grand bloc : « Proposé à Moodix AI », puis « Quand il le choisit » et « Pour quoi ». */
+#settings .mx-ai {
+  padding: 16px 18px 14px;
+  border-radius: 12px;
+  background: var(--mx-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+#settings .mx-ai-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+#settings .mx-ai-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+#settings .mx-ai-mark svg {
+  width: 18px;
+  height: 18px;
+}
+#settings .mx-ai-title {
+  color: var(--text-1);
+  font: 500 16px/1.3 var(--font-ui);
+}
+#settings .mx-ai-head .mx-sub {
+  white-space: normal;
+}
+#settings .mx-ai-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 24px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mx-rule);
+}
+#settings .mx-ai[data-off='true'] .mx-ai-mark {
+  background: color-mix(in srgb, var(--ivory) 6%, transparent);
+  color: var(--text-3);
+}
+#settings .mx-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+  margin-bottom: 6px;
+  color: var(--text-3);
+  font: 400 var(--size-label) / 1 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+#settings .mx-label .mx-btn {
+  height: 22px;
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#settings .mx-saved {
+  color: var(--text-4);
+  font: 400 12px/1 var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+#settings .mx-zone {
+  display: block;
+  width: 100%;
+  height: var(--mx-zone);
+  box-sizing: border-box;
+  resize: none;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  color: var(--text-1);
+  font: 400 13.5px/1.5 var(--font-ui);
+}
+#settings .mx-zone:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+#settings .mx-purpose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--mx-purpose);
+}
+#settings .mx-purpose + .mx-purpose {
+  border-top: 1px solid var(--mx-rule);
+}
+/* « Pour quoi » d'un modèle à télécharger : deux colonnes. */
+#settings .mx-purpose-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+}
+#settings .mx-purpose-grid > .mx-line:nth-child(2) {
+  border-top: 0;
+}
+#settings .mx-get .mx-ai-head > .mx-btn {
+  margin-left: auto;
+}
+#settings .mx-purpose .mx-name {
+  cursor: default;
+}
+#settings .mx-purpose .mx-sub {
+  margin: 0;
+}
+
+/* L'interrupteur : celui des Paramètres, en grand dans le bloc. */
+#settings .mx-switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  transform: scale(1.3);
+  transform-origin: right center;
+  cursor: pointer;
+}
+#settings .mx-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+#settings .mx-switch-track {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 21px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ivory) 12%, transparent);
+  transition: background 0.15s;
+}
+#settings .mx-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: left 0.15s, background 0.15s;
+}
+#settings .mx-switch input:checked + .mx-switch-track {
+  background: var(--accent);
+}
+#settings .mx-switch input:checked + .mx-switch-track::after {
+  left: 18px;
+  background: var(--on-accent);
+}
+#settings .mx-switch input:focus-visible + .mx-switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#settings .mx-switch[data-held] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Ce qui manque : le téléchargement, en trois étapes quand Hugging Face demande un compte. */
+#settings .mx-steps {
+  margin-top: 12px;
+  border-top: 1px solid var(--mx-rule);
+}
+#settings .mx-step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--mx-step);
+  border-bottom: 1px solid var(--mx-rule);
+}
+#settings .mx-step .mx-sub {
+  white-space: normal;
+}
+#settings .mx-step.is-only {
+  min-height: calc(var(--mx-line) + 4px);
+}
+#settings .mx-step[data-state='waiting'] {
+  opacity: 0.38;
+  pointer-events: none;
+}
+#settings .mx-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 28%, transparent);
+  color: var(--text-2);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .mx-step[data-state='done'] .mx-number {
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+#settings .mx-done {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  font: 400 12.5px/1 var(--font-ui);
+}
+#settings .mx-done i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success, var(--accent));
+}
+#settings .mx-token {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+#settings .mx-token input {
+  width: 190px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  color: var(--text-1);
+  font: 400 12.5px/1 var(--font-mono);
+}
+#settings .mx-token input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+#settings .mx-get-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+#settings .mx-get-foot .mx-sub {
+  flex: 1;
+  margin: 0;
+}
+#settings .mx-progress {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+#settings .mx-progress-text {
+  color: var(--text-2);
+  font: 400 12px/1 var(--font-mono);
+}
+#settings .mx-bar {
+  display: block;
+  width: 160px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ivory) 12%, transparent);
+}
+#settings .mx-bar > span {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+#settings .mx-confirm {
+  margin-top: 12px;
+}
+#settings #model-page-status:not([hidden]),
+#settings #native-import-status:not([hidden]) {
+  margin: 8px 4px 0;
+}
+
+/* Sous 760 px de haut (le programme Moodix : 675 px de page), tout se resserre comme le reste des Paramètres. */
+@media (max-height: 760px) {
+  #settings {
+    --mx-row: 35px;
+    --mx-step: 40px;
+    --mx-purpose: 40px;
+    --mx-zone: 84px;
+  }
+  #settings .mx-head {
+    height: 24px;
+  }
+  #settings .mx-chips {
+    min-height: 28px;
+  }
+  #settings .mx-chip {
+    height: 24px;
+  }
+  #settings .mx-legend {
+    min-height: 30px;
+  }
+  #settings .mx-ai {
+    padding: 12px 16px 10px;
+  }
+  #settings .mx-ai-mark {
+    width: 32px;
+    height: 32px;
+  }
+  #settings .mx-ai-body {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  #settings .mx-steps {
+    margin-top: 8px;
+  }
+  #settings .mx-add-chips {
+    padding: 4px 0;
+  }
+  /* (La phrase de chaque étape, en bulle : la page tient à 1158 × 675.) */
+  #settings .mx-step .mx-sub {
+    display: none;
+  }
+  #settings .mx-get-foot {
+    margin-top: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #settings :is(.mx-default, .mx-switch-track, .mx-switch-track::after) {
+    transition: none;
+  }
+}
