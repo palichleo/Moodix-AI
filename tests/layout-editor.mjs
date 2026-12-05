@@ -408,7 +408,7 @@ test('the window of a box: its type, the words of a text before its description,
       ['Texte', 'radio', 'false', -1],
     ],
   );
-  assert.equal(editor.reason(), 'Décrivez la boîte 1 pour générer');
+  assert.equal(editor.reason(), 'Décrivez la boîte 1 pour créer');
   // A text: « Texte à écrire » first, on one line, 500 characters; then its description, of its look.
   kinds[2].onclick();
   assert.equal(state.draft.boxes[0].label, 'text');
@@ -420,7 +420,7 @@ test('the window of a box: its type, the words of a text before its description,
     ],
   );
   assert.equal(win().find('studio-box-field')[0].className, 'studio-box-field is-inline is-missing');
-  assert.equal(editor.reason(), 'Écrivez le texte de la boîte 1 pour générer');
+  assert.equal(editor.reason(), 'Écrivez le texte de la boîte 1 pour créer');
   // The arrows go from one type to the next.
   let prevented = false;
   win().find('studio-box-kinds')[0].onkeydown({ key: 'ArrowRight', preventDefault: () => (prevented = true) });
@@ -434,7 +434,7 @@ test('the window of a box: its type, the words of a text before its description,
     area.oninput();
   };
   type(0, 'EXPLORE');
-  assert.equal(editor.reason(), 'Décrivez la boîte 1 pour générer');
+  assert.equal(editor.reason(), 'Décrivez la boîte 1 pour créer');
   type(1, 'Large dark-blue uppercase title centered at the top.');
   assert.equal(editor.reason(), '');
   assert.deepEqual(page.boxesShown()[0].find('studio-layout-words').map(words => words.text()), ['EXPLORE']);
@@ -444,7 +444,7 @@ test('the window of a box: its type, the words of a text before its description,
   assert.deepEqual(go, { disabled: false, title: 'Générer' });
   type(1, '');
   editor.grey(go);
-  assert.deepEqual(go, { disabled: true, title: 'Décrivez la boîte 1 pour générer' });
+  assert.deepEqual(go, { disabled: true, title: 'Décrivez la boîte 1 pour créer' });
   // Its « Retirer », and its foot: « Expérimental » and its « ? ».
   const foot = win().find('studio-box-foot')[0];
   assert.deepEqual(foot.children.map(part => part.text()), ['Expérimental', '?', 'Retirer']);
@@ -473,7 +473,7 @@ test('what goes to the model: the layout at the size made, never what the server
   assert.equal(editor.prompt(MOSS, { ...state.draft, boxes: [] }), null);
   // A box unfinished, a layout over 8 000 characters: refused, with the reason « Générer » says.
   state.draft.boxes[1].caption = '';
-  assert.throws(() => editor.prompt(MOSS), { message: 'Décrivez la boîte 2 pour générer' });
+  assert.throws(() => editor.prompt(MOSS), { message: 'Décrivez la boîte 2 pour créer' });
   state.draft.boxes[1].caption = 'd'.repeat(800);
   // (Eleven boxes: twelve would be said at the head of the window too.)
   const nine = Array.from({ length: 9 }, (_, at) => ({ x: at / 10, y: 0.9, w: 0.1, h: 0.1, caption: 'e'.repeat(800) }));

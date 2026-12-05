@@ -79,6 +79,26 @@ export function setupModelsUI(kit) {
   const familyOf = name => kit.get().families?.find(item => item.family === name) ?? null;
   const usageOf = id => capabilities?.usages?.find(usage => usage.id === id) ?? null;
 
+  /**
+   * (0.6.774, relecture de l'interface, E) A catalogue of an account still read by the server (an account connected,
+   * a key gone or changed): the table is asked again a moment later, and drawn again, until it is read (a minute at
+   * most). It stayed without the models CLOUD of that read until the settings were opened again.
+   */
+  let rereading = null,
+    rereads = 0;
+  function followReading() {
+    clearTimeout(rereading);
+    rereading = null;
+    if (!capabilities?.cloud?.reading) {
+      rereads = 0;
+      return;
+    }
+    if (++rereads > 40) return;
+    rereading = setTimeout(() => {
+      rereading = null;
+      kit.refresh?.();
+    }, 1500);
+  }
   /** Asks the server for the table and the licences; null when it cannot be read (an older server). */
   async function load(signal) {
     const [table, known] = await Promise.all([
@@ -92,6 +112,7 @@ export function setupModelsUI(kit) {
         .catch(() => ({})),
     ]);
     if (table?.usages) capabilities = table;
+    followReading();
     licenses = known && typeof known === 'object' ? known : {};
     // (0.6.683) An account that creates: its catalogue, read live (« Ajouter un modèle »). None: nothing is asked.
     accounts = [];
@@ -1022,7 +1043,12 @@ export function setupModelsUI(kit) {
         const words = node('span', 'mx-chip-words');
         words.append(
           node('span', '', model.name),
-          node('span', 'mx-chip-price', model.priceFrom != null ? model.priceLabel : 'prix inconnu'),
+          // (0.6.774) Runware : son prix est lu quand il est ajouté, il n'est pas inconnu.
+          node(
+            'span',
+            'mx-chip-price',
+            model.priceFrom != null ? model.priceLabel : model.unread ? 'prix lu à l’ajout' : 'prix inconnu',
+          ),
         );
         chip.append(icon(added ? 'check' : 'plus'), words);
         chip.title = [does, model.priceLabel, added ? 'Dans vos modèles : ouvrir sa page' : 'Ajouter à vos modèles']
@@ -1041,6 +1067,11 @@ export function setupModelsUI(kit) {
     if (!(await send('cloud/models', { model, added: true }))) return;
     renderTable();
     renderAdd();
+    // (0.6.774, relecture de l'interface, K) The focus on its chip again, drawn anew (« Ouvrir » now): it was lost.
+    const again = [...(kit.el.add()?.querySelectorAll?.('.mx-chip[data-where="cloud"]') ?? [])].find(
+      chip => chip.dataset.model === model,
+    );
+    again?.focus?.();
   }
 
   return {

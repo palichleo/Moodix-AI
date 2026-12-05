@@ -2846,12 +2846,12 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
     page.prompt().value = 'A minimalist travel poster.';
     page.prompt().oninput();
     studio.render();
-    assert.deepEqual([go().disabled, go().title, windows()], [true, 'Décrivez la boîte 1 pour générer', ['Boîte 1']]);
+    assert.deepEqual([go().disabled, go().title, windows()], [true, 'Décrivez la boîte 1 pour créer', ['Boîte 1']]);
     await go().onclick();
     await settle();
     assert.deepEqual(
       [said.at(-1), asked.filter(([route]) => route === 'tools/action').length],
-      ['Décrivez la boîte 1 pour générer', 0],
+      ['Décrivez la boîte 1 pour créer', 0],
     );
     // Described in its window: « Créer » lit; sent, the prompt is their layout at the size made (lot 2).
     const [field] = body.find('studio-box-window')[0].find('studio-box-field');
@@ -11537,6 +11537,12 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
   }
 });
 
+/** (0.6.773) The bubble of the name of the camera: its name whole, then why (« Fixe. Jamais essayé… »). */
+function why(name) {
+  const tip = name.dataset.tip ?? '';
+  assert.ok(tip.startsWith(name.textContent), 'la bulle dit le nom entier : ' + tip);
+  return tip.slice(name.textContent.length).replace(/^. /, '');
+}
 test('(0.6.257, 0.6.521) the camera before a video: its block under the images, its switch, its ball moved by a hand, sent with « Générer »; greyed under a model that does not take it', async () => {
   // (claude_design/camera-boule-30-11, version 2) The menu of seventeen small balls of 0.6.257 is gone: one ball in
   // the block, the distance on a gauge at its left, « Zoom », « À l’épaule », « Suivi » at its right, « Début » and
@@ -11634,7 +11640,8 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
   const words = control => control.children.map(part => part.textContent).join(''),
     pressed = list => list.filter(item => item.attributes['aria-pressed'] === 'true').map(words),
     greyed = list => list.map(item => item.disabled),
-    said = now => [now.name.textContent, now.name.dataset.state, now.name.dataset.tip ?? ''],
+    // (0.6.773) Its bubble says its name whole first (cut in the line of the block): what follows is why.
+    said = now => [now.name.textContent, now.name.dataset.state, why(now.name)],
     // A hand on the ball: pressed on a part of it (the camera anywhere, `aim` the cross, `line` the line), dragged by
     // (dx, dy) pixels, let go. (No box in this page: a pixel is a unit of the globe, 68 its radius, 30° ≈ 35.6 px.)
     drag = (ball, dx, dy, part) => {
@@ -12214,7 +12221,7 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
     },
       ball = () => opened().find('camera-block-globe')[0],
       name = () => block().find('camera-block-name')[0],
-      said = () => [name().textContent, name().dataset.state, name().dataset.tip ?? ''],
+      said = () => [name().textContent, name().dataset.state, why(name())],
       chips = () => opened().find('camera-block-effects')[0].children,
       ends = () => opened().find('camera-block-ends')[0].children,
       globe = () => ball().find('camera-globe')[0],

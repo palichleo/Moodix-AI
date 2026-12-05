@@ -355,7 +355,7 @@ export function layoutReady(prompt, boxes, size) {
   if (first) {
     const number = first.index + 1,
       lacks = first.missing.includes('text') ? `Écrivez le texte de la boîte ${number}` : `Décrivez la boîte ${number}`;
-    return { prompt: null, length: 0, reason: `${lacks} pour générer` };
+    return { prompt: null, length: 0, reason: `${lacks} pour créer` };
   }
   if (!strip(text)) return { prompt: null, length: 0, reason: 'Écrivez un prompt.' };
   const made = layoutPrompt(text, list, size);

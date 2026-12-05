@@ -601,7 +601,7 @@ export function setupDistribution({
     });
     if (member.pictures.length < CAST_LIMITS.pictures)
       strip.append(
-        button('cast-sheet-more', '', event => openChooser(event.currentTarget, record => void withPicture(member, record), { more: member }), 'plus', 'Ajouter une image : de vos prises, de l’ordinateur ou d’une description'),
+        button('cast-sheet-more', '', event => openChooser(event.currentTarget, record => withPicture(member, record), { more: member }), 'plus', 'Ajouter une image : de vos prises, de l’ordinateur ou d’une description'),
       );
     takesDrops(strip, record => withPicture(member, record));
 
@@ -629,7 +629,7 @@ export function setupDistribution({
       return box;
     }
     box.append(
-      button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => void withPicture(member, record)), 'image', 'Son image : une image de vos prises'),
+      button('cast-way', 'Une de vos prises', event => openChooser(event.currentTarget, record => withPicture(member, record)), 'image', 'Son image : une image de vos prises'),
       button('cast-way', 'De l’ordinateur', () => pickFile(member), 'folder', 'Son image : un fichier PNG ou JPEG de l’ordinateur, gardé comme une prise du projet'),
       button('cast-way', 'La décrire', () => describe(member), 'wand', 'Son image : Moodix la crée d’après ce que vous en dites'),
     );
@@ -798,7 +798,9 @@ export function setupDistribution({
       const take = record.outputs?.[record.outputIndex ?? 0]?.take,
         choice = button('cast-chooser-take', '', () => {
           closeChooser();
-          done(record);
+          // (0.6.773, relecture de l'interface, K) The sheet drawn again with its picture: the focus on its « + »,
+          // where it was lost (the button that opened the list is gone).
+          void Promise.resolve(done(record)).then(() => focusSheet());
         }, '', Number.isInteger(take) ? `Prise ${take}` : 'Image');
       choice.append(pictureEl(sourceOf(record)));
       grid.append(choice);
@@ -823,6 +825,13 @@ export function setupDistribution({
     page?.addEventListener?.('pointerdown', chooserOutside, true);
     page?.addEventListener?.('keydown', chooserKeys, true);
     menu.querySelector('button')?.focus?.();
+  }
+  /** (0.6.773) The focus back in the sheet when it was lost by a redrawing: its « + », else its first button. */
+  function focusSheet() {
+    const pane = sheet?.pane,
+      active = pane?.ownerDocument?.activeElement;
+    if (!pane || (active && active !== pane.ownerDocument.body && active.isConnected)) return;
+    (pane.querySelector?.('.cast-sheet-more') ?? pane.querySelector?.('button'))?.focus?.();
   }
   function closeChooser() {
     if (!chooser) return;

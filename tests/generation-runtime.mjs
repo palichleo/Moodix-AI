@@ -468,7 +468,7 @@ test('a video proposal is edited in place: no « Modifier », no unload notice, 
     assert.equal(nodes.get('tool-dialog').open, true);
     assert.match(nodes.get('tool-title').textContent, /Brouillon/);
     assert.equal(nodes.get('tool-always').hidden, true);
-    assert.equal(nodes.get('tool-once').textContent, 'Confirmer et générer');
+    assert.equal(nodes.get('tool-once').textContent, 'Confirmer et créer');
     assert.equal(labelled(all, 'Prompt').value, 'dives');
     labelled(all, 'Prompt').value = 'changed but cancelled';
     nodes.get('tool-deny').onclick();

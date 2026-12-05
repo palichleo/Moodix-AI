@@ -10,6 +10,7 @@ import * as chatVideos from '../public/chat-videos.mjs';
 import { imageReference, withoutReference } from '../public/reference-tokens.mjs';
 import * as transcript from '../public/transcript.mjs';
 import { reflection, thoughtTime } from '../public/reflection.mjs';
+import { beforeSending } from '../public/model-ready.mjs';
 import { runSeries } from '../public/image-series.mjs';
 import { takesOf } from '../public/take-recovery.mjs';
 import * as detached from '../public/detached-takes.mjs';
@@ -287,6 +288,9 @@ function page({
     requestSettingsClose: after => after?.(),
     refreshStatus: async () => {},
     waitForModel,
+    // (0.6.774) What a message needs before it goes, and the tab of the Paramètres that sets it.
+    beforeSending,
+    settingsTabs: { select() {}, opened() {} },
     contextMeter: { pause() {}, observe() {}, schedule() {} },
     settingsGuard: { isDirty: () => false },
     projectUI: { render: () => seen.drawn.push('all'), sync() {}, renderResume: () => seen.drawn.push('resume') },

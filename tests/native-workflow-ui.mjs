@@ -1104,9 +1104,19 @@ test('a model of an account: its chip with its cloud and its price, its page wit
       if (body.added === true) f.table.usages[0].also.push(body.model);
       return Response.json(f.table);
     }
+    if (route === 'capabilities') reads++;
     return answer(route, body);
   };
+  // (0.6.774, relecture de l'interface, E) A catalogue still read by the server: the table is asked again a moment
+  // later, until it is read (the models CLOUD of that account stayed out until the settings opened again).
+  let reads = 0;
+  f.table.cloud.reading = true;
   await f.ui.refresh();
+  const first = reads;
+  f.table.cloud.reading = false;
+  await new Promise(resolve => setTimeout(resolve, 1700));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(reads > first, `la table redemandée (${first} puis ${reads})`);
   // On the table: its cloud, its name and its price; the legend says what the cloud is.
   const chip = f.chip('video', 'Seedance 2.0 Mini');
   assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', '≈ 0,38 $ les 5 s']]);
@@ -1140,6 +1150,9 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.match(veo.title, /Ajouter à vos modèles/);
   await veo.onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'cloud/models').at(-1).body, { model: 'cloud:veo', added: true });
+  // (0.6.774, relecture de l'interface, K) Its chip drawn again (« Ouvrir » now) has the focus, which was lost.
+  const again = find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
+  assert.equal(again?.focused, true);
   assert.ok(f.chip('video', 'Veo 3.1 Lite'), 'in the table now');
   // « Retirer de vos modèles »: out of the list, back to the table.
   f.chip('video', 'Seedance 2.0 Mini').onclick();

@@ -26520,10 +26520,12 @@ body[data-view='studio'][data-chat='open'] #atelier {
   justify-content: flex-end;
   margin: -4px -6px 2px 0;
 }
-/* Le prompt prend la place libre ; à son pied, le micro et « Améliorer le prompt », puis « − 1 + » et « Créer ». */
+/* Le prompt prend la place libre ; à son pied, le micro et « Améliorer le prompt », puis « − 1 + » et « Créer ».
+   (0.6.773) Jamais moins de deux lignes de texte au-dessus de son pied, même quand le pied passe sur deux lignes (le
+   prix d'un modèle CLOUD sur « Créer ») : c'est la zone sous lui qui défile (.studio-inputs, plus bas). */
 #atelier #studio-view .studio-block.is-input .studio-prompt-field {
-  flex: 1 1 auto;
-  min-height: 96px;
+  flex: 1 1 0;
+  min-height: min-content;
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -26538,7 +26540,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 #atelier #studio-view .studio-block.is-input .studio-prompt-field > textarea {
   flex: 1 1 auto;
-  min-height: 0;
+  /* (0.6.773) Deux lignes et ses marges, au moins. Sa taille ne vient pas de son texte (contain) : un prompt montré
+     en entier défile en lui-même au lieu de pousser le pied hors du panneau. */
+  min-height: calc(2lh + 14px);
+  contain: size;
   height: auto;
   margin: 0;
   padding: 10px 12px 4px;
@@ -26549,7 +26554,23 @@ body[data-view='studio'][data-chat='open'] #atelier {
   resize: none;
   font: 400 14px/1.5 var(--font-ui);
 }
+/* (0.6.773) La flèche d'un prompt de proposition (« Voir tout le prompt », « Replier le prompt ») entre son texte et
+   son pied : posée au bas du champ, elle passait sur « Refuser » et « − 1 + ». */
+#atelier #studio-view .studio-block.is-input .studio-prompt-field > .studio-prompt-more {
+  position: static;
+  order: 1;
+  flex: none;
+  align-self: center;
+  margin: -6px 0 0;
+}
+#atelier
+  #studio-view
+  .studio-block.is-input
+  .studio-prompt-field:not(.is-folded):has(> .studio-prompt-more:not([hidden])) {
+  padding-bottom: 0;
+}
 #atelier #studio-view .studio-prompt-foot {
+  order: 2;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -26593,6 +26614,14 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 #atelier #studio-view .studio-prompt-foot .studio-go-group.is-checking {
   width: 100%;
+}
+/* (0.6.773) « Refuser » d'une proposition à sa place dans le pied, à gauche de « − 1 + » et de « Créer » : posé à côté
+   du groupe (0.6.10, d'avant « − 1 + »), il couvrait la dictée et la baguette. Quand tout ne tient pas, le groupe
+   passe sous les outils, à droite. */
+#atelier #studio-view .studio-prompt-foot .studio-go-group.is-proposal > .studio-decline {
+  position: static;
+  height: 32px;
+  padding: 0 10px;
 }
 #atelier #studio-view .studio-tries {
   display: flex;
@@ -26702,13 +26731,30 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: none;
   color: var(--ink);
 }
-/* Les pièces, puis la Caméra, sous le prompt ; leur place ne bouge pas. */
+/* Les pièces, puis la Caméra, sous le prompt ; leur place ne bouge pas. (0.6.773) Quand elles ne tiennent pas (une
+   prise à créer de la bobine et ses sujets, la ligne d'un modèle CLOUD, à 675 px de haut), elles défilent en
+   elles-mêmes, la barre discrète de Moodix dans la marge du panneau : rien n'y est plus coupé sans moyen de le voir.
+   Leur bas s'efface quand il reste à voir dessous (studio.mjs, is-more), comme la conversation. Les marges négatives
+   et la gouttière gardent tout à sa place, au pixel, quand rien ne défile ; les 4 px autour laissent voir les
+   anneaux du focus et les × des cases. */
 #atelier #studio-view .studio-block.is-input .studio-inputs {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin: 0;
+  margin: -4px -10px -4px -4px;
+  padding: 4px 2px 4px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+#atelier #studio-view .studio-block.is-input .studio-inputs.is-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+#atelier #studio-view .studio-block.is-input .studio-inputs > * {
+  flex: none;
 }
 #atelier #studio-view .studio-block.is-input .studio-plateau {
   padding: 0;
