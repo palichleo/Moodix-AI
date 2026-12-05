@@ -1297,6 +1297,20 @@ try {
     const sortie = `#bobine-view .montage-take[data-kind="object"]`;
     await run('Studio : un objet 3D dans les Prises, son image et son cube', () => click('#studio-open'), () =>
       js(small(sortie, '.montage-take-kind use[href="#i-cube"]')), { within: 5000 });
+    // (0.6.690, maquette « Distribution ») L'onglet à côté des Prises : la Distribution du projet, vide ici (D5), une
+    // image s'y glisse ; puis les Prises de nouveau.
+    await run(
+      'Studio : l’onglet « Distribution » à côté des Prises, vide',
+      () => js(`document.querySelector('#bobine-view .bobine-side-tab[data-side="cast"]')?.click()`),
+      () => js(`Boolean(document.querySelector('#bobine-view .bobine-side-tab[data-side="cast"].is-on') && document.querySelectorAll('#bobine-view .cast-empty .cast-empty-add').length === 2)`),
+      { within: 4000 },
+    );
+    await run(
+      'Studio : les Prises de nouveau',
+      () => js(`document.querySelector('#bobine-view .bobine-side-tab[data-side="takes"]')?.click()`),
+      () => js(`Boolean(document.querySelector('#bobine-view .bobine-side-tab[data-side="takes"].is-on') && document.querySelector(${JSON.stringify(sortie)}))`),
+      { within: 4000 },
+    );
     // (0.6.555, maquette objets-3d-30-11, proposition A) The page « Objet 3D », its last take on its screen: the
     // viewer drawn there (or its picture), the prompt greyed with its reason, one case « Image », « Finesse » in
     // three chips, « Normale » chosen; no word under 12 px but small capitals of 10.5; the page not scrolling and

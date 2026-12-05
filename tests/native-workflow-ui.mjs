@@ -1469,6 +1469,8 @@ test('a video model: the size of its draft and of its final on a line each, what
     'Influence des sujets',
     'Durée latente des sujets',
     'Images de chevauchement',
+    // (0.6.721) Read with a reply only (runner/video/dialogue.py).
+    'Suivre le son',
   ]);
   const size = stage => ['width', 'height'].map(key => f.$(`native-profile-${stage}-${key}`).value);
   assert.deepEqual([size('draft'), size('final')], [[288, 512], [896, 1600]]);

@@ -40,6 +40,11 @@
         "media": ["image"],
         "many": true,
         "description": "Images of a person, a character, an object or a place that must appear in the clip, kept as they look: also what the camera goes to or reveals during the clip (the camera then turns to a door: the image of that door is a reference). They are not frames of the clip: to animate an image, use start_image. Between end_image and reference, choose reference unless the user asked for an exact last frame."
+      },
+      "dialogue": {
+        "media": ["audio"],
+        "hand": true,
+        "description": "A spoken line, as a sound, the clip says: its sound is kept and the picture is drawn to it, the clip as long as the sound. Given by the user in the Studio only."
       }
     }
   },

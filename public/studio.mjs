@@ -65,6 +65,8 @@ import { licenseSentence } from './models-page.mjs';
 import { DETAILS, OBJECT_KIND, OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { mountViewer } from './object-viewer.mjs';
 import { createMaquette } from './maquette.mjs';
+import { setupDistribution } from './distribution.mjs';
+import { castSentence, sameTake } from './distribution-model.mjs';
 
 /**
  * The Studio: the creation tools of the conversation, beside the chat. Four blocks that never
@@ -143,11 +145,13 @@ const ROLES = {
   // (0.6.190) « Sujet », no longer « Référence »: the case receives a character, an object or a place;
   // #ref and « Références du projet » are files, and keep their name.
   reference: 'Sujet',
+  // (0.6.722) The reply of LTX 2.5: a sound the video says (runner/video/dialogue.py).
+  dialogue: 'Réplique',
 };
 // Each input image says what it is with a picto (moodix-design.md 13), and (0.6.201, his decision of 21/11:
 // « des mots sous les pièces, en 12 px ») with a word under it (WORDS). Its whole name is in its tooltip
 // and for screen readers. A subject shows « @ », and « @1 » once given.
-const PICTO = { source: 'edit', start_image: 'start', end_image: 'end' };
+const PICTO = { source: 'edit', start_image: 'start', end_image: 'end', dialogue: 'wave' };
 // (0.6.600, PlanVideo) The four choices of « + », always the same (addChoices), and what each is for a model (kindsOf).
 const ADD_CHOICES = [
   { name: 'Image de début', kinds: ['start_image', 'source'] },
@@ -325,6 +329,8 @@ const rareSetting = setting =>
   !(WHO[setting.key] && setting.type === 'string') &&
   !(setting.key === 'seconds' && setting.type === 'number');
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
+// (0.6.722) The reply of LTX 2.5, a WAV (lib/voice.mjs, importSound).
+const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
 const MAX_STYLES = 3;
 // The three formats shown under the preview; « ··· » opens all of them.
@@ -382,13 +388,26 @@ const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).p
 const seconds = value => twoFigures(value) + ' S';
 // The name a slot shows while something that it takes is carried (studio-maquette.md, « Glisser »).
 // (0.6.190) « Sujet 2 », no longer « Réf. 2 ».
-const SHORT = { start_image: WORDS.start_image, end_image: WORDS.end_image, reference: WORDS.reference, source: 'Image', source_video: 'Vidéo' };
+const SHORT = {
+  start_image: WORDS.start_image,
+  end_image: WORDS.end_image,
+  reference: WORDS.reference,
+  source: 'Image',
+  source_video: 'Vidéo',
+  dialogue: 'Réplique',
+};
 // (0.6.201) The word under a piece of the plateau (capture 93), by its role: what it is for, in a word or two.
 // The video a character is put in says « À suivre », its character « Personnage » (capture 97). (0.6.209)
 // `WORDS` is the table of public/pieces.mjs: the card of the Chat and the line of the Bobine read it too.
 // (0.6.202) A piece given that the model in hand does not take, as the line under the plateau names it
 // (capture 96): « L’image de fin et le sujet ne partiront pas avec Wan 2.2. ».
-const KEPT = { start_image: 'l’image de début', end_image: 'l’image de fin', source: 'l’image à modifier', camera: 'la caméra' };
+const KEPT = {
+  start_image: 'l’image de début',
+  end_image: 'l’image de fin',
+  source: 'l’image à modifier',
+  camera: 'la caméra',
+  dialogue: 'la réplique',
+};
 // The inputs of a proposal are those Moodix AI chose: said on a click on one of its cases, and (0.6.203) why
 // « Ajouter » is greyed under it.
 const AI_INPUTS = 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.';
@@ -1045,7 +1064,65 @@ export function setupStudio({
   // server offers them), and the longest it makes.
   const bobineModels = () => info?.video ?? [],
     bobineModel = (verb, family = 'ltx25') => bobineModels().find(model => model.family === family)?.[verb] ?? null;
+  // (0.6.690) La Distribution du projet (public/distribution.mjs) : ses personnages et ses lieux, dans l'onglet à côté
+  // des Prises de la bobine. Lue pour le projet montré dès que la bobine la demande.
+  const distribution = setupDistribution({
+    api,
+    node,
+    icon,
+    notice,
+    project: () => project(),
+    // (0.6.723) Où une réplique dite par un personnage est gardée : la conversation du Studio.
+    conversation: () => ensureConversation(),
+    runs: () => runs,
+    // Une prise des Prises glissée sur une carte ou une section.
+    carriedTake: () => carried,
+    uses: () => montage.castUses(),
+    changed: () => {
+      montage.castChanged();
+      if (bound && !bound.sound) render();
+    },
+    // (0.6.695, « Amener la bobine ») Une image créée par le chemin normal d'une création (sa prise rangée aux
+    // Archives) : décrite dans la fiche, ou la planche d'un personnage par Qwen-Image-Edit.
+    create: wanted => generate({ ...wanted, styles: [], edits: {}, montage: {} }),
+    composer: () => composerTool(),
+    inputOf: record => outputSource(record),
+    busyWith: () => whyNot(),
+    // Une image de l'ordinateur : une prise de la conversation du Studio, puis les prises lues à nouveau.
+    importFile: async file => {
+      const conversationId = await ensureConversation();
+      const made = await (
+        await api('distribution/import', file, {
+          raw: true,
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-Cast-Name': encodeURIComponent(file.name ?? 'Image'),
+            'X-Cast-Project': encodeURIComponent(project()),
+            'X-Cast-Conversation': conversationId,
+          },
+        })
+      ).json();
+      await refresh().catch(() => {});
+      return runs.find(item => item.id === made.id) ?? made;
+    },
+    plans: member => montage.castPlans(member),
+    showPlan: id => montage.select(id),
+    bound: () => (bound && !bound.sound ? bound.id : null),
+    castInto: (id, member) => montage.castInto(id, member),
+  });
+  /** (0.6.690) Les membres de la Distribution du projet montré, null tant qu'ils ne sont pas lus (lus alors). */
+  function castMembers() {
+    if (project()) distribution.projectChanged();
+    return distribution.members();
+  }
   const montage = setupMontage({
+    // (0.6.690) La Distribution : ses membres, que les prises à créer suivent, et son panneau.
+    cast: () => castMembers(),
+    castPanel: distribution,
+    composer: () => composerTool(),
+    // (0.6.695) Un plan posé par « Premier plan » ou « + » : le curseur dans son texte, à gauche.
+    focusText: () =>
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('#studio-view .studio-prompt-field textarea')?.focus?.())),
     api,
     node,
     icon,
@@ -1304,6 +1381,7 @@ export function setupStudio({
   }
   async function fill(role, index, file, media = 'image') {
     if (!file) return;
+    if (media === 'audio') return fillSound(role, index, file);
     if (media === 'video' && !VIDEO_TYPES.includes(file.type))
       return notice('Cette case attend une vidéo MP4 ou WebM.');
     if (media === 'image' && VIDEO_TYPES.includes(file.type))
@@ -1340,6 +1418,33 @@ export function setupStudio({
     // as when a take is put there (putCreation). It stayed under « Générer », lit again.
     failure = '';
     followFormat(role);
+    render();
+  }
+  /**
+   * (0.6.722) A WAV of the computer in the case « Réplique »: kept as a take of sound of the conversation (its
+   * project's Archives, « Son importé »), then put in its case as a take of the Sortie is.
+   */
+  async function fillSound(role, index, file) {
+    if (!SOUND_TYPES.includes(file.type) && !/\.wav$/i.test(file.name ?? ''))
+      return notice('Cette case attend un son WAV.');
+    const epoch = draftsEpoch,
+      asked = mode;
+    let record;
+    try {
+      const conversationId = await ensureConversation(),
+        query = new URLSearchParams({ conversationId, project: project(), name: file.name ?? '' });
+      ({ record } = await (await api('voice/import?' + query, file, { raw: true })).json());
+    } catch (error) {
+      return notice('Son non importé : ' + error.message);
+    }
+    if (epoch !== draftsEpoch || asked !== mode || answering())
+      return notice('Son gardé dans les Archives, mais pas placé : déposez-le de nouveau dans sa case.');
+    (drafts[mode].inputs[role] ??= [])[index] = {
+      source: outputSource(record),
+      preview: '',
+      name: 'Son importé · ' + (file.name ?? ''),
+    };
+    failure = '';
     render();
   }
   /** A video takes the format of the image it starts from, unless the user chose one. */
@@ -1381,7 +1486,7 @@ export function setupStudio({
   }
   /** The file of the computer for a slot: what a click on it opens, empty or filled. */
   function openPicker(role, index, media) {
-    picker.accept = (media === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
+    picker.accept = (media === 'audio' ? SOUND_TYPES : media === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
     picker.onchange = () => {
       const [file] = picker.files;
       picker.value = '';
@@ -1510,8 +1615,9 @@ export function setupStudio({
       preview.alt = value.name;
       // The tile is what is dragged, not the picture as a file of the browser.
       preview.draggable = false;
-      if (value.preview) pick.append(preview);
-      else pick.append(icon('image'));
+      // (0.6.722) A sound has no picture: its picto.
+      if (value.preview && media !== 'audio') pick.append(preview);
+      else pick.append(icon(media === 'audio' ? 'wave' : 'image'));
       // What the image is, small, at the bottom left of it.
       const mark = node('span', 'studio-slot-badge' + (badge ? ' is-text' : ''), badge);
       mark.setAttribute('aria-hidden', 'true');
@@ -1539,6 +1645,8 @@ export function setupStudio({
     }
     // The whole tile takes a drop: a file from the computer, or the image of another slot.
     tile.ondragover = event => {
+      // (0.6.690) Une carte de la Distribution : pour la prise de la bobine, pas pour cette case (castDrops).
+      if (distribution.carried()) return;
       event.preventDefault();
       if (dragged) event.dataTransfer.dropEffect = 'move';
       else if (carried) event.dataTransfer.dropEffect = 'copy';
@@ -1552,6 +1660,7 @@ export function setupStudio({
       tile.style.removeProperty?.('--carried');
     };
     tile.ondrop = event => {
+      if (distribution.carried()) return;
       event.preventDefault();
       event.stopPropagation();
       tile.classList.remove('is-target');
@@ -1573,7 +1682,13 @@ export function setupStudio({
         // (0.6.528) An object in 3D is never an image of a take: said in its words.
         if (record?.mediaType === 'object') return notice(OBJECT_REFUSED.picture);
         if (mediaOf(record) !== media)
-          return notice(media === 'video' ? 'Cette case attend une vidéo.' : 'Cette case attend une image.');
+          return notice(
+            media === 'video'
+              ? 'Cette case attend une vidéo.'
+              : media === 'audio'
+                ? 'Cette case attend un son.'
+                : 'Cette case attend une image.',
+          );
         return putCreation(record, role, index);
       }
       void fill(role, index, event.dataTransfer.files[0], media);
@@ -1693,6 +1808,19 @@ export function setupStudio({
     pane.append(node('p', 'studio-window-title', label));
     // (0.6.207) `about`: what a continuation continues, in the words of its banner of before.
     if (about) pane.append(node('p', 'studio-window-about', about));
+    // (0.6.690) Un sujet de la Distribution : d'où il vient, et sa ligne « Toujours » telle qu'elle est ajoutée au prompt,
+    // comme la caméra dit la sienne dans sa fenêtre.
+    const member = role === 'reference' ? castOfInput(value) : null;
+    if (member)
+      pane.append(
+        node(
+          'p',
+          'studio-window-about',
+          (member.kind === 'place' ? 'Lieu' : 'Personnage') +
+            ' de la distribution' +
+            (member.always ? ' · Ajouté au prompt : ' + castSentence([member]) : ' · aucune ligne « Toujours »'),
+        ),
+      );
     pane.append(...windowLines(workflow, role), foot);
     return pane;
   }
@@ -1702,6 +1830,9 @@ export function setupStudio({
   /** Whether the workflow takes a video in this role (the one a character is replaced in). */
   const takesVideo = (workflow, role) =>
     Boolean(workflow.roles?.[role]?.count && workflow.roles[role].media.includes('video'));
+  /** (0.6.722) Whether the workflow takes a sound in this role: the reply of LTX 2.5. */
+  const takesSound = (workflow, role) =>
+    Boolean(workflow.roles?.[role]?.count && workflow.roles[role].media.includes('audio'));
   /** The length set in Réglages, written as everywhere, and its place between the model's ends. */
   function spanLength(workflow) {
     const length = lengthOf(workflow);
@@ -2869,15 +3000,19 @@ export function setupStudio({
   /** (0.6.202) A piece kept that the model does not take: its case greyed, its word, × to take it away. */
   function offPiece(workflow, { role, index }) {
     const video = mediaOfRole(role) === 'video',
+      sound = mediaOfRole(role) === 'audio',
       subject = role === 'reference',
-      label = video ? 'Vidéo à suivre' : subject ? ROLES.reference + ' ' + (index + 1) : (ROLES[role] ?? 'Image');
-    return slot(workflow, role, index, {
+      // (0.6.690) Un sujet venu de la Distribution : grisé sous son nom, avec sa raison (castOff).
+      member = subject ? castOfInput(drafts[mode].inputs.reference?.[index]) : null,
+      label = video ? 'Vidéo à suivre' : member ? member.name : subject ? ROLES.reference + ' ' + (index + 1) : (ROLES[role] ?? 'Image');
+    const piece = slot(workflow, role, index, {
       label,
-      word: video ? WORDS.follow : (WORDS[role] ?? 'Image'),
-      picto: video ? 'video' : (PICTO[role] ?? (subject ? null : 'image')),
-      badge: subject ? '@' + (index + 1) : '',
-      media: video ? 'video' : 'image',
-      off: `${label} ${subject ? 'gardé' : 'gardée'} : ${workflow.name} ne ${subject ? 'le' : 'la'} prend pas.`,
+      word: member ? member.name : video ? WORDS.follow : sound ? ROLES[role] : (WORDS[role] ?? 'Image'),
+      picto: member ? (member.kind === 'place' ? 'place' : 'person') : video ? 'video' : (PICTO[role] ?? (subject ? null : 'image')),
+      badge: member ? '' : subject ? '@' + (index + 1) : '',
+      // (0.6.722) The reply, kept for LTX 2.5 under a model that takes none.
+      media: video ? 'video' : sound ? 'audio' : 'image',
+      off: member ? castOff(workflow, member) : `${label} ${subject ? 'gardé' : 'gardée'} : ${workflow.name} ne ${subject ? 'le' : 'la'} prend pas.`,
       onRemove: subject
         ? () => {
             drafts[mode].inputs.reference.splice(index, 1);
@@ -2885,6 +3020,87 @@ export function setupStudio({
           }
         : null,
     });
+    if (member) piece.classList?.add?.('is-cast');
+    return piece;
+  }
+  // (0.6.690) La Distribution dans le panneau de création -------------------------------------------------------------
+  /** Le membre de la Distribution dont une case « Sujet » montre l'image, pour la prise de la bobine réglée ; ou null. */
+  function castOfInput(item) {
+    if (!item || !bound || bound.sound) return null;
+    const source = sourceOfInput(item);
+    return source ? ((bound.element.cast ?? []).find(member => member.picture && sameTake(member.picture, source)) ?? null) : null;
+  }
+  /** Pourquoi un membre de la Distribution ne part pas avec ce modèle : il prend moins de sujets. */
+  function castOff(workflow, member) {
+    const most = workflow.roles?.reference?.count ?? 0,
+      start = bound?.element?.photos?.start,
+      // Un lieu : l'image de début peut le montrer (composée, ou posée à la main).
+      more = member.kind === 'place' ? (start ? ' L’image de début peut le montrer.' : ' Il peut passer par l’image de début : « Composer l’image de début ».') : '';
+    if (!most) return `${member.name} : ${workflow.name} ne prend pas de sujet.${more}`;
+    return `${member.name} ne partira pas comme sujet : ${workflow.name} en prend ${most} au plus.${more}`;
+  }
+  /** Le modèle d'images qui compose l'image de début d'une prise de la bobine (Qwen-Image-Edit), ou null. */
+  function composerTool() {
+    const list = (info?.tools?.create_image ?? []).filter(item => /qwen/i.test(item.name ?? '') && takesImages(item, 'source'));
+    const tool = list.find(item => !item.unavailable && !item.missing) ?? list[0] ?? null;
+    if (!tool) return null;
+    return { id: tool.id, name: tool.name, unavailable: tool.unavailable || (tool.missing ? 'ses fichiers ne sont pas sur cet ordinateur.' : '') };
+  }
+  /**
+   * « Composer l'image de début » sous les sujets d'une prise de la bobine, quand un lieu de sa distribution n'a pas de
+   * case et qu'elle n'a pas encore d'image de début. Grisé avec sa raison quand il ne peut pas (Qwen-Image-Edit absent).
+   */
+  function composeLine(off) {
+    if (!bound || bound.sound || bound.element.suite || bound.element.photos?.start) return null;
+    const left = off
+      .filter(piece => piece.role === 'reference')
+      .map(piece => castOfInput(drafts[mode].inputs.reference?.[piece.index]))
+      .filter(Boolean);
+    if (!left.some(member => member.kind === 'place')) return null;
+    const asked = montage.composition(bound.id),
+      why = asked.reason || whyNot() || '',
+      go = button('studio-cast-compose-go' + (why ? ' is-off' : ''), 'Composer l’image de début', () => {
+        if (why) return notice(why);
+        void montage.composeStart(bound.id);
+      });
+    const said = asked.place
+      ? `${asked.tool.name} compose l’image de début : ${asked.place.name}${asked.people.length ? ', avec ' + asked.people.map(member => member.name).join(' et ') : ''}. ${bound.element.family === 'ltx25' ? 'LTX 2.5' : 'Le modèle vidéo'} l’anime ensuite.`
+      : '';
+    go.title = why || said;
+    if (why) go.setAttribute('aria-disabled', 'true');
+    return go;
+  }
+  /** Une carte de la Distribution glissée sur les sujets : posée à la main sur la prise de la bobine réglée. */
+  function castDrops(row) {
+    if (!bound || bound.sound) return;
+    row.ondragover = event => {
+      if (!distribution.carried()) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      row.classList.add('is-cast-target');
+    };
+    row.ondragleave = event => {
+      if (event.relatedTarget && row.contains(event.relatedTarget)) return;
+      row.classList.remove('is-cast-target');
+    };
+    row.ondrop = event => {
+      const member = distribution.carried();
+      row.classList.remove('is-cast-target');
+      if (!member || !bound) return;
+      event.preventDefault();
+      event.stopPropagation();
+      montage.castInto(bound.id, member.id);
+    };
+  }
+  /** « Ajouté au prompt : » et la phrase des lignes « Toujours » de la prise de la bobine réglée ; null sans elle. */
+  function castNote() {
+    const said = bound && !bound.sound ? bound.element.castSentence : '';
+    if (!said) return null;
+    const line = node('p', 'studio-cast-said');
+    line.append(node('b', '', 'Ajouté au prompt : '), node('span', '', said));
+    // (Toute la phrase dans sa bulle : sur une ligne, elle est coupée.)
+    line.title = 'Ajouté au prompt de cette prise quand elle est créée : ' + said;
+    return line;
   }
   /**
    * (0.6.202) The one line under the plateau for all that the model does not take (his answer 10 of 21/11):
@@ -2892,9 +3108,14 @@ export function setupStudio({
    */
   function offLine(workflow, off) {
     const count = role => off.filter(piece => piece.role === role).length,
+      // (0.6.690) Ceux de la Distribution, par leur nom : « Phare ne partira pas avec LTX 2.5. »
+      cast = off.filter(piece => piece.role === 'reference').map(piece => castOfInput(drafts[mode].inputs.reference?.[piece.index])?.name),
+      castWords = cast.length > 1 ? cast.slice(0, -1).join(', ') + ' et ' + cast.at(-1) : cast[0],
       names = [...new Set(off.map(piece => piece.role))].map(role =>
         role === 'reference'
-          ? count(role) > 1
+          ? cast.length && cast.every(Boolean)
+            ? castWords
+            : count(role) > 1
             ? 'les sujets'
             : 'le sujet'
           : mediaOfRole(role) === 'video'
@@ -2929,18 +3150,21 @@ export function setupStudio({
       name = place => (most > 1 ? ROLES.reference + ' ' + (place + 1) : ROLES.reference);
     row.setAttribute('role', 'group');
     row.setAttribute('aria-label', most > 1 ? 'Sujets' : 'Sujet');
-    shown.forEach((item, place) =>
-      row.append(
-        slot(workflow, 'reference', place, {
-          label: name(place),
-          badge: '@' + (place + 1),
+    shown.forEach((item, place) => {
+      // (0.6.690) Une image de la Distribution : le nom de son personnage ou de son lieu, et son signe en coin.
+      const member = castOfInput(item),
+        piece = slot(workflow, 'reference', place, {
+          label: member ? member.name : name(place),
+          ...(member ? { word: member.name, picto: member.kind === 'place' ? 'place' : 'person' } : { badge: '@' + (place + 1) }),
           onRemove: () => {
             draft.inputs.reference.splice(place, 1);
             render();
           },
-        }),
-      ),
-    );
+        });
+      if (member) piece.classList?.add?.('is-cast');
+      row.append(piece);
+    });
+    castDrops(row);
     if (shown.length < most)
       row.append(
         slot(workflow, 'reference', shown.length, {
@@ -2962,6 +3186,22 @@ export function setupStudio({
       // A continuation: its clip is the one named above the prompt (« Suite de la prise 4 »), never asked
       // again in an empty case that « Générer » would not read.
       if (role === 'source' && mode === 'video' && extending) continue;
+      // (0.6.722) The reply of LTX 2.5: a take of sound of the Sortie, or a WAV of the computer (fillSound).
+      if (takesSound(workflow, role)) {
+        const said = ROLES[role] ?? 'Son';
+        labels.push(said);
+        row.append(
+          slot(workflow, role, 0, {
+            label: said,
+            word: said,
+            add: 'Ajouter la réplique',
+            tip: `${said} : un son que la vidéo dit, et dont elle prend la durée · glisser ou cliquer`,
+            picto: PICTO[role] ?? 'wave',
+            media: 'audio',
+          }),
+        );
+        continue;
+      }
       // The video a character is replaced in: a slot like an image's, which takes a video.
       const video = takesVideo(workflow, role);
       if (!video && !takesImages(workflow, role)) continue;
@@ -3038,6 +3278,8 @@ export function setupStudio({
         .filter(([, spec]) => spec?.count)
         .map(([role, spec]) => {
           const video = Boolean(spec.media?.includes('video'));
+          // (0.6.722) The reply of LTX 2.5: a sound, no choice of « Ajouter » (its case is always on the plateau).
+          if (spec.media?.includes('audio')) return { kind: 'dialogue', role, media: 'audio', count: spec.count };
           return {
             kind: video ? 'follow' : role === 'reference' ? (workflow.follows ? 'character' : 'reference') : role in PIECES ? role : 'image',
             role,
@@ -3227,7 +3469,15 @@ export function setupStudio({
       row.append(...pieces, ...(add ? [add] : []));
       plateau.append(row);
     }
-    if (off.length) plateau.append(offLine(workflow, off));
+    const offNote = off.length ? offLine(workflow, off) : null;
+    if (offNote) plateau.append(offNote);
+    // (0.6.690) Un lieu qui n'a pas de case : « Composer l'image de début » (Qwen-Image-Edit), au bout de cette ligne,
+    // grisé avec sa raison quand il ne peut pas.
+    const compose = offNote ? composeLine(off) : null;
+    if (compose) offNote.append(compose);
+    // (0.6.690) La ligne « Toujours » de ceux de la Distribution que la prise de la bobine contient, ajoutée à son prompt.
+    const castSaid = castNote();
+    if (castSaid && plateau) plateau.append(castSaid);
     // (0.6.477, B25, B28) What is said of the boxes under it: a model that does not read them, the limit of twelve.
     const boxNote = boxes.note(workflow);
     if (boxNote) plateau?.append(boxNote);
@@ -8139,6 +8389,22 @@ export function setupStudio({
     };
     const list = () => {
       const items = [];
+      // (0.6.690, maquette « Distribution », D4) Une image : « En faire un personnage », « En faire un lieu », en tête.
+      if (mediaOf(record) === 'image')
+        for (const [kind, label] of [
+          ['character', 'En faire un personnage'],
+          ['place', 'En faire un lieu'],
+        ]) {
+          const entry = button('glass-menu-item studio-take-cast', label, () => {
+            closeTakeMenu();
+            montage.showSide('cast');
+            void distribution.fromTake(record, kind);
+          });
+          entry.setAttribute('role', 'menuitem');
+          entry.dataset.tip = 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image';
+          entry.dataset.tipSide = 'left';
+          items.push(entry);
+        }
       for (const action of actionsOf(record)) {
         const itemClass = 'glass-menu-item' + (action.off ? ' is-off' : '') + (action.danger ? ' is-danger' : '');
         const entry = button(itemClass, action.label, () => {
@@ -10427,6 +10693,8 @@ export function setupStudio({
     // left, « − 1 + » and « Créer » at its right (the end of form). The prompt takes all the room left in the panel.
     const foot = node('div', 'studio-prompt-foot');
     promptField.append(prompt, foot);
+    // (0.6.690, maquette « Distribution », D1) Les noms de ceux qu'une prise de la bobine contient, soulignés.
+    if (bound && !bound.sound && mode === 'video') distribution.underline(prompt, castMembers()?.filter(member => bound.element.cast?.some(item => item.id === member.id)) ?? []);
     if (needless) {
       promptField.className += ' is-needless';
       promptField.title = prompt.title = needless;

@@ -6,6 +6,7 @@ import sys
 import time
 
 from runner import hardware, preview
+from runner.video import dialogue
 
 DISTILLED_SIGMAS = (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875)
 # The second pass of a large video: its upscaled first pass, noised again to the first of
@@ -90,6 +91,8 @@ def check(job, family):
     if 'source_video' in roles:
         if parameters.get('overlap_frames', 9) >= parameters['frames']:
             raise ValueError('Invalid continuation overlap')
+    # (0.6.721) A reply (runner/video/dialogue.py): never with a video to continue.
+    dialogue.check(job)
 
 
 # The files already checked by preflight in this process, by what tells one version of a file
@@ -125,7 +128,8 @@ def _preflight(job, config):
     if files not in CHECKED:
         headers = {role: header(path) for role, path in job['components'].items()}
         validate_layout(headers)
-        if job['references']:
+        # (0.6.721) A reply is no picture: the video encoder is read for the images and the videos given only.
+        if visual_references(job):
             video_encoder(headers)
         if job['parameters']['audio']:
             from runner.models.ltx25_audio import vocoder_layout
@@ -143,6 +147,14 @@ def _preflight(job, config):
             from runner.video.continuation import source_tail
 
             source_tail(ref['path'], job['parameters'])
+    # (0.6.721) A reply that lasts longer than the longest clip is refused before anything is loaded.
+    dialogue.sound_length(job)
+
+
+def visual_references(job):
+    """The images and videos a job gives: all its references but a reply, which is a sound (0.6.721). Without a
+    reply, they are all of them, and the video is made as it always was."""
+    return [ref for ref in job['references'] if ref['role'] != dialogue.ROLE]
 
 
 class Loaded:
@@ -231,6 +243,12 @@ def generate(job, config, progress):
         from runner.video import refilm
 
         return refilm.generate(job, config, progress, _run)
+    # (0.6.721) With a reply, the clip lasts as long as its sound (runner/video/dialogue.py); without one, nothing
+    # changes.
+    if dialogue.reference(job) is not None:
+        from runner.registry import family
+
+        dialogue.fit(job, family(job.get('pipeline', 'ltx25')))
     return _run(job, config, progress)
 
 
@@ -400,7 +418,9 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
         # decoder (decode_pixels) unless the pipeline is given it for want of an encoder, nor
         # the model when the last generation left it.
         wanted = ['audioVae', *([] if again else ['model']), *(['connectors'] if text is None else [])]
-        wanted += [] if job['references'] else ['vae']
+        # (0.6.721) The images and videos given (`visual`): all the references, but a reply.
+        visual = visual_references(job)
+        wanted += [] if visual else ['vae']
         models, names = validate_layout(headers, wanted)
         if not again:
             # The model's file and its LoRAs stay open with it, beyond this generation.
@@ -465,7 +485,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             if changed:
                 setup['lora layers'] = list(changed.values())
             timed('transformer')
-            if job['references']:
+            if visual:
                 encoder, encoder_names = video_encoder(headers)
                 vae = load_streamed(encoder, encoder_names, cold)
                 del encoder
@@ -577,7 +597,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             connectors = kept_text(*(text[name].to('cuda') for name in ('video', 'audio', 'mask')))
             del text
             timed('connectors')
-            pipeline = LTX2ConditionPipeline if job['references'] else LTX2Pipeline
+            pipeline = LTX2ConditionPipeline if visual else LTX2Pipeline
             msr_refs = [ref for ref in job['references'] if ref['role'] == 'msr_image']
             if msr_refs:
                 from runner.video.msr import pipeline_class
@@ -625,6 +645,14 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     hooks.extend(protect_head(transformer, clean))
                     continuation['audioProtectedLatents'] = clean.shape[1]
                     del clean
+            # (0.6.721) A reply: its whole sound held clean at every step, the video drawn to it.
+            reply = dialogue.reference(job)
+            heard = {}
+            if reply is not None:
+                progress(stage='encoding the reply')
+                clean = dialogue.encode(reply['path'], p['frames'], p['fps'], audio, pipe, torch)
+                hooks.extend(dialogue.hold(transformer, clean, heard))
+                del clean
             if msr_refs:
                 pipe.msr_references = msr_refs
                 from runner.video.msr import msr_index
@@ -638,7 +666,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 pipe.ic_references, pipe.ic_factor, pipe.ic_strength = guides, factor, 1.0
                 pipe.ic_encoded, pipe.ic_progress = encoded, progress
             images = {}
-            if job['references']:
+            if visual:
                 from diffusers.pipelines.ltx2.pipeline_ltx2_condition import LTX2VideoCondition
 
                 from runner.media import open_image
@@ -651,10 +679,10 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             def conditions(refining):
                 """The images and source frames that guide this pass. The refining pass holds
                 the first frame exactly: the first pass only followed it."""
-                if not job['references']:
+                if not visual:
                     return {}
                 found = []
-                for ref in job['references']:
+                for ref in visual:
                     if ref['role'] in ('msr_image', 'reference_video'):
                         continue
                     if ref['role'] == 'source_video':
@@ -707,7 +735,8 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     audio_guidance_scale=1,
                     stg_scale=0,
                     audio_stg_scale=0,
-                    modality_scale=1,
+                    # (0.6.721) « Suivre le son » with a reply (runner/video/dialogue.py); 1 without one, as always.
+                    modality_scale=dialogue.modality(job),
                     audio_modality_scale=1,
                     guidance_rescale=0,
                     audio_guidance_rescale=0,
@@ -816,7 +845,12 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
     loaded.stores['model'].reopen()
     pixels = decode_pixels(job, headers, video, progress)
     generated_audio = None
-    if p['audio']:
+    reply = dialogue.reference(job)
+    if reply is not None:
+        # (0.6.721) The file keeps the sound given, as the pipeline of Lightricks does, not the one the audio VAE
+        # would give back of it.
+        generated_audio = dialogue.original(reply['path'], p['frames'], p['fps'])
+    elif p['audio']:
         from runner.models.ltx25_audio import decode
 
         generated_audio = decode(audio_latents, job, headers, progress)
@@ -837,6 +871,10 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
     )
     if continuation:
         metadata['continuation'] = continuation
+    if reply is not None:
+        metadata['dialogue'] = dict(
+            frames=p['frames'], followSound=dialogue.modality(job), heldTokens=heard.get('tokens'), originalSound=True
+        )
     if msr_refs:
         metadata['msr'] = dict(
             slots=len(msr_refs),

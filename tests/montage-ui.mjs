@@ -1075,9 +1075,19 @@ test('a bobine read again finds its sounds from the computer, asked once; one go
 test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169), a press pulled draws a take to create (0.6.149)', async () => {
   // (Captures 71, 75 et 76. A video of five seconds: the timeline shows ten, on 1000 pixels.)
   const empty = await setup().open();
-  // An empty bobine: the ghost at its start, breathing.
+  // An empty bobine: (0.6.695, « Amener la bobine ») no ghost at rest any more, but the button « Premier plan » at its
+  // start, 5 s wide; a click lays a take to create there, chosen, and puts the cursor in its text.
   const [still] = empty.get('bobine-ghost');
-  assert.deepEqual([still.hidden, still.dataset.breathing, still.style.left, still.style.width, still.textContent], [false, 'true', '0%', 'calc(50% - 2px)', '+']);
+  assert.equal(still.hidden, true);
+  const [first] = empty.get('bobine-add-plan');
+  assert.deepEqual([first.className.includes('is-first'), first.style.left, first.style.width, first.textContent], [true, 'calc(0% + 0px)', 'calc(50% - 2px)', 'Premier plan']);
+  first.onclick();
+  assert.deepEqual(empty.ui.state().montage.plans.map(plan => [plan.at, plan.to - plan.from, Boolean(plan.todo)]), [[0, 5, true]]);
+  // After the last take, a « + » that does the same at the end.
+  const [after] = empty.get('bobine-add-plan');
+  assert.deepEqual([after.className.includes('is-first'), after.getAttribute('aria-label')], [false, 'Ajouter un plan à la fin : une prise à créer de 5 s, décrite à gauche']);
+  after.onclick();
+  assert.deepEqual(empty.ui.state().montage.plans.map(plan => [plan.at, plan.to - plan.from]), [[0, 5], [5, 5]]);
   const f = await setup({ create: async () => null }).open();
   f.get('montage-take')[0].ondblclick();
   const [lane] = f.lanes(),

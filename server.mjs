@@ -76,12 +76,15 @@ import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
 import { Montages, soundFilesOf, validateMontage } from './lib/montages.mjs';
 import { MontageSounds } from './lib/montage-sounds.mjs';
+import { Distribution, keepPicture } from './lib/distribution.mjs';
 import { takeSeconds } from './public/take-length.mjs';
 import { exportMontage, exportTakes, takeFiles } from './lib/montage-export.mjs';
 import { ReelExports, cpuEncoder, enginePython, galleryTakes } from './lib/reel-export.mjs';
 import { STUDIO_ID, STUDIO_VERBS, enrichedPrompt, enrichMessages } from './lib/studio.mjs';
 import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
+import { Voice } from './lib/voice.mjs';
+import { voiceAction, voiceRequest } from './lib/voice-routes.mjs';
 import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
 import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
 // (0.6.671, cloud-moteur) La table des modèles, leurs défauts, Moodix AI adaptatif, les créations CLOUD.
@@ -119,6 +122,10 @@ const staticFiles = new Map([
   ['/contact-sheet.mjs', ['contact-sheet.mjs', 'text/javascript; charset=utf-8']],
   ['/unexpected-errors.mjs', ['unexpected-errors.mjs', 'text/javascript; charset=utf-8']],
   ['/moodix.css', ['moodix.css', 'text/css; charset=utf-8']],
+  ['/distribution.css', ['distribution.css', 'text/css; charset=utf-8']],
+  ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.723) The line « Voix » of the sheet of a character.
+  ['/cast-voice.mjs', ['cast-voice.mjs', 'text/javascript; charset=utf-8']],
   // « Salle obscure » (0.6.0): the room behind the page, its two fonts, the tile of its dithering.
   ['/room.mjs', ['room.mjs', 'text/javascript; charset=utf-8']],
   ['/fonts/Gloock-latin.woff2', ['fonts/Gloock-latin.woff2', 'font/woff2']],
@@ -130,6 +137,7 @@ const staticFiles = new Map([
   ['/studio-explain.mjs', ['studio-explain.mjs', 'text/javascript; charset=utf-8']],
   ['/montage.mjs', ['montage.mjs', 'text/javascript; charset=utf-8']],
   ['/montage-model.mjs', ['montage-model.mjs', 'text/javascript; charset=utf-8']],
+  ['/distribution-model.mjs', ['distribution-model.mjs', 'text/javascript; charset=utf-8']],
   ['/montage-arrange.mjs', ['montage-arrange.mjs', 'text/javascript; charset=utf-8']],
   ['/take-length.mjs', ['take-length.mjs', 'text/javascript; charset=utf-8']],
   ['/settings-search.mjs', ['settings-search.mjs', 'text/javascript; charset=utf-8']],
@@ -404,6 +412,8 @@ export async function createApplication({
   dictation: givenDictation = null,
   // (0.6.660) « Conseillé pour votre carte » (lib/llm-advice.mjs); tests pass their own.
   llmAdvice: givenLlmAdvice = null,
+  // (0.6.720) The voice (lib/voice.mjs); tests pass their own.
+  voice: givenVoice = null,
   // (0.6.459) What reads the film of a take for the timeline of the Bobine (lib/take-film.mjs); tests pass their own.
   takeFilm: givenTakeFilm = null,
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
@@ -515,6 +525,8 @@ export async function createApplication({
   const studioPresets = new StudioPresets(join(dataDir, 'studio-presets.json'));
   // (0.6.136) The montages of the projects: films laid by hand from their takes (lib/montages.mjs).
   const montages = new Montages({ dir: join(dataDir, 'montages') });
+  // (0.6.690) The Distribution of the projects: their characters and places (lib/distribution.mjs).
+  const distribution = new Distribution({ dir: join(dataDir, 'distribution') });
   // (0.6.517) The sounds brought from the computer for the bobines, kept beside them: no take, never in the gallery.
   const montageSounds = new MontageSounds({
     dir: join(dataDir, 'montages'),
@@ -830,7 +842,7 @@ export async function createApplication({
     extractStill: (path, at) => generation.videoStill(path, at),
     // (0.6.451) The dictation leaves the card to a generation (`dictation` is made below, with the builds of
     // llama.cpp; nothing is generated before).
-    releaseCard: () => dictation.release(),
+    releaseCard: () => Promise.all([dictation.release(), voice.release()]),
     projectOf: conversationId => projectFor(conversationId),
     // The LoRAs kept for a model with « Enregistrer », those whose file is still listed (one gone
     // would fail the creation): a creation asked in the Chat is made with them. Those gone are
@@ -1264,6 +1276,22 @@ export async function createApplication({
         ...(await generation.styles()),
       ],
       cardBusy: () => runtime.active,
+    }).load());
+  // (0.6.720) La voix (lib/voice.mjs): a reply said with a voice, by a llama-server of its own, kept as a take.
+  const voice =
+    givenVoice ??
+    (await new Voice({
+      dataDir,
+      modelsDir: () => generation.modelsDir(),
+      catalogPath: dictation.downloads?.catalogPath ?? join(dataDir, 'no-downloads'),
+      chatBuilds: llamaBuilds,
+      dictationBuilds: dictation.builds,
+      outputDir,
+      gallery,
+      stamp: record => stampRecord(outputDir, record, { version: applicationVersion }),
+      persist: () => preferences.saveHistory,
+      cardBusy: () => runtime.active,
+      spawnProcess,
     }).load());
   const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
   /**
@@ -1994,6 +2022,11 @@ export async function createApplication({
         res.once('close', () => left.abort());
         return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal }));
       }
+      // (0.6.720) La voix: its state, a recording kept (its sound, one sent as it is) (lib/voice-routes.mjs).
+      const busyNow = () => applyingUpdate || closing || relaunching,
+        named = (conversation, project) => namedProjects.set(conversation, projectOf(project));
+      if (await voiceRequest({ voice, path, req, res, url: requestURL, send, busy: busyNow, nameProject: named }))
+        return;
       // (0.6.548) The maquette of a video (lib/maquette.mjs): what the cube lacks, the depths of a scene for the page.
       if (req.method === 'GET' && path === '/api/studio/maquette') return send(200, await maquette.status());
       const sceneRead = req.method === 'GET' && path.match(/^\/api\/studio\/scene\/([0-9a-f]{64})$/);
@@ -2065,6 +2098,44 @@ export async function createApplication({
         const sound = await montageSounds.add(req, { project, name, length: req.headers['content-length'] });
         return send(201, importedView(project, sound));
       }
+      // (0.6.695, « Amener la bobine ») An image of the computer given to the sheet of a character or a place: a take of
+      // the conversation of the Studio, in the folder of the outputs (lib/distribution.mjs keepPicture), numbered in its
+      // project as any take. The Distribution keeps takes only.
+      if (path === '/api/distribution/import' && req.method === 'POST') {
+        if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
+        let name, project;
+        try {
+          name = decodeURIComponent(req.headers['x-cast-name'] || '').trim().slice(0, 120) || 'Image importée';
+          project = projectId(decodeURIComponent(req.headers['x-cast-project'] || 'inbox'));
+        } catch (error) {
+          throw error.status ? error : problem('Nom de fichier invalide.');
+        }
+        const conversationId = String(req.headers['x-cast-conversation'] || '');
+        if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(conversationId)) throw problem('Conversation invalide.');
+        if (project !== 'inbox') await projects.require(project);
+        namedProjects.set(conversationId, project);
+        const kept = await keepPicture(req, {
+          mime: (req.headers['content-type'] || '').split(';')[0],
+          length: req.headers['content-length'],
+          folder: outputDir,
+        });
+        const record = await gallery.put(
+          {
+            id: randomUUID(),
+            conversationId,
+            provider: 'native',
+            mediaType: 'image',
+            workflowId: 'image-importee',
+            workflowName: 'Image importée',
+            prompt: name,
+            parameters: { width: kept.width, height: kept.height },
+            createdAt: new Date().toISOString(),
+            outputs: [{ source: kept.source, width: kept.width, height: kept.height }],
+          },
+          { persist: preferences.saveHistory },
+        );
+        return send(201, galleryView(record));
+      }
       if (req.method === 'GET' && path === '/api/tools/actions') return send(200, await runtime.tools.actions());
       // The Studio: where its results are kept, and the style LoRAs of the loras folders.
       if (req.method === 'GET' && path === '/api/studio') {
@@ -2126,6 +2197,9 @@ export async function createApplication({
         if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw problem('Bobine invalide.');
         return send(200, await reels.status(projectId(requestURL.searchParams.get('project')), id));
       }
+      // (0.6.690) The Distribution of a project: its characters and places (lib/distribution.mjs).
+      if (req.method === 'GET' && path.startsWith('/api/distribution/'))
+        return send(200, await distribution.read(projectId(decoded(path.slice('/api/distribution/'.length)))));
       if (req.method === 'GET' && path.startsWith('/api/montages/')) {
         const [project, id, more] = path.slice('/api/montages/'.length).split('/').map(decoded);
         if (more !== undefined) throw problem('Bobine introuvable.', 404);
@@ -2275,6 +2349,12 @@ export async function createApplication({
           throw problem('Bobine invalide.');
         return send(202, { state: reels.schedule(projectId(body.project), body.id) });
       }
+      // (0.6.690) A character or a place added, changed or taken out of the Distribution of a project.
+      if (path === '/api/distribution/save') {
+        if (projectId(body?.project) !== 'inbox') await projects.require(body.project);
+        return send(200, await distribution.save(body.project, body.member));
+      }
+      if (path === '/api/distribution/remove') return send(200, await distribution.remove(body?.project, body?.id));
       if (path === '/api/montages/remove') return send(200, await montages.remove(body.project, body.id));
       // (0.6.442) A bobine of the corbeille back where it was set aside, in a project that is still there.
       if (path === '/api/montages/restore') {
@@ -2416,6 +2496,7 @@ export async function createApplication({
         chat.busy ||
         // (0.6.454) A dictation being written: what was said is kept nowhere, and was lost.
         dictation.busy ||
+        voice.busy ||
         saving ||
         savingSettings ||
         savingGeneration ||
@@ -2534,6 +2615,15 @@ export async function createApplication({
         dictation.warm();
         return send(202, {});
       }
+      // (0.6.720) La voix: a reply said, a recording let go, its download and its settings.
+      const nameProject = (conversation, project) => namedProjects.set(conversation, projectOf(project));
+      // (0.6.723) A reply said by a character of the Distribution: the voice kept in its sheet.
+      const memberVoice = async (project, id) => {
+        if (typeof project !== 'string' || typeof id !== 'string') return null;
+        const member = (await distribution.read(projectId(project))).members.find(item => item.id === id);
+        return member ? { name: member.name, voice: member.voice } : null;
+      };
+      if (await voiceAction({ voice, path, body, res, send, nameProject, memberVoice })) return;
       // The chat models reached by an address (Paramètres › Moodix AI) and the accounts of the user.
       // Keys and tokens stay here: the page only learns whether one is kept.
       if (path.startsWith('/api/remote/')) {
@@ -3280,10 +3370,12 @@ export async function createApplication({
             const record = takes.find(run => run.id === source?.runId && run.conversationId === source?.conversationId);
             return record ? takeSeconds(record) : null;
           };
+        // (0.6.690) The characters and places of the project: the texts it writes name them, their pictures join.
+        const cast = (await distribution.read(project).catch(() => ({ members: [] }))).members;
         const held = holdChat(res);
         try {
           const made = await arrangePlan(
-            { montage, takes, lengthOf, request, previous, preferences: instructions },
+            { montage, takes, lengthOf, request, previous, preferences: instructions, cast },
             { engine: chat, signal: held.signal, timeoutMs: enrichTimeoutMs },
           );
           if (!made.arrangement) throw problem(made.reason, 502);
@@ -3614,6 +3706,8 @@ export async function createApplication({
           await resources.moveProject(body.id, 'inbox');
           // (0.6.289) And its bobines their takes: left in the folder of a project gone, nothing listed them any more.
           await montages.moveProject(body.id, 'inbox');
+          // (0.6.690) And its Distribution its takes.
+          await distribution.moveProject(body.id, 'inbox');
           await projects.remove(body.id);
           return send(200, { deleted: body.id, moved });
         } finally {
@@ -3777,6 +3871,7 @@ export async function createApplication({
         // (0.6.454) And the engine of the dictation (3 GB on the processor, 3.6 GB on the card), started again at
         // the next click on the microphone.
         await dictation.unload().catch(error => console.error('Arrêt de la dictée :', error.message));
+        await voice.unload().catch(error => console.error('Arrêt de la voix :', error.message));
         return send(200, status());
       }
       if (path === '/api/context') {
@@ -4366,6 +4461,7 @@ export async function createApplication({
         () => generation.close(),
         () => dictation.close(),
         () => systemLive.stop(),
+        () => voice.close(),
         () => chatgpt.close?.(),
         () => openrouter.close(),
         () => chat.stop(),
@@ -4404,6 +4500,7 @@ export async function createApplication({
     dictation.cancel();
     llmAdvice.cancel();
     systemLive.stop();
+    voice.cancel();
     await installTask;
     await llamaInstalling;
     return closeApplication();

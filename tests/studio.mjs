@@ -2079,7 +2079,8 @@ test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer 
     // « Changer la caméra » of an image too, greyed with why without Qwen Image Edit.
     mode('image');
     const words = takeMenuOf(page, 'p2');
-    assert.deepEqual(words.words(), ['Animer', 'Changer la caméra', 'Modifier', 'Ouvrir', 'Supprimer']);
+    // (0.6.690, maquette « Distribution », D4) En tête : « En faire un personnage », « En faire un lieu ».
+    assert.deepEqual(words.words(), ['En faire un personnage', 'En faire un lieu', 'Animer', 'Changer la caméra', 'Modifier', 'Ouvrir', 'Supprimer']);
     assert.equal(words.entry('Changer la caméra').attributes['aria-disabled'], 'true');
   } finally {
     restore();
@@ -2186,6 +2187,9 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
     assert.deepEqual(
       entries.map(item => [item.children[0].textContent, item.dataset.tip]),
       [
+        // (0.6.690, D4) La Distribution du projet, en tête du menu d'une image.
+        ['En faire un personnage', 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image'],
+        ['En faire un lieu', 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image'],
         ['Animer', 'Animer : une vidéo qui part de cette prise'],
         // (0.6.600, his choice 13 of 04/12) Greyed without a model that turns the view of an image here.
         ['Changer la caméra', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
@@ -2194,7 +2198,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
       ],
     );
     // Their bubbles beside the menu (help-tips.mjs): above its line, that of « Ouvrir » covered the line before.
-    assert.deepEqual(entries.map(item => item.dataset.tipSide), ['left', 'left', 'left', 'left']);
+    assert.deepEqual(entries.map(item => item.dataset.tipSide), ['left', 'left', 'left', 'left', 'left', 'left']);
     entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['p1']);
     // Its question: « Supprimer la prise 4 ? ».
@@ -9702,7 +9706,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
   // No model takes an image to modify: « Modifier » is not offered.
   const alone = await studioPage({ create_image: [moss] }, {}, { runs });
   try {
-    assert.deepEqual(takeMenuOf(alone, 'fox').words(), ['Changer la caméra', 'Ouvrir', 'Supprimer']);
+    assert.deepEqual(takeMenuOf(alone, 'fox').words(), ['En faire un personnage', 'En faire un lieu', 'Changer la caméra', 'Ouvrir', 'Supprimer']);
   } finally {
     alone.restore();
   }
@@ -15509,6 +15513,58 @@ test('(0.6.555) « Objet 3D » in the column of an image: the page Objet 3D with
     assert.equal(body.dataset.mode, 'object');
     assert.match(body.find('studio-slot')[0].className, /is-filled/);
     assert.equal(body.find('studio-go')[0].disabled, false);
+  } finally {
+    restore();
+  }
+});
+test('(0.6.722) the reply of LTX 2.5: a case for a sound, a WAV dropped there kept as a take and sent as « dialogue »', async () => {
+  const ltx = {
+    id: 'l',
+    name: 'LTX 2.5',
+    verb: 'create_video',
+    limits: sizes,
+    size: { width: 768, height: 448 },
+    settings: [],
+    seeded: true,
+    roles: {
+      start_image: { count: 1, media: ['image'], many: false },
+      dialogue: { count: 1, media: ['audio'], many: false },
+    },
+  };
+  const imported = 'voice/import?' + new URLSearchParams({ conversationId: 'c1', project: 'inbox', name: 'replique.wav' });
+  const page = await studioPage(
+    { create_video: [ltx] },
+    {
+      [imported]: () => ({ record: { id: 'a1', conversationId: 'c1', mediaType: 'audio', prompt: 'replique', outputs: [{}] } }),
+      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
+      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
+    },
+  );
+  const { body, asked, notices, restore } = page;
+  try {
+    page.mode('video');
+    const reply = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'dialogue-0');
+    assert.ok(reply(), 'its case');
+    assert.equal(reply().dataset.media, 'audio');
+    assert.equal(reply().children[0].attributes['aria-label'], 'Ajouter la réplique');
+    // Not among the choices of « Ajouter », which are for images and videos.
+    // A WAV dropped on it: kept as a take of sound by the server, then put in its case, its picto in place of a picture.
+    reply().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'replique.wav', type: 'audio/wav' }], setData() {} } });
+    await settle();
+    assert.deepEqual(notices, []);
+    assert.ok(asked.some(([route]) => route === imported));
+    assert.ok(reply().className.includes('is-filled'));
+    assert.equal(reply().children[0].children[0].glyph, 'wave');
+    // A picture is refused there, in words.
+    reply().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'a.png', type: 'image/png' }], setData() {} } });
+    await settle();
+    assert.deepEqual(notices, ['Cette case attend un son WAV.']);
+    page.prompt().value = 'She says it';
+    page.prompt().oninput?.();
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    const [, sent] = asked.find(([route]) => route === 'tools/action');
+    assert.deepEqual(sent.arguments.dialogue, { output: 'a1' });
   } finally {
     restore();
   }

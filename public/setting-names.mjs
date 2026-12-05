@@ -26,6 +26,8 @@ export const SETTING_NAMES = {
   end_strength: 'Influence de l’image de fin',
   image_compression: 'Compression des images (CRF)',
   overlap_frames: 'Images de chevauchement',
+  // (0.6.721) The reply of LTX 2.5 (runner/video/dialogue.py).
+  follow_sound: 'Suivre le son',
   msr_frames: 'Durée latente des sujets',
   msr_strength: 'Influence des sujets',
   tile: 'Taille des tuiles (px, 0 = entière)',

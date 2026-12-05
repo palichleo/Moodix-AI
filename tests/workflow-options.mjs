@@ -103,7 +103,8 @@ test('a setting the editor leaves open changes the job of every shipped workflow
       if (spec.onlyWith) {
         assert.ok(slot, `${where}: no input for it in this workflow`);
         assert.equal(sent(await resolve(changed)), base, `${where}: read without its input`);
-        assert.match(spec.help, /Sans (image|vidéo)/, where);
+        // (0.6.721) « Sans réplique » for « Suivre le son » of LTX 2.5.
+        assert.match(spec.help, /Sans (image|vidéo|réplique)/, where);
       }
       const reason =
           inertSetting(manifest, workflow, name, 'value') || inertSetting(manifest, workflow, name, 'parameter'),
