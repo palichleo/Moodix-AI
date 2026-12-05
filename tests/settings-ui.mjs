@@ -151,7 +151,10 @@ async function settingsUI({ request, refresh = async () => {}, saved = () => {},
       render() {},
       filter: () => ({ project: 'all' }),
     }),
-    setupSettingsTabs: () => ({ select() {}, matches() {}, mark() {}, opened() {}, current: () => 'update' }),
+    setupSettingsTabs: () => ({ select() {}, matches() {}, mark() {}, opened() {}, current: () => 'ai' }),
+    // (0.6.650) The sub-pages and the amount of the cloud.
+    setupSettingsPages: () => ({ open() {}, reset() {}, page: () => '' }),
+    cloudAmount: async () => '0,00 $',
     setupInterfaceSettings: () => ({ load() {}, dirty: () => false, save: async () => {}, revert() {} }),
     // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
     DICTATING,

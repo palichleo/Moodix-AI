@@ -326,7 +326,7 @@ test('la version du moteur : son numéro, ou rien quand il n’en dit pas', () =
   assert.equal(engineBuild(''), null);
   const profile = { name: 'Inkling 2', minBuild: 12611 };
   assert.match(tooOldEngine(profile, 'version: 6912 (a1b2c3d)'), /b12611 ou plus ; ce moteur est la b6912\)/);
-  assert.match(tooOldEngine(profile, 'version: 6912 (a1b2c3d)'), /Paramètres › Mise à jour › Composants/);
+  assert.match(tooOldEngine(profile, 'version: 6912 (a1b2c3d)'), /Paramètres › Application › Ordinateur et moteurs/);
   assert.equal(tooOldEngine(profile, 'version: 1.1.0-dev (build 12611, commit c2d2fc6a1)'), '');
   assert.equal(tooOldEngine(profile, 'version: 1 (6f3a9f3de)'), '');
   assert.equal(tooOldEngine(null, 'version: 6912 (a1b2c3d)'), '');
@@ -398,7 +398,7 @@ test('le moteur : Inkling placé ; trop ancien ou ne le lisant pas, dit quoi fai
     engine = new Engine({ spawnProcess: spawnWith(), cacheDir: folder, readCardMemory });
     await assert.rejects(engine.start(config), /b12611 ou plus ; ce moteur est la b6912\)/);
     assert.equal(engine.state, 'error');
-    assert.match(engine.error, /Installez-la : Paramètres › Mise à jour › Composants/);
+    assert.match(engine.error, /Installez-la : Paramètres › Application › Ordinateur et moteurs/);
     await assert.rejects(readFile(join(capture, 'args.json')), { code: 'ENOENT' });
     // Ollama's copy (no number) that does not know the architecture: launched, and its refusal said.
     engine = new Engine({
