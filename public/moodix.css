@@ -27177,11 +27177,35 @@ body[data-view='studio'][data-chat='open'] #atelier {
   border-radius: 50%;
   background: #eee8de;
 }
+/* (0.6.821) Tout le cadre : la bande de 40 px du lecteur d'avant (.studio-frame-sound, plus haut) gardait sa hauteur,
+   et la ligne du son, « au pied du cadre », se posait en haut, sur « PRISE n ». */
 #atelier #studio-view .studio-frame-sound {
   position: absolute;
   inset: 0;
+  height: auto;
 }
 #atelier #studio-view .studio-frame-sound > audio {
+  display: none;
+}
+/* (0.6.821, Léo le 05/12) En plein écran, la ligne de progression de l'écran, pour la bobine comme pour une prise
+   seule : le temps écoulé, le trait du lecteur d'une prise (un clic ou un glisser y va), la durée. Posée sur le pied
+   de l'image, jamais à côté : rien ne bouge quand elle s'efface (2,5 s sans mouvement de la souris, take-player.mjs)
+   ni quand elle revient. Sous le pointeur ou dans la main du clavier, elle reste. */
+#atelier .screen-progress {
+  display: none;
+}
+#atelier :fullscreen .screen-progress {
+  z-index: 6;
+  display: flex;
+  border-radius: 0;
+  transition: opacity 0.25s ease;
+}
+#atelier :fullscreen[data-idle='true'] .screen-progress:not(:hover, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* (Le trait fin d'une prise lui laisse la place.) */
+#atelier #studio-view .studio-block.is-preview:fullscreen .studio-seek {
   display: none;
 }
 

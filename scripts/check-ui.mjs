@@ -461,6 +461,8 @@ const ALIGNED = `(() => {
     if (!(control.getAttribute('aria-label') || control.getAttribute('aria-labelledby')))
       found.push('bouton à icône seule sans nom : « ' + named(control) + ' »');
     const icons = [...control.querySelectorAll('svg')].filter(seen);
+    // (A tile that shows a picture has its icon in a corner of it, a badge: not measured.)
+    if ([...control.querySelectorAll('img, video, canvas')].some(seen)) continue;
     if (icons.length !== 1 || box.width > 64 || box.height > 64) continue;
     const at = icons[0].getBoundingClientRect(),
       dx = at.left + at.width / 2 - (box.left + box.width / 2),
@@ -943,7 +945,9 @@ try {
   const size = width => send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
   const results = [],
     // What a step may load in vain (its answer may come after it): left out of the report.
-    allowances = [];
+    allowances = [],
+    // (0.6.821, MOODIX_CHECK_ALIGNED=1) What the measure of the alignments found, and the steps that showed it.
+    surveyed = new Map();
   /**
    * Asks the page for a condition until it holds, every 50 ms and `ceiling` ms at most, in place
    * of a fixed wait: its last answer (false when it never held).
@@ -1014,6 +1018,11 @@ try {
     // bobine, a proposal, a creation under way, a queue), the reading under its screen is at the middle of that screen.
     const aside = await js(PLAY_CENTRED).catch(() => '');
     if (aside) problems.push([name, 'état', aside]);
+    // (0.6.821, MOODIX_CHECK_ALIGNED=1) A survey: the measure of the alignments on whatever state of the Studio each
+    // step shows, listed at the end with the steps that show it. It stops nothing.
+    if (process.env.MOODIX_CHECK_ALIGNED === '1' && (await js(`document.body.dataset.view === 'studio'`)))
+      for (const what of (await js(ALIGNED).catch(() => [])) ?? [])
+        surveyed.set(what, [...(surveyed.get(what) ?? []), name]);
     results.push([name, done !== false && shown !== false]);
     if (PERF) {
       const after = await counted(),
@@ -3459,6 +3468,99 @@ try {
             found.push('Espace sous une image n’a pas ramené la bobine');
           await key(' ', 'Space', 32);
         }
+        await reel();
+        return none(found);
+      },
+      FILMS,
+    );
+    // (0.6.821, his point 3) Shown whole, the bobine and a take alone have their line of progress over the foot of the
+    // picture: the time gone by, the line (a click goes there), the length. Let go by the mouse, the keys of the
+    // player still answer; the line goes when the pointer rests, the picture where it was, and comes back when it
+    // moves.
+    await send('Browser.grantPermissions', { origin: app.url, permissions: ['automaticFullscreen'] }).catch(() => {});
+    const WHOLE = scope => `(() => {
+        const root = document.querySelector('${scope}'), bar = root?.querySelector('.screen-progress');
+        if (!bar) return null;
+        const style = getComputedStyle(bar), box = bar.getBoundingClientRect(),
+          line = bar.querySelector('input').getBoundingClientRect(),
+          held = (root.querySelector('.montage-frame') ?? bar.parentElement).getBoundingClientRect(),
+          fine = root.querySelector('.studio-seek');
+        return {
+          shown: style.display !== 'none', opacity: Number(style.opacity),
+          inside: box.left >= held.left - 0.5 && box.right <= held.right + 0.5 && box.top >= held.top - 0.5 &&
+            box.bottom <= held.bottom + 0.5,
+          line: { x: line.left + line.width / 2, y: line.top + line.height / 2 },
+          picture: [held.left, held.top, held.width, held.height].map(Math.round).join(' '),
+          times: [...bar.querySelectorAll('.take-player-time')].map(time => time.textContent),
+          home: document.activeElement === root,
+          twice: Boolean(fine) && getComputedStyle(fine).display !== 'none',
+        };
+      })()`,
+      whole = async (scope, button, read) => {
+        const found = [],
+          full = () => js(`document.fullscreenElement === document.querySelector('${scope}')`);
+        if (!(await tap(button))) return ['pas de bouton « Plein écran »'];
+        if ((await until(full, 4000)) === false) return ['le plein écran ne vient pas'];
+        await mouse('mouseMoved', 600, 300, { button: 'none' });
+        await wait(400);
+        const first = await js(WHOLE(scope));
+        if (!first?.shown || first.opacity < 0.99) found.push('la ligne de progression ne se voit pas');
+        else {
+          if (!first.inside) found.push('la ligne de progression sort de l’image');
+          if (first.twice) found.push('le trait fin de la prise reste sous la ligne de progression');
+          if (/^0?0[.:]00$/.test(first.times[1] ?? '')) found.push('la durée n’est pas dite');
+          await mouse('mouseMoved', first.line.x, first.line.y, { button: 'none' });
+          await mouse('mousePressed', first.line.x, first.line.y);
+          await mouse('mouseMoved', first.line.x + 3, first.line.y, { buttons: 1 });
+          await mouse('mouseReleased', first.line.x + 3, first.line.y);
+          await wait(300);
+          const there = await js(WHOLE(scope));
+          if (there.times[0] === first.times[0]) found.push('un clic sur le trait ne déplace rien');
+          if (!there.home) found.push('le trait lâché garde le focus : les touches du lecteur ne répondent plus');
+          await key(' ', 'Space', 32);
+          if ((await until(read, 2000)) === false) found.push('Espace ne lit pas');
+          if (!(await full())) found.push('Espace a quitté le plein écran');
+          await key(' ', 'Space', 32);
+          await mouse('mouseMoved', 600, 200, { button: 'none' });
+          // (Where the picture stands once the whole screen has settled: its frame takes a moment to grow.)
+          const shown = await js(WHOLE(scope)),
+            gone = await until(async () => (await js(WHOLE(scope))).opacity < 0.01, 8000);
+          if (shown.opacity < 0.99) found.push('la ligne s’efface sous une souris qui bouge');
+          if (gone === false) found.push('la ligne reste quand la souris ne bouge plus');
+          const rest = await js(WHOLE(scope));
+          if (rest.picture !== shown.picture)
+            found.push(`l’image a bougé quand la ligne s’est effacée : ${shown.picture} puis ${rest.picture}`);
+          await mouse('mouseMoved', 640, 220, { button: 'none' });
+          if ((await until(async () => (await js(WHOLE(scope))).opacity > 0.99, 3000)) === false)
+            found.push('la ligne ne revient pas quand la souris bouge');
+        }
+        await js(`document.exitFullscreen?.().catch(() => {})`);
+        await until(() => js(`!document.fullscreenElement`), 3000);
+        return found;
+      };
+    await run(
+      'Studio : en plein écran, la bobine a sa ligne de progression, qui s’efface au repos sans rien déplacer',
+      async () => {
+        await sizeTo(...SIZES[0]);
+        return reel();
+      },
+      async () => none(await whole('#bobine-view .montage-screen', '#bobine-view .montage-full', reading)),
+      FILMS,
+    );
+    await run(
+      'Studio : en plein écran, une prise seule a la même ligne, les touches du lecteur répondent',
+      async () => {
+        // (A browser refuses a whole screen asked within five seconds of the one it left.)
+        await wait(5600);
+        await show(954);
+        return js(`(() => { const sound = document.querySelector('#studio-view .studio-frame-sound audio');
+          if (!sound) return false;
+          window.__read = false; sound.addEventListener('play', () => (window.__read = true), { once: true });
+          return true; })()`);
+      },
+      async () => {
+        const found = await whole('#studio-view .studio-block.is-preview', '#studio-view .studio-full', () =>
+          js(`window.__read === true`));
         await reel();
         return none(found);
       },
@@ -7608,6 +7710,11 @@ try {
         '  (Le profil du navigateur est neuf à chaque mesure : la première apparition d’un flou d’arrière-plan est ' +
           'compilée par le pilote graphique, 100 à 250 ms une seule fois. Le navigateur d’un utilisateur la garde.)',
       );
+  }
+  if (surveyed.size) {
+    console.log(`Alignements du Studio, relevé (${surveyed.size}) :`);
+    for (const [what, steps] of surveyed)
+      console.log(`  · ${what}\n      ${steps.length} étape(s), d’abord « ${steps[0]} »`);
   }
   for (const [name, allowed] of allowances)
     for (let index = problems.length - 1; index >= 0; index--)

@@ -1826,6 +1826,27 @@ test('« Ouvrir » on a card puts the creation on the screen of its mode', async
     body.find('studio-transport')[0].find('studio-play')[0].onclick();
     assert.equal(played, 2, 'and from the bar under the screen');
     assert.ok(!shown.controls);
+    // (0.6.821, his feedback of 05/12) Shown whole, its line of progress over its foot, the time gone by and its length
+    // at its sides (take-player.mjs, screenProgress). The screen takes the keys of its player when it is pressed: the
+    // space bar, ← →, Origine and Fin; a button in the hand of the keyboard keeps its own.
+    assert.deepEqual(
+      box.find('screen-progress').map(line => line.children.map(child => child.tag)),
+      [['span', 'input', 'span']],
+    );
+    const [preview] = body.find('is-preview'),
+      key = (name, target = preview) => {
+        let taken = false;
+        preview.onkeydown({ key: name, target, currentTarget: preview, preventDefault: () => (taken = true) });
+        return taken;
+      };
+    assert.equal(preview.tabIndex, -1);
+    Object.assign(shown, { duration: 6, currentTime: 2 });
+    assert.deepEqual([key(' '), played], [true, 3]);
+    assert.deepEqual([key('ArrowRight'), shown.currentTime], [true, 3]);
+    assert.deepEqual([key('End'), shown.currentTime], [true, 6]);
+    assert.deepEqual([key('ArrowLeft'), shown.currentTime], [true, 5]);
+    assert.deepEqual([key('Home'), shown.currentTime], [true, 0]);
+    assert.deepEqual([key(' ', { tagName: 'BUTTON' }), key('a'), played], [false, false, 3]);
     // « Ouvrir » (« Voir en grand » of the player before): the take in its window, from the menu of its take.
     takeMenuOf(page, 'c').entry('Ouvrir').onclick();
     assert.deepEqual(opened, ['c']);

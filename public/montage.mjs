@@ -32,6 +32,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { screenProgress, watchIdle } from './take-player.mjs';
 import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
@@ -1673,6 +1674,8 @@ export function setupMontage({
     if (live.clock && live.clock.textContent !== time) live.clock.textContent = time;
     if (live.whole && live.whole.textContent !== whole) live.whole.textContent = whole;
     if (live.head && live.head.style.left !== left) live.head.style.left = left;
+    // (0.6.821) Shown whole: the line of progress over the foot of its picture.
+    if (live.progress && fullOf() === live.tools?.section) live.progress.say(head, total());
     // (0.6.459, Bobine Pro, B01) The take to create under the head: its dashes lit (moodix.css). (0.6.460) And the
     // edge of its card in « À créer ».
     lightUnder(live.under);
@@ -2373,7 +2376,21 @@ export function setupMontage({
     // longer has them, and a click on the picture left them to the page (the space bar, Origine and Fin did nothing).
     section.tabIndex = -1;
     // (Its buttons said again when the full screen is left by Échap.)
-    section.onfullscreenchange = () => sayTools();
+    // (0.6.821, his feedback of 05/12) Shown whole, the line of progress of the bobine over the foot of its picture:
+    // the time gone by, the line to click or to pull, its length (take-player.mjs). It goes when the pointer rests,
+    // comes back when it moves, and moves nothing; let go by the mouse, the keys are the screen's again.
+    const progress = screenProgress({
+      node,
+      what: 'la bobine',
+      seek: time => seek(time),
+      home: () => section,
+      toggle: () => play(),
+    });
+    watchIdle(page?.document);
+    section.onfullscreenchange = () => {
+      sayTools();
+      sayTime();
+    };
     // The frame has the shape of the film, as large as its block lets it be (moodix.css).
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
@@ -2389,7 +2406,7 @@ export function setupMontage({
     words.hidden = true;
     words.append(text);
     // (The player of the next clip after what is said over the frame: the page puts it under, moodix.css.)
-    frame.append(blank, picture, video, caption, words, end, spare);
+    frame.append(blank, picture, video, caption, words, end, spare, progress.element);
     // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left; at the top right of the black frame,
     // always at the same place, « Revenir à l’image 183 » (the take looked at last: backTo, the Studio).
     const tag = node('span', 'montage-frame-tag', 'Bobine'),
@@ -2442,7 +2459,16 @@ export function setupMontage({
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
     media = { video, spare, players: [video, spare], warm, picture, blank, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag };
-    Object.assign(live, { clock: time, whole, play: playButton, steps, format, tools: { loop, mute, full, section }, back });
+    Object.assign(live, {
+      clock: time,
+      whole,
+      play: playButton,
+      steps,
+      format,
+      tools: { loop, mute, full, section },
+      back,
+      progress,
+    });
     sayTools();
     sayBack();
     return section;

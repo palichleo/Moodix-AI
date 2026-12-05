@@ -4474,6 +4474,44 @@ test('(0.6.457, Bobine Pro, B02) read, the button is a pause; the loop reads the
   assert.deepEqual([f.ui.state().playing, f.ui.state().head, play.title, play.children[0].className], [false, 8, 'Lecture (Espace)', 'icon-play']);
 });
 
+test('(0.6.821) shown whole, the bobine has its line of progress: the time gone by, the line that goes there, its length', async () => {
+  // (His feedback of 05/12: « une barre de progression qu’on peut cliquer et faire glisser ».) Six seconds of takes,
+  // twenty shown on 2000 pixels.
+  const f = await setup({ width: 2000 }).open();
+  for (const at of [1, 2]) f.get('montage-take')[at].ondblclick();
+  const [section] = f.get('montage-screen'),
+    [bar] = find(f.get('montage-frame')[0], 'screen-progress'),
+    [gone, line, whole] = bar.children;
+  // In the page it is out of sight (moodix.css): nothing is said on it.
+  f.press(f.get('montage-ruler')[0], 100);
+  f.pointer.up();
+  await f.later();
+  assert.deepEqual([f.ui.state().head, gone.textContent, whole.textContent], [1, '00.00', '00.00']);
+  let focused = 0;
+  section.focus = () => void focused++;
+  try {
+    shown.fullscreenElement = section;
+    section.onfullscreenchange();
+    assert.deepEqual([gone.textContent, whole.textContent, line.value], ['01.00', '06.00', '167']);
+    // Pulled to its middle: the bobine goes there, its clock with it; let go, the keys are the screen's again.
+    line.onpointerdown();
+    line.value = '500';
+    line.oninput();
+    assert.deepEqual([f.ui.state().head, f.said('montage-clock'), gone.textContent, focused], [3, ['03.00'], '03.00', 0]);
+    line.onchange();
+    assert.equal(focused, 1);
+    // In the hand of the keyboard: → a second on, the space bar reads the bobine.
+    line.onkeydown({ key: 'ArrowRight', preventDefault() {} });
+    assert.equal(f.ui.state().head, 4);
+    line.onkeydown({ key: ' ', preventDefault() {} });
+    assert.equal(f.ui.state().playing, true);
+    line.onkeydown({ key: ' ', preventDefault() {} });
+    assert.equal(f.ui.state().playing, false);
+  } finally {
+    delete shown.fullscreenElement;
+  }
+});
+
 test('(0.6.457, Bobine Pro, B01) « Plein écran » puts the screen and its row on the whole screen; the same button, or Échap, takes them back', async () => {
   const f = await setup().open();
   const asked = [],

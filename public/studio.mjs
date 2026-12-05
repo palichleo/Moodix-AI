@@ -9,7 +9,7 @@ import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
-import { playerTime, stillClip } from './take-player.mjs';
+import { playerTime, screenProgress, stillClip, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
 import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
@@ -5122,7 +5122,7 @@ export function setupStudio({
       const element = node('div', 'studio-frame-result studio-frame-sound'),
         player = node('audio');
       Object.assign(player, { preload: 'metadata', src: output.originalUrl || '' });
-      element.append(player, seekBar(player));
+      element.append(player, seekBar(player), wholeLine(player));
       return element;
     }
     const clip = media === 'video',
@@ -5157,7 +5157,7 @@ export function setupStudio({
           (layoutCaption(record.prompt) || 'Dernière vidéo créée'),
       );
       video.onclick = () => (video.paused ? video.play?.()?.catch?.(() => {}) : video.pause?.());
-      element.append(video, seekBar(video));
+      element.append(video, seekBar(video), wholeLine(video));
     } else {
       Object.assign(element, {
         alt: layoutCaption(record.prompt) || 'Dernière image créée',
@@ -5192,6 +5192,55 @@ export function setupStudio({
         bar.value = String(Math.round((player.currentTime / player.duration) * 1000));
     });
     return bar;
+  }
+  /**
+   * (0.6.821, his feedback of 05/12) The screen shown whole: over the foot of the clip or of the sound, the time gone
+   * by, the line to click or to pull, its length (take-player.mjs, screenProgress), in place of the fine line. It goes
+   * when the pointer rests, comes back when it moves; let go by the mouse, the keys are the screen's again.
+   */
+  function wholeLine(player) {
+    const length = () => (Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0),
+      progress = screenProgress({
+        node,
+        seek: time => void (player.currentTime = time),
+        home: () => globalThis.document?.querySelector?.('#studio-view .studio-block.is-preview'),
+        toggle: () => toggleTake(),
+      }),
+      say = () => progress.say(player.currentTime || 0, length());
+    for (const type of ['timeupdate', 'durationchange', 'loadedmetadata', 'seeking', 'emptied'])
+      player.addEventListener?.(type, say);
+    say();
+    watchIdle();
+    return progress.element;
+  }
+  /**
+   * (0.6.821) The keys of the take the screen reads, the screen shown whole or not: the space bar reads it or pauses
+   * it, ← and → go a second back or on, Origine and Fin to its ends. A field, a list, a button in the hand of the
+   * keyboard keep their keys.
+   */
+  function screenKeys(event) {
+    const player = shownMedia?.element?.querySelector?.('audio, video') ?? null,
+      target = event.target,
+      theirs = target !== event.currentTarget && /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(target?.tagName ?? '');
+    // (A key something on the screen took already, as the maquette does for its boxes, stays its own.)
+    if (!player || theirs || event.defaultPrevented || working || gpuBlocked()) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const length = Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0,
+      now = player.currentTime || 0,
+      to = { ArrowLeft: now - STEP_SECONDS, ArrowRight: now + STEP_SECONDS, Home: 0, End: length }[event.key];
+    if (event.key === ' ') toggleTake();
+    else if (to !== undefined && length) player.currentTime = Math.max(0, Math.min(length, to));
+    else return;
+    event.preventDefault?.();
+  }
+  /** (0.6.821) Pressed with the mouse, a button under the screen gives the keys back to the screen (screenKeys). */
+  function toScreen(control) {
+    const act = control.onclick;
+    control.onclick = event => {
+      act(event);
+      if (event?.detail > 0) control.closest?.('.studio-block.is-preview')?.focus?.({ preventScroll: true });
+    };
+    return control;
   }
   /** (0.6.258, lot 6) An image made larger (SeedVR2, Real-ESRGAN): the loupe and its size are on it. */
   const enlarged = record => mediaOf(record) === 'image' && transformOf(record) === 'AGRANDIE';
@@ -5305,13 +5354,13 @@ export function setupStudio({
     return control;
   }
   function sayCompare(control) {
+    const words = comparing
+      ? 'Comparer : la loupe au survol de l’image, l’originale à gauche, l’agrandie à droite'
+      : 'Comparer : remettre la loupe au survol de l’image';
     control.setAttribute('aria-pressed', String(comparing));
-    control.setAttribute(
-      'aria-label',
-      comparing
-        ? 'Comparer : la loupe au survol de l’image, l’originale à gauche, l’agrandie à droite'
-        : 'Comparer : remettre la loupe au survol de l’image',
-    );
+    control.setAttribute('aria-label', words);
+    // (0.6.821) An icon alone under the screen, as the actions beside it: its words in its bubble too.
+    control.title = words;
   }
   /** The number of a creation in the Sortie: the first made is #1, the newest the largest. */
   function numberOf(record) {
@@ -10487,6 +10536,7 @@ export function setupStudio({
       player.addEventListener?.(event, () => say());
     say();
     const middle = node('div', 'studio-transport-keys');
+    for (const control of [back, play, ahead, quiet]) toScreen(control);
     middle.append(back, play, ahead);
     box.append(...(player.tagName === 'AUDIO' ? [time] : []), middle, quiet);
     return box;
@@ -10523,7 +10573,7 @@ export function setupStudio({
    */
   function screenTools(workflow) {
     const box = node('div', 'studio-tools'),
-      full = button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen');
+      full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
     full.setAttribute('aria-label', 'Plein écran');
     full.title = 'Plein écran';
     // (0.6.600, his choice 7) A take of the bobine set in the panel: those of the bobine.
@@ -10695,6 +10745,9 @@ export function setupStudio({
       settings = node('section', 'studio-block is-settings studio-settings');
     write.setAttribute('aria-label', 'Entrée');
     preview.setAttribute('aria-label', 'Aperçu et génération');
+    // (0.6.821) It takes the keys of its player when it is pressed, as the screen of the bobine does (screenKeys).
+    preview.tabIndex = -1;
+    preview.onkeydown = screenKeys;
     settings.setAttribute('aria-label', 'Réglages');
 
     // Entrée: what the user writes and hands over.
