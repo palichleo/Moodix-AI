@@ -210,7 +210,9 @@ test('an explicit Python override bypasses private installation and receives app
   await service.close();
 });
 
-test('disabling generation cancels private preparation and does not restart it', async t => {
+// (0.6.664) « Activer la génération locale » left the settings (decision of 05/12): a save asking it off keeps it
+// on, and the preparation under way goes on, neither cancelled nor started twice.
+test('local generation cannot be switched off any more: a save during the preparation leaves it going', async t => {
   const root = await mkdtemp(join(tmpdir(), 'native-setup-disable-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   let begin,
@@ -228,8 +230,10 @@ test('disabling generation cancels private preparation and does not restart it',
         });
       },
       async cancel() {
+        cancelled++;
         reject?.(Error('Setup cancelled'));
       },
+      exists: async () => false,
       close: async () => {},
     },
     worker = {
@@ -239,6 +243,7 @@ test('disabling generation cancels private preparation and does not restart it',
         starts++;
       },
     };
+  let cancelled = 0;
   const service = new GenerationService({
     root,
     dataDir: root,
@@ -248,13 +253,16 @@ test('disabling generation cancels private preparation and does not restart it',
     worker,
   });
   service.config.enabled = true;
-  const starting = service.start(),
-    rejected = assert.rejects(starting, /cancelled/);
+  const starting = service.start();
+  starting.catch(() => {});
   await entered;
   await service.save({ ...service.config, enabled: false });
-  await rejected;
+  assert.equal(service.config.enabled, true);
+  assert.equal(cancelled, 0, 'the preparation is not cancelled');
+  assert.equal(service.start(), starting, 'nor started a second time');
   assert.equal(starts, 0);
-  assert.equal(service.config.enabled, false);
+  // The preparation ends (here, on its own failure) before the service closes.
+  reject(Error('Setup stopped'));
   await service.close();
 });
 
@@ -404,11 +412,9 @@ test('(0.6.479) a model waiting for its engine: switched off, being installed, n
     service.syncCapabilities();
     return service.catalog.capabilities.ltx25.reason;
   };
+  // (0.6.664) No longer a setting (always on once read, generationConfig); said all the same if it were off.
   service.config.enabled = false;
-  assert.equal(
-    await reason(),
-    'La génération locale est coupée : Paramètres › Génération › « Activer la génération locale ».',
-  );
+  assert.equal(await reason(), 'La génération locale est coupée.');
   service.config.enabled = true;
   assert.equal(
     await reason(),

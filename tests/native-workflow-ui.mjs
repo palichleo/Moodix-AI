@@ -317,7 +317,8 @@ for (const later of [undefined, { settings: false }])
       second = ui.refresh(later);
     setTimeout(open, 20);
     await first;
-    assert.equal(f.$('generation-enabled').checked, true);
+    // (0.6.664) « Activer la génération locale » is no longer a field: another one says the settings were read.
+    assert.equal(f.$('generation-auto-video').checked, true);
     assert.equal(f.$('generation-vae-root').value, 'C:/atelier/models/VAE');
     await second;
   });
@@ -325,7 +326,8 @@ for (const later of [undefined, { settings: false }])
 test('every static control used during settings initialization exists in the shipped HTML', async t => {
   const f = await setup(t);
   assert.ok(f.ui);
-  assert.match(html, /data-settings-section="Génération"/);
+  // (0.6.664) Génération in the groups of the maquette.
+  assert.match(html, /data-settings-section="Ce que Moodix AI lance seul"/);
   assert.match(html, /class="settings-block workflow-settings models-page" data-settings-section="Modèles"/);
   // (0.6.119) The page « Modèles »: its tab, no word of help, the buttons of before never shown,
   // and at its foot « Fichiers »: the folder of the models and the token.

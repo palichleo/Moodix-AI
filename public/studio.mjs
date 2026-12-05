@@ -10320,7 +10320,7 @@ export function setupStudio({
     const draft = drafts[mode],
       list = offered(),
       workflow = current();
-    if (!info.enabled) return message('La génération locale est désactivée : activez-la dans Paramètres › Génération.');
+    if (!info.enabled) return message('La génération locale est désactivée.');
     // (0.6.480) The generation engine starts: no model is ready until it is (« Aucun modèle prêt » for ten seconds on a
     // computer that has them all, 27/11). Said, the Studio as it will be; drawn whole once it is ready.
     // (0.6.479) Not while a download prepares it (a new installation) and the model in hand shows it: its button says

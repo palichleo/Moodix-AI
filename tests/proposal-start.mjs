@@ -207,6 +207,7 @@ test('(0.6.554) the help of the settings says how a proposal starts now, in shor
   assert.equal(tip('generation-auto'), 'Pour une image proposée par Moodix AI, dans le Studio ou depuis le Chat. ' +
     'Dans une série, la première suit ce réglage, les suivantes partent seules.');
   assert.doesNotMatch(html, /part toujours seule|sur sa carte|carte de proposition|se créent tout de suite/);
-  for (const id of ['generation-auto-video', 'generation-confirm-replace'])
-    assert.doesNotMatch(tip(id), /Dans le Studio seulement/, id);
+  // (0.6.664) « Demander avant de remplacer un personnage » left the settings (decision of 05/12).
+  assert.doesNotMatch(tip('generation-auto-video'), /Dans le Studio seulement/);
+  assert.doesNotMatch(html, /generation-confirm-replace|generation-enabled/);
 });

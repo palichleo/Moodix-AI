@@ -165,7 +165,8 @@ async cancel(){}async close(){}
           assert.equal(checked.lock, 'new lock');
           assert.equal(checked.identity, 'preserved environment identity');
           assert.equal(await readFile(join(root, 'data/runtime/venv/pyvenv.cfg'), 'utf8'), checked.identity);
-          assert.equal(next.generation.enabled, false);
+          // (0.6.664) « Activer la génération locale » left the settings: the update finds it off and puts it on.
+          assert.equal(next.generation.enabled, true);
         }
       } finally {
         if (pid)
