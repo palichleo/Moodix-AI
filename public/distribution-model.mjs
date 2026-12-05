@@ -254,9 +254,21 @@ export function describePrompt(kind, text, always = '') {
  */
 export const SHEET_PROMPT =
   'Create a character reference sheet of this exact character on a plain light grey background: four full-body views side by side, from left to right front view, side profile facing right, side profile facing left and back view. Same face, same hair, same clothes, same proportions in every view. Even studio light, no text.';
-/** (0.6.697) La taille de la planche : quatre vues en pied côte à côte (Qwen-Image-Edit, ses entrées facultatives). */
-export const SHEET_SIZE = Object.freeze({ width: 2048, height: 848 });
 export const sheetPrompt = (always = '') => {
   const said = String(always ?? '').replace(/\s+/g, ' ').trim();
   return said ? `${SHEET_PROMPT} ${/[.!?…]$/.test(said) ? said : said + '.'}` : SHEET_PROMPT;
 };
+/**
+ * (0.6.760) Ce que « Planche » demande pour un personnage : son nom, sa ligne « Toujours », le modèle (Qwen-Image-Edit)
+ * et son image de référence. Sans largeur ni hauteur : la planche a le format de son image de départ. Mesuré le 05/12
+ * (claude_design/essais-reels, essai F : deux personnages, deux graines, 2048 × 848, 1536 × 640, 1344 × 576 et sans
+ * taille) : en large, un personnage cadré aux genoux le reste, avec des motifs en blocs sur un vêtement sombre
+ * (2048 × 848, 1344 × 576) et des profils souvent du même côté ; sans taille, les quatre vues sont en pied et les deux
+ * profils opposés, sur les huit planches. Les entrées facultatives de Qwen-Image-Edit (0.6.697) restent.
+ */
+export const sheetArgs = ({ name, always, tool, source }) => ({
+  prompt: sheetPrompt(always),
+  intention: `Planche de ${name} : quatre vues en pied, pour la distribution.`,
+  workflow: tool,
+  source,
+});

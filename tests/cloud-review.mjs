@@ -236,7 +236,8 @@ test('H4 : une connexion coupée après l’envoi : « a pu partir », comptée 
   const job = await finished(api);
   assert.equal(job.state, 'error');
   assert.match(job.error, /a pu partir et être facturée/);
-  assert.equal((await api('/api/cloud')).body.month.label, '0,02 $');
+  // (Relecture 2, R2-9 : le prix accordé est celui de la variante la plus chère, 0,035 $.)
+  assert.equal((await api('/api/cloud')).body.month.label, '0,04 $');
 });
 
 test('M1, M2, B4 : le son en mp3, l’adresse régionale d’OpenRouter, le prix des images', async t => {
