@@ -128,7 +128,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
       kind: 'create',
       fiche: null,
       badges: creating(account),
-      // (0.6.772, relecture de l'interface) Ce qui reste du plafond, comme OpenRouter sur la ligne d'à côté.
+      // (0.6.770, relecture de l'interface) Ce qui reste du plafond, comme OpenRouter sur la ligne d'à côté.
       state: account.connected ? 'Clé · enregistrée' + restOf(account) : 'Clé · aucune',
       offer: 'Payant, à l’usage. Des modèles de création',
       connected: Boolean(account.connected),

@@ -4424,7 +4424,7 @@ export async function createApplication({
         return;
       }
       send(error.status || 500, {
-        error: error.status ? error.message : 'Erreur locale inattendue. Consulte le terminal de l’application.',
+        error: error.status ? error.message : 'Erreur locale inattendue. Consultez le terminal de l’application.',
         ...(error.busy ? { busy: true } : {}),
         // A save on a copy older than the disk's (0.6.103): the page reads the conversation again.
         ...(error.stale ? { stale: true } : {}),
@@ -4622,7 +4622,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     } catch (error) {
       console.error(
         error.code === 'EADDRINUSE'
-          ? `Le port ${port} est déjà utilisé. Relance l’application avec son lanceur pour retrouver l’instance existante.`
+          ? `Le port ${port} est déjà utilisé. Relancez l’application avec son lanceur pour retrouver l’instance existante.`
           : error.message,
       );
       process.exitCode = 1;

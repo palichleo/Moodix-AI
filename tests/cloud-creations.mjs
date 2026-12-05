@@ -340,7 +340,7 @@ test('une vidéo CLOUD arrêtée : Moodix cesse de la suivre, dit qu’elle sera
 });
 
 test('deux comptes : la table a le prix dès l’ajout, la fenêtre du prix ne dit que le compte qui crée', async t => {
-  // (0.6.772, relecture de l'interface) Runware ne donne son prix qu'avec le schéma du modèle : ajouté, il était
+  // (0.6.770, relecture de l'interface) Runware ne donne son prix qu'avec le schéma du modèle : ajouté, il était
   // « prix inconnu » et grisé jusqu'à la réouverture des Paramètres. Et une création d'OpenRouter disait aussi
   // « continue chez Runware » : les phrases de tous les comptes du modèle étaient réunies.
   const openrouter = await fakeOpenRouter({ polls: 1 }),

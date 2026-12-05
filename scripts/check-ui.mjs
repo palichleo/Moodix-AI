@@ -5201,7 +5201,7 @@ try {
       click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'), () =>
       js(`document.getElementById('settings-panel-application').dataset.page === '' &&
         document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
-    // (0.6.770, relecture de l'interface) A place made of buttons (the Watermark): « Ouvrir » gives the focus to the
+    // (0.6.771, relecture de l'interface) A place made of buttons (the Watermark): « Ouvrir » gives the focus to the
     // choice made, not to the tab.
     await run('Paramètres : « Ouvrir » sur le Watermark donne le focus au choix fait', async () => {
       await search('watermark');
@@ -5436,7 +5436,7 @@ try {
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
         return titles.join('|') === 'Ce que Moodix AI lance seul|Les prompts|Après chaque création|Ce qui sort de Moodix' &&
           toggles.length === 5 && toggles.every(toggle => toggle.dataset.tip || toggle.title) &&
-          // (0.6.770) The lines of a card one under the other, without a margin of their own, as in the other cards.
+          // (0.6.771) The lines of a card one under the other, without a margin of their own, as in the other cards.
           toggles.every(toggle => parseFloat(getComputedStyle(toggle).marginBottom) === 0) &&
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
@@ -6158,7 +6158,7 @@ try {
           const said = frame.querySelector('.studio-blank-size');
           if (said?.hidden !== false || !said.textContent.startsWith(format + ' · ')) wrong.push(format + ' sans sa taille');
           else if (parseFloat(getComputedStyle(said).fontSize) < 12) wrong.push(format + ' taille sous 12 px');
-          // (0.6.773) On one line, as it is written, whatever the width of the screen (« 9:16 · 288 × 512 » went on two
+          // (0.6.771) On one line, as it is written, whatever the width of the screen (« 9:16 · 288 × 512 » went on two
           // in the 170 px of a screen in 9:16 at 675 px of height).
           else if (getComputedStyle(said).whiteSpace !== 'nowrap' ||
             said.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(said).lineHeight))
@@ -6584,7 +6584,7 @@ try {
     return click('#add-api');
   }, () => js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
       Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select')) &&
-      // (0.6.770) Its fields of 30 px within their lines, their text away from their edge.
+      // (0.6.771) Its fields of 30 px within their lines, their text away from their edge.
       ['api-url', 'api-key', 'api-model'].every(id => {
         const field = document.getElementById(id), style = field && getComputedStyle(field);
         return style && Math.round(field.getBoundingClientRect().height) === 30 && parseFloat(style.paddingLeft) >= 8;
@@ -6781,7 +6781,7 @@ try {
         !body.querySelector('input[type="password"]') &&
         Boolean(steps[0].querySelector('a[href="https://huggingface.co/settings/tokens"]')) && get.disabled &&
         Boolean(steps[1].querySelector('a[target="_blank"]')) && !small.length && ${fits} &&
-        // (0.6.770) Its uses in capitals, their accents whole (« CRÉER UNE VIDÉO »): a line taller than the letters.
+        // (0.6.771) Its uses in capitals, their accents whole (« CRÉER UNE VIDÉO »): a line taller than the letters.
         parseFloat(does.lineHeight) >= 1.3 * parseFloat(does.fontSize);
     })()`), { within: 2500 });
   // « Modifier »: the settings of before (17/11: taller than the window, its body scrolls, its foot stays in sight),
@@ -6809,7 +6809,7 @@ try {
   // « Retour » : nothing was changed, the page of the model is there again, the focus on « Modifier ».
   await run('quitter l’éditeur', () => click('#native-workflow-back'), () =>
     js(`document.getElementById('workflow-editor').hidden && !document.getElementById('settings-form').hidden && !${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5' && document.activeElement?.id === 'model-settings-edit'`), { within: 1500 });
-  // (0.6.770, relecture de l'interface) Échap in the editor: back to the page of the model, as its « ‹ », the focus
+  // (0.6.771, relecture de l'interface) Échap in the editor: back to the page of the model, as its « ‹ », the focus
   // on « Modifier ». The page under the editor took it before (back to the table, the editor left on screen).
   await run('éditeur : Échap revient à la page du modèle', async () => {
     await js(`document.getElementById('model-settings-edit').focus()`);

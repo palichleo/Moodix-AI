@@ -5944,7 +5944,7 @@ function openFound({ item, line, panel }) {
   place.scrollIntoView?.({ block: 'center' });
   place.classList.add('is-found');
   setTimeout(() => place.classList.remove('is-found'), 1600);
-  // (0.6.770, relecture de l'interface) A setting made of buttons (Watermark, Grain, a choice in segments): the one
+  // (0.6.771, relecture de l'interface) A setting made of buttons (Watermark, Grain, a choice in segments): the one
   // chosen gets the focus, as a field does. It went to the tab before, many Tab away from the place found.
   const control = target.matches?.('input, select, textarea, button')
     ? target
