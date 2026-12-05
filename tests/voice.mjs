@@ -63,10 +63,12 @@ async function program(folder) {
 /** A gallery that keeps what it is given, as lib/gallery.mjs answers (a take numbered). */
 function keeper() {
   const kept = [];
-  return { kept, put: async (record, options) => (kept.push({ record, options }), { ...record, outputs: record.outputs.map(o => ({ ...o, take: 7 })) }) };
+  const numbered = record => ({ ...record, outputs: record.outputs.map(output => ({ ...output, take: 7 })) });
+  return { kept, put: async (record, options) => (kept.push({ record, options }), numbered(record)) };
 }
 
-async function setup(t, { model = true, card = true, cpu = true, free = 8 * GIB, env = {}, busy = () => false, ...options } = {}) {
+async function setup(t, given = {}) {
+  const { model = true, card = true, cpu = true, free = 8 * GIB, env = {}, busy = () => false, ...options } = given;
   const root = await mkdtemp(join(tmpdir(), 'moodix-voice-'));
   const dataDir = join(root, 'data'),
     modelsDir = join(root, 'models'),
@@ -106,7 +108,8 @@ const said = (voice, what) =>
 
 test('a sound is read for what it is and how long it lasts: a WAV of any format, an MP3', () => {
   assert.deepEqual(soundInfo(wav(6)), { kind: 'wav', seconds: 6 });
-  assert.deepEqual(soundInfo(wav(2.5, { rate: 48000, channels: 2, bits: 32, float: true })), { kind: 'wav', seconds: 2.5 });
+  const float = wav(2.5, { rate: 48000, channels: 2, bits: 32, float: true });
+  assert.deepEqual(soundInfo(float), { kind: 'wav', seconds: 2.5 });
   const { kind, seconds } = soundInfo(mp3(200));
   assert.equal(kind, 'mp3');
   assert.ok(Math.abs(seconds - (200 * 1152) / 44100) < 0.01, String(seconds));
@@ -156,7 +159,7 @@ test('the folder of the setting is where its files are read (the files of a tria
   assert.equal(said(voice, 'Lancé')[0].model, join(elsewhere, MODEL.model));
 });
 
-test('a reply said with a voice of the model becomes a take of sound, its sheet saying it is a voice of synthesis', async t => {
+test('a reply said with a voice of the model becomes a take of sound, its sheet saying it is synthetic', async t => {
   const { voice, gallery, stamped, outputDir } = await setup(t);
   const record = await voice.speak({
     text: '  Tu entends ce silence ?  ',
@@ -186,7 +189,8 @@ test('a reply said with a voice of the model becomes a take of sound, its sheet 
   assert.equal(soundInfo(file).seconds, kept.parameters.seconds);
   // What the engine was asked: the voice by its name, the language, the seed; a WAV back.
   const [asked] = said(voice, 'Reçu');
-  assert.deepEqual(asked, { model: 'tts', input: 'Tu entends ce silence ?', lang: 'fr', seed: 7, response_format: 'wav', voice: 'Gaspard_fr_M_1' });
+  const input = 'Tu entends ce silence ?';
+  assert.deepEqual(asked, { model: 'tts', input, lang: 'fr', seed: 7, response_format: 'wav', voice: 'Gaspard_fr_M_1' });
   // On the card, with the build made for it.
   const [launched] = said(voice, 'Lancé');
   assert.equal(launched.layers, '999');
@@ -209,7 +213,8 @@ test('the sheet written into the WAV says the voice is one of synthesis, with no
 
 test('a recording is never kept as a voice without the word of the user, and is kept with it', async t => {
   const { voice, dataDir } = await setup(t);
-  await assert.rejects(voice.addSample(wav(8), { name: 'Estelle' }), error => error.status === 400 && error.message.includes(CONSENT));
+  const unsaid = error => error.status === 400 && error.message.includes(CONSENT);
+  await assert.rejects(voice.addSample(wav(8), { name: 'Estelle' }), unsaid);
   await assert.rejects(voice.addSample(wav(3), { consent: true }), /de 5 à 60 secondes/);
   await assert.rejects(voice.addSample(wav(65), { consent: true }), /de 5 à 60 secondes/);
   const sample = await voice.addSample(wav(8), { name: ' Estelle ', consent: true });
@@ -240,14 +245,16 @@ test('a reply said with a recording sends its sound to the engine; one kept with
   // Its word taken out of its sheet (by hand): never copied.
   const path = join(dataDir, 'voices', `${sample.id}.json`);
   await writeFile(path, JSON.stringify({ ...sample, consent: null }));
-  await assert.rejects(voice.speak({ text: 'Bonsoir.', voice: { sample: sample.id }, keep: false }), error => error.status === 403);
-  await assert.rejects(voice.speak({ text: 'Bonsoir.', voice: { sample: '00000000-0000-4000-8000-000000000000' }, keep: false }), error => error.status === 404);
+  const again = id => voice.speak({ text: 'Bonsoir.', voice: { sample: id }, keep: false });
+  await assert.rejects(again(sample.id), error => error.status === 403);
+  await assert.rejects(again('00000000-0000-4000-8000-000000000000'), error => error.status === 404);
 });
 
 test('no voice while a creation holds the card: refused, nothing launched', async t => {
   let busy = true;
   const { voice, gallery } = await setup(t, { busy: () => busy });
-  await assert.rejects(voice.speak({ text: 'Bonjour.', conversationId: CONVERSATION }), error => error.status === 409 && error.message === BUSY);
+  const refused = error => error.status === 409 && error.message === BUSY;
+  await assert.rejects(voice.speak({ text: 'Bonjour.', conversationId: CONVERSATION }), refused);
   assert.equal(voice.engine.state, 'stopped');
   assert.equal(gallery.kept.length, 0);
   assert.equal((await voice.status()).busy, true);
@@ -256,7 +263,7 @@ test('no voice while a creation holds the card: refused, nothing launched', asyn
   assert.equal(voice.engine.state, 'ready');
 });
 
-test('a creation that starts stops the engine of the voice (release), which starts again for the next reply', async t => {
+test('a creation that starts stops the engine of the voice (release); the next reply starts it again', async t => {
   const { voice } = await setup(t);
   assert.equal(await voice.release(), false);
   await voice.speak({ text: 'Bonjour.', keep: false });
@@ -311,7 +318,8 @@ test('what is asked is checked: a reply, its length, its language, its seed', as
 
 test('an engine that cannot say the reply is said, and nothing is kept', async t => {
   const { voice, gallery } = await setup(t, { env: { FAKE_FAIL: '1' } });
-  await assert.rejects(voice.speak({ text: 'Bonjour.', conversationId: CONVERSATION }), /n’a pas pu dire cette réplique \(500\)/);
+  const asked = voice.speak({ text: 'Bonjour.', conversationId: CONVERSATION });
+  await assert.rejects(asked, /n’a pas pu dire cette réplique \(500\)/);
   assert.equal(gallery.kept.length, 0);
 });
 
@@ -352,7 +360,8 @@ test('the routes: the state, a recording sent as it is, a reply kept or only hea
   assert.equal(call.sent.headers['Content-Type'], 'audio/wav');
   // Heard only (« Écouter »): the WAV itself, no take.
   call = exchange('POST', '/api/voice/speak');
-  assert.equal(await voiceAction({ voice, ...call, body: { text: 'Bonjour.', keep: false, voice: { sample: id } } }), true);
+  const heard = { text: 'Bonjour.', keep: false, voice: { sample: id } };
+  assert.equal(await voiceAction({ voice, ...call, body: heard }), true);
   assert.equal(call.sent.headers['Content-Type'], 'audio/wav');
   assert.equal(soundInfo(call.sent.bytes).kind, 'wav');
   // Kept: its conversation named in its project.
@@ -367,4 +376,26 @@ test('the routes: the state, a recording sent as it is, a reply kept or only hea
   assert.equal(call.sent.value.record.conversationId, CONVERSATION);
   assert.deepEqual(named, [[CONVERSATION, 'p1']]);
   assert.equal(await voiceRequest({ voice, ...exchange('GET', '/api/other') }), false);
+});
+
+test('(0.6.722) a WAV put in the case « Réplique » is kept as a take of sound, said as imported', async t => {
+  const { voice, gallery, outputDir } = await setup(t);
+  const record = await voice.importSound(wav(3), { conversationId: CONVERSATION, name: 'ma réplique.wav' });
+  const [{ record: kept }] = gallery.kept;
+  assert.equal(kept.mediaType, 'audio');
+  assert.equal(kept.workflowName, 'Son importé');
+  assert.equal(kept.prompt, 'ma réplique');
+  assert.deepEqual(kept.parameters, { imported: true, seconds: 3 });
+  assert.equal(record.outputs[0].take, 7);
+  assert.equal(soundInfo(await readFile(join(outputDir, 'son', kept.outputs[0].source.filename))).seconds, 3);
+  await assert.rejects(voice.importSound(mp3(100), { conversationId: CONVERSATION }), error => error.status === 415);
+  await assert.rejects(voice.importSound(wav(1), { conversationId: 'nope' }), error => error.status === 400);
+  // By its route, its conversation named in its project.
+  const named = [];
+  const call = exchange('POST', `/api/voice/import?conversationId=${CONVERSATION}&project=p2&name=r.wav`, wav(2));
+  const nameProject = (conversation, project) => named.push([conversation, project]);
+  assert.equal(await voiceRequest({ voice, ...call, nameProject }), true);
+  assert.equal(call.sent.status, 201);
+  assert.equal(call.sent.value.record.prompt, 'r');
+  assert.deepEqual(named, [[CONVERSATION, 'p2']]);
 });

@@ -1861,8 +1861,10 @@ export async function createApplication({
         return send(200, await dictation.transcribe(Buffer.concat(parts), { signal: left.signal }));
       }
       // (0.6.720) La voix: its state, a recording kept (its sound, one sent as it is) (lib/voice-routes.mjs).
-      const busyNow = () => applyingUpdate || closing || relaunching;
-      if (await voiceRequest({ voice, path, req, res, url: requestURL, send, busy: busyNow })) return;
+      const busyNow = () => applyingUpdate || closing || relaunching,
+        named = (conversation, project) => namedProjects.set(conversation, projectOf(project));
+      if (await voiceRequest({ voice, path, req, res, url: requestURL, send, busy: busyNow, nameProject: named }))
+        return;
       // (0.6.548) The maquette of a video (lib/maquette.mjs): what the cube lacks, the depths of a scene for the page.
       if (req.method === 'GET' && path === '/api/studio/maquette') return send(200, await maquette.status());
       const sceneRead = req.method === 'GET' && path.match(/^\/api\/studio\/scene\/([0-9a-f]{64})$/);

@@ -143,11 +143,13 @@ const ROLES = {
   // (0.6.190) « Sujet », no longer « Référence »: the case receives a character, an object or a place;
   // #ref and « Références du projet » are files, and keep their name.
   reference: 'Sujet',
+  // (0.6.722) The reply of LTX 2.5: a sound the video says (runner/video/dialogue.py).
+  dialogue: 'Réplique',
 };
 // Each input image says what it is with a picto (moodix-design.md 13), and (0.6.201, his decision of 21/11:
 // « des mots sous les pièces, en 12 px ») with a word under it (WORDS). Its whole name is in its tooltip
 // and for screen readers. A subject shows « @ », and « @1 » once given.
-const PICTO = { source: 'edit', start_image: 'start', end_image: 'end' };
+const PICTO = { source: 'edit', start_image: 'start', end_image: 'end', dialogue: 'wave' };
 // (0.6.600, PlanVideo) The four choices of « + », always the same (addChoices), and what each is for a model (kindsOf).
 const ADD_CHOICES = [
   { name: 'Image de début', kinds: ['start_image', 'source'] },
@@ -325,6 +327,8 @@ const rareSetting = setting =>
   !(WHO[setting.key] && setting.type === 'string') &&
   !(setting.key === 'seconds' && setting.type === 'number');
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
+// (0.6.722) The reply of LTX 2.5, a WAV (lib/voice.mjs, importSound).
+const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
 const MAX_STYLES = 3;
 // The three formats shown under the preview; « ··· » opens all of them.
@@ -382,13 +386,26 @@ const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).p
 const seconds = value => twoFigures(value) + ' S';
 // The name a slot shows while something that it takes is carried (studio-maquette.md, « Glisser »).
 // (0.6.190) « Sujet 2 », no longer « Réf. 2 ».
-const SHORT = { start_image: WORDS.start_image, end_image: WORDS.end_image, reference: WORDS.reference, source: 'Image', source_video: 'Vidéo' };
+const SHORT = {
+  start_image: WORDS.start_image,
+  end_image: WORDS.end_image,
+  reference: WORDS.reference,
+  source: 'Image',
+  source_video: 'Vidéo',
+  dialogue: 'Réplique',
+};
 // (0.6.201) The word under a piece of the plateau (capture 93), by its role: what it is for, in a word or two.
 // The video a character is put in says « À suivre », its character « Personnage » (capture 97). (0.6.209)
 // `WORDS` is the table of public/pieces.mjs: the card of the Chat and the line of the Bobine read it too.
 // (0.6.202) A piece given that the model in hand does not take, as the line under the plateau names it
 // (capture 96): « L’image de fin et le sujet ne partiront pas avec Wan 2.2. ».
-const KEPT = { start_image: 'l’image de début', end_image: 'l’image de fin', source: 'l’image à modifier', camera: 'la caméra' };
+const KEPT = {
+  start_image: 'l’image de début',
+  end_image: 'l’image de fin',
+  source: 'l’image à modifier',
+  camera: 'la caméra',
+  dialogue: 'la réplique',
+};
 // The inputs of a proposal are those Moodix AI chose: said on a click on one of its cases, and (0.6.203) why
 // « Ajouter » is greyed under it.
 const AI_INPUTS = 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.';
@@ -1308,6 +1325,7 @@ export function setupStudio({
   }
   async function fill(role, index, file, media = 'image') {
     if (!file) return;
+    if (media === 'audio') return fillSound(role, index, file);
     if (media === 'video' && !VIDEO_TYPES.includes(file.type))
       return notice('Cette case attend une vidéo MP4 ou WebM.');
     if (media === 'image' && VIDEO_TYPES.includes(file.type))
@@ -1344,6 +1362,33 @@ export function setupStudio({
     // as when a take is put there (putCreation). It stayed under « Générer », lit again.
     failure = '';
     followFormat(role);
+    render();
+  }
+  /**
+   * (0.6.722) A WAV of the computer in the case « Réplique »: kept as a take of sound of the conversation (its
+   * project's Archives, « Son importé »), then put in its case as a take of the Sortie is.
+   */
+  async function fillSound(role, index, file) {
+    if (!SOUND_TYPES.includes(file.type) && !/\.wav$/i.test(file.name ?? ''))
+      return notice('Cette case attend un son WAV.');
+    const epoch = draftsEpoch,
+      asked = mode;
+    let record;
+    try {
+      const conversationId = await ensureConversation(),
+        query = new URLSearchParams({ conversationId, project: project(), name: file.name ?? '' });
+      ({ record } = await (await api('voice/import?' + query, file, { raw: true })).json());
+    } catch (error) {
+      return notice('Son non importé : ' + error.message);
+    }
+    if (epoch !== draftsEpoch || asked !== mode || answering())
+      return notice('Son gardé dans les Archives, mais pas placé : déposez-le de nouveau dans sa case.');
+    (drafts[mode].inputs[role] ??= [])[index] = {
+      source: outputSource(record),
+      preview: '',
+      name: 'Son importé · ' + (file.name ?? ''),
+    };
+    failure = '';
     render();
   }
   /** A video takes the format of the image it starts from, unless the user chose one. */
@@ -1385,7 +1430,7 @@ export function setupStudio({
   }
   /** The file of the computer for a slot: what a click on it opens, empty or filled. */
   function openPicker(role, index, media) {
-    picker.accept = (media === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
+    picker.accept = (media === 'audio' ? SOUND_TYPES : media === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
     picker.onchange = () => {
       const [file] = picker.files;
       picker.value = '';
@@ -1514,8 +1559,9 @@ export function setupStudio({
       preview.alt = value.name;
       // The tile is what is dragged, not the picture as a file of the browser.
       preview.draggable = false;
-      if (value.preview) pick.append(preview);
-      else pick.append(icon('image'));
+      // (0.6.722) A sound has no picture: its picto.
+      if (value.preview && media !== 'audio') pick.append(preview);
+      else pick.append(icon(media === 'audio' ? 'wave' : 'image'));
       // What the image is, small, at the bottom left of it.
       const mark = node('span', 'studio-slot-badge' + (badge ? ' is-text' : ''), badge);
       mark.setAttribute('aria-hidden', 'true');
@@ -1577,7 +1623,13 @@ export function setupStudio({
         // (0.6.528) An object in 3D is never an image of a take: said in its words.
         if (record?.mediaType === 'object') return notice(OBJECT_REFUSED.picture);
         if (mediaOf(record) !== media)
-          return notice(media === 'video' ? 'Cette case attend une vidéo.' : 'Cette case attend une image.');
+          return notice(
+            media === 'video'
+              ? 'Cette case attend une vidéo.'
+              : media === 'audio'
+                ? 'Cette case attend un son.'
+                : 'Cette case attend une image.',
+          );
         return putCreation(record, role, index);
       }
       void fill(role, index, event.dataTransfer.files[0], media);
@@ -1706,6 +1758,9 @@ export function setupStudio({
   /** Whether the workflow takes a video in this role (the one a character is replaced in). */
   const takesVideo = (workflow, role) =>
     Boolean(workflow.roles?.[role]?.count && workflow.roles[role].media.includes('video'));
+  /** (0.6.722) Whether the workflow takes a sound in this role: the reply of LTX 2.5. */
+  const takesSound = (workflow, role) =>
+    Boolean(workflow.roles?.[role]?.count && workflow.roles[role].media.includes('audio'));
   /** The length set in Réglages, written as everywhere, and its place between the model's ends. */
   function spanLength(workflow) {
     const length = lengthOf(workflow);
@@ -2873,14 +2928,16 @@ export function setupStudio({
   /** (0.6.202) A piece kept that the model does not take: its case greyed, its word, × to take it away. */
   function offPiece(workflow, { role, index }) {
     const video = mediaOfRole(role) === 'video',
+      sound = mediaOfRole(role) === 'audio',
       subject = role === 'reference',
       label = video ? 'Vidéo à suivre' : subject ? ROLES.reference + ' ' + (index + 1) : (ROLES[role] ?? 'Image');
     return slot(workflow, role, index, {
       label,
-      word: video ? WORDS.follow : (WORDS[role] ?? 'Image'),
+      word: video ? WORDS.follow : sound ? ROLES[role] : (WORDS[role] ?? 'Image'),
       picto: video ? 'video' : (PICTO[role] ?? (subject ? null : 'image')),
       badge: subject ? '@' + (index + 1) : '',
-      media: video ? 'video' : 'image',
+      // (0.6.722) The reply, kept for LTX 2.5 under a model that takes none.
+      media: video ? 'video' : sound ? 'audio' : 'image',
       off: `${label} ${subject ? 'gardé' : 'gardée'} : ${workflow.name} ne ${subject ? 'le' : 'la'} prend pas.`,
       onRemove: subject
         ? () => {
@@ -2966,6 +3023,22 @@ export function setupStudio({
       // A continuation: its clip is the one named above the prompt (« Suite de la prise 4 »), never asked
       // again in an empty case that « Générer » would not read.
       if (role === 'source' && mode === 'video' && extending) continue;
+      // (0.6.722) The reply of LTX 2.5: a take of sound of the Sortie, or a WAV of the computer (fillSound).
+      if (takesSound(workflow, role)) {
+        const said = ROLES[role] ?? 'Son';
+        labels.push(said);
+        row.append(
+          slot(workflow, role, 0, {
+            label: said,
+            word: said,
+            add: 'Ajouter la réplique',
+            tip: `${said} : un son que la vidéo dit, et dont elle prend la durée · glisser ou cliquer`,
+            picto: PICTO[role] ?? 'wave',
+            media: 'audio',
+          }),
+        );
+        continue;
+      }
       // The video a character is replaced in: a slot like an image's, which takes a video.
       const video = takesVideo(workflow, role);
       if (!video && !takesImages(workflow, role)) continue;
@@ -3042,6 +3115,8 @@ export function setupStudio({
         .filter(([, spec]) => spec?.count)
         .map(([role, spec]) => {
           const video = Boolean(spec.media?.includes('video'));
+          // (0.6.722) The reply of LTX 2.5: a sound, no choice of « Ajouter » (its case is always on the plateau).
+          if (spec.media?.includes('audio')) return { kind: 'dialogue', role, media: 'audio', count: spec.count };
           return {
             kind: video ? 'follow' : role === 'reference' ? (workflow.follows ? 'character' : 'reference') : role in PIECES ? role : 'image',
             role,

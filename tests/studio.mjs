@@ -15513,3 +15513,55 @@ test('(0.6.555) « Objet 3D » in the column of an image: the page Objet 3D with
     restore();
   }
 });
+test('(0.6.722) the reply of LTX 2.5: a case for a sound, a WAV dropped there kept as a take and sent as « dialogue »', async () => {
+  const ltx = {
+    id: 'l',
+    name: 'LTX 2.5',
+    verb: 'create_video',
+    limits: sizes,
+    size: { width: 768, height: 448 },
+    settings: [],
+    seeded: true,
+    roles: {
+      start_image: { count: 1, media: ['image'], many: false },
+      dialogue: { count: 1, media: ['audio'], many: false },
+    },
+  };
+  const imported = 'voice/import?' + new URLSearchParams({ conversationId: 'c1', project: 'inbox', name: 'replique.wav' });
+  const page = await studioPage(
+    { create_video: [ltx] },
+    {
+      [imported]: () => ({ record: { id: 'a1', conversationId: 'c1', mediaType: 'audio', prompt: 'replique', outputs: [{}] } }),
+      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
+      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
+    },
+  );
+  const { body, asked, notices, restore } = page;
+  try {
+    page.mode('video');
+    const reply = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'dialogue-0');
+    assert.ok(reply(), 'its case');
+    assert.equal(reply().dataset.media, 'audio');
+    assert.equal(reply().children[0].attributes['aria-label'], 'Ajouter la réplique');
+    // Not among the choices of « Ajouter », which are for images and videos.
+    // A WAV dropped on it: kept as a take of sound by the server, then put in its case, its picto in place of a picture.
+    reply().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'replique.wav', type: 'audio/wav' }], setData() {} } });
+    await settle();
+    assert.deepEqual(notices, []);
+    assert.ok(asked.some(([route]) => route === imported));
+    assert.ok(reply().className.includes('is-filled'));
+    assert.equal(reply().children[0].children[0].glyph, 'wave');
+    // A picture is refused there, in words.
+    reply().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'a.png', type: 'image/png' }], setData() {} } });
+    await settle();
+    assert.deepEqual(notices, ['Cette case attend un son WAV.']);
+    page.prompt().value = 'She says it';
+    page.prompt().oninput?.();
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    const [, sent] = asked.find(([route]) => route === 'tools/action');
+    assert.deepEqual(sent.arguments.dialogue, { output: 'a1' });
+  } finally {
+    restore();
+  }
+});
