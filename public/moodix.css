@@ -12310,6 +12310,14 @@ body[data-view='library'] .library-view {
 .library-fiche-prompt[hidden] {
   display: none;
 }
+/* (0.6.714) A take of a CLOUD model: its account and what it cost, a line of the fiche in the grey of its head. */
+.library-fiche-cloud {
+  display: block;
+  margin-top: 9px;
+}
+.library-fiche-cloud[hidden] {
+  display: none;
+}
 .library-fiche-where {
   display: flex;
   align-items: center;
@@ -30440,4 +30448,19 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   #settings :is(.mx-default, .mx-switch-track, .mx-switch-track::after) {
     transition: none;
   }
+}
+
+/* (0.6.714) Le Studio en CLOUD : sous les pièces qu'un modèle CLOUD ne prend pas, « Prendre LTX 2.5 », un lien. */
+#studio-view .studio-plateau-note .studio-cloud-switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+#studio-view .studio-plateau-note .studio-cloud-switch:is(:hover, :focus-visible) {
+  text-decoration-thickness: 2px;
 }

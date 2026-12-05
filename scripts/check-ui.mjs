@@ -609,10 +609,16 @@ try {
           workflowName: 'Krea 2',
           plan: { prompt: String(args.prompt ?? ''), parameters: { width: 1344, height: 768 } },
         };
+        // (0.6.714) A creation of a CLOUD model (studioCloud): what was asked, its model, its price, its agreement.
+        creation.lastArgs = args;
+        if (creation.cloud)
+          Object.assign(creation.proposal, { workflowName: creation.cloud.model, mediaType: 'video', autoAllow: false, cloud: creation.cloud });
         return await answer(creation.proposal);
       }
       if (/\/api\/tools\/revise$/.test(url)) return await answer(creation.proposal);
       if (/\/api\/tools\/execute$/.test(url)) {
+        // (0.6.714) What « Générer » sent (studioCloud: the agreement of a CLOUD creation, only with the click).
+        creation.executed?.push(JSON.parse(request.postData || '{}'));
         creation.job = {
           id: 'travail-file-' + creation.asked.length,
           state: 'generating',
@@ -3735,10 +3741,13 @@ try {
         // first.)
         await emptied('#prompt');
         await js(`document.getElementById('prompt').focus()`);
-        // (Its bubble, shown at its focus, takes the first Échap: help-tips.mjs.)
-        await key('Escape', 'Escape', 27);
-        await wait(150);
-        if (await js(`document.body.dataset.chat === 'open'`)) await key('Escape', 'Escape', 27);
+        // (Its bubble, shown at its focus, takes the first Échap: help-tips.mjs.) (0.6.715) Under a loaded machine the
+        // bubble may come again after it and take the second one too (seen on ba8b65d, two runs in three): Échap again
+        // while the window is open, four times at most.
+        for (let tries = 0; tries < 4 && (await js(`document.body.dataset.chat === 'open'`)); tries++) {
+          await key('Escape', 'Escape', 27);
+          await wait(200);
+        }
       },
       () =>
         js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
@@ -3782,6 +3791,309 @@ try {
       () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
       { within: 1500 },
     );
+  }
+  /**
+   * (0.6.714) A CLOUD model in the Studio (lib/studio-cloud.mjs, public/studio-cloud.mjs), with the tools of the shipped
+   * workflows: without an account that creates, no word of the cloud in any mode; with one, Seedance in the list of
+   * Vidéo with CLOUD and its price, its cases and its settings those of the table (« Référence » and « Vidéo d’entrée »
+   * greyed with why, « − 1 + » held, the resolution it is made at), the price on « Créer » following the length;
+   * « Créer » opens the window of the price, nothing goes without its click (« Annuler », then « Payer et créer » with
+   * its agreement); without a graphics card, the local models greyed and Seedance in hand. Its answers simulated, as
+   * those of the queue (creationPaused): nothing goes to any service.
+   */
+  async function studioCloud() {
+    const viewport = (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    const lengths = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      formats = ['16:9', '9:16', '1:1'],
+      by = {};
+    for (const seconds of lengths)
+      for (const format of formats) by[`${seconds}|${format}`] = Math.round(seconds * (format === '1:1' ? 0.0425 : 0.0756) * 1e6) / 1e6;
+    const seedance = {
+      id: 'cloud:seedance-2-0-mini',
+      name: 'Seedance 2.0 Mini',
+      description: 'Seedance 2.0 Mini is a video generation model from ByteDance.',
+      media: 'video',
+      verb: 'create_video',
+      family: 'cloud:seedance-2-0-mini',
+      does: '',
+      for: '',
+      styled: false,
+      layout: false,
+      direct: false,
+      assistantSize: false,
+      stages: false,
+      seeded: false,
+      roles: {
+        start_image: { count: 1, media: ['image'], many: false },
+        end_image: { count: 1, media: ['image'], many: false },
+        reference: { count: 0, media: ['image'], many: true },
+      },
+      inputs: {},
+      lengths: { seconds: lengths, standard: 5 },
+      loras: [],
+      settings: [],
+      cloud: {
+        where: 'CLOUD',
+        account: 'openrouter',
+        accountName: 'OpenRouter',
+        maker: 'ByteDance',
+        formats,
+        resolution: '720p',
+        off: {},
+        apart: [],
+        limits: ['Une vidéo lancée ne peut plus être arrêtée : elle sera payée.'],
+        realPeople: false,
+        prices: { by, each: {}, max: false, unit: 'video', standard: 5, resolution: '720p' },
+      },
+    };
+    const withSeedance = (tools, greyed = false) => {
+      const given = structuredClone(tools);
+      if (greyed)
+        for (const list of Object.values(given.tools))
+          for (const model of list) {
+            delete model.missing;
+            model.unavailable = `${model.name} demande une carte graphique NVIDIA : son pilote n’en voit aucune sur cet ordinateur.`;
+          }
+      given.tools.create_video = [...given.tools.create_video, seedance];
+      return given;
+    };
+    const kept = [
+      { urlPattern: '*/api/studio', requestStage: 'Request' },
+      { urlPattern: '*/api/tools/actions', requestStage: 'Request' },
+    ];
+    // The tools read again as when the settings close (studioQueue, `given`): the Studio reads them as it comes back.
+    const given = async (tools, ready) => {
+      studioGiven = tools;
+      if (!(await click('#settings-open')) || (await until(dialog('settings'), 2000)) === false) return false;
+      await key('Escape', 'Escape', 27);
+      if ((await until(noDialog, 2000)) === false || !(await click('#chat-open'))) return false;
+      await wait(400);
+      await click('#studio-open');
+      await wait(300);
+      await click('#studio-kinds .kind-tab[data-mode="video"]');
+      return until(() => js(`Boolean(document.querySelector('#studio-view ${ready}'))`), 5000);
+    };
+    const choose = id =>
+      js(`(() => {
+        const list = document.querySelector('#studio-view select.studio-model-pick');
+        if (!list || ![...list.options].some(option => option.value === ${JSON.stringify(id)})) return false;
+        list.value = ${JSON.stringify(id)};
+        list.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+    const write = text =>
+      js(`(() => {
+        const area = document.getElementById('studio-prompt');
+        if (!area) return false;
+        area.value = ${JSON.stringify(text)};
+        area.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`);
+    const label = () => js(`document.querySelector('#studio-view .studio-go-label')?.textContent ?? ''`);
+    await viewport(1280, 720);
+    await run(
+      'Studio CLOUD : sans compte, aucun mot du cloud (Vidéo, Image, Son)',
+      async () => {
+        await click('#studio-open');
+        return until(() => js(`Boolean(document.querySelector('#studio-view .studio-go'))`), 3000);
+      },
+      async () => {
+        for (const kind of ['video', 'image', 'audio']) {
+          await click(`#studio-kinds .kind-tab[data-mode="${kind}"]`);
+          await wait(250);
+          const said = await js(`(() => {
+            const view = document.getElementById('studio-view'),
+              notes = [...view.querySelectorAll('option')].map(option => option.dataset.note ?? '').join(' ');
+            return /cloud/i.test(view.textContent + ' ' + notes + ' ' + (view.querySelector('.studio-go')?.title ?? ''));
+          })()`);
+          if (said) problems.push([step, 'état', 'le mot CLOUD dans le mode ' + kind + ' sans compte']);
+          if (said) return false;
+        }
+        return true;
+      },
+    );
+    creation = { asked: [], job: null, proposal: null, fail: '', executed: [], cloud: null };
+    await send('Fetch.enable', {
+      patterns: [
+        ...kept,
+        ...['action', 'revise', 'execute', 'job*', 'cancel'].map(name => ({ urlPattern: '*/api/tools/' + name })),
+        { urlPattern: '*/api/status*', requestStage: 'Response' },
+      ],
+    });
+    await run(
+      'Studio CLOUD : Seedance dans la liste de Vidéo, son nom, CLOUD et son prix',
+      () => given(withSeedance(shippedStudio), 'select.studio-model-pick'),
+      async () => {
+        if (!(await tap('#studio-view button.studio-model-pick'))) return false;
+        await wait(250);
+        const item = await js(`(() => {
+          const found = [...document.querySelectorAll('.glass-menu-item')].find(item => item.textContent.startsWith('Seedance 2.0 Mini'));
+          return found ? found.textContent : '';
+        })()`);
+        await key('Escape', 'Escape', 27);
+        if (item !== 'Seedance 2.0 Mini' + 'CLOUD · ≈ 0,38 $ les 5 s') problems.push([step, 'état', 'la liste dit « ' + item + ' »']);
+        return item === 'Seedance 2.0 Mini' + 'CLOUD · ≈ 0,38 $ les 5 s';
+      },
+    );
+    await run(
+      'Studio CLOUD : Seedance choisi, ses cases et ses réglages (Référence, Vidéo d’entrée, − 1 +, 720p)',
+      async () => {
+        if (!(await choose(seedance.id))) return false;
+        await wait(300);
+        return tap('#studio-view .studio-add-pick');
+      },
+      async () => {
+        const seen = await js(`(() => {
+          const tip = element => element?.dataset?.tip || element?.title || '',
+            menu = [...document.querySelectorAll('.studio-add-menu button')].map(item => [item.textContent, tip(item), item.disabled || item.getAttribute('aria-disabled') === 'true']),
+            tries = document.querySelector('#studio-view .studio-tries'),
+            size = document.querySelector('#studio-view select.studio-bar-size'),
+            format = document.querySelector('#studio-view select.studio-bar-format');
+          return {
+            face: document.querySelector('#studio-view button.studio-model-pick')?.textContent ?? '',
+            go: document.querySelector('#studio-view .studio-go-label')?.textContent ?? '',
+            menu,
+            tries: [tip(tries), [...(tries?.querySelectorAll('button') ?? [])].every(step => step.disabled)],
+            // (Its bubble on the button of our list, glass-menu.mjs, next to it.)
+            size: [size?.options[0]?.textContent, size?.disabled, tip(size) || tip(size?.nextElementSibling)],
+            formats: [...(format?.options ?? [])].map(option => option.value).join(),
+          };
+        })()`);
+        await key('Escape', 'Escape', 27);
+        const wanted = {
+          face: 'Seedance 2.0 Mini CLOUD',
+          // (Its price at the length the draft of Vidéo had, the nearest one it makes.)
+          go: /^Créer · ≈ \d+,\d\d \$$/.test(seen.go) ? seen.go : 'Créer · ≈ …',
+          menu: [
+            ['Image de début', '', false],
+            ['Image de fin', '', false],
+            ['Référence', 'Seedance 2.0 Mini ne prend pas de référence.', true],
+            ['Vidéo d’entrée', 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service CLOUD.', true],
+          ],
+          tries: ['En CLOUD, une création à la fois : un prix et un accord pour chacune.', true],
+          size: ['720p', true, 'Seedance 2.0 Mini crée en 720p : son prix est compté ainsi.'],
+          formats: '16:9,9:16,1:1',
+        };
+        const same = JSON.stringify(seen) === JSON.stringify(wanted);
+        if (!same) problems.push([step, 'état', JSON.stringify(seen)]);
+        return same;
+      },
+    );
+    await run(
+      'Studio CLOUD : la durée passe à 8 s, le prix de « Créer » la suit',
+      async () => {
+        if (!(await tap('#studio-view .studio-settings-pick'))) return false;
+        await wait(300);
+        return js(`(() => {
+          const bar = document.querySelector('input.studio-bar[data-ai="duration"]');
+          if (!bar) return false;
+          bar.value = '4';
+          bar.dispatchEvent(new Event('input', { bubbles: true }));
+          return true;
+        })()`);
+      },
+      async () => {
+        const word = await label();
+        await key('Escape', 'Escape', 27);
+        if (word !== 'Créer · ≈ 0,60 $') problems.push([step, 'état', '« ' + word + ' »']);
+        return word === 'Créer · ≈ 0,60 $';
+      },
+    );
+    creation.cloud = {
+      where: 'CLOUD',
+      model: 'Seedance 2.0 Mini',
+      modelId: seedance.id,
+      account: 'openrouter',
+      accountName: 'OpenRouter',
+      price: 0.6048,
+      max: false,
+      priceLabel: '≈ 0,60 $ les 8 s',
+      limits: ['Une vidéo lancée ne peut plus être arrêtée : elle sera payée.'],
+      agreement: { token: 'accord-verification', usd: 0.6048 },
+    };
+    await run(
+      'Studio CLOUD : « Créer » ouvre la fenêtre du prix ; « Annuler », rien n’est parti',
+      async () => {
+        await write('Un renard roux court dans la neige fraîche, la caméra le suit au ras du sol');
+        if ((await until(() => js(`document.querySelector('#studio-view .studio-go')?.disabled === false`), 3000)) === false)
+          return false;
+        if (!(await tap('#studio-view .studio-go'))) return false;
+        // (The conversation of the take is begun and kept first: under a loaded machine, a few seconds.)
+        if ((await until(dialog('tool-dialog'), 10000)) === false) return false;
+        await wait(1500);
+        return true;
+      },
+      async () => {
+        const said = await js(`[document.getElementById('tool-title').textContent, document.getElementById('tool-name').textContent,
+          document.getElementById('tool-once').textContent, document.getElementById('tool-always').hidden]`);
+        const wanted = ['Création CLOUD · Confirmer ?', 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,60 $ les 8 s',
+          'Payer et créer · ≈ 0,60 $ les 8 s', true];
+        if (JSON.stringify(said) !== JSON.stringify(wanted)) problems.push([step, 'état', JSON.stringify(said)]);
+        const asked = creation.asked.length === 1 && JSON.parse(JSON.stringify(creation.lastArgs ?? {}));
+        if (!asked || asked.workflow !== seedance.id || asked.duration !== 8 || !formats.includes(asked.format) || 'width' in asked)
+          problems.push([step, 'état', 'demande envoyée : ' + JSON.stringify(asked)]);
+        if (creation.executed.length) problems.push([step, 'état', 'parti sans le clic']);
+        await click('#tool-deny');
+        const closed = await until(noDialog, 2000),
+          back = await until(async () => (await label()) === 'Créer · ≈ 0,60 $', 4000);
+        if (back === false) problems.push([step, 'état', '« ' + (await label()) + ' » après « Annuler »']);
+        return JSON.stringify(said) === JSON.stringify(wanted) && closed !== false && creation.executed.length === 0 && back !== false;
+      },
+    );
+    await run(
+      'Studio CLOUD : « Payer et créer » part avec l’accord de ce prix, puis « Arrêter »',
+      async () => {
+        if ((await until(() => js(`document.querySelector('#studio-view .studio-go')?.disabled === false`), 3000)) === false)
+          return false;
+        if (!(await tap('#studio-view .studio-go'))) return false;
+        if ((await until(dialog('tool-dialog'), 10000)) === false) return false;
+        return tap('#tool-once');
+      },
+      async () => {
+        const sent = await until(async () => creation.executed.length === 1, 3000);
+        const body = creation.executed[0] ?? {};
+        const agreed = sent !== false && body.permission === 'once' && body.cloudAgreement?.token === 'accord-verification' &&
+          body.cloudAgreement?.usd === 0.6048 && body.approvalToken === 'jeton-file';
+        if (!agreed) problems.push([step, 'état', 'envoyé : ' + JSON.stringify(body)]);
+        await until(() => js(`Boolean(document.querySelector('#studio-view .studio-stop'))`), 3000);
+        await click('#studio-view .studio-stop');
+        const back = await until(async () => (await label()) === 'Créer · ≈ 0,60 $', 5000);
+        return agreed && back !== false;
+      },
+    );
+    await run(
+      'Studio CLOUD : sans carte graphique, les modèles locaux grisés, Seedance en main (1912 × 1020)',
+      async () => {
+        await viewport(1912, 1020);
+        creation.cloud = null;
+        return given(withSeedance(shippedStudio, true), 'select.studio-model-pick');
+      },
+      async () => {
+        const seen = await js(`(() => {
+          const list = document.querySelector('#studio-view select.studio-model-pick'),
+            options = [...(list?.options ?? [])];
+          return {
+            chosen: list?.value,
+            greyed: options.filter(option => option.value !== ${JSON.stringify(seedance.id)}).every(option => option.disabled && /carte graphique NVIDIA/.test(option.title || option.dataset.tip || '')),
+            page: document.documentElement.scrollHeight <= innerHeight + 1,
+          };
+        })()`);
+        await write('Un renard roux dans la neige');
+        await wait(300);
+        const word = await label(),
+          lit = await js(`!document.querySelector('#studio-view .studio-go').disabled`);
+        const ok = seen.chosen === seedance.id && seen.greyed && seen.page && word.startsWith('Créer · ≈') && lit;
+        if (!ok) problems.push([step, 'état', JSON.stringify({ ...seen, word, lit })]);
+        return ok;
+      },
+    );
+    await write('');
+    await given(null, '.studio-go:not(.studio-get)');
+    await send('Fetch.enable', { patterns: kept });
+    await wait(300);
+    creation = null;
+    await viewport(1280, 720);
   }
   async function stillInPlace() {
     const viewport = (width, height) =>
@@ -6455,6 +6767,8 @@ try {
   await stillInPlace();
   // (0.6.466) Then its queue, with a creation simulated.
   await studioQueue();
+  // (0.6.714) A CLOUD model in the Studio: listed with its price, its cases, the window of the price.
+  await studioCloud();
   // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
   await objects();
   // (0.6.602) The pill of the conversation and its small window.

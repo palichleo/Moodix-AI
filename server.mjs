@@ -95,6 +95,7 @@ import { CloudCreations } from './lib/cloud/creations.mjs';
 // (0.6.681) Paramètres › Modèles : la licence de chaque modèle, sur sa page.
 import { licensesByWorkflow } from './lib/model-license-list.mjs';
 import { openFolder } from './lib/open-folder.mjs';
+import { studioCloud, withCloud } from './lib/studio-cloud.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBody = 20 * 1024 * 1024;
@@ -215,6 +216,7 @@ const staticFiles = new Map([
   ['/chat-videos.mjs', ['chat-videos.mjs', 'text/javascript; charset=utf-8']],
   ['/studio.mjs', ['studio.mjs', 'text/javascript; charset=utf-8']],
   ['/studio-queue.mjs', ['studio-queue.mjs', 'text/javascript; charset=utf-8']],
+  ['/studio-cloud.mjs', ['studio-cloud.mjs', 'text/javascript; charset=utf-8']],
   ['/image-compare.mjs', ['image-compare.mjs', 'text/javascript; charset=utf-8']],
   ['/session-copies.mjs', ['session-copies.mjs', 'text/javascript; charset=utf-8']],
   ['/generation-runtime.mjs', ['generation-runtime.mjs', 'text/javascript; charset=utf-8']],
@@ -2140,13 +2142,16 @@ export async function createApplication({
       // The Studio: where its results are kept, and the style LoRAs of the loras folders.
       if (req.method === 'GET' && path === '/api/studio') {
         // Asked together: the workflows and the LoRAs are both read from the disk.
-        const [tools, styles, presets, video] = await Promise.all([
+        const [tools, styles, presets, video, cloud] = await Promise.all([
           // (0.6.480) With what each shipped model this computer lacks would download: the Studio draws it too.
           runtime.tools.studio({ offers: lacking => generation.downloads.offers(lacking) }),
           generation.styles(),
           studioPresets.all(),
           // (0.6.461, Bobine Pro, B04) The models a take of the Bobine may be made with, one by family.
           runtime.tools.videoModels(),
+          // (0.6.714) The CLOUD models of an account that creates, without waiting for the network
+          // (lib/studio-cloud.mjs): none without one, and the Studio is as before.
+          studioCloud({ cloud: cloudCreations, choices: modelChoices }).catch(() => null),
         ]);
         // (0.6.480) While the generation engine starts (ten seconds at each launch, minutes the first time it is
         // installed), no model is ready yet: said (`engine`), so that the Studio says it starts. It showed « Aucun
@@ -2155,7 +2160,9 @@ export async function createApplication({
         // `presets`: the settings saved for each model (« Enregistrer »).
         return send(200, {
           enabled: generation.config.enabled === true,
-          tools,
+          tools: withCloud(tools, cloud),
+          // (0.6.714) A catalogue still being read: the page asks for them again a moment later.
+          ...(cloud?.later ? { cloudLater: true } : {}),
           styles,
           // (0.6.549) Those that are no style (« Layout to Render »): greyed in its list, why in their bubble.
           stylesHeld: await generation.heldStyles(styles),

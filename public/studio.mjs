@@ -13,6 +13,8 @@ import { playerTime, stillClip } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
 import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
+// (0.6.714) A CLOUD model in the Studio: its price, its cases, its guard, its one creation at a time.
+import * as cloudStudio from './studio-cloud.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
 import { layoutCaption, readLayoutPrompt } from './layout-boxes.mjs';
 import { setupLayoutEditor } from './layout-editor.mjs';
@@ -220,7 +222,10 @@ function missingInput(workflow, role, spec) {
  */
 function inputMissing(workflow, inputs, extending) {
   const role = missingRole(workflow, inputs, extending);
-  return role ? missingInput(workflow, role, workflow.roles[role]) : '';
+  // (0.6.714) Nor what a CLOUD model does not take: a paid creation never leaves an image out unsaid.
+  return role
+    ? missingInput(workflow, role, workflow.roles[role])
+    : cloudStudio.cloudRefusal(workflow, inputs, extending);
 }
 /** (0.6.253) The role of that input: its case lights up when « Générer » greyed is pressed. */
 function missingRole(workflow, inputs, extending) {
@@ -3324,7 +3329,7 @@ export function setupStudio({
           free = Array.from({ length: piece.count }, (_, index) => index).find(index => !list[index]);
         if (free !== undefined) return { name, run: () => openPicker(piece.role, free, piece.media) };
       }
-      return { name, off: NOT_HERE };
+      return { name, off: cloudStudio.cloudAddOff(workflow, name) || NOT_HERE };
     });
   }
   /**
@@ -3469,7 +3474,18 @@ export function setupStudio({
       row.append(...pieces, ...(add ? [add] : []));
       plateau.append(row);
     }
-    const offNote = off.length ? offLine(workflow, off) : null;
+    // (0.6.714) A CLOUD model: why what is given cannot go, and « Prendre LTX 2.5 » when another model takes it.
+    const cloudLine = workflow.cloud
+      ? cloudStudio.cloudOffLine(workflow, {
+          inputs: drafts[mode].inputs,
+          list: offered(),
+          make: node,
+          glyph: icon('info'),
+          pick: choose,
+        })
+      : null;
+    if (cloudLine) plateau.append(cloudLine);
+    const offNote = !cloudLine && off.length ? offLine(workflow, off) : null;
     if (offNote) plateau.append(offNote);
     // (0.6.690) Un lieu qui n'a pas de case : « Composer l'image de début » (Qwen-Image-Edit), au bout de cette ligne,
     // grisé avec sa raison quand il ne peut pas.
@@ -3563,6 +3579,7 @@ export function setupStudio({
     return { width: best.step.width, height: best.step.height };
   }
   function sizing(workflow) {
+    if (workflow?.cloud) return cloudStudio.cloudSizing(workflow, drafts[mode]);
     const draft = drafts[mode],
       formats = FORMATS.filter(format => sizesFor(format, workflow.limits, workflow.family).length),
       base = workflow.size ?? { width: 1024, height: 1024 };
@@ -4770,6 +4787,8 @@ export function setupStudio({
     // (0.6.253) The format and the size in the middle of the empty screen follow too.
     sayBlank();
     paintSave();
+    // (0.6.714) And the price of a CLOUD model on « Créer », when its length moves.
+    if (!working) cloudStudio.paintCloudGo(current(), drafts[mode]);
   }
   /**
    * (0.6.200) The words of the empty screen, in place: a key does not draw the Studio again. Where the take
@@ -5565,7 +5584,9 @@ export function setupStudio({
       missing = blank || finish ? '' : inputMissing(current(), drafts[mode].inputs, extending) || heldObject();
     go.disabled = blank || Boolean(missing);
     go.classList.toggle('is-blank', blank);
-    go.title = blank ? blankWhy() : missing || `${finish ? FINISH[finish.verb].go : 'Créer'} (${MODIFIER}+Entrée)`;
+    // (0.6.714) A CLOUD model: its account and its price in the bubble, as render() says it.
+    const word = finish ? FINISH[finish.verb].go : cloudStudio.cloudGoTip(current(), drafts[mode]) || 'Créer';
+    go.title = blank ? blankWhy() : missing || `${word} (${MODIFIER}+Entrée)`;
     // (0.6.477) Nor while a box placed for MOSS Image lacks its words, or the layout is too long (layout-editor.mjs).
     if (!blank && !missing && !finish) boxes.grey(go, current());
   }
@@ -6131,7 +6152,7 @@ export function setupStudio({
   const TRIES = [1, 2, 3, 4];
   /** (0.6.260) Back to one try when the page of the Studio is no longer the one it was chosen in. */
   function triesFollowPage() {
-    if (triesIn !== mode) tries = 1;
+    if (triesIn !== mode || cloudStudio.cloudTriesHeld(current())) tries = 1;
     triesIn = mode;
   }
   /**
@@ -6141,7 +6162,7 @@ export function setupStudio({
   function triesHeld() {
     const finish = finishOn();
     if (finish) return FINISH[finish.verb].once;
-    return answering() ? 'Une proposition de Moodix AI se génère une fois.' : '';
+    return answering() ? 'Une proposition de Moodix AI se génère une fois.' : cloudStudio.cloudTriesHeld(current());
   }
   /**
    * (0.6.253) « × 1 ⌄ », at the left of the glass of « Générer »: a fine grey ×, the count in Jost, its arrow.
@@ -6378,7 +6399,9 @@ export function setupStudio({
     const loras = loraArgs(workflow, draft);
     if (loras) args.loras = loras;
     const styles = workflow.styled && mode !== 'audio' && !extending ? draft.styles.filter(style => style.name) : [];
-    return { verb, args, edits, styles, model: workflow, ...(guided ? { maquette: guided } : {}) };
+    const wanted = { verb, args, edits, styles, model: workflow, ...(guided ? { maquette: guided } : {}) };
+    // (0.6.714) A CLOUD model: its name, its prompt, its images, its length and its format, nothing else.
+    return cloudStudio.cloudWanted(wanted, workflow, draft);
   }
   // The user sets the Studio to make something: the chat model leaves the GPU now, not at the
   // first « Générer ». Asked in the background, never under an answer, a message waiting for the
@@ -6678,6 +6701,12 @@ export function setupStudio({
       // away since): the server offers its download (`missing`), and no plan. Said (its tile, the line under the
       // screen, the Bobine), never sent on to be made.
       if (proposed.missing) throw Error(notHere(proposed.workflowName || 'Son modèle', proposed.missing));
+      // (0.6.714) A CLOUD model asked, another one proposed (or the other way round): nothing goes, and why.
+      const switched = cloudStudio.cloudMismatch(wanted, proposed);
+      if (switched) {
+        api('tools/cancel', { requestId: proposed.requestId }).catch(() => {});
+        throw Error(switched);
+      }
       working.requestId = proposed.requestId;
       cancelIfStopped(proposed.requestId);
       // The size chosen here, where the workflow sets its own.
@@ -6730,7 +6759,8 @@ export function setupStudio({
           },
         });
         if (!done.record) {
-          halted = done.cancelled === true;
+          // (0.6.714) « Annuler » in the window of the price of a CLOUD creation: stopped, nothing paid.
+          halted = done.cancelled === true || done.denied === true;
           throw Error(done.error || 'La génération a échoué.');
         }
         made = done.record.id;
@@ -10157,6 +10187,8 @@ export function setupStudio({
           option.title = missingSize(item) + ' à télécharger';
           option.dataset.face = item.name;
         } else if (item.unavailable) Object.assign(model.children[index], { disabled: true, title: item.unavailable });
+        // (0.6.714) « CLOUD » and its price after its name.
+        cloudStudio.cloudOption(model.children[index], item);
       });
       model.className = 'studio-model-pick' + (workflow.missing ? ' is-absent' : '');
       model.title = workflow.description || workflow.name;
@@ -10468,6 +10500,7 @@ export function setupStudio({
     if (finish) return 'Elle garde le format et la taille de sa prise.';
     if (refilming()) return 'Elle garde le format de sa vidéo : sa taille se choisit dans les réglages.';
     if (extending) return keptShape(workflow);
+    if (workflow?.cloud) return cloudStudio.cloudShapeHeld(workflow);
     if (!workflow?.limits) return `${workflow?.name ?? 'Ce modèle'} garde le format et la taille de l’image donnée.`;
     return '';
   }
@@ -10497,6 +10530,7 @@ export function setupStudio({
    * every size of the format, as « ··· » listed them; one the model does not make greyed, why in its bubble.
    */
   function resolutionMenu(workflow) {
+    if (workflow?.cloud && !extending) return cloudStudio.cloudResolutionMenu(workflow, node);
     const draft = drafts[mode],
       held = shapeHeld(workflow),
       kind = workflow?.media ?? mode,
@@ -10880,7 +10914,7 @@ export function setupStudio({
                 ? 'Changer la caméra'
                 : finish
                   ? FINISH[finish.verb].go
-                  : 'Créer',
+                  : cloudStudio.cloudGo(workflow, draft) || 'Créer',
       ),
       fill = node('span', 'studio-go-bar');
     goButton = go;
@@ -10893,7 +10927,11 @@ export function setupStudio({
       if (!working) go.classList.add('is-indeterminate');
     } else go.append(label, fill);
     go.title =
-      (answering() ? 'Créer la proposition de Moodix AI' : finish ? FINISH[finish.verb].go : 'Créer') +
+      (answering()
+        ? 'Créer la proposition de Moodix AI'
+        : finish
+          ? FINISH[finish.verb].go
+          : cloudStudio.cloudGoTip(workflow, draft) || 'Créer') +
         ` (${MODIFIER}+Entrée)`;
     // Nothing to make without a prompt (55): greyed, said in its tooltip; Moodix AI stays. (0.6.256) Agrandir and
     // Interpoler need none, nor any input but their take.
@@ -11370,6 +11408,11 @@ export function setupStudio({
         fetchWatched.clear();
         // (0.6.184) A work followed again before they were read: its settings, now (drawn by who asked).
         showLate();
+        // (0.6.714) A CLOUD catalogue still being read: the tools read again a moment later.
+        cloudStudio.cloudAgain(value, () => {
+          toolsStale = true;
+          void prefetch();
+        });
       })
       .finally(() => {
         loading = null;
