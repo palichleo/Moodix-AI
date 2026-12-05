@@ -37,6 +37,11 @@ const near = address => {
   }
 };
 
+/** Ce qui reste du plafond d'un compte qui crée, à la suite de son état (« · il reste 13,40 $ sur 20 $ »). */
+const restOf = creator =>
+  creator?.creations && creator.cap !== null && creator.cap !== undefined
+    ? ` · il reste ${money(creator.remaining)} sur ${capLabel(creator.cap)}`
+    : '';
 /**
  * Les comptes, d'après ce que le serveur dit : `cloud` (GET /api/cloud), `remote` (GET /api/remote), `hf` (un jeton
  * Hugging Face est gardé). Rend `{ mine, offers }` : les comptes connectés (VOS COMPTES), et ceux qu'on peut ajouter
@@ -75,10 +80,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
       offer = 'Avec une clé de la Claude Console';
     } else {
       connected = Boolean(kept?.hasKey || creator?.connected);
-      const rest =
-        creator?.creations && creator.cap !== null && creator.cap !== undefined
-          ? ` · il reste ${money(creator.remaining)} sur ${capLabel(creator.cap)}`
-          : '';
+      const rest = restOf(creator);
       state = remote?.openrouter?.pending
         ? 'Compte · connexion en cours'
         : connected
@@ -126,7 +128,8 @@ export function accountsOf({ cloud = null, remote = null, hf = false } = {}) {
       kind: 'create',
       fiche: null,
       badges: creating(account),
-      state: account.connected ? 'Clé · enregistrée' : 'Clé · aucune',
+      // (0.6.770, relecture de l'interface) Ce qui reste du plafond, comme OpenRouter sur la ligne d'à côté.
+      state: account.connected ? 'Clé · enregistrée' + restOf(account) : 'Clé · aucune',
       offer: 'Payant, à l’usage. Des modèles de création',
       connected: Boolean(account.connected),
       paid: true,

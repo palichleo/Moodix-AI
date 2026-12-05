@@ -800,7 +800,7 @@ export function setupNativeWorkflows(options) {
   }
   // ------------------------------------------------------------------ The page of a model (0.6.128)
   // Maquette v2 du 19/11 : « Proposé à Moodix AI » en tête, puis une ligne par fichier (son nom, le
-  // fichier, « Parcourir », « Détecter », « ? ») et une ligne par réglage (son nom, sa valeur, « ? »).
+  // fichier, « Localiser », « Détecter », « ? ») et une ligne par réglage (son nom, sa valeur, « ? »).
   // Un réglage est à l'utilisateur, jamais à Moodix AI (ownSettings, lib/native-workflows.mjs) : plus
   // de « Fixe / Assistant », plus de bornes. Ce qui fait partie d'une demande (ASKED : le prompt, la
   // taille, la durée…) n'est pas sur cette page, et reste dans le workflow tel qu'il est écrit.
@@ -871,12 +871,12 @@ export function setupNativeWorkflows(options) {
       if (control.value)
         return (
           assets.find(item => item.id === control.value)?.path ||
-          'Ce fichier n’est pas sur cet ordinateur : téléchargez le modèle, ou choisissez-le avec « Parcourir ».'
+          'Ce fichier n’est pas sur cet ordinateur : téléchargez le modèle, ou choisissez-le avec « Localiser ».'
         );
       if (!automatic) return '';
       return found
         ? `Trouvé seul dans le dossier des modèles : ${found}.`
-        : 'Aucun fichier trouvé dans le dossier des modèles : choisissez-le avec « Parcourir ».';
+        : 'Aucun fichier trouvé dans le dossier des modèles : choisissez-le avec « Localiser ».';
     }
     let shown = '';
     function show() {
@@ -891,7 +891,7 @@ export function setupNativeWorkflows(options) {
       detect.dataset.unavailable = String(!automatic || !control.value);
       detect.disabled = busy || working || detect.dataset.unavailable === 'true';
       detect.title = !automatic
-        ? 'Ce fichier ne se reconnaît pas seul : choisissez-le avec « Parcourir ».'
+        ? 'Ce fichier ne se reconnaît pas seul : choisissez-le avec « Localiser ».'
         : control.value
           ? 'Ne plus fixer ce fichier : prendre celui du dossier des modèles.'
           : 'Déjà pris seul dans le dossier des modèles.';
@@ -950,7 +950,7 @@ export function setupNativeWorkflows(options) {
       if (!final) return;
       if (/[\\/]/.test(text)) return registerTyped(text);
       error(
-        `Aucun fichier « ${text} » : choisissez-le dans la liste, collez son chemin complet ou utilisez « Parcourir ».`,
+        `Aucun fichier « ${text} » : choisissez-le dans la liste, collez son chemin complet ou utilisez « Localiser ».`,
       );
     }
     // Focused, the field empties so the suggestions list every file; left empty, it shows the choice again.
@@ -971,7 +971,7 @@ export function setupNativeWorkflows(options) {
       resolveTyped({ final: true });
     };
     const browseButton = button(
-      'Parcourir',
+      'Localiser',
       async () => {
         try {
           await run(async signal =>
@@ -993,7 +993,7 @@ export function setupNativeWorkflows(options) {
       },
       'set-act',
     );
-    browseButton.setAttribute('aria-label', 'Parcourir · ' + named);
+    browseButton.setAttribute('aria-label', 'Localiser · ' + named);
     const detect = button('Détecter', () => choose(''), 'set-act');
     detect.setAttribute('aria-label', 'Détecter · ' + named);
     show();
@@ -1012,7 +1012,7 @@ export function setupNativeWorkflows(options) {
         const text = field.value.trim();
         if (text && text !== shown)
           throw Error(
-            `Fichier non reconnu pour « ${named} » : choisissez-le dans la liste, collez son chemin complet ou utilisez « Parcourir ».`,
+            `Fichier non reconnu pour « ${named} » : choisissez-le dans la liste, collez son chemin complet ou utilisez « Localiser ».`,
           );
         return control.value;
       },
@@ -1060,7 +1060,7 @@ export function setupNativeWorkflows(options) {
     control.disabled = flag || busy || working;
   }
   /**
-   * A file of the model on its line: its name, the file it is made with, « Parcourir », « Détecter »
+   * A file of the model on its line: its name, the file it is made with, « Localiser », « Détecter »
    * and its « ? ». A component the family can do without has its switch before the « ? ».
    * (0.6.102) A file is never left to Moodix AI: a workflow saved so shows the file it is made with
    * (its default, else the first allowed), and « Enregistrer » keeps that one.

@@ -391,14 +391,14 @@ test('« Continuer » during the installation: its pill at the top right; « Com
   assert.equal(find(page.host, 'fl-pill').length, 0);
 });
 
-test('an engine that cannot come: « Réessayer » and « Choisir un llama-server… »; « Installation arrêtée » after', async () => {
+test('an engine that cannot come: « Réessayer » and « Localiser un llama-server »; « Installation arrêtée » after', async () => {
   const page = firstLaunch({ engine: [{ state: 'idle' }, { state: 'error', error: NO_BUILD }] });
   await toInstall(page);
   const failed = one(page.host, 'is-error');
   assert.equal(one(failed, 'fl-row-detail').textContent, NO_BUILD);
   assert.deepEqual(
     find(failed, 'fl-act').map(item => item.textContent),
-    ['Réessayer', 'Choisir un llama-server…'],
+    ['Réessayer', 'Localiser un llama-server'],
   );
   assert.deepEqual(page.parts().slice(1), [
     ['Dictée', 'Prêt'],
@@ -409,7 +409,7 @@ test('an engine that cannot come: « Réessayer » and « Choisir un llama-serve
   // A llama-server of one's own: its part ready.
   await page.click('fl-pill');
   assert.equal(page.title(), 'Installation');
-  await page.click('fl-act', 'Choisir un llama-server…');
+  await page.click('fl-act', 'Localiser un llama-server');
   assert.equal(page.parts()[0][1], 'Prêt');
 });
 
@@ -542,7 +542,7 @@ test('without a native picker the GGUF, projector, models folder and llama-serve
   await enterPath('/mnt/modeles');
   assert.deepEqual(page.posted('setup/folder'), [{ path: '/mnt/modeles' }]);
   await page.click('fl-primary', 'Installer');
-  await page.click('fl-act', 'Choisir un llama-server…');
+  await page.click('fl-act', 'Localiser un llama-server');
   await enterPath('/usr/local/bin/llama-server');
   assert.equal(page.config.enginePath, '/usr/local/bin/llama-server');
   assert.deepEqual(page.parts()[0], ['Moteur du chat', 'Prêt']);

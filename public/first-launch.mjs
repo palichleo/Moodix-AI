@@ -992,7 +992,7 @@ export function setupFirstLaunch({
       end.append(button('fl-act', 'Réessayer', () => void retry(id)));
       if (id === 'engine')
         end.append(
-          button('fl-act', 'Choisir un llama-server…', () => void chooseEngine(), { disabled: Boolean(busy) }),
+          button('fl-act', 'Localiser un llama-server', () => void chooseEngine(), { disabled: Boolean(busy) }),
         );
       detail = part.error;
     } else if (part.state === 'running' && part.total > 0 && (id !== 'engine' || part.note === 'downloading'))
