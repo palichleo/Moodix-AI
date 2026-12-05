@@ -81,6 +81,10 @@ import { LlamaBuilds } from './lib/llama-builds.mjs';
 import { Dictation, MAX_BYTES as DICTATION_BYTES } from './lib/dictation.mjs';
 import { DesktopShortcut } from './lib/desktop-shortcut.mjs';
 import { Takes, numbered, takesToOutputs } from './lib/takes.mjs';
+// (0.6.671, cloud-moteur) La table des modèles, leurs défauts, Moodix AI adaptatif, les créations CLOUD.
+import { ModelChoices } from './lib/model-choices.mjs';
+import { ModelDirector } from './lib/model-director.mjs';
+import { modelRoutes } from './lib/model-routes.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBody = 20 * 1024 * 1024;
@@ -845,6 +849,13 @@ export async function createApplication({
       return media === 'image' ? generatedUrl(owner, ref.output_id, index) : null;
     },
   });
+  // (0.6.671, cloud-moteur) Ce que chaque modèle sait faire, le modèle par défaut de chaque usage
+  // (lib/model-director.mjs).
+  const modelChoices = new ModelChoices(dataDir),
+    director = new ModelDirector({ workflows: generation.catalog, choices: modelChoices });
+  runtime.director = director;
+  runtime.tools.firsts = () => director.firsts();
+  const capabilityRoutes = modelRoutes({ director, choices: modelChoices });
   // (0.6.548) The grey maquette of a video of LTX 2.5 (lib/maquette.mjs): the scene of its start image, its guide, its
   // LoRA (found by the generation service when the job goes to the engine, ownJob).
   const maquette = new Maquette({
@@ -1378,9 +1389,10 @@ export async function createApplication({
         // (0.6.510) In the Chat, a film longer than one clip is handed over to the Bobine (lib/film-tool.mjs); in the
         // Studio, Moodix AI sets the Studio, as before.
         inChat = body.inStudio !== true;
-      let made;
+      let made, available;
       definitions.push(
-        ...(made = await runtime.tools.definitions({
+        // (0.6.672, cloud-moteur) Adaptées à la table des modèles : inchangées pour qui n'a rien choisi.
+        ...(made = await director.adapt(await runtime.tools.definitions(available = {
           images: chatImageUrls(body.messages).length,
           resources: active.map(({ id, type }) => ({ id, type })),
           // The takes of the project by their number (« PRISE n »), this conversation's and the others'.
@@ -1396,7 +1408,7 @@ export async function createApplication({
               draft:
                 run.mediaType === 'video' && run.parameters?.stage === 'draft' && Boolean(run.parameters?.replay_args),
             })),
-        }, { wording, film: inChat })),
+        }, { wording, film: inChat }), { available, capable: wording === CAPABLE })),
       );
       // (Offered with the videos alone: where no model makes one, there is no film to lay.)
       if (inChat && made.some(item => item.function.name === 'create_video'))
@@ -1781,6 +1793,11 @@ export async function createApplication({
           }),
         });
       if (path === '/api/status' && req.method === 'GET') return send(200, status());
+      // (0.6.671, cloud-moteur) La table des modèles et les comptes cloud (lib/model-routes.mjs).
+      if (path.startsWith('/api/capabilities') || path.startsWith('/api/cloud')) {
+        const given = req.method === 'POST' ? await jsonBody(req) : null;
+        return send(200, await capabilityRoutes(req.method, path, requestURL.searchParams, given));
+      }
       if (req.method === 'GET' && path === '/api/resources')
         return send(200, { resources: (await resources.list()).map(resourceView) });
       // An attached image as the user gave it, stored before the message is sent.
