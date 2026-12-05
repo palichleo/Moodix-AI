@@ -263,6 +263,11 @@ test('le garde-fou avant le prix : une entrée que le modèle CLOUD ne prend pas
   assert.equal(job.state, 'error');
   assert.match(job.error, /^Crédit insuffisant sur le compte OpenRouter/);
   assert.equal((await api('/api/cloud')).body.month.label, '0,00 $');
+  // Un modèle sans prix publié avant (K3 Edit, facturé au jeton) : grisé avec sa raison, jamais proposé.
+  await api('/api/cloud/models', { model: 'cloud:k3-edit', added: true });
+  const k3 = (await api('/api/capabilities')).body.models.find(model => model.id === 'cloud:k3-edit');
+  assert.equal(k3.ready, false);
+  assert.equal(k3.reason, 'Prix inconnu avant la création : jamais proposé');
 });
 
 test('Runware : une clé collée pour créer, rangée à part, jamais renvoyée', async t => {

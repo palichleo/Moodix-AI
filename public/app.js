@@ -2954,7 +2954,9 @@ async function projectTakes() {
  * Asked in the Chat too: no card in the Chat any more, the Studio is where it is set, lit, and answered; the Chat
  * keeps its receipt (generation-ui.mjs, a card of the Studio). Where the page may go for it: mayLead.
  */
-const setInStudio = request => Boolean(state.studio?.accepts?.(request.tool || request.call?.function?.name));
+// (0.6.677, cloud-moteur) Une création CLOUD attend son accord dans la fenêtre de confirmation, avec son prix.
+const setInStudio = request =>
+  !request.cloud && Boolean(state.studio?.accepts?.(request.tool || request.call?.function?.name));
 /**
  * (0.6.551) Whether a proposal of this turn may bring the Studio on screen (PLAN.md, part 3: the view is never
  * stolen): only from the Chat or the Studio of its own conversation, the settings closed, nothing being typed in a

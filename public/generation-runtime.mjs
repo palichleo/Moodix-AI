@@ -2,7 +2,7 @@ import { renderProposal } from './video-plan.mjs';
 import { prepareStoryboard } from './resource-preparation.mjs';
 import { compressImage } from './images.mjs';
 import { FAILED_NOTE } from './transcript.mjs';
-import { layoutCount, layoutRecord, layoutWords } from './layout-boxes.mjs';
+import { layoutCaption, layoutCount, layoutRecord, layoutWords } from './layout-boxes.mjs';
 
 /**
  * Chat-side generation flow: asks for approval, follows the job and prepares compressed
@@ -58,31 +58,51 @@ export function setupGenerationRuntime({
     // marks a video so only when the user allowed videos); a sound always asks.
     // (0.6.538) Asked as « auto »: the server decides, reading its settings again.
     if (request.autoAllow) return 'auto';
+    // (0.6.677, cloud-moteur) Une création CLOUD : son modèle, son compte, son prix ; elle attend « Payer et créer »,
+    // jamais un départ tout seul (ni compte à rebours, ni « Toujours autoriser ») ; son accord part avec le clic.
+    const cloud = request.cloud ?? null;
     const title = () =>
-      ($('tool-title').textContent = video
+      ($('tool-title').textContent = cloud
+        ? 'Création CLOUD · Confirmer ?'
+        : video
         ? request.plan?.stage === 'draft'
           ? 'Brouillon vidéo · Confirmer ?'
           : 'Vidéo finale · Confirmer ?'
         : confirmed
           ? 'Son · Confirmer ?'
           : 'Autoriser la génération ?');
-    const planned = Boolean(request.plan);
+    const planned = Boolean(request.plan) && !cloud;
     $('tool-arguments').hidden = planned;
     $('tool-plan').hidden = !planned;
-    $('tool-always').hidden = confirmed;
-    $('tool-deny').textContent = confirmed ? 'Annuler' : 'Refuser';
-    $('tool-once').textContent = confirmed ? 'Confirmer et générer' : 'Cette fois';
+    $('tool-always').hidden = confirmed || Boolean(cloud);
+    $('tool-deny').textContent = confirmed || cloud ? 'Annuler' : 'Refuser';
+    $('tool-once').textContent = cloud
+      ? `Payer et créer · ${cloud.priceLabel}`
+      : confirmed
+        ? 'Confirmer et générer'
+        : 'Cette fois';
     $('tool-once').title =
-      video && confirmDelay > 0
+      video && confirmDelay > 0 && !cloud
         ? `Se lance seul après ${Math.round(confirmDelay / 1000)} s, sauf si vous touchez à la fenêtre`
         : '';
     let form = null,
       saving = false;
     function render() {
       title();
-      $('tool-name').textContent = request.workflowName;
-      $('tool-arguments').textContent =
-        JSON.stringify(request.args, null, 2) + (request.notes?.length ? '\n\n' + request.notes.join('\n') : '');
+      $('tool-name').textContent = cloud
+        ? `${request.workflowName} · CLOUD · ${cloud.accountName} · ${cloud.priceLabel}`
+        : request.workflowName;
+      $('tool-arguments').textContent = cloud
+        ? [
+            layoutCaption(request.args.prompt ?? ''),
+            request.args.duration ? `Durée : ${request.args.duration} s` : '',
+            `Prix : ${cloud.priceLabel}, payé par votre compte ${cloud.accountName}`,
+            ...(cloud.limits ?? []),
+            ...(request.notes ?? []),
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+        : JSON.stringify(request.args, null, 2) + (request.notes?.length ? '\n\n' + request.notes.join('\n') : '');
       form = planned
         ? renderProposal($('tool-plan'), request, { node, onStage: (stage, edits) => void revise({ ...edits, stage }) })
         : null;
@@ -163,7 +183,7 @@ export function setupGenerationRuntime({
       for (const [id, action] of buttons) $(id).onclick = action;
       $('tool-dialog').addEventListener('cancel', cancel);
       signal.addEventListener('abort', abort, { once: true });
-      if (video && confirmDelay > 0) {
+      if (video && confirmDelay > 0 && !cloud) {
         $('tool-once').style?.setProperty('--countdown', confirmDelay + 'ms');
         $('tool-once').classList?.add('is-counting');
         $('tool-dialog').addEventListener('pointerdown', stopCountdown, true);
@@ -234,6 +254,8 @@ export function setupGenerationRuntime({
           : {}),
         ...(studio ? { studio: true } : {}),
         ...(bobine ? { bobine } : {}),
+        // (0.6.677) L'accord d'une création CLOUD, à ce prix : seulement avec le clic de l'utilisateur.
+        ...(request.cloud && decision === 'once' ? { cloudAgreement: request.cloud.agreement } : {}),
       });
     return follow(request, signal, onProgress, onImage, options, cancel, async () => {
       let response;

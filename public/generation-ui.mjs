@@ -235,7 +235,14 @@ export function setupGenerationUI({
     // Over a take in progress in a conversation (capture 13): « VIDÉO · LTX 2.5 », then its stage.
     caption.setAttribute(
       'data-kind',
-      [KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · '),
+      [
+        KINDS[request.mediaType] ?? KINDS.image,
+        request.workflowName,
+        // (0.6.677, cloud-moteur) CLOUD, son compte et son prix.
+        ...(request.cloud ? ['CLOUD', request.cloud.accountName, request.cloud.priceLabel] : []),
+      ]
+        .filter(Boolean)
+        .join(' · '),
     );
     figure.append(frame);
     let title = null,
