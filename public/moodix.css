@@ -27735,6 +27735,29 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-dictate-sound {
   display: inline-flex;
 }
+/* (0.6.811, Léo le 05/12) L'image de ce qu'on a regardé en dernier, à côté du micro (la pastille, la saisie de la
+   petite fenêtre et du Chat) : en couleurs tant qu'elle est à l'écran, sous un voile gris dès qu'elle n'y est
+   plus. */
+.conv-look {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.conv-look.is-before:not(.conv-dictate-sound) {
+  background: #6f6d75;
+}
+.conv-look.is-before > .conv-dictate-picture {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+.conv-look.is-before > svg {
+  opacity: 0.45;
+}
 .conv-wave {
   display: inline-flex;
   align-items: center;
@@ -28316,20 +28339,15 @@ button.compris-take.is-choice:focus-visible {
 .compris.is-asking[data-state='declined'] {
   opacity: 0.6;
 }
-/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton). */
+/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton).
+   (0.6.811) Dans le Chat aussi ; l'image est un élément (.conv-look), avec sa bulle. */
+#chat-form #dictate.has-look,
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
   display: inline-flex;
   align-items: center;
   width: auto;
   padding: 0 4px 0 8px;
   gap: 6px;
-}
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look::after {
-  content: '';
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: var(--looked) center / cover no-repeat;
 }
 /* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
 /* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
@@ -28361,11 +28379,16 @@ html[data-fenetre] .top-bar > .top-agent {
   max-width: calc(100% + 12px);
   margin-left: -12px;
 }
-html[data-fenetre] body[data-view='studio'] .top-bar > .top-brand {
+html[data-fenetre] body:is([data-view='studio'], [data-view='library']) .top-bar > .top-brand {
   display: none;
 }
-body:not([data-view='studio']) .top-bar > .top-agent,
+/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; jamais dans le Chat. */
+body:not([data-view='studio'], [data-view='library']) .top-bar > .top-agent,
 .top-bar > .top-agent:empty {
+  display: none;
+}
+/* La tête des Archives ne tient plus rien : sa place rendue au panneau des filtres et à la planche. */
+#library-view > .library-head:has(> #library-agent:empty) {
   display: none;
 }
 .top-agent .conv-corner {
@@ -28380,8 +28403,15 @@ body:not([data-view='studio']) .top-bar > .top-agent,
   padding: 0 14px 0 11px;
   font-size: 14px;
 }
+/* (0.6.810) Le micro seul, au milieu de son carré (il était 2 px à droite) ; avec l'image de ce qu'on regarde, le
+   micro à 11 px du bord, l'image à 7 px de l'autre. Centré par la mise en page, jamais déplacé. */
 .top-agent .conv-dictate {
+  justify-content: center;
   gap: 9px;
+  min-width: 36px;
+  padding: 0;
+}
+.top-agent .conv-dictate:has(> :nth-child(2)) {
   padding: 0 7px 0 11px;
 }
 .top-agent .conv-dictate-cancel {
@@ -28462,6 +28492,131 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #messages .message.user > .message-dictated {
   margin: 0 2px -4px;
   color: var(--text-3);
+}
+/* (0.6.812, Léo le 05/12) La petite fenêtre tient à toutes ses tailles, de 320 × 300 à la page entière : rien ne se
+   chevauche, rien n'est coupé sans bulle ni défilement dans son bloc. Elle est son propre repère (cqw, cqh) : sous
+   420 px de large, les marges du fil et de la saisie se resserrent peu à peu, sans saut (24 et 20 px à 420, 4 et 0 à
+   320) ; ce qui ne tient plus sur sa ligne passe à la suivante. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel {
+  container: conv / size;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages {
+  padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);
+}
+/* (La saisie au milieu de la fenêtre : la page Chat la décale de la moitié de sa barre de défilement, 4 px ici.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+  width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));
+  transform: none;
+}
+/* (« + » seul à gauche : la dictée, l'image regardée et l'envoi gardent leur place à 320 px ; ils sortaient.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form
+  .composer-tools {
+  --bar-left: 40px;
+}
+/* Une longue saisie laisse la conversation visible : au plus un quart de la hauteur de la fenêtre, en lignes
+   entières (trois à 300 px, six à l'ouverture, huit au plus). */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+  max-height: round(down, min(180px, 25cqh), 22px);
+}
+/* « MOODIX · RÉFLEXION · 2:12 » : la réflexion passe à la ligne plutôt que sous la durée du tour, gardée à droite. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant .message-header {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  height: auto;
+  min-height: 24px;
+  padding-left: 32px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant .message-header > .message-avatar {
+  margin-left: -32px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
+  .message-header {
+  padding-right: 52px;
+}
+/* (Le point un peu plus serré : à l'ouverture, les plus longues durées tiennent sur la ligne, 12:34 et 12:34.) */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .reasoning-dot {
+  margin: 0 9px 0 0;
+}
+/* Plus étroite que son ouverture : la réflexion toujours sur sa ligne, sous « MOODIX », sans son point. */
+@container conv (width < 376px) {
+  #messages .message-header > .reasoning-label {
+    flex-basis: 100%;
+  }
+  #messages .message-header > .reasoning-label > .reasoning-dot {
+    display: none;
+  }
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+  :is(.compris-words, .compris-question, .compris-done, .compris-take-words, .message-note) {
+  overflow-wrap: anywhere;
+}
+/* Les mots d'un reçu passent à la ligne plutôt que d'être coupés sans bulle (« Objet 3D · TRELLIS » l'était). */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+  .generation-card.is-receipt :is(.card-title, .card-meta) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Le pied d'un « Compris » : « Lancer directement » sur sa ligne (il se pliait en deux), les boutons dessous. */
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 10px;
+}
+html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-auto {
+  white-space: nowrap;
+}
+@container conv (width < 440px) {
+  .compris-foot > .compris-auto:not([hidden]) {
+    flex: 1 0 100%;
+  }
+}
+/* Sous 418 px, les cartes et les blocs prennent toute la largeur du fil : « Ouvrir » garde son mot. */
+@container conv (width < 418px) {
+  #messages#messages .message.assistant > .generation-grid {
+    margin-left: 0;
+  }
+}
+/* Sous 372 px, « Ouvrir » d'un reçu n'est plus que son triangle et « Libérer le GPU » que sa puce ; leur nom reste
+   dans leur bulle. La bande d'une dictée garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
+@container conv (width < 372px) {
+  #chat-form .dictation-strip > .dictation-hint {
+    display: none;
+  }
+  #chat-form .composer-recover {
+    justify-content: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: 8px;
+  }
+  #chat-form .composer-recover > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt {
+    gap: 0 10px;
+  }
+  #messages#messages .generation-grid > .generation-card.is-compact.is-receipt > .card-open.proposal-go {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+  #messages#messages .generation-card.is-receipt > .card-open > .card-open-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* (0.6.685) Paramètres › Cloud : les comptes, la page d'un compte, l'accord (public/cloud-settings.mjs). Le dessin
    des Paramètres (titres, cartes, lignes) est celui du cadre ; ici, ce qui n'est qu'aux comptes. Couleurs de la

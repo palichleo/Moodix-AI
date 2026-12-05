@@ -127,6 +127,11 @@ async function settingsUI({
     setupConvWindow: () => ({ place() {}, box: () => null }),
     pillView: () => ({ state: 'rest', text: '', fraction: null }),
     lookedWords: () => '',
+    // (0.6.811) What was looked at, on the screen now or no longer: nothing is looked at here.
+    lookedBubble: () => '',
+    lookedOnScreen: () => false,
+    lookedSent: (looked, now, studioScreen = null) => ({ screen: studioScreen, before: null }),
+    sameLook: (a, b) => a === b,
     markTakes: body => body,
     dictatedText: () => '',
     takeMark: () => '',

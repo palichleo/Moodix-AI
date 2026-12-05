@@ -38,6 +38,46 @@ export function lookedWords(looked, view = 'studio') {
   return Number.isInteger(looked.take) ? `Et ${words} ${looked.take} ?` : `Et ${words} ?`;
 }
 
+/**
+ * (0.6.811, Léo le 05/12) Is what was looked at last on the screen now? Its picture beside the dictation is in colours
+ * then, and under a grey veil once it no longer is. `looked.from`: where it was clicked. A take of the Studio: while
+ * the Studio is the page and its screen shows it (`studioShows(looked)`: neither its bobine, nor a creation being
+ * made, nor another take). A take opened in the Archives: while the Archives are the page. Never in the Chat.
+ */
+export function lookedOnScreen(looked, view, studioShows = () => false) {
+  if (!looked) return false;
+  if (looked.from === 'library') return view === 'library';
+  return view === 'studio' && Boolean(studioShows(looked));
+}
+
+/** The bubble of that picture: « Vous regardez l’image 186 » (`now`), « Vous regardiez l’image 186 » (veiled). */
+export function lookedBubble(looked, now) {
+  if (!looked) return '';
+  const what = looked.todo
+    ? looked.media === 'audio'
+      ? 'le son à créer'
+      : 'la prise à créer'
+    : (KIND_WORDS[looked.media] ?? 'la prise') + (Number.isInteger(looked.take) ? ' ' + looked.take : '');
+  return (now ? 'Vous regardez ' : 'Vous regardiez ') + what;
+}
+
+/** The same thing looked at, from the same place (its picture may come later: not compared). */
+export function sameLook(a, b) {
+  if (!a || !b) return !a && !b;
+  return ['media', 'take', 'id', 'todo', 'suite', 'after', 'from'].every(key => (a[key] ?? null) === (b[key] ?? null));
+}
+
+/**
+ * What a message tells the server of it (POST /api/chat): `screen`, the take on the screen now (the one looked at
+ * while it is there, else the one the Studio shows, `studioScreen`, null out of the Studio); `before`, the take looked
+ * at last once it is no longer on the screen, when it is another. Each { take, media } or null.
+ */
+export function lookedSent(looked, now, studioScreen = null) {
+  const take = Number.isInteger(looked?.take) ? { take: looked.take, media: looked.media } : null,
+    screen = (now ? take : null) ?? studioScreen ?? null;
+  return { screen, before: !now && take && take.take !== screen?.take ? take : null };
+}
+
 /** The mark of a take written in a message at its place (« [Prise 183] »), shown as a chip (markTakes). */
 export const takeMark = take => (Number.isInteger(take) ? `[Prise ${take}]` : '');
 const TAKE_MARK = /\[Prise (\d+)\]/g;
@@ -189,9 +229,15 @@ export function fitWindow(box, room) {
   return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
 }
 
-/** The first place of the window: under the pill, at the left, down to the foot of the page (ConvPastille). */
+/**
+ * The first place of the window: under the pill, at the left (ConvPastille). (0.6.812, Léo le 05/12: « elle s’ouvre
+ * un peu trop grande ») A tenth less than the plate in width (378 for 420) and in height (nine tenths of the way
+ * down to the foot of the page). A size the user gave it is kept as it is (setupConvWindow).
+ */
+export const FIRST = { width: 378, share: 0.9 };
 export function firstWindow(room, under = 108) {
-  return fitWindow({ x: 24, y: under, width: 420, height: room.height - under - 24 }, room);
+  const height = Math.round((room.height - under - 24) * FIRST.share);
+  return fitWindow({ x: 24, y: under, width: FIRST.width, height }, room);
 }
 
 /** Where `box` goes when its edge `edge` (n, s, e, w, ne, nw, se, sw) is pulled by `dx`, `dy`. */

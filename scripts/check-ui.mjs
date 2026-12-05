@@ -4280,23 +4280,47 @@ try {
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // (0.6.711, planche ConvPastille) In the Studio, in the row of Chat · Studio · Archives, after the logo, 36 px as the
-    // capsule at the right; in the Archives, at the top left of the page, 34 px.
-    const corner = (view, high = 34) => `(() => {
-      const pill = document.querySelector('#${view} .conv-corner > .conv-pill#agent-open'),
+    // capsule at the right. (0.6.810, Léo le 05/12 : « celui dans Studio est plus haut, et c'est mieux ») In the
+    // Archives the same to the pixel: its place, its size, its look, read in both and compared; the microphone in the
+    // middle of its button when it is alone (it sat 2 px to the right), at 11 px of its edge with its picture.
+    const CORNER = `(() => {
+      const pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open'),
         mic = pill?.parentElement.querySelector('.conv-dictate');
-      if (!pill || !mic || !pill.getClientRects().length) return 'pas de pastille';
-      const a = pill.getBoundingClientRect(), b = mic.getBoundingClientRect(), places = document.querySelector('.top-places').getBoundingClientRect();
-      if (a.left > 110 || a.top > 140 || b.left < a.right) return 'la pastille n’est pas en haut à gauche';
-      if (${high} === 36 && (Math.abs(a.top + a.height / 2 - (places.top + places.height / 2)) > 1 || b.right >= places.left))
-        return 'la pastille n’est pas dans la rangée de Chat · Studio · Archives';
-      if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write')) return 'le champ de l’arrangeur est encore dans le fil';
-      if (Math.round(a.height) !== ${high} || Math.round(b.height) !== ${high}) return 'la pastille ou la dictée ne fait pas ${high} px';
-      if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) return 'sans nom';
-      if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
-      return '';
+      if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
+      const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic),
+        places = box(document.querySelector('.top-places')), capsule = box(document.querySelector('.top-capsule')),
+        icon = box(mic.firstElementChild), look = mic.children[1] ? box(mic.children[1]) : null,
+        middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
+        style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
+      let wrong = '';
+      if (a.left > 110 || b.left < a.right) wrong = 'la pastille n’est pas en haut à gauche';
+      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1 || b.right >= places.left)
+        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, face au modèle';
+      else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
+        wrong = 'le champ de l’arrangeur est encore dans le fil';
+      else if (Math.round(a.height) !== 36 || Math.round(b.height) !== 36) wrong = 'la pastille ou la dictée ne fait pas 36 px';
+      else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
+      else if (Math.abs(middle(icon) - middle(b)) > 0.5) wrong = 'le micro n’est pas au milieu de la hauteur de son bouton';
+      else if (!look && Math.abs(centre(icon) - centre(b)) > 0.5)
+        wrong = 'le micro seul est à ' + (centre(icon) - centre(b)) + ' px du milieu de son bouton';
+      else if (look && (Math.abs(icon.left - b.left - 12) > 0.5 || Math.abs(b.right - look.right - 8) > 0.5 ||
+        Math.abs(middle(look) - middle(b)) > 0.5))
+        wrong = 'le micro et son image ne sont pas à leur place dans le bouton';
+      else if (document.documentElement.scrollHeight > innerHeight + 1) wrong = 'la page défile';
+      const round = value => Math.round(value * 100) / 100;
+      return {
+        wrong,
+        look: Boolean(look),
+        at: [a.left, a.top, a.width, a.height, b.left, b.top, b.width, b.height, icon.left, icon.top].map(round).join(' ') + ' · ' +
+          [style.fontSize, style.borderRadius, style.backgroundColor, style.borderTopColor, style.color, style.padding,
+            micStyle.backgroundColor, micStyle.borderRadius, micStyle.borderTopColor].join(' '),
+      };
     })()`;
+    /** The page shown is `name`, its move over. */
+    const arrived = name =>
+      until(() => js(`document.body.dataset.view === '${name}' && !document.documentElement.dataset.viewMove`), 4000);
     await run(
-      'Conversation : la pastille et la dictée en haut à gauche du Studio et des Archives, pas dans le Chat',
+      'Conversation : la pastille et la dictée à la même place dans le Studio et les Archives, pas dans le Chat',
       async () => {
         // (A window of a take left open by the steps before: closed, as Échap would.)
         await js(`[...document.querySelectorAll('dialog[open]')].forEach(dialog => dialog.close())`);
@@ -4306,19 +4330,38 @@ try {
         await wait(300);
       },
       async () => {
-        const wrong = [];
-        for (const [width, height] of sizes) {
-          await viewport(width, height);
-          await wait(250);
-          const said = await js(corner('top-agent', 36));
-          if (said) wrong.push(`Studio ${width} × ${height} : ${said}`);
-        }
-        await click('#library-open');
-        await wait(700);
-        const archives = await js(corner('library-agent'));
-        if (archives) wrong.push('Archives : ' + archives);
+        const wrong = [],
+          framed = await js(`document.documentElement.dataset.fenetre ?? ''`);
+        // (The pointer away from the bar: under it, the pill is lighter.)
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
+        // In a browser, then in the window of Moodix (its logo hidden); at the sizes of the screens and of his window.
+        for (const frame of ['', 'cadre'])
+          for (const [width, height] of [[1280, 720], [1270, 675], [1158, 675], [1912, 1020]]) {
+            await js(`(() => { const root = document.documentElement;
+              if (${JSON.stringify(frame)}) root.dataset.fenetre = ${JSON.stringify(frame)}; else delete root.dataset.fenetre; })()`);
+            await viewport(width, height);
+            const where = `${frame ? 'fenêtre de Moodix, ' : ''}${width} × ${height}`,
+              seen = {};
+            for (const [name, button] of [['studio', '#studio-open'], ['library', '#library-open']]) {
+              await click(button);
+              await arrived(name);
+              await wait(200);
+              seen[name] = await js(CORNER);
+              if (seen[name].wrong) wrong.push(`${name === 'studio' ? 'Studio' : 'Archives'}, ${where} : ${seen[name].wrong}`);
+            }
+            if (seen.studio.look === seen.library.look && seen.studio.at !== seen.library.at)
+              wrong.push(`${where} : la pastille et la dictée changent du Studio (${seen.studio.at}) aux Archives (${seen.library.at})`);
+            // The Archives under the bar: their panel of filters where the head was, whole in the page.
+            const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
+              return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
+            if (filters[0] < 72 || filters[0] > 100 || filters[1] < 0)
+              wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
+          }
+        await js(`(() => { const root = document.documentElement;
+          if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; })()`);
+        await viewport(1280, 720);
         await click('#chat-open');
-        await wait(600);
+        await arrived('chat');
         if (await js(`Boolean(document.querySelector('#agent-open')?.getClientRects().length)`))
           wrong.push('la pastille se voit dans le Chat');
         for (const what of wrong) problems.push([step, 'état', what]);
@@ -4352,6 +4395,14 @@ try {
       },
       async () => {
         const wrong = [];
+        // (0.6.812, Léo le 05/12 : « elle s’ouvre un peu trop grande ») Opened a tenth smaller than the plate: 378 px
+        // wide (420), nine tenths of the way from under the pill to the foot of the page, 8 px under the pill.
+        await until(() => js(`document.body.dataset.chat === 'open'`), 2000);
+        const first = await js(`(() => { const box = document.getElementById('chat-panel').getBoundingClientRect(),
+          under = Math.round(document.getElementById('agent-open').getBoundingClientRect().bottom + 8);
+          return [box.width, box.height, (innerHeight - under - 24) * 0.9, box.top - under, box.left].map(Math.round); })()`);
+        if (first[0] !== 378 || first[1] !== first[2] || first[3] !== 0 || first[4] !== 24)
+          wrong.push(`ouverte à ${first[0]} × ${first[1]} (378 × ${first[2]} attendu), ${first[3]} px sous la pastille, à ${first[4]} px du bord`);
         for (const [width, height] of sizes) {
           await viewport(width, height);
           await wait(250);
@@ -4398,10 +4449,324 @@ try {
           tile?.click();
           return Boolean(tile);
         })()`),
-      // (A take of this copy may have no number: « Et l’image ? »; nor a thumbnail kept, its tile drawing its own: the
-      // picture beside the microphone is checked by tests/conversation-corner.mjs.)
-      () => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`),
-      { within: 1500 },
+      // (A take of this copy may have no number: « Et l’image ? ».) (0.6.811) Its picture beside both microphones (the
+      // pill's, the input's) even without a thumbnail kept (the image itself then), in colours, its bubble « Vous
+      // regardez l’image n »; the pill and the dictation where they were, the microphone at 11 px of its edge.
+      async () => {
+        if (!(await until(() => js(`/^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`), 1500)))
+          return false;
+        const said = await js(`(() => {
+          const wrong = [];
+          for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+            const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+            if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : pas d’image à côté du micro'); continue; }
+            const box = frame.getBoundingClientRect(), style = getComputedStyle(picture);
+            if (frame.classList.contains('is-before') || style.filter !== 'none' || style.opacity !== '1') wrong.push(name + ' : l’image n’est pas en couleurs');
+            if (Math.round(box.width) !== 22 || Math.round(box.height) !== 22) wrong.push(name + ' : l’image ne fait pas 22 px');
+            if (!/^Vous regardez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
+            const mic = document.querySelector(host).getBoundingClientRect();
+            if (box.left < mic.left || box.right > mic.right + 0.5 || box.top < mic.top || box.bottom > mic.bottom) wrong.push(name + ' : l’image sort de son bouton');
+          }
+          return wrong;
+        })()`);
+        const corner = await js(CORNER);
+        if (corner.wrong || !corner.look) said.push('pastille : ' + (corner.wrong || 'sans image'));
+        for (const what of said) problems.push([step, 'état', what]);
+        return said.length === 0;
+      },
+    );
+    // (0.6.812, Léo le 05/12 : « elle n’est pas vraiment responsive lorsque je la réduis beaucoup ») The small window
+    // holds at every size it takes, from the smallest (320 × 300, where a corner pulled by hand stops) to the whole
+    // page, in each of its states: nothing out of it, nothing cut without a bubble or a scrolling of its own block,
+    // nothing laid over something else (further up or down the conversation too), its head and the foot of its input
+    // whole and within reach, the conversation still seen. What does not hold is said in the words of the user.
+    const WINDOW_HOLDS = `(() => {
+      const panel = document.getElementById('chat-panel'), found = [];
+      if (document.body.dataset.chat !== 'open' || !panel?.getClientRects().length) return ['la fenêtre est fermée'];
+      const box = panel.getBoundingClientRect(),
+        style = element => getComputedStyle(element),
+        words = element => (element.getAttribute('aria-label') || element.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 36),
+        named = element => (element.id ? '#' + element.id : '.' + String(element.className?.baseVal ?? element.className).split(' ')[0]) +
+          (words(element) ? ' « ' + words(element) + ' »' : ''),
+        seen = element => element.getClientRects().length > 0 &&
+          element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !element.closest('.conv-edge, .sr-only'),
+        tipped = element => Boolean(element.closest('[data-tip], [title], [data-help]'));
+      if (box.left < -0.5 || box.top < -0.5 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
+        found.push('la fenêtre sort de la page');
+      // Ce qui se voit d'un élément : son rectangle, rogné par ce qui le coupe jusqu'à la fenêtre. « scrolled » : rogné
+      // aussi par la conversation qui défile (ce qui est à l'écran maintenant) ; sinon elle seule ne rogne pas (un bloc
+      // de code ou un tableau qui défile dans son cadre rogne toujours).
+      function shown(element, scrolled = true) {
+        const r = element.getBoundingClientRect();
+        let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+        for (let up = element.parentElement; up && panel.contains(up); up = up.parentElement) {
+          const s = style(up), cuts = value => (scrolled || !up.matches('.chat-area') ? value !== 'visible' : ['hidden', 'clip'].includes(value));
+          if (!cuts(s.overflowX) && !cuts(s.overflowY)) continue;
+          const c = up.getBoundingClientRect();
+          if (cuts(s.overflowX)) { left = Math.max(left, c.left); right = Math.min(right, c.right); }
+          if (cuts(s.overflowY)) { top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); }
+        }
+        return { left, top, right, bottom, width: right - left, height: bottom - top };
+      }
+      const all = [...panel.querySelectorAll('*')].filter(seen);
+      for (const element of all) {
+        const s = style(element), r = element.getBoundingClientRect();
+        // (Un mot gardé pour les lecteurs d'écran seulement, 1 px rogné : rien à voir.)
+        if (r.width < 2 || r.height < 2) continue;
+        // 1. Rien ne dépasse de la fenêtre (ce qui se voit).
+        const v = shown(element);
+        if (v.width > 1 && v.height > 1 && (v.left < box.left - 1 || v.right > box.right + 1 || v.top < box.top - 1 || v.bottom > box.bottom + 1))
+          found.push(named(element) + ' dépasse de la fenêtre');
+        // 2. Un bloc qui coupe ce qu'il tient : par « … » avec sa bulle, ou en défilant dans son bloc.
+        const wide = element.scrollWidth - element.clientWidth, high = element.scrollHeight - element.clientHeight,
+          // (Une image rognée par son cadre, les niveaux d'une dictée qui cèdent la place : rien n'y est à lire.)
+          picture = element.matches('.dictation-bars') ||
+            (element.children.length > 0 && [...element.children].every(child => child.matches('img, video, canvas, svg')));
+        if (wide > 1 && element.clientWidth > 0 && !picture) {
+          if (['auto', 'scroll'].includes(s.overflowX)) {
+            if (element.matches('.chat-area, #messages, .composer-region, #chat-form, #chat-panel')) found.push(named(element) + ' défile de côté (' + wide + ' px)');
+          } else if (['hidden', 'clip'].includes(s.overflowX)) {
+            if (s.textOverflow !== 'ellipsis' && !element.matches('textarea, input')) found.push(named(element) + ' coupé de côté sans « … » (' + wide + ' px)');
+            else if (!tipped(element) && !element.matches('textarea, input')) found.push(named(element) + ' coupé par « … » sans bulle');
+          }
+        }
+        if (high > 1 && element.clientHeight > 0 && ['hidden', 'clip'].includes(s.overflowY) && !picture &&
+          !element.matches('textarea, .reasoning-window, .reasoning') && !tipped(element))
+          found.push(named(element) + ' coupé en hauteur sans bulle (' + high + ' px)');
+      }
+      // 3. Rien posé sur autre chose : les textes, les boutons, les images et les icônes, deux à deux, où qu'ils soient
+      // dans la conversation (ce qui défile hors de vue compte aussi).
+      const atoms = all.filter(element => {
+        if (element.closest('svg') && element.tagName !== 'svg') return false;
+        if (element.matches('svg, img, video, canvas, input, textarea')) return true;
+        if (element.matches('button, a')) return true;
+        return [...element.childNodes].some(child => child.nodeType === 3 && child.data.trim());
+      }).map(element => ({ element, box: shown(element, false) })).filter(item => item.box.width > 1 && item.box.height > 1);
+      for (let a = 0; a < atoms.length; a++)
+        for (let b = a + 1; b < atoms.length; b++) {
+          const one = atoms[a], two = atoms[b];
+          if (one.element.contains(two.element) || two.element.contains(one.element)) continue;
+          // (Ce qui défile passe sous l'en-tête et le pied, qui ne défilent pas : ce n'est pas posé dessus.)
+          const scrolls = item => Boolean(item.element.closest('.chat-area'));
+          if (scrolls(one) !== scrolls(two)) continue;
+          const w = Math.min(one.box.right, two.box.right) - Math.max(one.box.left, two.box.left),
+            h = Math.min(one.box.bottom, two.box.bottom) - Math.max(one.box.top, two.box.top);
+          if (w > 1.5 && h > 1.5) found.push(named(one.element) + ' et ' + named(two.element) + ' se chevauchent (' + Math.round(w) + ' × ' + Math.round(h) + ' px)');
+        }
+      // 4. L'en-tête et le pied de la saisie, entiers, à portée et dans leur boîte ; la conversation garde de la place.
+      const reach = id => {
+        const element = document.getElementById(id);
+        if (!element || !seen(element)) return null;
+        const r = element.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && (element === hit || element.contains(hit) || hit.contains(element)));
+      };
+      const strip = Boolean(document.querySelector('#chat-form .dictation-strip'));
+      for (const id of ['conv-title', 'conv-to-chat', 'conv-fold', 'attach', 'dictate', 'prompt'])
+        if (reach(id) === false) found.push('#' + id + ' hors de portée');
+        else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
+      if (reach('send') !== true && reach('cancel') !== true && !strip) found.push('ni Envoyer ni Interrompre à portée');
+      const form = document.getElementById('chat-form').getBoundingClientRect();
+      for (const id of ['attach', 'composer-recover', 'cancel', 'dictate', 'send']) {
+        const element = document.getElementById(id);
+        if (!element?.getClientRects().length || style(element).visibility === 'hidden') continue;
+        const r = element.getBoundingClientRect();
+        if (r.left < form.left - 0.5 || r.right > form.right + 0.5 || r.top < form.top - 0.5 || r.bottom > form.bottom + 0.5)
+          found.push('#' + id + ' sort de la boîte de la saisie');
+      }
+      if (form.left < box.left - 0.5 || form.right > box.right + 0.5 || form.bottom > box.bottom + 0.5) found.push('la saisie sort de la fenêtre');
+      const area = panel.querySelector('.chat-area');
+      if (area && area.clientHeight < 72) found.push('la conversation n’a plus que ' + area.clientHeight + ' px de haut');
+      if (document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1) found.push('la page défile');
+      return [...new Set(found)];
+    })()`;
+    const windowTo = (width, height) =>
+      js(`(() => { const panel = document.getElementById('chat-panel'),
+        x = Math.max(8, Math.min(24, innerWidth - ${width} - 8)), y = Math.max(8, Math.min(62, innerHeight - ${height} - 8));
+        for (const [name, value] of [['x', x], ['y', y], ['w', ${width}], ['h', ${height}]]) panel.style.setProperty('--conv-' + name, value + 'px'); })()`);
+    await run(
+      'Petite fenêtre : de 320 × 300 à la page entière, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
+      // Its states, written in the page as app.js writes them: the blocks « Compris » are those of compris.mjs, the
+      // long answer is drawn by markdown.mjs.
+      () =>
+        js(`(async () => {
+          const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs');
+          const node = (tag, name, text) => { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; };
+          const icon = name => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
+            svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
+          const messages = document.getElementById('messages'), area = document.querySelector('#chat-panel .chat-area'), prompt = document.getElementById('prompt'),
+            picture = document.querySelector('#top-agent .conv-look img')?.src || '', by = id => document.getElementById(id),
+            was = { title: by('conversation-title').textContent, head: by('conv-title-text').textContent, prompt: prompt.value },
+            SHOWN = ['send', 'cancel', 'composer-recover'];
+          // (The page hides and shows those again at each state of the engine, by their attribute: shown here by their
+          // own style, which it leaves alone. No sheet written in the page: its content policy refuses them.)
+          const shown = (how = {}) => {
+            for (const id of SHOWN) how[id] ? by(id).style.setProperty('display', how[id], 'important') : by(id).style.removeProperty('display');
+          };
+          const strip = writing => {
+            const options = document.querySelector('#chat-form .composer-options');
+            options.querySelector('.dictation-strip')?.remove();
+            options.classList.toggle('is-dictating', writing !== null);
+            by('dictate').classList.toggle('is-listening', writing === false);
+            if (writing === null) return;
+            const made = node('span', 'dictation-strip in-chat' + (writing ? ' is-writing' : ''));
+            if (writing) made.append(node('span', 'dictation-ring'), node('span', '', 'Transcription…'));
+            else {
+              const levels = node('span', 'dictation-bars'), help = node('span', 'dictation-hint');
+              for (let index = 0; index < 34; index++) {
+                const bar = node('i', index >= 30 ? 'is-now' : '');
+                bar.style.height = 4 + ((index * 7) % 16) + 'px';
+                levels.append(bar);
+              }
+              help.append(node('kbd', '', 'Échap'), ' annule');
+              made.append(node('span', 'sr-only', 'Dictée : écoute en cours'), node('span', 'dictation-dot'), node('span', 'dictation-time', '12:34'), levels, help);
+            }
+            options.append(made);
+          };
+          const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); };
+          const bottom = () => { area.scrollTop = area.scrollHeight; };
+          const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
+          // An answer of Moodix AI: « MOODIX · RÉFLEXION · 12:34 », the time of the turn at its right (their longest).
+          const reply = (thought = '12:34', took = '12:34') => {
+            clear();
+            const article = node('article', 'message assistant held-try'), header = node('div', 'message-header'), avatar = node('span', 'message-avatar'),
+              label = node('button', 'reasoning-label'), body = node('div', 'message-body'), grid = node('div', 'generation-grid'), thoughts = node('div', 'reasoning');
+            avatar.innerHTML = document.querySelector('#messages .message.assistant .message-avatar')?.innerHTML ?? '';
+            label.type = 'button';
+            label.setAttribute('aria-label', 'Réflexion du modèle');
+            label.append(node('span', 'reasoning-dot', '·'), node('span', 'reasoning-word', 'Réflexion'), node('span', 'reasoning-time', thought));
+            header.append(avatar, node('span', 'message-name', 'Moodix'));
+            if (thought) header.append(label);
+            thoughts.hidden = true;
+            article.append(header, thoughts, body, node('div', 'message-note is-time', took), grid);
+            messages.append(article);
+            return { article, body, grid };
+          };
+          const SETTINGS = [
+            { key: 'workflow', name: 'Modèle', text: 'Krea 2', choices: [{ value: 'a', text: 'Krea 2' }, { value: 'b', text: 'MOSS Image' }] },
+            { key: 'format', name: 'Format', text: '1:1', choices: [{ value: '1:1', text: '1:1' }, { value: '16:9', text: '16:9' }] },
+          ];
+          const WHY = 'La mémoire de la carte graphique n’a pas suffi pour cette image.';
+          const block = (state, more = {}) => {
+            const made = compris.setupCompris({ node, icon, words: 'Une création dans le Studio', settings: SETTINGS, auto: { on: false, tip: 'Pour toutes vos créations' }, ...more });
+            reply().grid.append(made.element);
+            made.update({ state, settings: SETTINGS, step: 'Génération · 5/8 · 46 %', fraction: 0.46, why: WHY });
+            return made;
+          };
+          const ASKED = 'Reprends l’image 186 et fais-en une version de nuit, avec la mer plus agitée, le phare allumé, une brume légère au ras de l’eau ' +
+            'et un cadrage un peu plus serré sur le rocher, sans changer la couleur du ciel ni le grain.';
+          const ANSWER = ['Voici ce que je propose pour la version de nuit, en trois points :', '',
+            '1. **La lumière** : le phare allumé, un faisceau qui balaie la brume de gauche à droite.',
+            '2. **La mer** : plus agitée, des vagues courtes qui battent la base du rocher.', '',
+            '| Réglage | Avant | Après |', '| --- | --- | --- |', '| Lumière | crépuscule | nuit claire |', '',
+            '\`\`\`', 'lighthouse at night, rough sea, light beam sweeping the mist, tight framing on the rock, fine film grain', '\`\`\`', '',
+            'Un lien : https://exemple.invalid/un-tres-long-chemin/sans-espace/qui-ne-se-coupe-pas-facilement/du-tout.html'].join('\\n');
+          const answered = () => {
+            const { article, body } = reply('2:12', '2:12'), user = node('article', 'message user held-try');
+            user.append(node('div', 'message-body', ASKED));
+            article.before(user);
+            body.classList.add('markdown');
+            body.innerHTML = markdownToHtml(ANSWER);
+            return user;
+          };
+          // (Each state ends at the foot of the conversation, but those that say where they stand: true.)
+          window.__held = {
+            bottom,
+            states: {
+              'la conversation, en haut': () => { clear(); area.scrollTop = 0; return true; },
+              'la conversation, en bas': () => clear(),
+              'un long message, une longue réponse': () => { answered().scrollIntoView({ block: 'start' }); return true; },
+              'la fin d’une longue réponse': () => void answered(),
+              '« Compris », à valider': () => void block('waiting'),
+              '« Compris », une question': () => void block('question', { question: 'En 16:9 comme la prise 186, ou en carré ?' }),
+              '« Compris », en cours': () => void block('running'),
+              '« Compris », un échec': () => void block('failed').element.after(compris.doneLine({ node, icon: null, text: WHY, failed: true })),
+              '« Compris », arrêté': () => void block('stopped'),
+              '« Compris », fini': () => void block('done'),
+              'un film posé': () => {
+                const made = compris.setupCompris({ node, icon, words: 'Un film de 1:30 en 1:1, neuf plans lents autour du phare, la musique douce.', auto: { hidden: true } });
+                reply('3 S', '41.2 s').grid.append(made.element);
+                made.update({ state: 'done' });
+                made.element.after(compris.doneLine({ node, icon, text: '9 prises créées · 2 textes écrits' }));
+              },
+              'des remarques sur trois prises': () => void reply('').grid.append(compris.setupRemarks({ node, items: [184, 185, 186].map((take, index) => ({
+                take, thumb: picture, media: 'image',
+                understood: ['Plus sombre, la mer agitée.', 'Garder telle quelle.', 'Resserrer le cadrage sur le rocher, sans toucher au ciel.'][index] })) }).element),
+              'un choix entre deux prises': () => void reply('').grid.append(compris.setupChoice({ node, question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?',
+                takes: [185, 186].map(take => ({ take, thumb: picture, media: 'image' })) }).element),
+              'une longue saisie': () => { clear(); write(ASKED + ' ' + ASKED); },
+              // The dictation in the input, its strip in the place of « + », written as dictation.mjs writes it
+              // (listening, writing): its model is not simulated yet at this point of the verification.
+              'la dictée écoute': () => { write(''); strip(false); },
+              'la dictée écrit': () => strip(true),
+              'pendant la réponse': () => { strip(null); shown({ send: 'none', cancel: 'grid' }); },
+              '« Libérer le GPU »': () => shown({ 'composer-recover': 'inline-flex' }),
+              // (Written where the page reads it: the head and its bubble say it at the next word of the pill.)
+              'un long nom de conversation': () => { shown();
+                for (const id of ['conversation-title', 'conv-title-text']) by(id).textContent = 'Un phare dans la nuit, la mer agitée et la brume au ras de l’eau';
+                prompt.dispatchEvent(new Event('input', { bubbles: true })); },
+            },
+            restore: () => { clear(); strip(null); write(was.prompt); by('conversation-title').textContent = was.title; by('conv-title-text').textContent = was.head;
+              shown(); delete window.__held; },
+          };
+          return Object.keys(window.__held.states);
+        })()`),
+      async () => {
+        const wrong = [],
+          names = await js(`Object.keys(window.__held?.states ?? {})`),
+          box = () => js(`(() => { const at = document.getElementById('chat-panel').getBoundingClientRect(); return [at.left, at.top, at.width, at.height].map(Math.round); })()`),
+          opening = await box(),
+          page = await js(`[innerWidth, innerHeight]`),
+          // Its corner at the bottom right pulled by hand, as a person does.
+          pull = async (dx, dy) => {
+            const from = await js(`(() => { const at = document.querySelector('#chat-panel > .conv-edge[data-edge="se"]').getBoundingClientRect();
+                return { x: Math.round(at.left + at.width / 2), y: Math.round(at.top + at.height / 2) }; })()`),
+              mouse = (type, x, y, buttons) =>
+                send('Input.dispatchMouseEvent', { type, x: Math.round(x), y: Math.round(y), button: buttons || type !== 'mouseMoved' ? 'left' : 'none', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
+            await mouse('mouseMoved', from.x, from.y, 0);
+            await mouse('mousePressed', from.x, from.y, 1);
+            for (let part = 1; part <= 4; part++) await mouse('mouseMoved', from.x + (dx * part) / 4, from.y + (dy * part) / 4, 1);
+            await mouse('mouseReleased', from.x + dx, from.y + dy, 0);
+            // (The pointer out of the window: « Régénérer », shown under a message it is over, is not one of its states.)
+            await mouse('mouseMoved', page[0] - 4, page[1] - 4, 0);
+            await wait(150);
+          };
+        if (names.length < 19) wrong.push('les états de la fenêtre n’ont pas été écrits');
+        // Pulled far up and left, it stops at 320 × 300, where it stood: the smallest it takes.
+        await pull(-(opening[2] - 120), -(opening[3] - 100));
+        const least = await box();
+        if (least.join(' × ') !== [opening[0], opening[1], 320, 300].join(' × ')) wrong.push('tirée au plus petit, la fenêtre est à ' + least.join(', '));
+        const sizes = [['à 320 × 300', 320, 300], ['à l’ouverture', opening[2], opening[3]], ['sur toute la page', page[0] - 16, page[1] - 16]];
+        for (const name of names) {
+          const stands = await js(`window.__held.states[${JSON.stringify(name)}]()`);
+          await wait(120);
+          // (0.6.812) The name of the conversation, cut by « … » in a narrow head, is whole in its bubble.
+          if (name === 'un long nom de conversation') {
+            const tip = `(document.getElementById('conv-title').dataset.tip || document.getElementById('conv-title').title)`;
+            if (!(await until(() => js(`${tip} === 'Changer de conversation · ' + document.getElementById('conv-title-text').textContent`), 4000)))
+              wrong.push('la bulle du nom de la conversation dit « ' + (await js(tip)) + ' »');
+          }
+          for (const [where, width, height] of sizes) {
+            await windowTo(width, height);
+            await wait(100);
+            if (stands !== true) await js(`window.__held.bottom()`);
+            await wait(80);
+            for (const what of await js(WINDOW_HOLDS)) wrong.push(`${name}, ${where} : ${what}`);
+          }
+        }
+        await js(`window.__held?.restore()`);
+        // Back to the size it opened at, by hand too, and nothing kept: the next opening is the first one again.
+        await windowTo(320, 300);
+        await js(`(() => { const panel = document.getElementById('chat-panel');
+          panel.style.setProperty('--conv-x', '${opening[0]}px'); panel.style.setProperty('--conv-y', '${opening[1]}px'); })()`);
+        await wait(100);
+        await pull(opening[2] - 320, opening[3] - 300);
+        const back = await box();
+        if (back.join(' × ') !== opening.join(' × ')) wrong.push('ramenée à sa taille d’ouverture, la fenêtre est à ' + back.join(', '));
+        await js(`localStorage.removeItem('moodix.conversation.window')`);
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 0 },
     );
     await run(
       'Conversation : Échap replie la petite fenêtre, le focus sur la pastille',
@@ -4423,30 +4788,59 @@ try {
       { within: 1500 },
     );
     // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
-    // says so (« Que voulez-vous faire ? »), the dictation is the microphone alone. The room has neither the light of
-    // the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its neutral halo at the top,
-    // its grain.
+    // says so (« Que voulez-vous faire ? »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
+    // microphones, under its grey veil, its bubble « Vous regardiez l’image n » (the dictation was the microphone
+    // alone, the take forgotten); the pill and the dictation at the same place as in the Studio with it. The room has
+    // neither the light of the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its
+    // neutral halo at the top, its grain.
+    const VEILED = `(() => {
+      const wrong = [];
+      for (const [name, host] of [['pastille', '#top-agent .conv-dictate'], ['saisie', '#chat-form #dictate']]) {
+        if (!document.querySelector(host)?.getClientRects().length) continue;
+        const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+        if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : l’image de la prise regardée n’a pas suivi'); continue; }
+        const style = getComputedStyle(picture);
+        if (!frame.classList.contains('is-before') || !/grayscale\\(1\\)/.test(style.filter) || !(Number(style.opacity) < 0.6) ||
+          getComputedStyle(frame).backgroundColor === 'rgba(0, 0, 0, 0)')
+          wrong.push(name + ' : l’image n’est pas sous son voile gris');
+        if (!/^Vous regardiez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
+      }
+      return wrong;
+    })()`;
+    let studioCorner = null;
     await run(
-      'Archives : rien de cliqué en arrivant, le micro seul, la lumière neutre',
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Que voulez-vous faire ? », la lumière neutre',
       async () => {
+        studioCorner = await js(CORNER);
         if (!(await click('#library-open'))) return false;
-        await wait(600);
+        await arrived('library');
         return click('#agent-open');
       },
-      () =>
-        js(`(() => {
-          const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
-            root = document.documentElement,
-            before = root.dataset.lighting;
-          root.dataset.lighting = 'irisee';
-          const iris = shown('.room-iris');
-          root.dataset.lighting = before;
-          return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
-            && !document.querySelector('#library-agent .conv-dictate :is(.conv-dictate-picture, .conv-dictate-sound)')
-            && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
-            && !iris && shown('.room-archives') && shown('.room-grain');
-        })()`),
-      { within: 1500 },
+      async () => {
+        const light = await until(
+          () =>
+            js(`(() => {
+              const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
+                root = document.documentElement,
+                before = root.dataset.lighting;
+              root.dataset.lighting = 'irisee';
+              const iris = shown('.room-iris');
+              root.dataset.lighting = before;
+              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
+                && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
+                && !iris && shown('.room-archives') && shown('.room-grain');
+            })()`),
+          1500,
+        );
+        const said = await js(VEILED),
+          corner = await js(CORNER);
+        if (corner.wrong || !corner.look) said.push('pastille : ' + (corner.wrong || 'sans image'));
+        // (Their place and their size: the pill is lit while its window is open, its colours are not compared here.)
+        else if (studioCorner?.look && studioCorner.at.split(' · ')[0] !== corner.at.split(' · ')[0])
+          said.push(`la pastille et la dictée changent du Studio (${studioCorner.at}) aux Archives (${corner.at}), l’image à côté du micro`);
+        for (const what of said) problems.push([step, 'état', what]);
+        return Boolean(light) && said.length === 0;
+      },
     );
     await run(
       'Archives : Échap replie la petite fenêtre',
@@ -4459,6 +4853,42 @@ try {
       },
       () => js(`document.body.dataset.chat !== 'open' && document.body.dataset.view === 'library'`),
       { within: 1500 },
+    );
+    // (0.6.811) What was looked at follows in the Chat too: in the microphone of its input, under its veil (the Chat
+    // has no pill), the foot of the input whole; back in the Studio, whose screen still shows it, in colours again.
+    // Then the Archives, as the steps after this one find them.
+    await run(
+      'Média regardé : sous son voile dans le Chat, en couleurs au retour dans le Studio',
+      async () => {
+        await click('#chat-open');
+        return arrived('chat');
+      },
+      async () => {
+        await wait(200);
+        const wrong = await js(VEILED);
+        wrong.push(...(await js(`(() => {
+          const mic = document.getElementById('dictate'), frame = mic.querySelector(':scope > .conv-look'),
+            form = document.getElementById('chat-form').getBoundingClientRect(), send = document.getElementById('send').getBoundingClientRect();
+          if (!frame?.getClientRects().length) return ['Chat : pas d’image dans le micro de la saisie'];
+          const box = mic.getBoundingClientRect(), look = frame.getBoundingClientRect(), found = [];
+          if (box.left < form.left || box.right > send.left + 0.5 || box.bottom > form.bottom) found.push('Chat : le micro et son image sortent du pied de la saisie');
+          if (look.left < box.left || look.right > box.right + 0.5 || Math.abs(look.top + look.height / 2 - (box.top + box.height / 2)) > 0.6)
+            found.push('Chat : l’image n’est pas dans son bouton, à mi-hauteur');
+          return found;
+        })()`)));
+        await click('#studio-open');
+        await arrived('studio');
+        await wait(300);
+        const back = await js(`(() => {
+          const frame = document.querySelector('#top-agent .conv-dictate > .conv-look'), said = frame?.dataset.tip || frame?.title || '';
+          return !frame ? 'absente' : frame.classList.contains('is-before') ? 'encore sous son voile' : /^Vous regardez /.test(said) ? '' : 'en couleurs, sa bulle « ' + said + ' »';
+        })()`);
+        if (back) wrong.push('Studio, au retour : l’image ' + back);
+        await click('#library-open');
+        await arrived('library');
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
     );
   }
   /**
@@ -4948,7 +5378,8 @@ try {
           await js(`(async () => {
             const view = document.getElementById('library-view'),
               sheet = view.querySelector(':scope > .library-creations'),
-              head = () => Math.round(view.querySelector(':scope > .library-head').getBoundingClientRect().top),
+              // (0.6.810) Its head is the panel of filters and the line above the sheet: the pill is in the top bar.
+              head = () => Math.round(view.querySelector(':scope > .library-line').getBoundingClientRect().top),
               before = head();
             sheet.scrollTop = sheet.scrollHeight;
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

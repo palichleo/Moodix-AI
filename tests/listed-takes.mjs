@@ -65,6 +65,11 @@ test('an older creation named by its number, on the screen of the Studio, or wri
   // The take on the screen of the Studio.
   listed = listedSources({ runs, takes, messages: [user('Anime celle-ci.')], screen: { take: 7, media: 'image' } });
   assert.ok(numbers(listed.runs).includes(7) && numbers(listed.takes).includes(7));
+  // (0.6.811) The one looked at before, no longer on screen: listed too (it was sent as `screen` until then).
+  listed = listedSources({ runs, takes, messages: [user('Anime celle-ci.')], screen: { take: 7, media: 'image' }, before: { take: 9, media: 'image' } });
+  assert.ok([7, 9].every(number => numbers(listed.runs).includes(number) && numbers(listed.takes).includes(number)));
+  listed = listedSources({ runs, takes, messages: [user('Anime celle-ci.')], before: { take: 9, media: 'image' } });
+  assert.ok(numbers(listed.runs).includes(9) && numbers(listed.takes).includes(9) && !numbers(listed.runs).includes(7));
   // What the last exchange wrote: a series made then (its result), a source in a call of this turn.
   const series = [20, 21, 22].map(uid);
   const messages = [
