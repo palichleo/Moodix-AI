@@ -1,7 +1,9 @@
 import { appSources } from './lib/app-sources.mjs';
 import { Projects, projectId } from './lib/projects.mjs';
 import { globalContext } from './lib/global-context.mjs';
-import { ModelLibrary, modelFolderName } from './lib/models.mjs';
+import { ModelLibrary, llmSettings, memoryOf, modelFolderName, modelId } from './lib/models.mjs';
+import { llmFacts } from './lib/llm-facts.mjs';
+import { LlmAdvice } from './lib/llm-advice.mjs';
 import {
   Resources,
   capableResourceTool,
@@ -33,7 +35,7 @@ import { GUIDE_MOST_BYTES, Maquette } from './lib/maquette.mjs';
 import { generatedFile } from './lib/generated-media.mjs';
 import { objectPicture } from './lib/generated-media.mjs';
 import { countContext } from './lib/context-count.mjs';
-import { localRequest } from './lib/llm-profiles.mjs';
+import { cardState, engineBuild, localRequest, memoryState } from './lib/llm-profiles.mjs';
 import http from 'node:http';
 import { compactSession } from './public/update-ui.mjs';
 import { checkForUpdates } from './lib/updates.mjs';
@@ -56,7 +58,7 @@ import { roomSettings } from './public/room.mjs';
 import { WATERMARKS, watermarkSetting } from './public/watermark.mjs';
 import { nativeFields, uniqueCallIds } from './lib/native-messages.mjs';
 import { readSSE } from './public/stream.mjs';
-import { Engine, defaults, normalizeConfig, problem } from './lib/engine.mjs';
+import { Engine, defaults, nativeEnvironment, normalizeConfig, problem } from './lib/engine.mjs';
 import { ChatModel, estimateContext, listModels, testConnection } from './lib/chat-model.mjs';
 import { PRESETS, RemoteModels, apiKey, connectionOf, hostOf } from './lib/remote-models.mjs';
 import { ChatGPTAccount } from './lib/chatgpt.mjs';
@@ -380,6 +382,8 @@ export async function createApplication({
   llamaBuilds: givenLlamaBuilds = null,
   // (0.6.451) The dictation (lib/dictation.mjs); tests pass their own.
   dictation: givenDictation = null,
+  // (0.6.660) « Conseillé pour votre carte » (lib/llm-advice.mjs); tests pass their own.
+  llmAdvice: givenLlmAdvice = null,
   // (0.6.459) What reads the film of a take for the timeline of the Bobine (lib/take-film.mjs); tests pass their own.
   takeFilm: givenTakeFilm = null,
   // (0.6.517) What writes a sound brought from the computer for a bobine (lib/montage-sounds.mjs); tests pass
@@ -426,7 +430,10 @@ export async function createApplication({
     installHandle = null;
   const installController = new AbortController();
   const configPath = join(dataDir, 'config.json');
-  const models = new ModelLibrary(join(dataDir, 'models.json'), modelsDir);
+  // (0.6.656) The LLMs are searched as before, and in the folder LLMs of the folder of the models chosen as well.
+  const models = new ModelLibrary(join(dataDir, 'models.json'), modelsDir, {
+    extra: () => [join(generation.modelsDir(), 'LLMs')],
+  });
   let config = { ...defaults };
   let configWarning = '';
   try {
@@ -1217,6 +1224,54 @@ export async function createApplication({
       cardBusy: () => runtime.active,
     }).load());
   const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
+  /**
+   * (0.6.656) « Vos LLM » (Paramètres › Moodix AI): the LLMs saved and found, with what each holds of its own (its
+   * memory and its computing, lib/models.mjs) and what its file says (its size, its quantification, whether Moodix
+   * places it itself: lib/llm-facts.mjs); and where they are searched, the folder LLMs of the folder of the models
+   * first (`home`, shown in Ajouter un LLM).
+   */
+  async function libraryView() {
+    const saved = await models.list(),
+      scanned = await models.scan(),
+      every = [...saved, ...scanned.detected.filter(item => !saved.some(other => other.id === item.id))];
+    const ids = [...new Set([...every.map(item => item.id), modelId(config.modelPath, config.projectorPath)])];
+    const facts = {};
+    for (const item of every) facts[item.id] = await llmFacts(item.modelPath);
+    if (config.modelPath && !every.some(item => item.modelPath === config.modelPath))
+      facts[modelId(config.modelPath, config.projectorPath)] = await llmFacts(config.modelPath);
+    return {
+      models: saved,
+      ...scanned,
+      settings: await models.settingsFor(ids, config),
+      facts,
+      folders: { home: join(generation.modelsDir(), 'LLMs'), searched: models.folders() },
+    };
+  }
+  /** (0.6.656) The build of llama.cpp the chat runs on: said by the folder of an official one, else by --version. */
+  const builds = new Map();
+  async function engineBuildInUse() {
+    const enginePath = config.enginePath;
+    if (!enginePath) return null;
+    const named = llamaBuilds.owns(enginePath) && /[\\/]b(\d+)-[^\\/]+[\\/]/i.exec(enginePath);
+    if (named) return Number(named[1]);
+    if (!builds.has(enginePath)) {
+      const answer = await runVersion(enginePath, ['--version'], {
+        env: await nativeEnvironment(config),
+        ...(spawnProcess ? { spawnProcess } : {}),
+      }).catch(() => null);
+      builds.set(enginePath, engineBuild(answer?.output));
+    }
+    return builds.get(enginePath);
+  }
+  // (0.6.660) « Conseillé pour votre carte »: lib/llm-advice.mjs, its table lib/llm-advice.json.
+  const llmAdvice =
+    givenLlmAdvice ??
+    new LlmAdvice({
+      modelsDir: () => generation.modelsDir(),
+      dataDir,
+      hardware: async () => ({ card: (await cardState())?.total ?? null, ram: memoryState().total }),
+      engineBuild: engineBuildInUse,
+    });
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -1768,8 +1823,9 @@ export async function createApplication({
       }
       if (path === '/api/downloads' && req.method === 'GET')
         return send(200, { job: generation.downloads.status(), hasToken: await generation.downloads.hasToken() });
-      if (path === '/api/models' && req.method === 'GET')
-        return send(200, { models: await models.list(), ...(await models.scan()) });
+      if (path === '/api/models' && req.method === 'GET') return send(200, await libraryView());
+      // (0.6.660) « Conseillé pour votre carte »: null when nothing is advised here (the block is not shown).
+      if (path === '/api/llm/advice' && req.method === 'GET') return send(200, await llmAdvice.view());
       if (path === '/api/remote' && req.method === 'GET') return send(200, await remoteView());
       // What the bar of the chat offers for the remote model in use (its models, their efforts); null for the local one.
       if (path === '/api/remote/options' && req.method === 'GET')
@@ -2356,6 +2412,13 @@ export async function createApplication({
       // (0.6.451) La dictée: its download (its build of llama.cpp, then its model), « Retirer », its settings, and
       // its engine started at the click on the microphone, while the user speaks.
       if (path === '/api/dictation/download') return send(202, await dictation.download());
+      // (0.6.660) The LLM advised: downloaded into the folder LLMs of the folder of the models, where « Vos LLM »
+      // finds it.
+      if (path === '/api/llm/advice/download') return send(202, await llmAdvice.download());
+      if (path === '/api/llm/advice/cancel') {
+        llmAdvice.cancel();
+        return send(200, await llmAdvice.view());
+      }
       if (path === '/api/dictation/cancel') {
         dictation.cancel();
         return send(200, await dictation.status());
@@ -2526,10 +2589,16 @@ export async function createApplication({
             });
           }
           const selected = await models.get(body.id),
-            next = { ...config, modelPath: selected.modelPath, projectorPath: selected.projectorPath };
+            // (0.6.656) With its own memory and computing: those of before for a LLM never set apart.
+            next = {
+              ...config,
+              modelPath: selected.modelPath,
+              projectorPath: selected.projectorPath,
+              ...(await models.settingsOf(selected.id, config)),
+            };
           // A local LLM chosen: the chat leaves the remote model it used.
           await chat.use(null);
-          if (next.modelPath === config.modelPath && next.projectorPath === config.projectorPath)
+          if (JSON.stringify(next) === JSON.stringify(config))
             return send(200, { config, modelName: selected.name, status: status() });
           const restart = engine.state === 'ready';
           await engine.stop();
@@ -2697,9 +2766,15 @@ export async function createApplication({
           clearingHistory
         )
           throw problem('Attendez la fin de l’opération en cours.', 409);
-        const nextConfig = normalizeConfig(body.config),
-          nextGeneration = generationConfig(body.generation),
+        let nextConfig = normalizeConfig(body.config);
+        const nextGeneration = generationConfig(body.generation),
           nextInstructions = globalContext(body.instructions === undefined ? instructions : body.instructions);
+        // (0.6.656) The memory and the computing of each LLM, set in its page (`llms`: id → values). Those of the
+        // LLM in use go to config.json as well, which its engine reads; and what config.json gets is kept as its own.
+        const llms = llmSettings(body.llms),
+          activeId = nextConfig.modelPath ? modelId(nextConfig.modelPath, nextConfig.projectorPath) : '';
+        if (activeId && llms[activeId]) nextConfig = normalizeConfig({ ...nextConfig, ...llms[activeId] });
+        if (activeId) llms[activeId] = memoryOf(nextConfig);
         const modelChanged = JSON.stringify(config) !== JSON.stringify(nextConfig);
         if (modelChanged && (engine.child || ['loading', 'stopping'].includes(engine.state)))
           throw problem('Arrêtez le modèle avant de modifier ses réglages.', 409);
@@ -2714,6 +2789,12 @@ export async function createApplication({
         savingSettings = true;
         saving = true;
         try {
+          try {
+            await models.remember(llms, config);
+          } catch (error) {
+            // A models.json that cannot be read (said at the start) stops only a change asked for a LLM's page.
+            if (Object.keys(body.llms || {}).length) throw error;
+          }
           if (modelChanged) {
             await atomicFile(configPath, JSON.stringify(nextConfig, null, 2));
             config = nextConfig;
@@ -3558,6 +3639,11 @@ export async function createApplication({
         const next = normalizeConfig(body);
         saving = true;
         try {
+          // (0.6.656) What the LLM given gets is kept as its own, as /api/settings does.
+          if (next.modelPath)
+            await models
+              .remember({ [modelId(next.modelPath, next.projectorPath)]: memoryOf(next) }, config)
+              .catch(() => {});
           await atomicFile(configPath, JSON.stringify(next, null, 2));
           config = next;
           configWarning = '';
@@ -4209,6 +4295,7 @@ export async function createApplication({
     installController.abort();
     llamaBuilds.cancel();
     dictation.cancel();
+    llmAdvice.cancel();
     await installTask;
     await llamaInstalling;
     return closeApplication();
