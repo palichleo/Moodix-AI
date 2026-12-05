@@ -132,17 +132,18 @@ test('a llama.cpp too old: « Mettre à jour llama.cpp » in the place of « Té
   assert.ok(asked.includes('llama/install'));
 });
 
-test('an account is added in Paramètres › Cloud alone: « Ajouter un compte » leads there (0.6.730)', () => {
+test('« Un compte » asks the page for the page of the accounts: no button for each (0.6.791)', () => {
   const page = fakePage(),
     asked = [];
   setupLlmAdd({
     ...page,
     api: async () => Response.json({ advice: null }),
-    onAddAccount: () => asked.push('cloud-add'),
+    onAddAccount: () => asked.push('accounts'),
   });
   page.$('llm-add-account').onclick();
-  assert.deepEqual(asked, ['cloud-add']);
-  // No button of its own for an account any more: no key is typed in Moodix AI.
+  assert.deepEqual(asked, ['accounts']);
+  // No button of its own for an account: they are in the page it opens (a sub-page of Moodix AI since 0.6.791, the
+  // fiches of remote-llm-ui.mjs; a page of Paramètres › Cloud before).
   for (const id of ['llm-add-chatgpt', 'llm-add-claude', 'llm-add-openrouter', 'llm-add-mistral'])
     assert.equal(page.$(id).onclick, undefined);
 });

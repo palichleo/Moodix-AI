@@ -29215,6 +29215,104 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-way-error {
   margin: 0 12px 8px 44px;
 }
+/* (0.6.791) La fiche d'un compte dans une page de Moodix AI (« Un compte », « Réglages » d'un LLM cloud) : son nom,
+   ce qu'il dit en petit, ses boutons au bout ; le champ de sa clé et ce qui l'a arrêté, sous la ligne. Seule dans sa
+   page, son nom est le titre : la ligne ne dit plus que son état. */
+#settings .llm-fiche {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  min-height: 50px;
+  padding: 7px 0;
+}
+#settings .llm-fiche + .llm-fiche {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .llm-fiche-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#settings .llm-fiche-name {
+  font: 400 14px/1.3 var(--font-ui);
+}
+#settings .llm-fiche-said {
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 12.5px/1.3 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .llm-account-cards.is-one .llm-fiche-name {
+  display: none;
+}
+#settings .llm-account-cards.is-one .llm-fiche-said {
+  color: var(--text-1);
+  font-size: 14px;
+}
+#settings .llm-fiche .provider-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+#settings .llm-fiche .provider-actions :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+  text-decoration: none;
+}
+#settings .llm-fiche .provider-actions :is(button:hover:enabled, a:hover) {
+  background: var(--set-pick);
+}
+#settings .llm-fiche :is(.provider-key, .provider-error) {
+  flex: 0 0 100%;
+}
+#settings .llm-fiche .provider-key {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+#settings .llm-fiche .provider-key {
+  align-items: center;
+}
+#settings .llm-fiche .provider-key input {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 10px;
+  font: 400 13px/1 var(--font-mono);
+}
+#settings .llm-fiche .provider-key button {
+  flex: none;
+  height: 34px;
+  min-height: 34px;
+}
+/* « Annuler » de la clé : un bouton discret des Paramètres (le rouge de .text-button est celui de ce qui retire). */
+#settings .llm-fiche .provider-key .text-button {
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  color: var(--text-1);
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .llm-fiche .provider-key .text-button:hover:enabled {
+  background: var(--set-pick);
+}
+#settings .llm-fiche .provider-error {
+  margin: 6px 0 4px;
+}
 /* (0.6.790) Une ligne de « Vos LLM » dont le choix est refusé : la raison à la place de sa ligne en mono, là où l'on a
    cliqué (entière dans sa bulle) ; un compte dont la session a expiré reste, grisé, avec sa raison. */
 #settings .llm-row:is(.is-refused, .is-off) .llm-path {

@@ -12,8 +12,10 @@
  *
  * (0.6.656) Paramètres › Moodix AI, refait : « Vos LLM » ne montre un service que connecté (`lines`, un compte apporte
  * des modèles), sous le badge CLOUD, avec ce qui le relie et son état, jamais l'adresse e-mail du compte. Les fiches
- * de connexion d'aujourd'hui (`rows`) ne se montrent plus que dans la page d'un compte de l'onglet Cloud (0.6.730) :
- * un compte se connecte là seulement. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
+ * de connexion (`rows`) servent à la page d'un compte de l'onglet Cloud (0.6.730). (0.6.791) Un compte de chat se
+ * connecte aussi dans Moodix AI, par sa fiche (`fiches` : les mêmes pièces, sans le rond), dans la sous-page « Un
+ * compte » de Ajouter un LLM et celle de « Réglages » d'un LLM CLOUD : plus aucun geste de Moodix AI ne change
+ * d'onglet. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
 import { addressBadge } from './llm-lines.mjs';
 
@@ -622,16 +624,39 @@ export function setupRemoteModels({
     pick.append(node('span', 'llm-radio'), head, node('span', 'llm-path', said(line.id)));
     pick.disabled = busy || off;
     pick.onclick = () => choose(line.id);
-    row.append(pick, actions(line.id));
-    if (line.id === 'claude' && keyOpen && view.claude?.library === 'ready') row.append(keyField());
-    if (
-      errors[line.id] ||
-      (line.id === 'chatgpt' && view.chatgpt?.error) ||
-      (line.id === 'openrouter' && view.openrouter?.error)
-    )
-      row.append(node('p', 'config-error provider-error', errors[line.id] || view[line.id]?.error));
+    row.append(pick, actions(line.id), ...under(line.id));
     return row;
   }
+  /** Under the line of a provider: the field of the key of Claude while it is asked, and what stopped the account. */
+  function under(id) {
+    const parts = [];
+    if (id === 'claude' && keyOpen && view.claude?.library === 'ready') parts.push(keyField());
+    const told = errors[id] || ((id === 'chatgpt' || id === 'openrouter') && view[id]?.error) || '';
+    // (0.6.791) A session of ChatGPT that expired is said by the line itself (`said`), its button beside it: not a
+    // second time under it, with the name of another tab.
+    if (told && !(id === 'chatgpt' && view.chatgpt?.expired && /a expiré : reconnectez-vous/.test(told))) {
+      const stopped = node('p', 'config-error provider-error', told);
+      stopped.setAttribute?.('role', 'alert');
+      parts.push(stopped);
+    }
+    return parts;
+  }
+  /**
+   * (0.6.791) The fiche of an account in a page of Moodix AI (« Un compte » of Ajouter un LLM, « Réglages » of a LLM
+   * CLOUD): its name, what it says, its buttons, the field of its key, what stopped it. The pieces of the card
+   * Paramètres › Cloud takes (`said`, `actions`, `under`), without the round: one account, one code, so that an account
+   * connected or left on one side is so on the other.
+   */
+  function fiche(line) {
+    const row = node('div', 'llm-fiche'),
+      text = node('div', 'llm-fiche-text');
+    (row.dataset ??= {}).account = line.id;
+    text.append(node('span', 'llm-fiche-name', line.name), node('span', 'llm-fiche-said', said(line.id)));
+    row.append(text, actions(line.id), ...under(line.id));
+    return row;
+  }
+  /** (0.6.791) The fiche of the account `id`; without one, those of the accounts still to connect, in their order. */
+  const fiches = id => PROVIDER_LINES.filter(line => (id ? line.id === id : !associated(line.id))).map(fiche);
   /** A line of « Autre service »: its address and its model in mono. */
   function otherRow(item, busy) {
     const lit = item.id === view.active,
@@ -745,7 +770,8 @@ export function setupRemoteModels({
         key: provider.id,
         // What refused its choice; a session expired says it in its own words, greyed.
         refused: gone ? '' : errors[provider.id] || '',
-        greyed: gone ? 'La connexion à ChatGPT a expiré : reconnectez-vous dans Paramètres › Cloud (Réglages).' : '',
+        // (0.6.791) Connected again where its icon Réglages leads: its fiche, in Moodix AI.
+        greyed: gone ? 'La connexion à ChatGPT a expiré : reconnectez-vous dans ses Réglages.' : '',
       });
     });
     const servers = others().map(item =>
@@ -893,6 +919,7 @@ export function setupRemoteModels({
     load,
     rows,
     lines,
+    fiches,
     openAddress,
     openService,
     /** (0.6.730) The connections as last read (Paramètres › Cloud draws its accounts from them, never stale). */

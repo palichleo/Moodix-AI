@@ -383,7 +383,7 @@ test('la page d’un compte prend la fiche de Moodix AI par son nom, jamais par 
   assert.equal(said.at(-1), 'éditeur s1', '…l’éditeur de ce service ouvert dans sa sous-page');
 });
 
-test('(0.6.790) ouverte depuis Moodix AI, une page de Cloud y ramène, son « ‹ » à ce nom', async () => {
+test('(0.6.791) les pages de Cloud sont les siennes : « ‹ Cloud », tout ce qui s’ajoute', async () => {
   const cloud = emptyCloud();
   cloud.accounts[0] = account('openrouter', 'OpenRouter', { connected: true });
   const remote = {
@@ -392,38 +392,22 @@ test('(0.6.790) ouverte depuis Moodix AI, une page de Cloud y ramène, son « �
   };
   const { ui, pages } = page({ cloud, remote });
   await ui.load();
-  const back = box => box.all.find(item => item.classList.contains('settings-back')),
-    returned = [];
-  // Depuis l'onglet : tout ce qui s'ajoute, « ‹ Cloud », que le cadre des Paramètres mène (data-settings-back).
-  ui.go('add');
+  const back = box => box.all.find(item => item.classList.contains('settings-back'));
+  // « Ajouter un compte » : tout ce qui s'ajoute, « ‹ Cloud », que le cadre des Paramètres mène (data-settings-back).
+  // Plus d'origine « Moodix AI » (0.6.790) : les comptes de chat ont leur page dans Moodix AI, Cloud n'y mène plus.
+  ui.go('add', { name: 'Ajouter un LLM', back: () => assert.fail('Cloud ne ramène dans aucun autre onglet') });
   for (const offered of [/ChatGPT/, /Claude/, /Runware/, /Hugging Face/, /Mistral, OpenAI, Groq/])
     assert.match(pages.add.textContent, offered);
   assert.equal(back(pages.add).attributes['aria-label'], 'Revenir à Cloud');
+  assert.match(back(pages.add).textContent, /Cloud/);
   assert.equal('settingsBack' in back(pages.add).dataset, true);
-  // Depuis « Ajouter un LLM » › « Un compte » : les comptes qui apportent un LLM, eux seuls ; « ‹ Ajouter un LLM ».
-  ui.go('add', { name: 'Ajouter un LLM', back: () => returned.push('ajout, Cloud sur « ' + ui.page() + ' »') });
-  assert.match(pages.add.textContent, /ChatGPT/);
-  assert.match(pages.add.textContent, /Claude/);
-  assert.doesNotMatch(pages.add.textContent, /Runware|Hugging Face|Mistral, OpenAI, Groq/);
-  assert.equal(back(pages.add).attributes['aria-label'], 'Revenir à Ajouter un LLM');
-  assert.match(back(pages.add).textContent, /Ajouter un LLM/);
-  // Ce retour-là est celui de la page (un autre onglet) : le cadre ne ramènerait qu'à la liste de Cloud.
-  assert.equal('settingsBack' in back(pages.add).dataset, false);
-  back(pages.add).click();
-  assert.deepEqual(returned, ['ajout, Cloud sur «  »'], 'Cloud reste sur sa liste, puis la page d’origine');
-  // Rouverte depuis l'onglet : plus rien de ce passage.
-  ui.go('add');
-  assert.equal(back(pages.add).attributes['aria-label'], 'Revenir à Cloud');
-  assert.match(pages.add.textContent, /Runware/);
-  // La page d'un compte ouverte par « Réglages » d'une ligne de « Vos LLM » : « ‹ Moodix AI ».
-  await ui.open('openrouter', false, { name: 'Moodix AI', back: () => returned.push('liste') });
+  // La page d'un compte : « ‹ Cloud » aussi, le compte montré dit (app.js : l'adresse d'un service ouverte d'ici).
+  await ui.open('openrouter', false, { name: 'Moodix AI', back: () => assert.fail('pas d’autre onglet') });
   assert.deepEqual([ui.page(), ui.current()], ['account', 'openrouter']);
-  assert.equal(back(pages.account).attributes['aria-label'], 'Revenir à Moodix AI');
-  back(pages.account).click();
-  assert.deepEqual([returned.at(-1), ui.page(), ui.current()], ['liste', '', '']);
-  // Depuis la liste de Cloud : « ‹ Cloud ».
-  await ui.open('openrouter');
   assert.equal(back(pages.account).attributes['aria-label'], 'Revenir à Cloud');
+  assert.equal('settingsBack' in back(pages.account).dataset, true);
+  ui.go('');
+  assert.deepEqual([ui.page(), ui.current()], ['', '']);
 });
 
 test('le serveur dit quels réglages de « Vos données » chaque compte connaît', async () => {

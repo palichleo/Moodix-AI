@@ -459,20 +459,120 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
   assert.match(line.row.className, /\bis-off\b/);
   assert.equal(line.said.textContent, 'Abonnement · session expirée');
   assert.equal(line.pick.attributes['aria-disabled'], 'true');
-  assert.match(line.pick.title, /a expiré : reconnectez-vous dans Paramètres › Cloud \(Réglages\)/);
+  // (0.6.791) Connected again where its icon Réglages leads, in Moodix AI: no other tab is named.
+  assert.equal(line.pick.title, 'La connexion à ChatGPT a expiré : reconnectez-vous dans ses Réglages.');
   assert.equal(line.pick.onclick, undefined, 'greyed: its round asks nothing more');
   assert.equal(remote.connected('chatgpt'), false);
   assert.deepEqual(remote.accounts()[0], { id: 'chatgpt', name: 'ChatGPT', connected: false });
   // Its icon Réglages leads to its account, where it is connected again.
   line.row.children[1].onclick();
   assert.deepEqual(opened, ['chatgpt']);
-  // Its card of the tab Cloud says it too.
+  // Its fiche of Moodix AI says it once, the button beside it: the refusal is not repeated under it with the name
+  // of another tab.
+  const [fiche] = remote.fiches('chatgpt');
+  assert.deepEqual(
+    fiche.children.map(part => part.className),
+    ['llm-fiche-text', 'provider-actions'],
+  );
+  assert.equal(fiche.children[0].children[1].textContent, 'Session expirée : reconnectez-vous');
+  assert.deepEqual(fiche.children[1].children.map(item => item.textContent), ['Continuer avec ChatGPT']);
+  // Its card of the tab Cloud says it too, the same way.
   const card = remote.rows(false).find(row => row.dataset.account === 'chatgpt');
   assert.equal(card.children[0].children[2].textContent, 'Session expirée : reconnectez-vous');
+  assert.deepEqual(card.children.map(part => part.className), ['llm-pick', 'provider-actions']);
   // An account never connected has no line.
   server = { ...server, connections: [], chatgpt: { connected: false, expired: false } };
   await remote.load();
   assert.equal(lineOf(remote, 'chatgpt'), undefined);
+});
+
+test('the fiches of the accounts in Moodix AI: those still to connect, or one by its name', async () => {
+  const { $, node, icon } = fakePage();
+  let server = {
+    connections: [],
+    active: null,
+    presets: PRESETS,
+    chatgpt: { connected: false },
+    openrouter: { pending: false, error: '' },
+    claude: { library: 'ready', error: '' },
+  };
+  const calls = [];
+  let drawn = 0;
+  const api = async (path, body) => {
+    calls.push([path, body]);
+    if (path === 'remote') return Response.json(server);
+    if (path === 'remote/provider') {
+      if (body.key === 'sk-ant-refused') throw Error('Claude refuse cette clé (erreur 401).');
+      server = {
+        ...server,
+        connections: [...server.connections, { ...connection('k1', 'openrouter'), preset: 'claude', name: 'Claude' }],
+        active: 'k1',
+      };
+      return Response.json(server);
+    }
+    throw Error('unexpected ' + path);
+  };
+  const remote = setupRemoteModels({ $, api, node, icon, confirmFn: () => true, onChange: () => drawn++ });
+  await remote.load();
+  const names = list => list.map(row => row.dataset.account),
+    buttons = row => row.children.find(part => part.className === 'provider-actions').children,
+    words = row => buttons(row).map(item => item.textContent);
+
+  // « Un compte »: the three accounts, none connected yet. Each a name, what it says, its button; no round to choose.
+  let all = remote.fiches();
+  assert.deepEqual(names(all), ['chatgpt', 'claude', 'openrouter']);
+  assert.deepEqual(all.map(row => row.className), ['llm-fiche', 'llm-fiche', 'llm-fiche']);
+  assert.deepEqual(
+    all.map(row => row.children.map(part => part.className)),
+    Array(3).fill(['llm-fiche-text', 'provider-actions']),
+  );
+  assert.deepEqual(
+    all.map(row => row.children[0].children.map(part => part.textContent)[0]),
+    ['ChatGPT', 'Claude', 'OpenRouter'],
+  );
+  assert.deepEqual(all.map(words), [['Continuer avec ChatGPT'], ['Associer une clé'], ['Se connecter']]);
+  // What Paramètres › Cloud takes for its own pages: the same words, the same buttons (one code for both).
+  const cards = remote.rows(false).filter(row => row.dataset.account);
+  assert.deepEqual(cards.map(words), all.map(words));
+  assert.deepEqual(
+    cards.map(row => row.children[0].children[2].textContent),
+    all.map(row => row.children[0].children[1].textContent),
+  );
+
+  // The key of Claude: its field under its line, in its fiche; a key refused is said there, announced.
+  const before = drawn;
+  buttons(all[1])[0].onclick();
+  assert.equal(drawn, before + 1, 'the page is told: it draws the fiches again');
+  let claude = remote.fiches('claude')[0];
+  assert.deepEqual(
+    claude.children.map(part => part.className),
+    ['llm-fiche-text', 'provider-actions', 'provider-key'],
+  );
+  const [field, keep] = claude.children[2].children;
+  assert.equal(field.type, 'password');
+  field.value = 'sk-ant-refused';
+  keep.onclick();
+  await settled();
+  claude = remote.fiches('claude')[0];
+  const stopped = claude.children.at(-1);
+  assert.deepEqual(
+    [stopped.className, stopped.textContent, stopped.attributes.role],
+    ['config-error provider-error', 'Claude refuse cette clé (erreur 401).', 'alert'],
+  );
+  assert.equal(claude.children[2].children[0], field, 'the same field: what was typed stays');
+
+  // A key accepted: the account is connected, it leaves « Un compte »; its own fiche says it, « Se déconnecter ».
+  field.value = 'sk-ant-test';
+  keep.onclick();
+  await settled();
+  assert.deepEqual(calls.at(-1), ['remote/provider', { provider: 'claude', key: 'sk-ant-test' }]);
+  assert.equal(remote.connected('claude'), true);
+  assert.deepEqual(names(remote.fiches()), ['chatgpt', 'openrouter']);
+  claude = remote.fiches('claude')[0];
+  assert.deepEqual(claude.children.map(part => part.className), ['llm-fiche-text', 'provider-actions']);
+  assert.deepEqual(words(claude), ['Changer la clé', 'Se déconnecter']);
+  // A name that is no account: no fiche.
+  assert.deepEqual(remote.fiches('service:s1'), []);
 });
 
 test('a server at an address: « Ajouter » adds and chooses it; one of the list saves a field changed', async () => {
@@ -610,9 +710,13 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
   assert.equal(remote.editing(), false);
 });
 
-test('the page of Ajouter un LLM: three gestures, no page of accounts, no list of the browser', async () => {
+test('the page of Ajouter un LLM: three gestures; the page of an account, in Moodix AI', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
-    page = /<section class="settings-block llm-ways"[\s\S]*?<div class="settings-page llm-address-page"/.exec(html)[0];
+    page = /<section class="settings-block llm-ways"[\s\S]*?<div class="settings-page llm-account-page"/.exec(html)[0],
+    account = /<div class="settings-page llm-account-page"[\s\S]*?<div class="settings-page llm-address-page"/.exec(
+      html,
+    )[0],
+    ai = html.slice(html.indexOf('id="settings-panel-ai"'), html.indexOf('id="settings-panel-generation"'));
   // Each gesture is a row that is clicked whole; the folder of the LLMs is an icon beside the file.
   assert.deepEqual(
     [...page.matchAll(/<button type="button" id="([\w-]+)" class="llm-way-go"/g)].map(match => match[1]),
@@ -622,8 +726,18 @@ test('the page of Ajouter un LLM: three gestures, no page of accounts, no list o
   assert.match(page, /id="llm-add-status" class="config-error llm-way-error" role="alert" hidden/);
   // No title that lists the rows, no row that repeats « Vos LLM », no button at the end of a row.
   assert.doesNotMatch(page, /<h3>|Vos comptes|class="secondary"/);
-  for (const gone of ['llm-add-mine', 'llm-accounts', 'data-settings-page="compte"', '<datalist', 'list="api-models"'])
+  for (const gone of ['llm-add-mine', 'llm-accounts', '<datalist', 'list="api-models"'])
     assert.equal(html.includes(gone), false, gone);
+  // (0.6.791) The page of an account is a sub-page of Moodix AI: its « ‹ » named by the page (Ajouter un LLM, or
+  // Moodix AI for the fiche of a LLM of the list), a card the fiches of remote-llm-ui.mjs fill. Not a second form:
+  // no field, no button of its own; and no gesture of Moodix AI leads to another tab.
+  assert.match(account, /^<div class="settings-page llm-account-page" data-settings-page="compte" hidden>/);
+  assert.match(account, /<button type="button" id="account-back" class="settings-back" aria-label="Revenir à /);
+  assert.match(account, /<h2 id="account-title" class="settings-panel-title">/);
+  assert.match(account, /<div id="llm-account-cards" class="settings-card llm-account-cards"><\/div>/);
+  assert.equal([...account.matchAll(/<(input|select|textarea|button)\b/g)].length, 1, 'its « ‹ » alone');
+  assert.ok(ai.includes('data-settings-page="compte"') && ai.includes('data-settings-page="adresse"'));
+  assert.doesNotMatch(ai, /data-settings-go=/);
   // The page of a server: its « ‹ » is named by the page (where it was opened from), « Ajouter » adds it.
   assert.match(html, /<button type="button" id="api-back" class="settings-back" aria-label="Revenir à Moodix AI"/);
   assert.match(html, /<button type="button" id="api-save" class="primary">Ajouter<\/button>/);

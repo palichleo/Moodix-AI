@@ -5967,6 +5967,9 @@ const settingsPages = setupSettingsPages({
     // up, one of the list is saved as it is written. Nothing stays open out of sight.
     if (panel === 'ai' && page !== 'adresse' && state.remoteUI?.editing?.()) state.remoteUI.leave();
     if (panel === 'ai' && page !== 'ajout' && $('llm-add-status')) $('llm-add-status').hidden = true;
+    // (0.6.791) The page of an account left (another page, another tab): an account connected elsewhere afterwards
+    // (Paramètres › Cloud) leads nowhere.
+    if (panel !== 'ai' || page !== 'compte') state.accountPage = null;
     // (0.6.683) « Ajouter un modèle » drawn in sight (its chips measured), the table back from a page.
     // (Before workflowsUI exists, while the page starts, there is nothing of it to draw.)
     if (panel === 'workflows' && workflowsReady) workflowsUI.pageShown(page);
@@ -6655,12 +6658,12 @@ state.remoteUI = setupRemoteModels({
     state.cloudUI?.changed?.();
     // The editor of a server at an address added, given up or left: back where it was opened from.
     if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
-    // (0.6.790) An account connected in Paramètres › Cloud, opened from Moodix AI: its line in « Vos LLM ».
-    accountConnected();
+    // (0.6.791) The page of an account of Moodix AI follows: its fiche drawn again, or left once it is connected.
+    accountPageChanged();
   },
-  // The icon Réglages of a service in « Vos LLM »: the page of its account in Paramètres › Cloud (0.6.730) ; of a
-  // server at an address: its editor, in its sub-page.
-  onAccount: id => openCloudAccount(id, false, true),
+  // The icon Réglages of a service in « Vos LLM »: its fiche, in a sub-page of Moodix AI (0.6.791; before, the page
+  // of its account in Paramètres › Cloud, another tab) ; of a server at an address: its editor, in its sub-page.
+  onAccount: id => openAccountPage(id),
   onAddress: item => {
     $('api-remove').hidden = !item;
     state.addressItem = item;
@@ -6704,30 +6707,79 @@ function addressLeft() {
   if (from === 'ajout') $('add-api').focus({ preventScroll: true });
 }
 $('api-back').onclick = () => (state.remoteUI.editing() ? state.remoteUI.leave() : addressLeft());
-/** (0.6.790) Opened from Moodix AI, a page of Cloud leads back there: `page` '' (the list) or 'ajout'. */
-function cloudOrigin(page, focus) {
-  return {
-    name: page === 'ajout' ? 'Ajouter un LLM' : 'Moodix AI',
-    back() {
-      state.accountWatch = null;
-      settingsTabs.select('ai');
-      settingsPages.open('ai', page, { focus: true });
-      focus()?.focus?.({ preventScroll: true });
-    },
-  };
-}
 /**
- * (0.6.790) An account connected in a page of Cloud opened from Moodix AI (« Un compte », « Réglages » of a line whose
- * session expired): what was asked is done, back to « Vos LLM », its line marked, as a file or a server added.
+ * (0.6.791) The page of an account, a sub-page of Moodix AI (before, a page of Paramètres › Cloud: the bar at the left
+ * went to another tab). Without `id`: « Un compte » of Ajouter un LLM, the fiches of the accounts still to connect,
+ * « ‹ Ajouter un LLM ». With one: « Réglages » of a LLM CLOUD of « Vos LLM », its fiche alone, « ‹ Moodix AI ». The
+ * fiches are those of remote-llm-ui.mjs, whose pieces Paramètres › Cloud takes too: the same account on both sides.
  */
-function accountConnected() {
-  const before = state.accountWatch;
-  if (!before || !state.remoteUI) return;
-  if (!$('settings').open || $('settings').dataset.tab !== 'cloud') return void (state.accountWatch = null);
-  const fresh = [...connectedAccounts()].find(id => !before.has(id));
-  if (!fresh) return;
-  state.accountWatch = null;
-  showLLMLine(fresh);
+function openAccountPage(id = '') {
+  if (!state.remoteUI?.fiches) return;
+  const account = id && state.remoteUI.accounts().find(item => item.id === id),
+    place = id ? 'Moodix AI' : 'Ajouter un LLM';
+  if (id && !account) return;
+  state.accountPage = { id, was: connectedAccounts() };
+  $('account-title').textContent = account ? account.name : 'Un compte';
+  $('account-back-name').textContent = place;
+  $('account-back').title = 'Revenir à ' + place;
+  $('account-back').setAttribute('aria-label', 'Revenir à ' + place);
+  settingsPages.open('ai', 'compte');
+  paintAccountPage();
+  $('account-back').focus({ preventScroll: true });
+}
+function paintAccountPage() {
+  const shown = state.accountPage;
+  // (The settings closed while a sign-in waits in the browser: nothing of the page is in sight any more.)
+  if (!shown || !$('settings').open || settingsPages?.page?.('ai') !== 'compte') return false;
+  const cards = $('llm-account-cards'),
+    held = cards.contains(document.activeElement) ? document.activeElement : null,
+    of = held?.closest('.llm-fiche')?.dataset.account;
+  cards.replaceChildren(...state.remoteUI.fiches(shown.id));
+  // Alone in its page, its name is the title: its line says its state only (moodix.css).
+  cards.classList.toggle('is-one', Boolean(shown.id));
+  // The fiches are drawn anew: the focus stays in the one in hand (the field of a key is kept, a button of the same
+  // name, else its first control), never nowhere.
+  if (held && document.activeElement !== held) {
+    const fiche = [...cards.children].find(item => item.dataset.account === of),
+      controls = [...(fiche?.querySelectorAll('button, a, input') ?? [])];
+    (
+      (held.isConnected && held) ||
+      controls.find(item => item.textContent === held.textContent) ||
+      controls[0] ||
+      $('account-back')
+    ).focus({ preventScroll: true });
+  }
+  return true;
+}
+/** « ‹ » of the page of an account (Échap too): where it was opened from, the focus on what had opened it. */
+function accountPageLeft() {
+  const shown = state.accountPage;
+  state.accountPage = null;
+  settingsPages.open('ai', shown?.id ? '' : 'ajout', { focus: true });
+  if (!shown?.id) return $('llm-add-account').focus({ preventScroll: true });
+  // Its line gone meanwhile (the account left from its fiche): the button of the list. What had the focus may still
+  // be a button of the page just hidden.
+  const active = document.activeElement;
+  if (!$('settings-panel-ai').contains(active) || active.closest('[hidden]'))
+    $('llm-add-open').focus({ preventScroll: true });
+}
+$('account-back').onclick = accountPageLeft;
+/**
+ * (0.6.791) The accounts changed while the page of an account is shown. One connected there: what was asked is done,
+ * back to « Vos LLM », its line marked, as a file or a server added. The account of the fiche left (« Se
+ * déconnecter »): its line is gone, back to the list. Else its fiche drawn again (a sign-in begun, a key asked).
+ */
+function accountPageChanged() {
+  const shown = state.accountPage;
+  if (!shown || !paintAccountPage()) return;
+  const now = connectedAccounts(),
+    // (Of the fiche shown alone, its own account only: another one connected meanwhile is not what was asked here.)
+    fresh = [...now].find(id => !shown.was.has(id) && (!shown.id || id === shown.id));
+  if (fresh) {
+    state.accountPage = null;
+    return showLLMLine(fresh);
+  }
+  if (shown.id && shown.was.has(shown.id) && !now.has(shown.id)) accountPageLeft();
 }
 const connectedAccounts = () =>
   new Set(
@@ -6777,9 +6829,9 @@ state.llmAdd = setupLlmAdd({
   api,
   node,
   icon,
-  // (0.6.730) « Un compte »: Paramètres › Cloud, the one place where an account is connected; (0.6.790) opened from
-  // here, it leads back here. All connected already: greyed, its reason in its bubble (paintAccountWay).
-  onAddAccount: () => $('llm-add-account').getAttribute('aria-disabled') !== 'true' && openCloudAdd(true),
+  // (0.6.791) « Un compte »: a sub-page of Moodix AI, the fiches of the accounts still to connect (before, Paramètres ›
+  // Cloud › Ajouter un compte, another tab). All connected already: greyed, its reason in its bubble (paintAccountWay).
+  onAddAccount: () => $('llm-add-account').getAttribute('aria-disabled') !== 'true' && openAccountPage(),
   // Downloaded: « Vos LLM » finds it.
   onDone: () =>
     void api('models')
@@ -6800,27 +6852,19 @@ $('llm-home-open').onclick = async () => {
   }
 };
 /**
- * (0.6.730) The page of an account in Paramètres › Cloud (« Réglages » of a LLM CLOUD), the focus on its « ‹ ».
- * (0.6.790) `fromAI`: opened from « Vos LLM », its « ‹ » reads « Moodix AI » and leads back to the list, the focus
- * on the icon Réglages of its line.
+ * (0.6.730) The page of an account in Paramètres › Cloud, the focus on « ‹ Cloud »: the token of Hugging Face, from
+ * Modèles. (0.6.791) No gesture of Moodix AI leads there any more: « Réglages » of a LLM CLOUD and « Un compte » open
+ * a sub-page of Moodix AI (openAccountPage).
  */
-function openCloudAccount(id, key = false, fromAI = false) {
-  const origin = fromAI
-    ? cloudOrigin('', () => roundOfLine(id)?.closest('[data-line]')?.querySelector('.llm-settings'))
-    : null;
+function openCloudAccount(id, key = false) {
   settingsTabs.select('cloud');
-  state.accountWatch = fromAI ? connectedAccounts() : null;
-  void state.cloudUI?.open(id, key, origin);
+  void state.cloudUI?.open(id, key);
 }
-/**
- * (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on its « ‹ ». (0.6.790) `fromAI`: opened from Ajouter
- * un LLM, it offers the accounts that bring a LLM alone, and its « ‹ » reads « Ajouter un LLM » and leads back there.
- */
-function openCloudAdd(fromAI = false) {
+/** (0.6.730) Paramètres › Cloud › Ajouter un compte, the focus on « ‹ Cloud » (from Modèles). */
+function openCloudAdd() {
   settingsTabs.select('cloud');
-  state.accountWatch = fromAI ? connectedAccounts() : null;
-  state.cloudUI?.go('add', fromAI ? cloudOrigin('ajout', () => $('llm-add-account')) : null);
-  $('cloud-add')?.querySelector?.('.settings-back')?.focus?.();
+  state.cloudUI?.go('add');
+  $('cloud-add')?.querySelector?.('[data-settings-back]')?.focus?.();
 }
 const contextMeter = setupContextMeter({
   $,
