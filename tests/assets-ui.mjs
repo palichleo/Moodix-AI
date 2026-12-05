@@ -6,8 +6,10 @@ import {
   SHARED_BARS,
   barsInSight,
   barsOffset,
+  childrenOf,
   conversationsOf,
   fitted,
+  givenWord,
   roleWord,
   takeKey,
   takesOf,
@@ -151,6 +153,8 @@ async function fixture(
       frames: [],
       originalUrl: '/original',
       previewUrl: '/preview',
+      reference: 3,
+      label: '#ref3',
     },
   ];
   const calls = [],
@@ -176,7 +180,7 @@ async function fixture(
       const project = decodeURIComponent(route.slice('project-gallery/'.length).split('?')[0]);
       return Response.json({ runs: structuredClone(projects[project] ?? []) });
     }
-    if (gallery && route.startsWith('gallery/')) return gallery(route, options);
+    if (gallery && route.startsWith('gallery/')) return gallery(route, options, body);
     if (verbs && route === 'tools/actions') return Response.json(verbs);
     throw Error('Unexpected ' + route);
   };
@@ -1278,8 +1282,19 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the bars
   await tick();
   assert.equal(notices.at(-1), 'Animation en cours.');
   assert.equal(asked.length, 1, 'one making at a time');
+  // (0.6.613) « A donné »: the take being made, in the colours of Flux.
+  const given = () => $('media-lineage').children.slice(-2);
+  assert.deepEqual(
+    [given()[0].textContent, given()[0].hidden, given()[1].children.map(chip => chip.attributes['aria-label'])],
+    ['A donné', false, ['Prise en cours (Animée)']],
+  );
+  assert.equal(given()[1].children[0].marks.has('is-making'), true);
   // Made: listed again, the new take in the place of its bar; the button as it was.
-  runs.unshift(run('a10', 40, 10));
+  runs.unshift({
+    ...run('a10', 40, 10),
+    mediaType: 'video',
+    parameters: { ...native('a10').parameters, references: [{ role: 'start_image', output_id: 'a9' }] },
+  });
   finish(runs[0]);
   await tick();
   await tick();
@@ -1291,6 +1306,10 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the bars
     [false, undefined, 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander'],
   );
   assert.equal(animate.children[0].children[0].className, 'media-glyph');
+  assert.deepEqual(
+    given()[1].children.map(chip => [chip.children[1].textContent, chip.children[2].children.at(-1).textContent]),
+    [['10', 'Animée']],
+  );
   $('original-dialog').close();
 });
 
@@ -1326,4 +1345,240 @@ test('(0.6.612) Refaire from the window, and a refusal said in the bubble of the
   await tick();
   assert.equal(notices.at(-1), refusal);
   $('original-dialog').close();
+});
+
+// ------------------------------------------------------------------ (0.6.613) lineage, marks, looking closer
+test('(0.6.613) what a take gave: by the role it played in each take made from it, the oldest first', () => {
+  const take = (id, minute, parameters = {}, more = {}) => ({
+    id,
+    conversationId: 'a',
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters,
+    outputs: [{ source: { filename: id }, take: minute }],
+    ...more,
+  });
+  const image = take('img', 1),
+    from = (role, more = {}) => ({ references: [{ role, output_id: 'img', ...more }] });
+  const runs = [
+    take('suite', 9, { pipeline: 'ltx25', ...from('start_image') }, { mediaType: 'video' }),
+    take('big', 3, { pipeline: 'seedvr2', ...from('source_image') }),
+    take('object', 4, { pipeline: 'trellis2', ...from('source_image') }, { mediaType: 'object' }),
+    take('turned', 5, { pipeline: 'qwen_image_edit', ...from('edit_image') }),
+    take('again', 6, { remade_from: { output_id: 'img' } }),
+    // Its second output, another conversation's take of the same name, a take of the user's project: none of it.
+    take('second', 7, from('img2img', { output_index: 1 })),
+    take('elsewhere', 8, from('img2img', { output_conversation: 'b' })),
+    { ...take('gone', 2, from('img2img')), outputs: [{ removed: true }] },
+    image,
+  ];
+  assert.deepEqual(
+    childrenOf(runs, image, 0).map(item => [item.take, item.role]),
+    [
+      [3, 'Upscale'],
+      [4, 'Objet 3D'],
+      [5, 'Modifiée'],
+      [6, 'Refaite'],
+      [9, 'Animée'],
+    ],
+  );
+  // A clip of another conversation that names this one's take: given too.
+  const there = {
+    ...take('there', 10, from('end_image', { output_conversation: 'a' }), { mediaType: 'video' }),
+    conversationId: 'b',
+  };
+  assert.deepEqual(childrenOf([there], image).map(item => item.role), ['Vidéo']);
+  // The words of each role (plan § 6).
+  const word = (role, pipeline, mediaType) => givenWord(role, { mediaType, parameters: { pipeline } });
+  assert.deepEqual(
+    [
+      word('source_video', 'ltx25', 'video'),
+      word('source_video', 'rife', 'video'),
+      word('source_video', 'realesrgan_video', 'video'),
+      word('msr_image', 'ltx25', 'video'),
+      word('reference_image', 'wan_scail2', 'video'),
+      word('driving_video', 'wan_scail2', 'video'),
+      word('refilm_source', 'ltx25_refilm', 'video'),
+      word('reference_image', 'qwen_image_edit'),
+    ],
+    ['Suite', 'Interpolée', 'Upscale', 'Sujet', 'Personnage', 'Personnage remplacé', 'Caméra changée', 'Référence'],
+  );
+});
+
+test('(0.6.613) « Vient de » and « A donné » in the panel; the draft, the take made again, « #ref3 »', async t => {
+  const made = (id, minute, take, { mediaType, parameters = {} } = {}) => ({
+    id,
+    conversationId: 'a',
+    ...(mediaType ? { mediaType } : {}),
+    provider: 'native',
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + take,
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters: { width: 1024, height: 1024, ...parameters },
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take }],
+  });
+  const runs = [
+    made('img', 1, 1),
+    made('clip', 2, 2, {
+      mediaType: 'video',
+      parameters: { pipeline: 'ltx25', references: [{ role: 'start_image', output_id: 'img' }] },
+    }),
+    made('big', 3, 3, {
+      parameters: { pipeline: 'seedvr2', references: [{ role: 'source_image', output_id: 'img' }] },
+    }),
+    made('again', 4, 4, { parameters: { remade_from: { output_id: 'img' } } }),
+    made('final', 5, 5, { mediaType: 'video', parameters: { reused_from: 'clip' } }),
+    made('ref', 6, 6, { parameters: { references: [{ role: 'img2img', resource_id: 'one' }] } }),
+  ];
+  const { ui, $ } = await fixture(t, {
+    projects: { p: runs },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
+  });
+  const rows = () => {
+    const list = $('media-lineage').children,
+      read = {};
+    for (let at = 0; at < list.length; at += 2)
+      if (!list[at].hidden)
+        read[list[at].textContent] = list[at + 1].children.map(
+          chip => `${chip.children[1].textContent} ${chip.children[2].children.at(-1).textContent}`,
+        );
+    return read;
+  };
+  const open = async run => {
+    await ui.viewOutput(run, 0, new Blob(['x'], { type: 'image/png' }), { list: () => runs, at: () => 0 });
+    await tick();
+    await tick();
+    return rows();
+  };
+  assert.deepEqual(await open(runs[0]), { 'A donné': ['2 Animée', '3 Upscale', '4 Refaite'] });
+  // A chip opens its take: the clip, made from the image, made final since.
+  $('media-lineage').children[1].children[0].onclick();
+  await tick();
+  await tick();
+  assert.deepEqual(rows(), { 'Vient de': ['1 Image de début'], 'A donné': ['5 Version finale'] });
+  assert.deepEqual(await open(runs[4]), { 'Vient de': ['2 Brouillon'] });
+  assert.deepEqual(await open(runs[3]), { 'Vient de': ['1 Refaite'] });
+  // A reference of the project: its name and its picture, nothing to open.
+  assert.deepEqual(await open(runs[5]), { 'Vient de': ['#ref3 Image modifiée'] });
+  const chip = $('media-lineage').children[1].children[0];
+  assert.deepEqual([chip.disabled, chip.children[0].src, chip.title], [true, '/preview', 'Image modifiée · #ref3']);
+  $('original-dialog').close();
+});
+
+test('(0.6.613) the star, « J’aime » and « Je n’aime pas »: kept with the take, put back when refused', async t => {
+  const asked = [];
+  let refuse = false;
+  const { ui, $, notices } = await fixture(t, {
+    gallery: async (route, options, body) => {
+      if (route !== 'gallery/mark') return new Response(new Blob(['png'], { type: 'image/png' }));
+      asked.push(body);
+      if (refuse) throw new Error('Attendez la fin de l’opération en cours.');
+      return Response.json({});
+    },
+  });
+  const blob = () => new Blob(['x'], { type: 'image/png' }),
+    take = native('image');
+  await ui.viewOutput(take, 0, blob());
+  const star = $('media-favorite'),
+    like = $('media-like'),
+    dislike = $('media-dislike'),
+    pressed = () => [star, like, dislike].map(button => button.attributes['aria-pressed']);
+  assert.deepEqual([pressed(), star.attributes['aria-label']], [['false', 'false', 'false'], 'Mettre en favori']);
+  star.onclick();
+  await tick();
+  assert.deepEqual(asked.at(-1), { conversationId: 'a', id: 'image', index: 0, favorite: true });
+  assert.deepEqual([pressed(), star.attributes['aria-label'], take.outputs[0].favorite], [
+    ['true', 'false', 'false'],
+    'Retirer des favoris',
+    true,
+  ]);
+  // One opinion at most; pressed again, none.
+  like.onclick();
+  await tick();
+  assert.deepEqual(asked.at(-1), { conversationId: 'a', id: 'image', index: 0, opinion: 'like' });
+  dislike.onclick();
+  await tick();
+  assert.deepEqual(pressed(), ['true', 'false', 'true']);
+  dislike.onclick();
+  await tick();
+  assert.deepEqual(
+    [asked.at(-1).opinion, take.outputs[0].opinion, pressed()],
+    [null, undefined, ['true', 'false', 'false']],
+  );
+  // Refused by the server: as it was, and why.
+  refuse = true;
+  star.onclick();
+  await tick();
+  assert.deepEqual([pressed()[0], take.outputs[0].favorite, notices.at(-1)], [
+    'true',
+    true,
+    'Attendez la fin de l’opération en cours.',
+  ]);
+  // Another take: its own.
+  const liked = native('liked', {
+    outputs: [{ source: { filename: 'l.png' }, take: 9, favorite: true, opinion: 'dislike' }],
+  });
+  await ui.viewOutput(liked, 0, blob());
+  assert.deepEqual(pressed(), ['true', 'false', 'true']);
+  $('original-dialog').close();
+});
+
+test('(0.6.613) looking closer: an image at 100 %, moved, whole again; a clip picture by picture', async t => {
+  const { ui, $ } = await fixture(t);
+  await ui.viewOutput(native('big'), 0, new Blob(['x'], { type: 'image/png' }));
+  const frame = $('media-frame'),
+    image = $('original-image'),
+    dialog = $('original-dialog');
+  Object.assign(image, { naturalWidth: 2048, naturalHeight: 2048 });
+  frame.offsetWidth = 608;
+  frame.getBoundingClientRect = () => ({ left: 100, top: 50, right: 708, bottom: 658, width: 608, height: 608 });
+  const dblclick = (clientX, clientY) =>
+    frame.listeners.dblclick.forEach(fn => fn({ clientX, clientY, target: frame, preventDefault() {} }));
+  // In its middle: the middle of the image under the pointer.
+  dblclick(404, 354);
+  assert.equal(frame.marks.has('is-zoomed'), true);
+  assert.deepEqual(
+    [image.style['--zoom-width'], image.style['--zoom-x'], image.style['--zoom-y'], frame.tabIndex],
+    ['2048.0px', '-720.0px', '-720.0px', 0],
+  );
+  // The arrows move it while it has the focus, never to another take; never past its edges.
+  let stopped = 0;
+  const key = name =>
+    frame.listeners.keydown.forEach(fn => fn({ key: name, preventDefault() {}, stopPropagation: () => stopped++ }));
+  key('ArrowLeft');
+  assert.deepEqual([image.style['--zoom-x'], stopped], ['-672.0px', 1]);
+  for (let n = 0; n < 20; n++) key('ArrowLeft');
+  assert.equal(image.style['--zoom-x'], '0.0px');
+  // Échap: the whole image again, the window still open (its closing held back once).
+  let held = 0;
+  const escape = () => dialog.listeners.cancel.forEach(fn => fn({ preventDefault: () => held++ }));
+  escape();
+  assert.deepEqual(
+    [held, frame.marks.has('is-zoomed'), dialog.open, image.style['--zoom-x']],
+    [1, false, true, undefined],
+  );
+  escape();
+  assert.equal(held, 1, 'the image whole, Échap closes the window as before');
+  // Near its corner: that corner kept under the pointer; double-clicked again, whole.
+  dblclick(120, 70);
+  assert.deepEqual([image.style['--zoom-x'], image.style['--zoom-y']], ['-47.4px', '-47.4px']);
+  dblclick(120, 70);
+  assert.equal(frame.marks.has('is-zoomed'), false);
+  // A clip: « , » and « . » one picture back and forward, at the rate it was made at, paused.
+  const clip = native('clip', {
+    mediaType: 'video',
+    parameters: { ...native('x').parameters, fps: 25 },
+    outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
+  });
+  await ui.viewOutput(clip, 0);
+  const video = $('original-video');
+  let paused = 0;
+  Object.assign(video, { paused: false, currentTime: 1, duration: 5, pause: () => ((video.paused = true), paused++) });
+  const press = name => dialog.listeners.keydown.forEach(fn => fn({ key: name, target: dialog, preventDefault() {} }));
+  press(',');
+  assert.deepEqual([paused, video.currentTime], [1, 0.96]);
+  press('.');
+  press('.');
+  assert.equal(video.currentTime.toFixed(2), '1.04');
+  dialog.close();
 });

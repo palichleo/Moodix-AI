@@ -12080,6 +12080,33 @@ body[data-view='library'] .library-view {
   width: 100%;
   height: 100%;
 }
+/* (0.6.613) L'image à 100 % (un double-clic) : à sa taille, là où elle a été pressée ; on s'y déplace en glissant, à la
+   molette ou aux flèches. Ni miniature derrière, ni avant / après, ni œil pendant ce temps. */
+#original-dialog .media-frame.is-zoomed {
+  background: rgb(11, 10, 13);
+  cursor: grab;
+}
+#original-dialog .media-frame.is-zoomed::before {
+  display: none;
+}
+#original-dialog .media-frame.is-zoomed.is-panning {
+  cursor: grabbing;
+}
+#original-dialog .media-frame.is-zoomed:focus-visible {
+  outline-offset: -2px;
+}
+#original-dialog .media-frame.is-zoomed #original-image {
+  top: 0;
+  left: 0;
+  width: var(--zoom-width);
+  height: var(--zoom-height);
+  max-width: none;
+  object-fit: fill;
+  transform: translate(var(--zoom-x, 0px), var(--zoom-y, 0px));
+}
+#original-dialog .media-frame.is-zoomed :is(.compare-before, .compare-line, .compare-tag, .take-eye) {
+  display: none;
+}
 /* Le lecteur d'une vidéo (take-player.mjs) : un rond de lecture de 56 px en verre au milieu ; en bas, sur un léger
    dégradé, lecture, avancée, « 00.00 / 05.04 » en mono, son, plein écran. */
 #original-dialog .media-frame .take-player::before {
@@ -12778,6 +12805,47 @@ body[data-view='library'] .library-view {
   height: 12px;
   stroke-width: 1.5;
 }
+/* (0.6.613) Dans « A donné », la prise en cours (Animer, Refaire) : le dégradé de Flux et le petit rond qui se remplit
+   à la place de sa vignette (planche Animer). */
+#original-dialog .media-piece.is-making {
+  cursor: default;
+}
+#original-dialog .media-piece-flux {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: linear-gradient(
+    120deg,
+    rgb(95, 154, 74),
+    rgb(200, 166, 64),
+    rgb(74, 95, 208),
+    rgb(154, 74, 192),
+    rgb(95, 154, 74)
+  );
+  background-size: 300% 300%;
+  animation: media-flux 3.2s linear infinite;
+}
+:root[data-motion='fige'] #original-dialog .media-piece-flux {
+  animation-play-state: paused;
+}
+#original-dialog .media-piece-flux .media-ring {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}
+#original-dialog .media-piece-flux .media-ring circle {
+  stroke-width: 1.6;
+}
+#original-dialog .media-piece-flux .media-ring-back {
+  stroke: rgba(12, 11, 14, 0.35);
+}
+#original-dialog .media-piece-number:empty {
+  display: none;
+}
 /* « Plus de détails ⌄ », replié. */
 #original-dialog .media-more-toggle {
   display: flex;
@@ -12845,6 +12913,54 @@ body[data-view='library'] .library-view {
   height: 17px;
   stroke-width: 1.5;
 }
+/* (0.6.613) L'étoile (lilas une fois mise), « J'aime » et « Je n'aime pas » à droite : 34 px, sans liseré ; mis, un
+   fond ivoire à 10 % et le dessin plein. */
+#original-dialog .media-opinions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+#original-dialog .media-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #aaa7af;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+#original-dialog .media-mark:hover {
+  background: rgba(238, 232, 222, 0.06);
+  color: #eee8de;
+}
+#original-dialog .media-mark[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: #eee8de;
+}
+#original-dialog #media-favorite[aria-pressed='true'] {
+  color: #d0cadd;
+}
+#original-dialog .media-mark svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog .media-mark[aria-pressed='true'] svg {
+  fill: currentColor;
+}
 @media (prefers-reduced-motion: reduce) {
   #original-dialog .media-bars-row,
   #original-dialog .media-bars-line,
@@ -12853,7 +12969,8 @@ body[data-view='library'] .library-view {
   #original-dialog .media-step {
     transition: none !important;
   }
-  #original-dialog .media-bars-take.is-making .media-bars-line {
+  #original-dialog .media-bars-take.is-making .media-bars-line,
+  #original-dialog .media-piece-flux {
     animation: none;
   }
 }

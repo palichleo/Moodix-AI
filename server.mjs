@@ -2959,6 +2959,18 @@ export async function createApplication({
           persistingGallery = false;
         }
       }
+      // (0.6.613) The star and the opinion of a take (the foot of its window, public/media-window.mjs): kept with it,
+      // never told to a model, never written in its file. Not while the history is being cleared or saved.
+      if (path === '/api/gallery/mark') {
+        if (clearingHistory || disablingHistory || persistingGallery)
+          throw problem('Attendez la fin de l’opération en cours.', 409);
+        const index = body.index === undefined ? 0 : body.index;
+        const marked = await gallery.mark(body.conversationId, body.id, index, {
+          ...(body.favorite !== undefined ? { favorite: body.favorite } : {}),
+          ...(body.opinion !== undefined ? { opinion: body.opinion } : {}),
+        });
+        return send(200, galleryView(marked));
+      }
       if (path === '/api/gallery/analysis' || path === '/api/gallery/review') {
         if ((runtime.active && !runtime.gpuBlocked) || clearingHistory || disablingHistory || persistingGallery)
           throw problem('Attendez la fin de l’opération en cours.', 409);

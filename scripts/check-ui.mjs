@@ -1737,6 +1737,71 @@ try {
     });
     await run('Fenêtre d’une prise : ← revient', () => press('ArrowLeft', 'ArrowLeft', 37), () =>
       js(`document.getElementById('media-take').textContent === ${JSON.stringify(first.take)}`), { within: 2000 });
+    // (0.6.613) The star (lilac), then « J'aime » and « Je n'aime pas » (one at most), kept by the server with the
+    // take; taken back after.
+    const marks = `JSON.stringify(['media-favorite', 'media-like', 'media-dislike'].map(id =>
+      document.getElementById(id).getAttribute('aria-pressed')).concat(
+      getComputedStyle(document.getElementById('media-favorite')).color))`;
+    const kept = async () => {
+      const listed = await fetch(`${app.url}/api/gallery/${conversation}?images=0`, {
+          headers: { Authorization: 'Bearer ' + token },
+        }),
+        output = (await listed.json()).runs?.find(item => item.id === shown)?.outputs?.[0] ?? {};
+      return [output.favorite ?? null, output.opinion ?? null];
+    };
+    await run('Fenêtre d’une prise : l’étoile et l’avis, gardés avec la prise', async () => {
+      await click('#media-favorite');
+      await click('#media-like');
+      await wait(200);
+      return click('#media-dislike');
+    }, async () => {
+      const read = JSON.parse((await js(marks)) || '[]'),
+        server = await kept(),
+        wanted = [];
+      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(208, 202, 221)']))
+        wanted.push('étoile et avis à l’écran : ' + read.join(', '));
+      if (JSON.stringify(server) !== JSON.stringify([true, 'dislike'])) wanted.push('gardés : ' + server.join(', '));
+      for (const what of wanted) problems.push([step, 'état', what]);
+      return wanted.length === 0;
+    });
+    await run('Fenêtre d’une prise : l’étoile et l’avis retirés', async () => {
+      await click('#media-favorite');
+      return click('#media-dislike');
+    }, async () => {
+      const read = JSON.parse((await js(marks)) || '[]').slice(0, 3);
+      return JSON.stringify(read) === JSON.stringify(['false', 'false', 'false']) &&
+        JSON.stringify(await kept()) === JSON.stringify([null, null]);
+    });
+    // (0.6.613) A piece of it, an image, opened from « Vient de », then double-clicked: at 100 %, the focus on it;
+    // Échap gives the whole image back and the window stays.
+    const twice = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (const clickCount of [1, 2]) {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount });
+      }
+      return true;
+    };
+    await run('Fenêtre d’une prise : une image à 100 % au double-clic', async () => {
+      if (!(await click('#media-lineage .media-piece:not(:disabled)'))) return false;
+      const middle = await until(() => js(`(() => {
+        const image = document.getElementById('original-image'), box = image.getBoundingClientRect();
+        if (image.hidden || !image.naturalWidth || !box.width) return false;
+        return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) });
+      })()`), 3000);
+      if (!middle) return false;
+      const at = JSON.parse(middle);
+      return twice(at.x, at.y);
+    }, () => js(`document.getElementById('media-frame').classList.contains('is-zoomed') &&
+      document.activeElement === document.getElementById('media-frame')`), { within: 2000 });
+    await run(
+      'Fenêtre d’une prise : Échap rend l’image entière, la fenêtre reste',
+      () => key('Escape', 'Escape', 27),
+      () =>
+        js(`!document.getElementById('media-frame').classList.contains('is-zoomed') &&
+          document.getElementById('original-dialog').open`),
+      { within: 2000 },
+    );
     await screen(1280, 720);
     await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
     await run('Chat après les pièces', () => click('#chat-open'), view('chat'));

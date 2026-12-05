@@ -119,6 +119,58 @@ export function roleWord(role, media, pipeline = '') {
 const KIND_OF = { image: 'image', video: 'video', audio: 'wave', object: 'cube' };
 const mediaOf = record => (['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image');
 /**
+ * (0.6.613) What a take made from the one shown is, by the role the shown one played in it (« A donné », plan § 6):
+ * « Animée », « Suite », « Upscale »…
+ */
+export function givenWord(role, child) {
+  const media = mediaOf(child),
+    pipeline = child?.parameters?.pipeline ?? '';
+  if (role === 'start_image') return media === 'video' ? 'Animée' : 'Faite avec';
+  if (role === 'end_image') return 'Vidéo';
+  if (role === 'img2img' || role === 'edit_image') return 'Modifiée';
+  if (role === 'reference_image' && pipeline === 'wan_scail2') return 'Personnage';
+  if (role === 'reference_image' && pipeline === 'qwen_image_edit') return 'Référence';
+  if (role === 'msr_image' || role === 'reference_image') return 'Sujet';
+  if (role === 'source_image') return media === 'object' ? 'Objet 3D' : 'Upscale';
+  if (role === 'source_video')
+    return pipeline === 'rife' ? 'Interpolée' : pipeline === 'realesrgan_video' ? 'Upscale' : 'Suite';
+  if (role === 'driving_video') return 'Personnage remplacé';
+  if (role === 'refilm_source') return 'Caméra changée';
+  return 'Faite avec';
+}
+/**
+ * (0.6.613) The takes of `runs` made from output `index` of `record` (« A donné »), the oldest first: those whose
+ * pieces name it (in their conversation, or in the one they name), the final version of a draft, a take made again
+ * from it. One entry for each output still there: { record, index, key, take, role }.
+ */
+export function childrenOf(runs, record, index = 0) {
+  const found = [],
+    mine = (id, at, conversation, child) =>
+      id === record.id &&
+      (Number.isInteger(at) ? at : 0) === index &&
+      (conversation || child.conversationId) === record.conversationId;
+  for (const child of runs ?? []) {
+    if (!child || child.id === record.id) continue;
+    const parameters = child.parameters ?? {},
+      roles = [];
+    for (const ref of parameters.references ?? [])
+      if (mine(ref?.output_id, ref?.output_index, ref?.output_conversation, child))
+        roles.push(givenWord(ref.role, child));
+    if (mine(parameters.reused_from, 0, '', child)) roles.push('Version finale');
+    const again = parameters.remade_from;
+    if (again && mine(again.output_id, again.output_index, again.output_conversation, child)) roles.push('Refaite');
+    if (!roles.length) continue;
+    const role = [...new Set(roles)].join(' · ');
+    (child.outputs ?? []).forEach((output, at) => {
+      if (output && !output.removed && !output.gone && output.source)
+        found.push({ record: child, index: at, key: takeKey(child, at), take: output.take, role });
+    });
+  }
+  return found.sort(
+    (a, b) => String(a.record.createdAt ?? '').localeCompare(String(b.record.createdAt ?? '')) || a.index - b.index,
+  );
+}
+/**
  * (0.6.612) The actions of a take (planches Image, Vidéo, Animer): their name, their phrase under the pointer, their
  * drawing, the verb the server says a model here can do (GET /api/tools/actions), and why they are greyed when none
  * does. `made`: made from the window itself (Animer, Refaire), `busy` said while it is; the others open their page.
@@ -199,6 +251,8 @@ export function setupMediaWindow({
   // it can go); `make(kind, record, index, { onProgress })` makes it at once, the window open, and resolves with the
   // take made (null when nothing was). Without them, the bar of the actions stays empty.
   actions = null,
+  // (0.6.613) A reference of the project by its id ({ label, reference, previewUrl }), or null: « #ref3 » there.
+  resourceOf = () => null,
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -226,7 +280,13 @@ export function setupMediaWindow({
     actionButtons = [],
     // (0.6.612) What Animer or Refaire makes from this window until its take is made, kept when the window closes:
     // { kind, key (the take it is made from), conversationId, project, fraction }.
-    making = null;
+    making = null,
+    // (0.6.613) « A donné » of the take shown: { title, pieces, record, index, version, made }, and the round of the
+    // take being made from it there.
+    given = null,
+    givenRing = null,
+    // (0.6.613) The image shown at 100 % (zoomAt): { width, height, frameWidth, frameHeight, x, y }, or null.
+    zoom = null;
   const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
   // ------------------------------------------------------------------ its size
   /** The window made smaller in the same proportions when the page is smaller (plan § 2). */
@@ -263,6 +323,7 @@ export function setupMediaWindow({
     projects = new Map();
     loose = new Map();
     bars = null;
+    given = givenRing = null;
     $('media-bars-row')?.replaceChildren();
   }
   // Its window opening: the page behind it blurs for 0.24 s (moodix.css, « mise au point »). Its original is put in
@@ -494,6 +555,9 @@ export function setupMediaWindow({
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
       own = event.target?.closest?.('.media-wave, .object-viewer');
     if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
+    // (0.6.613) A clip one picture at a time: « , » back, « . » forward.
+    if ((event.key === ',' || event.key === '.') && stepFrame(event.key === ',' ? -1 : 1))
+      return void event.preventDefault();
     if (event.key === 'ArrowLeft') {
       event.preventDefault();
       step(-1);
@@ -505,6 +569,8 @@ export function setupMediaWindow({
   // ------------------------------------------------------------------ cleaning between two takes
   function clean() {
     player.detach();
+    // (0.6.613) The image of the take before, at 100 %: whole again.
+    unzoom();
     viewVersion++;
     viewController?.abort();
     viewController = null;
@@ -702,57 +768,133 @@ export function setupMediaWindow({
     $('media-panel').setAttribute('aria-label', about);
     $('original-name').textContent = take ? 'Prise ' + output.take : 'Une création';
   }
-  /** What the take was made from (« Vient de »): its pieces, each a small picture with its number and its role. */
-  function origins(record, version) {
+  /**
+   * (0.6.613, plan § 6) The lineage of the take, under its essential: what it was made from (« Vient de »: its pieces,
+   * the draft it is the final version of, the take it was made again from), and what was made from it (« A donné »:
+   * the takes of its project that name it, read from the listing the bars read; while Animer or Refaire makes one from
+   * it, that one in the colours of Flux). Each a small picture with its number, the icon of its kind and its role.
+   */
+  function lineage(record, index, version) {
     const list = $('media-lineage');
     list.replaceChildren();
     const media = mediaOf(record),
-      refs = (record.parameters?.references ?? []).filter(ref => ref?.output_id || ref?.resource_id);
-    if (!refs.length) return;
-    const title = node('dt', '', 'Vient de'),
+      parameters = record.parameters ?? {},
+      refs = (parameters.references ?? []).filter(ref => ref?.output_id || ref?.resource_id),
+      from = [
+        ...refs.map(ref => ({ ...ref, word: roleWord(ref.role, media, parameters.pipeline) })),
+        // The draft it promotes (in its own conversation), the take it was made again from.
+        ...(typeof parameters.reused_from === 'string'
+          ? [{ output_id: parameters.reused_from, word: 'Brouillon' }]
+          : []),
+        ...(parameters.remade_from?.output_id ? [{ ...parameters.remade_from, word: 'Refaite' }] : []),
+      ];
+    if (from.length) {
+      const pieces = lineageRow(list, 'Vient de').pieces;
+      for (const ref of from) pieces.append(piece(record, ref, ref.word, version));
+    }
+    given = { ...lineageRow(list, 'A donné'), record, index, version, made: null };
+    paintGiven();
+    void projectRuns(projectOf(record), record.conversationId).then(runs => {
+      if (version !== viewVersion || !given || given.version !== version) return;
+      given.made = childrenOf(runs, record, index);
+      paintGiven();
+    });
+  }
+  /** A row of the lineage: its name at the left, its small pictures at the right, going to the line. */
+  function lineageRow(list, name) {
+    const title = node('dt', '', name),
       pieces = node('dd', 'media-pieces');
     list.append(title, pieces);
-    for (const ref of refs)
-      pieces.append(piece(record, ref, roleWord(ref.role, media, record.parameters?.pipeline), version));
+    return { title, pieces };
   }
-  /** A piece: its picture (24 px), its number, the icon of its kind and its role; a click opens its take. */
-  function piece(record, ref, role, version) {
+  /** « A donné » as it is now: the takes made from it, then the one being made; hidden while there is none. */
+  function paintGiven() {
+    if (!given) return;
+    const chips = (given.made ?? []).map(child => {
+      const parts = chipParts(child.role);
+      fillChip(parts, child.record, child.index, child.role);
+      return parts.chip;
+    });
+    givenRing = null;
+    if (making && making.key === takeKey(given.record, given.index)) chips.push(makingChip());
+    given.pieces.replaceChildren(...chips);
+    given.title.hidden = given.pieces.hidden = !chips.length;
+  }
+  /** (0.6.613) The take being made from the one shown (planche Animer): the colours of Flux, the round that fills. */
+  function makingChip() {
+    const chip = node('button', 'media-piece'),
+      flux = node('span', 'media-piece-flux'),
+      ring = progressRing(),
+      words = node('span', 'media-piece-role'),
+      role = making.kind === 'animate' ? 'Animée' : 'Refaite';
+    chip.type = 'button';
+    chip.classList?.add('is-making');
+    flux.append(ring.element);
+    ring.set(Math.max(0.04, making.fraction || 0));
+    words.append(
+      icon(making.kind === 'animate' ? 'video' : (KIND_OF[shown?.media] ?? 'image')),
+      node('span', '', role),
+    );
+    chip.append(flux, node('span', 'media-piece-number', ''), words);
+    chip.setAttribute('aria-disabled', 'true');
+    chip.title = 'Prise en cours · ' + role;
+    chip.setAttribute('aria-label', `Prise en cours (${role})`);
+    chip.onclick = () => notice('Cette prise est en cours.');
+    givenRing = ring;
+    return chip;
+  }
+  /** The parts of a small picture of the lineage, before its take is known: greyed until then. */
+  function chipParts(role, number = '·') {
     const chip = node('button', 'media-piece'),
       picture = node('img', 'media-piece-picture'),
-      number = node('span', 'media-piece-number', ref.resource_id ? 'RÉF.' : '·'),
+      count = node('span', 'media-piece-number', number),
       words = node('span', 'media-piece-role');
     chip.type = 'button';
     picture.alt = '';
     picture.decoding = 'async';
     words.append(node('span', '', role));
-    chip.append(picture, number, words);
+    chip.append(picture, count, words);
+    chip.disabled = true;
+    return { chip, picture, number: count, words };
+  }
+  /** A small picture of the lineage once its take is known (`made`, output `index`): a click opens that take. */
+  function fillChip({ chip, picture, number, words }, made, index, role) {
+    const output = made?.outputs?.[index],
+      here = Boolean(output && !output.removed && !output.gone),
+      take = output?.take,
+      name = Number.isInteger(take) ? 'Prise ' + take : 'Une création';
+    number.textContent = Number.isInteger(take) ? String(take) : '·';
+    words.prepend(icon(KIND_OF[mediaOf(made)] ?? 'image'));
+    chip.title = here ? `${name} · ${role}` : `${name} · introuvable`;
+    chip.setAttribute('aria-label', here ? `Ouvrir la ${name.toLowerCase()} (${role})` : `${name} introuvable`);
+    const clip = ['video', 'audio'].includes(made?.mediaType),
+      still = here ? output.thumbUrl || output.pictureUrl || (clip ? '' : output.originalUrl || '') : '';
+    if (still) picture.src = still;
+    chip.disabled = !here;
+    chip.onclick = () => {
+      if (here) show({ record: made, index, key: takeKey(made, index), take });
+    };
+  }
+  /** A piece of « Vient de »: its take found among those listed, else read; a reference of the project by its name. */
+  function piece(record, ref, role, version) {
+    const parts = chipParts(role, ref.resource_id ? 'RÉF.' : '·'),
+      { chip } = parts;
     const index = Number.isInteger(ref.output_index) ? ref.output_index : 0;
     if (ref.resource_id) {
-      // A reference of the project (an image brought from the computer): no take to open.
-      chip.disabled = true;
-      chip.title = role + ' · une référence du projet';
-      chip.setAttribute('aria-label', role + ', une référence du projet');
+      // A reference of the project (an image brought from the computer): no take to open; (0.6.613) its name
+      // (« #ref3 ») and its picture when the page knows it.
+      const kept = resourceOf(ref.resource_id),
+        label = kept?.label || (Number.isInteger(kept?.reference) ? '#ref' + kept.reference : '');
+      if (label) parts.number.textContent = label;
+      if (kept?.previewUrl) parts.picture.src = kept.previewUrl;
+      chip.title = `${role} · ${label || 'une référence du projet'}`;
+      chip.setAttribute('aria-label', `${role}, ${label ? label + ', ' : ''}une référence du projet`);
       return chip;
     }
-    chip.disabled = true;
     const where = ref.output_conversation || record.conversationId;
     const fill = made => {
       if (version !== viewVersion) return;
-      const output = made?.outputs?.[index],
-        here = Boolean(output && !output.removed && !output.gone),
-        take = output?.take,
-        name = Number.isInteger(take) ? 'Prise ' + take : 'Une création';
-      number.textContent = Number.isInteger(take) ? String(take) : '·';
-      words.prepend(icon(KIND_OF[mediaOf(made)] ?? 'image'));
-      chip.title = here ? `${name} · ${role}` : `${name} · introuvable`;
-      chip.setAttribute('aria-label', here ? `Ouvrir la ${name.toLowerCase()} (${role})` : `${name} introuvable`);
-      const clip = ['video', 'audio'].includes(made?.mediaType),
-        still = here ? output.thumbUrl || output.pictureUrl || (clip ? '' : output.originalUrl || '') : '';
-      if (still) picture.src = still;
-      chip.disabled = !here;
-      chip.onclick = () => {
-        if (here) show({ record: made, index, key: takeKey(made, index), take });
-      };
+      fillChip(parts, made, index, role);
     };
     const listed = around?.list?.() ?? [],
       found = listed.find(item => item.id === ref.output_id && (item.outputIndex ?? 0) === index) ??
@@ -825,7 +967,8 @@ export function setupMediaWindow({
       seconds: recordSeconds(record),
     };
     lines(record, index, known);
-    origins(record, version);
+    lineage(record, index, version);
+    marks(record, index);
     moreState();
     fitPrompt();
     globalThis.requestAnimationFrame?.(() => version === viewVersion && fitPrompt());
@@ -1352,6 +1495,201 @@ export function setupMediaWindow({
     set(0.04);
     return { element: svg, set };
   }
+  // ------------------------------------------------------------------ its star and its opinion (0.6.613)
+  /**
+   * At the foot of the panel (plan § 7): the star (lilac once on), « J'aime » and « Je n'aime pas » (one at most).
+   * Kept with the take (POST /api/gallery/mark), never told to a model. Shown at once, put back as it was when the
+   * server refuses it (said in the bubble of the page).
+   */
+  function marks(record, index) {
+    paintMarks(record.outputs?.[index] ?? {});
+    $('media-favorite').onclick = () => void mark(record, index, { favorite: !record.outputs?.[index]?.favorite });
+    for (const [id, opinion] of [
+      ['media-like', 'like'],
+      ['media-dislike', 'dislike'],
+    ])
+      $(id).onclick = () =>
+        void mark(record, index, { opinion: record.outputs?.[index]?.opinion === opinion ? null : opinion });
+  }
+  function paintMarks(output) {
+    const star = $('media-favorite'),
+      on = output.favorite === true,
+      said = on ? 'Retirer des favoris' : 'Mettre en favori';
+    star.setAttribute('aria-pressed', String(on));
+    star.setAttribute('aria-label', said);
+    star.title = said;
+    $('media-like').setAttribute('aria-pressed', String(output.opinion === 'like'));
+    $('media-dislike').setAttribute('aria-pressed', String(output.opinion === 'dislike'));
+  }
+  /** The marks of `output` changed as `change` says ({ favorite } or { opinion }, null for none). */
+  function marked(output, change) {
+    if (!output) return;
+    if (change.favorite === true) output.favorite = true;
+    else if (change.favorite === false) delete output.favorite;
+    if (change.opinion) output.opinion = change.opinion;
+    else if (change.opinion === null) delete output.opinion;
+  }
+  async function mark(record, index, change) {
+    const output = record.outputs?.[index];
+    if (!output) return;
+    const before = {
+        favorite: output.favorite === true,
+        opinion: output.opinion ?? null,
+      },
+      here = () => shown?.record === record && shown.index === index;
+    marked(output, change);
+    if (here()) paintMarks(output);
+    try {
+      await api('gallery/mark', { conversationId: record.conversationId, id: record.id, index, ...change });
+      // The same take in the listings read while the window is open.
+      for (const listing of [...projects.values(), ...loose.values()])
+        void listing.then(runs =>
+          (runs ?? []).forEach(run => {
+            if (run !== record && run.id === record.id && run.conversationId === record.conversationId)
+              marked(run.outputs?.[index], change);
+          }),
+        );
+    } catch (error) {
+      marked(output, before);
+      if (here()) paintMarks(output);
+      notice(error.message);
+    }
+  }
+  // ------------------------------------------------------------------ looking closer (0.6.613)
+  /**
+   * (Plan § 8) An image double-clicked: at 100 % (one pixel of the image, one pixel of the screen) where it was
+   * pressed; moved by dragging, by the wheel, or by the arrows while it has the focus (they do not change the take
+   * then); a double-click or Échap gives the whole image back (Échap does not close the window then).
+   */
+  function zoomAt(event) {
+    const image = $('original-image'),
+      frame = $('media-frame');
+    if (shown?.media !== 'image' || image.hidden || !(image.naturalWidth > 0)) return;
+    if (zoom) return unzoom();
+    const box = frame.getBoundingClientRect?.();
+    if (!box?.width) return;
+    const scale = box.width / (frame.offsetWidth || box.width),
+      ratio = globalThis.devicePixelRatio || 1,
+      width = image.naturalWidth / (scale * ratio),
+      height = image.naturalHeight / (scale * ratio),
+      frameWidth = box.width / scale,
+      frameHeight = box.height / scale,
+      // Where it was pressed in the frame, and that point of the image kept under it.
+      x = (event.clientX - box.left) / scale,
+      y = (event.clientY - box.top) / scale;
+    zoom = {
+      width,
+      height,
+      frameWidth,
+      frameHeight,
+      x: x - (x / frameWidth) * width,
+      y: y - (y / frameHeight) * height,
+    };
+    frame.classList?.add('is-zoomed');
+    frame.tabIndex = 0;
+    frame.setAttribute('aria-label', 'L’image à 100 % : glissez ou utilisez les flèches pour vous y déplacer');
+    paintZoom();
+    frame.focus?.({ preventScroll: true });
+  }
+  /** The image within its frame: never an empty edge beside it; smaller than the frame, centred. */
+  function paintZoom() {
+    if (!zoom) return;
+    const lay = (at, size, room) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, at)));
+    zoom.x = lay(zoom.x, zoom.width, zoom.frameWidth);
+    zoom.y = lay(zoom.y, zoom.height, zoom.frameHeight);
+    const style = $('original-image').style;
+    style?.setProperty?.('--zoom-width', zoom.width.toFixed(1) + 'px');
+    style?.setProperty?.('--zoom-height', zoom.height.toFixed(1) + 'px');
+    style?.setProperty?.('--zoom-x', zoom.x.toFixed(1) + 'px');
+    style?.setProperty?.('--zoom-y', zoom.y.toFixed(1) + 'px');
+  }
+  function panBy(dx, dy) {
+    if (!zoom) return;
+    zoom.x += dx;
+    zoom.y += dy;
+    paintZoom();
+  }
+  function unzoom() {
+    if (!zoom) return;
+    zoom = null;
+    const frame = $('media-frame'),
+      style = $('original-image').style;
+    frame.classList?.remove('is-zoomed');
+    frame.removeAttribute('tabindex');
+    frame.removeAttribute('aria-label');
+    for (const name of ['--zoom-width', '--zoom-height', '--zoom-x', '--zoom-y']) style?.removeProperty?.(name);
+    if (dialog.open) dialog.focus?.();
+  }
+  {
+    const frame = $('media-frame');
+    let held = null;
+    frame.addEventListener?.('dblclick', event => {
+      if (shown?.media !== 'image' || event.target?.closest?.('.take-eye')) return;
+      event.preventDefault?.();
+      zoomAt(event);
+    });
+    frame.addEventListener?.('pointerdown', event => {
+      if (!zoom) return;
+      const width = frame.getBoundingClientRect?.().width || 1;
+      held = { x: event.clientX, y: event.clientY, scale: width / zoom.frameWidth };
+      frame.setPointerCapture?.(event.pointerId);
+      frame.classList?.add('is-panning');
+    });
+    frame.addEventListener?.('pointermove', event => {
+      if (!zoom || !held) return;
+      panBy((event.clientX - held.x) / held.scale, (event.clientY - held.y) / held.scale);
+      held.x = event.clientX;
+      held.y = event.clientY;
+    });
+    const release = () => {
+      held = null;
+      frame.classList?.remove('is-panning');
+    };
+    frame.addEventListener?.('pointerup', release);
+    frame.addEventListener?.('pointercancel', release);
+    frame.addEventListener?.(
+      'wheel',
+      event => {
+        if (!zoom) return;
+        event.preventDefault?.();
+        panBy(-(event.deltaX || 0), -(event.deltaY || 0));
+      },
+      { passive: false },
+    );
+    frame.addEventListener?.('keydown', event => {
+      if (!zoom) return;
+      const by = { ArrowLeft: [48, 0], ArrowRight: [-48, 0], ArrowUp: [0, 48], ArrowDown: [0, -48] }[event.key];
+      if (by) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        panBy(...by);
+      } else if (event.key === 'Escape') {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        unzoom();
+      }
+    });
+    // Échap with the image at 100 %, the focus elsewhere in the window: the whole image back, the window stays.
+    dialog.addEventListener?.('cancel', event => {
+      if (!zoom) return;
+      event.preventDefault?.();
+      unzoom();
+    });
+    globalThis.addEventListener?.('resize', () => unzoom());
+  }
+  /**
+   * (Plan § 8) A clip, one picture at a time: « , » goes back one picture, « . » forward one (the keys of most
+   * players), the clip paused. Its rate is the one it was made at (24 when its record does not say).
+   */
+  function stepFrame(by) {
+    const video = $('original-video');
+    if (shown?.media !== 'video' || video.hidden) return false;
+    const fps = Number(shown.record.parameters?.fps) > 0 ? Number(shown.record.parameters.fps) : 24;
+    if (video.paused === false) video.pause?.();
+    const end = Number.isFinite(video.duration) ? video.duration : Infinity;
+    video.currentTime = Math.min(end, Math.max(0, (video.currentTime || 0) + by / fps));
+    return true;
+  }
   // ------------------------------------------------------------------ the bar of its actions (0.6.612)
   // What the models here can do (GET /api/tools/actions): read again after 5 s at most, kept between two openings.
   let verbs = null,
@@ -1486,6 +1824,7 @@ export function setupMediaWindow({
           if (making?.key !== key || !Number.isFinite(fraction)) return;
           making.fraction = fraction;
           paintActions();
+          givenRing?.set(Math.max(0.04, fraction));
         },
       });
     } catch (error) {
@@ -1504,12 +1843,22 @@ export function setupMediaWindow({
           arrows();
         }
       }
+      // (0.6.613) « A donné » too: the take made in the place of the one being made, once listed.
+      if (dialog.open && given && made) {
+        const asked = given;
+        void projectRuns(projectOf(asked.record), asked.record.conversationId).then(runs => {
+          if (given !== asked) return;
+          given.made = childrenOf(runs, asked.record, asked.index);
+          paintGiven();
+        });
+      } else paintGiven();
     }
     return made;
   }
-  /** The window as the making of a take begins: its button, its bar at the head of the conversation. */
+  /** The window as the making of a take begins: its button, its bar at the head of the conversation, « A donné ». */
   function paintMaking() {
     paintActions();
+    paintGiven();
     if (!dialog.open || !bars) return;
     drawBars();
     arrows();

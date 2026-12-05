@@ -84,7 +84,9 @@ export function setupAssets({
     return imported;
   }
   // (0.6.611) The window of a take, wherever a take is opened.
-  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions });
+  // (0.6.613) Its references by their id: « #ref3 » in « Vient de ».
+  const resourceOf = id => items.find(item => item.id === id) ?? null;
+  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf });
   sync();
   ready = true;
   return {
