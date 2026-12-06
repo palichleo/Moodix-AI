@@ -693,3 +693,29 @@ test('the Archives card says the bobine its click opens; « Retirer des Archives
     route = "path === '/api/montages/unarchive') return send(200, await montages.unarchive(body.project, body.id));";
   assert.ok(server.includes(route));
 });
+
+test('archived and trashed bobines are reported before deleting their takes', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'moodix-bobine-uses-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const montages = new Montages({ dir });
+  const original = await montages.save('inbox', film(), { archive: true });
+  await montages.save('inbox', { ...original, plans: [], sounds: [] });
+  const key = C + '/' + id(12) + '/0';
+  assert.deepEqual((await montages.uses('inbox', { byOutput: true })).get(key), [original.name]);
+  await montages.remove('inbox', original.id);
+  assert.deepEqual((await montages.uses('inbox', { byOutput: true })).get(key), [original.name]);
+});
+
+test('two removals in the same second keep both bobines and restore the newest', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'moodix-bobine-copies-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-06T12:00:00Z') });
+  const montages = new Montages({ dir });
+  const first = await montages.save('inbox', film({ name: 'Premier' }));
+  await montages.remove('inbox', first.id);
+  await montages.save('inbox', { ...first, name: 'Second' });
+  await montages.remove('inbox', first.id);
+  assert.equal((await readdir(join(dir, 'inbox', 'corbeille'))).length, 2);
+  await montages.restore('inbox', first.id);
+  assert.equal((await montages.read('inbox', first.id)).name, 'Second');
+});

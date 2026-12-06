@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createApplication } from '../server.mjs';
+import { CloudLedger } from '../lib/cloud/ledger.mjs';
+import { held } from './fixtures/held-renames.mjs';
 import { fakeOpenRouter, fakeRunware } from './fixtures/fake-cloud.mjs';
 import { CloudCreations, lostSaid } from '../lib/cloud/creations.mjs';
 import { RemoteModels } from '../lib/remote-models.mjs';
@@ -23,6 +25,60 @@ const folder = async t => {
   t.after(() => rm(path, { recursive: true, force: true, maxRetries: 5 }));
   return path;
 };
+test('the cloud ledger stays intact when its damaged copy cannot be set aside', async t => {
+  const data = await folder(t);
+  const date = new Date('2026-12-06T12:00:00.000Z');
+  const ledger = new CloudLedger(data, { now: () => date });
+  const backup = join(data, 'cloud-spending.bad-2026-12-06T12-00-00-000Z.json');
+  await writeFile(ledger.file, '{"entries":');
+  await held([backup], async () => {
+    await assert.rejects(ledger.add({ account: 'test' }), { code: 'EPERM' });
+    assert.equal(await readFile(ledger.file, 'utf8'), '{"entries":');
+    assert.equal(ledger.setAside, undefined);
+  });
+});
+
+test('concurrent cloud summaries set the damaged ledger aside once', async t => {
+  const data = await folder(t);
+  const ledger = new CloudLedger(data);
+  await writeFile(ledger.file, 'damaged');
+  const summaries = await Promise.all([ledger.totals(), ledger.totals(), ledger.totals()]);
+  const backup = summaries[0].setAside.file;
+  for (const summary of summaries) assert.equal(summary.setAside.file, backup);
+  assert.deepEqual((await readdir(data)).filter(name => name.startsWith('cloud-spending.bad-')), [backup]);
+  assert.equal(await readFile(join(data, backup), 'utf8'), 'damaged');
+  await ledger.acknowledge();
+  assert.equal((await new CloudLedger(data).totals()).setAside, undefined);
+});
+
+test('recovering a cloud job reuses its already saved take when the ledger was interrupted', async t => {
+  const line = {
+    id: randomUUID(), runId: randomUUID(), conversationId: randomUUID(),
+    state: 'sent', job: 'remote-job', account: 'openrouter', cost: null,
+  };
+  const dataDir = await folder(t);
+  const cloud = new CloudCreations({
+    dataDir,
+    gallery: {
+      async get(conversationId, runId) {
+        assert.deepEqual([conversationId, runId], [line.conversationId, line.runId]);
+        return { id: runId, conversationId, parameters: { cloud: { cost: 0.37 } }, outputs: [{ take: 7 }] };
+      },
+    },
+  });
+  cloud.ledger = {
+    entries: async () => [line],
+    settle: async (id, change) => {
+      assert.equal(id, line.id);
+      Object.assign(line, change);
+    },
+  };
+  const found = await cloud.find(line.id);
+  assert.equal(found.take, 7);
+  assert.equal(found.record.id, line.runId);
+  assert.deepEqual([line.state, line.cost, line.take], ['done', 0.37, 7]);
+});
+
 const CONNECTION = '11111111-2222-4333-8444-555555555555';
 const OPENROUTER = {
   id: CONNECTION,

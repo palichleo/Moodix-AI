@@ -130,12 +130,16 @@ test('(0.6.583) deleted by hand: out of the Sortie, the Bibliothèque, the Archi
     assert.ok(remaining, 'when the first file is absent the batch still contains the second take');
     assert.deepEqual(remaining.outputs.map(item => [item.take, !!item.gone]), [[10, true], [11, false], [12, true]]);
     assert.match(remaining.outputs[1].originalUrl, /\/1\?key=/);
+    const chatBatch = async () => (await (await call(`gallery/${talk}/${batch.id}`)).json());
+    assert.equal((await chatBatch()).gone, undefined);
+    assert.deepEqual((await chatBatch()).outputs.map(item => !!item.gone), [true, false, true]);
     await writeFile(join(output, 'image', 'first.png'), 'x');
     assert.deepEqual((await archivedBatch()).outputs.map(item => !!item.gone), [false, false, true]);
     await rm(join(output, 'image', 'photo.png'));
     assert.deepEqual((await archivedBatch()).outputs.map(item => !!item.gone), [false, true, true]);
     await rm(join(output, 'image', 'first.png'));
     assert.equal(await archivedBatch(), undefined);
+    assert.equal((await chatBatch()).gone, true);
   } finally {
     await app?.close();
     await rm(folder, { recursive: true, force: true });
@@ -206,5 +210,27 @@ test('(0.6.583) in a message of the Chat, a take whose file was deleted says so:
   await new Promise(setImmediate);
   assert.deepEqual(requests, ['gallery/conversation/run'], 'its file is never asked for');
   assert.ok(texts(container).includes(DELETED));
+  ui.clear();
+});
+
+test('a restored Chat batch shows only the outputs still present, with their original indices', async () => {
+  const container = new Element();
+  const ui = setupGenerationUI({
+    node: (...args) => new Element(...args),
+    openOutput() {},
+    api: async () => Response.json({
+      id: 'run', conversationId: 'conversation', provider: 'native', workflowName: 'Batch', parameters: {},
+      outputs: [
+        { gone: true },
+        { take: 123, originalUrl: '/media/generated/kept' },
+        { removed: true },
+      ],
+    }),
+  });
+  const card = ui.restore(container, 'conversation', 'run');
+  await card.load('conversation', 'run');
+  assert.equal(card.finished, true);
+  assert.equal(container.children.length, 1);
+  assert.ok(texts(container).some(text => /123/.test(text)));
   ui.clear();
 });

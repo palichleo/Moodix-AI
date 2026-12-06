@@ -869,6 +869,18 @@ test('a series made in the Studio or with a remote chat model keeps its hand-bac
   assert.deepEqual([remote.order, remote.rt.owed], [['run', 'keep', 'run', 'keep'], null]);
 });
 
+test('each image in a Studio series keeps its manual workflow permissions', async () => {
+  const { rt, ask } = seriesFixture();
+  const prepare = rt.catalog.prepare.bind(rt.catalog);
+  rt.catalog.prepare = (workflow, args, options) => {
+    assert.equal(options.byHand, true);
+    return prepare(workflow, args, options);
+  };
+  const first = await ask(2, { byHand: true });
+  const second = await rt.next({ series: first.series.id });
+  assert.equal(second.series.index, 2);
+});
+
 test('a failed creation made again by itself is no longer an image of its series', async () => {
   let runs = 0;
   const { rt, order, ask, make } = seriesFixture({

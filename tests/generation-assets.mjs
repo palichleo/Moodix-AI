@@ -232,3 +232,16 @@ test('a LoRA is never stood for by another: by its id, by its name, or it is mis
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('registering an asset keeps raw entries for unavailable families', async () => {
+  await fixture(async (directory, assets) => {
+    const path = join(directory, 'weights.safetensors');
+    await weights(path, { 'model.embed_tokens.weight': encoderTensor });
+    const skipped = { id: 'other', family: 'gone', path, kind: 'textEncoder' };
+    await writeFile(assets.file, JSON.stringify({ schemaVersion: 1, assets: [skipped] }));
+    assert.deepEqual(await assets.list(), []);
+    await assets.register({ id: 'encoder', path, kind: 'textEncoder', family: 'krea2' });
+    assert.deepEqual((await assets.list()).map(asset => asset.id), ['encoder']);
+    assert.deepEqual(JSON.parse(await readFile(assets.file, 'utf8')).assets.find(item => item.id === 'other'), skipped);
+  });
+});

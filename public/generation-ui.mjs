@@ -985,7 +985,8 @@ export function setupGenerationUI({
             for (const target of tiles) if (target.open) target.open.disabled = true;
             return fail(DELETED);
           }
-          for (const [index] of response.outputs.entries()) image({ record: response, index });
+          for (const [index, output] of response.outputs.entries())
+            if (!output.gone && !output.removed) image({ record: response, index });
           finish({ record: response });
         } catch (error) {
           if (!disposed) fail('Original indisponible : ' + error.message);

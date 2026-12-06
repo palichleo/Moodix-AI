@@ -399,3 +399,23 @@ test('a file of keys that cannot be read is not written again with one key (the 
   );
   assert.equal(await readFile(join(data, 'remote-llm-keys.json'), 'utf8'), '{"broken"');
 });
+
+test('connection writes preserve unreadable settings and skipped connections', async t => {
+  const data = await folder(t), remotes = new RemoteModels(data);
+  const file = join(data, 'remote-llms.json');
+  const input = { name: 'Example', preset: 'custom', baseUrl: 'https://example.com/v1', model: 'model' };
+  await writeFile(file, '{"connections":');
+  await assert.rejects(remotes.save(input), /ne se lit pas/);
+  await assert.rejects(remotes.setActive(null), /ne se lit pas/);
+  assert.equal(await readFile(file, 'utf8'), '{"connections":');
+
+  const skipped = { ...input, id: randomUUID(), baseUrl: 'http://example.com/v1' };
+  await writeFile(file, JSON.stringify({ active: skipped.id, connections: [skipped] }));
+  const saved = await remotes.save(input);
+  const read = async () => JSON.parse(await readFile(file, 'utf8'));
+  assert.equal((await read()).active, skipped.id);
+  await remotes.remove(saved.id);
+  assert.deepEqual((await read()).connections, [skipped]);
+  await remotes.setActive(null);
+  assert.deepEqual((await read()).connections, [skipped]);
+});

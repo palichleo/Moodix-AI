@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { createApplication } from '../server.mjs';
 import { Gallery } from '../lib/gallery.mjs';
-import { writeZip, zipLength, zipNames } from '../lib/takes-zip.mjs';
+import { sendZip, writeZip, zipLength, zipNames } from '../lib/takes-zip.mjs';
 
 /** The files of a ZIP as its central directory says them, each read at its local header and checked by its CRC. */
 function unzip(bytes) {
@@ -121,4 +122,19 @@ test('(0.6.623) POST /api/takes/zip: one archive of the takes chosen, at an addr
   assert.equal((await fetch(app.url + url.replace(/key=.*/, 'key=' + '0'.repeat(64)))).status, 401);
   const none = await call('takes/zip', { takes: [{ conversationId: talk, id: randomUUID(), index: 0 }] });
   assert.deepEqual([none.status, (await none.json()).error], [404, 'Aucun fichier à télécharger.']);
+});
+
+test('a disconnected ZIP response releases its backpressure wait', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'moodix-zip-close-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const path = join(folder, 'image.png');
+  await writeFile(path, 'image');
+  const response = new EventEmitter();
+  response.write = () => {
+    queueMicrotask(() => response.emit('close'));
+    return false;
+  };
+  await assert.rejects(sendZip(response, [{ name: 'image.png', path, size: 5 }]), { name: 'AbortError' });
+  assert.equal(response.listenerCount('drain'), 0);
+  assert.equal(response.listenerCount('close'), 0);
 });

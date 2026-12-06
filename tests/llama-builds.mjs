@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -886,4 +886,21 @@ test('an NVIDIA card is seen without nvidia-smi, and CUDA tried, the newest firs
     readText: async () => '0x10de\n',
   });
   assert.deepEqual(linux.gpus, [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 3060', computeCap: 8.6, cuda: [12, 8] }]);
+});
+
+test('a failed device probe cannot delete the build already in use', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'llama-build-in-use-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { fetchImpl } = github({ 'llama-b12110-bin-ubuntu-vulkan-x64.tar.gz': Buffer.from('build') });
+  const folder = join(root, 'b12110-vulkan');
+  await mkdir(folder);
+  const engine = join(folder, 'llama-server');
+  await writeFile(engine, 'installed');
+  const builds = new LlamaBuilds({
+    root, fetchImpl, platform: 'linux', arch: 'x64',
+    detect: async () => ({ platform: 'linux', arch: 'x64', gpus: [{ vendor: 'amd', name: 'GPU' }] }),
+    run: async () => ({ code: 1, output: 'device unavailable' }),
+  });
+  await assert.rejects(builds.install({ inUse: engine }), /Aucune version.*le programme ne démarre pas/);
+  assert.equal(await readFile(engine, 'utf8'), 'installed');
 });

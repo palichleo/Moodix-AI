@@ -1110,3 +1110,16 @@ test('the settings kept for a version come with the file that stands for another
   await versions.forget('c');
   assert.deepEqual(Object.keys(JSON.parse(await readFile(statePath, 'utf8'))), ['schemaVersion', 'used', 'added'], 'none kept: none written');
 });
+
+test('concurrent version choices keep all independent changes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'moodix-version-race-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const versions = new ModelVersions({ statePath: join(root, 'state.json'), assets: {} });
+  await Promise.all([
+    versions.offer('wf', 'a', true),
+    versions.offer('wf', 'b', false),
+    versions.keep('wf', 'b', { parameters: { steps: 12 } }),
+  ]);
+  assert.deepEqual(await versions.offeredOf('wf'), { a: true, b: false });
+  assert.deepEqual((await versions.keptOf('wf', 'b')).parameters, { steps: 12 });
+});

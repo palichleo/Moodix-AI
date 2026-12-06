@@ -275,10 +275,10 @@ test('(0.6.506) the room the engine takes once prepared is read first, with the 
     // What every download leaves free on a disk.
     margin = 2 * GIB,
     engine = Object.assign(engineOf(), { room }),
-    free = { bytes: room + margin + MODEL.length - 1 },
+    free = { bytes: room + margin + MODEL.length + VOCAB.length - 1 },
     f = await fixture(t, { engine, statfs: async () => ({ bavail: free.bytes, bsize: 1 }), deviceOf: async () => 7 });
   engine.folder = join(f.root, 'runtime');
-  // One disk: the engine counted with the files of the first folder, in the sentence of any lack of room.
+  // One disk: the engine counted with the files of both folders, in the sentence of any lack of room.
   await assert.rejects(f.downloads.start(f.workflow), {
     status: 507,
     message:
@@ -1183,4 +1183,36 @@ test('(0.6.506) a tokenizer already at its root, or a folder of another content,
   const [here, there] = [await f.tree(f.folder), await f.tree(join(f.root, 'ComfyUI'))];
   assert.deepEqual(await f.downloads.repairNested(f.owners), { mended: [], failed: [] });
   assert.deepEqual([await f.tree(f.folder), await f.tree(join(f.root, 'ComfyUI'))], [here, there]);
+});
+
+test('space for model files and their tokenizer is cumulative on the same disk', async t => {
+  const { downloads, workflow, requests } = await fixture(t, { free: 2 * 1024 ** 3 + MODEL.length });
+  await assert.rejects(downloads.start(workflow), { status: 507 });
+  assert.deepEqual(requests, []);
+});
+
+test('a gated folder asks for the hash at the file path in its repository', async t => {
+  const { downloads, workflow, finish } = await fixture(t, {
+    catalog: {
+      tokenizer: {
+        folder: true, repo: 'Org/Tokenizer', revision: 'def', subfolder: 'tokenizer',
+        gated: true, size: VOCAB.length, files: [{ path: 'vocab.json', size: VOCAB.length }],
+      },
+    },
+  });
+  delete workflow.components.model;
+  await downloads.setToken('hf_example');
+  const calls = [];
+  downloads.fetchImpl = async (url, options) => {
+    calls.push(url);
+    if (options.method === 'POST') {
+      assert.deepEqual(JSON.parse(options.body).paths, ['tokenizer/vocab.json']);
+      return Response.json([{ lfs: { oid: sha(VOCAB) } }]);
+    }
+    return new Response(VOCAB);
+  };
+  await downloads.start(workflow);
+  assert.equal((await finish()).state, 'done');
+  assert.match(calls[0], /paths-info\/def$/);
+  assert.match(calls[1], /resolve\/def\/tokenizer\/vocab\.json$/);
 });

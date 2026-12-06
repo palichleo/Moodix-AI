@@ -338,3 +338,18 @@ test('(0.6.843) « Faire sa planche », the main button of the sheet of a charac
   const rules = css.slice(css.indexOf('#bobine-view .cast-card-sheet {'), css.indexOf('#bobine-view .cast-card-picture {'));
   assert.ok(rules.includes('max-width: calc(100% - 10px);') && !/translate/.test(rules));
 });
+
+test('a cast member that fails validation survives editing and moving the cast', async t => {
+  const dir = await folder();
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const distribution = new Distribution({ dir });
+  const skipped = { ...mia, aliases: Array.from({ length: 9 }, (_, i) => 'Alias ' + i) };
+  const source = join(dir, P + '.json');
+  await writeFile(source, JSON.stringify({ schemaVersion: 1, members: [skipped] }));
+  const member = await distribution.save(P, { ...leon, id: undefined });
+  assert.deepEqual((await distribution.read(P)).members.map(item => item.id), [member.id]);
+  await distribution.remove(P, member.id);
+  await distribution.moveProject(P, 'inbox');
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'inbox.json'), 'utf8')).members, [skipped]);
+  await assert.rejects(readFile(source), { code: 'ENOENT' });
+});

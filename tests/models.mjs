@@ -26,6 +26,7 @@ test('organized folders detect LLMs and matching vision folders without treating
   for (const folder of ['checkpoints', 'LoRa', 'VAE', 'vision']) await mkdir(join(models, folder));
   await gguf(join(models, 'LLMs', 'New model'), 'main.gguf');
   const projector = await gguf(join(models, 'vision', 'New model'), 'mmproj.gguf');
+  await gguf(join(models, 'vision', 'New model'), 'mmproj.gguf.part');
   await gguf(join(models, 'Legacy model'), 'main.gguf');
   await writeFile(join(models, 'VAE', 'vae.safetensors'), 'test');
   const result = await library.scan();
@@ -43,6 +44,7 @@ test('scan assigns mmproj regardless of order, derives names from folders and re
   const { models, library } = await fixture(t);
   await gguf(join(models, 'My vision model'), 'z.gguf');
   await gguf(join(models, 'My vision model'), 'a.MMProj.gguf');
+  await gguf(join(models, 'My vision model'), 'a.MMProj.gguf.part');
   await gguf(join(models, 'Text only'), 'model.gguf');
   await gguf(join(models, 'Ambiguous'), 'a.gguf');
   await gguf(join(models, 'Ambiguous'), 'b.gguf');

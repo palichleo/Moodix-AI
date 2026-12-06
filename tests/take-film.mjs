@@ -203,6 +203,8 @@ test('(0.6.459, Bobine Pro, B01) the server reads the film of a take once, when 
 test('(0.6.459) a take whose film cannot be read says so, and the next one is read all the same', async t => {
   const data = await folder(t);
   await mkdir(join(data, 'output'), { recursive: true });
+  const disappearing = join(data, 'output', 'absent.mp4');
+  await writeFile(disappearing, 'media');
   await writeFile(join(data, 'output', 'clip.mp4'), 'media');
   const gallery = new Gallery({ historyDir: join(data, 'history') });
   for (const [id, filename] of [
@@ -235,8 +237,13 @@ test('(0.6.459) a take whose film cannot be read says so, and the next one is re
   });
   t.after(() => app.close());
   const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json();
-  const listed = await (await fetch(app.url + '/api/gallery/' + conversation + '?images=0', { headers: { Authorization: 'Bearer ' + token } })).json();
+  const list = async () => (await fetch(app.url + '/api/gallery/' + conversation + '?images=0', { headers: { Authorization: 'Bearer ' + token } })).json();
+  const listed = await list();
   const urlOf = id => listed.runs.find(run => run.id === id).outputs[0].filmUrl;
+  await rm(disappearing);
+  const missing = (await list()).runs.find(run => run.id === video).outputs[0];
+  assert.equal(missing.gone, true);
+  assert.equal(missing.filmUrl, undefined);
   const gone = await fetch(app.url + urlOf(video));
   assert.ok(gone.status >= 400, String(gone.status));
   assert.equal(reads, 0, 'its file is not there: nothing to read');

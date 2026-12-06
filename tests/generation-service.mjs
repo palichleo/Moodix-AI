@@ -975,3 +975,19 @@ test('a downloaded file the engine does not read is converted by the engine’s 
   await assert.rejects(bare.convertModel('a', 'b'), /moteur de génération, qui n’est pas encore installé/);
   assert.equal(calls.length, 2);
 });
+
+test('a rejected legacy configuration is retained as is, even with a tokenizer to migrate', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'moodix-generation-invalid-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dataDir = join(root, 'data');
+  await mkdir(dataDir);
+  const path = join(dataDir, 'generation.json');
+  const bytes = JSON.stringify({ tokenizerPath: '', autoAllow: 'yes', modelsDir: join(root, 'other') });
+  await writeFile(path, bytes);
+  const service = await new GenerationService({
+    root, dataDir, workflowDir: join(root, 'workflows'), outputDir: join(root, 'output'),
+  }).init();
+  t.after(() => service.close());
+  assert.match(service.warning, /Configuration de génération illisible/);
+  assert.equal(await readFile(path, 'utf8'), bytes);
+});

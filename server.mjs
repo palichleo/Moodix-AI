@@ -70,7 +70,7 @@ import { setupView } from './lib/first-launch.mjs';
 import { SystemLive } from './lib/system-live.mjs';
 import { generatedMedia } from './lib/generated-media.mjs';
 import { waveLevels } from './lib/wave-levels.mjs';
-import { ZIP_FILES, ZIP_LIMIT, writeZip, zipLength, zipNames } from './lib/takes-zip.mjs';
+import { ZIP_FILES, ZIP_LIMIT, sendZip, zipLength, zipNames } from './lib/takes-zip.mjs';
 import { outputPresence } from './lib/output-presence.mjs';
 import { ProgressHistory } from './lib/generation-progress.mjs';
 import { StudioPresets } from './lib/studio-presets.mjs';
@@ -1034,14 +1034,14 @@ export async function createApplication({
    * records stay as they are.
    */
   const presence = () => outputPresence(outputDir);
+  const marked = (run, read) => {
+    const outputs = run.outputs.map((output, index) => read.gone(run, index) ? { ...output, gone: true } : output);
+    return { ...run, outputs, ...(outputs.length && outputs.every(output => output.gone) ? { gone: true } : {}) };
+  };
   const shown = async runs => {
     const read = await presence();
-    return runs.map(run => ({
-      ...run,
-      outputs: run.outputs.map((output, index) => read.gone(run, index) ? { ...output, gone: true } : output),
-    })).filter(run => run.outputs.some(output => !output.gone));
+    return runs.map(run => marked(run, read)).filter(run => run.outputs.some(output => !output.gone));
   };
-  const marked = (run, read) => (read.gone(run) ? { ...run, gone: true } : run);
   /**
    * (0.6.284) The chat model held for a request of its own, outside a conversation (the wand, the words of a
    * plan, the plan of a bobine): refused while a generation has the card, while it is not ready or answers
@@ -1754,12 +1754,11 @@ export async function createApplication({
         });
         if (req.method === 'HEAD') return res.end();
         try {
-          const sent = bytes => new Promise(resolve => (res.write(bytes) ? resolve() : res.once('drain', resolve)));
-          await writeZip(kept.files, sent);
+          await sendZip(res, kept.files);
           res.end();
         } catch (error) {
           // (Half sent: cut, the browser says the download failed.)
-          console.error('Archive des prises :', error.message);
+          if (error.name !== 'AbortError') console.error('Archive des prises :', error.message);
           res.destroy();
         }
         return;

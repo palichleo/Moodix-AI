@@ -113,3 +113,14 @@ test('préférences, réglages des Paramètres et configuration du modèle : ré
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test('a numeric Studio preset is retained at the capacity limit', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'moodix-numeric-preset-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const presets = new StudioPresets(join(folder, 'presets.json'), 2);
+  const value = { seed: '32' };
+  await presets.save('42', value);
+  await presets.save('newer', value);
+  assert.equal((await presets.save('123', value)).seed, '32');
+  assert.deepEqual(Object.keys(await presets.all()).sort(), ['123', 'newer']);
+});

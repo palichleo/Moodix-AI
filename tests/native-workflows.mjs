@@ -778,3 +778,19 @@ test('definitions(): the workflows as list() reads them, no file checked; the sa
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('a damaged workflow state prevents saves, resets and unhiding', async () => {
+  await withCatalog(async (_, directory) => {
+    const builtin = join(directory, 'builtin');
+    const statePath = join(directory, 'state.json');
+    await mkdir(builtin);
+    await writeFile(join(builtin, 'portrait.json'), JSON.stringify(fixture()));
+    const catalog = new NativeWorkflowCatalog(join(directory, 'own'), { builtin, statePath, assets });
+    const copy = await catalog.save({ ...fixture(), name: 'Custom name' });
+    await writeFile(statePath, '{"basedOn":');
+    for (const action of [() => catalog.save(fixture()), () => catalog.reset(copy.id), () => catalog.unhide()])
+      await assert.rejects(action, /état des workflows/);
+    assert.equal(await readFile(statePath, 'utf8'), '{"basedOn":');
+    assert.equal((await catalog.read(copy.id)).name, copy.name);
+  });
+});
