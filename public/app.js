@@ -7757,16 +7757,6 @@ function chatSent() {
   centreChat();
   watchChatCentring();
 }
-/** Opened on a conversation already begun: centred at once, without a glide from the middle. */
-function centreOpenedChat() {
-  const panel = $('chat-panel');
-  panel.style.transition = 'none';
-  document.body.dataset.chatSent = 'true';
-  centreChat();
-  void panel.offsetHeight;
-  panel.style.removeProperty('transition');
-  watchChatCentring();
-}
 /** Centred again as the answer grows or the window changes size. */
 function watchChatCentring() {
   if (chatCentring || typeof ResizeObserver !== 'function') return;

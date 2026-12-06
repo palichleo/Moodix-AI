@@ -427,7 +427,6 @@ export function setupMontage({
     // being done; the menu of « Exporter » open; the bobine to open when those of the project are read.
     archivedKey = null,
     archiving = false,
-    exportMenu = null,
     // (0.6.210) The small list open on a piece of a line of « À créer », or on its « + »:
     // { id, kind: 'add' | 'start' | 'end', menu, anchor, beside }, or null.
     pieceMenu = null,
@@ -1723,8 +1722,6 @@ export function setupMontage({
   }
   function fil() {
     if (!filRoot) return;
-    // (Its menu goes with the button it opens from.)
-    closeExport();
     const parts = [node('span', 'thread-slash bobine-slash', '/')];
     if (asking?.kind === 'rename') {
       const name = node('input', 'bobine-name');
@@ -1818,74 +1815,6 @@ export function setupMontage({
       go.disabled = exporting || !montage.plans.length || busy();
       go.title = montage.plans.length ? 'Exporter la bobine' : 'Posez au moins une prise pour exporter';
     }
-  }
-  /**
-   * (0.6.154, captures 90 et 91) The menu of « Exporter », of dark glass: « Un seul fichier » (the film in
-   * VIDEO, a take of the project; greyed while takes are to create, why under the pointer) and « Un fichier
-   * par prise » (the takes made, in BOBINES). Échap or a click beside closes it.
-   */
-  function toggleExport() {
-    if (exportMenu) return closeExport({ refocus: true });
-    if (!live.export || live.export.disabled) return;
-    // (0.6.210) One list open at a time on the page.
-    closePieces();
-    const menu = node('div', 'glass-menu bobine-export-menu'),
-      waiting = todoPlans(montage).length,
-      made = montage.plans.filter(plan => !isTodo(plan)).length,
-      item = (name, where, why, act) => {
-        const choice = node('button', 'glass-menu-item bobine-export-item' + (why ? ' is-off' : ''));
-        choice.type = 'button';
-        choice.setAttribute('role', 'menuitem');
-        choice.append(node('span', 'bobine-export-name', name), node('span', 'bobine-export-where', where));
-        if (why) {
-          choice.setAttribute('aria-disabled', 'true');
-          choice.dataset.tip = why;
-          // (0.6.155) At its left: above, it hid « Enregistrer ».
-          choice.dataset.tipSide = 'left';
-        }
-        choice.onclick = () => {
-          if (why) return;
-          closeExport();
-          void act();
-        };
-        return choice;
-      };
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Exporter la bobine');
-    const all = [
-      item('Un seul fichier', `video / ${montage.name}.mp4`, waiting ? `${plural(waiting, 'prise est encore', 'prises sont encore')} à créer` : '', exportFilm),
-      item('Un fichier par prise', `bobines / ${folderName(montage.name)} / ${numbered(made)}`, made ? '' : 'Aucune prise n’est encore créée', exportTakes),
-    ];
-    menu.append(...all);
-    const choices = () => all.filter(choice => choice.getAttribute('aria-disabled') !== 'true');
-    menu.onkeydown = event => {
-      const list = choices(),
-        at = list.indexOf(page?.document?.activeElement);
-      if (event.key === 'Escape') {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        closeExport({ refocus: true });
-      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault?.();
-        list[(at + (event.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus?.();
-      } else if (event.key === 'Tab') closeExport();
-    };
-    exportMenu = { menu, beside: event => !menu.contains?.(event.target) && !live.export?.contains?.(event.target) && closeExport() };
-    filRoot.append(menu);
-    openPopup(menu, live.export, { align: 'end' });
-    live.export.setAttribute('aria-expanded', 'true');
-    page?.addEventListener?.('pointerdown', exportMenu.beside, true);
-    choices()[0]?.focus?.();
-  }
-  function closeExport({ refocus = false } = {}) {
-    if (!exportMenu) return;
-    const { menu, beside } = exportMenu;
-    exportMenu = null;
-    page?.removeEventListener?.('pointerdown', beside, true);
-    closePopup(menu);
-    menu.remove?.();
-    live.export?.setAttribute('aria-expanded', 'false');
-    if (refocus) live.export?.focus?.();
   }
 
   // The blocks -------------------------------------------------------------------------------------
@@ -2791,7 +2720,6 @@ export function setupMontage({
    * and draws the list again.
    */
   function openPieces(plan, kind, anchor, menu, items, { align = 'start' } = {}) {
-    closeExport();
     closePieces();
     menu.onkeydown = event => {
       const at = items.indexOf(page?.document?.activeElement),
@@ -6318,7 +6246,6 @@ export function setupMontage({
       page?.removeEventListener?.('resize', onResize);
       if (resized !== null) timers.clear(resized);
       resized = null;
-      closeExport();
       closePieces();
       enriched?.abort();
       enrichingId = null;

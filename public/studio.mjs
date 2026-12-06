@@ -3907,59 +3907,6 @@ export function setupStudio({
       notice(error.message);
     }
   }
-  /** Bloc Modèle: the model chosen (a list when there are several), its own block. */
-  function modelBlock(workflow, list) {
-    const block = node('div', 'studio-set-block studio-set-model');
-    // A clip made here is continued with the model that made it, never chosen; one of the disk has
-    // none of its own: its model is chosen like that of a new video.
-    if (list.length > 1 && (!extending || !extending.workflowId)) {
-      const model = select(
-        list.map(item => [
-          item.id,
-          item.name +
-            // (0.6.479) Its files all here on a new installation, the engine alone to fetch: it is on this computer.
-            (item.missing
-              ? engineOnly(item.missing)
-                ? ' · il manque le moteur'
-                : ' · pas sur cet ordinateur'
-              : item.unavailable
-                ? ' · indisponible'
-                : ''),
-        ]),
-        workflow.id,
-        choose,
-      );
-      // Greyed, with its reason under the list (unavailableNote): never left out unexplained.
-      list.forEach((item, index) => {
-        // (0.6.480) Not on this computer: chosen all the same, to be downloaded (« Télécharger » in the place of
-        // « Générer »), its size in its bubble; its name alone on the face of the list (glass-menu.mjs), in amber.
-        if (item.missing) {
-          const option = model.children[index];
-          // (0.6.479) With the engine of a new installation, as its button says it (missingSize).
-          option.title = missingSize(item) + ' à télécharger';
-          option.dataset.face = item.name;
-        } else if (item.unavailable) Object.assign(model.children[index], { disabled: true, title: item.unavailable });
-      });
-      model.className = 'studio-model-pick' + (workflow.missing ? ' is-absent' : '');
-      model.title = workflow.description || workflow.name;
-      model.disabled = answering() || locked();
-      if (answering()) model.title = 'Modèle choisi par Moodix AI pour cette proposition';
-      model.setAttribute('aria-label', mode === 'audio' ? 'Type' : 'Modèle');
-      aiTarget(model, 'model');
-      block.append(model);
-    } else {
-      const name = node('span', 'studio-model-name', workflow.name);
-      name.title = workflow.description || workflow.name;
-      // (0.6.480) Not on this computer: in amber, as in the list.
-      if (workflow.missing) name.className += ' is-absent';
-      else if (workflow.unavailable) name.classList.add('is-unavailable');
-      block.append(name);
-    }
-    // Not for a continuation: what it would keep would never come back (a clip is continued with
-    // the model that made it, never chosen).
-    if (!extending) block.append(saveButtonFor(workflow));
-    return block;
-  }
   /**
    * Why the model in hand cannot be used on this computer (no NVIDIA card for a model that computes on
    * one); null when it can. (0.6.200) Its reason alone: the others, greyed in the list, say theirs in their
@@ -4778,7 +4725,7 @@ export function setupStudio({
     animated = look.animated ?? null;
     tries = Math.min(TRIES.at(-1), Math.max(1, entry.tries || 1));
     triesIn = mode;
-    formatsOpen = sizesOpen = addOpen = triesOpen = cameraMenu = false;
+    formatsOpen = sizesOpen = addOpen = cameraMenu = false;
     pieceOpen = null;
     queue.remove(entry.id);
     failure = entry.reason || '';
@@ -5407,118 +5354,6 @@ export function setupStudio({
     return at < 0 ? null : runs.length - at;
   }
 
-  /** The formats under the preview: 1:1, 16:9, 9:16, and « ··· » for all of them. */
-  function formatChips(workflow, frame) {
-    const draft = drafts[mode],
-      wrap = node('div', 'studio-formats-wrap'),
-      row = aiTarget(node('div', 'studio-formats'), 'ratio'),
-      available = sizing(workflow).formats.map(format => format.id),
-      { main, extra } = shownFormats(available, draft.format),
-      menu = node('div', 'studio-format-menu');
-    row.setAttribute('role', 'radiogroup');
-    row.setAttribute('aria-label', 'Format');
-    // (0.6.256, capture A07) After « Animer », the format is the one of its picture: greyed, why said (greyable: it
-    // still answers the pointer with its bubble).
-    const held = mode === 'video' && animatedStart() ? 'Le format suit l’image de début.' : '';
-    const pick = id => {
-      // (0.6.320) Nor while a creation runs, whatever is still on screen (its choices are greyed, see below).
-      if (held || locked()) return;
-      // (0.6.518) The resolution stays (maquette « format et résolution », 30/11): the named one chosen by hand, its
-      // size in the new format; a size of « ··· » chosen by hand keeps its points. It gave back the size the model
-      // starts from: 1920 × 1088, then 9:16, gave 448 × 768. Nothing chosen by hand: as before, the size of the list
-      // nearest the model's own (sizing; 512 × 288 for LTX 2.5 in 16:9, whatever the size in hand).
-      const kept = draft.resolution,
-        own = !kept && draft.sized && draft.sized === draft.size ? draft.size.split('x').map(Number) : null,
-        near = own ? sizeChoices(workflow, id, own[0] * own[1]).nearest : null,
-        size = near ? sizeKey(near) : null;
-      Object.assign(draft, { format: id, size, formatChosen: true, resolution: kept, sized: size });
-      formatsOpen = false;
-      // The chips and the sizes change with the format (another one may take the place of « ··· »).
-      render();
-    };
-    for (const id of main) {
-      const format = FORMATS.find(item => item.id === id),
-        chip = held ? greyable(button('studio-format', id, () => pick(id))) : button('studio-format', id, () => pick(id));
-      chip.title = held || format.label;
-      chip.setAttribute('role', 'radio');
-      chip.setAttribute('aria-checked', String(id === draft.format));
-      chip.disabled = locked() || Boolean(held);
-      row.append(chip);
-    }
-    // Never cut by its panel (16/11): shown above the page, on the side that has room (glass-menu.mjs).
-    const more = button('studio-format is-more' + (extra ? ' is-on' : ''), extra ? extra + ' ···' : '···', () => {
-      if (held) return;
-      formatsOpen = !formatsOpen;
-      // (0.6.518) One list open at a time: that of the sizes closes for it.
-      if (formatsOpen && sizesOpen) closeSizes();
-      if (formatsOpen) openPopup(menu, more);
-      else closePopup(menu);
-      more.setAttribute('aria-expanded', String(formatsOpen));
-    });
-    more.setAttribute('aria-label', extra ? `Format ${extra} · tous les formats` : 'Tous les formats');
-    more.setAttribute('aria-expanded', String(formatsOpen));
-    if (held) {
-      greyable(more);
-      more.title = held;
-    }
-    more.disabled = locked() || Boolean(held);
-    if (extra) {
-      more.setAttribute('role', 'radio');
-      more.setAttribute('aria-checked', 'true');
-    }
-    row.append(more);
-    menu.setAttribute('role', 'group');
-    menu.setAttribute('aria-label', 'Tous les formats');
-    menu.hidden = !formatsOpen;
-    for (const id of available) {
-      const choice = button('', id, () => pick(id));
-      choice.title = FORMATS.find(item => item.id === id).label;
-      choice.setAttribute('aria-pressed', String(id === draft.format));
-      // (0.6.320) Greyed as the chips while a creation runs: the menu opened before Ctrl+Entrée stays open, and its
-      // 4:3 changed the frame of the take being made.
-      choice.disabled = locked();
-      menu.append(choice);
-    }
-    wrap.append(row, menu);
-    // Left open while the Studio is drawn again: shown once it is on the page.
-    if (formatsOpen) globalThis.queueMicrotask?.(() => menu.isConnected && formatsOpen && openPopup(menu, more));
-    return wrap;
-  }
-  /**
-   * (0.6.518) The formats of a continuation: the chips of formatChips, all greyed (greyable: they still answer the
-   * pointer with their bubble), the format of its clip marked, nothing opened.
-   */
-  function keptFormats(workflow) {
-    const clip = clipSize(),
-      wrap = node('div', 'studio-formats-wrap'),
-      row = node('div', 'studio-formats'),
-      chosen = clip.width > 0 && clip.height > 0 ? nearestFormat(clip.width, clip.height)?.id : null,
-      { main, extra } = shownFormats(FORMATS.map(format => format.id), chosen),
-      why = keptShape(workflow);
-    row.setAttribute('role', 'radiogroup');
-    row.setAttribute('aria-label', 'Format');
-    for (const id of main) {
-      const chip = greyable(button('studio-format', id, () => {}));
-      chip.title = why;
-      chip.setAttribute('role', 'radio');
-      chip.setAttribute('aria-checked', String(id === chosen));
-      chip.disabled = true;
-      row.append(chip);
-    }
-    const more = greyable(
-      button('studio-format is-more' + (extra ? ' is-on' : ''), extra ? extra + ' ···' : '···', () => {}),
-    );
-    more.setAttribute('aria-label', extra ? `Format ${extra}` : 'Tous les formats');
-    if (extra) {
-      more.setAttribute('role', 'radio');
-      more.setAttribute('aria-checked', 'true');
-    }
-    more.title = why;
-    more.disabled = true;
-    row.append(more);
-    wrap.append(row);
-    return wrap;
-  }
 
   // ------------------------------------------------------------------ LoRA of the workflow
   /** Whether the strength of a LoRA of the workflow is left to whoever asks (a range) or fixed there. */
@@ -6265,7 +6100,6 @@ export function setupStudio({
   // Studio », a conversation opened whose last take is of another kind, a take of the Chat shown, not only the tabs.
   // `seriesStopped`: « Arrêter » pressed between two takes of a series, when nothing is being made to stop.
   let tries = 1,
-    triesOpen = false,
     triesIn = null,
     seriesStopped = false;
   const TRIES = [1, 2, 3, 4];
@@ -6283,85 +6117,6 @@ export function setupStudio({
     if (finish) return FINISH[finish.verb].once;
     return answering() ? 'Une proposition de Moodix AI se génère une fois.' : cloudStudio.cloudTriesHeld(current());
   }
-  /**
-   * (0.6.253) « × 1 ⌄ », at the left of the glass of « Générer »: a fine grey ×, the count in Jost, its arrow.
-   * (0.6.254) Pressed, its list under it, opaque (#121116): × 1 to × 4, a check on the one chosen.
-   * (0.6.454) The number alone, without the × before it, in the button and in its list (27/11: « enleve le "x" devant
-   * le "x1", je veux juste le numero, c'est plus beau »).
-   */
-  function triesButton() {
-    const pick = greyable(node('button', 'studio-tries')),
-      menu = node('div', 'glass-menu studio-tries-menu'),
-      // (0.6.260) Greyed with why (triesHeld), at one: what « Générer » makes there.
-      held = triesHeld();
-    if (held) triesOpen = false;
-    pick.type = 'button';
-    pick.append(node('span', 'studio-tries-count', String(held ? 1 : tries)), icon('tries-down'));
-    pick.title = held || 'Essais : combien en faire d’un coup';
-    pick.setAttribute('aria-label', `Essais : ${held ? 1 : tries}`);
-    pick.setAttribute('aria-haspopup', 'menu');
-    pick.setAttribute('aria-expanded', String(triesOpen));
-    pick.disabled = Boolean(held);
-    const show = () => {
-      openPopup(menu, pick, { align: 'start' });
-      menu.querySelector?.('.glass-menu-item.is-on')?.focus?.();
-    };
-    pick.onclick = () => {
-      // Greyed, it answers with its reason in its bubble, as « Générer » does (pressGo).
-      if (pick.disabled) return void queueMicrotask(() => sayTip(pick));
-      // One list open at a time, as for « Ajouter » (0.6.204).
-      if (addOpen) closeAdd();
-      triesOpen = !triesOpen;
-      pick.setAttribute('aria-expanded', String(triesOpen));
-      if (triesOpen) show();
-      else closePopup(menu);
-    };
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Essais');
-    menu.hidden = !triesOpen;
-    for (const count of TRIES) {
-      const item = button('glass-menu-item' + (count === tries ? ' is-on' : ''), '', () => {
-        tries = count;
-        closeTries({ refocus: true });
-        render();
-      });
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(count === tries));
-      item.setAttribute('aria-label', count === 1 ? '1 essai' : `${count} essais`);
-      item.append(node('span', 'studio-tries-count', String(count)));
-      if (count === tries) item.append(icon('check'));
-      menu.append(item);
-    }
-    menu.onkeydown = event => {
-      const items = [...(menu.querySelectorAll?.('.glass-menu-item') ?? [])],
-        at = items.indexOf(document.activeElement),
-        to = { ArrowDown: at + 1, ArrowUp: at + items.length - 1, Home: 0, End: items.length - 1 }[event.key];
-      if (event.key === 'Tab') return closeTries();
-      if (event.key !== 'Escape' && to === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.key === 'Escape') closeTries({ refocus: true });
-      else items[to % items.length]?.focus?.();
-    };
-    // Left open while the Studio is drawn again: shown once it is on the page (as « Ajouter »).
-    if (triesOpen) globalThis.queueMicrotask?.(() => menu.isConnected && triesOpen && show());
-    return { pick, menu };
-  }
-  function closeTries({ refocus = false } = {}) {
-    triesOpen = false;
-    const pick = document.querySelector?.('#studio-view .studio-tries'),
-      menu = document.querySelector?.('#studio-view .studio-tries-menu');
-    if (menu) closePopup(menu);
-    pick?.setAttribute?.('aria-expanded', 'false');
-    if (refocus) pick?.focus?.();
-  }
-  document.addEventListener?.(
-    'pointerdown',
-    event => {
-      if (triesOpen && !event.target?.closest?.('.studio-tries, .studio-tries-menu')) closeTries();
-    },
-    true,
-  );
   /**
    * (0.6.254) The next try of a series: what the first asked, with a new seed. The seed the user named goes with
    * the first one only; a model that draws one by itself draws again; a seed « Fixe » of its model is replaced.
@@ -6730,11 +6485,8 @@ export function setupStudio({
       else if (asking) queue.tried(asking.id, series?.at ?? 1);
       else asking = queue.begin(requestEntry(wanted, series?.total ?? 1));
     }
-    // (0.6.260) A creation that begins: no « Arrêter » of a former series held for it, and the list of the tries
-    // closed (left open by Ctrl+Entrée, it opened again at the end of the take and took the focus).
+    // (0.6.260) A creation that begins: no « Arrêter » of a former series held for it.
     if (!again) seriesStopped = false;
-    // (0.6.466) Not by a take that follows another: the list is the user's, opened for the next request.
-    if (!follows) triesOpen = false;
     failure = '';
     billed = '';
     // (0.6.177, « studio ne suit pas exactement ce que fait bobine ») A take of the Bobine is followed here as
@@ -9827,7 +9579,7 @@ export function setupStudio({
     if (next !== mode) fetchError = '';
     mode = next;
     failure = '';
-    formatsOpen = sizesOpen = addOpen = triesOpen = cameraMenu = false;
+    formatsOpen = sizesOpen = addOpen = cameraMenu = false;
     pieceOpen = null;
     if (next !== 'video') extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
