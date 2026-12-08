@@ -234,10 +234,13 @@ export function nearestResolution(size, media = 'video') {
     if (stepNear(step, size) && (!best || stepDistance(step, size) < stepDistance(best, size))) best = step;
   return best?.id ?? null;
 }
-/** What a size is called: its step when it is one, else for a video its short side (« 576p »), for an image nothing. */
+/** A named step, the short side of a video, or the equivalent square size of an image. */
 export function sizeName(size, media = 'video', step = null) {
   if (step) return step;
-  return kindOf(media) === 'video' && size?.width > 0 && size?.height > 0 ? shortSide(size) + 'p' : '';
+  if (!(size?.width > 0 && size?.height > 0)) return '';
+  if (kindOf(media) === 'video') return shortSide(size) + 'p';
+  const kilo = Math.round(Math.sqrt(size.width * size.height) / 1024 * 100) / 100;
+  return String(kilo).replace('.', ',') + 'K';
 }
 /**
  * Every size of a format for a model, as « ··· » lists them (smallest first): those of the list, the size of each step

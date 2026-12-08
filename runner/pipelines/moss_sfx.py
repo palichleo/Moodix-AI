@@ -96,7 +96,7 @@ def generate(job, config, progress):
     index = json.loads((folder / 'model_index.json').read_text(encoding='utf-8'))
     sample_rate = int(index.get('sample_rate', SAMPLE_RATE))
     full_seconds = int(index.get('max_inference_seconds', FULL_SECONDS))
-    seconds = round(float(parameters['seconds']), 1)
+    seconds = float(parameters['seconds'])
     if seconds > full_seconds:
         raise ValueError(f'MOSS-SoundEffect produit {full_seconds} secondes au plus')
     device = 'cuda' if torch.cuda.is_available() else 'cpu'

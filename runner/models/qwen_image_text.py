@@ -180,7 +180,8 @@ def inputs(tokenizer, images, prompt, pictures=None):
     # (0.6.382) The marks of the template are no words of the user: written in a prompt, « <|image_pad|> » was
     # one pad more than the images, and the end of the prompt and of the template were lost with it (the rest
     # of the instruction, and the turn of the assistant the model answers from).
-    prompt = MARK.sub('', prompt)
+    while MARK.search(prompt):
+        prompt = MARK.sub('', prompt)
     text = TEMPLATE.format(''.join(PICTURE.format(index + 1) for index in range(len(images))) + prompt)
     found = {}
     if images:

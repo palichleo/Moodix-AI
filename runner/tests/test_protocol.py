@@ -13,6 +13,12 @@ from runner.protocol import serve
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_release_acknowledges_an_explicit_zero_ram_target(self):
+        from runner.engine import release
+
+        with patch('runner.engine.warm.whole', return_value=None):
+            self.assertEqual(release(keep_above=0), dict(released=True, allocatedGiB=0, freedRamGiB=0))
+
     def test_release_clears_pytorch_blas_workspace_before_ack(self):
         from runner.engine import release
 
@@ -113,15 +119,39 @@ class ProtocolTests(unittest.TestCase):
         torch, fractions = self._engine_torch()
         attempts = []
 
-        def attempt(*_):
-            attempts.append(fractions[-1])
-            if len(attempts) == 1:
-                raise torch.OutOfMemoryError('CUDA out of memory')
-            return 'video'
+        for kind, message in (
+            (torch.OutOfMemoryError, 'CUDA out of memory'),
+            (RuntimeError, 'Failed to create GPU mapping'),
+        ):
+            with self.subTest(message=message):
+                fractions.clear()
+                attempts.clear()
 
-        self.assertEqual(self._generate(torch, attempt), 'video')
-        self.assertEqual(attempts, [9 / 12, 'empty'])
-        self.assertEqual(fractions, [9 / 12, 1.0, 'empty'])
+                def attempt(*_):
+                    attempts.append(fractions[-1])
+                    if len(attempts) == 1:
+                        raise kind(message)
+                    return 'video'
+
+                self.assertEqual(self._generate(torch, attempt), 'video')
+                self.assertEqual(attempts, [9 / 12, 'empty'])
+                self.assertEqual(fractions, [9 / 12, 1.0, 'empty'])
+
+    def test_an_unwritable_new_error_log_cannot_erase_the_previous_one(self):
+        from runner.protocol import _log_failure
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / 'runner-errors.log'
+            config = {'cacheRoot': str(root / 'cache')}
+            log.write_text('earlier traceback', encoding='utf8')
+            with patch('runner.protocol.os.replace', side_effect=PermissionError('locked file')):
+                _log_failure(config, 'generate', ValueError('bad source'))
+            self.assertEqual(log.read_text(encoding='utf8'), 'earlier traceback')
+            self.assertEqual(list(root.glob('*.tmp')), [])
+            _log_failure(config, 'generate', ValueError('bad source'))
+            self.assertIn('earlier traceback', log.read_text(encoding='utf8'))
+            self.assertIn('bad source', log.read_text(encoding='utf8'))
 
     def test_other_failures_lift_the_ceiling_and_are_not_retried(self):
         torch, fractions = self._engine_torch()

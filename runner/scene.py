@@ -33,7 +33,7 @@ from pathlib import Path
 import shutil
 import time
 
-VERSION = '1'  # change it when what a scene holds changes
+VERSION = '2'  # change it when what a scene holds changes
 # What the camera is assumed to see of the long side of an image, in degrees (the fisherman's mock-up).
 LONG_SIDE_FOV = 63.0
 # The distance of the pivot (any: see above), what lies beyond FAR times it, and the sky.
@@ -134,14 +134,16 @@ def scene(d):
 
     height, width = d.shape
     d = d.astype(np.float64)
+    valid = np.isfinite(d) & (d > 0)
+    d[~valid] = 0
     long_tan = math.tan(math.radians(LONG_SIDE_FOV / 2))
     fov = math.degrees(2 * math.atan(long_tan * height / max(width, height)))
     top = np.percentile(d, 99)
-    sky = d < SKY * top
+    sky = ~valid | (d < SKY * top)
     r = max(4, width // 96)
     centre = d[height // 2 - r : height // 2 + r + 1, width // 2 - r : width // 2 + r + 1]
     centre = centre[centre > SKY * top]
-    centre_d = float(np.median(centre)) if centre.size else float(np.median(d[~sky])) if (~sky).any() else 1.0
+    centre_d = float(np.median(centre)) if centre.size else float(np.median(d[~sky])) if (~sky).any() else 0.0
     relative = np.where(sky, np.inf, centre_d / np.maximum(d, 1e-9))
     near = float(np.percentile(relative[~sky], 10)) if (~sky).any() else 1.0
     pivot = min(1.0, 3 * near)
@@ -199,9 +201,18 @@ def make_scene(params, config):
         seconds_scene=round(time.perf_counter() - depth_done, 2),
     )
     entry.mkdir(parents=True, exist_ok=True)
-    partial = entry / 'scene.f32.partial'
-    z.astype(np.float32).tofile(partial)
-    os.replace(partial, found)
-    about.write_text(json.dumps(info, indent=1), encoding='utf-8')
+    partial, notes = entry / 'scene.f32.partial', entry / 'scene.json.partial'
+    try:
+        notes.write_text(json.dumps(info, indent=1, allow_nan=False), encoding='utf-8')
+        z.tofile(partial)
+        os.replace(partial, found)
+        try:
+            os.replace(notes, about)
+        except OSError:
+            found.unlink(missing_ok=True)
+            raise
+    finally:
+        partial.unlink(missing_ok=True)
+        notes.unlink(missing_ok=True)
     _prune(folder, KEPT)
     return dict(scene=str(found), info=info, cached=False, seconds=round(time.perf_counter() - began, 2))

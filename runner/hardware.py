@@ -69,7 +69,7 @@ def card_gib(run=subprocess.run, platform=sys.platform):
             found = float(answer.stdout.split()[0]) / 1024
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         found = None
-    if run is subprocess.run:
+    if found is not None and run is subprocess.run:
         _found['gib'] = found
     return found
 

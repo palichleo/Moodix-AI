@@ -112,7 +112,9 @@ class Features:
         hidden = decoder.conv_in(hidden.permute(0, 2, 3, 4, 1))
         stages, upsamples = decoder.det_stages[:-1], decoder.upsamples[:-1]
         for place, (blocks, upsample) in enumerate(zip(stages, upsamples)):
-            mask = blocks[0].attn.build_block_mask(hidden)
+            mask = None
+            if not all(isinstance(block.attn.processor, NeighborhoodKernels) for block in blocks):
+                mask = blocks[0].attn.build_block_mask(hidden)
             for block in blocks:
                 hidden = block(hidden, mask)
             if place < len(stages) - 1:

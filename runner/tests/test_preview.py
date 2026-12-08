@@ -22,6 +22,17 @@ class PreviewTests(unittest.TestCase):
         red, green, blue = image.convert('RGB').getpixel((5, 3))
         self.assertGreater(min(red, green, blue), 180)
 
+    def test_a_closed_progress_pipe_stops_the_generation(self):
+        from unittest.mock import patch
+        from runner import preview
+
+        def disconnected(**data):
+            raise BrokenPipeError('server disconnected')
+
+        with patch.object(preview, 'picture', return_value={'data': 'jpeg'}):
+            with self.assertRaisesRegex(BrokenPipeError, 'server disconnected'):
+                preview.send(disconnected, None, lambda: None)
+
     def test_a_failed_preview_never_stops_the_generation(self):
         import torch
 

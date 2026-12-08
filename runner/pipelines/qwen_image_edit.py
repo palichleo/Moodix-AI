@@ -197,8 +197,11 @@ def _build(loaded, job, loras, budget, progress):
     loaded.taken = qwen_image.split(model)
     loaded.model = load_streamed(model, loaded.names, pool)
     changed = pool.applied()
+    once = {loaded.names[path + '.weight'][1].removeprefix(qwen_image.PREFIX) for path in loaded.taken}
     for index, item in enumerate(loras):
-        if not changed.get('lora' + str(index)):
+        name = 'lora' + str(index)
+        changed[name] = changed.get(name, 0) + len(once.intersection(pool.lora_layers(name)))
+        if not changed[name]:
             raise ValueError(
                 f'LoRA incompatible avec Qwen-Image-Edit : aucune de ses couches ne s’applique ({item["id"]})'
             )
@@ -428,6 +431,7 @@ def _generate(job, config, report, key, loras, holder):
     from runner import preview
     from runner.media import open_image, save_image
     from runner.models import qwen_image
+    from runner.models.ladder import short
     from runner.models.pool import require
     from runner.pipelines.ltx25 import memory
     from runner.pipelines.wan_scail2 import smaller
@@ -532,13 +536,13 @@ def _generate(job, config, report, key, loras, holder):
                         raise RuntimeError('Valeurs non finies : l’image n’est pas enregistrée.')
                     progress(stage='denoising', step=index + 1, total=len(sigmas) - 1)
                 latents = current
-            except torch.OutOfMemoryError:
-                if budget <= 0:
+            except RuntimeError as error:
+                if budget <= 0 or not short(error, torch):
                     raise
             if latents is None:
                 # Out of the handler, the failed attempt's tensors gone: the same image again with
                 # half the weights on the card, then none (runner.pipelines.wan22).
-                prepared = mods = prediction = None
+                prepared = mods = prediction = current = None
                 holder[0].drop()
                 loaded = holder[0] = None
                 # (0.6.273) Built anew below: not the model the last image left, whatever it was.

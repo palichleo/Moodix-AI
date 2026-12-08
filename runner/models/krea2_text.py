@@ -47,7 +47,7 @@ def stream_weights(model, load, device):
                 set_module_tensor_to_device(module, name, 'meta')
 
         module.register_forward_pre_hook(bring)
-        module.register_forward_hook(leave)
+        module.register_forward_hook(leave, always_call=True)
     for name, _ in list(model.named_buffers()):
         set_module_tensor_to_device(model, name, device)
     return model
@@ -57,7 +57,9 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
     # A prompt the model rewrites first is drawn each time: only a prompt taken as written is kept.
     kept = None
     if not plan['refine_enabled']:
-        kept = (_identity(files['encoder']), str(Path(tokenizer_path).resolve()), plan['prompt'])
+        from runner.models.conditioning import stamp
+
+        kept = (_identity(files['encoder']), repr(stamp(tokenizer_path)), plan['prompt'], str(dtype))
         if kept in KEPT:
             KEPT.move_to_end(kept)
             progress('prompt already encoded')

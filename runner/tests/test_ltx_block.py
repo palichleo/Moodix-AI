@@ -185,8 +185,8 @@ class FusedBlockTests(unittest.TestCase):
                 q, k, v = value(2000), value(2000), value(2000)
                 expected = original[1](q, k, v)
                 self.assertLess(relative(ltx25_block._attention(q.clone(), k, v), expected), 5e-3)
-                with self.assertRaises(torch.OutOfMemoryError):
-                    ltx25_block._attention(q, k, v, torch.zeros(1, 1, 1, 2000, device='cuda', dtype=torch.bfloat16))
+                mask = torch.zeros(1, 1, 1, 2000, device='cuda', dtype=torch.bfloat16)
+                self.assertLess(relative(ltx25_block._attention(q, k, v, mask), expected), 5e-3)
             self.assertEqual(calls, [2000, 2000])
         finally:
             ltx25_block.PIECE, ltx25_block._whole_attention = original
@@ -225,6 +225,41 @@ class FusedBlockTests(unittest.TestCase):
         self.assertTrue(transformer.time_embed._leads)
         self.assertIs(transformer.time_embed._shared, transformer.transformer_blocks[0]._shared)
         self.assertIs(transformer._shared, transformer.time_embed._shared)
+
+
+class AttentionFallbackTests(unittest.TestCase):
+    def test_masked_pieces_use_their_own_rows_of_the_mask(self):
+        from unittest.mock import patch
+
+        query = torch.randn(1, 6, 2, 4)
+        key = torch.randn(1, 4, 2, 4)
+        mask = torch.arange(4)[None, :] <= torch.arange(6)[:, None]
+        expected = ltx25_block._whole_attention(query, key, key, mask)
+        with (
+            patch.object(ltx25_block, 'PIECE', 2),
+            patch.object(ltx25_block, '_whole_attention', side_effect=torch.OutOfMemoryError()),
+        ):
+            torch.testing.assert_close(ltx25_block._attention(query, key, key, mask), expected)
+
+    def test_a_driver_shortage_retries_without_changing_shared_queries(self):
+        from unittest.mock import patch
+
+        rng = torch.Generator().manual_seed(7)
+        query = torch.randn(1, 8, 2, 4, generator=rng)
+        key = torch.randn(1, 3, 2, 4, generator=rng)
+        image = torch.randn(1, 5, 2, 4, generator=rng)
+        original = query.clone()
+        expected = ltx25_block._whole_attention(query, key, key)
+        expected_image = ltx25_block._whole_attention(query, image, image)
+        shortage = RuntimeError('Failed to create GPU mapping')
+        with patch.object(ltx25_block, 'PIECE', 2):
+            with patch.object(ltx25_block, '_whole_attention', side_effect=shortage):
+                torch.testing.assert_close(ltx25_block._attention(query, key, key), expected)
+                torch.testing.assert_close(query, original)
+            torch.testing.assert_close(ltx25_block._attention(query, image, image), expected_image)
+        with patch.object(ltx25_block, '_whole_attention', side_effect=RuntimeError('unexpected kernel failure')):
+            with self.assertRaisesRegex(RuntimeError, 'unexpected kernel failure'):
+                ltx25_block._attention(query, key, key)
 
 
 class NullMaskTests(unittest.TestCase):

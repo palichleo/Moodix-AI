@@ -29,6 +29,20 @@ def ltx_job(**changes):
 
 
 class RegistryTests(unittest.TestCase):
+    def test_an_unimportable_reach_pipeline_only_disables_its_family(self):
+        from unittest.mock import patch
+        from runner import registry
+
+        manifest = {'label': 'Test family', 'mediaType': 'image', 'reach': True}
+        with (
+            patch.object(registry, 'families', return_value={'broken': manifest}),
+            patch('runner.hardware.unmet', return_value=''),
+            patch.object(registry, 'pipeline', side_effect=ImportError('missing module')),
+        ):
+            result = registry.capabilities()
+        self.assertFalse(result['broken']['ready'])
+        self.assertIn('missing module', result['broken']['reason'])
+
     def test_every_manifest_has_a_runnable_module_and_a_capability(self):
         # Every family is this engine's (0.6.127: no other program runs one any more).
         own = set(families())

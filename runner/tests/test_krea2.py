@@ -173,17 +173,19 @@ class KeptPromptTests(unittest.TestCase):
         self.text.KEPT.clear()
         self.folder.cleanup()
 
-    def encode(self, prompt, refine=False):
+    def encode(self, prompt, refine=False, dtype='bf16'):
         stages = []
         plan = dict(prompt=prompt, refine_enabled=refine)
         with patch.dict(sys.modules, torch=SimpleNamespace()):
             result = self.text.encode_prompt(
-                plan, self.files, self.folder.name, None, 'cuda', 'bf16', lambda stage, **_: stages.append(stage)
+                plan, self.files, self.folder.name, None, 'cuda', dtype, lambda stage, **_: stages.append(stage)
             )
         return result, stages
 
     def kept(self, prompt):
-        return (self.text._identity(self.encoder), str(Path(self.folder.name).resolve()), prompt)
+        from runner.models.conditioning import stamp
+
+        return (self.text._identity(self.encoder), repr(stamp(self.folder.name)), prompt, 'bf16')
 
     def test_the_same_prompt_does_not_bring_the_encoder_back(self):
         moved = SimpleNamespace(to=lambda **where: ('on', where['device'], where['dtype']))
@@ -198,6 +200,8 @@ class KeptPromptTests(unittest.TestCase):
         for prompt, refine in (('a wolf', False), ('a fox', True)):
             with self.assertRaises(Exception):
                 self.encode(prompt, refine)
+        with self.assertRaises(Exception):
+            self.encode('a fox', dtype='float32')
         self.encoder.write_bytes(b'other weights, another size')
         with self.assertRaises(Exception):
             self.encode('a fox')
@@ -241,6 +245,9 @@ class StreamedEncoderTests(unittest.TestCase):
         # Read again at every forward, one module at a time, and nothing is left behind.
         self.assertEqual(loaded, ['0.weight', '1.weight', '1.bias', '2.weight', '2.bias'] * 2)
         self.assertLessEqual(max(held), 1)
+        self.assertTrue(all(parameter.is_meta for parameter in model.parameters()))
+        with self.assertRaises(IndexError), torch.inference_mode():
+            model(torch.tensor([[99]]))
         self.assertTrue(all(parameter.is_meta for parameter in model.parameters()))
 
 

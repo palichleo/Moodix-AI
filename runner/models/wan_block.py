@@ -114,7 +114,10 @@ def _block_forward(self, hidden_states, encoder_hidden_states, temb, rotary_emb)
 def fusable(model):
     """Whether this model's blocks can be computed here: the kernels are there, and the blocks
     are the ones this was written for (queries and keys normalised across the heads)."""
-    import comfy_kitchen
+    try:
+        import comfy_kitchen
+    except ImportError:
+        return False
 
     if not all(hasattr(comfy_kitchen, name) for name in KERNELS):
         return False

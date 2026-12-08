@@ -197,7 +197,7 @@ def loras_of(job):
         for name, parameter, strength in OWN_LORAS
         if paths.get(name)
     ]
-    return own + list(job['loras'])
+    return [item for item in own + list(job['loras']) if item['strength']]
 
 
 def preflight(job, config):
@@ -344,7 +344,7 @@ def find_masks(job, raw, width, height, progress):
             )
         pose_mask = torch.stack(
             [
-                scail.halved(identity.coloured(frame, order, height, width, behind_video)[None])[0]
+                scail.halved(identity.coloured(frame, order, height, width, behind_video)[None], labels=True)[0]
                 for frame in followed
             ]
         )

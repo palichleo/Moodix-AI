@@ -586,10 +586,13 @@ def generate(job, config, progress):
     holder = [kept.take('minimax_h3', key)]
     try:
         result = _generate(job, config, progress, key, holder)
-    except BaseException:
+    except BaseException as error:
         # Whatever state the failure left it in, it is not one to start the next video from.
         if holder[0] is not None:
-            holder[0].drop()
+            try:
+                holder[0].drop()
+            except Exception as cleanup:
+                error.add_note(f'MiniMax model cleanup also failed: {cleanup}')
         raise
     loaded = holder[0]
     if not loaded.locked or not loaded.pool.gpu:
@@ -785,76 +788,82 @@ def _generate(job, config, progress, key, holder):
         return prefetch(paths, {}, use_order(minimax_h3.names(dit_header, gate=sparse is not None, adapter=adapter)))
 
     # A model left by the last video is read no more: its share is on the card, the rest in RAM.
-    ahead = None if holder[0] is not None else read_ahead()
-    # (0.6.465) What that reading did when it was stopped before the steps (everything kept), for the timeline.
-    stopped = None
+    ahead = None
+    try:
+        ahead = None if holder[0] is not None else read_ahead()
+        # (0.6.465) What that reading did when it was stopped before the steps (everything kept), for the timeline.
+        stopped = None
 
-    # 2. Conditions through the VAE encoders (only when there are any).
-    video_head = audio_head = None
-    if references or keyframe_inputs or continuation:
-        progress(stage='encoding references')
-        vae = minimax_h3_vae.video_vae(paths['vae'], 'encoder')
-        audio_vae = minimax_h3_vae.audio_vae(paths['audioVae'])
-        if references or keyframe_inputs:
-            state = _stage('vae_encoder', dict(vae=vae, audio_vae=audio_vae), state)
-        if continuation:
-            with torch.inference_mode():
-                video_head, audio_head = _encode_tail(vae, audio_vae, source['path'], tail, continuation, p)
-            continuation['audioProtectedLatents'] = int(audio_head.shape[1])
-        del vae, audio_vae
-        _free()
-
-    # 3. Joint denoise: DiT streamed from its file, PDD heads told each step's interval.
-    progress(stage='loading video model')
-
-    def share():
-        """GiB of the DiT kept on the GPU; the rest is copied from RAM at every step, at about
-        12 GiB/s. What the model computes with comes first: 5 GiB (a feed-forward chunk, the
-        allocator's slack, the engine's margin) plus the activations, which grow with the
-        video (1 GiB for a 5 s draft). Video memory that runs out halves the speed, a smaller
-        share costs a second per step at most. Counted from what this process may hold: what
-        is free, and what it holds already (the share the last video left).
-        (Sparse attention needs less at its peak: 5 widths instead of 6, measured at 1344 x 768.)"""
-        free = (hardware.free_bytes(torch) + torch.cuda.memory_reserved()) / 1024**3
-        return min(config.get('cacheGiB', 6), max(0, free - working_gib(tokens) - AHEAD_GIB))
-
-    budget = share()
-    loaded = holder[0]
-    if loaded is not None:
-        # The share the last video left is this one's when it is about what this video leaves
-        # the model (as for LTX 2.5: a quarter of a gigabyte over, half a gigabyte under), and
-        # the model was built with the same attention. Else it is dropped and built anew: taken
-        # back at another size it could not be given its page-locked RAM (see ltx25.Refit).
-        held = loaded.pool
-        near = (budget - LOCK_MARGIN_GIB) * 1024**3 <= held.limit
-        suits = bool(held.gpu) and near and held.bytes <= (budget + 0.25) * 1024**3
-        if not suits or (sparse is None) != (loaded.sparse is None):
-            loaded.drop()
-            loaded = holder[0] = None
+        # 2. Conditions through the VAE encoders (only when there are any).
+        video_head = audio_head = None
+        if references or keyframe_inputs or continuation:
+            progress(stage='encoding references')
+            vae = minimax_h3_vae.video_vae(paths['vae'], 'encoder')
+            audio_vae = minimax_h3_vae.audio_vae(paths['audioVae'])
+            if references or keyframe_inputs:
+                state = _stage('vae_encoder', dict(vae=vae, audio_vae=audio_vae), state)
+            if continuation:
+                with torch.inference_mode():
+                    video_head, audio_head = _encode_tail(vae, audio_vae, source['path'], tail, continuation, p)
+                continuation['audioProtectedLatents'] = int(audio_head.shape[1])
+            del vae, audio_vae
             _free()
-            budget = share()
-            ahead = read_ahead()
-    # A model taken back from the last generation: this one is the next of a run (the Studio).
-    again = loaded is not None
-    if not again:
-        loaded = holder[0] = Loaded(key)
-        # The model's file stays open with it, beyond this generation.
-        loaded.store = loaded.stack.enter_context(open_store(paths['model']))
-        stores, pairs = {'model': loaded.store}, ()
-        if adapter is not None:
-            # Read through its mapping, as the model's: what the steps copy of it goes to page-locked
-            # RAM below, and its pixel head is read once, at the end. Its LoRA pairs are computed
-            # beside the layers of the model (the pool's adapters), at their full strength.
-            loaded.adapter = loaded.stack.enter_context(open_store(paths[minimax_h3.ADAPTER], resident=False))
-            stores[minimax_h3.ADAPTER], pairs = loaded.adapter, ((minimax_h3.ADAPTER, 1.0),)
-        loaded.pool = WeightPool(stores, budget, adapters=pairs, ahead_gib=AHEAD_GIB)
-    store, pool = loaded.store, loaded.pool
+
+        # 3. Joint denoise: DiT streamed from its file, PDD heads told each step's interval.
+        progress(stage='loading video model')
+
+        def share():
+            """GiB of the DiT kept on the GPU; the rest is copied from RAM at every step, at about
+            12 GiB/s. What the model computes with comes first: 5 GiB (a feed-forward chunk, the
+            allocator's slack, the engine's margin) plus the activations, which grow with the
+            video (1 GiB for a 5 s draft). Video memory that runs out halves the speed, a smaller
+            share costs a second per step at most. Counted from what this process may hold: what
+            is free, and what it holds already (the share the last video left).
+            (Sparse attention needs less at its peak: 5 widths instead of 6, measured at 1344 x 768.)"""
+            free = (hardware.free_bytes(torch) + torch.cuda.memory_reserved()) / 1024**3
+            return min(config.get('cacheGiB', 6), max(0, free - working_gib(tokens) - AHEAD_GIB))
+
+        budget = share()
+        loaded = holder[0]
+        if loaded is not None:
+            # The share the last video left is this one's when it is about what this video leaves
+            # the model (as for LTX 2.5: a quarter of a gigabyte over, half a gigabyte under), and
+            # the model was built with the same attention. Else it is dropped and built anew: taken
+            # back at another size it could not be given its page-locked RAM (see ltx25.Refit).
+            held = loaded.pool
+            near = (budget - LOCK_MARGIN_GIB) * 1024**3 <= held.limit
+            suits = bool(held.gpu) and near and held.bytes <= (budget + 0.25) * 1024**3
+            if not suits or (sparse is None) != (loaded.sparse is None):
+                loaded.drop()
+                loaded = holder[0] = None
+                _free()
+                budget = share()
+                ahead = read_ahead()
+        # A model taken back from the last generation: this one is the next of a run (the Studio).
+        again = loaded is not None
+        if not again:
+            loaded = holder[0] = Loaded(key)
+            # The model's file stays open with it, beyond this generation.
+            loaded.store = loaded.stack.enter_context(open_store(paths['model']))
+            stores, pairs = {'model': loaded.store}, ()
+            if adapter is not None:
+                # Read through its mapping, as the model's: what the steps copy of it goes to page-locked
+                # RAM below, and its pixel head is read once, at the end. Its LoRA pairs are computed
+                # beside the layers of the model (the pool's adapters), at their full strength.
+                loaded.adapter = loaded.stack.enter_context(open_store(paths[minimax_h3.ADAPTER], resident=False))
+                stores[minimax_h3.ADAPTER], pairs = loaded.adapter, ((minimax_h3.ADAPTER, 1.0),)
+            loaded.pool = WeightPool(stores, budget, adapters=pairs, ahead_gib=AHEAD_GIB)
+        store, pool = loaded.store, loaded.pool
+    except BaseException:
+        if ahead is not None:
+            ahead.stop()
+        raise
     # What this generation hangs on the model, taken off again at its end.
     hooks = []
     with torch.inference_mode():
-        if ahead:
-            ahead.lead = pool.used
         try:
+            if ahead:
+                ahead.lead = pool.used
             if again:
                 dit, fast_attention, sparse, budget = loaded.dit, loaded.fast, loaded.sparse, pool.limit / 1024**3
                 pool.stats.update(dict.fromkeys(pool.stats, 0.0))
@@ -974,11 +983,14 @@ def _generate(job, config, progress, key, holder):
             progress(stage='video sampled', **cache)
             del dit
         finally:
-            for hook in hooks:
-                hook.remove()
             if ahead:
                 ahead.stop()
+            for hook in hooks:
+                hook.remove()
             if sparse is not None:
+                sparse.plan = None
+                sparse.plans.clear()
+                sparse.statistics.clear()
                 sparse_attention.release()
     # The share of the model stays on the GPU through the decode, for the next video: the
     # layers copied for a moment leave, and the pages of the file read for the share go back

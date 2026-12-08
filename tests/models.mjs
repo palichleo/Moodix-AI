@@ -207,6 +207,10 @@ test('detected unsaved models can be removed and simultaneous mutations keep oth
 test('HTTP removal leaves an unrelated selection intact and clears an active selection across restart', async t => {
   const { root, models } = await fixture(t),
     dataDir = join(root, 'data');
+  // The HTTP scan also searches the generation folder's LLMs. Keep both searches inside the fixture.
+  await mkdir(dataDir);
+  const generation = { autoAllow: false, pythonPath: '', modelsDir: models };
+  await writeFile(join(dataDir, 'generation.json'), JSON.stringify(generation));
   let app = await createApplication({ port: 0, dataDir, modelsDir: models });
   t.after(() => app.close());
   const request = async (route, body) => {

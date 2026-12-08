@@ -5977,24 +5977,26 @@ try {
         return same;
       },
     );
+    // (0.6.861) Seedance has no settings window once its duration moves to the pieces line.
+    const duration = '#studio-view .studio-span-time';
     await run(
-      'Studio CLOUD : la durée passe à 8 s, le prix de « Créer » la suit',
+      'Studio CLOUD : la durée passe à 8 s par la pilule, le prix de « Créer » la suit',
       async () => {
-        if (!(await tap('#studio-view .studio-settings-pick'))) return false;
-        await wait(300);
-        return js(`(() => {
-          const bar = document.querySelector('input.studio-bar[data-ai="duration"]');
-          if (!bar) return false;
-          bar.value = '4';
-          bar.dispatchEvent(new Event('input', { bubbles: true }));
-          return true;
-        })()`);
+        if (!(await tap(duration))) return false;
+        // Start at the minimum of 4 s so the keys do not depend on the previously selected model.
+        await press('Home', 'Home', 36);
+        for (let n = 0; n < 4; n++) await press('ArrowRight', 'ArrowRight', 39);
+        return true;
       },
       async () => {
-        const word = await label();
-        await key('Escape', 'Escape', 27);
+        const word = await label(),
+          seconds = await js(`document.querySelector(${JSON.stringify(duration)})?.getAttribute('aria-valuenow')`),
+          // (No duplicate: no duration bar anywhere, the pill is the only control of this model.)
+          bar = await js(`Boolean(document.querySelector('input.studio-bar[data-ai="duration"]'))`);
+        if (seconds !== '8') problems.push([step, 'état', 'durée affichée : ' + (seconds ?? 'absente')]);
         if (word !== 'Créer · ≈ 0,60 $') problems.push([step, 'état', '« ' + word + ' »']);
-        return word === 'Créer · ≈ 0,60 $';
+        if (bar) problems.push([step, 'état', 'une barre de durée reste pour Seedance']);
+        return seconds === '8' && word === 'Créer · ≈ 0,60 $' && !bar;
       },
     );
     // (0.6.773, relecture de l'interface, B) « Créer · ≈ 0,60 $ » does not fit beside « − 1 + » at his sizes: the foot

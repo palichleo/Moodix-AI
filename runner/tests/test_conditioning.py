@@ -25,6 +25,37 @@ class Image:
 
 
 class ConditioningTest(unittest.TestCase):
+    def test_nested_tokenizer_changes_and_typed_keys_affect_the_cache(self):
+        from pathlib import Path
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'nested').mkdir()
+            tokenizer = root / 'nested' / 'tokenizer.json'
+            tokenizer.write_text('{}', encoding='utf8')
+            before = conditioning.stamp(root)
+            tokenizer.write_text('{"tokens": []}', encoding='utf8')
+            self.assertNotEqual(conditioning.stamp(root), before)
+        self.assertNotEqual(conditioning.key({1: 'x'}), conditioning.key({'1': 'x'}))
+
+    def test_transient_conditioning_read_failure_keeps_the_entry(self):
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+
+        import torch
+
+        with tempfile.TemporaryDirectory() as folder:
+            config = {'cacheRoot': folder}
+            entry = conditioning.key('one prompt')
+            self.assertTrue(conditioning.save(config, entry, {'value': torch.ones(3)}))
+            with patch('safetensors.safe_open', side_effect=PermissionError('locked file')):
+                self.assertIsNone(conditioning.load(config, entry))
+            self.assertTrue((Path(folder) / 'conditioning' / (entry + '.safetensors')).exists())
+            tensors, _ = conditioning.load(config, entry)
+            torch.testing.assert_close(tensors['value'], torch.ones(3))
+
     def test_a_key_follows_the_content_of_every_input(self):
         base = conditioning.key('ltx25', ['encoder', 10, 5], 'a boat')
         self.assertRegex(base, r'^[0-9a-f]{64}$')

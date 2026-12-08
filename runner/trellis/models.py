@@ -687,7 +687,10 @@ class SLatMeshDecoder(SparseTransformerBase):
         for block in self.upsample:
             h = block(h)
         h = h.type(x.dtype)
-        return self.out_layer(h)
+        cubes = self.out_layer(h)
+        # Mesh extraction only uses features and coordinates. Release the convolution tables before its peak.
+        cubes.data.indice_dict.clear()
+        return cubes
 
     def forward(self, x: sp.SparseTensor):
         h = self.features(x)

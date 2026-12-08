@@ -1297,7 +1297,7 @@ export function setupStudio({
   // (0.6.539) Where the light of a field is seen: its line, its block, its case (the mock-up of 1/12).
   const LIT_HOSTS =
     '.studio-prompt-field, .studio-set-block, .studio-bar-line, .studio-set-line, .studio-field, ' +
-    '.studio-slot, .kind-tabs';
+    '.studio-slot, .kind-tabs, .studio-span';
   /**
    * (0.6.539) What a proposal of Moodix AI set, from the arguments of its call (never from what differs): its kind, its
    * prompt, and what the call named (model, format, length, size, seed, settings, the images it put in their cases).
@@ -1616,9 +1616,12 @@ export function setupStudio({
    * it its word (`word`: « Début », « Sujet »), the whole name in its tooltip and for screen readers. A click
    * picks a file; a file dropped on it, or the image of another case (that changes its role); × takes it back.
    */
-  function slot(workflow, role, index, { label, add, tip, word = WORDS[role] ?? label, picto = null, badge = '', onRemove = null, media = 'image', off = '' }) {
+  function slot(workflow, role, index, {
+    label, add, tip, word = WORDS[role] ?? label, picto = null, badge = '', onRemove = null,
+    media = 'image', off = '', placeholder = false,
+  }) {
     const draft = drafts[mode],
-      value = draft.inputs[role]?.[index],
+      value = placeholder ? null : draft.inputs[role]?.[index],
       // (0.6.202) `off`: a piece given that the model in hand does not take, and why (offPieces). Greyed, kept:
       // it is no case of this model, so nothing is dropped on it.
       clash = exclusiveWith(workflow, role),
@@ -1664,8 +1667,9 @@ export function setupStudio({
     // (0.6.190) « Sujet 1 · glissez-le » (le sujet); the image or the video of the other cases, « glissez-la ».
     pick.title = off || refused || (value ? label + (role === 'reference' ? ' · glissez-le' : ' · glissez-la') + ' vers un autre emplacement pour changer son rôle' : tip);
     pick.setAttribute('aria-label', off ? off : value ? label + ' · ' + value.name : refused ? label + ' · ' + refused : add);
-    pick.disabled = locked();
+    pick.disabled = locked() || Boolean(off && !value);
     if (refused || off) pick.setAttribute('aria-disabled', 'true');
+    if (off && !value) tile.title = off;
     if (value) {
       const preview = node('img');
       preview.src = value.preview || '';
@@ -1896,7 +1900,7 @@ export function setupStudio({
     if (!length) return null;
     const low = length.list[0],
       high = length.list.at(-1);
-    return { text: seconds(length.value), share: high > low ? (length.value - low) / (high - low) : 1 };
+    return { ...length, low, high, share: high > low ? (length.value - low) / (high - low) : 1 };
   }
   /**
    * The line from the start to the end, in the colour of the duration bar: the same gradient,
@@ -1908,28 +1912,72 @@ export function setupStudio({
     span.time.hidden = !length;
     if (!length) return;
     span.line.style.backgroundSize = 100 / Math.max(length.share, 0.01) + '% 100%';
-    span.time.textContent = length.text;
+    const text = seconds(length.value);
+    span.time.textContent = text;
     span.time.style.color = barColour(length.share);
+    span.time.setAttribute('aria-valuemin', String(length.low));
+    span.time.setAttribute('aria-valuemax', String(length.high));
+    span.time.setAttribute('aria-valuenow', String(length.value));
+    span.time.setAttribute('aria-valuetext', text);
+    span.syncSetting?.(length.list.indexOf(length.value));
   }
-  /** « Inverser début et fin »: the two images change places; the end stays optional. */
-  function swapEnds(workflow) {
-    const start = { role: 'start_image', index: 0 },
-      end = { role: 'end_image', index: 0 };
-    if (drafts[mode].inputs.start_image?.[0]) move(workflow, start, end);
-    else if (drafts[mode].inputs.end_image?.[0]) move(workflow, end, start);
+  /** Change the same frame-derived step from either duration control. */
+  function setDuration(length, index) {
+    if (locked()) return;
+    const place = Math.max(0, Math.min(length.list.length - 1, index));
+    if (drafts[mode][length.key] === length.list[place]) return;
+    drafts[mode][length.key] = length.list[place];
+    // (0.6.861) The pill sends no input event (pointer and keys only): its light goes here.
+    unlight({ target: span?.time ?? null });
+    readout();
+    lengthMoved();
+  }
+  function durationHandle(workflow) {
+    // (0.6.861) The pill wears the light of a length set by Moodix AI (the bar of Réglages no longer does).
+    const time = aiTarget(node('span', 'studio-span-time studio-duration'), 'duration');
+    time.setAttribute('role', 'slider');
+    time.setAttribute('aria-label', extending ? 'Durée ajoutée' : 'Durée');
+    time.setAttribute('aria-disabled', String(locked()));
+    time.tabIndex = locked() ? -1 : 0;
+    time.title = 'Durée : glissez à gauche ou à droite, ou utilisez les flèches du clavier.';
+    let drag = null;
+    time.onpointerdown = event => {
+      if (locked() || event.button !== 0 || drag) return;
+      const length = lengthOf(workflow);
+      drag = { id: event.pointerId, x: event.clientX, index: length.list.indexOf(length.value) };
+      time.setPointerCapture?.(event.pointerId);
+      time.focus?.({ preventScroll: true });
+      event.preventDefault?.();
+    };
+    time.onpointermove = event => {
+      if (!drag || drag.id !== event.pointerId) return;
+      setDuration(lengthOf(workflow), drag.index + Math.trunc((event.clientX - drag.x) / 12));
+    };
+    time.onpointerup = time.onpointercancel = time.onlostpointercapture = event => {
+      if (drag?.id === event.pointerId) drag = null;
+    };
+    time.onkeydown = event => {
+      if (locked()) return;
+      const length = lengthOf(workflow), index = length.list.indexOf(length.value);
+      const next = {
+        ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1,
+        Home: 0, End: length.list.length - 1,
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault?.();
+      setDuration(length, next);
+    };
+    return time;
   }
   /**
-   * Début et fin, the first row of the plateau: the start image at the start of a fine line of time, the
-   * end image at its other end (when the model takes one), the length set in Réglages on the line: in its
-   * middle, with the button that swaps them, « ⇄ 05.17 s ». (0.6.201) A row of the one block, no title.
+   * The video duration stays between the start and end slots, including slots unsupported by the workflow.
    */
   function framesRow(workflow, off = []) {
-    // (0.6.207, capture 98) A continuation: its clip in the place of the start of a new video, the length it
-    // adds on the line, no « ⇄ » (his answer 3 of 21/11).
     const continued = mode === 'video' && extending ? extending : null,
       start = !continued && takesImages(workflow, 'start_image'),
-      end = takesImages(workflow, 'end_image');
-    if (!start && !end && !continued) return null;
+      end = takesImages(workflow, 'end_image'),
+      adjustable = mode === 'video' && !workflow.follows && workflow.lengths?.seconds.length > 1;
+    if (!start && !end && !continued && !adjustable) return null;
     // (0.6.240) A clip whose camera is changed: the clip, then its camera; no line of time (its length stays).
     if (continued && refilming()) {
       const pair = node('div', 'studio-plateau-row studio-frames studio-refilm');
@@ -1938,52 +1986,42 @@ export function setupStudio({
       pair.append(prolongPiece(workflow, continued), orbitPiece(workflow));
       return pair;
     }
-    // (0.6.202, capture 96) The end (or the start) given that this model does not take keeps its end of the
-    // line, greyed.
-    const kept = role => off.find(piece => piece.role === role && piece.index === 0);
+    const frame = (role, supported, optional = false) => {
+      const kept = off.find(piece => piece.role === role && piece.index === 0);
+      if (kept) return offPiece(workflow, kept);
+      const label = ROLES[role];
+      return slot(workflow, role, 0, {
+        label,
+        add: ADD[role],
+        tip: label + (optional ? ' (facultatif)' : '') + ' · glisser, coller ou cliquer',
+        picto: PICTO[role],
+        off: supported ? '' : `${label} : ${workflow.name} ne prend pas cette image.`,
+        placeholder: !supported,
+      });
+    };
     const row = node('div', 'studio-plateau-row studio-frames'),
-      middle = node('div', 'studio-span' + (start && end ? ' is-both' : '')),
-      line = node('span', 'studio-span-line'),
-      time = node('span', 'studio-span-time');
+      middle = node('div', 'studio-span' + (adjustable || (start && end) ? ' is-both' : '')),
+      line = node('span', 'studio-span-line');
     row.setAttribute('role', 'group');
     row.setAttribute(
       'aria-label',
-      continued ? (end ? 'Vidéo à prolonger et fin' : 'Vidéo à prolonger') : start && end ? 'Début et fin' : start ? 'Image de début' : 'Image de fin',
+      continued ? (end || adjustable ? 'Vidéo à prolonger et fin' : 'Vidéo à prolonger')
+        : adjustable || (start && end) ? 'Début et fin' : start ? 'Image de début' : 'Image de fin',
     );
     line.setAttribute('aria-hidden', 'true');
     middle.append(line);
-    if (start && end) {
-      const swap = button('studio-swap', '', () => swapEnds(workflow), 'swap');
-      swap.setAttribute('aria-label', 'Inverser début et fin');
-      swap.title = 'Inverser début et fin';
-      swap.disabled = locked();
-      swap.append(time);
-      middle.append(swap);
-    } else middle.append(time);
     if (continued) row.append(prolongPiece(workflow, continued));
-    else if (start)
-      row.append(
-        slot(workflow, 'start_image', 0, {
-          label: ROLES.start_image,
-          add: ADD.start_image,
-          tip: ROLES.start_image + ' · glisser, coller ou cliquer',
-          picto: PICTO.start_image,
-        }),
-      );
-    else if (kept('start_image')) row.append(offPiece(workflow, kept('start_image')));
+    else if (adjustable || start || off.some(piece => piece.role === 'start_image'))
+      row.append(frame('start_image', start));
     row.append(middle);
-    if (end)
-      row.append(
-        slot(workflow, 'end_image', 0, {
-          label: ROLES.end_image,
-          add: ADD.end_image,
-          tip: ROLES.end_image + (start ? ' (facultatif)' : '') + ' · glisser, coller ou cliquer',
-          picto: PICTO.end_image,
-        }),
-      );
-    else if (kept('end_image')) row.append(offPiece(workflow, kept('end_image')));
-    span = { line, time, workflow };
-    paintSpan();
+    if (adjustable || end || off.some(piece => piece.role === 'end_image'))
+      row.append(frame('end_image', end, start));
+    if (adjustable) {
+      const time = durationHandle(workflow);
+      middle.append(time);
+      span = { line, time, workflow };
+      paintSpan();
+    }
     return row;
   }
   /** (0.6.207) What a creation is, in a few signs: a take by its number and its length, a file by its name. */
@@ -3734,6 +3772,11 @@ export function setupStudio({
       });
     };
     show(index);
+    if (key === 'duration' && span)
+      span.syncSetting = place => {
+        bar.value = String(place);
+        show(place);
+      };
     bar.oninput = () => {
       const place = Number(bar.value);
       show(place);
@@ -3937,7 +3980,9 @@ export function setupStudio({
     const draft = drafts[mode],
       lines = [],
       length = lengthOf(workflow);
-    if (length) {
+    // (0.6.861) The length of a video has its sliding pill on the pieces line (framesRow, `adjustable`):
+    // the bar of Réglages stays only where that pill cannot be — a model that follows a clip, or one length only.
+    if (length && (workflow.follows || length.list.length < 2)) {
       const list = length.list,
         low = list[0],
         high = list.at(-1);
@@ -3948,11 +3993,7 @@ export function setupStudio({
           index: Math.max(0, list.indexOf(length.value)),
           share: place => (high > low ? (list[place] - low) / (high - low) : 1),
           text: place => seconds(list[place]),
-          onInput: place => {
-            draft[length.key] = list[place];
-            readout();
-            lengthMoved();
-          },
+          onInput: place => setDuration(length, place),
         }),
       );
     }
@@ -7408,7 +7449,7 @@ export function setupStudio({
    * The proposal is answered (generated, refused, stopped with its turn): the images it put in the
    * slots are the user's from now on. They no longer carry what tied them to it (`ref`, `role`: an
    * image of a proposal changes role only as its workflow offers), and move like any other: kept,
-   * « Inverser début et fin » and every drag were refused for good once the proposal was gone.
+   * a drag to another slot was refused once the proposal was gone.
    */
   function releaseInputs(answered) {
     const inputs = drafts[answered.mode].inputs;
@@ -10419,8 +10460,8 @@ export function setupStudio({
     return menu;
   }
   /**
-   * (0.6.600) The resolution of the bar: « 720p ⌄ », the named ones (480p · 720p · 1080p, or 1K · 1,5K · 2K), then
-   * every size of the format, as « ··· » listed them; one the model does not make greyed, why in its bubble.
+   * The resolution bar lists every size from smallest to largest, with its label and exact dimensions.
+   * Unavailable choices stay disabled with their reason.
    */
   function resolutionMenu(workflow) {
     if (workflow?.cloud && !extending) return cloudStudio.cloudResolutionMenu(workflow, node);
@@ -10437,7 +10478,7 @@ export function setupStudio({
     menu.setAttribute('aria-label', 'Résolution');
     if (held || !format) {
       const named = width
-        ? (nearestResolution({ width, height }, kind) ?? `${width} × ${height}`)
+        ? sizeName({ width, height }, kind, nearestResolution({ width, height }, kind))
         : kind === 'image'
           ? '1K'
           : '720p';
@@ -10446,18 +10487,19 @@ export function setupStudio({
       menu.title = held || 'Choisissez d’abord un format.';
       return menu;
     }
-    for (const step of steps) {
-      const option = new Option(step.id, 'step:' + step.id),
-        sized = step.width ? `${step.width} × ${step.height}` : '';
+    const extra = shownSizes(workflow, format.id).filter(
+      item => !steps.some(step => step.width === item.width && step.height === item.height),
+    );
+    const area = item => (item.width ? item.width * item.height : Infinity);
+    for (const item of [...steps, ...extra].sort((a, b) => area(a) - area(b))) {
+      const value = item.id ? 'step:' + item.id : 'size:' + sizeKey(item),
+        option = new Option(sizeName(item, kind, item.id), value),
+        sized = item.width ? `${item.width} × ${item.height}` : '';
       option.dataset.note = sized;
-      if (step.off) Object.assign(option, { disabled: true, title: [sized, step.off].filter(Boolean).join(' : ') });
-      else if (longer(step, kind)) option.title = sized + ' · plus long à générer';
-      menu.add(option);
-    }
-    for (const item of shownSizes(workflow, format.id)) {
-      if (steps.some(step => step.width === item.width && step.height === item.height)) continue;
-      const option = new Option(`${item.width} × ${item.height}`, 'size:' + sizeKey(item));
-      if (item.off) Object.assign(option, { disabled: true, title: item.off });
+      if (item.off) {
+        option.disabled = true;
+        option.title = item.id && sized ? sized + ' : ' + item.off : item.off;
+      } else if (item.id && longer(item, kind)) option.title = sized + ' · plus long à générer';
       menu.add(option);
     }
     menu.value = lit ? 'step:' + lit : width ? 'size:' + sizeKey({ width, height }) : (menu.options[0]?.value ?? '');
@@ -11097,6 +11139,7 @@ export function setupStudio({
     'studio-tries',
     'camera-block-ball',
     'camera-block-switch',
+    'studio-duration',
     'studio-go',
     'studio-stop',
     'studio-clear',

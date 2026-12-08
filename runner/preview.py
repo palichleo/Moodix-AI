@@ -396,6 +396,8 @@ def send(progress, colours, finished, *values):
     """Sends the picture so far through `progress`, `finished(*values)` giving the latent. A
     preview that fails is only reported on stderr: the generation goes on without it."""
     try:
-        progress(preview=picture(finished(*values), colours))
+        preview = picture(finished(*values), colours)
     except Exception as error:
         print(f'Preview skipped: {type(error).__name__}: {error}', file=sys.stderr)
+        return
+    progress(preview=preview)

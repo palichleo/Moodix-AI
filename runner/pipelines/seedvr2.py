@@ -92,7 +92,7 @@ def _sizes(width, height, parameters):
         if max(wide, high) > limit:
             ratio = limit / max(wide, high)
             wide, high = max(16, round(wide * ratio)), max(16, round(high * ratio))
-        if sizes and scale > 1 and (wide, high) == (width, height):
+        if sizes and scale > 1 and max(wide, high) <= max(width, height):
             break
         sizes.append((wide, high))
         width, height = wide, high
@@ -145,6 +145,7 @@ def generate(job, config, progress):
     vae = seedvr2_vae.load(job['components']['vae'])
     total = len(sizes) * seedvr2.LAYERS * steps
     done = 0
+    held = 0
     timeline = []
     with open_store(job['components']['model']) as store, torch.inference_mode():
         budget = share_gib(hardware.free_bytes(torch) / 1024**3, sizes, config.get('cacheGiB', 6))
@@ -161,6 +162,7 @@ def generate(job, config, progress):
                 # name to the end of the pass, through the encoding, the steps and the decoding (0.75 GiB of
                 # the card at 8192 x 8192), read by nobody.
                 source = (torch.nn.functional.pad(reference, (0, pad_w, 0, pad_h)) * 2 - 1).to(torch.bfloat16)
+                del reference
                 # Whole where it fits (tiles see other statistics of the group norms), else in
                 # tiles of 2048 pixels, then of 1024: 3072 x 3072 did not fit 12 GiB whole (17/11).
                 encoders = [
@@ -203,6 +205,7 @@ def generate(job, config, progress):
                 # The decoder's full-resolution activations need the VRAM the DiT cache holds,
                 # and its RAM copies (8 GB) push Windows into paging. A further pass re-reads
                 # the weights from the mapped file.
+                held = max(held, pool.bytes)
                 pool.clear()
                 torch.cuda.empty_cache()
                 # Whole images up to 4096 px: the strip decoder keeps the VRAM low without tile
@@ -214,6 +217,7 @@ def generate(job, config, progress):
                 decoded = smaller(decoders, torch)
                 del final
                 decoded = ((decoded[:, :, :height, :width].float() + 1) / 2).clamp(0, 1)
+                reference = torch.from_numpy(np.asarray(resized)).to('cuda').permute(2, 0, 1)[None].float() / 255
                 corrected = seedvr2_color.correct(decoded, reference, method)
                 current = Image.fromarray(
                     (corrected[0].permute(1, 2, 0) * 255).round().to(torch.uint8).cpu().numpy()
@@ -227,7 +231,7 @@ def generate(job, config, progress):
                     )
                 )
                 del latent, condition, x, decoded, corrected, reference
-            cache = dict(gpu_cache_gib=round(pool.bytes / 1024**3, 3), residency=RESIDENCY.summary())
+            cache = dict(gpu_cache_gib=round(held / 1024**3, 3), residency=RESIDENCY.summary())
             del dit
         finally:
             pool.clear()

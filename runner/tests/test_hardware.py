@@ -22,6 +22,20 @@ def missing(*args, **kwargs):
 
 
 class CardMemoryTest(unittest.TestCase):
+    def test_card_memory_is_retried_after_a_transient_failure(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from runner import hardware
+
+        def run(*args, **kwargs):
+            return next(answers)
+
+        answers = iter([SimpleNamespace(returncode=1), SimpleNamespace(returncode=0, stdout='12288')])
+        with patch.object(hardware, '_found', {}), patch.object(hardware.subprocess, 'run', run):
+            self.assertIsNone(hardware.card_gib(run=run))
+            self.assertEqual(hardware.card_gib(run=run), 12)
+            self.assertEqual(hardware.card_gib(run=run), 12)
+
     """How much video memory the card has, asked of its driver: a video that cannot fit is said
     before anything is unloaded for it."""
 

@@ -281,6 +281,8 @@ def _tiles(size, tile, overlap):
 
 def _ramp(length, overlap, first, last, device):
     weight = torch.ones(length, device=device)
+    if not overlap:
+        return weight
     fade = torch.linspace(0, 1, overlap + 2, device=device)[1:-1]
     if not first:
         weight[:overlap] = fade

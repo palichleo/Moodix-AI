@@ -154,13 +154,16 @@ def validate_layout(headers, roles=None):
                 raise ValueError('Unsupported LTX2.5 ' + role + ' tensor: ' + key)
             source, original, part = names[role][key]
             shape = list(headers[source][original]['shape'])
+            rows = shape[0] if shape else 0
             if part is not None:
+                if rows % 3:
+                    raise ValueError('Incompatible LTX2.5 fused tensor: ' + original)
                 shape[0] //= 3
             if shape != list(value.shape):
                 raise ValueError('Incompatible LTX2.5 ' + role + ' shape: ' + key)
             if headers[source][original]['dtype'] == 'I8' and original.endswith('.weight'):
                 scale = headers[source].get(original.removesuffix('.weight') + '.weight_scale', {})
-                if scale.get('shape') not in ([], [shape[0], 1]):
+                if scale.get('shape') not in ([], [rows, 1]):
                     raise ValueError('Missing/incompatible INT8 scale: ' + original)
     return models, names
 

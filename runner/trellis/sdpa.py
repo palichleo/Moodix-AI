@@ -21,6 +21,14 @@ def block_diagonal(q, k, v, q_lengths, kv_lengths=None):
     segment i of q attends to segment i of k and v alone. → [Tq, H, Cv]."""
     q_lengths = [int(n) for n in q_lengths]
     kv_lengths = q_lengths if kv_lengths is None else [int(n) for n in kv_lengths]
+    if (
+        len(q_lengths) != len(kv_lengths)
+        or min(q_lengths + kv_lengths, default=0) < 0
+        or sum(q_lengths) != q.shape[0]
+        or sum(kv_lengths) != k.shape[0]
+        or k.shape[0] != v.shape[0]
+    ):
+        raise ValueError('Attention segment lengths do not match the tokens')
     out = torch.empty(q.shape[0], q.shape[1], v.shape[2], dtype=q.dtype, device=q.device)
     q_starts, kv_starts = [0], [0]
     for a, b in zip(q_lengths, kv_lengths):

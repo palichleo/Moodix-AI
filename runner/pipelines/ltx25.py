@@ -314,7 +314,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
 
     if not torch.cuda.is_available():
         raise RuntimeError('Native LTX2.5 requires CUDA')
-    from runner.models.ladder import smaller
+    from runner.models.ladder import short, smaller
     from runner.models.pool import WeightPool, load_streamed, require, room
 
     # Asked for before anything is loaded: what the model computes with for the first pass of
@@ -717,7 +717,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                     # (0.6.178) The picture so far, as the other models send theirs: the frame in the
                     # middle as the model sees it finished. LTX 2.5 sent none: no screen showed a take of
                     # the Bobine, all made by it, taking shape.
-                    given = current.get('noisy'), values['latents']
+                    given = current.pop('noisy', None), values['latents']
                     preview.send(report, preview.LTX25, so_far, *given, sigmas, index, size, p['frames'])
                     return values
 
@@ -752,7 +752,9 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
             progress(stage='sampling video', setup=setup, passes=[list(size) for size, _ in passes])
             try:
                 video, _audio = sample(*passes[0], 0)
-            except torch.OutOfMemoryError:
+            except RuntimeError as error:
+                if not short(error, torch):
+                    raise
                 video = None
             if video is None:
                 # The steps needed more than was set aside for them (working_gib): once again
@@ -761,6 +763,8 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 # short, and the video went on from there (24/11: another sound than the seed's).
                 budget /= 2
                 due[:] = [budget]
+                current.pop('noisy', None)
+                encoded.clear()
                 generator.manual_seed(p['seed'])
                 progress(stage='sampling video', gpu_cache_limit_gib=round(budget, 3))
                 video, _audio = sample(*passes[0], 0)
@@ -797,17 +801,22 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                         progress(stage='refining video', ic_lora='off', layers_muted=layers)
                     try:
                         video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
-                    except torch.OutOfMemoryError:
+                    except RuntimeError as error:
+                        if not short(error, torch):
+                            raise
                         video = None
                     if video is None:
                         # Memory ran short with weights kept on the GPU: three steps again with
                         # none kept (each a little slower) cost far less than starting over.
                         due.clear()
+                        current.pop('noisy', None)
                         hot.resize(0)
                         generator.set_state(state)
                         progress(stage='refining video', gpu_cache_limit_gib=0)
                         video, _audio = sample(*passes[1], len(passes[0][1]), refine=refine)
                         budget = 0
+                del refine
+            current.clear()
             video = video.cpu()
             audio_latents = _audio.cpu()
             cache = dict(

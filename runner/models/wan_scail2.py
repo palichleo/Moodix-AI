@@ -76,7 +76,7 @@ _BLOCK = {
     'ffn.2': 'ffn.net.2',
 }
 # What a quantised weight stores beside itself, read with it by the pool.
-_COMPANIONS = ('.weight_scale', '.comfy_quant')
+_COMPANIONS = ('.weight_scale', '.scale_weight', '.comfy_quant')
 
 
 def architecture():
@@ -217,7 +217,7 @@ def lora_differences(entries, header):
     norm's weight). The step-distillation LoRAs of Wan carry one for nearly every layer."""
     found = {}
     for key in entries:
-        stem = key.removeprefix('diffusion_model.')
+        stem = key.removeprefix('model.').removeprefix('diffusion_model.')
         if stem.endswith('.diff_b'):
             target = stem.removesuffix('.diff_b') + '.bias'
         elif stem.endswith('.diff'):
@@ -233,7 +233,7 @@ def lora_differences(entries, header):
 def validate_lora(entries, header):
     """A LoRA of this model: pairs for its layers (runner.models.lora_keys) and differences for
     its biases and norms, nothing else."""
-    from runner.models.lora_keys import lora_pairs, other_kind
+    from runner.models.lora_keys import lora_pairs, other_kind, validate_pairs
 
     keys = [key for key in entries if key != '__metadata__']
     kind = other_kind(keys)
@@ -242,6 +242,7 @@ def validate_lora(entries, header):
     pairs, left = lora_pairs(keys, {key for key in header if key != '__metadata__'})
     if not pairs:
         raise ValueError('Incompatible LoRA: none of its layers belongs to this model (made for another one?)')
+    validate_pairs(entries, header, pairs)
     left -= set(lora_differences({key: entries[key] for key in left}, header).values())
     if left:
         raise ValueError('Incompatible LoRA: unsupported or orphan tensors (' + sorted(left)[0] + ')')

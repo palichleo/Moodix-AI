@@ -64,7 +64,8 @@ def generate(job, config, progress):
                     progress(step=index, total=max(total, index))
                 previous, previous_pixels = current, pixels
         if previous_pixels is not None:
-            writer.write(previous_pixels)
+            for _ in range(multiplier if mode == 'smooth' else 1):
+                writer.write(previous_pixels)
         writer.close(audio_from=source if info['audio'] and mode == 'smooth' else None)
     except BaseException:
         # Failed or stopped half-way: the encoder is closed, then its file removed (VideoWriter.abort).
@@ -84,5 +85,6 @@ def generate(job, config, progress):
     if device == 'cuda':
         metadata['peak_vram_gib'] = round(torch.cuda.max_memory_allocated() / 1024**3, 3)
     folder = subfolder(config, output)
-    descriptor = dict(filename=output.name, subfolder=folder, type='output', width=info['width'], height=info['height'])
+    width, height = writer.output_size
+    descriptor = dict(filename=output.name, subfolder=folder, type='output', width=width, height=height)
     return publish(temporary, output, manifest, dict(jobId=job['id'], outputs=[descriptor], metadata=metadata))

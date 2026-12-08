@@ -465,10 +465,11 @@ class WeightPool:
         instead of two per LoRA with their matrices copied from RAM at every step (three LoRAs
         cost a Krea 2 step 0.77 s that way, more than ComfyUI's patched weights).
         """
+        dtype = dtype or self.torch.bfloat16
         found = self.merged.get(location)
-        if found is None:
+        if found is None or found[0].dtype != dtype:
             torch = self.torch
-            dtype = dtype or torch.bfloat16
+            previous_size = sum(value.numel() * value.element_size() for value in (found or ()))
             downs, ups = [], []
             for source, down, up, strength in adapters:
                 store = self.stores[source]
@@ -477,8 +478,8 @@ class WeightPool:
             found = (torch.cat(downs, dim=0), torch.cat(ups, dim=1))
             size = sum(value.numel() * value.element_size() for value in found)
             self.merged[location] = found
-            self.merged_bytes += size
-            self.bytes += size
+            self.merged_bytes += size - previous_size
+            self.bytes += size - previous_size
         return found
 
     def lora_layers(self, source):

@@ -12,6 +12,7 @@ from runner import hardware, warm
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
+from runner.models.ladder import short
 from runner.registry import capabilities, family, pipeline, validate_job
 
 
@@ -136,7 +137,9 @@ def _generate(job, config, progress):
         else:
             try:
                 result = module.generate(job, config, report)
-            except torch.OutOfMemoryError as error:
+            except RuntimeError as error:
+                if not short(error, torch):
+                    raise
                 # Left below, once the failed attempt's tensors are out of scope.
                 result = None
                 journal.write(event='out of video memory under the ceiling', error=str(error)[:300])
@@ -255,6 +258,6 @@ def release(keep_above=None, between=False):
         allocated = max(0, torch.cuda.memory_allocated() - held) / 1024**3
     if allocated:
         raise RuntimeError(f'GPU cleanup incomplete: {allocated:.6f} GiB still allocated')
-    if keep_above:
+    if keep_above is not None:
         return dict(released=True, allocatedGiB=allocated, freedRamGiB=round(freed / 1024**3, 2))
     return dict(released=True, allocatedGiB=allocated)

@@ -7,12 +7,19 @@ MAX_IMAGE_SIDE = 16384
 MAX_VIDEO_SIDE = 4096
 
 
-def _target(width, height, scale, max_side):
+def _target(width, height, scale, max_side, *, video=False):
     """Output size: the model's scale, then reduced to max_side if set (never enlarged further)."""
     width, height = width * scale, height * scale
+    if video and max_side:
+        max_side -= max_side % 2
+        if max_side < 2:
+            raise ValueError('The maximum side of an H.264 video must be at least two pixels')
     if max_side and max(width, height) > max_side:
         ratio = max_side / max(width, height)
-        width, height = max(2, round(width * ratio / 2) * 2), max(2, round(height * ratio / 2) * 2)
+        width = min(max_side, max(2, round(width * ratio / 2) * 2))
+        height = min(max_side, max(2, round(height * ratio / 2) * 2))
+    if video:
+        width, height = width + width % 2, height + height % 2
     return width, height
 
 
@@ -54,7 +61,7 @@ def preflight(job, config):
         from runner.video.stream import probe
 
         info = probe(source)
-        width, height = _target(info['width'], info['height'], scale, max_side)
+        width, height = _target(info['width'], info['height'], scale, max_side, video=True)
         if max(width, height) > MAX_VIDEO_SIDE:
             raise ValueError(f'The upscaled video would exceed {MAX_VIDEO_SIDE} pixels; set a maximum side')
 
@@ -77,11 +84,12 @@ def generate(job, config, progress):
     parameters = job['parameters']
     tile, max_side = parameters.get('tile', 512), parameters.get('max_side', 0)
     source = job['references'][0]['path']
+    video = job['mediaType'] == 'video'
 
     def upscale(pixels):
         tensor = torch.from_numpy(pixels).to(device).permute(2, 0, 1)[None].to(dtype) / 255
         result = rrdbnet.upscale(model, tensor, tile=tile)
-        width, height = _target(pixels.shape[1], pixels.shape[0], model.scale, max_side)
+        width, height = _target(pixels.shape[1], pixels.shape[0], model.scale, max_side, video=video)
         # (0.6.377) Its height too: a clip four times as high as it is wide, brought under a largest side just
         # below its double, keeps its width and loses a few rows. Its width alone was compared: the picture went
         # as it was, and the video refused it (a frame of another size than its file).
@@ -106,7 +114,7 @@ def generate(job, config, progress):
     from runner.video.stream import VideoWriter, frames, output_paths, probe
 
     info = probe(source)
-    width, height = _target(info['width'], info['height'], model.scale, max_side)
+    width, height = _target(info['width'], info['height'], model.scale, max_side, video=True)
     output, temporary, manifest = output_paths(config, '.mp4', job)
     writer = VideoWriter(temporary, width, height, info['fps'])
     try:

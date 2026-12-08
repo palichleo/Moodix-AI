@@ -94,8 +94,17 @@ def validate_lora(entries, model):
     pairs, left = lora_pairs(keys, targets)
     if not pairs:
         raise ValueError('Incompatible LoRA: none of its layers belongs to this model (made for another one?)')
+    validate_pairs(entries, model, pairs)
+    if left:
+        raise ValueError('Incompatible LoRA: unsupported or orphan tensors (' + sorted(left)[0] + ')')
+
+
+def validate_pairs(entries, model, pairs):
+    """Checks the rank and output shape of matched LoRA pairs against the base tensors."""
     for target, (down, up, alpha) in pairs.items():
         shape, pair = entries[down]['shape'], entries[up]['shape']
+        if len(shape) != 2 or len(pair) != 2 or shape[0] <= 0 or shape[0] != pair[1]:
+            raise ValueError('Incompatible LoRA target/pair: ' + down)
         base = model.get(target, model.get('model.diffusion_model.' + target, {})).get('shape', [])
         # A layer takes a pair of its own shape; a vector (a norm's scale), a product of its size.
         fits = (
@@ -103,9 +112,7 @@ def validate_lora(entries, model):
             if target.endswith('.weight')
             else len(base) == 1 and pair[0] * shape[1] == base[0]
         )
-        if len(shape) != 2 or len(pair) != 2 or shape[0] <= 0 or shape[0] != pair[1] or not fits:
+        if not fits:
             raise ValueError('Incompatible LoRA target/pair: ' + down)
         if alpha and math.prod(entries[alpha]['shape']) != 1:
             raise ValueError('Invalid LoRA alpha')
-    if left:
-        raise ValueError('Incompatible LoRA: unsupported or orphan tensors (' + sorted(left)[0] + ')')

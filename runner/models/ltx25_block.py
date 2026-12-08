@@ -27,6 +27,8 @@ import torch
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
+from runner.models.ladder import short
+
 # A feed-forward runs this many tokens at a time: its inner layer is four times as wide as the
 # tokens, one block of 700 MiB per layer for a large video on a GPU full of smaller pieces.
 ROWS = 8192
@@ -68,10 +70,10 @@ def _attention(query, key, held, mask=None):
     card, 17/11), the same attention a piece of its queries at a time: see _attention_in_pieces."""
     try:
         return _whole_attention(query, key, held, mask)
-    except torch.OutOfMemoryError:
-        if mask is not None:
+    except RuntimeError as error:
+        if not short(error, torch):
             raise
-    return _attention_in_pieces(query, key, held)
+    return _attention_in_pieces(query, key, held, mask)
 
 
 def _whole_attention(query, key, held, mask=None):
@@ -85,28 +87,32 @@ def _whole_attention(query, key, held, mask=None):
         return F.scaled_dot_product_attention(query, key, held, attn_mask=mask).transpose(1, 2)
 
 
-def _attention_in_pieces(query, key, held):
+def _attention_in_pieces(query, key, held, mask=None):
     """The attention of [B, T, heads, dim] tensors when the whole does not fit: the queries a
-    piece at a time, each piece's answer written where its queries were (they are read no
-    more). Each query reads every key on its own: the answer is the one of the whole call,
+    piece at a time, leaving the queries intact for callers that reuse them. Each query
+    reads every key on its own: the answer is the one of the whole call,
     to the rounding of the kernel. No copy of the keys and values laid out head by head
     (what makes the whole call faster costs their size again)."""
     from runner.models.ladder import in_pieces
 
     keys, values = key.transpose(1, 2), held.transpose(1, 2)
+    result = query.new_empty((*query.shape[:-1], held.shape[-1]))
 
     def piece(start, stop):
         rows = query[:, start:stop].transpose(1, 2)
+        allowed = mask
+        if mask is not None and mask.ndim >= 2 and mask.shape[-2] != 1:
+            allowed = mask[..., start:stop, :]
         if PRIORITIES and keys.shape[2] >= LONG:
             with sdpa_kernel(KERNELS, set_priority=True):
-                answer = F.scaled_dot_product_attention(rows, keys, values)
+                answer = F.scaled_dot_product_attention(rows, keys, values, attn_mask=allowed)
         else:
-            answer = F.scaled_dot_product_attention(rows, keys, values)
-        query[:, start:stop] = answer.transpose(1, 2)
+            answer = F.scaled_dot_product_attention(rows, keys, values, attn_mask=allowed)
+        result[:, start:stop] = answer.transpose(1, 2)
 
     rows = query.shape[1]
     in_pieces(piece, rows, torch, unit=min(PIECE, rows), first=max(PIECE, -(-rows // 2 // PIECE) * PIECE))
-    return query
+    return result
 
 
 def _modulation(table, temb, batch):

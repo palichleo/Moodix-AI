@@ -346,8 +346,21 @@ class PixelTests(unittest.TestCase):
             path = video_file(folder, 'guide.mkv', frames)
             np.testing.assert_array_equal(ic.read_frames(path, 5), frames)
             np.testing.assert_array_equal(ic.read_frames(path, 3), frames[:3])
-            with self.assertRaisesRegex(ValueError, 'a 5 images'):
+            with self.assertRaisesRegex(ValueError, 'couvre 5 images'):
                 ic.read_frames(path, 9)
+
+    def test_reference_frames_follow_the_output_rate(self):
+        from fractions import Fraction
+        from unittest.mock import patch
+        from runner.video import stream
+
+        source = np.arange(6, dtype=np.uint8).reshape(6, 1, 1, 1)
+        with (
+            patch.object(stream, 'probe', return_value={'fps': Fraction(12)}),
+            patch.object(stream, 'frames', side_effect=lambda _: (frame for frame in source)),
+        ):
+            np.testing.assert_array_equal(ic.read_frames('guide', 3, 6), source[[0, 2, 4]])
+            np.testing.assert_array_equal(ic.read_frames('guide', 4, 24), source[[0, 1, 1, 2]])
 
 
 class SequenceTests(unittest.TestCase):

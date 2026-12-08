@@ -156,7 +156,8 @@ def generate(job, config, progress):
     facts = dict(seconds={}, peak_gib={})
 
     progress(stage='cutting background')
-    pictures = [pipeline.preprocess_image(cut) for cut in cut_sources(job, device, facts)]
+    with Stage(torch, 'cutout', facts):
+        pictures = [pipeline.preprocess_image(cut) for cut in cut_sources(job, device, facts)]
 
     def network(name):
         config_path, weights = paths[name]
@@ -246,7 +247,6 @@ def generate(job, config, progress):
                 submconv.forget()
                 vertices = vertices.float().cpu().numpy()
                 faces = faces.long().cpu().numpy()
-        peak = torch.cuda.max_memory_allocated() / 1024**3
     finally:
         submconv.forget()
         torch.cuda.empty_cache()
@@ -254,6 +254,8 @@ def generate(job, config, progress):
     if not faces.shape[0]:
         raise RuntimeError(NOTHING_MADE)
 
+    colour_stage = Stage(torch, 'colours', facts)
+    torch.cuda.reset_peak_memory_stats()
     try:
         progress(stage='reducing faces')
         moment = time.perf_counter()
@@ -292,6 +294,7 @@ def generate(job, config, progress):
         facts['seconds']['colours'] = round(time.perf_counter() - moment, 2)
     finally:
         del volume
+        colour_stage.record_peak()
         torch.cuda.empty_cache()
     moment = time.perf_counter()
     data = glb.encode(vertices, faces, colours, uv=uv, image=image)
@@ -325,7 +328,7 @@ def generate(job, config, progress):
         seconds=round(time.perf_counter() - start, 2),
         card_seconds=card_seconds,
         steps_seconds=facts['seconds'],
-        peak_vram_gib=round(peak, 3),
+        peak_vram_gib=round(facts['job_peak_gib'], 3),
         steps_peak_vram_gib=facts['peak_gib'],
         reduction=reduction,
         residency=RESIDENCY.summary(),

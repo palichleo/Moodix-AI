@@ -3,6 +3,7 @@
 *.bf16 binary
 Moodix.exe binary
 .githooks/* text eol=lf
+**/fonts/OFL-JetBrainsMono.txt text eol=lf
 
 # What only who develops Moodix uses stays out of the archive an update downloads, which GitHub builds
 # with git archive: the tests (their folder keeps one note, so that an update empties the copy installed),

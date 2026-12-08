@@ -236,6 +236,27 @@ class JournalTests(unittest.TestCase):
 
 
 class PreflightTests(unittest.TestCase):
+    def test_a_fused_int8_qkv_uses_the_scale_for_every_stored_row(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import torch
+        from runner.models import ltx25 as model
+
+        stored = {
+            'qkv.weight': {'shape': [9, 2], 'dtype': 'I8'},
+            'qkv.weight_scale': {'shape': [9, 1], 'dtype': 'F32'},
+        }
+        projection = SimpleNamespace(state_dict=lambda: {'projection.weight': torch.zeros(3, 2)})
+        with (
+            patch.object(model, 'architectures', return_value={'model': projection}),
+            patch.object(model, 'mappings', return_value={'model': {'projection.weight': ('model', 'qkv.weight', 1)}}),
+        ):
+            model.validate_layout({'model': stored})
+            stored['qkv.weight_scale']['shape'] = [3, 1]
+            with self.assertRaisesRegex(ValueError, 'INT8 scale'):
+                model.validate_layout({'model': stored})
+
     def test_files_that_passed_are_checked_again_only_when_one_changes(self):
         from unittest import mock
 

@@ -66,10 +66,12 @@ def matte(reference, mask):
     return torch.where(shown, reference, torch.full_like(reference, -1.0))
 
 
-def halved(video):
+def halved(video, *, labels=False):
     """A video at half its width and height, as the pose and its masks are given."""
     import torch.nn.functional as F
 
+    if labels:
+        return F.interpolate(video.float(), scale_factor=0.5, mode='nearest-exact')
     return F.interpolate(video.float(), scale_factor=0.5, mode='bilinear', align_corners=False)
 
 

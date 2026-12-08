@@ -196,8 +196,11 @@ def watch(config, job):
         target = _file(config)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(f'{NAME}.{os.getpid()}.tmp')
-        temporary.write_text(json.dumps(kept), encoding='utf-8')
-        os.replace(temporary, target)
+        try:
+            temporary.write_text(json.dumps(kept), encoding='utf-8')
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
     except (OSError, KeyError, TypeError):
         # Not kept this time: the next creation says it again.
         pass

@@ -3929,8 +3929,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   font-weight: 600;
   white-space: nowrap;
 }
-/* « ⇄ 05.17 s »: one pill in the middle of the line, which swaps the start and the end. */
-#studio-view .studio-swap {
+/* The duration in the middle of the line can be dragged one frame-count step at a time. */
+#studio-view .studio-duration {
   position: relative;
   z-index: 1;
   display: inline-flex;
@@ -3944,15 +3944,13 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   background: #0b0c0f;
   color: var(--text-2);
 }
-#studio-view .studio-swap:hover:enabled,
-#studio-view .studio-swap:focus-visible {
-  border-color: #eceef2;
-  color: var(--text-1);
+#studio-view .studio-duration[aria-disabled='false'] {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
 }
-#studio-view .studio-swap svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
+#studio-view .studio-duration[aria-disabled='false']:is(:hover, :focus-visible) {
+  border-color: #eceef2;
 }
 /* The check of a character Moodix AI made: the question on a line of its own, then Annuler,
    Autre image, OK (on one line, « OK » was cut at the right of a window of 1280 px). */
@@ -22811,7 +22809,7 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-piece {
   top: 3px;
   bottom: auto;
-  height: 84px;
+  height: var(--bobine-take-height, 84px);
   border-color: rgba(238, 232, 222, 0.09);
   border-radius: 0;
 }
@@ -23124,10 +23122,11 @@ body[data-view='bobine'] .chat-panel {
   }
 }
 /* (Ce qui se dessine sur la piste Prises, ou s'y pose, a la taille d'une prise.) */
-#bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop, .bobine-edge-hint) {
+#bobine-view .montage-track[data-track='plans']
+  :is(.bobine-ghost, .bobine-drop, .bobine-edge-hint, .bobine-add-plan) {
   top: 3px;
   bottom: auto;
-  height: 84px;
+  height: var(--bobine-take-height, 84px);
 }
 #bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop) {
   border-radius: 0;
@@ -26768,6 +26767,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
   resize: none;
   font: 400 14px/1.5 var(--font-ui);
 }
+/* The sound prompt can fill its tall panel and keep the controls at the bottom. */
+#atelier #studio-view #studio-body[data-mode='audio'] .studio-prompt-field:not(.is-folded) > textarea {
+  max-height: none;
+}
 /* (0.6.775) Le texte du prompt à pleine encre : le fondu de ses 40 derniers pixels (0.6.559, quand les boutons étaient
    posés sur le bas du texte) mangeait sa seconde ligne à 675 px de haut. Il ne s'efface en bas que s'il reste du texte
    dessous (studio.mjs, is-more), sur 14 px, comme la zone sous lui. Un prompt de proposition replié garde le sien. */
@@ -27499,11 +27502,8 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 40px;
 }
 #atelier #bobine-view .montage-track[data-track='plans'] {
+  --bobine-take-height: 60px;
   height: 66px;
-}
-#atelier #bobine-view .montage-piece {
-  top: 3px;
-  height: 60px;
 }
 #atelier #bobine-view .montage-piece:not(.is-sound, .is-todo) {
   background-size: auto 44px;

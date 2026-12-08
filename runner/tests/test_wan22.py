@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+import weakref
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
@@ -542,6 +544,125 @@ class DecoderTests(unittest.TestCase):
 
 
 class SamplingTests(unittest.TestCase):
+    def test_generation_releases_video_memory_between_stages(self):
+        from runner.models import wan_vae
+
+        job = dict(
+            parameters=dict(width=32, height=32, frames=5, steps=2, seed=6, cfg=1, prompt='sky', fps=24),
+            components=dict(model='high', modelLow='low', textEncoder='text', vae='vae'),
+            references=[dict(role='start_image', path='image')],
+        )
+        for cached in (False, True):
+            with self.subTest(cached=cached):
+                rotary_refs = []
+                events = []
+                attempts = iter((False, True, True))
+                assert_released = self.assertIsNone
+                image_latents = torch.zeros(1, wan22.LATENT_CHANNELS, 2, 4, 4)
+
+                class VAE:
+                    device = 'cuda'
+
+                    def to(self, device):
+                        self.device = device
+                        events.append(device)
+                        return self
+
+                def load(_):
+                    events.append('load')
+                    return VAE()
+
+                def decode(vae, _):
+                    self.assertEqual(vae.device, 'cuda')
+                    events.append('decode')
+                    return torch.zeros(1, 3, 5, 4, 4)
+
+                class Expert:
+                    model = seen = None
+                    pool = mock.Mock(**{'summary.return_value': {}})
+                    facts = {}
+
+                    def __init__(self, kind, *_):
+                        self.kind = kind
+
+                    def open(self, _):
+                        self.model = object()
+                        events.append(f'open {self.kind}')
+                        return self
+
+                    def close(self):
+                        self.model = None
+                        assert_released(rotary_refs[-1]())
+                        events.append(f'close {self.kind}')
+
+                def positions(*_):
+                    table = torch.zeros(1)
+                    rotary_refs.append(weakref.ref(table))
+                    return table, table
+
+                def forward(_, latents, *_args):
+                    if not next(attempts):
+                        raise torch.OutOfMemoryError()
+                    return torch.zeros_like(latents)
+
+                original_to = torch.Tensor.to
+                original_tensor = torch.tensor
+
+                def cpu_to(tensor, *args, **kwargs):
+                    if kwargs.get('device') == 'cuda':
+                        kwargs['device'] = 'cpu'
+                    return original_to(tensor, *args, **kwargs)
+
+                def cpu_tensor(values, *args, **kwargs):
+                    if kwargs.get('device') == 'cuda':
+                        kwargs['device'] = 'cpu'
+                    return original_tensor(values, *args, **kwargs)
+
+                mocks = {
+                    'torch.cuda.is_available': lambda: True,
+                    'torch.cuda.reset_peak_memory_stats': lambda: None,
+                    'torch.cuda.empty_cache': lambda: None,
+                    'torch.cuda.memory_allocated': lambda: 0,
+                    'torch.cuda.max_memory_allocated': lambda: 0,
+                    'torch.Tensor.to': cpu_to,
+                    'torch.Tensor.cuda': lambda tensor: tensor,
+                    'torch.tensor': cpu_tensor,
+                    'runner.models.headers.header': lambda path: path,
+                    'runner.models.pool.require': lambda *_: None,
+                    'runner.hardware.free_bytes': lambda _: 64 * 1024**3,
+                    'runner.pipelines.ltx25.memory': lambda: {},
+                    'runner.pipelines.wan_scail2.read_image': lambda _: torch.zeros(3, 32, 32),
+                    'runner.video.scail.cover': lambda picture, *_: picture,
+                    'runner.video.scail.sigmas': lambda *_: [1.0, 0.5, 0.0],
+                    'runner.video.export.save_video': lambda pixels, *_: pixels.shape,
+                    'runner.preview.send': lambda *_: None,
+                }
+                with ExitStack() as stack:
+                    for target, replacement in mocks.items():
+                        stack.enter_context(mock.patch(target, replacement))
+                    stack.enter_context(
+                        mock.patch.multiple(
+                            pipeline,
+                            check=lambda *_: None,
+                            texts=lambda *_: ([torch.zeros(1, 1, TEXT)], False),
+                            start_latents=lambda *args: (image_latents if cached else args[-1](), cached),
+                            _Expert=Expert,
+                        )
+                    )
+                    stack.enter_context(
+                        mock.patch.multiple(
+                            wan22, validate_layout=lambda *_, **kw: 'small', positions=positions, forward=forward
+                        )
+                    )
+                    stack.enter_context(
+                        mock.patch.multiple(wan_vae, load=load, encode=lambda *_: image_latents, decode16=decode)
+                    )
+                    self.assertEqual(pipeline.generate(job, {}, lambda **_: None), (5, 4, 4, 3))
+
+                sampling = ['open high', 'close high', 'open high', 'close high', 'open low', 'close low']
+                expected = sampling + ['load', 'decode'] if cached else ['load', 'cpu', *sampling, 'cuda', 'decode']
+                self.assertEqual(events, expected)
+
     def test_the_high_noise_model_draws_while_the_noise_is_nine_tenths_or_more(self):
         # The official 40 steps at a shift of 5: fifteen, then twenty-five.
         for steps, shift, high in ((40, 5, 15), (20, 5, 8), (20, 8, 10), (4, 5, 2)):

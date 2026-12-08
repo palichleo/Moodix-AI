@@ -131,7 +131,12 @@ class _Safetensors:
 
         weight = self.store.get_tensor(key).to(device).to(torch.float32)
         scale = self.scales.get(key)
-        return weight * self.store.get_tensor(scale).to(device, torch.float32) if scale else weight
+        if not scale:
+            return weight
+        factor = self.store.get_tensor(scale).to(device, torch.float32)
+        if weight.ndim == 2 and factor.ndim == 1 and factor.numel() == weight.shape[0]:
+            factor = factor[:, None]
+        return weight * factor
 
     def copied(self, key):
         """A tensor that is not rewritten: its type, and its bytes as the file stores them."""

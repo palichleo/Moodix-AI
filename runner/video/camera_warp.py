@@ -166,10 +166,16 @@ def steady(depths, radius=STEADY):
     and it flickers (the author measured 1.2 % on average, up to 6 %, on a still shot), which shakes
     the guide: each frame is scaled so that its median depth is the median of the medians of the
     frames around it, `radius` on each side. A slow real change (a camera that moves) stays."""
-    medians = np.array([np.nanmedian(depth) for depth in depths])
+    medians = []
+    for depth in depths:
+        valid = depth[np.isfinite(depth) & (depth > 0)]
+        medians.append(np.median(valid) if valid.size else np.nan)
     found = []
     for index, depth in enumerate(depths):
-        target = np.median(medians[max(0, index - radius) : index + radius + 1])
+        if not np.isfinite(medians[index]):
+            found.append(depth)
+            continue
+        target = np.nanmedian(medians[max(0, index - radius) : index + radius + 1])
         found.append(depth * (target / medians[index]))
     return found
 

@@ -210,6 +210,12 @@ class MappedTest(unittest.TestCase):
         store.reopen()
         self.assertIsInstance(store.mapping, Mapped)
         self.assertEqual(octets(store.get_tensor('bf16')), octets(dict(self.tensors)['bf16']))
+        from unittest.mock import patch
+
+        with patch('runner.models.residency.Mapped', side_effect=PermissionError('locked file')):
+            with self.assertRaises(PermissionError):
+                store.reopen()
+        self.assertEqual(octets(store.get_tensor('bf16')), octets(dict(self.tensors)['bf16']))
         self.assertEqual(store.keys(), sorted(dict(self.tensors)))
         store.close()
 

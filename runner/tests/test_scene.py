@@ -39,6 +39,19 @@ def valley(width=192, height=128):
 
 
 class SceneTests(unittest.TestCase):
+    def test_absent_disparity_is_left_undrawn_and_json_is_finite(self):
+        for source in (np.zeros((64, 64)), np.full((64, 64), np.nan)):
+            depths, info = scene.scene(source)
+            self.assertFalse(depths.any())
+            self.assertEqual(info['sky_share'], 1.0)
+            json.dumps(info, allow_nan=False)
+        mixed = np.ones((64, 64))
+        mixed[0, :3] = [np.nan, np.inf, -1]
+        depths, info = scene.scene(mixed)
+        self.assertFalse(depths[0, :3].any())
+        np.testing.assert_allclose(depths[1:], scene.DISTANCE)
+        json.dumps(info, allow_nan=False)
+
     def test_depth_is_inverse_disparity_the_sky_left_out_the_far_on_its_shell(self):
         d = valley()
         z, info = scene.scene(d)
@@ -109,6 +122,26 @@ class RequestTests(unittest.TestCase):
 
 
 class CacheTests(unittest.TestCase):
+    def test_a_failed_metadata_replace_leaves_no_partial_scene_and_can_be_retried(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = {'cacheRoot': str(Path(root) / 'cache')}
+            folder, image = depth_folder(root), image_file(root)
+            request = dict(image=str(image), width=64, height=64, depth=str(folder))
+            replace = scene.os.replace
+
+            def failing(source, destination):
+                if destination.suffix == '.json':
+                    raise PermissionError('metadata is locked')
+                return replace(source, destination)
+
+            with mock.patch.object(scene, 'disparity', return_value=np.ones((64, 64), dtype=np.float32)):
+                with mock.patch.object(scene.os, 'replace', side_effect=failing):
+                    with self.assertRaises(PermissionError):
+                        scene.make_scene(request, config)
+                self.assertEqual(list(Path(config['cacheRoot']).glob('scenes/*/*')), [])
+                self.assertFalse(scene.make_scene(request, config)['cached'])
+                self.assertTrue(scene.make_scene(request, config)['cached'])
+
     def test_a_scene_is_made_once_then_read_back(self):
         made = []
 

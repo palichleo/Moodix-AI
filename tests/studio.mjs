@@ -580,6 +580,11 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     // Krea 2 in 1:1 at its own size, 1024 × 1024 as before; from 768 × 768 to 2048 × 2048.
     assert.equal(shown(), '1024 × 1024');
     assert.deepEqual(offered(), each([768, 768], [1024, 1024], [1280, 1280], [1536, 1536], [1792, 1792], [2048, 2048]));
+    assert.deepEqual(
+      [body.find('studio-bar-size')[0].children.find(option => option.value === 'size:768x768')?.textContent,
+        body.find('studio-bar-size')[0].children.find(option => option.value === 'size:768x768')?.dataset.note],
+      ['0,75K', '768 × 768'],
+    );
     chooseFormat(body, '16:9');
     assert.equal(shown(), '1344 × 768');
     assert.deepEqual(offered(), each([1024, 576], [1344, 768], [1600, 896], [1920, 1088], [2240, 1248], [2560, 1440]));
@@ -597,6 +602,11 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     // A video model: the common sizes it accepts.
     page.mode('video');
     assert.deepEqual(offered(), common);
+    assert.deepEqual(
+      [body.find('studio-bar-size')[0].children.find(option => option.value === 'size:512x288')?.textContent,
+        body.find('studio-bar-size')[0].children.find(option => option.value === 'size:512x288')?.dataset.note],
+      ['288p', '512 × 288'],
+    );
   } finally {
     restore();
   }
@@ -1357,7 +1367,7 @@ function resolutionShown(body) {
     options = menu?.children ?? [],
     named = option => String(option.value).startsWith('step:'),
     px = option =>
-      named(option) ? option.dataset.note : String(option.value).startsWith('size:') ? option.textContent : '',
+      named(option) || String(option.value).startsWith('size:') ? option.dataset.note : '',
     points = text => text.split(' × ').reduce((product, side) => product * Number(side), 1),
     chosen = options.find(option => option.value === menu?.value) ?? null,
     sized = options.filter(option => px(option)).sort((a, b) => points(px(a)) - points(px(b)));
@@ -3257,8 +3267,9 @@ test('(0.6.600) in a continuation, « Vidéo d’entrée » of « Ajouter » is 
   }
 });
 
-test('(0.6.202) nothing is greyed under a proposal of Moodix AI, whose notes say what does not go, nor in a continuation, which starts from its clip alone', async () => {
+test('proposals and continuations keep the unsupported end slot without showing a kept image', async () => {
   const greyed = body => [body.find('studio-plateau-note').length, body.find('studio-piece').filter(piece => /is-off/.test(piece.className)).length];
+  const end = body => body.find('studio-slot').find(tile => tile.dataset.slot === 'end_image-0');
   // A proposal whose image has a role its model has not (an end image, for a model that takes a start only): its
   // note says that it does not go, the plateau does not say it a second time.
   const { clip, request } = proposalOf();
@@ -3270,7 +3281,9 @@ test('(0.6.202) nothing is greyed under a proposal of Moodix AI, whose notes say
     await settle();
     assert.equal(page.studio.proposing(), true);
     assert.deepEqual(page.body.find('studio-proposal-note').map(note => note.textContent), ['L’image de fin ne part pas avec Clip.']);
-    assert.deepEqual(greyed(page.body), [0, 0]);
+    assert.deepEqual(greyed(page.body), [0, 1]);
+    assert.doesNotMatch(end(page.body).className, /is-filled/);
+    assert.equal(end(page.body).find('studio-slot-pick')[0].disabled, true);
     page.studio.decline();
     assert.equal(await answer, 'deny');
   } finally {
@@ -3285,8 +3298,10 @@ test('(0.6.202) nothing is greyed under a proposal of Moodix AI, whose notes say
     await new Promise(resolve => setTimeout(resolve, 5));
     assert.match(page.body.find('studio-slot')[0].className, /is-filled/);
     prolonger(page).onclick();
-    // (0.6.207) Its one piece is the clip it goes on from.
-    assert.deepEqual([...greyed(page.body), page.body.find('studio-slot').map(tile => tile.dataset.slot)], [0, 0, ['source-0']]);
+    // The clip replaces the start slot, and the unsupported end stays visible.
+    assert.deepEqual(greyed(page.body), [0, 1]);
+    assert.deepEqual(page.body.find('studio-slot').map(tile => tile.dataset.slot), ['source-0', 'end_image-0']);
+    assert.equal(end(page.body).find('studio-slot-pick')[0].disabled, true);
   } finally {
     page.restore();
   }
@@ -3367,25 +3382,22 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
       [line] = body.find('studio-span-line');
     assert.equal(time.textContent, '05.04 S');
     assert.equal(time.style.color, 'rgb(238, 232, 222)');
-    // The bar moved to the longest: the line follows at once, without drawing the Studio again.
-    const bar = body.find('studio-bar').find(item => item.dataset.ai === 'duration');
-    bar.value = '2';
-    bar.oninput();
+    // (0.6.861) A video with three lengths: one duration control, the sliding pill — the bar of
+    // Réglages is gone. Moved to the longest by its keys: the line follows at once, without
+    // drawing the Studio again.
+    assert.equal(body.find('studio-bar').filter(item => item.dataset.ai === 'duration').length, 0);
+    time.onkeydown({ key: 'End', preventDefault() {} });
     assert.equal(time.textContent, '10.04 S');
     assert.equal(time.style.color, 'rgb(238, 232, 222)');
     assert.equal(line.style.backgroundSize, '100% 100%');
 
-    // A start image: its picto stays, small, in a badge; « ⇄ » swaps it to the end and back.
+    // A start image: its picto stays, small, in a badge; the former swap button is gone.
     await drop(0, 'a.png');
     assert.equal(slots()[0].find('studio-slot-badge').length, 1);
     assert.equal(picks()[0].attributes['aria-label'], 'Image de début · #ref1 · a.png');
     assert.equal(picks()[0].title, 'Image de début · glissez-la vers un autre emplacement pour changer son rôle');
     assert.deepEqual(slots().map(tile => tile.dataset.name).slice(0, 2), ['Changer', 'Fin']);
-    const [swap] = body.find('studio-swap');
-    assert.equal(swap.attributes['aria-label'], 'Inverser début et fin');
-    swap.onclick();
-    assert.deepEqual(shown(), ['', '/preview/a.png', '']);
-    body.find('studio-swap')[0].onclick();
+    assert.deepEqual(body.find('studio-swap'), []);
     assert.deepEqual(shown(), ['/preview/a.png', '', '']);
 
     // A piece given is no longer « is-empty » (its word a little lighter then).
@@ -3411,21 +3423,20 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     );
     assert.equal(picks()[3].title, 'Sujet 2 sur 3 : personnage, objet ou décor · glisser, coller ou cliquer');
 
-    // Another model: its plateau says so for a moment (a light line); a start image only, the line
-    // ends with the length, no « ⇄ ».
+    // Another model: its plateau says so for a moment (a light line); the unsupported end stays greyed.
     model('w');
     assert.equal(plateau().length, 1);
     // (0.6.202) The subject kept, which this model does not take, after its own pieces, and the line that says so.
     assert.deepEqual(
       plateau()[0].children.map(row => [row.className, row.attributes?.['aria-label']]),
       [
-        ['studio-plateau-row studio-frames', 'Image de début'],
+        ['studio-plateau-row studio-frames', 'Début et fin'],
         ['studio-plateau-row', undefined],
         ['studio-plateau-note', undefined],
       ],
     );
     assert.match(plateau()[0].className, /is-flash/);
-    assert.deepEqual(words(), ['studio-piece-word:Début', 'studio-piece-word:Sujet']);
+    assert.deepEqual(words(), ['studio-piece-word:Début', 'studio-piece-word:Fin', 'studio-piece-word:Sujet']);
     // (0.6.201) In the page: the word in 12 px under its case; while a take is carried over the cases that take
     // it, the name of each case (« CHANGER », « FIN ») stands in the place of its word, never two words under one.
     const { readFile } = await import('node:fs/promises');
@@ -3564,7 +3575,8 @@ test('the floppy disk keeps the settings of the model, given back each time it i
   try {
     mode('video');
     const disk = () => body.find('studio-save')[0],
-      duration = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'duration'),
+      // (0.6.861) The duration of a video with three lengths: the sliding pill, no bar of Réglages.
+      duration = () => body.find('studio-span-time')[0],
       model = id => {
         const pick = body.find('studio-model-pick')[0];
         pick.value = id;
@@ -3575,9 +3587,8 @@ test('the floppy disk keeps the settings of the model, given back each time it i
     assert.equal(body.find('studio-settings-window')[0].find('studio-settings-top')[0].find('studio-save').length, 1);
     assert.equal(disk().dataset.state, 'still');
     assert.match(disk().attributes['aria-label'], /^Enregistrer ces réglages pour H3/);
-    // A setting moved: a light pill.
-    duration().value = '1';
-    duration().oninput();
+    // A setting moved: a light pill. (0.6.861) The duration moves by the keys of the pill.
+    duration().onkeydown({ key: 'ArrowRight', preventDefault() {} });
     assert.equal(disk().dataset.state, 'changed');
     // A seed and the LoRA left to the assistant, then saved: what is free, nothing else.
     body.find('studio-more-pill')[0].onclick();
@@ -3599,17 +3610,16 @@ test('the floppy disk keeps the settings of the model, given back each time it i
     assert.equal(disk().dataset.state, 'saved');
     assert.match(disk().attributes['aria-label'], /^Réglages enregistrés pour H3/);
 
-    // Changed again, then another model: its own, nothing saved for it yet.
-    duration().value = '2';
-    duration().oninput();
+    // Changed again, then another model: its own, nothing saved for it yet. (0.6.861) By the keys.
+    duration().onkeydown({ key: 'End', preventDefault() {} });
     model('f');
     assert.equal(disk().dataset.state, 'still');
     await disk().onclick();
     await settle();
     assert.deepEqual(Object.keys(posted[1].preset), ['styles'], 'length, size and seed fixed: none of them kept');
-    // Back to H3: its saved settings come back.
+    // Back to H3: its saved settings come back. (0.6.861) The length of the pill, its raw value.
     model('h');
-    assert.equal(duration().value, '1');
+    assert.equal(duration().attributes['aria-valuenow'], String(193 / 24));
     assert.equal(duration().attributes['aria-valuetext'], '08.04 S');
     assert.equal(body.find('studio-seed')[0].children[1].value, '42');
     assert.equal(body.find('studio-lora-switch')[0].checked, true);
@@ -3643,7 +3653,8 @@ test('the settings saved for a model come back the first time the Studio shows i
   );
   try {
     mode('video');
-    const duration = body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
+    // (0.6.861) The duration of a video with three lengths: the sliding pill, no bar of Réglages.
+    const duration = body.find('studio-span-time')[0];
     assert.equal(duration.attributes['aria-valuetext'], '10.04 S');
     assert.equal(body.find('studio-seed')[0].children[1].value, '7');
     assert.equal(body.find('studio-lora-row').length, 1);
@@ -6308,7 +6319,8 @@ test('(0.6.539) a recorded proposal replayed: set at once, what its call named l
     assert.equal(body.dataset.mode, 'video');
     assert.equal(studio.prompt().value, recorded.request.plan.prompt);
     assert.equal(body.find('studio-slot')[0].children[0].children[0].src, '/portrait.webp');
-    const duration = body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
+    // (0.6.861) The length of a video set by Moodix AI: the sliding pill wears the light, no bar.
+    const duration = body.find('studio-span-time')[0];
     assert.equal(duration.attributes['aria-valuetext'], '06.04 S');
     // It waits, « Refuser » beside « Générer »; nothing starts by itself.
     assert.equal(body.find('studio-decline').length, 1);
@@ -6369,7 +6381,8 @@ test('while Moodix AI sets the Studio nothing answers; set, a field changed lose
   const studio = await studioPage(tools, {}, { runs, targets: true });
   const { body, page, restore } = studio;
   const view = page['studio-view'];
-  const duration = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
+  // (0.6.861) The duration of a video with three lengths: the sliding pill, no bar of Réglages.
+  const duration = () => body.find('studio-span-time')[0];
   try {
     const answer = studio.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     // Locked (inert: the page gives it no click, no key, no drop) until it is set, in one go.
@@ -6388,8 +6401,8 @@ test('while Moodix AI sets the Studio nothing answers; set, a field changed lose
     assert.ok(litOf(studio).includes('duration'));
     view.listeners.input({ isTrusted: true, type: 'input', target: onDuration });
     assert.deepEqual(litOf(studio).sort(), ['kind', 'model', 'prompt', 'ratio', 'slot:start_image-0']);
-    duration().value = '2';
-    duration().oninput();
+    // (0.6.861) By the keys of the pill: the length moves to the next one.
+    duration().onkeydown({ key: 'ArrowRight', preventDefault() {} });
     assert.equal(duration().attributes['aria-valuetext'], '08.04 S');
     // Drawn again, what was changed stays out, the rest stays lit.
     studio.studio.render();
@@ -6488,18 +6501,18 @@ test('Moodix AI sets its proposal in the Studio and waits: « Générer » is th
     assert.equal(revealed.length, 1);
     assert.equal(body.dataset.mode, 'video');
     assert.equal(studio.prompt().value, 'Un renard se lève');
-    // The lengths of the model on a bar, step by step: the one proposed, written as it is made.
-    const duration = () => body.find('studio-bar').find(bar => bar.dataset.ai === 'duration');
-    assert.equal(duration().value, '0');
+    // (0.6.861) The lengths of the model on the sliding pill, step by step: the one proposed,
+    // written as it is made — no bar of Réglages.
+    const duration = () => body.find('studio-span-time')[0];
+    assert.equal(duration().attributes['aria-valuenow'], String(121 / 24));
     assert.equal(duration().attributes['aria-valuetext'], '05.04 S');
     assert.equal(studio.studio.proposing(), true);
     // Nothing starts by itself: the pointer stops on « Générer », beside a way to decline.
     assert.equal(asked.filter(([route]) => route.startsWith('tools/')).length, 0);
     assert.equal(body.find('studio-decline').length, 1);
-    // The user lengthens it, then generates: the change goes first, then the answer.
+    // The user lengthens it by the keys of the pill, then generates: the change goes first.
     const length = duration();
-    length.value = '1';
-    length.oninput();
+    length.onkeydown({ key: 'ArrowRight', preventDefault() {} });
     assert.equal(length.attributes['aria-valuetext'], '08.04 S');
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
@@ -6684,11 +6697,12 @@ test('the pointer only sets what the workflow leaves to the assistant', async ()
   try {
     const answer = studio.studio.propose(request, new AbortController().signal);
     await settle();
-    // No length to set: none is shown, none is sent.
+    // No length to set: none is shown, none is sent. (0.6.861) No bar of Réglages, no pill either.
     assert.deepEqual(
       body.find('studio-bar').filter(bar => bar.dataset.ai === 'duration'),
       [],
     );
+    assert.deepEqual(body.find('studio-span-time'), []);
     await body.find('studio-go')[0].onclick();
     assert.equal(await answer, 'once');
   } finally {
@@ -7772,7 +7786,7 @@ test('a take dropped on the screen is shown there with all that made it, its ver
     assert.equal(body.dataset.mode, 'video');
     assert.equal(onScreen(), '/film.mp4');
     assert.equal(page.prompt().value, 'un renard court dans la neige');
-    assert.deepEqual(slots(), ['/fox.jpg'], 'its start image back in its case');
+    assert.deepEqual(slots(), ['/fox.jpg', null], 'its start image back, with an empty end slot');
     // (0.6.206) « Plus de réglages » is not opened for it any more: a window now, it would hide the take
     // looked at. Its seed is there for the one who opens it.
     assert.equal(body.find('studio-rare')[0].hidden, true, '« Plus de réglages » left closed');
@@ -8018,14 +8032,12 @@ test('Moodix AI continues a clip of the disk (« #ref1 »): the Studio shows tha
     const shown = screenOf(body.find('studio-frame-result')[0]);
     assert.deepEqual([shown.tag, shown.src, shown.poster], ['video', '/media/view/original', '/media/view/preview']);
     assert.equal(body.find('studio-go-label')[0].textContent, 'Créer');
-    // Not the cases of a new video (« Début », « Fin », « Sujet »), which have nothing to do with it.
-    // (0.6.201) Read from the words under the pieces: the blocks have no title any more.
+    // The clip replaces the start slot, and the unsupported end stays visible and disabled.
     const titles = body.find('studio-piece-word').map(title => title.textContent);
-    assert.equal(titles.some(title => title === 'Début' || title === 'Fin'), false, titles.join(' | '));
-    assert.equal(titles.some(title => title.startsWith('Sujet')), false, titles.join(' | '));
-    // Nor an empty case for « the video to follow »: the clip continued is its one piece, it is not asked again.
-    assert.deepEqual(body.find('studio-slot').map(tile => tile.dataset.slot), ['source-0'], titles.join(' | '));
-    assert.deepEqual(titles, ['À prolonger']);
+    const [source, end] = body.find('studio-slot');
+    assert.deepEqual([source.dataset.slot, end.dataset.slot], ['source-0', 'end_image-0']);
+    assert.equal(end.find('studio-slot-pick')[0].disabled, true);
+    assert.deepEqual(titles, ['À prolonger', 'Fin']);
     assert.equal(page.prompt().value, request.plan.prompt);
     // (0.6.113) A continuation the user did not want (« modifie cette prise », 19/11): no format to
     // choose in it, and no way out but « Refuser ». « Nouvelle vidéo », (0.6.207) at the foot of the window
@@ -8979,7 +8991,7 @@ test('« Prolonger » on a clip of the Prises opens Vidéo with its clip as the 
       [piece] = body.find('studio-prolong');
     assert.deepEqual(
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-swap').length],
-      ['Vidéo à prolonger', ['studio-piece studio-prolong', 'studio-span'], 0],
+      ['Vidéo à prolonger et fin', ['studio-piece studio-prolong', 'studio-span is-both', 'studio-piece is-empty'], 0],
     );
     assert.equal(body.find('studio-span-time')[0].textContent, '04.67 S');
     const [tile, word] = piece.children,
@@ -9095,7 +9107,11 @@ test('(0.6.207) a continuation keeps its end image last; Moodix AI sets in the w
     const [frames] = body.find('studio-frames');
     assert.deepEqual(
       [frames.attributes['aria-label'], frames.children.map(part => part.className.split(' ').slice(0, 2).join(' ')), body.find('studio-piece-word').map(word => word.textContent)],
-      ['Vidéo à prolonger et fin', ['studio-piece studio-prolong', 'studio-span', 'studio-piece is-empty'], ['À prolonger', 'Fin']],
+      [
+        'Vidéo à prolonger et fin',
+        ['studio-piece studio-prolong', 'studio-span is-both', 'studio-piece is-empty'],
+        ['À prolonger', 'Fin'],
+      ],
     );
     assert.deepEqual(body.find('studio-swap'), []);
     studio.render();
@@ -9204,7 +9220,8 @@ test('a continuation proposed by Moodix AI stays one while it waits: another mod
     // (0.6.518) A continuation shows its format greyed (the one of its clip): counted are those that can be chosen.
     // (0.6.600) In its list under the screen.
     formats: (list => (list && !list.disabled ? list.children.length : 0))(body.find('studio-bar-format')[0]),
-    duration: body.find('studio-bar').find(bar => bar.dataset.ai === 'duration')?.attributes['aria-valuetext'],
+    // (0.6.861) The length of a continuation: the sliding pill on the pieces line, no bar of Réglages.
+    duration: body.find('studio-span-time')[0]?.attributes['aria-valuetext'],
   });
   try {
     // The image of the conversation is looked at first: « Revenir » is offered.
@@ -9284,7 +9301,7 @@ test('the images of a proposal change role as the server offers, said by its own
     drag(2, 0);
     assert.equal(error(), null);
     assert.deepEqual(shown(), ['/portrait.webp', null, null]);
-    body.find('studio-swap')[0].onclick();
+    drag(0, 1);
     assert.equal(error(), null);
     assert.deepEqual(shown(), [null, '/portrait.webp', null]);
     // Declined instead: the same.
@@ -9293,7 +9310,7 @@ test('the images of a proposal change role as the server offers, said by its own
     assert.deepEqual(shown(), ['/portrait.webp', null, null]);
     studio.decline();
     assert.equal(await answer, 'deny');
-    body.find('studio-swap')[0].onclick();
+    drag(0, 1);
     assert.equal(error(), null);
     assert.deepEqual(shown(), [null, '/portrait.webp', null]);
     // While a proposal waits, a role the server does not offer its image stays refused.
@@ -9731,7 +9748,8 @@ test('a proposal whose model has a fixed length keeps it: the length left by ano
   const sent = [];
   const page = await studioPage({ create_video: [free, fixed] }, { 'tools/revise': ({ edits }) => (sent.push(edits), { requestId: 'q2', approvalToken: 't2' }) });
   const { body, studio, restore } = page;
-  const duration = () => body.find('studio-bar').filter(bar => bar.dataset.ai === 'duration');
+  // (0.6.861) The length of a free model: the sliding pill on the pieces line, no bar of Réglages.
+  const duration = () => body.find('studio-span-time').filter(pill => pill.dataset?.ai === 'duration');
   try {
     // Vidéo was shown with the other model: its length (05.04 S) is in the draft.
     page.mode('video');
@@ -10757,6 +10775,7 @@ test('a take asked in the Chat is followed by the Studio of its conversation, wi
     assert.equal(page.prompt().value, 'Un phare dans la tempête');
     // (0.6.518) The size the line « Résolution » says, its named resolution checked.
     assert.deepEqual([resolutionShown(body).size, resolutionShown(body).named], ['768 × 448', '480p']);
+    assert.equal(ai('duration'), body.find('studio-span-time')[0]);
     assert.equal(ai('duration').attributes['aria-valuetext'], '05.04 S');
     assert.equal(ai('seed').value, '7');
     assert.equal(body.find('studio-progress')[0].textContent, 'Génération · 3/8');

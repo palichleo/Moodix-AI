@@ -60,6 +60,27 @@ class GgufTests(unittest.TestCase):
             self.assertTrue(torch.equal(gguf.dense(raw, kind, [2, 3]), values), kind)
         self.assertEqual(list(gguf.dense(torch.empty(0, dtype=torch.uint8), 'F32', [0]).shape), [0])
 
+    def test_metadata_restores_the_original_tensor_shape_in_conversion(self):
+        from safetensors.torch import load_file
+        from runner.convert import convert
+
+        original = (2, 16, 1, 1, 2)
+        raw = torch.arange(64, dtype=torch.float32)
+        block = base64.b64decode(FIXTURE['Q8_0']['bytes'])
+        payload = (block * 8)[:8 * gguf.BLOCKS['Q8_0'][1]]
+        path = self.write(
+            _file(
+                [
+                    ('patch_embedding.weight', (32, 2), 0, raw.numpy().tobytes()),
+                    ('blocks.0.attn.to_q.weight', (256, 1), 8, payload),
+                ],
+                [('comfy.gguf.orig_shape.patch_embedding.weight', 9, struct.pack('<IQ5I', 4, 5, *original))],
+            )
+        )
+        target = str(Path(path).with_suffix('.safetensors'))
+        convert(path, target, device='cpu', report=lambda _: None)
+        torch.testing.assert_close(load_file(target)['patch_embedding.weight'], raw.reshape(original))
+
     def test_a_file_is_listed_with_its_shapes_as_pytorch_orders_them(self):
         blocks = base64.b64decode(FIXTURE['Q8_0']['bytes'])
         bias = torch.tensor([0.5, -1.0]).numpy().tobytes()

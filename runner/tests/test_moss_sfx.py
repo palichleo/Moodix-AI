@@ -61,10 +61,12 @@ class MossSoundEffectTests(unittest.TestCase):
         for tenths in range(1, 301):
             self.assertEqual(moss_sfx.samples(48000, tenths / 10), 4800 * tenths, tenths)
         self.assertEqual(moss_sfx.samples(44100, 0.1), 4410)
+        self.assertEqual(moss_sfx.samples(48000, 2.25), 108000)
         # (The sound decoded is cut by it: read in the source, the decoding itself needs the card.)
         import inspect
 
         self.assertIn(': samples(sample_rate, seconds)]', inspect.getsource(moss_sfx.generate))
+        self.assertIn('seconds = float(parameters[\'seconds\'])', inspect.getsource(moss_sfx.generate))
 
     def test_the_published_weight_norm_folds_into_plain_convolutions(self):
         import torch

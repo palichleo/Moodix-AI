@@ -108,6 +108,15 @@ def header_of(config, prefix='', wide=0):
 REAL = dict(dim=256, ffn_dim=512, heads=2, layers=4, text_dim=96, channels=16, fused=True, text_blocks=2)
 
 
+class AttentionReportingTests(unittest.TestCase):
+    def test_int8_requested_on_cpu_is_recorded_as_dense(self):
+        model = tiny(attention='int8')
+        with torch.inference_mode():
+            model(torch.ones(1, 8, 2, 2), 0.5, torch.ones(1, 3, 12))
+        self.assertEqual(model.attention, 'int8')
+        self.assertEqual(model.attention_used, 'dense')
+
+
 class MossImageModelTests(unittest.TestCase):
     def test_the_model_computes_what_its_published_pipeline_writes(self):
         for fused in (True, False):

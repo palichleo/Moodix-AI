@@ -10,9 +10,38 @@ HAVE = all(importlib.util.find_spec(name) for name in ('torch', 'PIL', 'av', 'im
 
 
 @unittest.skipUnless(
-    all(importlib.util.find_spec(name) for name in ('numpy', 'imageio_ffmpeg')), 'numpy and imageio-ffmpeg are required'
+    all(importlib.util.find_spec(name) for name in ('numpy', 'imageio_ffmpeg', 'av')),
+    'NumPy, imageio-ffmpeg and PyAV are required',
 )
 class VideoWriterTests(unittest.TestCase):
+    def test_odd_video_is_padded_and_an_empty_video_is_refused(self):
+        from unittest.mock import patch
+
+        import imageio_ffmpeg
+        import numpy as np
+        from runner.video.stream import VideoWriter, probe
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'odd.mp4'
+            writer = VideoWriter(path, 65, 49, 24)
+            for _ in range(5):
+                writer.write(np.zeros((49, 65, 3), dtype=np.uint8))
+            writer.close()
+            info = probe(path)
+            self.assertEqual((info['width'], info['height'], info['frames']), (66, 50, 5))
+            empty_path = Path(folder) / 'empty.mp4'
+            empty_path.touch()
+            # The encoder accepts writes but leaves an empty file without raising on close.
+            with patch.object(imageio_ffmpeg, 'write_frames'):
+                empty = VideoWriter(empty_path, 64, 48, 24)
+            try:
+                empty.write(np.zeros((48, 64, 3), dtype=np.uint8))
+                with self.assertRaisesRegex(RuntimeError, 'no video frames'):
+                    empty.close()
+            finally:
+                empty.abort()
+            self.assertFalse(empty_path.exists())
+
     def test_a_sound_shorter_than_the_picture_costs_no_frame(self):
         """A video made by ComfyUI has a sound track a few milliseconds shorter than its picture."""
         import imageio_ffmpeg
@@ -128,7 +157,7 @@ class TransformTests(unittest.TestCase):
         with Image.open(image_path) as upscaled:
             self.assertEqual(upscaled.size, (120, 80))
         self.assertEqual(probe(video_path)['frames'], 8)
-        self.assertEqual(probe(smooth_path)['frames'], 15)
+        self.assertEqual(probe(smooth_path)['frames'], 16)
         # Nothing but them under the folder of the outputs: no temporary file is left beside, and
         # each manifest (no folder is named for them here) is beside the folders, as before.
         found = sorted(path.relative_to(self.output).as_posix() for path in self.output.rglob('*') if path.is_file())
@@ -271,6 +300,9 @@ class TransformTests(unittest.TestCase):
         from runner.video.stream import probe
 
         self.assertEqual(_target(64, 300, 2, 598), (128, 598))
+        self.assertEqual(_target(720, 405, 2, 1439, video=True), (1438, 808))
+        self.assertEqual(_target(65, 301, 1, 0, video=True), (66, 302))
+        self.assertEqual(_target(65, 301, 1, 0), (65, 301))
         tall = Path(self.folder.name) / 'tall.mp4'
         subprocess.run(
             [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-f', 'lavfi', '-i',
@@ -326,13 +358,19 @@ class TransformTests(unittest.TestCase):
         self.assertTrue(info['audio'])
 
     def test_interpolation_smooth_and_slow_motion(self):
+        import av
+
         from runner.video.stream import probe
 
         _, path = self.run_job(
             'rife', 'video', 'interpolator', self.interpolator, {'multiplier': 2}, 'source_video', self.video
         )
         info = probe(path)
-        self.assertEqual((info['frames'], float(info['fps']), info['audio']), (15, 16.0, True))
+        self.assertEqual((info['frames'], float(info['fps']), info['audio']), (16, 16.0, True))
+        self.assertAlmostEqual(info['duration'], probe(self.video)['duration'], places=5)
+        with av.open(str(path)) as clip:
+            track = clip.streams.audio[0]
+            self.assertGreater(float(track.duration * track.time_base), 0.99)
         _, path = self.run_job(
             'rife', 'video', 'interpolator', self.interpolator,
             {'multiplier': 3, 'mode': 'slow_motion'}, 'source_video', self.video,
@@ -381,7 +419,7 @@ class SweepTests(unittest.TestCase):
 
             # Every temporary file the engine writes there, under a name of the application or a
             # random one (a creation without a name).
-            endings = ('.tmp.mp4', '.tmp.wav', '.tmp.mux.mp4', '.mux.mp4', '.png.tmp', '.wav.tmp')
+            endings = ('.tmp.mp4', '.tmp.wav', '.tmp.mux.mp4', '.mux.mp4', '.png.tmp', '.wav.tmp', '.json.tmp')
             stale = [put(root / (name + ending)) for name in (named, random) for ending in endings]
             kept = [
                 # Written less than an hour ago: maybe a creation in progress.
@@ -404,7 +442,11 @@ class SweepTests(unittest.TestCase):
             folder_named = root / '2026-11-15_10-00-00_rife_aaaa.tmp.mp4'
             put(folder_named / 'inside.mp4')
             os.utime(folder_named, (old, old))
-            removed = sweep(dict(outputRoot=str(root)))
+            manifests = Path(folder) / 'manifests'
+            stale.append(put(manifests / (named + '.json.tmp')))
+            kept.append(put(manifests / (named + '.json')))
+            kept.append(put(manifests / (random + '.tmp.mp4')))
+            removed = sweep(dict(outputRoot=str(root), manifestRoot=str(manifests)))
             self.assertEqual(sorted(removed), sorted(path.name for path in stale))
             self.assertEqual([path for path in stale if path.exists()], [])
             self.assertEqual([path for path in kept if not path.exists()], [])

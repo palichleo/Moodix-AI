@@ -143,18 +143,25 @@ def latent_size(parameters, factor):
     return (parameters['frames'] - 1) // 8 + 1, rows, columns
 
 
-def read_frames(path, count):
-    """The first `count` frames of a video, [count, height, width, 3] uint8."""
-    import numpy as np
-    from runner.video.stream import frames
+def read_frames(path, count, fps=None):
+    """The first `count` frames of a video at `fps` (its own rate by default), as RGB bytes."""
+    from contextlib import closing
+    from fractions import Fraction
 
+    import numpy as np
+    from runner.video.stream import frames, probe
+
+    ratio = probe(path)['fps'] / Fraction(fps) if fps is not None else 1
+    targets = [int(index * ratio + Fraction(1, 2)) for index in range(count)]
     found = []
-    for frame in frames(path):
-        found.append(frame)
-        if len(found) == count:
-            break
+    with closing(frames(path)) as reader:
+        for index, frame in enumerate(reader):
+            while len(found) < count and targets[len(found)] == index:
+                found.append(frame)
+            if len(found) == count:
+                break
     if len(found) < count:
-        raise ValueError(f'La vidéo de référence a {len(found)} images ; la vidéo à faire en compte {count}.')
+        raise ValueError(f'La vidéo de référence couvre {len(found)} images ; la vidéo à faire en compte {count}.')
     return np.stack(found)
 
 
@@ -258,7 +265,7 @@ def pipeline_class():
                 report = getattr(self, 'ic_progress', None)
                 if report:
                     report(stage='encoding reference video', reference=index + 1, of=len(self.ic_references))
-                frames_read = read_frames(ref['path'], kwargs['num_frames'])
+                frames_read = read_frames(ref['path'], kwargs['num_frames'], kwargs['frame_rate'])
                 video = pixels(frames_read, rows * 32, columns * 32, torch, device, self.vae.dtype)
                 del frames_read
                 encoded, how = encode(self.vae, video, torch, smaller)

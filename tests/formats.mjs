@@ -168,7 +168,7 @@ test('(0.6.518) the named resolutions', () => {
       sizeName({ width: 1344, height: 768 }, 'video', '720p'),
       sizeName({ width: 1024, height: 576 }, 'image'),
     ],
-    ['576p', '720p', ''],
+    ['576p', '720p', '0,75K'],
   );
   // « ··· »: every size of the list, the size of each named one in the place of the one it comes from, those the
   // model does not make greyed with why, never left out.

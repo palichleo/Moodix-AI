@@ -258,6 +258,14 @@ class PathTests(unittest.TestCase):
 
 
 class SteadyTests(unittest.TestCase):
+    def test_a_frame_without_depth_does_not_spoil_its_neighbours(self):
+        good = np.full((2, 3), 4.0)
+        empty = np.array([[np.nan, np.inf, -np.inf], [0, -1, np.nan]])
+        steadied = cw.steady([good / 2, empty, good * 1.5], radius=2)
+        np.testing.assert_allclose(steadied[0], good)
+        np.testing.assert_allclose(steadied[2], good)
+        self.assertIs(steadied[1], empty)
+
     def test_a_flickering_scale_is_steadied_and_a_slow_change_kept(self):
         base = np.random.default_rng(2).uniform(1, 5, (8, 8))
         scales = [1.0, 1.0, 1.06, 1.0, 1.0, 0.95, 1.0, 1.0, 1.0]

@@ -54,6 +54,20 @@ class ConvertTests(unittest.TestCase):
         self.folder = Path(folder.name)
         torch.manual_seed(3)
 
+    def test_a_vector_of_fp8_scales_multiplies_the_rows(self):
+        source = self.folder / 'source.safetensors'
+        _safetensors(source, {
+            'layer.weight': torch.ones(3, 3).to(torch.float8_e4m3fn),
+            'layer.weight_scale': torch.tensor([2., 4., 8.]),
+        })
+        stored = convert._Safetensors(str(source))
+        try:
+            torch.testing.assert_close(
+                stored.plain('layer.weight', 'cpu'), torch.tensor([2., 4., 8.])[:, None].expand(3, 3)
+            )
+        finally:
+            stored.close()
+
     def test_the_rotation_keeps_lengths_and_undoes_itself(self):
         weight = torch.randn(6, 768)
         rotated = convert.rotate(weight)

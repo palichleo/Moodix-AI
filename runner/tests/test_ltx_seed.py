@@ -2,6 +2,7 @@
 
 import importlib
 import unittest
+import weakref
 from contextlib import ExitStack, nullcontext
 from types import SimpleNamespace
 from unittest import mock
@@ -32,13 +33,16 @@ class Model(torch.nn.Module):
     large video) whose next attempt runs out of memory there: the steps needed more than was set
     aside for them (working_gib)."""
 
-    def __init__(self, short):
+    def __init__(self, short, driver=False):
         super().__init__()
         self.short = list(short)
+        self.driver = driver
 
     def forward(self, hidden_states, refining, **_):
         if refining in self.short:
             self.short.remove(refining)
+            if self.driver:
+                raise RuntimeError('CUDA driver error: device not ready')
             raise torch.OutOfMemoryError('CUDA out of memory (as at the first step)')
         return hidden_states
 
@@ -49,8 +53,8 @@ class Sampler:
     to what the first gave, _create_noised_state), then runs the model once, as its first step does.
     Each attempt is kept in `attempts`: (pass, video noise, sound noise)."""
 
-    def __init__(self, transformer, attempts, **_parts):
-        self.transformer, self.attempts = transformer, attempts
+    def __init__(self, transformer, attempts, sampling_inputs, **_parts):
+        self.transformer, self.attempts, self.sampling_inputs = transformer, attempts, sampling_inputs
 
     def set_progress_bar_config(self, **_):
         pass
@@ -65,7 +69,11 @@ class Sampler:
         sound =noise_scale * sound_noise + (1 - noise_scale) * audio_latents if refining else sound_noise
         self.attempts.append((refining, video_noise, sound_noise))
         # The first step: the share of the model is filled (`fill`), then the model runs.
-        self.transformer(hidden_states=video.flatten(2).transpose(1, 2), refining=refining)
+        hidden = video.flatten(2).transpose(1, 2)
+        self.sampling_inputs.append(weakref.ref(hidden))
+        if refining:
+            self.sampling_inputs.append(weakref.ref(latents))
+        self.transformer(hidden_states=hidden, refining=refining)
         # What the steps make of the noise (the same here for the same noise).
         return Latents(video.cos()), sound.sin()
 
@@ -132,7 +140,7 @@ class SeedTests(unittest.TestCase):
     video's settings say (they are written in its file): on 24/11, made again after the attempt that
     failed had drawn its noise, a video had another sound than the same seed without the shortage."""
 
-    def generate(self, short=(), large=False):
+    def generate(self, short=(), large=False, driver=False):
         """Runs the generation of a video of 25 frames with its sound, from its prompt kept, to the
         decoders: `large`, 1024 x 576 in two passes (512 x 288, then the full size), else 512 x 288 in
         one. `short`: the passes whose next attempt runs out of memory at the first step (see Model).
@@ -155,7 +163,8 @@ class SeedTests(unittest.TestCase):
             components['upscaler'] = 'upscaler'
         job = dict(parameters=dict(parameters, audio=True, stage='final'), components=components)
         job.update(loras=[], references=[])
-        transformer, attempts, decoded, pools = Model(short), [], {}, []
+        transformer, attempts, decoded, pools = Model(short, driver), [], {}, []
+        sampling_inputs = []
         # The prompt as the model reads it, kept by an earlier generation: the connectors do not run.
         text = {name: Latents(torch.zeros(1, 4, 8)) for name in ('video', 'audio', 'mask')}
         store = SimpleNamespace(keep=lambda *_args, **_spare: 0, part=None, pinned=True, reopen=lambda: None)
@@ -165,6 +174,7 @@ class SeedTests(unittest.TestCase):
             return pools[-1]
 
         def video_decoded(_job, _headers, latents, _progress):
+            self.assertTrue(sampling_inputs and all(reference() is None for reference in sampling_inputs))
             decoded['video'] = latents
             return 'pixels'
 
@@ -177,7 +187,11 @@ class SeedTests(unittest.TestCase):
         generator = torch.Generator
         with ExitStack() as stack:
             enter = stack.enter_context
-            enter(mock.patch.object(diffusers, 'LTX2Pipeline', lambda **parts: Sampler(attempts=attempts, **parts)))
+            enter(mock.patch.object(
+                diffusers, 'LTX2Pipeline', lambda **parts: Sampler(
+                    attempts=attempts, sampling_inputs=sampling_inputs, **parts
+                )
+            ))
             for name, value in (('is_available', True), ('reset_peak_memory_stats', None), ('empty_cache', None)):
                 enter(mock.patch.object(torch.cuda, name, return_value=value))
             for name in ('memory_reserved', 'memory_allocated', 'max_memory_allocated'):
@@ -231,6 +245,11 @@ class SeedTests(unittest.TestCase):
             failed, again = self.attempts[:2]
             self.assertTrue(torch.equal(again[1], failed[1]) and torch.equal(again[2], failed[2]))
             self.assertSame(found, wanted)
+
+    def test_driver_shortage_retries_both_passes_with_the_same_seed(self):
+        wanted = self.generate(large=True)
+        self.assertSame(self.generate(short=[0, 1], large=True, driver=True), wanted)
+        self.assertEqual([attempt[0] for attempt in self.attempts], [0, 0, 1, 1])
 
     def test_a_second_pass_made_again_for_want_of_memory_draws_the_noise_the_first_pass_left(self):
         wanted = self.generate(large=True)

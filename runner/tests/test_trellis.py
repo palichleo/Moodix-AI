@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import torch
@@ -63,9 +64,49 @@ def random_voxels(n, side, seed):
     return torch.cat([torch.zeros(cells.shape[0], 1, dtype=torch.long), cells], 1).int()
 
 
+class StagePeakTests(unittest.TestCase):
+    def test_the_job_reports_the_largest_stage_peak(self):
+        from runner.pipelines.trellis import Stage
+
+        peaks = iter([6 * 1024**3, 1024**3])
+        cuda = SimpleNamespace(
+            synchronize=lambda: None,
+            reset_peak_memory_stats=lambda: None,
+            max_memory_allocated=lambda: next(peaks),
+            empty_cache=lambda: None,
+        )
+        fake_torch = SimpleNamespace(cuda=cuda)
+        facts = dict(seconds={}, peak_gib={})
+        for name in ('shape', 'mesh'):
+            with Stage(fake_torch, name, facts):
+                pass
+        self.assertEqual(facts['peak_gib'], dict(shape=6, mesh=1))
+        self.assertEqual(facts['job_peak_gib'], 6)
+
+
 class SubmanifoldConvolutionTests(unittest.TestCase):
     def tearDown(self):
         submconv.forget()
+
+    def test_the_mesh_decoder_drops_its_large_grid_tables_before_extraction(self):
+        from unittest.mock import patch
+        from runner.trellis import models
+
+        feats, coords, w3, _, bias = kept_inputs()
+        grid = sp.SparseTensor(feats, coords)
+        convolution = conv(3, w3, bias)
+        decoder = models.SLatMeshDecoder.__new__(models.SLatMeshDecoder)
+        torch.nn.Module.__init__(decoder)
+        decoder.upsample = torch.nn.ModuleList()
+        decoder.out_layer = torch.nn.Identity()
+        with patch.object(submconv, '_KEEP_VOXELS', 1):
+            decoded = convolution(grid.data)
+        self.assertFalse(submconv._RECENT)
+        self.assertTrue(decoded.indice_dict)
+        with patch.object(models.SparseTransformerBase, 'forward', return_value=sp.SparseTensor(decoded)):
+            cubes = decoder.features(grid)
+        self.assertFalse(cubes.data.indice_dict)
+        torch.testing.assert_close(cubes.feats, decoded.features)
 
     def test_the_values_of_spconv_kept(self):
         feats, coords, w3, w1, bias = kept_inputs()
@@ -140,6 +181,13 @@ def naive_attention(q, k, v):
 
 
 class AttentionTests(unittest.TestCase):
+    def test_block_attention_refuses_an_incomplete_partition(self):
+        rows = torch.ones(3, 1, 4)
+        for q_lengths, kv_lengths in (([2], [3]), ([1, 2], [3]), ([4, -1], [1, 2])):
+            with self.subTest(q_lengths=q_lengths, kv_lengths=kv_lengths):
+                with self.assertRaisesRegex(ValueError, 'segment lengths'):
+                    sdpa.block_diagonal(rows, rows, rows, q_lengths, kv_lengths)
+
     def test_each_segment_attends_to_itself_alone(self):
         g = torch.Generator().manual_seed(4)
         q_lengths, kv_lengths = [3, 5, 3, 1, 5], [4, 2, 4, 7, 2]
@@ -466,6 +514,19 @@ class SeveralViewsTests(unittest.TestCase):
 
 
 class GlbTests(unittest.TestCase):
+    def test_a_damaged_embedded_texture_is_reported_as_an_invalid_glb(self):
+        v, f, _ = uv_sphere(10, 16)
+        uv = np.zeros((len(f), 3, 2))
+        image = np.zeros((32, 32, 3), dtype=np.uint8)
+        jpeg = glb._jpeg(image)
+        for problem, picture in (('unrecognised', b'not an image'), ('truncated', jpeg[:-2])):
+            with self.subTest(problem=problem):
+                with mock.patch.object(glb, '_jpeg', return_value=picture):
+                    data = glb.encode(v, f, None, uv=uv, image=image)
+                with self.assertRaisesRegex(ValueError, 'Cannot decode the embedded GLB texture') as failure:
+                    glb.read(data)
+                self.assertIsInstance(failure.exception.__cause__, OSError)
+
     def test_a_glb_read_back_gives_the_mesh_written(self):
         v, f, c = uv_sphere(10, 16)
         data = glb.encode(v, f, c)

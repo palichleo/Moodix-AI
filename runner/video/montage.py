@@ -31,6 +31,7 @@ plans drifted: half a frame at most each, but added up (takes at 16 frames a sec
 each, the sounds laid on the bobine heard before their pictures).
 """
 
+import ntpath
 import os
 import re
 import subprocess
@@ -125,6 +126,7 @@ def export_place(value, root):
         or not FOLDER.fullmatch(parts[1])
         or parts[1] != parts[1].strip()
         or parts[1][-1] == '.'
+        or ntpath.isreserved(parts[1])
         or not NUMBERED.fullmatch(parts[2])
     ):
         raise ValueError('Invalid export place')
@@ -427,12 +429,17 @@ def assemble(params, config, progress):
         told = 0.0
         piped = dict(stdout=subprocess.PIPE, stderr=errors, text=True, creationflags=hidden, cwd=folder)
         with subprocess.Popen(said, **piped) as process:
-            for line in process.stdout:
-                name, _, value = line.strip().partition('=')
-                if name == 'out_time_us' and value.lstrip('-').isdigit() and time.perf_counter() - told > 0.4:
-                    told = time.perf_counter()
-                    done = round(min(total, max(0, int(value)) / 1e6), 2)
-                    progress(stage='assembling film', seconds=done, total=total)
+            try:
+                for line in process.stdout:
+                    name, _, value = line.strip().partition('=')
+                    if name == 'out_time_us' and value.lstrip('-').isdigit() and time.perf_counter() - told > 0.4:
+                        told = time.perf_counter()
+                        done = round(min(total, max(0, int(value)) / 1e6), 2)
+                        progress(stage='assembling film', seconds=done, total=total)
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                raise
         if process.returncode:
             errors.seek(0)
             raise RuntimeError('Film assembly failed: ' + errors.read().decode(errors='replace')[-1500:])

@@ -57,9 +57,6 @@ CUT_BACK_SHARE = 0.75
 # one a killed worker left is removed by the next creation, once this old.
 WORK = 'moodix-refilm-'
 STALE_SECONDS = 3600
-# A clip is read this far at most: beyond, it is longer than the model films at any rate it takes (481
-# frames at 24 a second, 20 s; 2400 frames are 20 s at 120 a second).
-MOST_FRAMES = 2400
 
 # The words of the refusals, those of the Studio (public/camera-orbit.mjs, ORBIT_WARNS) and of the server
 # (lib/refilm.mjs, REFILM_SAID).
@@ -311,11 +308,12 @@ def examine(path, bounds):
     from runner.video.stream import frames as decode, probe
 
     stat = os.stat(path)
-    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    rate_bounds = bounds['sourceFps']
+    key = (str(path), stat.st_size, stat.st_mtime_ns, rate_bounds['min'], rate_bounds['max'])
     if key in _SEEN:
         found = _SEEN[key]
-        if isinstance(found, Exception):
-            raise found
+        if isinstance(found, tuple):
+            raise Refused(*found)
         return found
     try:
         info = probe(path)
@@ -323,10 +321,11 @@ def examine(path, bounds):
         if not bounds['sourceFps']['min'] <= rate <= bounds['sourceFps']['max']:
             raise Refused(fps_said(rate, bounds))
         pictures = []
-        for frame in decode(path):
+        most = most_frames()
+        for count, frame in enumerate(decode(path), 1):
+            if covered(count, rate) >= most + 8:
+                raise Refused(long_said((most - 1) / FPS))
             pictures.append(small(frame))
-            if len(pictures) > MOST_FRAMES:
-                raise Refused(long_said((most_frames() - 1) / FPS))
         if not pictures:
             raise ValueError('The video to refilm has no frame')
         made = output_format(info['width'], info['height'], len(pictures), rate, bounds)
@@ -344,12 +343,12 @@ def examine(path, bounds):
             audio=bool(info['audio']),
         )
     except Refused as refusal:
-        found = refusal
+        found = refusal.args
     if len(_SEEN) > 16:
         _SEEN.clear()
     _SEEN[key] = found
-    if isinstance(found, Exception):
-        raise found
+    if isinstance(found, tuple):
+        raise Refused(*found)
     return found
 
 

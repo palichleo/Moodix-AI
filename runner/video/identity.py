@@ -52,7 +52,8 @@ def distinct(candidates):
 def assigned(found, before, most):
     """Places for the masks found in a frame for one phrase: {place: index in `found`}. A mask
     takes the place of the object of the frame before that it covers best; the others take the
-    free places, in the order they were found (best score first)."""
+    unused places, in the order they were found (best score first). A lone remaining detection
+    can reclaim the only missing place, even if it no longer overlaps its old mask."""
     places, taken = {}, set()
     pairs = sorted(
         ((overlap(mask, old), place, index) for index, mask in enumerate(found) for place, old in before.items()),
@@ -68,6 +69,10 @@ def assigned(found, before, most):
         if index not in taken and free:
             places[free.pop(0)] = index
             taken.add(index)
+    missing = before.keys() - places.keys()
+    unmatched = set(range(len(found))) - taken
+    if len(missing) == len(unmatched) == 1:
+        places[missing.pop()] = unmatched.pop()
     return places
 
 

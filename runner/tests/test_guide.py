@@ -8,6 +8,26 @@ from runner.video import guide
 
 
 class GuideTests(unittest.TestCase):
+    def test_a_failed_encoder_preserves_the_guide_already_on_disk(self):
+        import subprocess
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / '0000.png').touch()
+            out = root / 'guide.mp4'
+            out.write_bytes(b'previous guide')
+
+            def failing(args, **options):
+                Path(args[-1]).write_bytes(b'incomplete')
+                raise subprocess.CalledProcessError(1, args)
+
+            with patch.object(guide.subprocess, 'run', side_effect=failing):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    guide.main([folder, str(out)])
+            self.assertEqual(out.read_bytes(), b'previous guide')
+            self.assertEqual(list(root.glob('*.mp4')), [out])
+
     def test_the_settings_of_essai_h(self):
         made = guide.command('frames', 'out.mp4', 'ffmpeg')
         self.assertEqual(made[0], 'ffmpeg')

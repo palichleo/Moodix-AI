@@ -41,13 +41,15 @@ def sample(path, count=3, side=512, quality=80):
         )
         if duration <= 0:
             raise ValueError('The video has no known length')
+        origin = video.start_time or 0
+        start = float(origin * video.time_base)
         for wanted in times(duration, count):
             # Seek to the key frame before, then decode up to the time asked.
-            source.seek(int(wanted / video.time_base), stream=video, backward=True, any_frame=False)
+            source.seek(origin + int(wanted / video.time_base), stream=video, backward=True, any_frame=False)
             picture = None
             for frame in source.decode(video):
                 picture = frame
-                if frame.time is not None and frame.time >= wanted - 1e-3:
+                if frame.time is not None and frame.time - start >= wanted - 1e-3:
                     break
             if picture is None:
                 continue
@@ -57,7 +59,7 @@ def sample(path, count=3, side=512, quality=80):
             image.save(buffer, format='JPEG', quality=quality)
             found.append(
                 dict(
-                    time=round(float(picture.time if picture.time is not None else wanted), 3),
+                    time=round(float(picture.time - start if picture.time is not None else wanted), 3),
                     url='data:image/jpeg;base64,' + base64.b64encode(buffer.getvalue()).decode('ascii'),
                 )
             )

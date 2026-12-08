@@ -64,6 +64,11 @@ class Folder(unittest.TestCase):
 
 
 class RuleTests(Folder):
+    def test_windows_device_names_are_refused_as_export_folders(self):
+        for name in ('CON', 'nul.txt', 'LPT1'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'Invalid export place'):
+                montage.export_place(f'bobines/{name}/01.mp4', self.root)
+
     def test_what_is_asked_is_checked_and_every_file_is_one_of_the_outputs(self):
         plan = montage.validated(self.asked(), self.root)
         self.assertEqual(montage.seconds(plan), 3.5)
@@ -210,6 +215,25 @@ class RuleTests(Folder):
         asked['plans'][1]['at'] = -1
         with self.assertRaisesRegex(ValueError, 'invalid time'):
             montage.validated(asked, self.root)
+
+
+class CancellationTests(Folder):
+    def test_ffmpeg_is_stopped_before_waiting_on_a_closed_pipe(self):
+        from unittest.mock import MagicMock, patch
+
+        process = MagicMock()
+        process.stdout = ['out_time_us=1000']
+        process.poll.return_value = None
+        process.__enter__.return_value = process
+        process.__exit__.side_effect = lambda *exc: process.kill.assert_called_once()
+
+        def disconnected(**data):
+            raise BrokenPipeError('receiver closed')
+
+        with patch.object(montage.subprocess, 'Popen', return_value=process):
+            with self.assertRaisesRegex(BrokenPipeError, 'receiver closed'):
+                montage.assemble(self.asked(**NAMED), self.config, disconnected)
+        self.assertFalse((self.root / (NAMED['outputName'] + '.tmp.mp4')).exists())
 
 
 class FilmTests(Folder):

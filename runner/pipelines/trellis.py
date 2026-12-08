@@ -121,8 +121,13 @@ class Stage:
     def __exit__(self, *exc):
         self.torch.cuda.synchronize()
         self.facts['seconds'][self.name] = round(time.perf_counter() - self.start, 2)
-        self.facts['peak_gib'][self.name] = round(self.torch.cuda.max_memory_allocated() / 1024**3, 2)
+        self.record_peak()
         self.torch.cuda.empty_cache()
+
+    def record_peak(self):
+        peak = self.torch.cuda.max_memory_allocated() / 1024**3
+        self.facts['peak_gib'][self.name] = round(peak, 2)
+        self.facts['job_peak_gib'] = max(self.facts.get('job_peak_gib', 0), peak)
 
 
 def cut_sources(job, device, facts):
@@ -188,7 +193,8 @@ def generate(job, config, progress):
     facts = dict(seconds={}, peak_gib={})
 
     progress(stage='cutting background')
-    pictures = [pipeline.preprocess_image(cut) for cut in cut_sources(job, device, facts)]
+    with Stage(torch, 'cutout', facts):
+        pictures = [pipeline.preprocess_image(cut) for cut in cut_sources(job, device, facts)]
 
     def network(name):
         config_path, weights = paths[name]
@@ -257,7 +263,6 @@ def generate(job, config, progress):
                 faces = mesh.faces.cpu().numpy()
                 colours = mesh.vertex_attrs[:, :3].float().clamp(0, 1).cpu().numpy()
                 del mesh
-        peak = torch.cuda.max_memory_allocated() / 1024**3
     finally:
         submconv.forget()
         torch.cuda.empty_cache()
@@ -273,6 +278,8 @@ def generate(job, config, progress):
     if splats is not None:
         # (0.6.576) The colours read in the Gaussians, where they are made (z up): at the vertices left, and at the
         # texels of the texture asked.
+        colour_stage = Stage(torch, 'colours', facts)
+        torch.cuda.reset_peak_memory_stats()
         moment = time.perf_counter()
         back = torch.as_tensor(np.array(Z_UP_TO_Y_UP, dtype=np.float32).T.copy(), device=device)
 
@@ -289,6 +296,7 @@ def generate(job, config, progress):
                 uv, image, baked = texture.bake(vertices, faces, side, colour_at)
         finally:
             del splats
+            colour_stage.record_peak()
             torch.cuda.empty_cache()
         facts['seconds']['colours'] = round(time.perf_counter() - moment, 2)
     moment = time.perf_counter()
@@ -318,7 +326,7 @@ def generate(job, config, progress):
         seconds=round(time.perf_counter() - start, 2),
         card_seconds=card_seconds,
         steps_seconds=facts['seconds'],
-        peak_vram_gib=round(peak, 3),
+        peak_vram_gib=round(facts['job_peak_gib'], 3),
         steps_peak_vram_gib=facts['peak_gib'],
         reduction=reduction,
         residency=RESIDENCY.summary(),

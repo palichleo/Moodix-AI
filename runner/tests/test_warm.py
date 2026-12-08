@@ -165,6 +165,17 @@ class WarmTest(unittest.TestCase):
             import colorsys  # noqa: F401
         self.assertEqual(self.kept(), {'krea2': ['colorsys']})
 
+    def test_a_locked_warm_file_does_not_leave_a_temporary_file(self):
+        with (
+            mock.patch.object(warm.os, 'replace', side_effect=PermissionError('locked file')) as replace,
+            mock.patch.object(warm, '_usable', return_value=True),
+            warm.watch(self.config, {'pipeline': 'rife'}),
+        ):
+            sys.modules['moodix_test_warm_module'] = types.ModuleType('moodix_test_warm_module')
+            self.addCleanup(sys.modules.pop, 'moodix_test_warm_module', None)
+        replace.assert_called_once()
+        self.assertEqual(list(warm._file(self.config).parent.glob('warm.json.*.tmp')), [])
+
     def test_a_creation_that_fails_keeps_nothing(self):
         with self.assertRaises(RuntimeError):
             with warm.watch(self.config, dict(pipeline='krea2')):

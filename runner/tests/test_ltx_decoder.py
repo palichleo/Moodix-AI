@@ -11,6 +11,24 @@ def relative(got, expected):
     return ((got.float() - expected.float()).norm() / expected.float().norm()).item()
 
 
+class FusedMaskTests(unittest.TestCase):
+    def test_fused_features_do_not_build_a_block_mask(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        block = Mock(side_effect=lambda hidden, mask: hidden)
+        block.attn.processor = ltx25_decoder.NeighborhoodKernels()
+        block.attn.build_block_mask.side_effect = AssertionError('unneeded block mask')
+        decoder = SimpleNamespace(
+            trailing_pad_latent_frames=0, conv_in=lambda hidden: hidden,
+            det_stages=[[block], []], upsamples=[SimpleNamespace(stride=(1, 1, 1)), None],
+        )
+        latents = torch.zeros(1, 2, 3, 4, 5)
+        features = ltx25_decoder.Features(decoder, latents)
+        self.assertEqual((features.frames, features.height, features.width), (3, 4, 5))
+        self.assertIsNone(block.call_args.args[1])
+
+
 @unittest.skipUnless(CUDA, 'the neighborhood kernels run on the GPU')
 class NeighborhoodKernelsTests(unittest.TestCase):
     def attention(self):

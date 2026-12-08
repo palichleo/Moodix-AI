@@ -464,12 +464,16 @@ def generate(job, config, progress):
 
         # 2. The start image, as the first frame of a video whose other frames are grey.
         progress(stage='encoding references')
-        held = dict(vae=None)
+        vae = None
 
         def encoded():
-            held['vae'] = wan_vae.load(paths['vae'])
+            nonlocal vae
+            encoder = wan_vae.load(paths['vae'])
             picture = scail.cover(read_image(_one(job, 'start_image')), width, height)
-            return wan_vae.encode(held['vae'], start_video(picture, frames))
+            latents = wan_vae.encode(encoder, start_video(picture, frames))
+            # Keep the weights in RAM until decoding.
+            vae = encoder.to('cpu')
+            return latents
 
         found, kept_image = start_latents(
             config, paths['vae'], _one(job, 'start_image'), (width, height, frames), encoded
@@ -494,11 +498,15 @@ def generate(job, config, progress):
         ).cuda()
         opened = []
 
+        def close_expert():
+            state['rotary'] = None
+            state['open'].close()
+
         def expert_for(index):
             """The model of this step, open: the other one leaves the card first."""
             current = state['open']
             if current is not None and current.kind != plan[index]:
-                current.close()
+                close_expert()
                 current = None
             if current is None:
                 kind = plan[index]
@@ -531,7 +539,7 @@ def generate(job, config, progress):
                     # Out of the handler, the failed attempt's tensors gone: the video memory ran
                     # out as the weights were laid on the card or in a step. The same step again
                     # with half the weights there, then none.
-                    state['open'].close()
+                    close_expert()
                     state['budget'] = smaller(state['budget'])
                     progress(
                         stage='retrying with a smaller share of the model', gpu_cache_limit_gib=state['budget']
@@ -552,12 +560,12 @@ def generate(job, config, progress):
         finally:
             # The card is the decoder's.
             if state['open'] is not None:
-                state['open'].close()
+                close_expert()
         del noise, condition, text, avoided
         free_card()
         progress(stage='decoding video')
         # (Not loaded yet when the start image was kept from an earlier generation.)
-        vae = held.pop('vae') or wan_vae.load(paths['vae'])
+        vae = vae.to('cuda') if vae is not None else wan_vae.load(paths['vae'])
         decoded = wan_vae.decode16(vae, latents)
         if decoded is None:
             # (A value float16 could not hold: as before, with the decoder as its file has it.)

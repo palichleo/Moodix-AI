@@ -10,6 +10,59 @@ class KeptModelTests(unittest.TestCase):
         parameters = dict(width=width, height=448, frames=124, **parameters)
         return dict(components={'model': 'model'}, loras=[], references=list(references), parameters=parameters)
 
+    def test_model_cleanup_does_not_replace_the_generation_error(self):
+        from runner.pipelines import minimax_h3 as pipeline
+
+        loaded = mock.Mock()
+        loaded.drop.side_effect = RuntimeError('cleanup failed')
+        with (
+            mock.patch('runner.models.conditioning.stamp', return_value=[]),
+            mock.patch('runner.models.kept.take', return_value=loaded),
+            mock.patch.object(pipeline, '_generate', side_effect=ValueError('bad video')),
+            self.assertRaisesRegex(ValueError, 'bad video') as failure,
+        ):
+            pipeline.generate(self.job(), {}, None)
+        self.assertIn('cleanup failed', failure.exception.__notes__[0])
+
+    def test_a_failure_before_loading_the_dit_stops_read_ahead(self):
+        import torch
+        from runner.models import conditioning, minimax_h3, residency
+        from runner.pipelines import minimax_h3 as pipeline
+
+        reader = mock.Mock()
+        embeds = mock.Mock(shape=(1, 3, 4))
+        embeds.to.return_value = embeds
+        job = self.job(prompt='a film')
+        job['components'].update(textEncoder='text', tokenizer='tokenizer')
+
+        def progress(stage, **data):
+            if stage == 'loading video model':
+                raise BrokenPipeError('stop before loading')
+
+        with (
+            mock.patch.object(torch.cuda, 'is_available', return_value=True),
+            mock.patch.object(torch.cuda, 'reset_peak_memory_stats'),
+            mock.patch.object(torch.cuda, 'memory_allocated', return_value=0),
+            mock.patch('runner.models.pool.require'),
+            mock.patch('runner.models.headers.header', return_value={}),
+            mock.patch('runner.pipelines.ltx25.memory', return_value={}),
+            mock.patch.object(pipeline.hardware, 'free_bytes', return_value=0),
+            mock.patch.object(pipeline, 'check_adapter', return_value=None),
+            mock.patch.object(pipeline, 'check_steps', return_value=1),
+            mock.patch.object(pipeline, 'model_kind'),
+            mock.patch.object(pipeline, 'check_subject'),
+            mock.patch.object(pipeline, '_stage', side_effect=lambda name, setup, state: state),
+            mock.patch.object(pipeline, '_free'),
+            mock.patch.object(conditioning, 'stamp', return_value=[]),
+            mock.patch.object(conditioning, 'load', return_value=({}, {})),
+            mock.patch.object(conditioning, 'restore', return_value={'prompt_embeds': embeds}),
+            mock.patch.object(minimax_h3, 'names', return_value={}),
+            mock.patch.object(residency, 'prefetch', return_value=reader),
+        ):
+            with self.assertRaisesRegex(BrokenPipeError, 'stop before loading'):
+                pipeline._generate(job, {}, progress, 'key', [None])
+        reader.stop.assert_called_once()
+
     def test_the_model_left_is_taken_back_for_the_same_video_only_and_dropped_when_it_is_no_use(self):
         try:
             import torch  # noqa: F401

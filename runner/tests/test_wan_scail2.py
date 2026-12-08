@@ -40,6 +40,53 @@ def inputs(frames=3, height=8, width=8):
     )
 
 
+class RecoveryTests(unittest.TestCase):
+    def test_downsampling_an_identity_mask_keeps_its_palette(self):
+        from runner.video.scail import halved
+
+        labels = torch.tensor([[[[1., -1.], [1., -1.]], [[-1., 1.], [-1., 1.]], [[-1., -1.], [-1., -1.]]]])
+        torch.testing.assert_close(halved(labels, labels=True), labels[..., 1:, 1:])
+        self.assertEqual(halved(labels)[0, 0, 0, 0].item(), 0)
+
+    def test_comfyui_scales_and_prefixed_lora_differences_are_recognized(self):
+        layer = 'blocks.0.self_attn.q'
+        model = {layer + '.weight': {'shape': [8, 8]}, layer + '.scale_weight': {'shape': []}}
+        self.assertEqual(len(wan_scail2.names(model)), 1)
+        name = 'model.diffusion_model.' + layer + '.diff_b'
+        base = {layer + '.bias': {'shape': [8]}}
+        self.assertEqual(wan_scail2.lora_differences({name: {'shape': [8]}}, base), {layer + '.bias': name})
+
+    def test_a_zero_strength_lora_is_not_opened(self):
+        from runner.pipelines.wan_scail2 import OWN_LORAS, loras_of
+
+        component, parameter, _strength = OWN_LORAS[0]
+        off = dict(path='disabled', strength=0)
+        on = dict(path='enabled', strength=0.5)
+        job = dict(parameters={parameter: 0}, components={component: 'disabled component'}, loras=[off, on])
+        self.assertEqual(loras_of(job), [on])
+
+    def test_one_subject_reclaims_its_place_after_moving(self):
+        import torch
+        from runner.video.identity import assigned
+
+        left = torch.tensor([[True, False]])
+        right = ~left
+        self.assertEqual(assigned([right], {0: left}, 1), {0: 0})
+        self.assertEqual(assigned([right], {0: left}, 2), {1: 0})
+
+    def test_the_preflight_refuses_a_lora_with_the_wrong_shape(self):
+        from runner.models.wan_scail2 import validate_lora
+
+        name = 'blocks.0.self_attn.q'
+        base = {name + '.weight': {'shape': [8, 8]}}
+        down, up = name + '.lora_down.weight', name + '.lora_up.weight'
+        entries = {down: {'shape': [2, 8]}, up: {'shape': [8, 2]}}
+        validate_lora(entries, base)
+        for shape in ([2, 4], [2]):
+            with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, 'Incompatible LoRA target/pair'):
+                validate_lora({**entries, down: {'shape': shape}}, base)
+
+
 class CharacterKeyTests(unittest.TestCase):
     def test_what_clip_read_of_a_character_is_found_again_for_the_same_image_under_another_name(self):
         # (0.6.381) Each creation is handed a copy of the image under a new name: told by its path and its date,

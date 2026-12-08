@@ -30,6 +30,12 @@ def note(**fields):
 
 
 class PromptTests(unittest.TestCase):
+    def test_a_prompt_that_would_be_truncated_is_refused_before_encoding(self):
+        ids = torch.zeros(1, moss_image_text.MAX_TOKENS + 1, dtype=torch.long)
+        tokenizer = lambda *args, **kwargs: SimpleNamespace(input_ids=ids)
+        with self.assertRaisesRegex(ValueError, '4097 tokens'):
+            moss_image_text.encode(None, tokenizer, 'very long prompt', device='cpu')
+
     def test_a_prompt_is_the_users_turn_left_open_on_the_thinking_of_the_answer(self):
         self.assertEqual(
             moss_image_text.chat('  A cat on a roof.\n'),
@@ -274,8 +280,8 @@ class EncoderWeightsTests(unittest.TestCase):
         ids = torch.randint(0, 500, (1, 23))
 
         class Tokenizer:
-            def __call__(self, text, return_tensors, truncation, max_length):
-                self.asked = (text, return_tensors, truncation, max_length)
+            def __call__(self, text, return_tensors, truncation):
+                self.asked = (text, return_tensors, truncation)
                 return SimpleNamespace(input_ids=ids)
 
         tokenizer = Tokenizer()
@@ -293,7 +299,7 @@ class EncoderWeightsTests(unittest.TestCase):
                     error = ((got.float().cpu() - expected).norm() / expected.norm()).item()
                     # Measured: 2.7 % (matrices and table rounded to 8 bits, rows in BF16).
                     self.assertLess(error, 0.06)
-                    self.assertEqual(tokenizer.asked, (moss_image_text.chat('a cat'), 'pt', True, 4096))
+                    self.assertEqual(tokenizer.asked, (moss_image_text.chat('a cat'), 'pt', False))
                     # The decays of the linear attention keep the precision of the file.
                     self.assertEqual(model.layers[0].linear_attn.A_log.dtype, torch.float32)
                     self.assertEqual(model.layers[0].input_layernorm.weight.dtype, torch.bfloat16)

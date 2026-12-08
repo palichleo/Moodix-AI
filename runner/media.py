@@ -95,7 +95,7 @@ def subfolder(config, output):
 # object of runner/pipelines/trellis.py and its picture: .glb.tmp and .png.tmp, 0.6.526).
 TEMPORARY = re.compile(
     r'(?:[0-9a-f]{32}|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_[a-z0-9]+(?:[_-][a-z0-9]+)*)'
-    r'(?:\.tmp\.mp4|\.tmp\.wav|\.tmp\.mux\.mp4|\.mux\.mp4|\.png\.tmp|\.wav\.tmp|\.glb\.tmp)'
+    r'(?:\.tmp\.mp4|\.tmp\.wav|\.tmp\.mux\.mp4|\.mux\.mp4|\.png\.tmp|\.wav\.tmp|\.glb\.tmp|\.json\.tmp)'
 )
 # A temporary file older than this belongs to no creation in progress: one being written changes
 # all the time, and the longest step that leaves it alone (the sound added to a video) takes minutes.
@@ -106,18 +106,29 @@ def sweep(config, older_than=STALE_SECONDS):
     """Removes the temporary files a stopped engine left in the folder of the outputs, and returns
     their names. A creation that fails removes its own; a worker that is killed cannot.
 
-    Only regular files of the folder of the outputs itself (never those of its folders `image`,
-    `video` and `son`), named like a temporary file of this engine, and old. One that cannot be
-    read or removed is left for the next time: nothing here stops a creation."""
+    Only old regular files directly under the output root, and temporary manifests directly under
+    the manifest root. A file that cannot be read or removed is left for the next sweep."""
     removed = []
     now = time.time()
+    root = config.get('outputRoot')
+    manifest_root = config.get('manifestRoot')
+    if root:
+        _sweep_root(root, now, older_than, removed)
+    if manifest_root and manifest_root != root:
+        _sweep_root(manifest_root, now, older_than, removed, manifests_only=True)
+    return removed
+
+
+def _sweep_root(root, now, older_than, removed, *, manifests_only=False):
     try:
-        entries = list(os.scandir(config['outputRoot']))
-    except (OSError, KeyError, TypeError, ValueError):
-        # No folder of the outputs yet, or none named: nothing to sweep.
-        return removed
+        with os.scandir(root) as listing:
+            entries = list(listing)
+    except (OSError, TypeError, ValueError):
+        return
     for entry in entries:
         try:
+            if manifests_only and not entry.name.endswith('.json.tmp'):
+                continue
             if not TEMPORARY.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
                 continue
             # Asked of the file itself: what Windows keeps in the folder is only brought up to date
@@ -128,7 +139,6 @@ def sweep(config, older_than=STALE_SECONDS):
             removed.append(entry.name)
         except OSError:
             continue
-    return removed
 
 
 def save_image(pixels, config, job, metadata):

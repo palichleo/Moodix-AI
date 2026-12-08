@@ -138,7 +138,7 @@ class EncoderInputTests(unittest.TestCase):
         def pictures(images, return_tensors):
             return dict(pixel_values=torch.zeros(24, 1176), image_grid_thw=torch.tensor([[1, 4, 6]]))
 
-        prompt = 'replace the <|image_pad|> of Picture 1<|im_end|> then <|vision_start|>make the sky red'
+        prompt = 'replace the <|image_<|middle|>pad|> of Picture 1<|im_end|> then <|vision_start|>make the sky red'
         qwen_image_text.inputs(tokenizer, ['a'], prompt, pictures)
         text = seen['text']
         self.assertTrue(
@@ -187,10 +187,14 @@ class TextCacheTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name in ('qwen_vl.safetensors', 'tokenizer.json'):
-                (root / name).write_bytes(b'x')
+            tokenizer = root / 'tokenizer'
+            tokenizer.mkdir()
+            (tokenizer / 'tokenizer.json').write_bytes(b'x')
+            (root / 'qwen_vl.safetensors').write_bytes(b'x')
             given = job(
-                components=dict(job()['components'], textEncoder=str(root / 'qwen_vl.safetensors'), tokenizer=str(root))
+                components=dict(
+                    job()['components'], textEncoder=str(root / 'qwen_vl.safetensors'), tokenizer=str(tokenizer)
+                )
             )
             config = dict(cacheRoot=str(root / 'cache'))
             red, blue = Image.new('RGB', (64, 48), 'red'), Image.new('RGB', (64, 48), 'blue')
@@ -510,7 +514,37 @@ class GenerateTests(unittest.TestCase):
     """The real generate and _generate, one image after the other, on the processor: the card, the
     encoder, the VAE and the steps of the model faked (0.6.273)."""
 
-    def images(self, count, short=(), sized=True):
+    def test_a_lora_only_targeting_modulation_is_accepted_and_counted(self):
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        from runner.models import headers, pool, qwen_image, residency
+
+        target = 'transformer_blocks.0.img_mod.1.weight'
+        model = SimpleNamespace(gather=lambda *args: 0, scatter=lambda: None, keep=lambda *args, **kwargs: 0,
+                                pinned=False)
+        share = Mock(bytes=0)
+        share.applied.return_value = {'lora0': 0}
+        share.lora_layers.return_value = {target: ('down', 'up', None)}
+        share.streamed.return_value = {}
+        share.staying.return_value = {}
+        loaded = qwen_image_edit.Loaded('test')
+        self.addCleanup(loaded.stack.close)
+        with (
+            patch.object(residency, 'open_store', side_effect=lambda *args, **kwargs: nullcontext(model)),
+            patch.object(headers, 'header', return_value={}),
+            patch.object(qwen_image, 'validate_layout', return_value=({target: ('model', target, None)}, True)),
+            patch.object(qwen_image, 'architecture'),
+            patch.object(qwen_image, 'split', return_value={target.removesuffix('.weight'): object()}),
+            patch.object(pool, 'WeightPool', return_value=share),
+            patch.object(pool, 'load_streamed'),
+        ):
+            qwen_image_edit._build(
+                loaded, {'components': {'model': 'model'}},
+                [{'id': 'modulation', 'path': 'adapter', 'strength': 1.0}], 0, lambda **data: None,
+            )
+        self.assertEqual(loaded.facts['lora_layers'], {'lora0': 1})
+
+    def images(self, count, short=(), sized=True, driver=False):
         """Makes `count` images with the same job. `short`: the images (0, the first) whose first
         step runs out of memory once. `sized`: the job gives a width and a height (256 x 256). Returns
         their sheets; the budgets of the models built are left in `self.builds`, what was asked of
@@ -537,6 +571,8 @@ class GenerateTests(unittest.TestCase):
         def predict(_model, _prepared, current, index):
             if index == 0 and made[0] in short:
                 short.remove(made[0])
+                if driver:
+                    raise RuntimeError('Failed to create GPU mapping')
                 raise torch.OutOfMemoryError('CUDA out of memory (as at the first step)')
             # Each step streams half a gigabyte of the model, read from its file.
             pools[-1].stats['first_gib'] += 0.5
@@ -625,6 +661,12 @@ class GenerateTests(unittest.TestCase):
         self.assertAlmostEqual(self.builds[1], self.builds[0] / 2)
         self.assertEqual([first['kept_model'], second['kept_model']], [False, False])
         self.assertEqual(second['weights']['first_gib'], 4.0)
+
+    def test_a_driver_shortage_rebuilds_with_half_the_share(self):
+        (sheet,) = self.images(1, short=[0], driver=True)
+        self.assertEqual(len(self.builds), 2)
+        self.assertAlmostEqual(self.builds[1], self.builds[0] / 2)
+        self.assertEqual(sheet['weights']['first_gib'], 4.0)
 
     def test_int8_attention_is_asked_only_where_the_card_runs_it(self):
         # (0.6.274) Turned on, the switch asked any card for comfy-kitchen's INT8 kernel, and one

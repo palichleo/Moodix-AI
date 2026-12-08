@@ -278,6 +278,7 @@ class MossImage(nn.Module):
             raise ValueError('The attention of the blocks is dense or int8')
         # What the file asks for on a card that has the kernel (`attention`); dense everywhere else.
         self.attention = attention
+        self.attention_used = 'dense'
         if dim % heads or (dim // heads) % 8:
             raise ValueError('A head must divide the width of the model, and eight its own')
         self.heads, self.channels = heads, channels
@@ -327,6 +328,7 @@ class MossImage(nn.Module):
         turn = self.turn(height, width, context.shape[1], image)
         fused = kernels(image)
         quantised = fused is not None and self.attention == 'int8' and fused.int8_attention_is_available()
+        self.attention_used = 'int8' if quantised else 'dense'
         text = self.text_embedder(context.to(dtype), tuple(part[:, count:] for part in turn), fused)
         x = torch.cat((image, text), 1)
         del image, text

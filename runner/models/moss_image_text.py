@@ -149,7 +149,10 @@ def encode(model, tokenizer, prompt, device='cuda'):
     """[1, tokens, 4096]: the last hidden state for one prompt, in the precision the model works in."""
     import torch
 
-    ids = tokenizer(chat(prompt), return_tensors='pt', truncation=True, max_length=MAX_TOKENS).input_ids.to(device)
+    ids = tokenizer(chat(prompt), return_tensors='pt', truncation=False).input_ids
+    if ids.shape[-1] > MAX_TOKENS:
+        raise ValueError(f'Le texte est trop long pour MOSS Image ({ids.shape[-1]} tokens, maximum {MAX_TOKENS}).')
+    ids = ids.to(device)
     with torch.inference_mode():
         output = model(input_ids=ids, attention_mask=torch.ones_like(ids), use_cache=False)
     return output.last_hidden_state
@@ -192,12 +195,12 @@ def conditioning(prompts, encoder, tokenizer_path, progress, ram_reserve=None, d
                     if not torch.isfinite(found[prompt].float()).all():
                         raise RuntimeError('Non-finite text conditioning')
                     KEPT[(*stamp, prompt)] = found[prompt]
+                    while len(KEPT) > KEEP:
+                        KEPT.popitem(last=False)
             finally:
                 pool.clear()
                 model = None
                 gc.collect()
                 torch.cuda.empty_cache()
-        while len(KEPT) > KEEP:
-            KEPT.popitem(last=False)
         progress('prompt encoded')
     return [found[prompt].to(device) for prompt in prompts]

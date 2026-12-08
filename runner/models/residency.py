@@ -433,13 +433,15 @@ class Residency:
     def resident_soon(self, path):
         """Whether `arena(path)` holds or will load this file: it is then read in sequence anyway."""
         path = os.path.abspath(path)
-        with self.lock:
-            if path in self.arenas:
-                return True
         try:
+            stamp = self._stamp(path)
+            with self.lock:
+                found = self.arenas.get(path)
+                if found is not None and found.stamp == stamp:
+                    return True
             import psutil
 
-            return psutil.virtual_memory().available - os.path.getsize(path) >= RESERVE
+            return psutil.virtual_memory().available - stamp[0] >= RESERVE
         except (ImportError, OSError):
             return False
 
@@ -983,8 +985,9 @@ class Store:
         until the file was closed, 7 GiB of a video model counted against the free RAM (1 GiB
         left of 32 through a series, measured). Tensors still read from the old mapping keep it."""
         if self.mapping is not None:
+            replacement = Mapped(self.path)
             self.mapping.__exit__(None, None, None)
-            self.mapping = Mapped(self.path)
+            self.mapping = replacement
 
     def __enter__(self):
         return self

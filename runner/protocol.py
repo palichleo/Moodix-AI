@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext, redirect_stdout
 import json
+import os
 import sys
 import threading
 
@@ -138,7 +139,8 @@ def _serve(config, source, destination):
 
                 # One thread imports at a time: what the worker imports in the background stands
                 # aside for a request that needs the libraries, and goes on after it.
-                turn = warm.aside() if method in ('preflight', 'generate', 'frames', 'make_scene') else nullcontext()
+                imports = ('preflight', 'generate', 'frames', 'make_scene', 'assemble')
+                turn = warm.aside() if method in imports else nullcontext()
                 with redirect_stdout(sys.stderr), turn:
                     if method == 'diagnostics':
                         result = diagnostics(config)
@@ -235,7 +237,9 @@ def _log_failure(config, method, exc):
     import datetime
     import traceback
     from pathlib import Path
+    from tempfile import NamedTemporaryFile
 
+    temporary = None
     try:
         folder = Path(config['cacheRoot']).resolve().parent
         if not folder.is_dir():
@@ -244,6 +248,17 @@ def _log_failure(config, method, exc):
         stamp = datetime.datetime.now().isoformat(timespec='seconds')
         log = folder / 'runner-errors.log'
         previous = log.read_text(encoding='utf8')[-200_000:] if log.exists() else ''
-        log.write_text(previous + f'--- {stamp} {method}\n{text}\n', encoding='utf8')
+        with NamedTemporaryFile(
+            'w', dir=folder, prefix=log.name + '.', suffix='.tmp', encoding='utf8', delete=False
+        ) as pending:
+            temporary = Path(pending.name)
+            pending.write(previous + f'--- {stamp} {method}\n{text}\n')
+        os.replace(temporary, log)
     except Exception:
         pass
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass

@@ -211,14 +211,39 @@ class FormatTests(unittest.TestCase):
         for width, height in ((1024, 576), (1280, 704), (704, 1280), (1600, 896), (896, 1600), (4096, 2304)):
             with self.subTest(width=width, height=height):
                 self.assertEqual(rf.output_format(width, height, 121, 24, BOUNDS)['frames'], 121)
-        # What the model films at most, 20 s at 24 a second: as many frames at 120 a second are read, no more.
+        # A high-rate source may include the instant of the last frame at 24 fps.
         self.assertEqual(rf.most_frames(), 481)
-        self.assertEqual((rf.most_frames() - 1) / rf.FPS * BOUNDS['sourceFps']['max'], rf.MOST_FRAMES)
+        self.assertEqual(rf.covered(2401, Fraction(120)), 481)
         self.assertEqual(rf.output_format(1600, 896, 488, 24, BOUNDS)['frames'], 481)
         self.assertEqual(rf.output_format(768, 448, 2400, Fraction(120), BOUNDS)['frames'], 473)
         with self.assertRaises(rf.Refused) as refused:
             rf.output_format(768, 448, 489, 24, BOUNDS)
         self.assertEqual(str(refused.exception), LONG.format(20))
+
+    def test_examine_accepts_the_last_instant_at_120_fps_and_rebuilds_refusals(self):
+        from unittest.mock import patch
+        from runner.video import stream
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'source.mp4'
+            path.touch()
+            info = dict(width=768, height=448, fps=120, audio=False)
+            with (
+                patch.object(stream, 'probe', return_value=info),
+                patch.object(stream, 'frames', side_effect=lambda _: iter([None] * 2405)),
+                patch.object(rf, 'small', return_value=None),
+                patch.object(rf, 'cut_at', return_value=None),
+                patch.object(rf, '_SEEN', {}),
+            ):
+                self.assertEqual(rf.examine(path, BOUNDS)['frames'], 481)
+                narrow = dict(BOUNDS, sourceFps={'min': 1, 'max': 60})
+                errors = []
+                for _ in range(2):
+                    with self.assertRaises(rf.Refused) as refused:
+                        rf.examine(path, narrow)
+                    errors.append(refused.exception)
+                self.assertEqual(str(errors[0]), str(errors[1]))
+                self.assertIsNot(errors[0], errors[1])
 
     def test_the_size_a_clip_is_filmed_at(self):
         def said(width, height, source_width=1600, source_height=896):
@@ -439,17 +464,11 @@ class ClipTests(Folder):
         with mock.patch('runner.video.stream.frames', side_effect=AssertionError('read again')):
             with self.assertRaises(rf.Refused):
                 rf.examine(cut, BOUNDS)
-        # Longer than the model films: once its frames are more than it films (here 25, 1 s), or than are read at
-        # most (here 20: longer than 20 s at 120 a second, whatever its rate).
+        # A clip beyond the model's limit (here 25 output frames, one second).
         clip, _held = write(self.folder / 'clip.mkv', pan(5, 1, 33, 96, 160), 24)
-        for patch, said in (
-            (mock.patch.object(rf, 'most_frames', return_value=25), LONG.format(1)),
-            (mock.patch.object(rf, 'MOST_FRAMES', 20), LONG.format(20)),
-        ):
-            rf._SEEN.clear()
-            with self.subTest(said=said), patch, self.assertRaises(rf.Refused) as refused:
-                rf.examine(clip, BOUNDS)
-            self.assertEqual(str(refused.exception), said)
+        with mock.patch.object(rf, 'most_frames', return_value=25), self.assertRaises(rf.Refused) as refused:
+            rf.examine(clip, BOUNDS)
+        self.assertEqual(str(refused.exception), LONG.format(1))
 
     def test_a_clip_replaced_since_its_check_is_refused(self):
         path, _held = write(self.folder / 'clip.mkv', pan(5, 1, 17, 96, 160), 24)

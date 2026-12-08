@@ -23,6 +23,8 @@ class SeedVR2SizesTest(unittest.TestCase):
         self.assertEqual(self.sizes(2048, 1152, scale=2, passes=3), [(4096, 2304), (8192, 4608)])
         # It went through 16 128 px at its first pass.
         self.assertEqual(self.sizes(4032, 3024, scale=4, passes=2), [(8192, 6144)])
+        # Rounding the short side by one pixel at the limit is not another diffusion pass.
+        self.assertEqual(self.sizes(1024, 1239, scale=1.3, passes=3, max_side=2048), [(1331, 1611), (1692, 2048)])
         # Under the limit nothing changes.
         self.assertEqual(self.sizes(512, 512, scale=2, passes=3), [(1024, 1024), (2048, 2048), (4096, 4096)])
         self.assertEqual(self.sizes(640, 360, scale=1.5, passes=2), [(960, 540), (1440, 810)])
@@ -72,6 +74,13 @@ class SeedVR2MemoryTest(unittest.TestCase):
 
 
 class SeedVR2Test(unittest.TestCase):
+    def test_tiling_without_overlap_keeps_every_pixel(self):
+        import torch
+        from runner.models.seedvr2_vae import tiled
+
+        image = torch.arange(24, dtype=torch.float32).reshape(1, 1, 4, 6)
+        torch.testing.assert_close(tiled(lambda part: part, image, 1, 2, 0), image)
+
     def test_windows_cover_every_token_once(self):
         import torch
 

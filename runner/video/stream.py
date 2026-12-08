@@ -80,6 +80,7 @@ class VideoWriter:
 
         self.path = Path(path)
         self.size = (width, height)
+        self.output_size = (width + width % 2, height + height % 2)
         self.fps = float(fps)
         self.count = 0
         self._writer = imageio_ffmpeg.write_frames(
@@ -90,9 +91,13 @@ class VideoWriter:
             quality=8,
             pix_fmt_out='yuv420p',
             macro_block_size=1,
-            output_params=['-movflags', '+faststart'],
+            output_params=['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'],
         )
-        self._writer.send(None)
+        try:
+            self._writer.send(None)
+        except BaseException:
+            self.abort()
+            raise
 
     def write(self, frame):
         import numpy as np
@@ -115,6 +120,9 @@ class VideoWriter:
 
     def close(self, audio_from=None):
         self._writer.close()
+        # imageio-ffmpeg can close without raising when the encoder failed or wrote only part of the clip.
+        if not self.count or not self.path.is_file() or not self.path.stat().st_size:
+            raise RuntimeError('FFmpeg produced no video frames')
         if audio_from:
             muxed = self.path.with_name(self.path.stem + '.mux' + self.path.suffix)
             try:
@@ -143,6 +151,9 @@ class VideoWriter:
                 os.replace(muxed, self.path)
             finally:
                 remove(muxed)
+        encoded = probe(self.path)
+        if encoded['frames'] != self.count or (encoded['width'], encoded['height']) != self.output_size:
+            raise RuntimeError('FFmpeg produced an incomplete video')
 
 
 def output_paths(config, extension, job=None):

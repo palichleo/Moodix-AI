@@ -139,7 +139,11 @@ def read(data):
         uv = accessor(primitive['attributes']['TEXCOORD_0']).astype(np.float64) / 65535
         view = gltf['bufferViews'][gltf['images'][0]['bufferView']]
         picture = binary[view['byteOffset']:view['byteOffset'] + view['byteLength']]
-        image = np.asarray(Image.open(io.BytesIO(picture)).convert('RGB'))
+        try:
+            with Image.open(io.BytesIO(picture)) as texture:
+                image = np.asarray(texture.convert('RGB'))
+        except (OSError, Image.DecompressionBombError) as error:
+            raise ValueError('Cannot decode the embedded GLB texture') from error
         h, w = image.shape[:2]
         x = np.clip((uv[:, 0] * w).astype(np.int64), 0, w - 1)
         y = np.clip((uv[:, 1] * h).astype(np.int64), 0, h - 1)

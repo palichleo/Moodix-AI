@@ -28,7 +28,12 @@ def stamp(path):
     """What tells one version of a file (or of a folder's files) from another."""
     path = Path(path)
     if path.is_dir():
-        return [[item.name, *stamp(item)] for item in sorted(path.iterdir()) if item.is_file()]
+        return [
+            [(Path(folder) / name).relative_to(path).as_posix(), *stamp(Path(folder) / name)]
+            for folder, _dirs, names in sorted(os.walk(path))
+            for name in sorted(names)
+            if (Path(folder) / name).is_file()
+        ]
     status = path.stat()
     return [str(path.resolve()), status.st_size, status.st_mtime_ns]
 
@@ -45,8 +50,9 @@ def _feed(digest, value):
             _feed(digest, item)
     elif isinstance(value, dict):
         digest.update(b'{%d:' % len(value))
-        for name in sorted(value, key=str):
-            _feed(digest, str(name))
+        names = sorted(value, key=lambda item: (type(item).__name__, item if isinstance(item, str) else repr(item)))
+        for name in names:
+            _feed(digest, name)
             _feed(digest, value[name])
     elif all(hasattr(value, name) for name in ('mode', 'size', 'tobytes')):  # a PIL image
         _feed(digest, ['image', value.mode, list(value.size), value.tobytes()])
@@ -90,14 +96,19 @@ def load(config, name):
         with safe_open(str(path), framework='pt') as handle:
             notes = json.loads((handle.metadata() or {}).get('notes', '{}'))
             tensors = {name: handle.get_tensor(name).clone() for name in handle.keys()}
-        os.utime(path)  # recently used: the last to leave
-        return tensors, notes
+    except OSError:
+        return None
     except Exception:
         try:
             path.unlink()
         except OSError:
             pass
         return None
+    try:
+        os.utime(path)  # recently used: the last to leave
+    except OSError:
+        pass
+    return tensors, notes
 
 
 def save(config, name, tensors, notes=None):
@@ -149,7 +160,10 @@ def _same(before, after):
     if hasattr(after, 'detach'):
         import torch
 
-        return before.shape == after.shape and before.dtype == after.dtype and bool(torch.equal(before, after))
+        return (
+            before.shape == after.shape and before.dtype == after.dtype and before.device == after.device
+            and bool(torch.equal(before, after))
+        )
     try:
         return bool(before == after)
     except Exception:

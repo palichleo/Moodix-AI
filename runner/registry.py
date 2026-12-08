@@ -69,7 +69,12 @@ def capabilities():
         elif not reason and manifest.get('reach'):
             # (0.6.450) What the card of this computer makes of it at most (SeedVR2: the pixels of an image), said
             # by its module from the memory the driver gives the card: the application greys what is beyond.
-            pixels = pipeline(name).reach(hardware.card_gib())
+            try:
+                reach = pipeline(name).reach
+            except Exception as error:
+                result[name].update(ready=False, reason=f'{manifest["label"]}: {error}')
+                continue
+            pixels = reach(hardware.card_gib())
             if pixels is not None:
                 result[name]['maxPixels'] = pixels
     return result

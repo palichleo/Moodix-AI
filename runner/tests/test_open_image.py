@@ -79,7 +79,7 @@ class OpenImageTest(unittest.TestCase):
         self.assertEqual(media.turned(picture(self.folder / 'down.jpg', orientation=3)), ['orientation 3'])
 
     def test_every_picture_the_engine_reads_goes_through_it(self):
-        # Opened by PIL itself only here, and where a file is only checked to be an image (never read).
+        # Only media.py reads photos directly. The engine and Wan verify files without decoding them.
         opened = {}
         for path in sorted(ROOT.rglob('*.py')):
             if 'tests' in path.parts:
@@ -87,7 +87,10 @@ class OpenImageTest(unittest.TestCase):
             found = len(re.findall(r'\bImage\.open\(', path.read_text(encoding='utf-8')))
             if found:
                 opened[path.relative_to(ROOT).as_posix()] = found
-        self.assertEqual(opened, {'engine.py': 1, 'media.py': 2, 'pipelines/wan22.py': 1})
+        # GLB texture coordinates refer to the embedded pixels, independent of photo orientation.
+        self.assertEqual(opened, {'engine.py': 1, 'media.py': 2, 'objects/glb.py': 1, 'pipelines/wan22.py': 1})
+        glb = (ROOT / 'objects/glb.py').read_text(encoding='utf-8')
+        self.assertIn('with Image.open(io.BytesIO(picture)) as texture:', glb)
         for name in ('engine.py', 'pipelines/wan22.py'):
             source = (ROOT / name).read_text(encoding='utf-8')
             self.assertRegex(source, r'with Image\.open\([^\n]+\) as image:\s+image\.verify\(\)')

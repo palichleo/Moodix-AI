@@ -168,7 +168,9 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
     def tensor(store, key):
         """A weight on the GPU in the working precision. The stored bytes travel first:
         converting on the CPU would waste bandwidth and cores."""
-        keys = listed.setdefault(id(store), set(store.keys()))
+        if store not in listed:
+            listed[store] = set(store.keys())
+        keys = listed[store]
         value = store.get_tensor(key).to(device=device).to(dtype=dtype)
         scale = key[:-7] + '.weight_scale' if key.endswith('.weight') else None
         if scale in keys:

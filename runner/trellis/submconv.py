@@ -61,6 +61,8 @@ def neighbours(indices, k):
     n = key.shape[0]
     r = k // 2
     table = torch.empty(n, k**3, dtype=torch.int32, device=indices.device)
+    if not n:
+        return table
     i = 0
     for dx in range(-r, r + 1):
         for dy in range(-r, r + 1):

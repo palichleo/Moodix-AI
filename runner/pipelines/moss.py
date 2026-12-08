@@ -270,7 +270,7 @@ def _generate(job, config, progress_callback, cleanup):
         latents = sample(model, latents, texts, sigmas, cfg, step)
         weights = dict(pool.summary(), gpu_gib=round(pool.bytes / 1024**3, 3), budget_gib=round(budget, 3))
         # What the blocks really ran with, for the record of the picture.
-        used = model.attention
+        used = model.attention_used
         pool.clear()
         del model, texts
         release()

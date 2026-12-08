@@ -966,7 +966,7 @@ class GatheredTest(unittest.TestCase):
                 store.close()
                 self.assertIsNone(store.gathered)
                 # A file kept whole in RAM has nothing to gather.
-                whole = residency.open_store(path)
+                whole = residency.open_store(path, reserve=0)
                 self.assertIsNotNone(whole.arena)
                 self.assertEqual(whole.gather(['first.weight'], reserve=0), 0)
                 self.assertIsNone(whole.gathered)

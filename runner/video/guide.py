@@ -8,9 +8,11 @@ second, CRF 10, yuv420p. The same frames give the same video as the essay's. On 
 """
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 
 FPS = 24
 SETTINGS = ('-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart')
@@ -33,7 +35,14 @@ def main(argv=None):
         sys.exit(NO_FRAME)
     import imageio_ffmpeg
 
-    subprocess.run(command(frames, args.out, imageio_ffmpeg.get_ffmpeg_exe()), check=True)
+    output = Path(args.out)
+    with NamedTemporaryFile(dir=output.parent, suffix='.mp4', delete=False) as pending:
+        temporary = Path(pending.name)
+    try:
+        subprocess.run(command(frames, temporary, imageio_ffmpeg.get_ffmpeg_exe()), check=True)
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

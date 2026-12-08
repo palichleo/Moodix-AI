@@ -11,6 +11,7 @@ A header is given in the shape the engine reads safetensors headers in: each ten
 and its `data_offsets`, counted from the start of the data.
 """
 
+import math
 import struct
 
 MAGIC = b'GGUF'
@@ -97,14 +98,20 @@ def header(path):
     tensors = {}
     for name, sizes, kind, offset in listed:
         shape = list(reversed(sizes))
+        count = math.prod(sizes)
+        original = metadata.get('comfy.gguf.orig_shape.' + name)
+        if (
+            isinstance(original, list)
+            and len(original) <= 8
+            and all(type(side) is int and side > 0 for side in original)
+            and math.prod(original) == count
+        ):
+            shape = original
         if kind not in TYPES:
             # Named, for the refusal to say it (see `unread`); its bytes are not located.
             tensors[name] = dict(dtype=UNREAD.get(kind, f'type {kind}'), shape=shape, data_offsets=[offset, None])
             continue
         label, values, size = TYPES[kind]
-        count = 1
-        for side in sizes:
-            count *= side
         if count % values:
             raise ValueError('Invalid GGUF tensor size: ' + name)
         tensors[name] = dict(dtype=label, shape=shape, data_offsets=[offset, offset + count // values * size])

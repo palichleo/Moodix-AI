@@ -39,6 +39,21 @@ class FramesTests(unittest.TestCase):
     def tearDown(self):
         self.folder.cleanup()
 
+    def test_nonzero_track_start_keeps_samples_relative_to_the_video(self):
+        import subprocess
+        import av
+        import imageio_ffmpeg
+
+        shifted = self.root / 'shifted.mp4'
+        subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-i', str(self.video), '-c', 'copy',
+             '-output_ts_offset', '5', str(shifted)],
+            check=True,
+        )
+        with av.open(str(shifted)) as source:
+            self.assertGreater(source.streams.video[0].start_time, 0)
+        self.assertEqual(frames.sample(shifted), frames.sample(self.video))
+
     def test_pictures_are_taken_near_the_start_the_middle_and_the_end(self):
         self.assertEqual(frames.times(2.0, 3), [0.06, 1.0, 1.94])
         self.assertEqual(frames.times(2.0, 1), [1.0])
