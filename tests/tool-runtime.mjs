@@ -1121,7 +1121,7 @@ test('a creation of a conversation erased cannot be made again from a page left 
 });
 
 
-test('the model of an enlargement or of an interpolation that loads is said so (0.6.412)', async () => {
+test('the runner reports model loading, video and sound decoding, and saving in the interface', async () => {
   // Real-ESRGAN and RIFE said « state: 'loading' », which nothing reads: « Génération de l'image… » stayed
   // while their model loaded. SeedVR2 said its stage, which had no words.
   const workflow = nativeWorkflow({ digest: '1', name: 'wf' }),
@@ -1142,7 +1142,7 @@ test('the model of an enlargement or of an interpolation that loads is said so (
         status: async () => ({ idle: true }),
         preflight: async () => {},
         run: async (_job, { onProgress }) => {
-          for (const stage of ['loading upscaler', 'loading interpolator']) {
+          for (const stage of ['loading upscaler', 'loading interpolator', 'decoding video', 'decoding audio', 'saving video']) {
             onProgress({ stage });
             labels.push(rt.job.progress);
           }
@@ -1159,5 +1159,11 @@ test('the model of an enlargement or of an interpolation that loads is said so (
     });
   await rt.execute({ requestId: pending.requestId });
   await rt.finished;
-  assert.deepEqual(labels, ['Chargement du modèle d’agrandissement…', 'Chargement du modèle d’interpolation…']);
+  assert.deepEqual(labels, [
+    'Chargement du modèle d’agrandissement…',
+    'Chargement du modèle d’interpolation…',
+    'Décodage de la vidéo…',
+    'Décodage du son…',
+    'Enregistrement de la vidéo…',
+  ]);
 });

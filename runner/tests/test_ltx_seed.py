@@ -140,7 +140,7 @@ class SeedTests(unittest.TestCase):
     video's settings say (they are written in its file): on 24/11, made again after the attempt that
     failed had drawn its noise, a video had another sound than the same seed without the shortage."""
 
-    def generate(self, short=(), large=False, driver=False):
+    def generate(self, short=(), large=False, driver=False, config=None):
         """Runs the generation of a video of 25 frames with its sound, from its prompt kept, to the
         decoders: `large`, 1024 x 576 in two passes (512 x 288, then the full size), else 512 x 288 in
         one. `short`: the passes whose next attempt runs out of memory at the first step (see Model).
@@ -214,7 +214,8 @@ class SeedTests(unittest.TestCase):
             enter(mock.patch.object(pipeline, 'decode_pixels', video_decoded))
             enter(mock.patch.object(ltx25_audio, 'decode', sound_decoded))
             written = lambda _pixels, metadata: metadata  # noqa: E731
-            metadata = pipeline._generate(job, {}, lambda **_stage: None, 'key', [None], finish=written)
+            self.attempts = attempts
+            metadata = pipeline._generate(job, config or {}, lambda **_stage: None, 'key', [None], finish=written)
         self.attempts, self.sizes = attempts, pools[0].sizes
         passes = [(512, 288, 8), *([(1024, 576, 3)] if large else [])]
         self.assertEqual(metadata['passes'], [dict(width=w, height=h, steps=steps) for w, h, steps in passes])
@@ -245,6 +246,22 @@ class SeedTests(unittest.TestCase):
             failed, again = self.attempts[:2]
             self.assertTrue(torch.equal(again[1], failed[1]) and torch.equal(again[2], failed[2]))
             self.assertSame(found, wanted)
+
+    def test_first_pass_can_stream_all_weights_without_changing_the_two_outputs(self):
+        for large in (False, True):
+            with self.subTest(large=large):
+                wanted = self.generate(large=large)
+                self.assertSame(self.generate(short=[0, 0], large=large), wanted)
+                self.assertEqual(self.sizes[1:3], [self.sizes[0] / 2, 0])
+                self.assertEqual([a[0] for a in self.attempts], [0, 0, 0] + ([1] if large else []))
+
+    def test_first_pass_retries_are_bounded_and_preserve_the_existing_zero_cache_retry(self):
+        wanted = self.generate(config={'cacheGiB': 0})
+        self.assertSame(self.generate(config={'cacheGiB': 0}, short=[0]), wanted)
+        for config, count in (({}, 3), ({'cacheGiB': 0}, 2)):
+            with self.subTest(config=config), self.assertRaises(torch.OutOfMemoryError):
+                self.generate(short=[0] * 4, config=config)
+            self.assertEqual(len(self.attempts), count)
 
     def test_driver_shortage_retries_both_passes_with_the_same_seed(self):
         wanted = self.generate(large=True)

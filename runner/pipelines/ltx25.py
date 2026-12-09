@@ -750,24 +750,26 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
 
             timed('conditions')
             progress(stage='sampling video', setup=setup, passes=[list(size) for size, _ in passes])
-            try:
-                video, _audio = sample(*passes[0], 0)
-            except RuntimeError as error:
-                if not short(error, torch):
-                    raise
-                video = None
-            if video is None:
-                # The steps needed more than was set aside for them (working_gib): once again
-                # with half the weights kept, rather than a failure after the model was read.
-                # (0.6.268) From the seed again: the attempt drew its noise before memory ran
-                # short, and the video went on from there (24/11: another sound than the seed's).
-                budget /= 2
-                due[:] = [budget]
-                current.pop('noisy', None)
-                encoded.clear()
-                generator.manual_seed(p['seed'])
-                progress(stage='sampling video', gpu_cache_limit_gib=round(budget, 3))
-                video, _audio = sample(*passes[0], 0)
+            # A zero cache still gets its original retry after the failed attempt's tensors are released.
+            budgets = (budget, budget / 2, 0.0) if budget else (0.0, 0.0)
+            for attempt, budget in enumerate(budgets):
+                if attempt:
+                    current.pop('noisy', None)
+                    encoded.clear()
+                    generator.manual_seed(p['seed'])
+                    if budget:
+                        due[:] = [budget]
+                    else:
+                        # Give the encoders room too: they run before the first transformer hook.
+                        due.clear()
+                        hot.resize(0)
+                    progress(stage='sampling video', gpu_cache_limit_gib=round(budget, 3))
+                try:
+                    video, _audio = sample(*passes[0], 0)
+                    break
+                except RuntimeError as error:
+                    if attempt == len(budgets) - 1 or not short(error, torch):
+                        raise
             if first:
                 # The full size leaves less room for weights: all of them leave the GPU, so that
                 # what is free is in one piece for the upscaler and the larger activations.

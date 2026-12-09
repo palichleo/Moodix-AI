@@ -212,17 +212,66 @@ class KeptModelTests(unittest.TestCase):
             return dict(state, audio='the sound', sampling_rate=48000)
 
         with (
-            mock.patch.object(minimax_h3_vae, 'audio_vae', lambda path: 'decoder of ' + path),
+            mock.patch.object(minimax_h3_vae, 'audio_vae', return_value='decoder') as load,
             mock.patch.object(pipeline, '_stage', stage),
         ):
             paths, state = dict(audioVae='audio.safetensors'), dict(latents='video')
-            self.assertEqual(pipeline._decoded_sound(state, dict(audio=False), paths), (state, None, None))
+            loaded, progress = mock.Mock(), mock.Mock()
+            silent = pipeline._decoded_sound(state, dict(audio=False), paths, loaded, progress)
+            self.assertEqual(silent, (state, None, None))
+            load.assert_not_called()
+            progress.assert_not_called()
             self.assertEqual(asked, [])
             # With its sound (said, or not said: an older job), as it always was.
             for parameters in (dict(audio=True), dict()):
-                after, sound, rate = pipeline._decoded_sound(state, parameters, paths)
+                after, sound, rate = pipeline._decoded_sound(state, parameters, paths, loaded, progress)
                 self.assertEqual((sound, rate, after['latents']), ('the sound', 48000, 'video'))
-            self.assertEqual(asked, [('decode.audio', 'decoder of audio.safetensors')] * 2)
+            self.assertEqual(asked, [('decode.audio', 'decoder')] * 2)
+            self.assertEqual(load.call_args_list, [mock.call(paths['audioVae'], decoder_only=True)] * 2)
+            self.assertEqual(progress.call_args_list, [mock.call(stage='decoding audio')] * 2)
+            loaded.pool.clear.assert_not_called()
+
+    def test_only_the_sound_is_retried_after_a_cuda_allocation_failure(self):
+        from runner.models import minimax_h3_vae
+        from runner.pipelines import minimax_h3 as pipeline
+
+        paths, state = dict(audioVae='audio'), dict(audio_latents=object())
+        for at_load in (True, False):
+            with self.subTest(at_load=at_load):
+                loaded, progress = mock.Mock(), mock.Mock()
+                error = RuntimeError('CUDA error: out of memory')
+                result = dict(state, audio='stereo', sampling_rate=32000)
+                models = [error, 'vae'] if at_load else ['vae'] * 2
+                stages = [result] if at_load else [error, result]
+                with (
+                    mock.patch.object(minimax_h3_vae, 'audio_vae', side_effect=models),
+                    mock.patch.object(pipeline, '_stage', side_effect=stages) as stage,
+                    mock.patch.object(pipeline, '_free') as free,
+                ):
+                    self.assertEqual(pipeline._decoded_sound(state, {}, paths, loaded, progress),
+                                     (result, 'stereo', 32000))
+                    self.assertEqual(stage.call_args_list, [mock.call('decode.audio', {'audio_vae': 'vae'}, state)]
+                                     * len(stages))
+                    self.assertIsNone(loaded.dit)
+                    loaded.pool.clear.assert_called_once_with()
+                    free.assert_called_once_with()
+                    progress.assert_called_once_with(stage='decoding audio')
+
+    def test_audio_stops_on_other_errors_or_after_its_single_retry(self):
+        from runner.models import minimax_h3_vae
+        from runner.pipelines import minimax_h3 as pipeline
+
+        for message, count in (('invalid shape', 1), ('cudaErrorMemoryAllocation', 2)):
+            loaded = mock.Mock()
+            with (
+                self.subTest(message=message),
+                mock.patch.object(minimax_h3_vae, 'audio_vae', side_effect=RuntimeError(message)) as load,
+                mock.patch.object(pipeline, '_free'),
+                self.assertRaisesRegex(RuntimeError, message),
+            ):
+                pipeline._decoded_sound({}, {}, {'audioVae': 'audio'}, loaded, mock.Mock())
+            self.assertEqual(load.call_count, count)
+            self.assertEqual(loaded.pool.clear.call_count, count - 1)
 
     def test_the_decode_asks_for_its_decoder_and_more_for_a_larger_picture(self):
         from runner.pipelines.minimax_h3 import decode_gib

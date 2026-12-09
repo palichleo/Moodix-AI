@@ -193,17 +193,24 @@ def video_vae(path, part):
     return model.eval()
 
 
-def audio_vae(path):
-    """The audio VAE (encoder and decoder), weight norm folded, float32 on CUDA."""
+def audio_vae(path, *, decoder_only=False):
+    """The float32 audio VAE. Sound generation uses only the decoder and its input projection."""
     import torch
     from accelerate import init_empty_weights
     from safetensors import safe_open
 
+    omitted = ('encoder', 'pre_block', 'mean_proj', 'logs_proj') if decoder_only else ()
     with safe_open(path, framework='pt') as store:
         meta = json.loads(store.metadata()['minimax_h3_audio_vae'])
-        tensors = {key: store.get_tensor(key) for key in store.keys() if key not in ('latents_mean', 'latents_std')}
+        tensors = {
+            key: store.get_tensor(key)
+            for key in store.keys()
+            if key not in ('latents_mean', 'latents_std') and key.partition('.')[0] not in omitted
+        }
     with init_empty_weights(include_buffers=False):
         model = audio_model()
+    for name in omitted:
+        delattr(model, name)
     model.register_to_config(latents_mean=list(meta['latents_mean']), latents_std=list(meta['latents_std']))
     _fill(model, tensors, torch.float32)
     return model.eval()

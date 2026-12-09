@@ -129,6 +129,9 @@ class DriverShortageTests(unittest.TestCase):
         self.assertTrue(ladder.short(OutOfMemoryError('CUDA out of memory'), torch))
         self.assertTrue(ladder.short(RuntimeError(self.DRIVER), torch))
         self.assertTrue(ladder.short(RuntimeError('Failed to create GPU mapping'), torch))
+        for message in ('CUDA error: out of memory', 'native copy: cudaErrorMemoryAllocation'):
+            self.assertTrue(ladder.short(RuntimeError(message), torch))
+        self.assertFalse(ladder.short(RuntimeError('CPU allocator: out of memory'), torch))
         self.assertFalse(ladder.short(RuntimeError('CUDA error: device-side assert triggered'), torch))
         self.assertFalse(ladder.short(RuntimeError('shape mismatch'), torch))
         # Said by something that is not the card: not a shortage.

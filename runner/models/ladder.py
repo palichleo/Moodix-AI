@@ -22,7 +22,12 @@ import gc
 # what the system lends past the card's own is gone: a RuntimeError of its own, not PyTorch's error. The whole
 # image given to SeedVR2's encoder met it at 3072 x 3072 and beyond, on the second attempt of the engine (the one
 # without its ceiling): nothing smaller was tried, and the creation failed there.
-DRIVER_SHORT = ('CUDA driver error: device not ready', 'Failed to create GPU mapping')
+DRIVER_SHORT = (
+    'CUDA driver error: device not ready',
+    'Failed to create GPU mapping',
+    'CUDA error: out of memory',
+    'cudaErrorMemoryAllocation',
+)
 
 
 def short(error, torch):

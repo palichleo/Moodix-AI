@@ -433,17 +433,31 @@ def _free():
     torch.cuda.empty_cache()
 
 
-def _decoded_sound(state, parameters, paths):
+def _decoded_sound(state, parameters, paths, loaded, progress):
     """The state once the sound of the video is decoded, that sound and its sampling rate; none for a video
     asked without sound. (0.6.374) Its decoder was loaded and the sound decoded for these too, then left out."""
     if not parameters.get('audio', True):
         return state, None, None
+    import torch
     from runner.models import minimax_h3_vae
+    from runner.models.ladder import short
 
-    audio_vae = minimax_h3_vae.audio_vae(paths['audioVae'])
-    state = _stage('decode.audio', dict(audio_vae=audio_vae), state)
-    del audio_vae
-    return state, state.get('audio'), state.get('sampling_rate')
+    def decode():
+        vae = minimax_h3_vae.audio_vae(paths['audioVae'], decoder_only=True)
+        result = _stage('decode.audio', dict(audio_vae=vae), state)
+        return result, result.get('audio'), result.get('sampling_rate')
+
+    progress(stage='decoding audio')
+    try:
+        return decode()
+    except RuntimeError as error:
+        if not short(error, torch):
+            raise
+    # The pixels are already in RAM. Only sacrifice the next video's warm model after an audio OOM.
+    loaded.dit = None
+    loaded.pool.clear()
+    _free()
+    return decode()
 
 
 @contextmanager
@@ -1057,9 +1071,8 @@ def _generate(job, config, progress, key, holder):
             # The pages of its file read for the head go back to the system, as the model's after the steps.
             loaded.adapter.reopen()
         _free()
-        state, audio, rate = _decoded_sound(state, p, paths)
+        state, audio, rate = _decoded_sound(state, p, paths, loaded, progress)
     _free()
-    progress(stage='video decoded')
     if len(pixels) != p['frames']:
         raise RuntimeError(f'Decoded {len(pixels)} frames, expected {p["frames"]}')
     generated_audio = None
@@ -1071,6 +1084,7 @@ def _generate(job, config, progress, key, holder):
         if not torch.isfinite(waveform).all():
             raise RuntimeError('Non-finite audio; no output saved')
         generated_audio = (waveform[:2].T.contiguous().numpy(), int(rate))
+    progress(stage='saving video')
     metadata = dict(
         job=job,
         parameters=p,
