@@ -28,8 +28,6 @@ AHEAD_GIB = 0.5
 # weight of 1.4 GiB), measured 17/11; and the margin the engine keeps under what is free.
 TEXT_GIB = 3.3
 TEXT_MARGIN_GIB = 1.0
-# Video memory a decode in the smallest tiles takes at its peak, in GiB (measured at 896 x 1600).
-DECODE_GIB = 6
 
 
 def working_gib(parameters, width, height, subjects, guides=0, factor=1):
@@ -992,6 +990,31 @@ TILE = dict(frames=32, side=32, overlap_frames=4, overlap_side=4)
 TILE_TOKEN_BYTES = 3600
 
 
+def _tile_plans(frames, height, width, tile, smallest_only=False):
+    """Uniform tiles and strides, considering each temporal and spatial split once."""
+
+    def sizes(length, smallest):
+        return sorted({*range(smallest, length, 8), max(smallest, length)})
+
+    def plan(largest_frames, largest_side):
+        return (
+            tiling(frames, largest_frames, tile['overlap_frames']),
+            tiling(height, largest_side, tile['overlap_side']),
+            tiling(width, largest_side, tile['overlap_side']),
+        )
+
+    if smallest_only:
+        yield plan(tile['frames'], tile['side'])
+        return
+    seen = set()
+    for t in sizes(frames, tile['frames']):
+        for side in sizes(max(height, width), tile['side']):
+            found = plan(t, side)
+            if found not in seen:
+                seen.add(found)
+                yield found
+
+
 def plan_tiles(frames, height, width, cells, tile=None, groups=None):
     """The tiles of the decode, (tile, stride) in cells for each axis: the ones that compute
     the least of what tiles share, none holding more than `cells` cells; the smallest (TILE) when
@@ -1009,47 +1032,61 @@ def plan_tiles(frames, height, width, cells, tile=None, groups=None):
     are also fewer seams."""
     tile = tile or TILE
 
-    def sizes(length, smallest):
-        return sorted({*range(smallest, length, 8), max(smallest, length)})
-
-    def plan(largest_frames, largest_side):
-        return (
-            tiling(frames, largest_frames, tile['overlap_frames']),
-            tiling(height, largest_side, tile['overlap_side']),
-            tiling(width, largest_side, tile['overlap_side']),
-        )
-
     def search(fits):
         best = None
-        for largest_frames in sizes(frames, tile['frames']):
-            for largest_side in sizes(max(height, width), tile['side']):
-                found = plan(largest_frames, largest_side)
-                held, computed = 1, 1
-                for (size, stride), length in zip(found, (frames, height, width)):
-                    held *= size
-                    computed *= size * len(equal_tiles(length, size, stride))
-                if fits(found, held) and (best is None or (computed, held) < best[:2]):
-                    best = (computed, held, found)
+        for found in _tile_plans(frames, height, width, tile):
+            held, computed = 1, 1
+            for (size, stride), length in zip(found, (frames, height, width)):
+                held *= size
+                computed *= size * len(equal_tiles(length, size, stride))
+            if fits(found, held) and (best is None or (computed, held) < best[:2]):
+                best = (computed, held, found)
         return best
 
     best = search(lambda found, held: held <= cells)
     if best is None and groups:
         spare, cell, slab = groups
         best = search(lambda found, held: held * cell + found[0][0] * slab <= spare)
-    return dict(zip(('frames', 'height', 'width'), best[2] if best else plan(tile['frames'], tile['side'])))
+    selected = best[2] if best else next(_tile_plans(frames, height, width, tile, smallest_only=True))
+    return dict(zip(('frames', 'height', 'width'), selected))
 
 
-def configure_decode(vae, shape, free_gib=0.0):
-    """Tiled decode with tiles of one size: returns the plan, for the timeline.
+def decode_plan(grid, available, weights, cell, feature_plane, pixel_plane, ghost, smallest_only=False,
+                repeated_weights=None):
+    """Rank tile/cache pairs using estimated activation work and repeated weight transfers, all sizes in bytes."""
+    from runner.models.pool import RECENT
 
-    `free_gib` is the video memory the decode may use beyond the decoder's weights: the tiles
-    are as large as it allows (plan_tiles), after what the whole video holds whatever the tiles
-    (the features the tiles are cut from, and the decoded pixels while they are put together).
+    frames, height, width = grid
+    if repeated_weights is None:
+        repeated_weights = weights
+    # Stage 3 retains the input of the 2x2x2 pixel shuffle, including the padded temporal border.
+    inner = ((frames + ghost + 1) // 2) * feature_plane // 4
+    best = None
+    for tiles in _tile_plans(*grid, TILE, smallest_only=smallest_only):
+        (t, _), (h, _), (w, _) = tiles
+        counts = [1 + (length - size + stride - 1) // stride for length, (size, stride) in zip(grid, tiles)]
+        count = math.prod(counts)
+        # The last stretch includes ghost cells. The shuffle produces pairs of planes before cropping.
+        last_start = frames - t
+        last_planes = 2 * ((frames + ghost + 2) // 2 - (last_start + 1) // 2)
+        stretch = max(last_planes, 2 * ((t + 2) // 2)) * feature_plane
+        tile_work = t * h * w * cell
+        peak = inner + max(2 * stretch, stretch + tile_work + int(2.5 * t * pixel_plane))
+        # Attention before tiling holds the residual, normalized input, Q/K/V and their output.
+        peak = max(peak, 6 * inner)
+        spare = available - peak
+        cache = weights if spare >= weights else max(0, spare - RECENT)
+        missing = max(0, peak + min(weights, RECENT) - available)
+        # Byte-based ranking proxy, not an elapsed-time prediction. On a single tile no weights repeat.
+        cost = count * tile_work + (count - 1) * min(repeated_weights, weights - cache)
+        rank = (missing, cost, -cache, peak)
+        if best is None or rank < best[0]:
+            best = rank, tiles, cache
+    return dict(zip(('frames', 'height', 'width'), best[1])), best[2]
 
-    Without comfy-kitchen's neighborhood attention, diffusers' FlexAttention is compiled for
-    each tile shape it meets (seconds each time): the smallest tiles then, all of one size (the
-    library's own tiling ends every axis on a shorter one, up to eight shapes for one video).
-    """
+
+def configure_decode(vae, shape, available, weights, repeated_weights, fallback=False):
+    """Configure a tile plan and return its timeline description and cache limit in bytes."""
     import torch
     import torch.nn.attention.flex_attention as flex
     from diffusers.models.autoencoders import ltx2_diffusion_decoder as library
@@ -1068,23 +1105,14 @@ def configure_decode(vae, shape, free_gib=0.0):
     # Cells of the grid the tiles are cut on, from the latent size.
     frames = ((shape[2] - 1) * ratio_frames + 1 + cell_frames - 1) // cell_frames
     height, width = shape[3] * ratio_side // cell_side, shape[4] * ratio_side // cell_side
-    cells, groups = 0, None
-    if fused:
-        # In bfloat16: the features of the whole video, its last frames repeated for the border
-        # of the attention, and two and a half times its pixels while the tiles are joined.
-        ghost = decoder.trailing_pad_latent_frames * ratio_frames // cell_frames
-        features = (frames + ghost) * height * width * decoder.upsamples[-1].proj.in_features * 2
-        pixels = frames * cell_frames * height * cell_side * width * cell_side * decoder.out_channels * 2
-        spare = free_gib * 1024**3 - features - 2.5 * pixels
-        cell = TILE_TOKEN_BYTES * cell_frames * (cell_side // decoder.patch_size) ** 2
-        cells = int(spare / cell)
-        # A video too large to be joined whole on the GPU is decoded a group of frames at a
-        # time: a group holds the same two and a half times, of its own pixels, and its own
-        # features (twice while they are made: ltx25_decoder.Features); the video keeps what
-        # the features are made from, an eighth of them.
-        slab = 2.5 * pixels / frames + 2 * features / (frames + ghost)
-        groups = (free_gib * 1024**3 - features / 8, cell, slab)
-    plan = plan_tiles(frames, height, width, cells, groups=groups)
+    ghost = decoder.trailing_pad_latent_frames * ratio_frames // cell_frames
+    feature_plane = height * width * decoder.upsamples[-1].proj.in_features * 2
+    pixel_plane = cell_frames * height * width * cell_side**2 * decoder.out_channels * 2
+    cell = TILE_TOKEN_BYTES * cell_frames * (cell_side // decoder.patch_size) ** 2
+    plan, limit = decode_plan(
+        (frames, height, width), available, weights, cell, feature_plane, pixel_plane, ghost,
+        smallest_only=fallback or not fused, repeated_weights=repeated_weights,
+    )
     library._tile_intervals = equal_tiles
     vae.enable_tiling(
         tile_sample_min_height=plan['height'][0] * cell_side,
@@ -1094,10 +1122,12 @@ def configure_decode(vae, shape, free_gib=0.0):
         tile_sample_stride_width=plan['width'][1] * cell_side,
         tile_sample_stride_num_frames=plan['frames'][1] * cell_frames,
     )
-    return {
+    minimum = next(_tile_plans(frames, height, width, TILE, smallest_only=True))
+    description = {
         axis: dict(cells=cells, tile=size, stride=step, tiles=len(equal_tiles(cells, size, step)))
         for (axis, (size, step)), cells in zip(plan.items(), (frames, height, width))
     }
+    return description, limit, tuple(plan.values()) == minimum
 
 
 def decode_pixels(job, headers, latents, progress):
@@ -1107,21 +1137,22 @@ def decode_pixels(job, headers, latents, progress):
     from runner.models.ladder import smaller
     from runner.models.ltx25 import validate_layout
     from runner.models.ltx25_decoder import decode_groups
-    from runner.models.pool import RECENT, WeightPool, load_streamed, room
+    from runner.models.pool import WeightPool, load_streamed, room
     from runner.models.residency import open_store
 
     seed = job['parameters']['seed']
     with open_store(job['components']['vae']) as source, torch.inference_mode():
         models, names = validate_layout(headers, ('vae',))
         vae = models.pop('vae')
-        # The decoder stays on the GPU while it works, where there is room beside what the
-        # decode holds: each tile runs it several times.
-        entries = (entry for name, entry in headers['vae'].items() if name != '__metadata__')
-        size = sum(entry['data_offsets'][1] - entry['data_offsets'][0] for entry in entries)
-        kept = size / 1024**3 if room(DECODE_GIB) * 1024**3 >= size else 0
-        pool = WeightPool({'vae': source}, kept)
+        pool = WeightPool({'vae': source}, 0)
         try:
             vae = load_streamed(vae, names['vae'], pool)
+            sizes = {location: pool.sized(location)[0] for location in set(pool.order)}
+            weights = sum(sizes.values())
+            decoder = vae.decoder
+            once = (decoder.conv_in, *decoder.det_stages[:-1], *decoder.upsamples[:-2])
+            once_locations = {m.location for stage in once for m in stage.modules() if hasattr(m, 'location')}
+            repeated_weights = weights - sum(sizes[loc] for loc in once_locations)
             denoise, done, told, total = vae.decoder.denoise, 0, time.perf_counter(), 0
 
             def counted(*args, **kwargs):
@@ -1136,11 +1167,10 @@ def decode_pixels(job, headers, latents, progress):
 
             vae.decoder.denoise = counted
 
-            def decode(free_gib):
+            def decode(plan):
                 """The frames, off the GPU as each group of them is decoded (decode_groups)."""
                 nonlocal done, total
-                plan = configure_decode(vae, latents.shape, free_gib)
-                progress(stage='decoding video', tiles=plan)
+                progress(stage='decoding video', tiles=plan, gpu_cache_limit_gib=round(pool.limit / 1024**3, 3))
                 done, total = 0, plan['frames']['tiles'] * plan['height']['tiles'] * plan['width']['tiles']
                 made = []
                 with torch._dynamo.config.patch(recompile_limit=64, fail_on_recompile_limit_hit=True):
@@ -1158,11 +1188,20 @@ def decode_pixels(job, headers, latents, progress):
                         del group, part
                 return made
 
-            # What is free below the engine's margin, less half a gigabyte and the decoder's
-            # weights: all of them when they stay on the GPU, else the last layers used. Then,
-            # when the tiles held more than was counted for them, the smallest ones.
-            wide = room(1.5) - (kept or RECENT / 1024**3)
-            frames = smaller([lambda: decode(wide), lambda: decode(0)], torch)
+            available = int(room(1.5) * 1024**3) - latents.numel() * 2
+            plan, pool.limit, minimum_tiles = configure_decode(
+                vae, latents.shape, available, weights, repeated_weights
+            )
+
+            def conservative():
+                pool.resize(0)
+                minimum, _, _ = configure_decode(vae, latents.shape, 0, weights, repeated_weights, fallback=True)
+                return decode(minimum)
+
+            attempts = [lambda: decode(plan)]
+            if pool.limit or not minimum_tiles:
+                attempts.append(conservative)
+            frames = smaller(attempts, torch)
             progress(stage='video decoded')
         finally:
             del vae

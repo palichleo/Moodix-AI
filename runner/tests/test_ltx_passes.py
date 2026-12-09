@@ -6,7 +6,7 @@ from pathlib import Path
 
 from runner.journal import Journal
 from runner.models.ltx25 import kept_text, latent_upscaler, spread
-from runner.pipelines.ltx25 import TILE, equal_tiles, first_pass_size, plan_tiles, tiling
+from runner.pipelines.ltx25 import TILE, equal_tiles, first_pass_size, plan_tiles, decode_plan, tiling
 
 
 class PassTests(unittest.TestCase):
@@ -112,6 +112,22 @@ class PassTests(unittest.TestCase):
         final = (61, 200, 112)
         for cells in (30_000, 110_000, 200_000):
             self.assertEqual(plan_tiles(*final, cells, groups=(10**12, 1, 1)), plan_tiles(*final, cells))
+
+    def test_decode_budget_includes_the_last_padded_stretch_and_recent_weights(self):
+        from runner.models.pool import RECENT
+
+        grid = (61, 64, 96)
+        weights = 2 * 1024**3
+        plane = 64 * 96 * 512 * 2
+        # Minimum tiles split time into [0,23), [19,42), [38,61). The last shuffle makes 32 planes.
+        inner = 35 * plane // 4
+        peak = inner + 2 * 32 * plane
+        def budget(available):
+            return decode_plan(grid, available, weights, 1, plane, 1, 8, smallest_only=True)[1]
+
+        self.assertEqual(budget(peak), 0)
+        self.assertEqual(budget(peak + RECENT + 12345), 12345)
+        self.assertEqual(budget(peak + weights), weights)
 
     def test_decode_tiles_are_equal_cover_the_video_and_share_a_seam(self):
         for length in range(1, 260):
