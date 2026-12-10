@@ -20,8 +20,8 @@
  * the list). The Éclipse has Moodix AI write what happens in those that have no text (`write`).
  */
 import { FORMATS } from './formats.mjs';
-import { sizeName, sizeRefusal } from './formats.mjs';
-import { montageResolution, montageResolutions, montageShapeOf, montageSizeIn, sizeHeld } from './montage-model.mjs';
+import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
+import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castOf as tileCast, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
@@ -2445,13 +2445,10 @@ export function setupMontage({
     format.onchange = () => {
       if (heldWhy()) return void sayFormat(format);
       handSized.add(montage.id);
-      change({ ...montage, format: format.value, ...montageSizeIn(montage, format.value) });
+      change({ ...montage, format: format.value, ...montageSizeIn(montage, format.value, sizeRefused) });
     };
     resolution.onchange = () => {
-      const step = montageResolutions(montage.format).find(item => item.id === resolution.value);
-      if (heldWhy() || !step || step.off) return void sayFormat(format);
-      handSized.add(montage.id);
-      change({ ...montage, width: step.width, height: step.height });
+      if (!chooseSize(resolution.value)) sayFormat(format);
     };
     // (0.6.162) What is asked to Moodix AI was between the time and the format. (0.6.456, Bobine Pro, B01) It is above
     // « Créer » now (createPanel): with panels of 316 px, the preview is 576 px wide at 1280 × 720, and its field went
@@ -2500,7 +2497,7 @@ export function setupMontage({
     // the size the bobine would take in it, its resolution kept (montageSizeIn). A fixed size greys them (heldWhy).
     const held = heldWhy();
     for (const option of format.options ?? format.children ?? []) {
-      const size = option.value === montage.format ? montage : montageSizeIn(montage, option.value);
+      const size = option.value === montage.format ? montage : montageSizeIn(montage, option.value, sizeRefused);
       if (size) Object.assign(option.dataset, { face: option.value, note: `${size.width} × ${size.height}` });
       delete option.dataset.faceMore;
       shut(option, held && option.value !== montage.format ? held : '');
@@ -2512,37 +2509,69 @@ export function setupMontage({
     if (live.resolution) sayResolution(live.resolution);
   }
   /**
-   * (0.6.519) The list of the resolution: 480p · 720p · 1080p of its format, each line with its exact size, one its
-   * format has not greyed with why (montageResolutions); the size of a bobine of before that is none of them, a line of
-   * its own among them, by its points (« 576p · 1024 × 576 »).
+   * (0.6.865, his word of 10/12) The list of the resolution: every size of its format (montageSizeChoices), each line
+   * its pixels (« 1344 × 768 ») and the usual name of the size in its note (« 720p »), as the bar of the Studio says
+   * them; one a model of its takes to create does not make greyed with why (sizeRefused: « Wan 2.2 fait au plus 1280 px
+   * de côté. »). The size of a bobine of before that is none of them, a line of its own among them.
    */
+  function sizeLines() {
+    const lines = montageSizeChoices(montage.format, sizeRefused),
+      own = lines.some(line => line.width === montage.width && line.height === montage.height);
+    if (!own) lines.push({ width: montage.width, height: montage.height, off: sizeRefused(montage) });
+    return lines
+      .sort((a, b) => a.width * a.height - b.width * b.height)
+      .map(line => ({ ...line, value: `${line.width}x${line.height}`, label: sizeLabel(line), tag: sizeTag(line) }));
+  }
+  /**
+   * (0.6.865) Why no take to create of this bobine can be made at `size` by its model: the first model of a new take
+   * that does not make it (its `limits`, as the Studio greys it: sizeRefusal), '' when they all do. A suite keeps the
+   * size of its video; a model this computer cannot run says its own reason on its card.
+   */
+  function sizeRefused(size) {
+    for (const plan of montage?.plans ?? []) {
+      if (!isTodo(plan) || verbOf(plan) !== 'create_video') continue;
+      const id = modelFor('create_video', familyOf(plan)),
+        tool = id ? workflowOf('create_video', id) : null,
+        why = tool?.limits ? sizeRefusal(size, tool.limits, tool.name) : '';
+      if (why) return why;
+    }
+    return '';
+  }
+  /** (0.6.865) The size `value` (« 1344x768 ») chosen for the bobine, if it may be: true when it is now its size. */
+  function chooseSize(value) {
+    const line = sizeLines().find(item => item.value === value);
+    if (!montage || !line || line.off || heldWhy()) return false;
+    // (Chosen by hand, even the size it has: its first video no longer gives it its own, handSized.)
+    handSized.add(montage.id);
+    if (line.width !== montage.width || line.height !== montage.height)
+      change({ ...montage, width: line.width, height: line.height });
+    return true;
+  }
   function sayResolution(select) {
     const held = heldWhy(),
-      named = montageResolution(montage),
-      steps = montageResolutions(montage.format),
-      own = { id: 'own', width: montage.width, height: montage.height, off: '' },
-      points = size => size.width * size.height,
-      lines = named ? steps : [...steps.filter(step => step.off || points(step) < points(own)), own,
-        ...steps.filter(step => !step.off && points(step) >= points(own))];
-    const key = lines.map(line => `${line.id}:${line.width}x${line.height}`).join('|');
+      lines = sizeLines(),
+      chosen = `${montage.width}x${montage.height}`;
+    const key = lines.map(line => line.value).join('|');
     if (select.dataset.lines !== key) {
       select.dataset.lines = key;
       select.replaceChildren(
         ...lines.map(line => {
-          const name = line.id === 'own' ? sizeName(line, 'video') : line.id,
-            option = Object.assign(node('option', '', name), { value: line.id });
-          Object.assign(option.dataset, { face: name, note: line.off ? '' : `${line.width} × ${line.height}` });
+          const option = Object.assign(node('option', '', line.label), { value: line.value });
+          Object.assign(option.dataset, { face: line.label, note: line.tag });
           return option;
         }),
       );
     }
-    const chosen = named ?? 'own';
     for (const option of select.options ?? select.children ?? []) {
-      const line = lines.find(item => item.id === option.value);
+      const line = lines.find(item => item.value === option.value);
       option.selected = option.value === chosen;
-      shut(option, line?.off || (held && option.value !== chosen ? held : ''));
+      // (The size it has stays choosable even when refused: greyed, it would read as no size at all.)
+      shut(option, option.value === chosen ? '' : line?.off || (held ? held : ''));
     }
     holdList(select, held, 'Résolution de la bobine');
+    // (Its own size refused by a model of its takes: said in the bubble of the list, as on the card of the take.)
+    const refused = lines.find(line => line.value === chosen)?.off;
+    if (refused && !held) select.title = `${sizeLabel(montage)} : ${refused}`;
     select.value = chosen;
     select.disabled = busy();
   }
@@ -2574,7 +2603,7 @@ export function setupMontage({
    */
   function heldWhy() {
     if (!sizeHeld(montage)) return '';
-    const said = [montage.format, montageResolution(montage), `${montage.width} × ${montage.height}`].filter(Boolean);
+    const said = [montage.format, sizeLabel(montage)].filter(Boolean);
     return `Taille fixée : la bobine a déjà des vidéos, en ${said.join(' · ')}. Retirez-les pour la changer.`;
   }
   /**
@@ -6186,21 +6215,20 @@ export function setupMontage({
             format: montage.format,
             width: montage.width,
             height: montage.height,
-            resolution: montageResolution(montage)?.id ?? null,
-            resolutions: montageResolutions(montage.format),
+            // (0.6.865) The size it has (« 1344x768 »: it was read as an object, `.id`, and lost), and every size it may
+            // have, those the models of its takes to create do not make greyed with why (sizeLines).
+            resolution: `${montage.width}x${montage.height}`,
+            resolutions: sizeLines(),
             held: heldWhy(),
           }
         : null,
     setReelFormat(format) {
       if (!montage || heldWhy() || format === montage.format) return;
       handSized.add(montage.id);
-      change({ ...montage, format, ...montageSizeIn(montage, format) });
+      change({ ...montage, format, ...montageSizeIn(montage, format, sizeRefused) });
     },
-    setReelResolution(id) {
-      const step = montage ? montageResolutions(montage.format).find(item => item.id === id) : null;
-      if (!step || step.off || heldWhy()) return;
-      handSized.add(montage.id);
-      change({ ...montage, width: step.width, height: step.height });
+    setReelResolution(value) {
+      if (montage) chooseSize(value);
     },
     /** (0.6.600) The take looked at changed: « Revenir à l’image 183 » says it, at the top right of the screen. */
     backChanged() {

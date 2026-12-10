@@ -234,13 +234,30 @@ export function nearestResolution(size, media = 'video') {
     if (stepNear(step, size) && (!best || stepDistance(step, size) < stepDistance(best, size))) best = step;
   return best?.id ?? null;
 }
-/** A named step, the short side of a video, or the equivalent square size of an image. */
-export function sizeName(size, media = 'video', step = null) {
-  if (step) return step;
-  if (!(size?.width > 0 && size?.height > 0)) return '';
-  if (kindOf(media) === 'video') return shortSide(size) + 'p';
-  const kilo = Math.round(Math.sqrt(size.width * size.height) / 1024 * 100) / 100;
-  return String(kilo).replace('.', ',') + 'K';
+/**
+ * (0.6.865, his word of 10/12: « La résolution doit être affichée de la même manière absolument partout ») A size as
+ * Moodix says it everywhere, images and videos, Studio and Bobine: its pixels, « 1280 × 720 ». No more « 0,38K » nor
+ * « 288p »: names nobody uses, and a K for the images, a p for the videos.
+ */
+export function sizeLabel(size) {
+  return size?.width > 0 && size?.height > 0 ? `${size.width} × ${size.height}` : '';
+}
+// The names of video sizes everyone reads (the short side of the picture), said beside the pixels when a size is one.
+const VIDEO_TAGS = [480, 576, 720, 1080, 1440, 2160];
+/**
+ * (0.6.865) The usual name of a video size beside its pixels, in the note of its line: « 720p » for 1280 × 720 and for
+ * 1344 × 768 (its short side within 8 %), « 1080p » for 1920 × 1088; '' for an image, and for a size none is near
+ * (512 × 288, 1600 × 896): its pixels alone say it.
+ */
+export function sizeTag(size, media = 'video') {
+  if (kindOf(media) !== 'video' || !(size?.width > 0 && size?.height > 0)) return '';
+  const short = shortSide(size);
+  let best = null;
+  for (const lines of VIDEO_TAGS) {
+    const distance = Math.abs(Math.log(short / lines));
+    if (distance <= NEAR_LINES && (!best || distance < best.distance)) best = { lines, distance };
+  }
+  return best ? best.lines + 'p' : '';
 }
 /**
  * Every size of a format for a model, as « ··· » lists them (smallest first): those of the list, the size of each step

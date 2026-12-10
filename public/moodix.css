@@ -20835,8 +20835,10 @@ body[data-view='bobine'] .chat-panel {
   width: 14px;
   height: 14px;
 }
+/* (0.6.865, Léo le 10/12 : « pourquoi il est gros comme ça ? ») Le temps en cours à la taille de la durée : plus clair
+   qu'elle seulement, pour qu'on sache lequel suit la lecture. */
 #bobine-view .montage-clock {
-  font: 400 14px/1 var(--font-mono);
+  font: 400 12px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
@@ -27196,7 +27198,8 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-times {
   grid-area: 1 / 1;
   justify-self: end;
-  font: 400 13px/1 var(--font-mono);
+  font: 400 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -27204,9 +27207,12 @@ body[data-view='studio'][data-chat='open'] #atelier {
   grid-area: 1 / 3;
   justify-self: start;
 }
+/* (0.6.865, Léo le 10/12 : « le style de la bobine est beaucoup plus cohérent […] j'aurais aimé que ce style soit
+   partout ») Les boutons communs aux deux barres sont ceux de la Bobine (#bobine-view .montage-transport) : 30 px,
+   les triangles pleins, la lecture en verre dépoli de 38 px, un fond léger au survol. */
 #atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -27216,26 +27222,35 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--text-2);
 }
 #atelier #studio-view .studio-transport :is(.studio-step, .studio-tool) svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
+}
+#atelier #studio-view .studio-transport :is(.studio-step, .studio-play) svg {
+  fill: currentColor;
 }
 #atelier #studio-view .studio-transport .studio-play {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
   padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.24);
+  border: 1px solid rgba(238, 232, 222, 0.2);
   border-radius: 50%;
-  background: rgba(238, 232, 222, 0.06);
+  background: rgba(238, 232, 222, 0.1);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   color: var(--ink);
 }
 #atelier #studio-view .studio-transport .studio-play svg {
   width: 14px;
   height: 14px;
 }
-#atelier #studio-view .studio-transport button:hover {
+#atelier #studio-view .studio-transport :is(.studio-step, .studio-tool):hover:not(:disabled) {
+  background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
+}
+#atelier #studio-view .studio-transport .studio-play:hover:not(:disabled) {
+  background: rgba(238, 232, 222, 0.16);
 }
 #atelier #studio-view .studio-tools {
   grid-area: 1 / 3;
@@ -27265,16 +27280,21 @@ body[data-view='studio'][data-chat='open'] #atelier {
   gap: 8px 6px;
   width: auto;
   min-width: min-content;
-  height: 28px;
+  /* (0.6.865) Habillées comme celles de la Bobine : un champ sombre et un fin bord, plus clair au survol. */
+  height: 30px;
   min-height: 0;
   overflow: hidden;
-  padding: 0 8px;
-  border: 0;
+  padding: 0 10px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
   border-radius: 8px;
-  background: rgba(238, 232, 222, 0.06);
+  background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
-  font: 400 12.5px/1 var(--font-mono);
+  font: 400 12px/1 var(--font-mono);
+  letter-spacing: 0.04em;
+}
+#atelier #studio-view .studio-tools button.glass-select:is(:hover, :focus-visible):enabled {
+  border-color: rgba(238, 232, 222, 0.24);
 }
 #atelier #studio-view .studio-tools button.glass-select > .glass-select-text {
   max-width: 100%;
@@ -27317,8 +27337,8 @@ body[data-view='studio'][data-chat='open'] #atelier {
 }
 #atelier #studio-view .studio-tools .studio-full {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -27330,6 +27350,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-tools .studio-full svg {
   width: 15px;
   height: 15px;
+}
+#atelier #studio-view .studio-tools .studio-full:hover:not(:disabled) {
+  background: rgba(238, 232, 222, 0.07);
+  color: var(--ink);
 }
 /* La position d'un clip ou d'un son, au pied du cadre : un trait fin qu'on glisse. */
 #atelier #studio-view .studio-seek {

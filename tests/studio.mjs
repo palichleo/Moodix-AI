@@ -583,7 +583,8 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     assert.deepEqual(
       [body.find('studio-bar-size')[0].children.find(option => option.value === 'size:768x768')?.textContent,
         body.find('studio-bar-size')[0].children.find(option => option.value === 'size:768x768')?.dataset.note],
-      ['0,75K', '768 × 768'],
+      // (0.6.865) Its pixels, no « 0,75K »: an image has no usual name beside them.
+      ['768 × 768', ''],
     );
     chooseFormat(body, '16:9');
     assert.equal(shown(), '1344 × 768');
@@ -598,14 +599,15 @@ test('Krea 2 offers its own sizes in the Studio, two smaller ones less and two l
     // (0.6.586) Not written beside « Résolution »: (0.6.600) beside its name in the list under the screen only.
     const [menu] = body.find('studio-bar-size'),
       lit = menu.children.find(option => option.value === menu.value);
-    assert.deepEqual([lit.textContent, lit.dataset.note], ['1K', '1344 × 768']);
+    assert.deepEqual([lit.textContent, lit.dataset.note], ['1344 × 768', '']);
     // A video model: the common sizes it accepts.
     page.mode('video');
     assert.deepEqual(offered(), common);
     assert.deepEqual(
       [body.find('studio-bar-size')[0].children.find(option => option.value === 'size:512x288')?.textContent,
         body.find('studio-bar-size')[0].children.find(option => option.value === 'size:512x288')?.dataset.note],
-      ['288p', '512 × 288'],
+      // (0.6.865) No « 288p », a name nobody uses: its pixels alone.
+      ['512 × 288', ''],
     );
   } finally {
     restore();
@@ -652,7 +654,7 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
         ['1080p', false],
       ],
     );
-    assert.equal(shown().chips[2][2], '1920 × 1088 · plus long à générer');
+    assert.equal(shown().chips[2][2], 'Plus long à générer');
     // No cran chosen by hand: each model at the size it starts from, as before 0.6.518. Wan 2.2 at 768 × 448 (its
     // times are measured there), which is not its 480p (848 × 480): « ··· » lit, not a cran that would change it.
     pick('w');
@@ -671,12 +673,12 @@ test('(0.6.518) the resolution is chosen apart from the format', async () => {
     // Wan 2.2 does not make 1080p: greyed with why, the nearest it makes taken, at its own size (1280 × 720).
     pick('w');
     assert.deepEqual([shown().size, shown().named], ['1280 × 720', '720p']);
-    assert.deepEqual(shown().chips[2], ['1080p', true, '1920 × 1088 : Wan 2.2 fait au plus 1280 px de côté.']);
+    assert.deepEqual(shown().chips[2], ['1080p', true, 'Wan 2.2 fait au plus 1280 px de côté.']);
     // (Its own 768 × 448 among them, beside its 480p: one can go back to it.)
     assert.deepEqual(shown().offered, ['512 × 288', '768 × 448', '848 × 480', '1024 × 576', '1280 × 720']);
     assert.deepEqual(shown().off, [
       ['1600 × 896', 'Wan 2.2 fait au plus 1280 px de côté.'],
-      ['1920 × 1088', '1920 × 1088 : Wan 2.2 fait au plus 1280 px de côté.'],
+      ['1920 × 1088', 'Wan 2.2 fait au plus 1280 px de côté.'],
     ]);
     // A greyed one changes nothing. Back to MiniMax H3, the 1080p asked comes back.
     shown().choose({ id: '1080p' });
@@ -1366,16 +1368,17 @@ function resolutionShown(body) {
   const [menu] = body.find('studio-bar-size'),
     options = menu?.children ?? [],
     named = option => String(option.value).startsWith('step:'),
-    px = option =>
-      named(option) || String(option.value).startsWith('size:') ? option.dataset.note : '',
+    // (0.6.865) Each line its pixels (« 768 × 448 »), the usual name of a video size in its note (« 480p »).
+    px = option => (named(option) || String(option.value).startsWith('size:') ? option.textContent : ''),
+    step = option => String(option.value).slice(5),
     points = text => text.split(' × ').reduce((product, side) => product * Number(side), 1),
     chosen = options.find(option => option.value === menu?.value) ?? null,
     sized = options.filter(option => px(option)).sort((a, b) => points(px(a)) - points(px(b)));
   return {
     size: (chosen && px(chosen)) || null,
     named:
-      !chosen || chosen.value === 'held' ? (chosen?.textContent ?? null) : named(chosen) ? chosen.textContent : '···',
-    chips: options.filter(named).map(option => [option.textContent, Boolean(option.disabled), option.title ?? '']),
+      !chosen || chosen.value === 'held' ? (chosen?.textContent ?? null) : named(chosen) ? step(chosen) : '···',
+    chips: options.filter(named).map(option => [step(option), Boolean(option.disabled), option.title ?? '']),
     offered: sized.filter(option => !option.disabled).map(px),
     off: sized.filter(option => option.disabled).map(option => [px(option), option.title]),
     at: sized.indexOf(chosen),

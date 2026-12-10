@@ -1,5 +1,5 @@
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
-import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeName, sizesShown } from './formats.mjs';
+import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
 import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
@@ -4093,8 +4093,7 @@ export function setupStudio({
   function keptShape(workflow) {
     const clip = clipSize(),
       known = clip.width > 0 && clip.height > 0,
-      named = known ? nearestResolution(clip, workflow.media ?? mode) : null,
-      parts = known ? [nearestFormat(clip.width, clip.height)?.id, named, `${clip.width} × ${clip.height}`] : [];
+      parts = known ? [nearestFormat(clip.width, clip.height)?.id, sizeLabel(clip)] : [];
     const said = parts.filter(Boolean).join(' · ');
     return 'Une suite garde le format et la taille de sa vidéo' + (said ? ' : ' + said + '.' : '.');
   }
@@ -4211,7 +4210,7 @@ export function setupStudio({
         ];
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(chosen));
-      option.append(node('span', 'studio-size-name', sizeName(item, kind, item.step)));
+      option.append(node('span', 'studio-size-name', sizeTag(item, kind)));
       option.append(node('span', 'studio-size-px', `${item.width} × ${item.height}`));
       const note = item.off ? '' : notes.filter(Boolean).join(' · ');
       if (note) option.append(node('span', 'studio-size-note', note));
@@ -10012,16 +10011,26 @@ export function setupStudio({
     for (const option of format.options ?? [])
       option.title = FORMATS.find(item => item.id === option.value)?.label ?? '';
     size.setAttribute('aria-label', 'Résolution de la bobine');
-    for (const step of shape.resolutions) {
-      const option = new Option(step.id, step.id);
-      option.dataset.note = `${step.width} × ${step.height}`;
-      if (step.off) Object.assign(option, { disabled: true, title: step.off });
+    // (0.6.865) Every size the bobine may have, as its own list says them (montage.mjs sizeLines): its pixels, the usual
+    // name in the note, greyed with why when the model of a take to create does not make it (the model chosen here for
+    // this take among them). The size it has is the one shown (it was the first, 480p, once its name was lost).
+    for (const line of shape.resolutions) {
+      const option = new Option(line.label, line.value);
+      option.dataset.note = line.tag;
+      if (line.off && line.value !== shape.resolution) Object.assign(option, { disabled: true, title: line.off });
       size.add(option);
     }
-    size.value = shape.resolution ?? shape.resolutions[0]?.id ?? '';
-    size.onchange = () => montage.setReelResolution(size.value);
+    size.value = shape.resolution;
+    size.onchange = () => {
+      montage.setReelResolution(size.value);
+      render();
+    };
     format.disabled = size.disabled = Boolean(shape.held) || locked();
     if (shape.held) format.title = size.title = shape.held;
+    else {
+      const refused = shape.resolutions.find(line => line.value === shape.resolution)?.off;
+      size.title = refused ? `${sizeLabel(shape)} : ${refused}` : `Résolution de la bobine · ${sizeLabel(shape)}`;
+    }
     return [format, size];
   }
   // ------------------------------------------------------------------ the page « Studio » (0.6.600, atelier réuni)
@@ -10477,29 +10486,28 @@ export function setupStudio({
       menu = node('select', 'studio-bar-size');
     menu.setAttribute('aria-label', 'Résolution');
     if (held || !format) {
-      const named = width
-        ? sizeName({ width, height }, kind, nearestResolution({ width, height }, kind))
-        : kind === 'image'
-          ? '1K'
-          : '720p';
-      menu.add(new Option(named, 'held'));
+      // (0.6.865) Its pixels, as everywhere; « Auto » when the size is not known yet (the image given decides it).
+      menu.add(new Option(width ? sizeLabel({ width, height }) : 'Auto', 'held'));
       menu.disabled = true;
       menu.title = held || 'Choisissez d’abord un format.';
       return menu;
     }
+    // (0.6.865, his word of 10/12) Each line its pixels (« 1280 × 720 »), the usual name of a video size in its note
+    // (« 720p »), the same in the Bobine (montage.mjs sayResolution). A named step the format has no size for (21:9 at
+    // 480p on a list) is no line: a line without pixels said nothing one could choose.
     const extra = shownSizes(workflow, format.id).filter(
       item => !steps.some(step => step.width === item.width && step.height === item.height),
     );
-    const area = item => (item.width ? item.width * item.height : Infinity);
-    for (const item of [...steps, ...extra].sort((a, b) => area(a) - area(b))) {
+    const area = item => item.width * item.height;
+    for (const item of [...steps.filter(step => step.width), ...extra].sort((a, b) => area(a) - area(b))) {
       const value = item.id ? 'step:' + item.id : 'size:' + sizeKey(item),
-        option = new Option(sizeName(item, kind, item.id), value),
-        sized = item.width ? `${item.width} × ${item.height}` : '';
-      option.dataset.note = sized;
+        sized = sizeLabel(item),
+        option = new Option(sized, value);
+      option.dataset.note = sizeTag(item, kind);
       if (item.off) {
         option.disabled = true;
-        option.title = item.id && sized ? sized + ' : ' + item.off : item.off;
-      } else if (item.id && longer(item, kind)) option.title = sized + ' · plus long à générer';
+        option.title = item.off;
+      } else if (longer(item, kind)) option.title = 'Plus long à générer';
       menu.add(option);
     }
     menu.value = lit ? 'step:' + lit : width ? 'size:' + sizeKey({ width, height }) : (menu.options[0]?.value ?? '');

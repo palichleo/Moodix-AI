@@ -4138,6 +4138,15 @@ try {
             look = async (name, options) => {
               await wait(250);
               for (const what of await js(foot(options))) found.push(name + ' : ' + what);
+              // (0.6.865) With MOODIX_CHECK_SHOTS=<folder>, a picture of each foot, to look at (the bar of a take and
+              // the one of the bobine, which share their style).
+              if (process.env.MOODIX_CHECK_SHOTS) {
+                const { data } = await send('Page.captureScreenshot', { format: 'png' });
+                await writeFile(
+                  join(process.env.MOODIX_CHECK_SHOTS, `pied ${name} ${width}x${height}.png`),
+                  Buffer.from(data, 'base64'),
+                );
+              }
             },
             piece = n => `document.querySelector('#bobine-view .montage-piece[data-id="${plan(n)}"]')`;
           const words = await js(`[...document.querySelectorAll('#studio-view .studio-tools .glass-select-text')]

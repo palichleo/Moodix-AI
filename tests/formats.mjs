@@ -12,7 +12,8 @@ import {
   resolutionIn,
   resolutionOf,
   sizeFits,
-  sizeName,
+  sizeLabel,
+  sizeTag,
   sizeRefusal,
   sizesFor,
   sizesShown,
@@ -162,14 +163,24 @@ test('(0.6.518) the named resolutions', () => {
   assert.equal(nearestResolution({ width: 768, height: 448 }), '480p');
   assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'the draft of LTX 2.5 is below them all');
   assert.equal(nearestResolution({ width: 1024, height: 1024 }, 'image'), '1K');
+  // (0.6.865) Said everywhere by its pixels, images and videos; the usual name of a video size beside, when it is one.
+  assert.deepEqual(
+    [sizeLabel({ width: 1024, height: 576 }), sizeLabel({ width: 384, height: 384 }), sizeLabel({ width: 0, height: 9 })],
+    ['1024 × 576', '384 × 384', ''],
+  );
   assert.deepEqual(
     [
-      sizeName({ width: 1024, height: 576 }),
-      sizeName({ width: 1344, height: 768 }, 'video', '720p'),
-      sizeName({ width: 1024, height: 576 }, 'image'),
-    ],
-    ['576p', '720p', '0,75K'],
+      [1024, 576],
+      [1344, 768],
+      [1280, 720],
+      [768, 448],
+      [1920, 1088],
+      [288, 512],
+      [1600, 896],
+    ].map(([width, height]) => sizeTag({ width, height })),
+    ['576p', '720p', '720p', '480p', '1080p', '', ''],
   );
+  assert.equal(sizeTag({ width: 1024, height: 1024 }, 'image'), '', 'no K nor p for an image: its pixels alone');
   // « ··· »: every size of the list, the size of each named one in the place of the one it comes from, those the
   // model does not make greyed with why, never left out.
   assert.deepEqual(

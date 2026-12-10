@@ -11,6 +11,7 @@ import {
   montageResolutions,
   montageSeconds,
   montageShapeOf,
+  montageSizeChoices,
   montageSizeIn,
   montageSizes,
   placed,
@@ -86,6 +87,37 @@ test('(0.6.519) the named resolutions of a bobine', () => {
       null,
     ],
   );
+});
+
+// (0.6.865, his word of 10/12) Every size of its format, not three, greyed by the models of its takes to create.
+test('(0.6.865) the sizes a bobine may have, greyed by the models of its takes', () => {
+  const px = size => `${size.width}x${size.height}`,
+    // Wan 2.2 as the Studio has it: 1280 px a side at most.
+    wan = size => (Math.max(size.width, size.height) > 1280 ? 'Wan 2.2 fait au plus 1280 px de côté.' : '');
+  assert.deepEqual(
+    montageSizeChoices('16:9').map(size => [px(size), size.off]),
+    [
+      ['512x288', ''],
+      ['768x448', ''],
+      ['1024x576', ''],
+      ['1344x768', ''],
+      ['1600x896', ''],
+      ['1920x1088', ''],
+    ],
+    'the six of LTX 2.5 in 16:9, as the Studio offers them, where the Bobine said 480p · 720p · 1080p',
+  );
+  assert.deepEqual(
+    montageSizeChoices('16:9', wan).filter(size => size.off).map(px),
+    ['1344x768', '1600x896', '1920x1088'],
+  );
+  // Each is a size its server takes.
+  for (const format of ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'])
+    for (const size of montageSizeChoices(format)) kept({ ...empty(), format, width: size.width, height: size.height });
+  // Another format, a take of Wan 2.2 to create: the largest size it makes under the one kept, never one it refuses.
+  const bobine = empty();
+  assert.deepEqual(montageSizeIn(bobine, '9:16', wan), { width: 576, height: 1024 });
+  assert.deepEqual(montageSizeIn(bobine, '9:16'), { width: 768, height: 1344 });
+  assert.deepEqual(montageSizeIn({ ...bobine, width: 768, height: 448 }, '1:1', wan), { width: 512, height: 512 });
 });
 
 test('a creation goes where its kind belongs: a clip or an image on the plans, a sound on its track (0.6.137)', () => {

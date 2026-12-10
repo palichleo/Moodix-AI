@@ -49,11 +49,27 @@ export function montageResolution(montage) {
  * (0.6.519) The size of a bobine in another format, its resolution kept (720p in 16:9, 720p in 9:16): the one of the
  * same name, else the nearest by points (its own size, or 480p in 21:9, that has none).
  */
-export function montageSizeIn(montage, format) {
+export function montageSizeIn(montage, format, refuse = null) {
   const named = montageResolution(montage),
     sizes = montageSizes(format),
-    kept = named ? resolutionIn(named, sizes, 'video') : null;
-  return kept ?? (sizes.length ? nearestSize(sizes, montage.width * montage.height) : null) ?? usualSize(format);
+    kept = named ? resolutionIn(named, sizes, 'video') : null,
+    size = kept ?? (sizes.length ? nearestSize(sizes, montage.width * montage.height) : null) ?? usualSize(format);
+  // (0.6.865) A size the models of its takes to create do not make (Wan 2.2 in 1344 × 768): the largest they make
+  // under it, else the smallest they make, else that one (every one refused: the card of the take says why).
+  if (!refuse || !size || !refuse(size)) return size;
+  const allowed = sizes.filter(item => !refuse(item)),
+    points = item => item.width * item.height,
+    under = allowed.filter(item => points(item) <= points(size));
+  return under.at(-1) ?? allowed[0] ?? size;
+}
+/**
+ * (0.6.865, his word of 10/12: « dans la bobine je peux choisir que trois résolutions ») Every size a bobine may have in
+ * its format (montageSizes: 512 × 288 to 1920 × 1088 in 16:9), not three named ones: those the Studio offers the same
+ * models, from the same list (public/formats.mjs). `refuse(size)`: why a model of its takes to create does not make that
+ * size, '' when they all do (lib/montages.mjs takes no other size). `{ width, height, off }`, smallest first.
+ */
+export function montageSizeChoices(format, refuse = () => '') {
+  return montageSizes(format).map(({ width, height }) => ({ width, height, off: refuse({ width, height }) || '' }));
 }
 /**
  * (0.6.519, question 3 of the maquette) Whether the size of a bobine is fixed: once a video is laid on it, made or
