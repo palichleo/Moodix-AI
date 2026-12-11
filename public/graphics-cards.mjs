@@ -8,9 +8,9 @@
  * kept (the server reads them with the same function, /api/preferences), what Automatique takes, what is greyed and
  * why, and whether the generation and the local LLM share a card.
  *
- * (First step, the interface alone: no engine reads these choices yet. Automatique shows the rules of the prompt
- * (§5) where they are new, and what Moodix does today where the settings of before decide it: « Où il tourne » of
- * the LLM in use, « Où » of the dictation.)
+ * The server runs each engine where `placement` says (lib/gpu-devices.mjs): the same reckoning as the page, so that
+ * what the page shows in Automatique is what the engines do. « Où il tourne » of the LLM in use still says how much of
+ * it goes on its card, « Où » of the dictation where it runs in Automatique: the block says which card.
  */
 
 export const ROWS = Object.freeze(['generation', 'llm', 'dictation']);
@@ -33,6 +33,8 @@ export const REASONS = Object.freeze({
   noCard: 'Aucune carte graphique n’est détectée.',
   oneCard: 'Une seule carte graphique est détectée.',
   oneForGeneration: 'Une seule de vos cartes sert à la génération.',
+  // The engine of the generation does not split a model over several cards yet: each creation runs on one.
+  generationAll: 'Une création ne tourne encore que sur une carte à la fois.',
   generationCpu: 'Les modèles d’image et de vidéo ont besoin d’une carte graphique.',
   generationCard: 'Le moteur de génération ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
   dictationAll: 'La dictée tient sur une seule carte : la répartir ne l’accélère pas.',
@@ -143,20 +145,24 @@ const usableCards = (row, context) => context.cards.filter(card => !cardReason(r
 const ids = cards => cards.map(card => card.id);
 const bySize = (a, b) => a.memory - b.memory;
 
+/** The largest card that can generate, or undefined. */
+const largestFor = context => [...usableCards('generation', context)].sort((a, b) => b.memory - a.memory)[0];
+
 /**
  * What Moodix takes by itself for each line, as card identifiers or `cpu` (none for the LLM that runs elsewhere):
- * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the largest card that can generate
- *   goes to the generation, the smallest other one that holds the LLM goes to it; one that holds it nowhere alone
- *   takes the card of the generation if that one holds it, else every card (llama.cpp spreads it over them). The size
- *   of the LLM (`need`, its files in bytes) is unknown: the smallest. Never a figure in gigabytes written here.
- * - the LLM in the cloud, behind a server at an address, or on the processor: every card that can generate goes to
- *   the generation, none stays kept for it.
- * - the generation in the cloud by default (generationPlace): no card is kept for it; the LLM takes every card
- *   (Léo, 11/12: « il prend les 2, sauf s'il en a besoin que d'une »), or the largest alone when its files are known
- *   to fit on it.
+ * - the generation: the largest card that can generate, alone, wherever the LLM runs (its engine does not split a
+ *   model over several cards yet).
+ * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the smallest card other than the
+ *   generation's that holds it; one that holds it nowhere alone takes the card of the generation if that one holds
+ *   it, else every card (llama.cpp spreads it over them). The size of the LLM (`need`, its files in bytes) is unknown:
+ *   the smallest. Never a figure in gigabytes written here.
+ * - the LLM in the cloud, behind a server at an address, or on the processor: no card stays kept for it.
+ * - the generation in the cloud by default (generationPlace): no card is kept for it (a creation made here all the
+ *   same takes the largest: `placement`); the LLM takes every card (Léo, 11/12: « il prend les 2, sauf s'il en a
+ *   besoin que d'une »), or the largest alone when its files are known to fit on it.
  * - one card: it, for both.
- * - the dictation: as today (« Où » of its page): the processor, or the cards llama.cpp sees, without a choice of one
- *   (no --device given: it spreads over all of them).
+ * - the dictation: where « Où » of its page puts it; on a card, one alone, the one the LLM does not keep it from: the
+ *   LLM's own when it runs here on a card (the smallest of them when it has several), else the smallest.
  * - no card that can generate: the processor (the models that run there).
  */
 export function automatic(context) {
@@ -167,8 +173,8 @@ export function automatic(context) {
     llmHere = (llm.place ?? 'local') === 'local',
     llmOnCard = llmHere && Number(llm.gpuLayers ?? 999) !== 0 && llmCards.length > 0,
     generationHere = (context.generation?.place ?? 'local') === 'local',
-    largest = [...generationCards].sort((a, b) => b.memory - a.memory)[0];
-  let generation = !generationHere ? [] : !generationCards.length ? [CPU] : !llmOnCard ? ids(generationCards) : [largest.id];
+    largest = largestFor(context);
+  let generation = !generationHere ? [] : !generationCards.length ? [CPU] : [largest.id];
   let llmTaken = [];
   if (!llmHere) llmTaken = [];
   else if (!llmOnCard) llmTaken = [CPU];
@@ -184,8 +190,29 @@ export function automatic(context) {
       found = others.find(holds) ?? [...llmCards].sort(bySize).find(holds);
     llmTaken = found ? [found.id] : ids(llmCards);
   }
-  const dictationOnCard = context.dictation?.place === 'gpu' && dictationCards.length > 0;
-  return { generation, llm: llmTaken, dictation: dictationOnCard ? ids(dictationCards) : [CPU] };
+  let dictation = [CPU];
+  if (context.dictation?.place === 'gpu' && dictationCards.length) {
+    const smallest = list => [...list].sort(bySize)[0],
+      withLlm = dictationCards.filter(card => llmTaken.includes(card.id));
+    dictation = [smallest(withLlm.length ? withLlm : dictationCards).id];
+  }
+  return { generation, llm: llmTaken, dictation };
+}
+
+/**
+ * Where each engine runs now, line by line, as card identifiers, `cpu`, or nothing (the LLM that runs elsewhere): the
+ * choice of the line when it can be taken, else Automatique. The server runs the engines with it (lib/gpu-devices.mjs),
+ * the page shows the same. One thing more than the page marks: the generation in the cloud by default keeps no card
+ * in Automatique, and a creation made here all the same takes the largest that can generate.
+ */
+export function placement(context, choices = gpuChoices()) {
+  const given = { cards: [], ...context },
+    kept = gpuChoices(choices),
+    cardsOf = withMissing(given, kept),
+    auto = automatic(given),
+    result = Object.fromEntries(ROWS.map(row => [row, inEffect(row, kept, given, auto, cardsOf)]));
+  if (!result.generation.length) result.generation = [largestFor(given)?.id ?? CPU];
+  return result;
 }
 
 /** Why the choice `value` of `row` cannot be taken, or ''. */
@@ -198,7 +225,8 @@ function choiceReason(row, value, context, cardsOf) {
     if (row === 'dictation') return REASONS.dictationAll;
     if (!context.cards.length) return REASONS.noCard;
     if (context.cards.length === 1) return REASONS.oneCard;
-    return usableCards(row, context).length < 2 ? REASONS.oneForGeneration : '';
+    if (usableCards(row, context).length < 2) return REASONS.oneForGeneration;
+    return row === 'generation' ? REASONS.generationAll : '';
   }
   const card = cardsOf.find(item => item.id === value);
   return card ? cardReason(row, card, context) : REASONS.missing;

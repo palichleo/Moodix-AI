@@ -7355,8 +7355,8 @@ try {
    * (Cartes graphiques, maquette V3 and Léo's prompt of 11/12) Paramètres › Application: the block above « Ordinateur
    * et moteurs », three lines whatever the cards, each a group of radios whose segments are all of one size,
    * Automatique chosen. Then two cards given by the page (/api/system answered here: this computer has one, or none):
-   * the RTX 3090 taken for the generation, the RTX 4070 SUPER for the LLM, Processeur greyed for the generation with
-   * its reason; the LLM put on the RTX 3090 by hand: the sign of sharing, the choice kept with the preferences. The
+   * the RTX 3090 taken for the generation, the RTX 4070 SUPER for the LLM, Processeur and « Les deux » greyed for the
+   * generation with their reasons (its engine runs on one card); the LLM put on the RTX 3090 by hand: the sign of sharing, the choice kept with the preferences. The
    * search finds it by « dual gpu ». (Léo, 11/12) Every usage on a cloud model by default (this copy has no local model
    * ready; the steps before make its models ready): no card kept for the generation, a cloud on its line, the LLM on
    * both cards. Leaves the settings open, on Application, the cards and the models of this computer back.
@@ -7412,12 +7412,15 @@ try {
       };
       return true;
     })()`);
-    await run('Cartes graphiques : deux cartes, la RTX 3090 à la génération, la RTX 4070 SUPER au LLM (maquette V3)', reopen, () =>
+    await run('Cartes graphiques : deux cartes, la RTX 3090 à la génération, la RTX 4070 SUPER au LLM (maquette V3), « Les deux » grisé pour la génération', reopen, () =>
       js(`(() => {
-        const big = ${segment('generation', 'GPU-verif-3090')}, small = ${segment('llm', 'GPU-verif-4070')}, cpu = ${segment('generation', 'cpu')};
+        const big = ${segment('generation', 'GPU-verif-3090')}, small = ${segment('llm', 'GPU-verif-4070')}, cpu = ${segment('generation', 'cpu')},
+          both = ${segment('generation', 'all')};
         return Boolean(big && small) && big.classList.contains('is-auto') && small.classList.contains('is-auto') &&
           big.querySelector('.gpu-choice-sub')?.textContent === '24 Go' && small.querySelector('.gpu-choice-sub')?.textContent === '12 Go' &&
-          !${segment('llm', 'GPU-verif-3090')}.classList.contains('is-auto') && ${segment('generation', 'all')}.textContent === 'Les deux' &&
+          !${segment('llm', 'GPU-verif-3090')}.classList.contains('is-auto') && both.textContent === 'Les deux' &&
+          both.getAttribute('aria-disabled') === 'true' && /une carte à la fois/.test(both.dataset.tip ?? '') && !both.classList.contains('is-auto') &&
+          ${segment('llm', 'all')}.getAttribute('aria-disabled') !== 'true' &&
           cpu.getAttribute('aria-disabled') === 'true' && Boolean(cpu.dataset.tip) && ${segment('dictation', 'all')}.getAttribute('aria-disabled') === 'true' &&
           document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden &&
           document.querySelector('#gpu-rows .gpu-row[data-row="generation"] .gpu-note').hidden;
@@ -7441,7 +7444,8 @@ try {
       js(`(() => {
         const sign = document.querySelector('#gpu-rows .gpu-row[data-row="generation"] .gpu-note'), mine = [...document.querySelectorAll('#gpu-rows .gpu-row[data-row="generation"] .gpu-choice')];
         return !sign.hidden && sign.dataset.kind === 'cloud' && /cloud/.test(sign.dataset.tip) && !mine.some(item => item.classList.contains('is-auto')) &&
-          mine.filter(item => item.dataset.value !== 'cpu').every(item => item.getAttribute('aria-disabled') !== 'true') &&
+          mine.filter(item => !['cpu', 'all'].includes(item.dataset.value)).every(item => item.getAttribute('aria-disabled') !== 'true') &&
+          ${segment('generation', 'all')}.getAttribute('aria-disabled') === 'true' &&
           ${segment('llm', 'all')}.classList.contains('is-auto') && document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden;
       })()`), { within: 4000 });
     await js(`(() => { window.fetch = window.__gpusReach ?? window.fetch; return true; })()`);
