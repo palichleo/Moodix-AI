@@ -73,6 +73,94 @@ class CardMemoryTest(unittest.TestCase):
         self.assertEqual(minimax_h3.too_large(video(1344, 768, 345), None), '')
 
 
+class GivenCardTest(unittest.TestCase):
+    """(Cartes graphiques) The engine measures the card the application gave it, among several; with
+    one card and nothing given, as before."""
+
+    UUID = 'GPU-8932f937-d72c-4106-c12f-20bd9faed9f6'
+    OTHER = 'GPU-11111111-2222-3333-4444-555555555555'
+
+    def library(self, cards):
+        """A stand-in for the driver's library (NVML): `cards`, the UUIDs in the order of the bus."""
+        asked = []
+
+        def count(ref):
+            ref._obj.value = len(cards)
+            return 0
+
+        def by_index(index, ref):
+            asked.append(('index', index))
+            if index >= len(cards):
+                return 2
+            ref._obj.value = 100 + index
+            return 0
+
+        def by_uuid(uuid, ref):
+            asked.append(('uuid', uuid))
+            if uuid.decode('ascii') not in cards:
+                return 13
+            ref._obj.value = 100 + cards.index(uuid.decode('ascii'))
+            return 0
+
+        library = SimpleNamespace(
+            nvmlInit_v2=lambda: 0,
+            nvmlDeviceGetCount_v2=count,
+            nvmlDeviceGetHandleByIndex_v2=by_index,
+            nvmlDeviceGetHandleByUUID=by_uuid,
+        )
+        return library, asked
+
+    def opened(self, cards, environ):
+        library, asked = self.library(cards)
+        with patch.object(hardware, '_found', {}):
+            found = hardware._nvml(load=lambda name: library, environ=environ)
+        return (None if found is None else found[1].value), asked
+
+    def test_the_card_given_by_the_application(self):
+        self.assertEqual(hardware.given_card({}), None)
+        self.assertEqual(hardware.given_card({'CUDA_VISIBLE_DEVICES': self.UUID}), ('uuid', self.UUID))
+        self.assertEqual(
+            hardware.given_card({'CUDA_VISIBLE_DEVICES': '1', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'}), ('index', 1)
+        )
+        # An index in the order CUDA chooses (the fastest first) is not that of the driver: not told.
+        self.assertIsNone(hardware.given_card({'CUDA_VISIBLE_DEVICES': '1'}))
+        # The card hidden (the tests), several cards, nothing that is a card.
+        for given in ('-1', '', self.UUID + ',' + self.OTHER, 'MIG-x', 'abc'):
+            self.assertIsNone(hardware.given_card({'CUDA_VISIBLE_DEVICES': given}), given)
+
+    def test_one_card_and_nothing_given_as_before(self):
+        self.assertEqual(self.opened([self.UUID], {}), (100, [('index', 0)]))
+        # The variable of the tests (the card hidden) changes nothing of it.
+        self.assertEqual(self.opened([self.UUID], {'CUDA_VISIBLE_DEVICES': '-1'}), (100, [('index', 0)]))
+        # Two cards, none given: the driver is not asked which, as before.
+        self.assertEqual(self.opened([self.UUID, self.OTHER], {}), (None, []))
+
+    def test_among_several_the_card_given(self):
+        self.assertEqual(self.opened([self.UUID, self.OTHER], {'CUDA_VISIBLE_DEVICES': self.OTHER}), (101, [('uuid', self.OTHER.encode())]))
+        by_bus = {'CUDA_VISIBLE_DEVICES': '1', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'}
+        self.assertEqual(self.opened([self.UUID, self.OTHER], by_bus), (101, [('index', 1)]))
+        # A card the driver does not know: nothing measured, never another card's memory.
+        self.assertEqual(self.opened([self.UUID], {'CUDA_VISIBLE_DEVICES': self.OTHER})[0], None)
+        gone = {'CUDA_VISIBLE_DEVICES': '3', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'}
+        self.assertEqual(self.opened([self.UUID, self.OTHER], gone), (None, []))
+
+    def test_the_memory_of_the_card_given(self):
+        asked = []
+
+        def run(command, **kwargs):
+            asked.append(command)
+            return SimpleNamespace(stdout='24564\n', stderr='', returncode=0)
+
+        hardware.card_gib(run=run, environ={})
+        hardware.card_gib(run=run, environ={'CUDA_VISIBLE_DEVICES': '-1'})
+        hardware.card_gib(run=run, environ={'CUDA_VISIBLE_DEVICES': self.OTHER})
+        hardware.card_gib(run=run, environ={'CUDA_VISIBLE_DEVICES': '1', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'})
+        self.assertEqual(
+            asked,
+            [hardware.MEMORY, hardware.MEMORY, hardware.MEMORY + ['--id=' + self.OTHER], hardware.MEMORY + ['--id=1']],
+        )
+
+
 class FreeMemoryTest(unittest.TestCase):
     """What is free on the card: PyTorch on Windows does not see what the other programs hold
     (17/11: 4 GiB taken by another process, 10.8 GiB still said free, an image in 474 s for 30)."""

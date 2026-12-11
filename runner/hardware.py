@@ -17,6 +17,7 @@ What cannot be known (no ``nvidia-smi`` in a Linux container that has the driver
 
 import ctypes
 import os
+import re
 import subprocess
 import sys
 
@@ -51,15 +52,34 @@ def nvidia_cards(run=subprocess.run, platform=sys.platform, exists=os.path.exist
 MEMORY = ['nvidia-smi', '--query-gpu=memory.total', '--format=csv,noheader,nounits']
 
 
-def card_gib(run=subprocess.run, platform=sys.platform):
-    """The video memory of the first NVIDIA card, in GiB, as its driver says it (PyTorch is not
-    loaded for it, and nothing is taken on the card); None when it cannot be known."""
+def given_card(environ=None):
+    """(Cartes graphiques) The one card the application gave this engine, as it gave it: ('uuid',
+    'GPU-...') or ('index', n) in the order of the bus (CUDA_DEVICE_ORDER=PCI_BUS_ID, the order of
+    nvidia-smi and of the driver's library). None when it gave none (one card in the computer, or
+    the user's own variable that the driver alone reads), several, or one that cannot be told."""
+    environ = os.environ if environ is None else environ
+    given = [part.strip() for part in str(environ.get('CUDA_VISIBLE_DEVICES', '')).split(',') if part.strip()]
+    if len(given) != 1:
+        return None
+    card = given[0]
+    if re.fullmatch(r'GPU-[0-9a-fA-F-]{8,}', card):
+        return ('uuid', card)
+    if card.isdigit() and environ.get('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID':
+        return ('index', int(card))
+    return None
+
+
+def card_gib(run=subprocess.run, platform=sys.platform, environ=None):
+    """The video memory of the card this engine computes on, in GiB, as its driver says it
+    (PyTorch is not loaded for it, and nothing is taken on the card): the first NVIDIA card, or the
+    one the application gave it (given_card); None when it cannot be known."""
     if 'gib' in _found and run is subprocess.run:
         return _found['gib']
     found = None
+    card = given_card(environ)
     try:
         answer = run(
-            MEMORY,
+            MEMORY + (['--id=' + str(card[1])] if card else []),
             capture_output=True,
             text=True,
             timeout=10,
@@ -78,23 +98,33 @@ class _Memory(ctypes.Structure):
     _fields_ = [('total', ctypes.c_ulonglong), ('free', ctypes.c_ulonglong), ('used', ctypes.c_ulonglong)]
 
 
-def _nvml(platform=sys.platform):
-    """The driver's own library (NVML) and its first card, opened once; None when it is not there."""
+def _handle(library, count, card):
+    """The handle of the card this engine computes on, or None: the only one of the computer, or
+    (Cartes graphiques) the one the application gave it among several, found by its UUID or its
+    place on the bus. Several cards and none given: which one PyTorch computes on is not asked."""
+    handle = ctypes.c_void_p()
+    if card is None:
+        found = count == 1 and library.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) == 0
+    elif card[0] == 'uuid':
+        found = library.nvmlDeviceGetHandleByUUID(card[1].encode('ascii'), ctypes.byref(handle)) == 0
+    else:
+        found = card[1] < count and library.nvmlDeviceGetHandleByIndex_v2(card[1], ctypes.byref(handle)) == 0
+    return handle if found else None
+
+
+def _nvml(platform=sys.platform, load=None, environ=None):
+    """The driver's own library (NVML) and the card this engine computes on, opened once; None when
+    it is not there, or when that card cannot be told (several cards, none given)."""
     if 'nvml' not in _found:
         found = None
         try:
-            library = ctypes.CDLL('nvml.dll' if platform == 'win32' else 'libnvidia-ml.so.1')
-            count, handle = ctypes.c_uint(), ctypes.c_void_p()
-            opened = (
-                library.nvmlInit_v2() == 0
-                and library.nvmlDeviceGetCount_v2(ctypes.byref(count)) == 0
-                # Several cards: which one PyTorch computes on is not asked of the driver here.
-                and count.value == 1
-                and library.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) == 0
-            )
-            if opened:
-                found = (library, handle)
-        except (OSError, AttributeError):
+            library = (load or ctypes.CDLL)('nvml.dll' if platform == 'win32' else 'libnvidia-ml.so.1')
+            count = ctypes.c_uint()
+            if library.nvmlInit_v2() == 0 and library.nvmlDeviceGetCount_v2(ctypes.byref(count)) == 0:
+                handle = _handle(library, count.value, given_card(environ))
+                if handle is not None:
+                    found = (library, handle)
+        except (OSError, AttributeError, UnicodeError):
             found = None
         _found['nvml'] = found
     return _found['nvml']
