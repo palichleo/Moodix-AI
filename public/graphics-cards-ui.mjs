@@ -83,13 +83,15 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
     for (const row of model) {
       const { sign, buttons } = lines.get(row.id) ?? {};
       if (!sign) continue;
-      // The sign beside the name: the card shared with the generation, or the LLM that runs elsewhere.
+      // The sign beside the name « LLM » (Léo, 11/12: the line is « LLM » in every case): two rings for the card
+      // shared with the generation, the cloud when the LLM in use goes through a service, the globe for a server at
+      // an address.
       sign.hidden = !row.note;
       sign.dataset.kind = row.note?.kind ?? '';
       if (row.note) {
         sign.dataset.tip = row.note.tip;
         sign.setAttribute('aria-label', row.note.tip);
-        const glyph = row.note.kind === 'shared' ? 'shared' : 'cloud';
+        const glyph = { shared: 'shared', cloud: 'cloud', address: 'globe' }[row.note.kind] ?? 'shared';
         if (sign.dataset.icon !== glyph) {
           sign.replaceChildren(icon(glyph));
           sign.dataset.icon = glyph;

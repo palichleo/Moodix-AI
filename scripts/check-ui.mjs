@@ -7378,7 +7378,7 @@ try {
       js(`(() => {
         const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
         if (!block || block.nextElementSibling?.dataset.settingsSection !== 'Ordinateur et moteurs' || !block.querySelector('.help-tip')?.dataset.help) return false;
-        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM local|Dictée') return false;
+        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM|Dictée') return false;
         const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
         return lines.every(line => {
           const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')], widths = items.map(item => item.getBoundingClientRect().width);
@@ -7402,7 +7402,7 @@ try {
       };
       return true;
     })()`);
-    await run('Cartes graphiques : deux cartes, la RTX 3090 à la génération, la RTX 4070 SUPER au LLM local (maquette V3)', reopen, () =>
+    await run('Cartes graphiques : deux cartes, la RTX 3090 à la génération, la RTX 4070 SUPER au LLM (maquette V3)', reopen, () =>
       js(`(() => {
         const big = ${segment('generation', 'GPU-verif-3090')}, small = ${segment('llm', 'GPU-verif-4070')}, cpu = ${segment('generation', 'cpu')};
         return Boolean(big && small) && big.classList.contains('is-auto') && small.classList.contains('is-auto') &&

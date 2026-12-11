@@ -1,6 +1,6 @@
 /**
  * Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques, maquette V3 and Léo's prompt of
- * 11/12): three lines, Génération · LLM local · Dictée, each a row of choices of the same size: Automatique, one per
+ * 11/12): three lines, Génération · LLM · Dictée, each a row of choices of the same size: Automatique, one per
  * card detected, « Les deux » (« Toutes » past two cards), Processeur. What cannot be chosen is greyed with its reason
  * in its bubble, never hidden; what Moodix takes by itself, in Automatique, is marked by a discreet ground.
  *
@@ -14,7 +14,7 @@
  */
 
 export const ROWS = Object.freeze(['generation', 'llm', 'dictation']);
-export const ROW_NAMES = Object.freeze({ generation: 'Génération', llm: 'LLM local', dictation: 'Dictée' });
+export const ROW_NAMES = Object.freeze({ generation: 'Génération', llm: 'LLM', dictation: 'Dictée' });
 /** The values of a choice besides a card (whose value is its identifier). */
 export const AUTO = 'auto',
   ALL = 'all',
@@ -202,7 +202,7 @@ export function sharedCards(context, choices = gpuChoices()) {
 /** The bubble of the sign of sharing. */
 export function shareTip(names) {
   const said = names.length > 1 ? `les cartes ${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : `la ${names[0]}`;
-  return `Génération et LLM local partagent ${said}. Pendant une création, Moodix AI s’arrête, puis revient une fois la création finie.`;
+  return `La génération et le LLM partagent ${said}. Pendant une création, Moodix AI s’arrête, puis revient une fois la création finie.`;
 }
 
 /** The cards detected, then those chosen on a line that are no longer there (named as they were). */

@@ -30971,13 +30971,18 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
    moteurs » : trois lignes, toujours là, quel que soit le nombre de cartes. Sur chacune, des segments de même largeur,
    sans piste ni bord : « Automatique », une carte par segment (son nom, sa mémoire dessous), « Les deux », Processeur.
    Le choix fait a le fond clair des segments ; ce que Moodix prend en Automatique, un fond plus discret ; ce qui ne se
-   choisit pas est grisé, sa raison en bulle. Le signe de partage (ou le nuage du LLM cloud) suit le nom de la ligne. */
+   choisit pas est grisé, sa raison en bulle. Le signe de partage (le nuage d'un LLM cloud) suit le nom de la ligne.
+   (Retouches de Léo du 11/12 : « pas assez aérien ») Des pastilles, 8 px entre deux voisines, 6 px d'air au-dessus et
+   au-dessous dans la ligne ; le filet entre deux lignes à peine marqué, l'air les sépare. */
 #settings .gpu-row {
   gap: 16px;
-  padding: 3px 0;
+  padding: 6px 0;
+}
+#settings .settings-card .gpu-row + .gpu-row {
+  border-top-color: color-mix(in srgb, var(--ivory) 3%, transparent);
 }
 #settings .gpu-row-name {
-  flex: 0 0 112px;
+  flex: 0 0 100px;
   flex-direction: row;
   align-items: center;
   gap: 6px;
@@ -31003,13 +31008,14 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .gpu-note:is(:hover, :focus-visible) {
   color: var(--text-1);
 }
-#settings .gpu-choices {
+#settings .settings-segments.gpu-choices {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: repeat(var(--gpu-count, 5), minmax(0, 1fr));
-  gap: 4px;
+  gap: 8px;
   min-width: 0;
   padding: 0;
+  border-radius: 0;
   background: none;
 }
 #settings .gpu-choice {
@@ -31019,7 +31025,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  height: 38px;
+  height: 36px;
   padding: 0 8px;
   color: var(--text-2);
 }
@@ -31030,11 +31036,11 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   white-space: nowrap;
 }
 #settings .gpu-choice-name {
-  font: 400 14px/1.15 var(--font-ui);
+  font: 400 14px/1.1 var(--font-ui);
 }
 #settings .gpu-choice-sub {
   color: var(--text-3);
-  font: 400 12px/1.15 var(--font-ui);
+  font: 400 12px/1.1 var(--font-ui);
 }
 #settings .gpu-choice:hover {
   color: var(--text-1);
@@ -31055,6 +31061,17 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 @media (max-height: 760px) {
   #settings .gpu-choice {
-    height: 34px;
+    height: 32px;
   }
+}
+
+/* (Retouches de Léo du 11/12) Les choix en segments des Paramètres ont la forme de ceux des cartes graphiques : des
+   pastilles (le choix fait et sa piste aux coins entièrement ronds), un vrai écart entre deux voisins. Watermark,
+   grain, langue et « Où » de la dictée, « Où il tourne », ce qu'un compte cloud crée. */
+#settings .settings-segments {
+  gap: 4px;
+  border-radius: 999px;
+}
+#settings .settings-segment {
+  border-radius: 999px;
 }
