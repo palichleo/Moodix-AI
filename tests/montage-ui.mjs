@@ -4520,14 +4520,19 @@ test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, five button
     words = group => find(transport, group)[0].children.map(child => child.attributes['aria-label'] ?? child.className.split(' ')[0]);
   assert.deepEqual(find(transport, 'montage-times')[0].children.map(child => child.className), ['montage-clock', 'montage-clock-total']);
   assert.deepEqual(words('montage-controls'), ['Au début (Origine)', 'Prise précédente', 'Lire la bobine', 'Prise suivante', 'À la fin (Fin)']);
-  // (0.6.519) Its resolution beside its format.
+  // (0.6.519) Its resolution beside its format. (0.6.867) Both lists unseen, the polar picker shows them.
   assert.deepEqual(words('montage-tools'), [
     'Boucle',
     'Couper le son',
     'Format de la bobine',
     'Résolution de la bobine',
+    'polar-shape',
     'Plein écran',
   ]);
+  assert.deepEqual(
+    ['montage-format', 'montage-resolution'].map(name => find(transport, name)[0]?.hidden),
+    [true, true],
+  );
   // Icons alone, their words on hover.
   assert.deepEqual(
     find(transport, 'montage-step').map(step => [step.title, step.disabled, step.children.map(child => child.className)]),

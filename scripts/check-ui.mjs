@@ -4090,6 +4090,12 @@ try {
       if (Math.max(...mids) - Math.min(...mids) > 1)
         found.push('le pied hors de son axe : ' +
           parts.map(([name], at) => name + ' à ' + mids[at].toFixed(1)).join(', '));
+      // (0.6.867) The button of the polar picker: its size cut only with its bubble, never at his size.
+      for (const face of bar.querySelectorAll('button.polar-face')) {
+        const text = face.querySelector('.polar-face-size');
+        if (text && shown(face) && text.scrollWidth > text.clientWidth + 1 && (${whole} || !face.dataset.tip))
+          found.push('« ' + named(face) + ' » coupé');
+      }
       for (const face of bar.querySelectorAll('button.glass-select')) {
         const text = face.querySelector('.glass-select-text');
         if (!text || !shown(face)) continue;
@@ -4149,7 +4155,8 @@ try {
               }
             },
             piece = n => `document.querySelector('#bobine-view .montage-piece[data-id="${plan(n)}"]')`;
-          const words = await js(`[...document.querySelectorAll('#studio-view .studio-tools .glass-select-text')]
+          // (0.6.867) The polar picker in the place of the two lists: its ratio, then its size.
+          const words = await js(`[...document.querySelectorAll('#studio-view .studio-tools .polar-face > :is(.polar-face-ratio, .polar-face-size)')]
             .map(text => text.textContent).join(' | ')`);
           if (!/^9:16 \| ./.test(words)) found.push('les listes disent « ' + words + ' »');
           if (clip) {
@@ -8174,13 +8181,13 @@ try {
     () =>
       js(`(() => {
         const view = document.getElementById('bobine-view'), row = view.querySelector('.montage-transport');
-        const face = row?.querySelector('button.montage-format'), full = row?.querySelector('.montage-full');
-        // (0.6.519) The resolution beside the format, between it and « Plein écran », whole too.
-        const res = row?.querySelector('button.montage-resolution');
-        if (!row || !face || !res || !full || document.querySelector('#studio-view .studio-add-menu:popover-open')) return false;
+        // (0.6.867) The format and the resolution in the button of the polar picker, whole, before « Plein écran ».
+        const face = row?.querySelector('button.polar-face'), full = row?.querySelector('.montage-full');
+        const size = face?.querySelector('.polar-face-size');
+        if (!row || !face || !size || !full || document.querySelector('#studio-view .studio-add-menu:popover-open')) return false;
         const edge = row.getBoundingClientRect(), at = full.getBoundingClientRect(), shown = face.getBoundingClientRect();
-        const beside = res.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input');
-        return at.right <= edge.right - 10 && shown.right <= beside.left && beside.right <= at.left &&
+        const panel = document.querySelector('#studio-view .studio-block.is-input');
+        return at.right <= edge.right - 10 && shown.right <= at.left && size.scrollWidth <= size.clientWidth + 1 &&
           row.scrollWidth <= row.clientWidth + 1 && panel.scrollHeight <= panel.clientHeight + 1 &&
           document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1;
       })()`),

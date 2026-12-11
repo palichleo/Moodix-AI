@@ -31,6 +31,7 @@ import { withArrangement } from './montage-arrange.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
+import { createShapePicker } from './polar-shape.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
@@ -610,6 +611,48 @@ export function setupMontage({
   // first video (firstShape). Kept while the page lives; the file has no place for it (lib/montages.mjs keeps its
   // own fields).
   const handSized = new Set();
+  // (0.6.867, maquette « Polar V2 ») The format and the resolution of the bobine under its screen, in one button and its
+  // quarter of a circle (public/polar-shape.mjs), as in the Studio: made once, put again in each bar drawn.
+  let reelPicker = null;
+  const pickerOf = () =>
+    (reelPicker ??= createShapePicker({
+      node,
+      openPopup,
+      closePopup,
+      onPick: (format, size, { live }) => {
+        if (!live) shapeTo(format, `${size.width}x${size.height}`);
+      },
+      onFormat: format => formatTo(format),
+    }));
+  /** (0.6.867) What the polar picker of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
+  function reelModel() {
+    if (!montage) return null;
+    return {
+      tip: 'Dimensions de la bobine',
+      label: 'Format et résolution de la bobine',
+      media: 'video',
+      formats: FORMATS.map(format => ({ id: format.id, ratio: format.ratio, off: '' })),
+      format: montage.format,
+      size: { width: montage.width, height: montage.height },
+      sizes: format => (format === montage.format ? sizeLines() : montageSizeChoices(format, sizeRefused)),
+      held: heldWhy() || (busy() ? 'La bobine est en cours de création.' : ''),
+    };
+  }
+  /** (0.6.867) The format of the bobine chosen, its resolution kept (montageSizeIn). */
+  function formatTo(format) {
+    if (!montage || heldWhy() || format === montage.format) return;
+    handSized.add(montage.id);
+    change({ ...montage, format, ...montageSizeIn(montage, format, sizeRefused) });
+  }
+  /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once. */
+  function shapeTo(format, value) {
+    if (!montage || heldWhy()) return;
+    if (format === montage.format) return void (chooseSize(value) || sayFormat(live.format));
+    const line = montageSizeChoices(format, sizeRefused).find(item => `${item.width}x${item.height}` === value);
+    if (!line || line.off) return;
+    handSized.add(montage.id);
+    change({ ...montage, format, width: line.width, height: line.height });
+  }
   /**
    * (0.6.175) Why the Bobine cannot begin anything now, a work going on outside it (`busyWith`); '' while
    * it is at a work of its own, which it says itself. « Créer » stayed lit during a creation of the Chat
@@ -2466,7 +2509,10 @@ export function setupMontage({
       };
     }
     controls.append(steps[0], steps[1], playButton, steps[2], steps[3]);
-    tools.append(loop, mute, format, resolution, full);
+    // (0.6.867) The two lists stay, unseen (their value and their `change` are still the truth); the picker shows them.
+    format.hidden = resolution.hidden = true;
+    tools.append(loop, mute, format, resolution, pickerOf().element, full);
+    reelPicker.update(reelModel());
     transport.append(times, controls, tools);
     stage.append(frame);
     body.append(stage, transport);
@@ -2507,6 +2553,7 @@ export function setupMontage({
     format.value = montage.format;
     format.disabled = busy();
     if (live.resolution) sayResolution(live.resolution);
+    reelPicker?.update(reelModel());
   }
   /**
    * (0.6.865, his word of 10/12) The list of the resolution: every size of its format (montageSizeChoices), each line
@@ -6223,12 +6270,20 @@ export function setupMontage({
           }
         : null,
     setReelFormat(format) {
-      if (!montage || heldWhy() || format === montage.format) return;
-      handSized.add(montage.id);
-      change({ ...montage, format, ...montageSizeIn(montage, format, sizeRefused) });
+      formatTo(format);
     },
     setReelResolution(value) {
       if (montage) chooseSize(value);
+    },
+    /**
+     * (0.6.867, the polar picker) Every size the bobine may have in `format`, as its list of the resolution says them in
+     * its own format (sizeLines): those the models of its takes to create do not make greyed with why.
+     */
+    reelSizes: format =>
+      !montage ? [] : format === montage.format ? sizeLines() : montageSizeChoices(format, sizeRefused),
+    /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once in the polar picker. */
+    setReelShape(format, value) {
+      shapeTo(format, value);
     },
     /** (0.6.600) The take looked at changed: « Revenir à l’image 183 » says it, at the top right of the screen. */
     backChanged() {

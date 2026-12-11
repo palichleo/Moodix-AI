@@ -30687,3 +30687,282 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #studio-view .studio-plateau-note .studio-cloud-switch:is(:hover, :focus-visible) {
   text-decoration-thickness: 2px;
 }
+
+/* ------------------------------------------------------------------ format et résolution, en polaire (0.6.867) */
+/* (Maquette « Polar V2 » du 11/12) Un seul bouton sous l'écran : la silhouette du format, son rapport, ses pixels. Ni
+   flèche, ni séparateur : un peu plus d'espace et un contraste à peine moindre séparent le format de la taille. */
+/* Le violet du point et de ce qui est choisi : l'accent de la salle, tiré vers le violet de la maquette. */
+:root {
+  --polar-accent: color-mix(in oklab, var(--accent) 58%, #8f78e8);
+}
+.polar-shape {
+  position: relative;
+  flex: none;
+  display: flex;
+  min-width: 0;
+}
+.polar-face {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 10px 0 8px;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow: none;
+  color: var(--text-1);
+  font: 400 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+.polar-face:is(:hover, :focus-visible):enabled {
+  border-color: rgba(238, 232, 222, 0.24);
+}
+.polar-face.is-open {
+  border-color: color-mix(in srgb, var(--polar-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--polar-accent) 10%, rgba(0, 0, 0, 0.22));
+}
+.polar-face:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+/* La silhouette dans une case fixe : elle change de forme sans rien déplacer dans la barre. */
+.polar-face-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 14px;
+}
+.polar-face-rect {
+  box-sizing: border-box;
+  border: 1.25px solid currentColor;
+  border-radius: 2px;
+  opacity: 0.85;
+  transition:
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.polar-face-ratio,
+.polar-face-size {
+  font: inherit;
+  line-height: 1;
+}
+.polar-face-size {
+  margin-left: 3px;
+  opacity: 0.8;
+}
+#atelier #studio-view .studio-tools .polar-face {
+  flex: none;
+}
+@container studio-bar (width < 540px) {
+  #atelier #studio-view .studio-tools .polar-face {
+    gap: 5px;
+    padding: 0 6px;
+  }
+}
+/* Sous l'écran de la Bobine, à la place de ses deux listes. En dernier recours seulement (sous 526 px de barre), la
+   taille est coupée, avec sa bulle. */
+#bobine-view .montage-tools > .polar-shape {
+  flex: 0 1 auto;
+}
+.polar-shape .polar-face {
+  min-width: 0;
+  max-width: 100%;
+}
+.polar-face-size {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (La lecture au milieu exact, la moitié droite est étroite : à 1168 × 788, sa fenêtre, 104 px pour lui ; à 1440 × 900,
+   150. Sous 780 px de barre, la silhouette dit le format, le rapport passe dans sa bulle, et la taille exacte reste
+   entière, « 1920 × 1088 » compris.) */
+@container bobine-transport (width < 780px) {
+  #bobine-view .montage-tools {
+    gap: 0;
+  }
+  #bobine-view .montage-transport .montage-tools > .montage-tool {
+    width: 26px;
+  }
+  #bobine-view .montage-tools .polar-face {
+    gap: 4px;
+    padding: 0 4px;
+    letter-spacing: 0;
+  }
+  #bobine-view .montage-tools .polar-face-ratio {
+    display: none;
+  }
+  #bobine-view .montage-tools .polar-face-size {
+    margin-left: 0;
+  }
+}
+/* Le panneau : le seul graphique, dans le verre des menus, sans titre ni pied. */
+.polar-panel[popover],
+.polar-panel {
+  box-sizing: border-box;
+  width: 332px;
+  margin: 0;
+  padding: 8px 6px 4px;
+  overflow: visible;
+  border: 1px solid rgba(238, 232, 222, 0.1);
+  border-radius: 14px;
+  background: var(--room-menu, #15171c);
+  color: var(--text-1);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  transform-origin: 100% 100%;
+}
+.polar-panel.is-entering {
+  animation: polar-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes polar-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+/* (Le trait des icônes, `svg` en tête de ce fichier, ne vaut pas ici : chaque trait est dit plus bas.) */
+.polar-graph {
+  fill: none;
+  stroke: none;
+  stroke-width: 1;
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  border-radius: 10px;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.polar-graph:focus-visible {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--polar-accent) 55%, transparent);
+}
+.polar-graph :is(.polar-base, .polar-arc, .polar-ray) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-opacity: 0.1;
+  vector-effect: non-scaling-stroke;
+}
+.polar-graph .polar-base {
+  stroke-opacity: 0.16;
+}
+.polar-graph .polar-ray.is-off {
+  stroke-opacity: 0.05;
+}
+.polar-graph :is(.polar-arc, .polar-ray).is-on {
+  stroke: var(--polar-accent);
+  stroke-opacity: 0.55;
+}
+.polar-graph .polar-sector {
+  fill: var(--polar-accent);
+  fill-opacity: 0.06;
+  stroke: none;
+}
+.polar-graph .polar-dot {
+  stroke: none;
+  fill: currentColor;
+  fill-opacity: 0.34;
+}
+.polar-graph .polar-dot.is-off {
+  fill-opacity: 0.1;
+}
+.polar-graph :is(.polar-hit, .polar-mark-hit, .polar-level-hit) {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+}
+.polar-graph .polar-mark-shape {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-opacity: 0.45;
+}
+.polar-graph .polar-mark-text,
+.polar-graph .polar-level-text,
+.polar-graph .polar-unit {
+  fill: var(--text-3);
+  stroke: none;
+  font: 400 var(--size-1) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+.polar-graph .polar-mark:hover .polar-mark-shape {
+  stroke-opacity: 0.75;
+}
+.polar-graph :is(.polar-mark, .polar-level):hover :is(.polar-mark-text, .polar-level-text) {
+  fill: var(--text-2);
+}
+.polar-graph .polar-mark.is-on .polar-mark-shape {
+  stroke: var(--polar-accent);
+  stroke-opacity: 0.9;
+  fill: var(--polar-accent);
+  fill-opacity: 0.16;
+}
+.polar-graph :is(.polar-mark, .polar-level).is-on :is(.polar-mark-text, .polar-level-text) {
+  fill: var(--text-1);
+}
+.polar-graph .polar-mark.is-off {
+  opacity: 0.35;
+}
+.polar-graph .polar-mark.is-off .polar-mark-hit,
+.polar-graph .polar-level.is-off .polar-level-hit {
+  cursor: not-allowed;
+}
+.polar-graph .polar-level.is-off .polar-level-text {
+  fill-opacity: 0.45;
+}
+.polar-graph .polar-tick {
+  stroke: var(--polar-accent);
+  stroke-width: 1;
+  stroke-opacity: 0.8;
+}
+.polar-graph .polar-halo {
+  stroke: none;
+  fill: var(--polar-accent);
+  fill-opacity: 0.14;
+  pointer-events: none;
+}
+.polar-graph .polar-point {
+  fill: var(--polar-accent);
+  stroke: var(--room-menu, #15171c);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+/* (0.6.867, maquette « Polar V2 », point 7) Le cadre de l'écran se déploie vers son nouveau format : sa largeur et sa
+   hauteur ensemble (studio.mjs, reshape), 320 ms, la courbe de la maquette. Celui de la Bobine, sa largeur et son
+   rapport. Il repart d'où il est quand on change encore de format avant la fin (studio.mjs, stage). */
+#studio-view .studio-frame,
+#studio-view .studio-frame-over {
+  transition:
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.montage-frame {
+  transition:
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    aspect-ratio 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #studio-view .studio-frame,
+  #studio-view .studio-frame-over,
+  .montage-frame,
+  .polar-face-rect {
+    transition: none;
+  }
+  .polar-panel.is-entering {
+    animation: none;
+  }
+}

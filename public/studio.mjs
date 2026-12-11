@@ -5,6 +5,7 @@ import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { ACTION_TIPS, outputActions } from './output-actions.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
+import { createShapePicker } from './polar-shape.mjs';
 import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
@@ -783,6 +784,16 @@ export function setupStudio({
   const ownWork = () => (working ? Boolean(working.controller) && !working.montage : chaining);
   /** (0.6.466) Whether the form is held by what is being made: what the Chat or the Bobine makes is shown in it. */
   const locked = () => Boolean(working) && !ownWork();
+  // (0.6.867, maquette « Polar V2 ») The format and the resolution under the screen, in one button and its quarter of a
+  // circle (public/polar-shape.mjs): made once, its nodes put again in the bar each time the Studio is drawn, so that it
+  // stays open, with its focus, while a format or a size is chosen in it.
+  const shapePicker = createShapePicker({
+    node,
+    openPopup,
+    closePopup,
+    onPick: (format, size, how) => pickShape(format, size, how),
+    onFormat: format => pickShapeFormat(format),
+  });
   // (0.6.175) What is said where a creation waits for the end of another one of this conversation.
   const BUSY_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
   // (0.6.466) The wand while a take is made: the model of the chat has left the card for it (B4: greyed, silent).
@@ -5003,7 +5014,13 @@ export function setupStudio({
     // The step under way is in the head of the screen, « Arrêter » in the Double verre (form).
     const over = node('div', 'studio-frame-over');
     // Drawn at the previous shape first, so the browser has something to ease from.
-    const from = drawn ?? (next.ratio > 0 ? frameSize(next.ratio) : FRAME);
+    // (0.6.867) While it eases (a format chosen again before the last one is reached, the Studio drawn again meanwhile):
+    // from where it is on the page, not from where it was going.
+    const still = globalThis.document?.querySelector?.('#studio-view .studio-frame')?.getBoundingClientRect?.(),
+      from =
+        still?.width > 0 && still?.height > 0
+          ? { width: Math.round(still.width), height: Math.round(still.height) }
+          : (drawn ?? (next.ratio > 0 ? frameSize(next.ratio) : FRAME));
     for (const element of [frame, over]) {
       element.style.width = from.width + 'px';
       element.style.height = from.height + 'px';
@@ -10425,8 +10442,114 @@ export function setupStudio({
     full.setAttribute('aria-label', 'Plein écran');
     full.title = 'Plein écran';
     // (0.6.600, his choice 7) A take of the bobine set in the panel: those of the bobine.
-    box.append(...(bound && !bound.sound ? reelShapeMenus() : [formatMenu(workflow), resolutionMenu(workflow)]), full);
+    const lists = bound && !bound.sound ? reelShapeMenus() : [formatMenu(workflow), resolutionMenu(workflow)];
+    // (0.6.867) The two lists stay in the bar, unseen: what they hold and their `change` are still the truth of the
+    // format and the resolution (as glass-menu keeps the <select> of each list of glass). The picker shows them.
+    for (const list of lists) list.hidden = true;
+    // (Unseen, they wear no light of Moodix AI: the button does, below.)
+    aimed = aimed.filter(([element]) => !lists.includes(element));
+    const model = shapeModel(workflow);
+    if (model) {
+      shapePicker.update(model);
+      aiTarget(shapePicker.face, 'ratio');
+      aimed.push([shapePicker.face, 'size']);
+      box.append(...lists, shapePicker.element, full);
+    } else {
+      shapePicker.close();
+      box.append(...lists, full);
+    }
     return box;
+  }
+  /**
+   * (0.6.867) What the polar picker shows (public/polar-shape.mjs): the eight formats, those the model does not make
+   * greyed with why; the sizes of each, as « Résolution » lists them (shownSizes: those it does not make greyed with
+   * why); what is chosen. A take of the bobine set here: those of the bobine. A CLOUD model: its one resolution.
+   */
+  function shapeModel(workflow) {
+    const tip = 'Dimensions de la prochaine génération',
+      busy = locked() ? 'Une création est en cours.' : '';
+    if (bound && !bound.sound) {
+      const shape = montage.reelShape();
+      if (!shape) return null;
+      return {
+        tip: 'Dimensions de la bobine',
+        label: 'Format et résolution de la bobine',
+        media: 'video',
+        formats: FORMATS.map(format => ({ id: format.id, ratio: format.ratio, off: '' })),
+        format: shape.format,
+        size: { width: shape.width, height: shape.height },
+        sizes: id => montage.reelSizes(id),
+        held: shape.held || busy,
+      };
+    }
+    if (!workflow) return null;
+    const draft = drafts[mode],
+      held = shapeHeld(workflow),
+      started = !held && mode === 'video' && animatedStart() ? 'Le format suit l’image de début.' : '',
+      clip = extending ? clipSize() : null,
+      known = clip?.width > 0 && clip?.height > 0,
+      format = known
+        ? (nearestFormat(clip.width, clip.height)?.id ?? null)
+        : (draft.format ?? drafts.video.format ?? drafts.image.format ?? null),
+      available = held ? [] : sizing(workflow).formats.map(item => item.id),
+      name = workflow.name ?? 'Ce modèle',
+      formats = FORMATS.map(item => ({
+        id: item.id,
+        ratio: item.ratio,
+        off: available.includes(item.id) ? '' : `${name} ne fait pas le format ${item.id}.`,
+      })),
+      base = { tip, label: 'Format et résolution', media: workflow.media ?? mode, formats, format };
+    if (workflow.cloud) {
+      const fixed = { fixed: true, label: workflow.cloud.resolution ?? 'Auto' };
+      return { ...base, size: fixed, sizeText: fixed.label, sizes: () => [fixed], held: held || started || busy };
+    }
+    const sizeText = known ? sizeKey(clip) : held ? '' : draft.size,
+      [width, height] = /^\d+x\d+$/.test(sizeText ?? '') ? sizeText.split('x').map(Number) : [];
+    return {
+      ...base,
+      size: width ? { width, height } : null,
+      sizeText: width ? sizeLabel({ width, height }) : 'Auto',
+      sizes: id => (held ? [] : shownSizes(workflow, id, id === draft.format ? draft.size : null)),
+      held: held || started || busy,
+    };
+  }
+  /**
+   * (0.6.867) A size chosen in the polar picker, in its format: as « Résolution » chose it (resolutionMenu), the format
+   * with it when it is another (chooseFormat, with this size). `live`: the point is being dragged; only the screen follows
+   * (its frame eases to the new shape), the Studio is drawn again when it is let go.
+   */
+  function pickShape(formatId, size, { live = false } = {}) {
+    const workflow = current();
+    if (bound && !bound.sound) {
+      if (!live) {
+        montage.setReelShape(formatId, sizeKey(size));
+        render();
+      }
+      return;
+    }
+    if (!workflow || locked() || (mode === 'video' && animatedStart())) return live ? undefined : render();
+    const draft = drafts[mode];
+    if (workflow.cloud || size?.fixed) {
+      if (!live && formatId !== draft.format) chooseFormat(workflow, formatId);
+      return;
+    }
+    const key = sizeKey(size);
+    Object.assign(draft, { format: formatId, formatChosen: true, size: key, resolution: size.step ?? null });
+    if (!size.step) draft.sized = key;
+    formatsOpen = sizesOpen = false;
+    if (!live) return render();
+    const page = globalThis.document,
+      frame = page?.querySelector?.('#studio-view .studio-frame');
+    if (frame) reshape(frame, screenShape(), page.querySelector('#studio-view .studio-frame-over'));
+  }
+  /** (0.6.867) A format alone chosen in the polar picker (its silhouette, ↑ ↓): its resolution kept (chooseFormat). */
+  function pickShapeFormat(id) {
+    if (bound && !bound.sound) {
+      montage.setReelFormat(id);
+      return render();
+    }
+    const workflow = current();
+    if (workflow) chooseFormat(workflow, id);
   }
   function toggleScreenFull() {
     const page = globalThis.document,
