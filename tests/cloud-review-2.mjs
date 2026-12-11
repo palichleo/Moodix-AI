@@ -145,6 +145,22 @@ test('R2-1 : le catalogue relu entre la proposition et le clic : rien ne part à
   assert.equal(sentVideos(fake), 1);
 });
 
+// (0.6.866, repris du travail de GPT du 10/12) Au même prix, le format accordé n'est plus fait : la demande serait partie
+// dans un autre que celui montré et accordé. Rien ne part.
+test('R2-1 bis : au même prix, un format ou une résolution accordés qui ne se font plus : rien ne part', async t => {
+  const { fake, api } = await openRouterApp(t, { cloud: { catalogTtlMs: 0 } });
+  const seedance = fake.catalog.videos.data.find(model => model.id === 'bytedance/seedance-2.0-mini');
+  const proposal = (await ask(api, { format: '9:16' })).body;
+  assert.equal(proposal.args.format, '9:16', JSON.stringify(proposal));
+  const ratios = seedance.supported_aspect_ratios;
+  seedance.supported_aspect_ratios = ratios.filter(ratio => ratio !== '9:16');
+  const changed = await go(api, proposal);
+  assert.equal(changed.status, 409, JSON.stringify(changed.body));
+  assert.match(changed.body.error, /ne fait plus chez OpenRouter ce qui a été accordé : rien n’est envoyé/);
+  assert.equal(sentVideos(fake), 0);
+  seedance.supported_aspect_ratios = ratios;
+});
+
 test('R2-2 : une création faite dont le fichier ne se récupère plus est comptée et dite, jamais « ratée »', async t => {
   const { fake, api } = await openRouterApp(t);
   const proposal = (await ask(api, { prompt: 'A fox in the snow. GONE' })).body;

@@ -5960,7 +5960,9 @@ try {
             tries: [tip(tries), [...(tries?.querySelectorAll('button') ?? [])].every(step => step.disabled)],
             // (Its bubble on the button of our list, glass-menu.mjs, next to it.)
             size: [size?.options[0]?.textContent, size?.disabled, tip(size) || tip(size?.nextElementSibling)],
-            formats: [...(format?.options ?? [])].map(option => option.value).join(),
+            // (0.6.866) Every format listed, those it does not make greyed: the ones it makes are the choosable ones.
+            formats: [...(format?.options ?? [])].filter(option => !option.disabled).map(option => option.value).join(),
+            listed: (format?.options ?? []).length,
           };
         })()`);
         await key('Escape', 'Escape', 27);
@@ -5980,6 +5982,7 @@ try {
           tries: ['En CLOUD, une création à la fois : un prix et un accord pour chacune.', true],
           size: ['720p', true, 'Seedance 2.0 Mini crée en 720p : son prix est compté ainsi.'],
           formats: '16:9,9:16,1:1',
+          listed: 8,
         };
         const same = JSON.stringify(seen) === JSON.stringify(wanted);
         if (!same) problems.push([step, 'état', JSON.stringify(seen)]);

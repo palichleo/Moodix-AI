@@ -10459,10 +10459,22 @@ export function setupStudio({
           ? (nearestFormat(clip.width, clip.height)?.id ?? '')
           : (draft.format ?? drafts.video.format ?? drafts.image.format ?? '16:9'),
       available = held ? [shown].filter(Boolean) : sizing(workflow).formats.map(format => format.id),
-      menu = select(available.map(id => [id, id]), shown, id => chooseFormat(workflow, id));
+      // (0.6.866, repris du travail de GPT du 10/12, sa règle « griser, pas cacher ») Every format, those the model
+      // does not make greyed with why; held, only the one it keeps.
+      listed = held ? available : FORMATS.map(format => format.id),
+      menu = select(listed.map(id => [id, id]), shown, id => {
+        if (available.includes(id)) chooseFormat(workflow, id);
+        else render();
+      });
     menu.className = 'studio-bar-format';
     menu.setAttribute('aria-label', 'Format');
-    for (const option of menu.options ?? []) option.title = FORMATS.find(item => item.id === option.value)?.label ?? '';
+    for (const option of menu.options ?? []) {
+      const off = !available.includes(option.value);
+      option.disabled = off;
+      option.title = off
+        ? `${workflow?.name ?? 'Ce modèle'} ne fait pas le format ${option.value}.`
+        : (FORMATS.find(item => item.id === option.value)?.label ?? '');
+    }
     menu.disabled = locked() || Boolean(held || started);
     if (held || started) menu.title = held || started;
     aiTarget(menu, 'ratio');

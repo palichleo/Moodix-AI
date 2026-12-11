@@ -1396,8 +1396,12 @@ const chooseFormat = (body, id) => {
   menu.value = id;
   menu.onchange();
 };
-/** (0.6.600) The formats that list offers, in its order. */
-const formatsOffered = body => (body.find('studio-bar-format')[0]?.children ?? []).map(option => option.value);
+/** (0.6.600) The formats that list offers, in its order. (0.6.866) Those it lists greyed are not offered. */
+const formatsOffered = body =>
+  (body.find('studio-bar-format')[0]?.children ?? []).filter(option => !option.disabled).map(option => option.value);
+/** (0.6.866) The formats it lists greyed, with why. */
+const formatsGreyed = body =>
+  (body.find('studio-bar-format')[0]?.children ?? []).filter(option => option.disabled).map(option => [option.value, option.title]);
 
 /** A page that remembers what each element is, with the Studio set up in it; `routes` answers its requests. */
 // The view of the Studio a test set up last: locked (`inert`) while Moodix AI lays a proposal out (settle).
@@ -4057,6 +4061,12 @@ test('(0.6.767) while the engine starts, « Créer » with a CLOUD model waits f
       page.prompt().value = 'A red cat asleep on a window sill.';
       page.prompt().oninput();
       page.studio.render();
+      // (0.6.866) Every format listed under the screen, those it does not make greyed with why, never hidden.
+      if (models[0] === cloud) {
+        assert.deepEqual(formatsOffered(page.body), ['16:9']);
+        assert.equal(formatsGreyed(page.body).length, 7);
+        assert.deepEqual(formatsGreyed(page.body)[0], ['9:16', 'Seedance 2.0 Mini ne fait pas le format 9:16.']);
+      }
       const [go] = page.body.find('studio-go');
       go.onclick?.({ detail: 1 });
       await settle();
