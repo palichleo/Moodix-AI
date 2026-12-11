@@ -7351,6 +7351,93 @@ try {
    * lus ou un plafond ; rien n'est envoyé (aucun appel au service : ses créations restent éteintes). Enfin le montant
    * suit le registre des dépenses (data/cloud-spending.json). Les deux fichiers sont retirés ensuite.
    */
+  /**
+   * (Cartes graphiques, maquette V3 and Léo's prompt of 11/12) Paramètres › Application: the block above « Ordinateur
+   * et moteurs », three lines whatever the cards, each a group of radios whose segments are all of one size,
+   * Automatique chosen. Then two cards given by the page (/api/system answered here: this computer has one, or none):
+   * the RTX 3090 taken for the generation, the RTX 4070 SUPER for the LLM, Processeur greyed for the generation with
+   * its reason; the LLM put on the RTX 3090 by hand: the sign of sharing, the choice kept with the preferences. The
+   * search finds it by « dual gpu ». Leaves the settings open, on Application, the cards of this computer back.
+   */
+  async function graphicsCards() {
+    const rows = `[...document.querySelectorAll('#gpu-rows .gpu-row')]`,
+      segment = (row, value) => `document.querySelector('#gpu-rows .gpu-row[data-row="${row}"] .gpu-choice[data-value="${value}"]')`,
+      reopen = () =>
+        js(`(async () => {
+          document.getElementById('settings').close();
+          await new Promise(requestAnimationFrame);
+          document.getElementById('settings-open').click();
+          await new Promise(requestAnimationFrame);
+          document.getElementById('settings-tab-application').click();
+          return true;
+        })()`),
+      kept = `fetch('/api/bootstrap').then(response => response.json()).then(initial => initial.preferences.gpus ?? null)`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await run('Cartes graphiques : trois lignes au-dessus de « Ordinateur et moteurs », des segments d’une taille, Automatique', () =>
+      click('#settings-tab-application'), () =>
+      js(`(() => {
+        const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
+        if (!block || block.nextElementSibling?.dataset.settingsSection !== 'Ordinateur et moteurs' || !block.querySelector('.help-tip')?.dataset.help) return false;
+        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM local|Dictée') return false;
+        const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
+        return lines.every(line => {
+          const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')], widths = items.map(item => item.getBoundingClientRect().width);
+          return group.getAttribute('role') === 'radiogroup' && document.getElementById(group.getAttribute('aria-labelledby'))?.closest('.gpu-row') === line &&
+            items.every(item => item.getAttribute('role') === 'radio' && item.localName === 'button') &&
+            items[0].textContent === 'Automatique' && items[0].getAttribute('aria-checked') === 'true' && items.at(-1).textContent === 'Processeur' &&
+            items.some(item => item.dataset.value === 'all') && Math.max(...widths) - Math.min(...widths) <= 1;
+        }) && sizes.every(box => Math.abs(box.height - sizes[0].height) <= 0.5 && box.height >= 30) &&
+          !block.querySelector('select, input');
+      })()`), { within: 3000 });
+    await js(`(() => {
+      window.__gpusReach ??= window.fetch;
+      const reach = window.__gpusReach, MIB = 1024 * 1024;
+      window.fetch = async (address, options) => {
+        if (!/\\/api\\/system(\\?|$)/.test(String(address?.url ?? address))) return reach(address, options);
+        const info = await (await reach(address, options)).json();
+        return new Response(JSON.stringify({ ...info, gpus: [
+          { id: 'GPU-verif-3090', name: 'RTX 3090', memory: 24576 * MIB, computeCap: 8.6 },
+          { id: 'GPU-verif-4070', name: 'RTX 4070 SUPER', memory: 12282 * MIB, computeCap: 8.9 },
+        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+      return true;
+    })()`);
+    await run('Cartes graphiques : deux cartes, la RTX 3090 à la génération, la RTX 4070 SUPER au LLM local (maquette V3)', reopen, () =>
+      js(`(() => {
+        const big = ${segment('generation', 'GPU-verif-3090')}, small = ${segment('llm', 'GPU-verif-4070')}, cpu = ${segment('generation', 'cpu')};
+        return Boolean(big && small) && big.classList.contains('is-auto') && small.classList.contains('is-auto') &&
+          big.querySelector('.gpu-choice-sub')?.textContent === '24 Go' && small.querySelector('.gpu-choice-sub')?.textContent === '12 Go' &&
+          !${segment('llm', 'GPU-verif-3090')}.classList.contains('is-auto') && ${segment('generation', 'all')}.textContent === 'Les deux' &&
+          cpu.getAttribute('aria-disabled') === 'true' && Boolean(cpu.dataset.tip) && ${segment('dictation', 'all')}.getAttribute('aria-disabled') === 'true' &&
+          document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden;
+      })()`), { within: 3000 });
+    await run('Cartes graphiques : le LLM sur la RTX 3090 à la main, le signe de partage, le choix gardé', () =>
+      js(`(${segment('llm', 'GPU-verif-3090')}.click(), true)`), async () =>
+      (await js(`(async () => {
+        const sign = document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note'), mine = ${segment('llm', 'GPU-verif-3090')};
+        const gpus = await ${kept};
+        return mine.getAttribute('aria-checked') === 'true' && ${segment('llm', 'auto')}.getAttribute('aria-checked') === 'false' &&
+          !sign.hidden && sign.dataset.kind === 'shared' && /RTX 3090/.test(sign.dataset.tip) && sign.getAttribute('tabindex') === '0' &&
+          gpus?.llm === 'GPU-verif-3090' && gpus.cards['GPU-verif-3090']?.name === 'RTX 3090';
+      })()`)) || false, { within: 3000 });
+    await run('Cartes graphiques : Automatique de nouveau, gardé', () => js(`(${segment('llm', 'auto')}.click(), true)`), async () =>
+      (await js(`(async () => (await ${kept})?.llm === 'auto' && document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden)()`)) || false,
+      { within: 3000 });
+    await js(`(() => { window.fetch = window.__gpusReach ?? window.fetch; return true; })()`);
+    const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`);
+    for (const word of ['dual gpu', 'cartes graphiques', 'llm local'])
+      await run(`Cartes graphiques : « ${word} » les trouve`, () => search(word), () =>
+        js(`[...document.querySelectorAll('#settings-found .settings-found-row')].some(row =>
+          row.querySelector('.settings-found-name').textContent === 'Cartes graphiques' && /Application › Cartes graphiques/i.test(row.querySelector('.settings-found-path').textContent))`),
+        { within: 1500 });
+    await run('Cartes graphiques : « Ouvrir » y mène, le choix fait au focus', () =>
+      js(`(() => { const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Cartes graphiques'); row?.querySelector('button').click(); return Boolean(row); })()`), () =>
+      js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' && document.getElementById('settings-search').value === '' &&
+        document.activeElement?.closest('#gpu-rows') !== null`), { within: 1500 });
+    // The cards of this computer again, for what follows.
+    await reopen();
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+  }
   async function cloudAccounts() {
     const visibleText =
       `[...document.querySelectorAll('[data-settings-panel]')].filter(panel => panel.getClientRects().length)` +
@@ -7508,10 +7595,11 @@ try {
    * and a sub-page opened from another one comes back to it.
    */
   async function settingsApplication() {
-    await run('Application : quatre groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
+    // (Cartes graphiques, 11/12) Their block above « Ordinateur et moteurs » (graphicsCards).
+    await run('Application : cinq groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
       js(`(() => {
         const titles = [...document.querySelectorAll('#settings-panel-application [data-settings-page=""] .settings-block > h3')].map(h => h.textContent);
-        return titles.join('|') === 'Conversations|Démarrage|Ordinateur et moteurs|L’application' &&
+        return titles.join('|') === 'Conversations|Démarrage|Cartes graphiques|Ordinateur et moteurs|L’application' &&
           document.getElementById('engines-said').textContent.length > 0 && Boolean(document.getElementById('generation-warm').closest('#settings-panel-application')) &&
           document.getElementById('history-trash-count').textContent.length > 0;
       })()`), { within: 2500 });
@@ -9191,6 +9279,7 @@ try {
   // « Détecter », « ? »), nothing folded, nothing that scrolls sideways. (0.6.650) In Modèles › Localiser mes
   // modèles, with the folder of the models above them.
   await settingsFrame();
+  await graphicsCards();
   await cloudAccounts();
   const localiser = `document.querySelector('#settings-panel-workflows [data-settings-page="localiser"]')`;
   await run('Modèles › Localiser mes modèles : un dossier par ligne', async () => {

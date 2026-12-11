@@ -101,6 +101,43 @@ test('what the computer is: its card, its memory, its processor, read once; the 
   assert.deepEqual([none.ram.kind, none.ram.speed, none.cpu.cores], ['', null, null]);
 });
 
+test('(Cartes graphiques) every card, in the order of nvidia-smi, told apart by its UUID; asked again plainly by an older driver', async () => {
+  const asked = [];
+  const execute = (file, args, options, done) => {
+    asked.push(args.join(' '));
+    if (file !== 'nvidia-smi') return done(null, '{}');
+    return done(
+      null,
+      'NVIDIA GeForce RTX 3090, 24576, 621.40, GPU-1a2b3c4d-0000-1111-2222-333344445555, 00000000:01:00.0, 8.6\r\n' +
+        'NVIDIA GeForce RTX 4070 SUPER, 12282, 621.40, GPU-9f8e7d6c-0000-1111-2222-333344445555, 00000000:02:00.0, 8.9\r\n',
+    );
+  };
+  const info = await new SystemLive({ execute, platform: 'win32' }).info({ disk: false });
+  assert.match(asked[0], /uuid,pci\.bus_id,compute_cap/);
+  assert.deepEqual(info.gpu, { name: 'RTX 3090', memory: 24576 * MEBI, driver: '621.40' }, 'the first card, as before');
+  assert.deepEqual(info.gpus, [
+    { id: 'GPU-1a2b3c4d-0000-1111-2222-333344445555', name: 'RTX 3090', memory: 24576 * MEBI, computeCap: 8.6 },
+    { id: 'GPU-9f8e7d6c-0000-1111-2222-333344445555', name: 'RTX 4070 SUPER', memory: 12282 * MEBI, computeCap: 8.9 },
+  ]);
+  // A driver that refuses a field of the question answers nothing: the fields of before, the cards told by their place.
+  const older = [];
+  const plain = (file, args, options, done) => {
+    if (file !== 'nvidia-smi') return done(null, '{}');
+    older.push(args[0]);
+    if (args[0].includes('uuid')) return done(new Error('Field "compute_cap" is not a valid field to query.'));
+    done(null, 'NVIDIA GeForce RTX 2060, 6144, 456.71\nNVIDIA GeForce RTX 2060, 6144, 456.71\n');
+  };
+  const kept = await new SystemLive({ execute: plain, platform: 'linux' }).info({ disk: false });
+  assert.equal(older.length, 2);
+  assert.deepEqual(
+    kept.gpus.map(card => [card.id, card.name, card.computeCap]),
+    [
+      ['index:0', 'RTX 2060', null],
+      ['index:1', 'RTX 2060', null],
+    ],
+  );
+});
+
 test('the curves and the band of the page: five minutes wide, the same holder joined, nothing past the edges', () => {
   const now = 300000,
     samples = [

@@ -1,0 +1,342 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  AUTO_TIP,
+  REASONS,
+  automatic,
+  blockModel,
+  cardSize,
+  gpuChoices,
+  namedCards,
+  shareTip,
+  sharedCards,
+  shortCardName,
+} from '../public/graphics-cards.mjs';
+import { setupGraphicsCards } from '../public/graphics-cards-ui.mjs';
+import { createApplication } from '../server.mjs';
+
+// Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques: maquette V3, Léo's prompt of 11/12).
+const MIB = 1024 * 1024;
+const RTX3090 = { id: 'GPU-3090', name: 'RTX 3090', memory: 24576 * MIB, computeCap: 8.6 },
+  RTX4070 = { id: 'GPU-4070', name: 'RTX 4070 SUPER', memory: 12282 * MIB, computeCap: 8.9 },
+  RTX4090 = { id: 'GPU-4090', name: 'RTX 4090', memory: 24564 * MIB, computeCap: 8.9 },
+  GTX1080 = { id: 'GPU-1080', name: 'GTX 1080 Ti', memory: 11264 * MIB, computeCap: 6.1 };
+const local = (gpuLayers = 999, need = 0) => ({ place: 'local', gpuLayers, need });
+const onCpu = { place: 'cpu', card: { available: true } };
+const context = (gpus, llm = local(), dictation = onCpu) => ({ cards: namedCards(gpus), llm, dictation });
+/** A line as a sentence: each segment, [x] chosen, [a] taken in Automatique, [g] greyed; its sign. */
+const said = row =>
+  row.name +
+  ': ' +
+  row.segments.map(item => item.label + (item.checked ? '[x]' : '') + (item.auto ? '[a]' : '') + (item.reason ? '[g]' : '')).join(' | ') +
+  (row.note ? ` {${row.note.kind}}` : '');
+
+test('the cards are named short, their memory in Go, identical ones numbered in their order, never told by their name', () => {
+  assert.equal(shortCardName('NVIDIA GeForce RTX 4070 SUPER'), 'RTX 4070 SUPER');
+  assert.equal(shortCardName('NVIDIA RTX A6000'), 'RTX A6000');
+  assert.equal(cardSize(12282 * MIB), '12 Go');
+  assert.equal(cardSize(24576 * MIB), '24 Go');
+  assert.equal(cardSize(0), '');
+  const twins = namedCards([
+    { id: 'GPU-a', name: 'NVIDIA GeForce RTX 3090', memory: 24576 * MIB, computeCap: 8.6 },
+    { id: 'GPU-b', name: 'RTX 4070 SUPER', memory: 12282 * MIB },
+    { id: 'GPU-c', name: 'NVIDIA GeForce RTX 3090', memory: 24576 * MIB, computeCap: 8.6 },
+    // No identifier, or one that is no identifier: not a card the page can name.
+    { name: 'RTX 3060', memory: 12288 * MIB },
+    { id: 'deux mots', name: 'RTX 3060', memory: 12288 * MIB },
+  ]);
+  assert.deepEqual(
+    twins.map(card => [card.id, card.name, card.size, card.computeCap]),
+    [
+      ['GPU-a', 'RTX 3090 #1', '24 Go', 8.6],
+      ['GPU-b', 'RTX 4070 SUPER', '12 Go', null],
+      ['GPU-c', 'RTX 3090 #2', '24 Go', 8.6],
+    ],
+  );
+  assert.deepEqual(namedCards(null), []);
+});
+
+test('the choices kept: Automatique by default, a card by its identifier with its name, nothing else', () => {
+  assert.deepEqual(gpuChoices(), { generation: 'auto', llm: 'auto', dictation: 'auto', cards: {} });
+  assert.deepEqual(gpuChoices({ generation: 'cpu', llm: 'all', dictation: '<script>', extra: 1, cards: [] }), {
+    generation: 'cpu',
+    llm: 'all',
+    dictation: 'auto',
+    cards: {},
+  });
+  // The name of a card chosen is kept with it (said where it is no longer there); those of cards not chosen go.
+  assert.deepEqual(
+    gpuChoices({
+      generation: 'GPU-3090',
+      llm: 'GPU-9999',
+      cards: { 'GPU-3090': { name: ' RTX 3090 ', memory: 24576 * MIB }, 'GPU-4070': { name: 'RTX 4070 SUPER', memory: 1 } },
+    }),
+    {
+      generation: 'GPU-3090',
+      llm: 'GPU-9999',
+      dictation: 'auto',
+      cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24576 * MIB }, 'GPU-9999': { name: 'Carte graphique', memory: 0 } },
+    },
+  );
+  assert.deepEqual(gpuChoices('n’importe quoi'), gpuChoices());
+});
+
+test('Automatique, two cards and a local LLM: the largest to the generation, the smallest to the LLM (maquette V3)', () => {
+  assert.deepEqual(automatic(context([RTX3090, RTX4070])), { generation: ['GPU-3090'], llm: ['GPU-4070'], dictation: ['cpu'] });
+  // Whatever their order.
+  assert.deepEqual(automatic(context([RTX4070, RTX3090])).generation, ['GPU-3090']);
+  // A LLM larger than the smallest card: the card that holds it, shared with the generation then.
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(999, 18 * 1024 * MIB))).llm, ['GPU-3090']);
+  // Larger than every card: llama.cpp spreads it over them.
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(999, 30 * 1024 * MIB))).llm, ['GPU-3090', 'GPU-4070']);
+  // Its « Où il tourne » on the processor: no card kept for it, every card to the generation.
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(0))), {
+    generation: ['GPU-3090', 'GPU-4070'],
+    llm: ['cpu'],
+    dictation: ['cpu'],
+  });
+});
+
+test('Automatique with a LLM elsewhere, one card, an old card, no card, and the dictation as it runs today', () => {
+  for (const place of ['cloud', 'address'])
+    assert.deepEqual(automatic(context([RTX3090, RTX4070], { place })), {
+      generation: ['GPU-3090', 'GPU-4070'],
+      llm: [],
+      dictation: ['cpu'],
+    });
+  assert.deepEqual(automatic(context([RTX4070])), { generation: ['GPU-4070'], llm: ['GPU-4070'], dictation: ['cpu'] });
+  // A card older than the RTX 20 never generates (PyTorch for CUDA 13); the LLM takes it.
+  assert.deepEqual(automatic(context([RTX4070, GTX1080])), { generation: ['GPU-4070'], llm: ['GPU-1080'], dictation: ['cpu'] });
+  assert.deepEqual(automatic(context([])), { generation: ['cpu'], llm: ['cpu'], dictation: ['cpu'] });
+  // « Où » of the dictation on the card: llama.cpp is given none of them, it sees them all.
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(), { place: 'gpu', card: { available: true } })).dictation, [
+    'GPU-3090',
+    'GPU-4070',
+  ]);
+  assert.deepEqual(
+    automatic(context([RTX3090], local(), { place: 'gpu', card: { available: false, reason: 'Pas de llama.cpp.' } })).dictation,
+    ['cpu'],
+  );
+});
+
+test('the block of the maquette V3: two cards, everything in Automatique', () => {
+  assert.deepEqual(blockModel(context([RTX3090, RTX4070])).map(said), [
+    'Génération: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux | Processeur[g]',
+    'LLM local: Automatique[x] | RTX 3090 | RTX 4070 SUPER[a] | Les deux | Processeur',
+    'Dictée: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[g] | Processeur[a]',
+  ]);
+  const [generation, , dictation] = blockModel(context([RTX3090, RTX4070]));
+  assert.deepEqual(
+    generation.segments.filter(item => item.card).map(item => [item.label, item.sub]),
+    [
+      ['RTX 3090', '24 Go'],
+      ['RTX 4070 SUPER', '12 Go'],
+    ],
+  );
+  assert.equal(generation.segments.at(-1).reason, REASONS.generationCpu);
+  assert.equal(dictation.segments.find(item => item.value === 'all').reason, REASONS.dictationAll);
+});
+
+test('one card: the same three lines, « Les deux » greyed with its reason, the sign of sharing', () => {
+  const rows = blockModel(context([RTX4070]));
+  assert.deepEqual(rows.map(said), [
+    'Génération: Automatique[x] | RTX 4070 SUPER[a] | Les deux[g] | Processeur[g]',
+    'LLM local: Automatique[x] | RTX 4070 SUPER[a] | Les deux[g] | Processeur {shared}',
+    'Dictée: Automatique[x] | RTX 4070 SUPER | Les deux[g] | Processeur[a]',
+  ]);
+  assert.equal(rows[0].segments.find(item => item.value === 'all').reason, REASONS.oneCard);
+  assert.equal(rows[1].note.tip, shareTip(['RTX 4070 SUPER']));
+  assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création, Moodix AI s’arrête, puis revient/);
+  // No card at all: the lines are there all the same.
+  assert.deepEqual(blockModel(context([])).map(row => row.segments.map(item => item.value).join(' ')), [
+    'auto all cpu',
+    'auto all cpu',
+    'auto all cpu',
+  ]);
+  assert.equal(blockModel(context([]))[0].segments[1].reason, REASONS.noCard);
+});
+
+test('three cards: « Toutes », the same structure; a LLM in the cloud: its line greyed, its choice kept, every card to the generation', () => {
+  assert.deepEqual(blockModel(context([RTX4090, RTX3090, RTX4070])).map(said), [
+    'Génération: Automatique[x] | RTX 4090 | RTX 3090[a] | RTX 4070 SUPER | Toutes | Processeur[g]',
+    'LLM local: Automatique[x] | RTX 4090 | RTX 3090 | RTX 4070 SUPER[a] | Toutes | Processeur',
+    'Dictée: Automatique[x] | RTX 4090 | RTX 3090 | RTX 4070 SUPER | Toutes[g] | Processeur[a]',
+  ]);
+  const cloud = blockModel(context([RTX3090, RTX4070], { place: 'cloud' }), { llm: 'GPU-4070' });
+  assert.deepEqual(cloud.map(said).slice(0, 2), [
+    'Génération: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[a] | Processeur[g]',
+    'LLM local: Automatique[g] | RTX 3090[g] | RTX 4070 SUPER[x][g] | Les deux[g] | Processeur[g] {cloud}',
+  ]);
+  assert.equal(cloud[1].note.tip, REASONS.cloud);
+  assert.equal(blockModel(context([RTX3090, RTX4070], { place: 'address' }))[1].note.tip, REASONS.address);
+});
+
+test('chosen by hand: it comes first, the sign of sharing when the LLM is put on the card of the generation', () => {
+  const choices = gpuChoices({ llm: 'GPU-3090' });
+  assert.deepEqual(blockModel(context([RTX3090, RTX4070]), choices).map(said).slice(0, 2), [
+    'Génération: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux | Processeur[g]',
+    'LLM local: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux | Processeur {shared}',
+  ]);
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), choices), ['RTX 3090']);
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), gpuChoices({ generation: 'all' })), ['RTX 4070 SUPER']);
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070])), []);
+  assert.deepEqual(sharedCards(context([RTX3090, RTX4070], { place: 'cloud' }), choices), []);
+  assert.match(shareTip(['RTX 3090 #1', 'RTX 3090 #2']), /partagent les cartes RTX 3090 #1 et RTX 3090 #2\./);
+});
+
+test('a card the generation cannot use, a card chosen that is no longer there: greyed, each with its reason', () => {
+  const old = blockModel(context([RTX4070, GTX1080]));
+  assert.deepEqual(old.map(said).slice(0, 2), [
+    'Génération: Automatique[x] | RTX 4070 SUPER[a] | GTX 1080 Ti[g] | Les deux[g] | Processeur[g]',
+    'LLM local: Automatique[x] | RTX 4070 SUPER | GTX 1080 Ti[a] | Les deux | Processeur',
+  ]);
+  assert.equal(old[0].segments[2].reason, REASONS.generationCard);
+  assert.equal(old[0].segments[3].reason, REASONS.oneForGeneration);
+  // The RTX 3090 chosen for the generation, gone: still named on every line, greyed, chosen on its own; Moodix does as
+  // in Automatique meanwhile, and shows what it takes.
+  const gone = blockModel(context([RTX4070]), { generation: 'GPU-3090', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 1 } } });
+  assert.deepEqual(gone.map(said), [
+    'Génération: Automatique | RTX 4070 SUPER[a] | RTX 3090[x][g] | Les deux[g] | Processeur[g]',
+    'LLM local: Automatique[x] | RTX 4070 SUPER[a] | RTX 3090[g] | Les deux[g] | Processeur {shared}',
+    'Dictée: Automatique[x] | RTX 4070 SUPER | RTX 3090[g] | Les deux[g] | Processeur[a]',
+  ]);
+  assert.deepEqual([gone[0].segments[2].sub, gone[0].segments[2].reason], ['non détectée', REASONS.missing]);
+  // The dictation without a llama.cpp made for a card: its cards greyed with what its page says.
+  const dictation = blockModel(context([RTX3090], local(), { place: 'cpu', card: { available: false, reason: 'Installez-la.' } }))[2];
+  assert.equal(dictation.segments[1].reason, 'Installez-la.');
+});
+
+/** A page of a few elements, enough for the block. */
+class Element {
+  constructor(tag = 'div', className = '', text = '') {
+    Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, dataset: {}, hidden: false });
+    const marks = (this.marks = new Set(String(className).split(' ').filter(Boolean)));
+    this.classList = { toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)), contains: name => marks.has(name) };
+    this.style = { setProperty: (name, value) => (this.style[name] = value) };
+    this.listeners = {};
+  }
+  append(...items) {
+    this.children.push(...items);
+  }
+  replaceChildren(...items) {
+    this.children = items;
+  }
+  setAttribute(name, value) {
+    this.attributes[name] = String(value);
+  }
+  getAttribute(name) {
+    return this.attributes[name] ?? null;
+  }
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+}
+
+test('the block on the page: three lines, a choice kept at once with the preferences, a greyed segment does nothing', async () => {
+  const box = new Element('div', 'gpu-rows'),
+    sent = [],
+    told = [];
+  const ui = setupGraphicsCards({
+    $: id => (id === 'gpu-rows' ? box : null),
+    node: (...args) => new Element(...args),
+    icon: name => new Element('svg', 'icon-' + name),
+    api: async (route, body) => (sent.push([route, body]), Response.json({ preferences: { saveHistory: true, gpus: body.gpus } })),
+    onChange: () => told.push('changed'),
+  });
+  ui.load(undefined);
+  ui.show(context([RTX3090, RTX4070]));
+  assert.equal(box.children.length, 3);
+  const line = row => box.children.find(item => item.dataset.row === row),
+    buttons = row => line(row).children[1].children,
+    button = (row, value) => buttons(row).find(item => item.dataset.value === value);
+  assert.deepEqual(box.children.map(item => item.children[0].children[0].textContent), ['Génération', 'LLM local', 'Dictée']);
+  const group = line('llm').children[1];
+  assert.deepEqual([group.attributes.role, group.attributes['aria-labelledby'], group.style['--gpu-count']], [
+    'radiogroup',
+    'gpu-name-llm',
+    '5',
+  ]);
+  assert.deepEqual(
+    buttons('generation').map(item => [item.attributes.role, item.attributes['aria-checked']]),
+    [
+      ['radio', 'true'],
+      ['radio', 'false'],
+      ['radio', 'false'],
+      ['radio', 'false'],
+      ['radio', 'false'],
+    ],
+  );
+  assert.equal(button('generation', 'GPU-3090').attributes['aria-label'], 'RTX 3090, 24 Go, pris en Automatique');
+  assert.equal(button('generation', 'GPU-3090').dataset.tip, AUTO_TIP);
+  assert.ok(button('generation', 'GPU-3090').classList.contains('is-auto'));
+  // Processeur cannot generate: greyed, said why, and a click does nothing.
+  const cpu = button('generation', 'cpu');
+  assert.deepEqual([cpu.attributes['aria-disabled'], cpu.dataset.tip], ['true', REASONS.generationCpu]);
+  cpu.onclick();
+  assert.deepEqual([told, ui.dirty()], [[], false]);
+  // The LLM on the RTX 3090: chosen, kept with the name of the card, and the sign of sharing beside its name.
+  button('llm', 'GPU-3090').onclick();
+  assert.deepEqual(told, ['changed']);
+  assert.equal(ui.dirty(), true);
+  assert.equal(button('llm', 'GPU-3090').attributes['aria-checked'], 'true');
+  const sign = line('llm').children[0].children[1];
+  assert.deepEqual([sign.hidden, sign.dataset.kind, sign.attributes.role], [false, 'shared', 'img']);
+  assert.equal(sign.children[0].className, 'icon-shared');
+  await ui.save();
+  assert.deepEqual(sent, [
+    ['preferences', { gpus: { generation: 'auto', llm: 'GPU-3090', dictation: 'auto', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24576 * MIB } } } }],
+  ]);
+  assert.equal(ui.dirty(), false);
+  // The LLM in the cloud: its line out of reach, the choice kept; back here, it is shown again as it was.
+  const before = box.children[0];
+  ui.show({ llm: { place: 'cloud' } });
+  assert.equal(box.children[0], before, 'the same segments: only their states change');
+  assert.equal(button('llm', 'GPU-3090').attributes['aria-disabled'], 'true');
+  assert.equal(button('llm', 'GPU-3090').attributes['aria-checked'], 'true');
+  assert.deepEqual([sign.dataset.kind, sign.children[0].className], ['cloud', 'icon-cloud']);
+  ui.show({ llm: local() });
+  assert.equal(button('llm', 'GPU-3090').attributes['aria-disabled'], undefined);
+  // A save refused: what is kept shown again.
+  button('llm', 'auto').onclick();
+  ui.revert();
+  assert.equal(button('llm', 'GPU-3090').attributes['aria-checked'], 'true');
+  // A third card: the lines made again, « Toutes ».
+  ui.show({ cards: namedCards([RTX4090, RTX3090, RTX4070]) });
+  assert.notEqual(box.children[0], before);
+  assert.equal(button('generation', 'all').children[0].textContent, 'Toutes');
+});
+
+test('the choices travel with the preferences, kept as they are valid, read back after a restart', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'moodix-gpus-'));
+  let app;
+  try {
+    app = await createApplication({ port: 0, dataDir });
+    let initial = await (await fetch(`${app.url}/api/bootstrap`)).json();
+    assert.equal(initial.preferences.gpus, undefined, 'nothing chosen: nothing written');
+    const keep = gpus =>
+      fetch(`${app.url}/api/preferences`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${initial.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gpus }),
+      });
+    for (const invalid of [null, [], 'auto']) assert.equal((await keep(invalid)).status, 400);
+    const answer = await keep({ generation: 'GPU-3090', llm: 'n’importe quoi', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24 } } });
+    assert.equal(answer.status, 200);
+    const kept = { generation: 'GPU-3090', llm: 'auto', dictation: 'auto', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 24 } } };
+    assert.deepEqual((await answer.json()).preferences.gpus, kept);
+    assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'preferences.json'), 'utf8')).gpus, kept);
+    await app.close();
+    app = await createApplication({ port: 0, dataDir });
+    initial = await (await fetch(`${app.url}/api/bootstrap`)).json();
+    assert.deepEqual(initial.preferences.gpus, kept);
+  } finally {
+    await app?.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

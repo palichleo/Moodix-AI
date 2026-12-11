@@ -30966,3 +30966,95 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     animation: none;
   }
 }
+
+/* (Cartes graphiques, maquette V3 et prompt de Léo du 11/12) Paramètres › Application, au-dessus de « Ordinateur et
+   moteurs » : trois lignes, toujours là, quel que soit le nombre de cartes. Sur chacune, des segments de même largeur,
+   sans piste ni bord : « Automatique », une carte par segment (son nom, sa mémoire dessous), « Les deux », Processeur.
+   Le choix fait a le fond clair des segments ; ce que Moodix prend en Automatique, un fond plus discret ; ce qui ne se
+   choisit pas est grisé, sa raison en bulle. Le signe de partage (ou le nuage du LLM cloud) suit le nom de la ligne. */
+#settings .gpu-row {
+  gap: 16px;
+  padding: 3px 0;
+}
+#settings .gpu-row-name {
+  flex: 0 0 112px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+#settings .gpu-note {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--text-3);
+  cursor: default;
+}
+#settings .gpu-note[hidden] {
+  display: none;
+}
+#settings .gpu-note svg {
+  width: 15px;
+  height: 15px;
+}
+#settings .gpu-note:is(:hover, :focus-visible) {
+  color: var(--text-1);
+}
+#settings .gpu-choices {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(var(--gpu-count, 5), minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  background: none;
+}
+#settings .gpu-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  color: var(--text-2);
+}
+#settings .gpu-choice > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .gpu-choice-name {
+  font: 400 14px/1.15 var(--font-ui);
+}
+#settings .gpu-choice-sub {
+  color: var(--text-3);
+  font: 400 12px/1.15 var(--font-ui);
+}
+#settings .gpu-choice:hover {
+  color: var(--text-1);
+}
+#settings .gpu-choice.is-auto {
+  background: color-mix(in srgb, var(--ivory) 5%, transparent);
+}
+#settings .gpu-choice[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.1);
+  color: var(--text-1);
+}
+#settings .gpu-choice[aria-disabled='true'] {
+  opacity: 0.38;
+  cursor: default;
+}
+#settings .gpu-choice[aria-disabled='true']:hover {
+  color: var(--text-2);
+}
+@media (max-height: 760px) {
+  #settings .gpu-choice {
+    height: 34px;
+  }
+}

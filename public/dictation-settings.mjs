@@ -88,7 +88,8 @@ export function setupDictationSettings({
     trial = null,
     said = '';
   const section = $('dictation-settings');
-  if (!section) return { load: async () => {}, draft: () => null, dirty: () => false, save: async () => {}, revert() {}, close() {} };
+  if (!section)
+    return { load: async () => {}, draft: () => null, where: () => null, dirty: () => false, save: async () => {}, revert() {}, close() {} };
 
   const readMic = () => {
     try {
@@ -373,6 +374,11 @@ export function setupDictationSettings({
     load,
     /** What it holds in hand (the tests read it); null before it is read. */
     draft: () => (current ? { ...current, mic } : null),
+    /**
+     * (Cartes graphiques) Where the dictation runs, as its page sets it, and whether a card can take it (a llama.cpp
+     * made for one): null before it is read. Read by Application › Cartes graphiques, which changes nothing of it.
+     */
+    where: () => (current && status ? { place: current.place, card: status.card ?? null } : null),
     dirty: () => Boolean(current && saved && (!same(current, saved) || mic !== savedMic)),
     async save() {
       if (!current || !saved) return;

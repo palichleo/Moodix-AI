@@ -48,6 +48,8 @@ import { DONE_MS, TIP, TIP_KEY, dictatedText, lookedWords, markTakes, pillView, 
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
+import { setupGraphicsCards } from './graphics-cards-ui.mjs';
+import { namedCards } from './graphics-cards.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
@@ -1675,6 +1677,9 @@ function updateControls() {
     state.studio?.busyChanged?.();
     syncMiniature();
   }
+  // (Cartes graphiques) The LLM in use changed place (a service chosen, back here, « Où il tourne »): the block follows.
+  // Never locked by a work under way (the prompt of 11/12, §9).
+  state.paintGraphicsCards?.();
 }
 // What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its switches, kept as they
 // change, and its folders, kept once their field is left (0.6.800).
@@ -3092,7 +3097,7 @@ function openSettings() {
   // (0.6.800) What the settings were still keeping when they closed is kept first: read before, they would show
   // what it was about to replace.
   const kept = settingsAutosave.flush();
-  void kept.then(() => dictationUI.load());
+  void kept.then(() => dictationUI.load()).then(() => state.paintGraphicsCards?.());
   // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
   void state.llmAdd?.load();
   Promise.all([
@@ -3113,6 +3118,8 @@ function openSettings() {
         const historyChanged = state.saveHistory !== initial.preferences.saveHistory;
         state.saveHistory = initial.preferences.saveHistory;
         if (historyChanged) void refreshHistory().catch(error => notice(error.message));
+        // Read after what was still being kept (kept, above): what the server holds now.
+        graphicsUI.load(initial.preferences.gpus);
       }
       $('engine-path').value = state.config.enginePath || '';
       tokenControls.setValues(state.config);
@@ -3120,6 +3127,7 @@ function openSettings() {
       // What the fields of the generation hold now is what is kept (the part « generation » compares to it).
       state.generationKept = JSON.stringify(workflowsUI.values());
       state.settingsReady = true;
+      state.paintGraphicsCards?.();
       settingsSearch.refresh();
     })
     .catch(error => {
@@ -6186,6 +6194,8 @@ const settingsTabs = setupSettingsTabs({
     if (name === 'application' && $('settings').open) {
       void checkComponents();
       void loadSystemInfo();
+      // (Cartes graphiques) What another tab changed meanwhile (« Où » of the dictation, the LLM chosen).
+      state.paintGraphicsCards?.();
     }
   },
   // A tab chosen while searching: the search is left for it.
@@ -6230,6 +6240,7 @@ async function loadSystemInfo() {
   try {
     state.systemInfo = await (await api('system?brief=1')).json();
     showEngines();
+    state.paintGraphicsCards?.();
   } catch {
     /* Said again at the next opening. */
   }
@@ -6626,6 +6637,30 @@ const dictationUI = setupDictationSettings({
   onChange: () => void settingsAutosave.schedule('dictation'),
 });
 $('settings').addEventListener('close', () => dictationUI.close());
+// Paramètres › Application › Cartes graphiques (graphics-cards-ui.mjs): kept with the preferences at each choice.
+const graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
+/**
+ * What the block of the cards shows depends on: the cards read (/api/system, once a session of the settings), where
+ * the LLM in use runs (a service, a server at an address, or here with its « Où il tourne »), where the dictation runs
+ * (« Où » of its page). Drawn again with them, while the settings are open.
+ */
+function paintGraphicsCards() {
+  if (!$('settings')?.open) return;
+  const remote = state.status?.remote,
+    active = (state.detectedModels || []).find(item => item.id === $('detected-model')?.value),
+    facts = active ? state.llmFacts?.[llmServerId(active)] : null;
+  graphicsUI.show({
+    cards: namedCards(state.systemInfo?.gpus),
+    llm: {
+      place: remote ? (remote.leaves === false ? 'address' : 'cloud') : 'local',
+      gpuLayers: Number.isInteger(state.config?.gpuLayers) ? state.config.gpuLayers : 999,
+      need: Number(facts?.bytes) || 0,
+    },
+    dictation: dictationUI.where(),
+  });
+}
+// Asked through the state, as the Studio is: from here on, and never by a piece of the page that runs without it.
+state.paintGraphicsCards = paintGraphicsCards;
 const studioUI = setupStudio({
   api,
   node,
@@ -6954,6 +6989,12 @@ settingsAutosave.part('dictation', {
   dirty: () => dictationUI.dirty(),
   save: () => dictationUI.save(),
   revert: () => dictationUI.revert(),
+});
+// Where each engine runs (Application › Cartes graphiques), with the other preferences: kept during a creation too.
+settingsAutosave.part('gpus', {
+  dirty: () => graphicsUI.dirty(),
+  save: () => graphicsUI.save(),
+  revert: () => graphicsUI.revert(),
 });
 // The fields kept when they are left and at Entrée; the field in hand when the settings close. (The switches and the
 // folders of the generation: GENERATION_SWITCHES and GENERATION_FOLDERS, beside updateControls.)

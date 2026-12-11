@@ -55,6 +55,7 @@ import { Gallery } from './lib/gallery.mjs';
 import { Thumbnails, thumbnailColors } from './lib/thumbnails.mjs';
 import { ToolRuntime, chatImageUrls, collectToolCalls, firstWholeCall, unreadAnswer } from './lib/tool-runtime.mjs';
 import { roomSettings } from './public/room.mjs';
+import { gpuChoices } from './public/graphics-cards.mjs';
 import { WATERMARKS, watermarkSetting } from './public/watermark.mjs';
 import { nativeFields, uniqueCallIds } from './lib/native-messages.mjs';
 import { readSSE } from './public/stream.mjs';
@@ -153,6 +154,9 @@ const staticFiles = new Map([
   ['/llm-add.mjs', ['llm-add.mjs', 'text/javascript; charset=utf-8']],
   ['/room-pieces.mjs', ['room-pieces.mjs', 'text/javascript; charset=utf-8']],
   ['/computer-live.mjs', ['computer-live.mjs', 'text/javascript; charset=utf-8']],
+  // Paramètres › Application › Cartes graphiques: the reckoning, and the block on the page.
+  ['/graphics-cards.mjs', ['graphics-cards.mjs', 'text/javascript; charset=utf-8']],
+  ['/graphics-cards-ui.mjs', ['graphics-cards-ui.mjs', 'text/javascript; charset=utf-8']],
   ['/watermark.mjs', ['watermark.mjs', 'text/javascript; charset=utf-8']],
   ['/help-tips.mjs', ['help-tips.mjs', 'text/javascript; charset=utf-8']],
   ['/generation-ui.mjs', ['generation-ui.mjs', 'text/javascript; charset=utf-8']],
@@ -517,6 +521,9 @@ export async function createApplication({
     if (WATERMARKS.includes(saved?.watermark)) preferences.watermark = saved.watermark;
     // (0.6.591) The first launch: under way (« open », its page shown until « Commencer »), or ended (« done »).
     if (SETUP_STATES.includes(saved?.setup)) preferences.setup = saved.setup;
+    // (Cartes graphiques) Where each engine runs, chosen in Paramètres › Application: read back as it is kept. No
+    // engine reads it yet.
+    if (saved?.gpus !== undefined) preferences.gpus = gpuChoices(saved.gpus);
   } catch {
     /* Missing or damaged preferences use the default appearance. */
   }
@@ -3656,9 +3663,16 @@ export async function createApplication({
           typeof body !== 'object' ||
           Array.isArray(body) ||
           !Object.keys(body).length ||
-          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark', 'setup'].includes(key))
+          Object.keys(body).some(key => !['saveHistory', 'room', 'watermark', 'setup', 'gpus'].includes(key))
         )
           throw problem('Préférences invalides.');
+        // (Cartes graphiques) What is valid of the choices, the rest in Automatique. Kept during a creation too: the
+        // block is never locked (the prompt of 11/12, §9), and nothing reads it yet.
+        if ('gpus' in body) {
+          if (!body.gpus || typeof body.gpus !== 'object' || Array.isArray(body.gpus))
+            throw problem('Choix des cartes graphiques invalides.');
+          body.gpus = gpuChoices(body.gpus);
+        }
         if ('saveHistory' in body && typeof body.saveHistory !== 'boolean')
           throw problem('Choix d’historique invalide.');
         // Fond, éclairage, grain (Paramètres › Interface): what is valid of it, the rest by default.
