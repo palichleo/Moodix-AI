@@ -31115,3 +31115,42 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     height: 30px;
   }
 }
+
+/* (Dernière passe sur l'air, 11/12 : « pas assez aérien ») Sur une fenêtre haute, les Paramètres grandissent (jusqu'à
+   940 px, 40 px de marge au moins en haut et en bas) et la hauteur gagnée va à l'air, sans palier : `--set-air`, l'air
+   au-dessus et au-dessous d'un contrôle dans sa ligne, suit la hauteur de la fenêtre, 6 px jusqu'à 876 px de haut, 10 px
+   à 1020. Il aère aussi les lignes des cartes graphiques et l'écart entre une carte et le titre de la section suivante.
+   Sous 876 px de haut, rien ne change. Les textes, les boutons et les segments gardent leur taille. */
+#settings {
+  --set-air: clamp(6px, calc(2.8dvh - 18.5px), 10px);
+  --set-group: calc(16px + 2 * (var(--set-air) - 6px));
+  height: min(940px, max(min(796px, calc(100dvh - 32px)), calc(100dvh - 80px)));
+}
+@media (max-height: 760px) {
+  #settings {
+    --set-group: 8px;
+    height: min(796px, calc(100dvh - 16px));
+  }
+}
+#settings .settings-card .settings-row:not(.grain-settings-rows > .settings-row):has(button.secondary, button.settings-small-accent) {
+  min-height: max(var(--set-row), calc(var(--set-ctl) + 2 * var(--set-air) + 1px));
+}
+#settings .settings-card .settings-row:not(.grain-settings-rows > .settings-row):has(button.llm-edit) {
+  min-height: max(var(--set-row), calc(34px + 2 * var(--set-air) + 1px));
+}
+#settings .settings-card .settings-row:not(.grain-settings-rows > .settings-row):has(.settings-segments:not(.gpu-choices)) {
+  min-height: max(var(--set-row), calc(36px + 2 * var(--set-air) + 1px));
+}
+#settings .settings-card .settings-row:has(input:not([type='hidden'], [type='checkbox'], [type='range'], #gpu-layers)) {
+  min-height: max(var(--set-row), 44px, calc(var(--set-ctl) + 2 * var(--set-air) + 1px), calc(30px + 2 * var(--set-air) + 2px));
+}
+#settings .settings-card .settings-row:has(.glass-select) {
+  min-height: max(var(--set-row), calc(38px + 2 * var(--set-air) + 1px));
+}
+#settings .gpu-row {
+  padding: var(--set-air) 0;
+}
+/* Le grain d'Interface : ses lignes de toujours tant que la fenêtre est basse, de l'air en plus quand elle grandit. */
+#settings .settings-card .grain-settings-rows > .settings-row {
+  min-height: calc(var(--set-row) + 2 * (var(--set-air) - 6px));
+}
