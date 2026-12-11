@@ -2140,6 +2140,11 @@ export function setupNativeWorkflows(options) {
     requestBack,
     isEditing: () => draft !== null,
     editorDirty,
+    /**
+     * (Cartes graphiques) The table of the usages as the last reading of the settings gave it (GET /api/capabilities,
+     * read at each opening): which model each usage takes by default, local or cloud. Null before it is read.
+     */
+    capabilities: () => modelsUI.tableData() ?? null,
     /** (0.6.102) Whether a workflow was saved, set back, deleted or shown again since the last call. */
     /**
      * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Modèles cloud » (the

@@ -41,7 +41,25 @@ export const REASONS = Object.freeze({
   cloud: 'Moodix AI passe par un LLM cloud : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
   address:
     'Moodix AI passe par un serveur à une adresse, qui choisit lui-même où il tourne. Votre choix est gardé pour le retour à un LLM local.',
+  generationCloud:
+    'Vos créations passent par défaut par des modèles cloud, qui ne prennent aucune carte : aucune ne leur est réservée. Ce réglage vaut pour un modèle de cet ordinateur choisi pour une création.',
 });
+
+/**
+ * (Léo, 11/12: « les modèles cloud de génération sont aussi possibles ») Where the generation runs by default, from the
+ * table of the usages (GET /api/capabilities, lib/model-director.mjs): 'cloud' when no usage takes a model of this
+ * computer by default, or when no model of this computer is ready; else 'local'. Not read yet (null): 'local', as
+ * before. There is no single model of generation: each creation takes its own, local and cloud side by side.
+ */
+export function generationPlace(table) {
+  const usages = Array.isArray(table?.usages) ? table.usages : null,
+    models = Array.isArray(table?.models) ? table.models : [];
+  if (!usages?.length) return 'local';
+  const where = id => models.find(model => model?.id === id)?.where,
+    localDefault = usages.some(usage => usage?.default?.id && where(usage.default.id) === 'local'),
+    localReady = models.some(model => model?.where === 'local' && model.ready === true);
+  return localDefault && localReady ? 'local' : 'cloud';
+}
 /** The bubble of the segment Moodix takes by itself. */
 export const AUTO_TIP = 'Ce que Moodix prend en Automatique.';
 
@@ -133,6 +151,9 @@ const bySize = (a, b) => a.memory - b.memory;
  *   of the LLM (`need`, its files in bytes) is unknown: the smallest. Never a figure in gigabytes written here.
  * - the LLM in the cloud, behind a server at an address, or on the processor: every card that can generate goes to
  *   the generation, none stays kept for it.
+ * - the generation in the cloud by default (generationPlace): no card is kept for it; the LLM takes every card
+ *   (Léo, 11/12: « il prend les 2, sauf s'il en a besoin que d'une »), or the largest alone when its files are known
+ *   to fit on it.
  * - one card: it, for both.
  * - the dictation: as today (« Où » of its page): the processor, or the cards llama.cpp sees, without a choice of one
  *   (no --device given: it spreads over all of them).
@@ -145,13 +166,18 @@ export function automatic(context) {
     llm = context.llm ?? {},
     llmHere = (llm.place ?? 'local') === 'local',
     llmOnCard = llmHere && Number(llm.gpuLayers ?? 999) !== 0 && llmCards.length > 0,
+    generationHere = (context.generation?.place ?? 'local') === 'local',
     largest = [...generationCards].sort((a, b) => b.memory - a.memory)[0];
-  let generation = !generationCards.length ? [CPU] : !llmOnCard ? ids(generationCards) : [largest.id];
+  let generation = !generationHere ? [] : !generationCards.length ? [CPU] : !llmOnCard ? ids(generationCards) : [largest.id];
   let llmTaken = [];
   if (!llmHere) llmTaken = [];
   else if (!llmOnCard) llmTaken = [CPU];
   else if (llmCards.length === 1) llmTaken = ids(llmCards);
-  else {
+  else if (!generationHere) {
+    const need = Number(llm.need) || 0,
+      biggest = [...llmCards].sort((a, b) => b.memory - a.memory)[0];
+    llmTaken = need && need <= biggest.memory ? [biggest.id] : ids(llmCards);
+  } else {
     const need = Number(llm.need) || 0,
       holds = card => !need || card.memory >= need,
       others = llmCards.filter(card => !generation.includes(card.id)).sort(bySize),
@@ -202,7 +228,7 @@ export function sharedCards(context, choices = gpuChoices()) {
 /** The bubble of the sign of sharing. */
 export function shareTip(names) {
   const said = names.length > 1 ? `les cartes ${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : `la ${names[0]}`;
-  return `La génération et le LLM partagent ${said}. Pendant une création, Moodix AI s’arrête, puis revient une fois la création finie.`;
+  return `La génération et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient une fois la création finie.`;
 }
 
 /** The cards detected, then those chosen on a line that are no longer there (named as they were). */
@@ -221,11 +247,12 @@ function withMissing(context, choices) {
 /**
  * What the block shows, line by line: its name, its segments (value, label, the small line of a card, whether it is
  * chosen, whether Moodix takes it in Automatique, why it cannot be chosen) and the sign beside its name, if any
- * (`shared`: the generation and the LLM on one card; `cloud`, `address`: the LLM runs elsewhere). Every line has the
- * same segments in the same order, whatever can be chosen on it.
+ * (`shared`: the generation and the LLM on one card; `cloud`, `address`: the LLM runs elsewhere; `cloud` on the line
+ * of the generation: its models by default are cloud ones, its choices stay in reach). Every line has the same
+ * segments in the same order, whatever can be chosen on it.
  *
  * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, need },
- * dictation: { place: 'cpu' | 'gpu', card: { available, reason } } }.
+ * dictation: { place: 'cpu' | 'gpu', card: { available, reason } }, generation: { place: generationPlace(…) } }.
  */
 export function blockModel(context, choices = gpuChoices()) {
   const given = { cards: [], ...context },
@@ -258,7 +285,11 @@ export function blockModel(context, choices = gpuChoices()) {
         reason: choiceReason(row, segment.value, given, cardsOf),
       }));
     const note =
-      row !== 'llm'
+      row === 'generation'
+        ? (given.generation?.place ?? 'local') === 'local'
+          ? null
+          : { kind: 'cloud', tip: REASONS.generationCloud }
+        : row !== 'llm'
         ? null
         : place !== 'local'
           ? { kind: place, tip: place === 'cloud' ? REASONS.cloud : REASONS.address }

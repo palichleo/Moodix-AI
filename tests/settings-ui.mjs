@@ -218,6 +218,7 @@ async function settingsUI({
     // Application › Cartes graphiques: no card here, nothing kept of its own (tests/graphics-cards.mjs).
     setupGraphicsCards: () => ({ load() {}, show() {}, dirty: () => false, save: async () => null, revert() {} }),
     namedCards: () => [],
+    generationPlace: () => 'local',
     // (0.6.800) The settings save themselves: the real queue and the real watch of their fields.
     setupSettingsGuard,
     setupSettingsAutosave,

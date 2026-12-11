@@ -83,9 +83,9 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
     for (const row of model) {
       const { sign, buttons } = lines.get(row.id) ?? {};
       if (!sign) continue;
-      // The sign beside the name « LLM » (Léo, 11/12: the line is « LLM » in every case): two rings for the card
-      // shared with the generation, the cloud when the LLM in use goes through a service, the globe for a server at
-      // an address.
+      // The sign beside the name of the line (Léo, 11/12: the line is « LLM » in every case): two rings for the card
+      // shared with the generation, the cloud when the LLM in use goes through a service (or, on « Génération », when
+      // its models by default are cloud ones), the globe for a server at an address.
       sign.hidden = !row.note;
       sign.dataset.kind = row.note?.kind ?? '';
       if (row.note) {

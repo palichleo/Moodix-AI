@@ -49,7 +49,7 @@ import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversati
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
-import { namedCards } from './graphics-cards.mjs';
+import { generationPlace, namedCards } from './graphics-cards.mjs';
 import { FILM_SAID, filmOf, filmProposed, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls, dismissSettingsOnOutsideClick } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
@@ -6642,7 +6642,8 @@ const graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void
 /**
  * What the block of the cards shows depends on: the cards read (/api/system, once a session of the settings), where
  * the LLM in use runs (a service, a server at an address, or here with its « Où il tourne »), where the dictation runs
- * (« Où » of its page). Drawn again with them, while the settings are open.
+ * (« Où » of its page), and whether the generation runs here by default (the table of the usages the settings read at
+ * their opening, Paramètres › Modèles). Drawn again with them, while the settings are open.
  */
 function paintGraphicsCards() {
   if (!$('settings')?.open) return;
@@ -6657,6 +6658,7 @@ function paintGraphicsCards() {
       need: Number(facts?.bytes) || 0,
     },
     dictation: dictationUI.where(),
+    generation: { place: generationPlace(workflowsUI.capabilities?.()) },
   });
 }
 // Asked through the state, as the Studio is: from here on, and never by a piece of the page that runs without it.

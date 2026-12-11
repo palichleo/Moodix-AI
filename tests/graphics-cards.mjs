@@ -9,6 +9,7 @@ import {
   automatic,
   blockModel,
   cardSize,
+  generationPlace,
   gpuChoices,
   namedCards,
   shareTip,
@@ -149,7 +150,7 @@ test('one card: the same three lines, « Les deux » greyed with its reason, the
   ]);
   assert.equal(rows[0].segments.find(item => item.value === 'all').reason, REASONS.oneCard);
   assert.equal(rows[1].note.tip, shareTip(['RTX 4070 SUPER']));
-  assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création, Moodix AI s’arrête, puis revient/);
+  assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient/);
   // No card at all: the lines are there all the same.
   assert.deepEqual(blockModel(context([])).map(row => row.segments.map(item => item.value).join(' ')), [
     'auto all cpu',
@@ -207,6 +208,40 @@ test('a card the generation cannot use, a card chosen that is no longer there: g
   // The dictation without a llama.cpp made for a card: its cards greyed with what its page says.
   const dictation = blockModel(context([RTX3090], local(), { place: 'cpu', card: { available: false, reason: 'Installez-la.' } }))[2];
   assert.equal(dictation.segments[1].reason, 'Installez-la.');
+});
+
+test('(Léo, 11/12) the generation in the cloud by default: no card kept for it, the LLM takes both (one if it fits), a cloud on its line', () => {
+  const table = (defaults, ready = true) => ({
+    usages: Object.entries(defaults).map(([id, model]) => ({ id, default: { id: model } })),
+    models: [
+      { id: 'krea2', where: 'local', ready },
+      { id: 'seedance', where: 'cloud', ready: true },
+    ],
+  });
+  assert.equal(generationPlace(null), 'local', 'not read yet: as before');
+  assert.equal(generationPlace(table({ image: 'krea2', video: 'seedance' })), 'local');
+  assert.equal(generationPlace(table({ image: 'seedance', video: 'seedance' })), 'cloud');
+  // A local model by default whose files are not here: nothing runs on a card.
+  assert.equal(generationPlace(table({ image: 'krea2', video: 'seedance' }, false)), 'cloud');
+  const cloudy = { ...context([RTX3090, RTX4070]), generation: { place: 'cloud' } };
+  // « Il prend les 2 » : its size unknown, or larger than any card alone.
+  assert.deepEqual(automatic(cloudy), { generation: [], llm: ['GPU-3090', 'GPU-4070'], dictation: ['cpu'] });
+  assert.deepEqual(automatic({ ...cloudy, llm: local(999, 30 * 1024 * MIB) }).llm, ['GPU-3090', 'GPU-4070']);
+  // « Sauf s'il en a besoin que d'une » : its files fit on one card, the largest of those.
+  assert.deepEqual(automatic({ ...cloudy, llm: local(999, 8 * 1024 * MIB) }).llm, ['GPU-3090']);
+  assert.deepEqual(automatic({ ...cloudy, cards: namedCards([RTX4070, RTX3090, RTX4090]), llm: local(999, 20 * 1024 * MIB) }).llm, ['GPU-3090']);
+  const rows = blockModel(cloudy);
+  assert.deepEqual(rows.map(said).slice(0, 2), [
+    'Génération: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux | Processeur[g] {cloud}',
+    'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[a] | Processeur',
+  ]);
+  assert.equal(rows[0].note.tip, REASONS.generationCloud);
+  // Still set by hand (a local model chosen for a creation): kept, and the sign of sharing when it meets the LLM.
+  assert.deepEqual(blockModel(cloudy, { generation: 'GPU-3090' }).map(said).slice(0, 2), [
+    'Génération: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux | Processeur[g] {cloud}',
+    'LLM: Automatique[x] | RTX 3090 | RTX 4070 SUPER | Les deux[a] | Processeur {shared}',
+  ]);
+  assert.match(shareTip(['RTX 3090']), /Pendant une création sur cet ordinateur, Moodix AI s’arrête/);
 });
 
 /** A page of a few elements, enough for the block. */
