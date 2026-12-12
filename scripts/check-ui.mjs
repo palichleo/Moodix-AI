@@ -1855,7 +1855,6 @@ try {
       js(`${card()}.querySelector('video').paused === true && !${card()}.querySelector('video').controls`), { within: 5000 });
     // (0.6.568) A click anywhere on the card of a clip leads to the Studio, its take on the screen.
     await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
-    await run('Chat depuis le Studio (clips)', () => click('#chat-open'), view('chat'), { soon: true });
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     // (0.6.830, « je ne veux plus ça en bas à gauche […] un bouton play au milieu […] pas trop gros ») A clip in the
@@ -2317,7 +2316,6 @@ try {
         document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
     // Every filter back (« Tout remettre »).
     await click('#library-reset:not([hidden])');
-    await run('Chat après la recherche', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.598) The sheet of the Archives with many takes: 400 images of a conversation of their own, one picture drawn
@@ -3774,7 +3772,6 @@ try {
       { within: 3000 },
     );
     await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-    await run('Chat après la planche', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.610) The panel of a take with many pieces: a take made from a start image, an end image and five subjects,
@@ -4101,7 +4098,6 @@ try {
     );
     await screen(1280, 720);
     await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-    await run('Chat après les pièces', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.614, étape 5 of the window of a take) Every kind of take in one conversation, opened from the Archives: a
@@ -4402,10 +4398,11 @@ try {
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       });
-      await run(`Échap (conversation de ${count})`, () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+      // (0.6.883) Closed without a step of its own: « Échap (chaque sorte de prise) » checks that key on this window.
+      await key('Escape', 'Escape', 27);
+      await until(noDialog, 2000);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-    await run('Chat après chaque sorte de prise', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
@@ -9837,8 +9834,6 @@ try {
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])')
       && !document.getElementById('conversation-title').hidden
       && document.getElementById('thread-project-name').textContent === 'Sans projet'`), { soon: true });
-  await run('Archives, de nouveau', () => click('#library-open'), view('library'), { soon: true });
-  await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes
   // to the Bobine at once: a new bobine, its three plans laid in takes lit by Moodix AI, what it said of it over the
   // field, « ‹ Chat » to go back; « Créer » waits. Back in the Chat, a receipt of one line says where the bobine is
@@ -10700,7 +10695,8 @@ try {
   await clips();
   // (0.6.640) The dark glass of the Chat, in three rooms: the conversation of the clips, Envoyer, the welcome.
   await chatGlass();
-  await run('rechargement', () => send('Page.reload').then(() => wait(2000)), view('chat'));
+  // (0.6.883) No reload of its own here: the page is read again, the same way, with the clips (« rechargement avec des
+  // clips ») and just below, before the Studio of the shipped workflows.
   // The Studio with the tools of the shipped workflows (0.6.98): no block of it over the Sortie,
   // every setting in sight within reach of the pointer, the page not scrolling. In each mode, with each
   // model, as it opens and with all it may show (three LoRAs, the lyrics, « Plus de réglages »), at
