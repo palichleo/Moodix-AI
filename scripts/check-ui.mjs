@@ -3044,6 +3044,41 @@ try {
       },
       { within: 2000 },
     );
+    // (0.6.871, « ils sont pas centrés, c'est pixelisé ») The takes of the sheet on whole pixels at every width of the
+    // page, each drawing in the middle of its button, its number in the middle of its label.
+    const offMiddle = `(() => {
+      const tile = document.querySelector('#library-grid .library-tile:not(.is-bobine)'), wrong = [],
+        mid = box => [box.left + box.width / 2, box.top + box.height / 2],
+        off = (one, two) => Math.max(...mid(one).map((at, n) => Math.abs(at - mid(two)[n]))),
+        at = tile.getBoundingClientRect(), label = tile.querySelector('.library-number'), range = document.createRange();
+      if (at.left % 1 || at.top % 1) wrong.push('la planche à ' + at.left + ', ' + at.top);
+      for (const mark of tile.querySelectorAll('.library-star, .library-like, .library-dislike, .library-cast-mark')) {
+        if (!mark.getClientRects().length) continue;
+        const drawn = mark.querySelector('svg');
+        if (off(mark.getBoundingClientRect(), drawn.getBoundingClientRect()) > 0.01) wrong.push(mark.className);
+      }
+      range.selectNodeContents(label.querySelector('.library-number-text'));
+      if (Math.abs(mid(range.getBoundingClientRect())[0] - mid(label.getBoundingClientRect())[0]) > 0.3) wrong.push('numéro');
+      return innerWidth + ' px : ' + wrong.join(', ');
+    })()`;
+    await run(
+      'Archives : boutons et numéros au milieu de leur case, la planche sur des pixels entiers',
+      () => js(`${sheet}.scrollTop = 0`).then(() => true),
+      async () => {
+        const wrong = [];
+        for (const width of [1101, 1366, 1537, 1919]) {
+          await send('Emulation.setDeviceMetricsOverride', { width, height: 720, deviceScaleFactor: 1, mobile: false });
+          await wait(250);
+          const seen = await js(offMiddle);
+          if (!seen.endsWith(' : ')) wrong.push(seen);
+        }
+        await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        await wait(250);
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+      { within: 6000 },
+    );
     // (0.6.870) The conversations of a project chosen: under it, then all of them in their window, whole in the page,
     // at the right of the panel; one chosen there narrows the sheet, the window stays; Échap closes it, the focus on
     // what opened it.
@@ -3052,13 +3087,15 @@ try {
       'Archives : les conversations d’un projet, leur fenêtre entière dans la page',
       async () => {
         await click(lineOf('projects', 'inbox'));
+        await wait(300);
         return click('#library-sections .library-talks-more');
       },
       async () => {
         const seen = JSON.parse(
           await js(`(() => {
             const box = document.querySelector('.library-talks-window:popover-open');
-            if (!box) return 'null';
+            // (0.6.871) It slides in: measured once it is there.
+            if (!box || box.getAnimations().length) return 'null';
             const at = box.getBoundingClientRect(), panel = document.querySelector('.library-talks').getBoundingClientRect();
             return JSON.stringify({
               inside: at.left >= panel.right - 1 && at.top >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
@@ -3072,7 +3109,7 @@ try {
         );
         if (!seen) return false;
         talked = seen.first;
-        if (!seen.inside || !seen.focus || seen.few !== 6 || seen.all <= 7) {
+        if (!seen.inside || !seen.focus || seen.few !== 3 || seen.all <= 7) {
           problems.push([step, 'état', JSON.stringify(seen)]);
           return false;
         }

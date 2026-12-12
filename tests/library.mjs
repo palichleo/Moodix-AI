@@ -801,7 +801,8 @@ test('(0.6.870) the conversations of a project chosen: under it, a few, the othe
     ],
     f = fixture({ runs, historyItems: [...talks, ...HISTORY] });
   await f.library.show();
-  const branch = () => lines(f, 'projects').find(item => item.className === 'library-talks'),
+  // (Once made, what unfolds stays under its project, folded: none, then.)
+  const branch = () => lines(f, 'projects').find(item => item.className === 'library-talks' && !item.inert),
     said = box =>
       walk(box)
         .filter(item => item.className === 'library-choice is-talk')
@@ -819,10 +820,13 @@ test('(0.6.870) the conversations of a project chosen: under it, a few, the othe
   project(f, 'inbox').onclick();
   assert.equal(branch(), undefined);
   project(f, 'inbox').onclick();
-  // The six with the newest takes under their project, then how many others.
+  // (0.6.871) The three with the newest takes under their project, then three dots, which say how many others.
   project(f, 'p1').onclick();
-  assert.deepEqual(names(branch()), titles.slice(0, 6));
-  assert.deepEqual([said(branch())[1], more().textContent], [['Forêt brumeuse', '2', 'false'], 'Voir les 5 autres']);
+  assert.deepEqual(names(branch()), titles.slice(0, 3));
+  assert.deepEqual(
+    [said(branch())[1], more().children.length, more().textContent, more().attributes['aria-label'], more().dataset.tip],
+    [['Forêt brumeuse', '2', 'false'], 3, '', 'Voir les 8 autres', 'Voir les 8 autres'],
+  );
   assert.equal(branch().attributes['aria-label'], 'Conversations de Voyage');
   // One chosen: its takes alone, the line above says it; its project keeps its number, chosen in part.
   talk(branch(), 't2').onclick();
@@ -834,7 +838,7 @@ test('(0.6.870) the conversations of a project chosen: under it, a few, the othe
   choice(f, 'kinds', 'video').onclick();
   assert.deepEqual(said(branch()), [['Forêt brumeuse', '1', 'true']]);
   choice(f, 'kinds', 'all').onclick();
-  // Another whole project beside it: all its takes; three conversations under each then, those chosen too.
+  // Another whole project beside it: all its takes; still three conversations under each.
   project(f, 'inbox').onclick();
   assert.deepEqual([tiles(f.$('library-grid')), above()[0]], [['a2', 'b2', 'z1'], 'Sans projet, Voyage › Forêt brumeuse']);
   assert.equal(names(branch()).length, 3);
@@ -856,13 +860,13 @@ test('(0.6.870) the conversations of a project chosen: under it, a few, the othe
   talk(box(), 't11').onclick();
   assert.deepEqual([tiles(f.$('library-grid')), above()[0]], [['a2', 'b2', 'a11'], 'Voyage › Forêt brumeuse, Essai 11']);
   // Chosen, it is under its project too, at its place.
-  assert.deepEqual(names(branch()), [...titles.slice(0, 6), 'Essai 11']);
+  assert.deepEqual(names(branch()), [...titles.slice(0, 3), 'Essai 11']);
   talk(box(), 't1').onclick();
   assert.equal(above()[0], 'Voyage › 3 conversations');
   // The Archives left: it closes.
   f.library.hush();
   assert.deepEqual([box(), more().attributes['aria-expanded']], [undefined, 'false']);
-  // None left: the whole project again. A project let go takes its conversations with it.
+  // None left: the whole project again (« Essai 11 » back among the others). A project let go takes its conversations with it.
   for (const id of ['t1', 't2', 't11']) talk(branch(), id).onclick();
   assert.deepEqual([above(), project(f, 'p1').attributes['aria-checked']], [['Voyage', '12 prises'], 'true']);
   assert.equal('conversations' in f.library.filter(), false);

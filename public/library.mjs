@@ -28,7 +28,7 @@
  * any more), « ▣ 3 » at its bottom left; its number cut by « … » rather than under the star. AVIS: three lines without
  * « Tout », all lit at first, remembered. A small cursor above the sheet and Ctrl + wheel: the height of its rows.
  * (0.6.870) A project chosen in the panel unfolds its conversations under it, the newest first, a few of them: one or
- * several chosen narrow it to them; « Voir les 21 autres » opens them all, with a search, beside the panel.
+ * several chosen narrow it to them; (0.6.871) three dots under them open them all, with a search, beside the panel.
  */
 import { deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
@@ -97,12 +97,12 @@ const SECTIONS = [
 ];
 const SECTION_IDS = SECTIONS.map(section => section.id);
 /**
- * (0.6.870) The conversations shown under a project chosen: those with the newest takes, TALKS when it is the only one
- * chosen, TALKS_EACH under each of several; the others in their window (« Voir les 21 autres »). Never « Voir l'autre »
- * for one: it is shown.
+ * (0.6.870) The conversations shown under a project chosen: (0.6.871, « uniquement les 3 dernières ») the three with the
+ * newest takes; the others in their window, opened by three dots.
  */
-const TALKS = 6,
-  TALKS_EACH = 3;
+const TALKS = 3,
+  // How long they take to unfold (moodix.css, .library-talks), and a little more.
+  UNFOLD_MS = 240;
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /**
@@ -639,7 +639,10 @@ export function setupLibrary({
     // (0.6.870) What unfolds under a project low in the panel: in sight.
     if (section === 'projects' && filter.projects?.has(value)) {
       const box = branches.get(value)?.box;
-      if (box?.parentElement) box.scrollIntoView?.({ block: 'nearest' });
+      if (box?.scrollIntoView)
+        setTimeout(() => {
+          if (filter.projects?.has(value)) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, UNFOLD_MS);
     }
   }
   /** (0.6.870) The conversations chosen of a project that is not chosen any more, or that have no take left, let go. */
@@ -717,29 +720,49 @@ export function setupLibrary({
   }
   const branches = new Map();
   /**
-   * What unfolds under a project chosen: its conversations with the newest takes and those chosen, then « Voir les 21
-   * autres ». Nothing for a project with a single one: it would show the same takes.
+   * What unfolds under a project chosen: its conversations with the newest takes and those chosen, then three dots for
+   * the others. Nothing for a project with a single one: it would show the same takes. (0.6.871) Once made, it stays
+   * under its project, folded: it folds as it unfolded.
    */
   function branchOf(project, counts) {
-    if (!filter.projects?.has(project) || (talksIn.get(project)?.length ?? 0) < 2) return [];
-    const all = talksShown(project, counts);
-    if (!all.length) return [];
+    const all =
+      filter.projects?.has(project) && talksIn.get(project)?.length > 1 ? talksShown(project, counts) : [];
     let kept = branches.get(project);
+    if (kept) {
+      kept.box.classList.toggle('is-open', all.length > 0);
+      kept.box.inert = !all.length;
+    }
+    if (!all.length) {
+      // (0.6.873) Folded, its lines are no longer drawn again: none of them keeps saying « chosen » a conversation the
+      // filters let go (« Tout remettre », its project put out).
+      for (const [id, line] of kept?.lines ?? [])
+        if (!filter.conversations?.has(id)) line.button.setAttribute('aria-checked', 'false');
+      return kept ? [kept.box] : [];
+    }
     if (!kept) {
-      kept = { box: node('div', 'library-talks'), lines: new Map(), more: node('button', 'library-talks-more') };
+      kept = {
+        box: node('div', 'library-talks'),
+        list: node('div', 'library-talks-lines'),
+        lines: new Map(),
+        more: node('button', 'library-talks-more'),
+      };
+      kept.box.classList.toggle('is-open', true);
       kept.box.setAttribute('role', 'group');
+      kept.box.append(kept.list);
       kept.more.type = 'button';
+      kept.more.append(node('i'), node('i'), node('i'));
       kept.more.setAttribute('aria-haspopup', 'dialog');
       kept.more.onclick = () => (talksOpen?.project === project ? closeTalks() : openTalks(project, kept.more));
       branches.set(project, kept);
     }
     kept.box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
-    const most = filter.projects.size === 1 ? TALKS : TALKS_EACH,
-      few = all.length <= most + 1 ? all : all.filter((id, at) => at < most || filter.conversations?.has(id)),
-      left = all.length - few.length;
-    kept.more.textContent = left > 1 ? `Voir les ${left} autres` : 'Voir l’autre';
+    const few = all.filter((id, at) => at < TALKS || filter.conversations?.has(id)),
+      left = all.length - few.length,
+      said = left > 1 ? `Voir les ${left} autres` : 'Voir l’autre';
+    kept.more.setAttribute('aria-label', said);
+    kept.more.dataset.tip = said;
     kept.more.setAttribute('aria-expanded', String(talksOpen?.project === project));
-    put(kept.box, [...few.map(id => talkLine(kept.lines, id, counts)), ...(left ? [kept.more] : [])]);
+    put(kept.list, [...few.map(id => talkLine(kept.lines, id, counts)), ...(left ? [kept.more] : [])]);
     return [kept.box];
   }
   /**
@@ -760,7 +783,7 @@ export function setupLibrary({
     Object.assign(words, { type: 'search', placeholder: 'Chercher une conversation…', autocomplete: 'off' });
     words.setAttribute('aria-label', 'Chercher une conversation de ' + projectName(project));
     field.append(icon('search'), words);
-    box.append(node('h3', 'library-talks-title', projectName(project)), field, list, none);
+    box.append(field, list, none);
     talksOpen = { project, opener, box, words, list, none, lines: new Map() };
     words.oninput = () => paintTalks();
     box.addEventListener?.('keydown', event => {
@@ -773,6 +796,8 @@ export function setupLibrary({
     opener.setAttribute('aria-expanded', 'true');
     paintTalks();
     openPopup(box, opener, { beside: opener });
+    // Its height stays while its search leaves fewer lines.
+    if (box.offsetHeight) box.style.height = box.offsetHeight + 'px';
     words.focus?.();
     globalThis.document?.addEventListener?.('pointerdown', besideTalks, true);
   }

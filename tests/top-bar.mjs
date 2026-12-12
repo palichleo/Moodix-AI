@@ -155,7 +155,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // foot), the line and the sheet 32 px at its right.
   assert.match(
     css,
-    /body\[data-view='library'\] #library-view \{\n {2}overflow-y: hidden;\n {2}padding: 18px 0 0 20px;\n[^}]*display: grid;\n {2}grid-template-columns: clamp\(216px, 132px \+ 8vw, 288px\) minmax\(0, 1fr\);\n {2}grid-template-rows: auto auto minmax\(0, 1fr\);\n {2}column-gap: 32px;\n\}/,
+    /body\[data-view='library'\] #library-view \{\n {2}overflow-y: hidden;\n {2}padding: 18px 0 0 20px;\n[^}]*display: grid;\n {2}grid-template-columns: 248px minmax\(0, 1fr\);\n[^}]*grid-template-columns: round\(clamp\(216px, 132px \+ 8vw, 288px\), 1px\) minmax\(0, 1fr\);\n {2}grid-template-rows: auto auto minmax\(0, 1fr\);\n {2}column-gap: 32px;\n\}/,
   );
   // (0.6.841) No head any more (it held the pill of the conversation until 0.6.810): its first row is empty.
   assert.doesNotMatch(css + html, /library-head\b/);
@@ -210,13 +210,19 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.match(css, /\.library-chip \{[^}]*font: 400 11px\/1 var\(--font-mono\);/);
   assert.match(css, /\.library-chip\.is-empty \{\n {2}opacity: 0\.45;/);
   assert.match(css, /\.library-cover \{[^}]*width: 22px;[^}]*opacity: 0\.7;/);
-  // (0.6.870, « quand l'image elle est blanche, on les voit pas ») The marks of a take of the Archives on the dark pane
-  // of its number, wherever the picture is clear; nothing blurred behind it (thousands of takes scroll).
+  // (0.6.870, « quand l'image elle est blanche, on les voit pas ») The marks of a take on the dark pane of its number, in
+  // the Archives and (0.6.871) in the Studio: the ground of the drawing itself, which so is in its middle; nothing
+  // blurred behind it (thousands of takes scroll).
   const pane = css.match(
-    /\n#library-view :is\(\.library-star, \.library-like, \.library-dislike, \.library-cast-mark\)::before \{[^}]*\}/,
+    /\n:is\(#library-view, #bobine-view\) :is\(\.library-star, \.library-like, \.library-dislike, \.library-cast-mark\) svg \{[^}]*\}/,
   )[0];
+  assert.match(pane, /width: var\(--pane\);\n {2}height: var\(--pane\);\n {2}padding: var\(--pane-air\);/);
   assert.match(pane, /background: rgba\(7, 6, 9, 0\.74\);/);
-  assert.doesNotMatch(pane, /blur/);
+  assert.doesNotMatch(pane, /blur|filter/);
+  // (0.6.871, « ça part vers la gauche ») A number in the middle of its label: no space after its last figure.
+  const label = css.match(/\n:is\(#library-view, #bobine-view\) \.library-number \{[^}]*\}/)[0];
+  assert.match(label, /min-width: 20px;[^}]*justify-content: center;/);
+  assert.doesNotMatch(label, /letter-spacing/);
   // (0.6.623) No bin on a take any more: it is chosen, then « Supprimer » in the bar of the choice; a take chosen, its
   // label in lilac and a lilac filet of 2 px.
   assert.doesNotMatch(css, /\.library-del\b/);
@@ -233,7 +239,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
   // when it was made in its fiche, under it.
   assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
-  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 11px\/1 var\(--font-mono\);/);
   assert.match(css, /#library-view \.library-fiche \{[^}]*width: min\(320px, 100%\);[^}]*pointer-events: none;/);
   assert.match(css, /\.library-fiche-prompt \{[^}]*-webkit-line-clamp: 3;/);
   assert.doesNotMatch(css, /library-words|library-top|project-empty/);

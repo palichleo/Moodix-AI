@@ -11693,12 +11693,41 @@ body[data-view='library'] .library-view {
   opacity: 0.45;
 }
 /* (0.6.870) The conversations of a project chosen, under it: a hairline from its picture, their names, their numbers;
-   then « Voir les 21 autres ». */
+   then three dots for the others. (0.6.871, « c'est trop brusque ») It unfolds and folds, what is under it pushed. */
 .library-talks {
-  margin: 2px 0 10px 17px;
   scroll-margin-bottom: 16px;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.18s ease,
+    visibility 0s 0.22s;
+}
+.library-talks.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+@starting-style {
+  .library-talks.is-open {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+.library-talks-lines {
+  min-height: 0;
+  margin-left: 17px;
   padding-left: 10px;
+  overflow: hidden;
   border-left: 1px solid rgba(238, 232, 222, 0.12);
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-talks {
+    transition: none;
+  }
 }
 .library-section[data-section='projects'] .library-choice.is-talk {
   height: calc(var(--row) - 2px);
@@ -11706,28 +11735,38 @@ body[data-view='library'] .library-view {
 }
 .library-talks-more {
   width: 100%;
-  height: calc(var(--row) - 2px);
+  height: 24px;
   min-height: 0;
-  padding: 0 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: 0;
   border-radius: 5px;
   background: none;
   color: #8b8891;
-  font: 400 12.5px/1 var(--font-ui);
-  text-align: left;
+}
+.library-talks-more > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
 }
 .library-talks-more:is(:hover, [aria-expanded='true']) {
   background: rgba(238, 232, 222, 0.04);
   color: #eee8de;
 }
-/* (0.6.870) The window of all the conversations of a project, at the right of the panel: its name, a search, then each
-   with the date of its newest take and its number; it scrolls by itself. */
+/* (0.6.870) The window of all the conversations of a project, at the right of the panel: a search, then each
+   with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
+   Small, it slides in from the dots. */
 .library-talks-window {
-  --row: 34px;
+  --row: 30px;
   box-sizing: border-box;
-  width: min(340px, calc(100vw - 16px));
-  height: min(460px, calc(100vh - 16px));
-  padding: 16px 12px 8px;
+  width: min(288px, calc(100vw - 16px));
+  max-height: min(300px, calc(100vh - 16px));
+  padding: 10px 10px 6px;
   display: flex;
   flex-direction: column;
   border: 0;
@@ -11737,22 +11776,32 @@ body[data-view='library'] .library-view {
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 24px 60px rgba(0, 0, 0, 0.55);
   color: #eee8de;
+  transition:
+    opacity 0.16s ease,
+    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@starting-style {
+  .library-talks-window {
+    opacity: 0;
+    translate: -8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .library-talks-window {
+    transition: none;
+  }
 }
 .library-talks-window:not(:popover-open) {
   display: none;
 }
-.library-talks-title {
-  flex: none;
-  margin: 0 8px 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: 400 14px/1.4 var(--font-ui);
+.library-talks-window .library-find {
+  height: 32px;
+  margin: 0;
 }
 .library-talks-list {
   flex: 1;
   min-height: 0;
-  margin: 10px -8px 0 0;
+  margin: 6px -8px 0 0;
   padding-right: 8px;
   overflow: hidden auto;
   scrollbar-width: thin;
@@ -11760,7 +11809,7 @@ body[data-view='library'] .library-view {
 }
 .library-talks-list .library-choice {
   content-visibility: auto;
-  contain-intrinsic-size: auto 34px;
+  contain-intrinsic-size: auto 30px;
 }
 .library-choice-date {
   flex: none;
@@ -11839,24 +11888,26 @@ body[data-view='library'] .library-view {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* Its number at its top left, always: a small dark label (20 px, corners of 5), the number in mono ivory. */
+/* Its number at its top left, always: a small dark label (20 px, corners of 5), the number in mono ivory. (0.6.871)
+   Square for one figure, the number in its middle: no space between the letters, which added one after the last. */
 :is(#library-view, #bobine-view) .library-number {
   position: absolute;
   top: 6px;
   left: 6px;
   z-index: 2;
   box-sizing: border-box;
+  min-width: 20px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 5px;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   border-radius: 5px;
   background: rgba(7, 6, 9, 0.74);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
   color: #eee8de;
-  font: 400 10.5px/1 var(--font-mono);
-  letter-spacing: 0.06em;
+  font: 400 11px/1 var(--font-mono);
 }
 :is(#library-view, #bobine-view) .library-number[hidden] {
   display: none;
@@ -11867,14 +11918,16 @@ body[data-view='library'] .library-view {
    (`is-narrow`, library.mjs): its marks in 22 px, its number at the same height as on the others of its row. */
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile {
   --mark: 28px;
-  --mark-icon: 15px;
+  --pane: 24px;
+  --pane-air: 3px;
   --head: 32px;
   display: grid;
   grid-template: var(--head) minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile.is-narrow {
   --mark: 22px;
-  --mark-icon: 14px;
+  --pane: 20px;
+  --pane-air: 2px;
   --head: 30px;
 }
 :is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile > .library-pick {
@@ -11902,9 +11955,8 @@ body[data-view='library'] .library-view {
   top: 5px;
 }
 /* (0.6.830, « le bouton favori en haut à droite, like et dislike en bas à droite, dans tous les médias ») The star
-   at its top right, « J'aime » and « Je n'aime pas » at the right of its foot, as in the window of a take: icons
-   without a background, under the pointer or the keyboard; each stays in sight once given, full (the star in lilac,
-   as there), with a small shadow to be read on any picture. */
+   at its top right, « J'aime » and « Je n'aime pas » at the right of its foot, as in the window of a take: under
+   the pointer or the keyboard; each stays in sight once given, full (the star in lilac, as there). */
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
   flex: none;
   width: var(--mark);
@@ -11927,9 +11979,18 @@ body[data-view='library'] .library-view {
   right: 2px;
   z-index: 2;
 }
+/* (0.6.871, « ils sont pas centrés, c'est pixelisé ») Each drawing on a small dark pane, the one the number of the take
+   has: read on a white picture as on a black one. The pane is the ground of the drawing itself, one box placed on
+   whole pixels: whatever the scale of the screen, the drawing is in its middle (a pane of its own was rounded apart from
+   it; 15 px in 28 stood on half pixels, blurred). Under the pointer it turns ivory. */
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) svg {
-  width: var(--mark-icon);
-  height: var(--mark-icon);
+  box-sizing: border-box;
+  width: var(--pane);
+  height: var(--pane);
+  padding: var(--pane-air);
+  border-radius: 6px;
+  background: rgba(7, 6, 9, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
 /* (Under the keyboard, not after a click: a mark given with the mouse, the pointer gone, the two others go too.) */
 :is(#library-view, #bobine-view)
@@ -11938,13 +11999,6 @@ body[data-view='library'] .library-view {
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {
   opacity: 1;
 }
-:is(#library-view, #bobine-view)
-  .library-tile:is(:hover, :has(:focus-visible))
-  :is(.library-star, .library-like, .library-dislike, .library-cast-mark)
-  svg,
-:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
-}
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] svg {
   fill: currentColor;
 }
@@ -11952,7 +12006,10 @@ body[data-view='library'] .library-view {
   color: #d0cadd;
 }
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
-  color: #ffffff;
+  color: #100f14;
+}
+:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover svg {
+  background: #e4ded5;
 }
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):focus-visible {
   outline: 2px solid #eee8de;
@@ -11962,34 +12019,6 @@ body[data-view='library'] .library-view {
   :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
     opacity: 1;
   }
-}
-/* (0.6.870, « quand l'image elle est blanche, on les voit pas ») In the Archives, each on a small dark pane of its own,
-   the one the number of the take has: read on a white picture as on a black one. It comes and goes with its button;
-   under the pointer it turns ivory. (Nothing blurred behind it: the sheet scrolls by thousands of takes.) */
-#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
-  isolation: isolate;
-}
-#library-view :is(.library-like, .library-dislike, .library-cast-mark) {
-  position: relative;
-}
-#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark)::before {
-  content: '';
-  position: absolute;
-  inset: 2px;
-  z-index: -1;
-  border-radius: 6px;
-  background: rgba(7, 6, 9, 0.74);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-  transition: background 0.12s ease;
-}
-#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover::before {
-  background: rgba(238, 232, 222, 0.92);
-}
-#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
-  color: #100f14;
-}
-#library-view .library-tile :is(.library-star, .library-like, .library-dislike, .library-cast-mark) svg {
-  filter: none;
 }
 /* Its foot: « ▣ 3 » of a pile and the kind of a sound at its left, « J'aime » and « Je n'aime pas » at its right; what
    does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle. */
@@ -13904,7 +13933,9 @@ body[data-view='library'] #library-view {
      from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it.
      (0.6.870) As wide as the page lets it: 216 px in a small window, 234 at 1280, 285 at 1920. */
   display: grid;
-  grid-template-columns: clamp(216px, 132px + 8vw, 288px) minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
+  /* (0.6.871) On whole pixels: a fraction of one blurred every take of the sheet. */
+  grid-template-columns: round(clamp(216px, 132px + 8vw, 288px), 1px) minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   column-gap: 32px;
 }
@@ -20851,7 +20882,6 @@ body[data-view='bobine'] .chat-panel {
 }
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take {
   --mark: 26px;
-  --mark-icon: 14px;
   height: 60px;
   aspect-ratio: auto;
   padding: 0 6px;
