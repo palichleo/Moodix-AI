@@ -4459,6 +4459,231 @@ try {
     // (Back to the size the steps after it are made for, the draft of Vidéo as it was found: its own format.)
     await sizeTo(1440, 900);
   }
+  /**
+   * (0.6.874, his captures of 12/12) The Studio empty in Image, an empty bobine in 2:3, and the last take of the project
+   * in another conversation. « Revenir à la bobine », then the way back of the bobine: the empty screen again, « Revenir
+   * à l’image » without a number (it said « Voir l’image 3 » and put that take there, never chosen). And the two empty
+   * screens alike: the same black, the same fine line, the same scene around, the format and the size in the middle
+   * in the same writing; no Éclipse. With MOODIX_CHECK_SHOTS=<folder>, a picture of each, at his size and on a large
+   * screen.
+   */
+  async function emptyScreens() {
+    const drawn = await js(`(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 768, height: 512 }),
+        context = canvas.getContext('2d');
+      context.fillStyle = '#5e3a2c';
+      context.fillRect(0, 0, 768, 512);
+      return canvas.toDataURL('image/png').split(',')[1] || null;
+    })()`).catch(() => null);
+    if (!drawn) return void console.log('Cadres vides sautés : ce navigateur ne dessine pas d’image.');
+    const gallery = new Gallery({ historyDir: join(data, 'history') }),
+      elsewhere = randomUUID(),
+      { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      call = async (route, body) => {
+        const response = await fetch(app.url + '/api/' + route, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error(`${route} : ${response.status} ${await response.text()}`);
+        return response.json();
+      },
+      named = await js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
+      listed = await fetch(app.url + '/api/projects', { headers: { Authorization: 'Bearer ' + token } }),
+      here = ((await listed.json()).projects ?? []).find(item => item.name === named)?.id;
+    await mkdir(join(data, 'output', 'image'), { recursive: true });
+    await writeFile(join(data, 'output', 'image', 'cadres-vides.png'), Buffer.from(drawn, 'base64'));
+    await gallery.put(
+      {
+        id: randomUUID(),
+        conversationId: elsewhere,
+        provider: 'native',
+        mediaType: 'image',
+        workflowId: 'verification',
+        workflowName: 'Vérification',
+        prompt: 'Cadres vides : la dernière prise du projet',
+        parameters: { seed: 5, width: 768, height: 512 },
+        // (Later than every take made before: the last of the project.)
+        createdAt: new Date(Date.now() + 9000000).toISOString(),
+        outputs: [{ source: { filename: 'cadres-vides.png', subfolder: 'image', type: 'output' }, take: 961, width: 768, height: 512 }],
+      },
+      { persist: true },
+    );
+    await call('history/save', {
+      id: elsewhere,
+      ...(here ? { projectId: here } : {}),
+      messages: [{ role: 'user', content: 'Cadres vides : une prise ailleurs' }],
+    });
+    // The last bobine changed is the one the page opens: this one, empty.
+    const bobine = await call('montages/save', {
+        project: here ?? 'inbox',
+        montage: newMontage({ name: 'Cadres vides', format: '2:3' }),
+      }),
+      sized = `2:3 · ${bobine.width} × ${bobine.height}`,
+      sizeTo = (width, height) =>
+        send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+      screenNow = () => js(`document.getElementById('atelier')?.dataset.screen`),
+      none = found => {
+        for (const what of found) problems.push([step, 'état', what]);
+        return found.length === 0;
+      },
+      // The empty screen of the Studio: its frame empty, no take on it, nothing said at its top left.
+      emptyNow = `(() => { const frame = document.querySelector('#studio-view .studio-frame');
+        return Boolean(frame?.classList.contains('is-empty')) && !document.querySelector('#studio-view .studio-frame-result') &&
+          !(document.querySelector('#studio-view .player-tag')?.textContent ?? '').trim() &&
+          Boolean(document.querySelector('#studio-view .studio-to-reel')); })()`,
+      toReel = async () => {
+        await js(`document.querySelector('#studio-view .studio-to-reel')?.click()`);
+        return until(async () => (await screenNow()) === 'reel', 3000);
+      },
+      // What an empty screen looks like: its frame, the layer over it, what is in its middle, the scene around it, and
+      // two of its pixels (inside the frame, and beside it when the scene shows there).
+      LOOK = reel => `(() => {
+        const frame = document.querySelector(${JSON.stringify(reel ? '#bobine-view .montage-frame' : '#studio-view .studio-frame')}),
+          layer = frame?.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-blank')}),
+          words = layer?.querySelector(${JSON.stringify(reel ? '.montage-blank-size' : '.studio-blank-size')}),
+          block = frame?.closest(${JSON.stringify(reel ? '.montage-screen' : '.studio-block.is-preview')});
+        if (!frame || !layer || !words || !block) return null;
+        const style = element => getComputedStyle(element), box = element => element.getBoundingClientRect(),
+          at = box(frame), text = box(words), seen = element => element.getClientRects().length > 0;
+        let scene = '';
+        for (let up = frame.parentElement; up && block.contains(up) && !scene; up = up.parentElement) {
+          const look = style(up);
+          if (look.backgroundImage !== 'none' || !/^rgba\\(\\d+, \\d+, \\d+, 0\\)$/.test(look.backgroundColor))
+            scene = look.backgroundColor + ' ' + look.backgroundImage;
+        }
+        const stage = box(frame.parentElement), rect = item => [item.left, item.top, item.right, item.bottom];
+        return {
+          frame: [style(frame).backgroundColor, style(frame).outlineStyle, style(frame).outlineWidth, style(frame).outlineColor,
+            style(frame).outlineOffset, style(frame).borderRadius].join(' | '),
+          layer: [style(layer).backgroundColor, style(layer).backgroundImage, style(layer).borderTopWidth].join(' | '),
+          glyph: [...layer.querySelectorAll('svg')].some(seen),
+          words: words.textContent,
+          writing: [style(words).fontFamily, style(words).fontSize, style(words).fontWeight, style(words).letterSpacing,
+            style(words).color].join(' | '),
+          off: [text.left + text.width / 2 - (at.left + at.width / 2), text.top + text.height / 2 - (at.top + at.height / 2)]
+            .map(value => Math.round(value * 10) / 10),
+          scene,
+          at: rect(at),
+          stage: rect(stage),
+        };
+      })()`,
+      // The mean colour of a square of 11 px around each point, read from a picture of the page (the grain of the page
+      // changes each pixel a little; at the same place on both pictures).
+      colours = (shot, points) =>
+        js(`new Promise(resolve => { const image = new Image(); image.onload = () => {
+          const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }),
+            context = canvas.getContext('2d');
+          context.drawImage(image, 0, 0);
+          resolve(${JSON.stringify(points)}.map(([x, y]) => {
+            const square = context.getImageData(x - 5, y - 5, 11, 11).data, mean = [0, 0, 0];
+            for (let at = 0; at < square.length; at += 4) for (let part = 0; part < 3; part++) mean[part] += square[at + part];
+            return mean.map(value => Math.round((value / (square.length / 4)) * 10) / 10);
+          }));
+        }; image.onerror = () => resolve(null); image.src = 'data:image/png;base64,${shot}'; })`),
+      shoot = async () => (await send('Page.captureScreenshot', { format: 'png' })).data,
+      keep = async (shot, name) => {
+        if (process.env.MOODIX_CHECK_SHOTS)
+          await writeFile(join(process.env.MOODIX_CHECK_SHOTS, name + '.png'), Buffer.from(shot, 'base64'));
+      };
+    await run(
+      'Cadres vides : le Studio vide en Image, une bobine vide, la dernière prise du projet ailleurs',
+      async () => {
+        await sizeTo(1270, 675);
+        await send('Page.reload');
+        await wait(2000);
+        await fromMenu('#thread-conversation', '.thread-action');
+        await wait(400);
+        await click('#studio-open');
+        await wait(800);
+        return click('#studio-kinds .kind-tab[data-mode="image"]');
+      },
+      () => js(`${emptyNow} && !document.querySelector('#bobine-view .montage-piece') &&
+        document.querySelector('#bobine-view .montage-frame')?.dataset.empty === 'true'`),
+      { within: 8000 },
+    );
+    for (const [width, height] of [[1270, 675], [1912, 1020]]) {
+      await run(
+        `Cadres vides : la bobine rend le cadre vide qu’on a quitté, sans y mettre de prise (${width} × ${height})`,
+        async () => {
+          await sizeTo(width, height);
+          return until(() => js(emptyNow), 3000);
+        },
+        async () => {
+          const found = [];
+          if (!(await toReel())) return none(['« Revenir à la bobine » ne montre pas la bobine']);
+          await wait(200);
+          const back = await js(`(() => { const back = document.querySelector('#bobine-view .montage-back');
+            return back ? { hidden: back.hidden, words: back.textContent.trim() } : null; })()`);
+          if (!back || back.hidden) found.push('pas de retour en haut à droite de la bobine');
+          else if (back.words !== 'Revenir à l’image')
+            found.push('le retour dit « ' + back.words + ' » (attendu : « Revenir à l’image »)');
+          await js(`document.querySelector('#bobine-view .montage-back')?.click()`);
+          if ((await until(async () => (await screenNow()) === 'media', 3000)) === false)
+            found.push('le retour ne ramène pas l’écran du Studio');
+          else if ((await until(() => js(emptyNow), 1500)) === false)
+            found.push('le retour a mis à l’écran ' + ((await js(`document.querySelector('#studio-view .player-tag')?.textContent ?? ''`)) || 'une prise'));
+          return none(found);
+        },
+      );
+      await run(
+        `Cadres vides : le cadre vide de la bobine est celui du Studio (${width} × ${height})`,
+        () => until(() => js(emptyNow), 3000),
+        async () => {
+          await wait(400);
+          const studio = await js(LOOK(false)),
+            studioShot = await shoot();
+          if (!(await toReel())) return none(['« Revenir à la bobine » ne montre pas la bobine']);
+          await wait(400);
+          const reel = await js(LOOK(true)),
+            reelShot = await shoot();
+          await js(`document.querySelector('#bobine-view .montage-back')?.click()`);
+          await until(async () => (await screenNow()) === 'media', 3000);
+          if (!studio || !reel) return none(['un cadre vide introuvable : ' + JSON.stringify({ studio, reel })]);
+          await keep(studioShot, `cadre vide studio ${width}x${height}`);
+          await keep(reelShot, `cadre vide bobine ${width}x${height}`);
+          const found = [],
+            differ = (what, a, b) => a !== b && found.push(`${what} : « ${a} » au Studio, « ${b} » sur la bobine`);
+          differ('le cadre', studio.frame, reel.frame);
+          differ('la scène autour', studio.scene, reel.scene);
+          differ('l’écriture du milieu', studio.writing, reel.writing);
+          if (!/^rgba\(0, 0, 0, 0\) \| none \| 0px$/.test(reel.layer)) found.push('un voile sur le cadre de la bobine : ' + reel.layer);
+          if (reel.glyph) found.push('l’Éclipse reste au milieu de la bobine vide');
+          if (!/^\d+:\d+ · \d+ × \d+$/.test(studio.words)) found.push('le Studio vide dit « ' + studio.words + ' »');
+          if (reel.words !== sized) found.push('la bobine vide dit « ' + reel.words + ' » (attendu : « ' + sized + ' »)');
+          for (const [name, look] of [['Studio', studio], ['bobine', reel]])
+            if (look.off.some(value => Math.abs(value) > 1)) found.push(`le format n’est pas au milieu (${name}) : ${look.off.join(', ')}`);
+          // Inside both frames, under their middle (never on the format), and in the scene at the left of both when both
+          // leave it there.
+          const left = Math.max(studio.at[0], reel.at[0]), right = Math.min(studio.at[2], reel.at[2]),
+            low = Math.round(Math.min(studio.at[3], reel.at[3]) - 0.25 * (studio.at[3] - studio.at[1])),
+            points = [[Math.round((left + right) / 2), low]],
+            room = Math.min(studio.at[0], reel.at[0]) - Math.max(studio.stage[0], reel.stage[0]);
+          if (room >= 16) points.push([Math.round(Math.max(studio.stage[0], reel.stage[0]) + room / 2), low]);
+          const seen = [await colours(studioShot, points), await colours(reelShot, points)],
+            near = (a, b) => a.every((value, index) => Math.abs(value - b[index]) <= 1.5);
+          if (right - left < 12 || !seen[0] || !seen[1]) found.push('les couleurs ne se lisent pas');
+          else
+            for (const [index, what] of ['le noir du cadre', 'la scène autour'].slice(0, points.length).entries())
+              if (!near(seen[0][index], seen[1][index]))
+                found.push(`${what} : ${seen[0][index].join(', ')} au Studio, ${seen[1][index].join(', ')} sur la bobine`);
+          return none(found);
+        },
+      );
+    }
+    await run(
+      'Cadres vides : la bobine vide retirée',
+      async () => {
+        await call('montages/remove', { project: here ?? 'inbox', id: bobine.id });
+        await send('Page.reload');
+        await wait(2000);
+        return true;
+      },
+      () => js(`Boolean(document.getElementById('studio-open'))`),
+      { within: 10000 },
+    );
+    await sizeTo(1440, 900);
+  }
   async function loupe() {
     const drawn = await js(`(() => {
       const draw = (size, high = size) => {
@@ -10110,6 +10335,8 @@ try {
   await mediaKinds();
   // (0.6.820) His feedback of 05/12 on the Studio: its alignments, its bubbles, the foot of its screen, its track.
   await studioRetours();
+  // (0.6.874) His captures of 12/12: the way back of the bobine to an empty Studio, and the two empty screens alike.
+  await emptyScreens();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.800) The settings save themselves: looked at before the first launch is decided (which leaves Moodix without

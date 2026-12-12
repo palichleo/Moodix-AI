@@ -15839,3 +15839,120 @@ test('(0.6.841) a take to create of the bobine set in the panel: the number of t
   const source = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /Number\(\/\(d\+\)s\*\$\/\.exec/);
 });
+
+/**
+ * (0.6.874) The bobine of an empty Studio and its way back: his captures of 12/12. In Image, nothing chosen, the screen
+ * empty; « Revenir à la bobine », then at the top right of the bobine « Voir l’image 3 », the last take of the project
+ * (made in another conversation), which a click put on the screen. « Ça doit rester sans image si je n'ai pas choisi
+ * d'image avant. »
+ */
+const emptyReel = {
+  schemaVersion: 1, id: 'm1', name: 'Film', format: '2:3', width: 768, height: 1152, fps: 24, plans: [], sounds: [],
+  createdAt: '2026-12-12T03:00:00.000Z', updatedAt: '2026-12-12T03:00:00.000Z',
+};
+const reelRoutes = (stored = emptyReel) =>
+  new Proxy({}, {
+    get: (_, route) =>
+      typeof route !== 'string'
+        ? undefined
+        : route === 'montages/save'
+          ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
+          : /^montages\/[^/]+\/m1$/.test(route)
+            ? () => stored
+            : /^montages\/[^/]+$/.test(route)
+              ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+              : undefined,
+  });
+
+test('(0.6.874) the bobine gives back the screen it was left from, empty when nothing was on it; never a take not chosen', async () => {
+  const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
+    video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
+    // The last take of the project, in another conversation: never chosen in this one.
+    elsewhere = { id: 'p3', conversationId: 'c0', mediaType: 'image', prompt: 'Un phare', parameters: {}, outputs: [{ take: 3, originalUrl: '/media/p3', thumbUrl: '/thumb/p3' }] },
+    runs = [elsewhere];
+  const studio = await studioPage({ create_image: [image], create_video: [video] }, reelRoutes(), { runs });
+  try {
+    const { body, page: view } = studio,
+      // (Drawn again when the takes are read again: asked each time.)
+      desk = () => studio.studio.bobine().desk();
+    await until(() => desk().find('montage-back').length === 1);
+    const back = () => desk().find('montage-back')[0],
+      said = () => (back().hidden ? null : back().children.at(-1)?.textContent),
+      toReel = () => body.find('studio-to-reel')[0].onclick(),
+      empty = () => body.find('studio-frame-result').length === 0 && studio.studio.screenTake() === null;
+    studio.mode('image');
+    assert.ok(empty(), 'an empty screen in Image');
+    toReel();
+    assert.deepEqual([view.atelier.dataset.screen, said(), back().dataset.glyph], ['reel', 'Revenir à l’image', 'image']);
+    back().onclick();
+    assert.equal(view.atelier.dataset.screen, 'media');
+    assert.ok(empty(), 'the empty screen given back, no take put on it');
+    // Another page in hand on the bobine: its own words, without a number.
+    toReel();
+    studio.mode('video');
+    assert.equal(said(), 'Revenir à la vidéo');
+    studio.mode('image');
+    assert.equal(said(), 'Revenir à l’image');
+    back().onclick();
+    // A take of this conversation listed meanwhile (the bobine made it, the list was read again): the screen given back
+    // empty stays so; it was the last of the page before.
+    runs.unshift({ ...elsewhere, id: 'p4', conversationId: 'c1', outputs: [{ take: 4, originalUrl: '/media/p4', thumbUrl: '/thumb/p4' }] });
+    await studio.studio.open();
+    assert.ok(empty(), 'no take came by itself on the screen given back empty');
+    // A take chosen (carried from the Prises to the screen): the bobine offers to come back to it, and does.
+    const carried = priseOf(studio, 'p3');
+    carried.ondragstart({ dataTransfer: { setData() {} } });
+    desk().find('montage-stage')[0].ondrop({ preventDefault() {} });
+    carried.ondragend();
+    assert.deepEqual(studio.studio.screenTake(), { take: 3, media: 'image' });
+    toReel();
+    assert.equal(said(), 'Revenir à l’image 3');
+    back().onclick();
+    assert.deepEqual([view.atelier.dataset.screen, studio.studio.screenTake()], ['media', { take: 3, media: 'image' }]);
+  } finally {
+    studio.restore();
+  }
+  const source = (await import('node:fs')).readFileSync(new URL('../public/studio.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /'Voir'|runs\[0\] \?\? null\)\);/, 'no way back to a take that was not on the screen');
+});
+
+test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the format and the size in the middle, no Éclipse', async () => {
+  const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
+  const studio = await studioPage({ create_image: [image] }, reelRoutes(), { runs: [] });
+  try {
+    const desk = studio.studio.bobine().desk();
+    await until(() => desk.find('montage-blank-size')[0]?.textContent.startsWith('2:3'));
+    const [frame] = desk.find('montage-frame'),
+      [blank] = desk.find('montage-blank');
+    // « 2:3 · 768 × 1152 », as the Studio says « 1:1 · 1024 × 1024 » on its own.
+    assert.deepEqual(
+      [frame.dataset.empty, desk.find('montage-blank-size')[0].textContent, blank.hidden],
+      ['true', '2:3 · 768 × 1152', false],
+    );
+    assert.match(studio.body.find('studio-blank-size')[0].textContent, /^\d+:\d+ · \d+ × \d+$/);
+  } finally {
+    studio.restore();
+  }
+  // A take laid: nothing said in the middle (the Éclipse stays under a take to create without its picture).
+  const laid = await studioPage(
+    { create_image: [image] },
+    reelRoutes({ ...emptyReel, plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Il lève les yeux.' }, from: 0, to: 5, frame: 'fit', volume: 1 }] }),
+    { runs: [] },
+  );
+  try {
+    const desk = laid.studio.bobine().desk();
+    await until(() => desk.find('montage-piece').length === 1);
+    assert.deepEqual([desk.find('montage-frame')[0].dataset.empty, desk.find('montage-blank-size')[0].textContent], ['false', '']);
+  } finally {
+    laid.restore();
+  }
+  // Its look: the writing of the Studio's, the black of its frame and its fine line, no veil, no Éclipse.
+  const { readFile } = await import('node:fs/promises');
+  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(css, /#studio-view \.studio-blank-size,\n#bobine-view \.montage-blank-size \{\n {2}margin: 0;\n {2}color: var\(--text-4\);\n {2}font: 400 12px\/1\.4 var\(--font-mono\);/);
+  assert.match(css, /#atelier #bobine-view \.montage-stage:not\(\.is-target\) > \.montage-frame\[data-empty='true'\] \{\n {2}outline: 1px solid rgba\(238, 232, 222, 0\.07\);\n {2}outline-offset: -1px;\n\}/);
+  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank \{\n {2}border: 0;\n {2}background: none;\n\}/);
+  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank > svg,\n#bobine-view \.montage-blank-size:empty \{\n {2}display: none;\n\}/);
+  // The frame of the Studio it matches: black, the same fine line.
+  assert.match(css, /#atelier #studio-view \.studio-block\.is-preview \.studio-frame \{\n {2}border-radius: 0;\n {2}background: #000;\n {2}outline-color: rgba\(238, 232, 222, 0\.07\);\n\}/);
+});

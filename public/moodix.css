@@ -23777,7 +23777,8 @@ body[data-view='bobine'] .chat-panel {
   }
 }
 /* The empty screen: the format and the size alone, in mono, in the middle (A00). */
-#studio-view .studio-blank-size {
+#studio-view .studio-blank-size,
+#bobine-view .montage-blank-size {
   margin: 0;
   color: var(--text-4);
   font: 400 12px/1.4 var(--font-mono);
@@ -31787,6 +31788,23 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* (La taille d'une image agrandie, à 10 px du coin de l'image, qui remplit son cadre maintenant.) */
 #atelier #studio-view .studio-frame > .studio-frame-size {
   --shown-width: min(100cqw, 100cqh * var(--media-ratio, 1));
+}
+/* (0.6.874, son mot du 12/12 : « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au milieu.
+   Pourquoi faire ? ») La bobine vide a le cadre vide du Studio : noir, le même trait très fin, le format et la taille du
+   film au milieu dans la même écriture (plus haut, .studio-blank-size). L'Éclipse ne reste que sous une prise à créer
+   qui n'a pas encore d'image. */
+/* (Pas pendant qu'une prise y est glissée : le trait de la cible, plus haut.) */
+#atelier #bobine-view .montage-stage:not(.is-target) > .montage-frame[data-empty='true'] {
+  outline: 1px solid rgba(238, 232, 222, 0.07);
+  outline-offset: -1px;
+}
+#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank {
+  border: 0;
+  background: none;
+}
+#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank > svg,
+#bobine-view .montage-blank-size:empty {
+  display: none;
 }
 
 /* ----------------------------------------------------------- Paramètres › Application, retouches de Léo du 12/12 */

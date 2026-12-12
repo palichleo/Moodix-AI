@@ -382,9 +382,13 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // (0.6.516) One track « Audio » (« Piste audio 1 » and « 2 » before): the desk says one row, the timeline is lower.
   // (0.6.600) « Vidéo » for the takes (« Prises » before), the column at the right of the page being « Prises ».
   assert.deepEqual([f.said('montage-track-name'), f.root.dataset.audio], [['Images', 'Vidéo', 'Audio'], '1']);
-  // The preview of an empty bobine: its frame and the Éclipse, no words.
+  // The preview of an empty bobine: its frame and the Éclipse, no words. (0.6.874, his word of 12/12) The empty screen of
+  // the Studio: the format and the size of the film in the middle, the Éclipse unseen (moodix.css, data-empty).
   const [blank] = f.get('montage-blank');
-  assert.deepEqual([blank.hidden, blank.children.map(child => child.className), blank.textContent], [false, ['icon-eclipse'], '']);
+  assert.deepEqual(
+    [blank.hidden, blank.children.map(child => child.className), blank.textContent, f.get('montage-frame')[0].dataset.empty],
+    [false, ['icon-eclipse', 'montage-blank-size'], '16:9 · 1344 × 768', 'true'],
+  );
   // The format under the preview, said with its size. (0.6.463) Its size apart, that a narrow row leaves out.
   // (0.6.519) Its face the format alone, its size in its line; the resolution in a list of its own beside it.
   const [format] = f.get('montage-format'),

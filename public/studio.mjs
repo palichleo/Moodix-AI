@@ -857,6 +857,10 @@ export function setupStudio({
   // untouched (its type, its prompt, its settings). Let go by a creation begun, an action on a take, a look (inspect),
   // another conversation (watchedShown).
   let leftFor = null,
+    // (0.6.874, his word of 12/12: « ça doit rester sans image si je n'ai pas choisi d'image avant ») The mode whose
+    // empty screen the bobine gave back: no last take of the conversation comes there by itself (onStage) until a take
+    // is chosen, looked at or made.
+    bare = null,
     watched = null,
     // (0.6.600) What the screen of the page shows: a take ('media') or the bobine ('reel'), in the same place, the
     // other hidden (#atelier[data-screen], moodix.css).
@@ -6424,7 +6428,7 @@ export function setupStudio({
     // (0.6.600) The page takes the take: the screen shows what it makes of it, no longer the take looked at. A take of
     // the bobine set in the panel is let go first.
     dropElement();
-    watched = null;
+    watched = bare = null;
     screenOn = 'media';
     sayScreen();
     // (0.6.868) Asked from a take looked at: what it makes stays a take of its own (the bobine sets it again, reelActions).
@@ -6654,7 +6658,7 @@ export function setupStudio({
     chaining = false;
     // (0.6.600) A take of the page being made: on the screen of a take, the Flux of what it becomes; one of the bobine
     // is followed on the screen of the bobine.
-    watched = null;
+    watched = bare = null;
     if (!onTake?.montage) screenOn = 'media';
     sayScreen();
     // Its conversation from its first instant (0.6.81): the page may show another meanwhile, the
@@ -7219,7 +7223,7 @@ export function setupStudio({
       // (0.6.600) What it proposes is the next creation: on the screen, with its summary at the top; a take of the
       // bobine set in the panel is let go first (what Moodix AI sets is not hers).
       dropElement();
-      watched = null;
+      watched = bare = null;
       screenOn = 'media';
       sayScreen();
       // (0.6.554) Held by the server after its « Générer » (a setting changed since): that « Préparation… » is over.
@@ -8078,7 +8082,10 @@ export function setupStudio({
   function onStage() {
     if (working) return null;
     // (0.6.600) The take clicked in the Prises or on the bobine, of whatever kind, before the last of the page.
-    return watchedShown() ?? kept[mode] ?? ownRuns().find(item => mediaOf(item) === mode) ?? null;
+    // (0.6.874) Not the last of the conversation on an empty screen the bobine gave back (bare).
+    return (
+      watchedShown() ?? kept[mode] ?? (bare === mode ? null : ownRuns().find(item => mediaOf(item) === mode)) ?? null
+    );
   }
   /** The image model « Modifier » works with: the one in hand when it takes an image to modify, else the first that does. */
   function editor() {
@@ -9713,6 +9720,8 @@ export function setupStudio({
     // lost with a look at Image or Son (it was then shown, and its length sent, as a new video's).
     else if (proposal?.mode === 'video' && proposal.values) extending = proposal.extending ?? null;
     render();
+    // (0.6.874) The way back of the bobine says the page in hand (« Revenir à la vidéo »).
+    montage.backChanged?.();
   }
   // (0.6.95) What measures the prompt of a proposal once drawn (folded, its arrow only when it is
   // cut), and follows its width; the line of Moodix AI last drawn, let go once its proposal is.
@@ -10350,7 +10359,8 @@ export function setupStudio({
   }
   /** (0.6.600) The bobine on the screen of the page; what plays on the screen of a take stops. */
   function lookAtBobine() {
-    // (0.6.870) The take left for the bobine: the one the bobine offers to « go back » to.
+    // (0.6.870) The take left for the bobine: the one the bobine offers to « go back » to. (0.6.874) Null: the screen
+    // was empty, and is given back empty (bobineBack).
     leftFor = screenOn === 'media' ? (onStage()?.id ?? null) : leftFor;
     hushScreen();
     screenOn = 'reel';
@@ -10360,6 +10370,7 @@ export function setupStudio({
   function watchTake(record) {
     if (!record) return;
     montage.hush?.();
+    bare = null;
     watched = runs.find(item => item.id === record.id) ?? record;
     screenOn = 'media';
     sayScreen();
@@ -10404,22 +10415,30 @@ export function setupStudio({
     element?.viewer?.()?.spin?.(false);
   }
   /**
-   * (0.6.600) What the bobine says at the top right of its screen: the take to go back to (the last looked at, else the
-   * last of the page in hand), « Revenir à l’image 183 »; null when there is none.
+   * (0.6.600) What the bobine says at the top right of its screen: the way back to the screen it took the place of,
+   * « Revenir à l’image 183 »; null while a creation is made (as before).
+   * (0.6.874, his word of 12/12: « ça doit rester sans image si je n'ai pas choisi d'image avant ») Only what was left:
+   * the take that was on the screen, else the screen as it was, empty (« Revenir à l’image », the page in hand). The
+   * last take of the project came there before (« Voir l’image 3 »), never chosen.
    */
   function bobineBack() {
+    if (working) return null;
+    // (A creation of the page made since: the screen shows it now, kept[mode].)
     const record =
-      watchedShown() ??
-        (working ? null : (kept[mode] ?? ownRuns().find(item => mediaOf(item) === mode) ?? runs[0] ?? null));
-    const take = record?.outputs?.[0]?.take;
-    if (!record || !Number.isInteger(take)) return null;
-    // (0.6.870, his word of 12/12: « si on revient, c'est qu'on y était ») « Revenir » to the take one came from only;
-    // a take that was never on the screen is one to see.
-    const came = record.id === leftFor,
-      words = came
-        ? ({ video: 'à la vidéo', audio: 'au son', object: 'à l’objet' }[mediaOf(record)] ?? 'à l’image')
-        : ({ video: 'la vidéo', audio: 'le son', object: 'l’objet' }[mediaOf(record)] ?? 'l’image');
-    return { label: `${came ? 'Revenir' : 'Voir'} ${words} ${take}`, kind: mediaOf(record), go: () => watchTake(record) };
+        leftFor === undefined ? onStage() : ((leftFor ? runs.find(item => item.id === leftFor) : null) ?? kept[mode] ?? null),
+      take = record?.outputs?.[0]?.take,
+      kind = record ? mediaOf(record) : mode,
+      words = { video: 'à la vidéo', audio: 'au son', object: 'à l’objet' }[kind] ?? 'à l’image';
+    if (record && Number.isInteger(take)) return { label: `Revenir ${words} ${take}`, kind, go: () => watchTake(record) };
+    return { label: `Revenir ${words}`, kind, go: () => backToScreen() };
+  }
+  /** (0.6.874) The screen of the page as it was left for the bobine, with no take: nothing is put on it. */
+  function backToScreen() {
+    montage.hush?.();
+    bare = mode;
+    screenOn = 'media';
+    sayScreen();
+    render();
   }
   /**
    * (0.6.600, EcranBarres) Under the screen of a clip or of a sound, its reading in the middle of the bar: « Reculer »,
@@ -11800,6 +11819,10 @@ export function setupStudio({
     // with the settings of that creation and no way back.
     leaveLook();
     for (const key of Object.keys(kept)) delete kept[key];
+    // (0.6.874) Another conversation: its own screen, nothing given back empty; the screen left for the bobine was the
+    // other one's (bobineBack: undefined, the screen of this one as it shows itself).
+    bare = null;
+    leftFor = undefined;
     pinned = null;
     extending = null;
     finishing = animated = null;
@@ -12194,7 +12217,7 @@ export function setupStudio({
     if (refused) return notice(refused);
     // (0.6.600) Its page and its settings are those of the take: on the screen as the page shows it.
     dropElement();
-    watched = null;
+    watched = bare = null;
     screenOn = 'media';
     sayScreen();
     looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId };

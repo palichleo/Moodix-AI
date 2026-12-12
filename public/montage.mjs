@@ -1545,6 +1545,11 @@ export function setupMontage({
     put(frame.dataset, 'todo', String(todo));
     put(frame.dataset, 'busy', String(busy));
     put(frame.dataset, 'hole', String(hole));
+    // (0.6.874) Nothing laid: the empty screen of the Studio, its format and its size in the middle.
+    const empty = !montage.plans.length,
+      sized = empty ? `${montage.format} · ${montage.width} × ${montage.height}` : '';
+    put(frame.dataset, 'empty', String(empty));
+    if (media.blankSize && media.blankSize.textContent !== sized) media.blankSize.textContent = sized;
     // (0.6.456) The room lit by what is under the head, read from its small picture; kept while a take is made.
     if (!busy) lightFrom((seen?.source && pictureOf(recordOf(seen.source))) || null);
     blank.hidden = Boolean(url) || hole;
@@ -2489,8 +2494,12 @@ export function setupMontage({
     frame.style.setProperty?.('--reel-ratio', String(montage.width / montage.height));
     // (0.6.159) An upright film: the text of a take to create goes above its end photo, not beside it.
     frame.dataset.tall = String(montage.height > montage.width);
-    // (An empty bobine: its frame and the Éclipse, no words; capture 71.)
-    blank.append(icon('eclipse'));
+    // (An empty bobine: its frame and the Éclipse, no words; capture 71.) (0.6.874, his word of 12/12: « au début, c'est
+    // un carré noir, et après, c'est un carré avec le logo Moodix au milieu ») The empty screen of the Studio: black, the
+    // format and the size of the film in the middle, « 2:3 · 896 × 1344 » (show). The Éclipse stays under a take to
+    // create that has no picture yet.
+    const blankSize = node('p', 'montage-blank-size');
+    blank.append(icon('eclipse'), blankSize);
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
@@ -2578,7 +2587,7 @@ export function setupMontage({
     stop();
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { video, spare, players: [video, spare], warm, picture, blank, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
+    media = { video, spare, players: [video, spare], warm, picture, blank, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,
