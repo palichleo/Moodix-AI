@@ -4972,10 +4972,14 @@ test('(0.6.841) the styles of « Prises »: the tile of the Archives by the same
   assert.match(rule(grids + '.library-tile'), /--mark: 28px;[\s\S]*grid-template: var\(--head\) minmax\(0, 1fr\) auto \/ minmax\(0, 1fr\);/);
   assert.match(rule(grids + '.library-tile.is-narrow'), /--mark: 22px;/);
   // (But what is of the Archives alone: while takes are chosen, a narrow tile gives the room of its star to its box;
-  // the card of a bobine says « Bobine » where a sound says its length.)
+  // the card of a bobine says « Bobine » where a sound says its length; (0.6.870, « modifie que les archives ») the
+  // dark pane under the marks of a take.)
+  const pane = /\n\/\* \(0\.6\.870, « quand l'image elle est blanche[^]*? svg \{\n {2}filter: none;\n\}/,
+    shared = css.replace(pane, '');
+  assert.match(css, pane);
   for (const piece of ['star', 'like', 'dislike', 'opinions', 'sign', 'foot', 'sound', 'wave', 'type', 'number-text'])
     assert.doesNotMatch(
-      css,
+      shared,
       new RegExp(
         '\\n#library-view (?!#library-grid\\.is-choosing )[^{\\n]*\\.library-' + piece + '\\b(?!\\.is-reel)[^{\\n]* \\{',
       ),

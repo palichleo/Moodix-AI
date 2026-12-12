@@ -11411,26 +11411,27 @@ body[data-view='library'] .library-view {
     transition: none;
   }
 }
-/* (0.6.625, maquette « Deux projets choisis ») The panel of filters, at the left of the Archives, always there: a card
-   of glass 248 px wide, corners of 14, an ivory edge at 7 %, 20 px from the edges of the page, as high as the page
-   leaves it; it scrolls by itself. « FILTRES » in small mono capitals, « Tout remettre » in lilac once a filter is
-   on, the search, then TYPE, AVIS, FORMAT and PROJETS: lines of 29 px (an icon, the name in 13 px, the number in mono
-   11 px at the right), grey, the ones chosen ivory on ivory at 8 %; FORMAT in small mono chips that go to the line, a
-   format without a take paler; PROJETS with the newest take of each, 22 px, grey until the project is chosen. */
+/* (0.6.625, maquette « Deux projets choisis ») The panel of filters, at the left of the Archives, always there.
+   (0.6.870, « on a l'impression que c'est tout collé, peut-être trop arrondi aussi ») No card any more: it stands on the
+   page, a hairline between it and the sheet, its words under the logo. Its width follows that of the page (216 to
+   288 px), its air that of its height. « FILTRES », « Tout remettre » and the search stay at its top; TYPE, AVIS, FORMAT
+   and PROJETS scroll under them. A line chosen is ivory; it has a ground only once its section filters (`is-filtered`):
+   at « Tout », nothing stands out. AVIS: three drawings side by side with their numbers; FORMAT: three columns, each
+   format with its shape; PROJETS: the newest take of each, its conversations under the one chosen. */
 .library-filters {
+  --row: 32px;
+  --air: 28px;
   box-sizing: border-box;
   min-height: 0;
-  padding: 0 10px 18px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(238, 232, 222, 0.18) transparent;
-  border-radius: 14px;
-  background: rgba(22, 20, 28, 0.5);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+  padding: 0 16px 0 8px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid rgba(238, 232, 222, 0.08);
 }
 .library-filters-head {
-  height: 50px;
-  padding: 0 6px 0 10px;
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -11448,7 +11449,7 @@ body[data-view='library'] .library-view {
   min-height: 0;
   padding: 0 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: none;
   color: #d0cadd;
   font: 400 12.5px/1 var(--font-ui);
@@ -11460,17 +11461,22 @@ body[data-view='library'] .library-view {
   display: none;
 }
 .library-find {
+  flex: none;
   box-sizing: border-box;
   height: 36px;
-  margin: 0 4px;
-  padding: 0 11px;
+  margin: 8px 0 0;
+  padding: 0 10px;
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 9px;
-  background: rgba(9, 8, 11, 0.55);
+  border-radius: 6px;
+  background: rgba(238, 232, 222, 0.04);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
   color: #8b8891;
+  transition: background 0.15s ease;
+}
+.library-find:hover {
+  background: rgba(238, 232, 222, 0.06);
 }
 .library-find:focus-within {
   outline: 2px solid #eee8de;
@@ -11505,9 +11511,25 @@ body[data-view='library'] .library-view {
   outline: none;
   box-shadow: none;
 }
+/* (Its bar stands between the numbers and the hairline, its room always kept: nothing moves when it comes.) */
+.library-sections {
+  flex: 1;
+  min-height: 0;
+  margin: 4px -13px 0 0;
+  padding: 0 5px 16px 0;
+  -webkit-mask: linear-gradient(transparent, #000 12px, #000 calc(100% - 16px), transparent);
+  mask: linear-gradient(transparent, #000 12px, #000 calc(100% - 16px), transparent);
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
+}
+.library-section:first-child > .library-section-title {
+  margin-top: calc(var(--air) - 4px);
+}
 .library-section-title {
-  margin: 22px 0 9px 10px;
-  color: #85818b;
+  margin: var(--air) 0 10px 8px;
+  color: #8b8891;
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -11515,31 +11537,34 @@ body[data-view='library'] .library-view {
 .library-choice {
   box-sizing: border-box;
   width: 100%;
-  height: 29px;
+  height: var(--row);
   min-height: 0;
-  margin: 0 0 1px;
-  padding: 0 10px;
+  margin: 0 0 2px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   gap: 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 5px;
   background: none;
-  color: #85818b;
-  font: 400 13px/1 var(--font-ui);
+  color: #9b98a1;
+  font: 400 13.5px/1 var(--font-ui);
   text-align: left;
 }
 .library-choice:hover {
   background: rgba(238, 232, 222, 0.04);
+  color: #d6d1ca;
 }
-.library-choice[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.08);
+.library-choice:is([aria-checked='true'], [aria-checked='mixed']) {
   color: #eee8de;
 }
-.library-choice[aria-checked='true']:hover {
+:is(.library-section.is-filtered, .library-talks-window) .library-choice[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.08);
+}
+:is(.library-section.is-filtered, .library-talks-window) .library-choice[aria-checked='true']:hover {
   background: rgba(238, 232, 222, 0.11);
 }
-:is(.library-choice, .library-chip, .library-reset):focus-visible {
+:is(.library-choice, .library-chip, .library-reset, .library-talks-more):focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
 }
@@ -11550,8 +11575,8 @@ body[data-view='library'] .library-view {
   justify-content: center;
 }
 .library-choice-icon svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -11564,6 +11589,8 @@ body[data-view='library'] .library-view {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* (Cut as a box: its tails of « g » and « p » whole.) */
+  line-height: 1.4;
 }
 .library-choice-count {
   flex: none;
@@ -11573,58 +11600,193 @@ body[data-view='library'] .library-view {
 .library-choice[aria-checked='true'] .library-choice-count {
   color: #aaa7af;
 }
+/* AVIS: three drawings side by side, lit or put out; their names under the pointer and for a screen reader. */
+.library-section[data-section='opinions'] .library-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.library-section[data-section='opinions'] .library-choice {
+  height: calc(var(--row) + 4px);
+  margin: 0;
+  padding: 0 4px;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+}
+.library-section[data-section='opinions'] .library-choice[aria-checked='false'] {
+  color: #66636b;
+}
+.library-section[data-section='opinions'] .library-choice[aria-checked='false'] .library-choice-count {
+  color: #66636b;
+}
+.library-section[data-section='opinions'] .library-choice-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
 .library-cover {
   flex: none;
   width: 22px;
   height: 22px;
-  border-radius: 5px;
-  background: #141318 var(--cover, none) center / cover no-repeat;
-  opacity: 0.35;
-  filter: grayscale(1);
+  margin: 0 -2px;
+  border-radius: 4px;
+  background: #1a191f var(--cover, none) center / cover no-repeat;
+  opacity: 0.7;
+  transition: opacity 0.15s ease;
 }
-.library-choice[aria-checked='true'] .library-cover {
+.library-choice:is(:hover, [aria-checked='true'], [aria-checked='mixed']) .library-cover {
   opacity: 1;
-  filter: none;
 }
-/* The takes without a project, apart at the head: in italics, a hatched square for a picture, a little room under. */
-.library-choice.is-none {
-  margin-bottom: 6px;
-}
-.library-choice.is-none .library-choice-name {
-  font-style: italic;
-}
+/* The takes without a project: a hatched square for a picture. */
 .library-cover.is-none {
   background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.08) 0 2px, transparent 2px 5px);
-  box-shadow: inset 0 0 0 1.2px rgba(238, 232, 222, 0.3);
-  opacity: 1;
-  filter: none;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
 }
+/* FORMAT: three columns, the shape of each format before its name. */
 .library-chips {
-  padding: 0 4px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 6px;
 }
 .library-chip {
-  height: 25px;
+  height: calc(var(--row) - 2px);
   min-height: 0;
   padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 5px;
   background: none;
-  color: #85818b;
+  color: #9b98a1;
   font: 400 11px/1 var(--font-mono);
+}
+.library-chip::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: var(--chip-w, 12px);
+  height: var(--chip-h, 12px);
+  margin: 0 calc((12px - var(--chip-w, 12px)) / 2);
+  border: 1px solid currentColor;
+  border-radius: 1.5px;
+  opacity: 0.75;
+}
+.library-chip[data-value='all']::before {
+  border-style: dashed;
 }
 .library-chip:hover {
   background: rgba(238, 232, 222, 0.04);
-  color: #aaa7af;
+  color: #d6d1ca;
 }
 .library-chip[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.08);
   color: #eee8de;
+}
+.library-section.is-filtered .library-chip[aria-checked='true'] {
+  background: rgba(238, 232, 222, 0.08);
 }
 .library-chip.is-empty {
   opacity: 0.45;
+}
+/* (0.6.870) The conversations of a project chosen, under it: a hairline from its picture, their names, their numbers;
+   then « Voir les 21 autres ». */
+.library-talks {
+  margin: 2px 0 10px 17px;
+  scroll-margin-bottom: 16px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(238, 232, 222, 0.12);
+}
+.library-section[data-section='projects'] .library-choice.is-talk {
+  height: calc(var(--row) - 2px);
+  font-size: 13px;
+}
+.library-talks-more {
+  width: 100%;
+  height: calc(var(--row) - 2px);
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #8b8891;
+  font: 400 12.5px/1 var(--font-ui);
+  text-align: left;
+}
+.library-talks-more:is(:hover, [aria-expanded='true']) {
+  background: rgba(238, 232, 222, 0.04);
+  color: #eee8de;
+}
+/* (0.6.870) The window of all the conversations of a project, at the right of the panel: its name, a search, then each
+   with the date of its newest take and its number; it scrolls by itself. */
+.library-talks-window {
+  --row: 34px;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px));
+  height: min(460px, calc(100vh - 16px));
+  padding: 16px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 8px;
+  background: #16151a;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 24px 60px rgba(0, 0, 0, 0.55);
+  color: #eee8de;
+}
+.library-talks-window:not(:popover-open) {
+  display: none;
+}
+.library-talks-title {
+  flex: none;
+  margin: 0 8px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/1.4 var(--font-ui);
+}
+.library-talks-list {
+  flex: 1;
+  min-height: 0;
+  margin: 10px -8px 0 0;
+  padding-right: 8px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
+}
+.library-talks-list .library-choice {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
+}
+.library-choice-date {
+  flex: none;
+  color: #85818b;
+  font: 400 12px/1 var(--font-ui);
+}
+.library-talks-list .library-choice-count {
+  min-width: 22px;
+  text-align: right;
+}
+.library-talks-none {
+  flex: 1;
+  margin: 10px 8px;
+  color: #8b8891;
+  font: 400 13px/1.4 var(--font-ui);
+}
+.library-talks-none[hidden] {
+  display: none;
+}
+/* A low window: the same panel, closer. */
+@media (max-height: 820px) {
+  .library-filters {
+    --row: 28px;
+    --air: 18px;
+  }
+  .library-section-title {
+    margin-bottom: 7px;
+  }
 }
 /* A take « Je n'aime pas » shown with others (AVIS: Favoris and Je n'aime pas): paler. */
 :is(#library-view, #bobine-view) .library-tile.is-disliked {
@@ -11798,6 +11960,34 @@ body[data-view='library'] .library-view {
   :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
     opacity: 1;
   }
+}
+/* (0.6.870, « quand l'image elle est blanche, on les voit pas ») In the Archives, each on a small dark pane of its own,
+   the one the number of the take has: read on a white picture as on a black one. It comes and goes with its button;
+   under the pointer it turns ivory. (Nothing blurred behind it: the sheet scrolls by thousands of takes.) */
+#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
+  isolation: isolate;
+}
+#library-view :is(.library-like, .library-dislike, .library-cast-mark) {
+  position: relative;
+}
+#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark)::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: 6px;
+  background: rgba(7, 6, 9, 0.74);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  transition: background 0.12s ease;
+}
+#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover::before {
+  background: rgba(238, 232, 222, 0.92);
+}
+#library-view :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
+  color: #100f14;
+}
+#library-view .library-tile :is(.library-star, .library-like, .library-dislike, .library-cast-mark) svg {
+  filter: none;
 }
 /* Its foot: « ▣ 3 » of a pile and the kind of a sound at its left, « J'aime » and « Je n'aime pas » at its right; what
    does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle. */
@@ -13709,9 +13899,10 @@ body[data-view='library'] #library-view {
   overflow-y: hidden;
   padding: 18px 0 0 20px;
   /* (0.6.625, maquette « Deux projets choisis ») Two columns under the head: the panel of filters at the left, 20 px
-     from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it. */
+     from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it.
+     (0.6.870) As wide as the page lets it: 216 px in a small window, 234 at 1280, 285 at 1920. */
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: clamp(216px, 132px + 8vw, 288px) minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr);
   column-gap: 32px;
 }

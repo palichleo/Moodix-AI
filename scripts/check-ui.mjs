@@ -1926,7 +1926,8 @@ try {
       await gallery.put(
         {
           id: randomUUID(),
-          conversationId: conversation,
+          // (0.6.870) The twelve oldest, each in a conversation of its own: more than the panel shows under a project.
+          conversationId: n < 388 ? conversation : randomUUID(),
           provider: 'native',
           mediaType: 'image',
           workflowId: 'verification',
@@ -2927,10 +2928,10 @@ try {
       const seen = await seeChoice();
       return !seen.chosen.length && !seen.choosing && !seen.shown;
     });
-    // (0.6.625, maquette « Deux projets choisis ») The panel of filters: 248 px, 20 px from the edges of the page and
-    // from its foot, the sheet 32 px at its right. TYPE: a line alone, then two, then « Tout » again, the number at the
-    // top following; the number of « Je n'aime pas » always there; FORMAT in three rows of chips at most, one without a
-    // take paler; « Sans projet » at the head of PROJETS, in italics, hatched; « Tout remettre » puts everything back.
+    // (0.6.625, maquette « Deux projets choisis ») The panel of filters, 20 px from the edges of the page and from its
+    // foot, the sheet 32 px at its right; (0.6.870) as wide as the page lets it (216 to 288 px), no card. TYPE: a line
+    // alone, then two, then « Tout » again, the number at the top following; the number of « Je n'aime pas » always
+    // there; FORMAT in three rows of chips at most, one without a take paler; « Sans projet » at the head of PROJETS, hatched; « Tout remettre » puts everything back.
     const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
       panelSeen = `(() => {
         const view = document.getElementById('library-view').getBoundingClientRect(),
@@ -2950,6 +2951,7 @@ try {
         return JSON.stringify({
           place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
             .map(Math.round),
+          width: Math.round(Math.min(288, Math.max(216, 132 + view.width * 0.08))),
           radius: getComputedStyle(box).borderTopLeftRadius,
           ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
           total: document.getElementById('library-total').textContent,
@@ -2962,7 +2964,6 @@ try {
           chips: chips.map(chip => chip.textContent).join(' '),
           pale: empty ? Number(getComputedStyle(empty).opacity) : null,
           none: none?.dataset.value,
-          italic: none ? getComputedStyle(none.querySelector('.library-choice-name')).fontStyle : '',
           hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
         });
       })()`,
@@ -2971,22 +2972,22 @@ try {
       everything = [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']].join('|');
     let panelTotal = '';
     await run(
-      'Archives : le panneau des filtres, 248 px à 20 px des bords, la planche à 32 px',
+      'Archives : le panneau des filtres, à 20 px des bords, la planche à 32 px',
       () => js(`${sheet}.scrollTop = 0`).then(() => true),
       async () => {
         const seen = await seePanel(),
           wanted = [];
         panelTotal = seen.total;
-        if (seen.place.join() !== '20,248,20,32') wanted.push('sa place : ' + seen.place.join(', '));
-        if (seen.radius !== '14px') wanted.push('ses coins : ' + seen.radius);
+        if (seen.place.join() !== `20,${seen.width},20,32`) wanted.push('sa place : ' + seen.place.join(', '));
+        if (seen.radius !== '0px') wanted.push('ses coins : ' + seen.radius);
         if (seen.ticked.join('|') !== everything || !seen.reset)
           wanted.push('« Tout » partout : ' + JSON.stringify(seen));
         if (!/^\d+$/.test(seen.dislikes ?? '')) wanted.push('le nombre de « Je n’aime pas » : ' + seen.dislikes);
         if (seen.chips !== 'Tout 16:9 9:16 1:1 4:3 3:4 3:2 2:3 21:9' || seen.rows > 3)
           wanted.push('FORMAT : ' + seen.chips + ' sur ' + seen.rows + ' rangées');
         if (!(Math.abs(seen.pale - 0.45) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
-        if (seen.none !== 'inbox' || seen.italic !== 'italic' || !/repeating-linear-gradient/.test(seen.hatched))
-          wanted.push('« Sans projet » : ' + JSON.stringify([seen.none, seen.italic, seen.hatched]));
+        if (seen.none !== 'inbox' || !/repeating-linear-gradient/.test(seen.hatched))
+          wanted.push('« Sans projet » : ' + JSON.stringify([seen.none, seen.hatched]));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -3040,6 +3041,60 @@ try {
         const seen = await seePanel(),
           search = await js(`document.getElementById('library-search').value`);
         return seen.ticked.join('|') === everything && seen.reset && seen.shown && seen.total === panelTotal && !search;
+      },
+      { within: 2000 },
+    );
+    // (0.6.870) The conversations of a project chosen: under it, then all of them in their window, whole in the page,
+    // at the right of the panel; one chosen there narrows the sheet, the window stays; Échap closes it, the focus on
+    // what opened it.
+    let talked = '';
+    await run(
+      'Archives : les conversations d’un projet, leur fenêtre entière dans la page',
+      async () => {
+        await click(lineOf('projects', 'inbox'));
+        return click('#library-sections .library-talks-more');
+      },
+      async () => {
+        const seen = JSON.parse(
+          await js(`(() => {
+            const box = document.querySelector('.library-talks-window:popover-open');
+            if (!box) return 'null';
+            const at = box.getBoundingClientRect(), panel = document.querySelector('.library-talks').getBoundingClientRect();
+            return JSON.stringify({
+              inside: at.left >= panel.right - 1 && at.top >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
+              focus: box.contains(document.activeElement),
+              few: document.querySelectorAll('.library-talks .is-talk').length,
+              all: box.querySelectorAll('.is-talk').length,
+              first: box.querySelector('.is-talk').dataset.value,
+              count: box.querySelector('.library-choice-count').textContent,
+            });
+          })()`),
+        );
+        if (!seen) return false;
+        talked = seen.first;
+        if (!seen.inside || !seen.focus || seen.few !== 6 || seen.all <= 7) {
+          problems.push([step, 'état', JSON.stringify(seen)]);
+          return false;
+        }
+        await click('.library-talks-window .is-talk');
+        const total = (await seePanel()).total;
+        if (parseInt(total, 10) !== Number(seen.count)) problems.push([step, 'état', total + ' pour ' + seen.count]);
+        return js(`Boolean(document.querySelector('.library-talks-window:popover-open'))`);
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : Échap ferme la fenêtre des conversations, « Tout remettre » remet tout',
+      async () => {
+        await key('Escape', 'Escape', 27);
+        const shut = await js(`!document.querySelector('.library-talks-window')
+          && document.activeElement?.className === 'library-talks-more'
+          && document.querySelector('.library-talks [data-value="${talked}"]')?.getAttribute('aria-checked') === 'true'`);
+        return shut && click('#library-reset');
+      },
+      async () => {
+        const seen = await seePanel();
+        return seen.ticked.join('|') === everything && seen.total === panelTotal && seen.reset;
       },
       { within: 2000 },
     );
@@ -3188,7 +3243,7 @@ try {
         const wanted = [];
         if (!seen.focus || !seen.ring) return false;
         if (seen.inner !== 'none,none,0px') wanted.push('un contour dans le champ : ' + seen.inner);
-        if (seen.outer !== 'solid,2px,9px') wanted.push('le contour du champ : ' + seen.outer);
+        if (seen.outer !== 'solid,2px,6px') wanted.push('le contour du champ : ' + seen.outer);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
