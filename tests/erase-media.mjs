@@ -143,6 +143,23 @@ test('erased for good, a conversation takes its image, video, sound and object i
   // Its numbers are said erased for good to the model.
   assert.deepEqual(JSON.parse(await readFile(join(dataDir, 'takes.json'), 'utf8')).erased, { inbox: [1, 2, 3, 4] });
   assert.equal((await readdir(historyDir)).includes(id), false);
+  // Not a trace, wherever it is: no file of the data names the conversation, its takes, their files or their jobs any
+  // more, in its name or in what it holds. One line alone says a conversation was erased, by its identifier.
+  const needles = [id, ...takes.flatMap(({ record, job }) => [record.id, job, record.outputs[0].source.filename.replace(/\.[^.]+$/, '')])],
+    traces = [];
+  for (const entry of await readdir(dataDir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    for (const needle of needles) if (path.includes(needle)) traces.push(`${needle} in the name of ${path}`);
+    if (!entry.isFile() || (await stat(path)).size > 4e6) continue;
+    const text = await readFile(path, 'latin1');
+    for (const needle of needles) if (text.includes(needle)) traces.push(`${needle} in ${path}`);
+  }
+  const said = join(dataDir, 'history-journal.jsonl');
+  assert.deepEqual(
+    traces.filter(trace => trace !== `${id} in ${said}`),
+    [],
+  );
+  assert.equal((await readFile(said, 'utf8')).split('\n').filter(line => line.includes(id)).length, 1);
 });
 
 test('a file another take names, a file with two names, one behind a link and a take of ComfyUI are never erased', async t => {
