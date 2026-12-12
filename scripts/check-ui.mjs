@@ -7395,13 +7395,17 @@ try {
           return group.getAttribute('role') === 'radiogroup' && document.getElementById(group.getAttribute('aria-labelledby'))?.closest('.gpu-row') === line &&
             items.every(item => item.getAttribute('role') === 'radio' && item.localName === 'button') &&
             items[0].textContent === 'Automatique' && items[0].getAttribute('aria-checked') === 'true' && items.at(-1).textContent === 'Processeur' &&
-            items.some(item => item.dataset.value === 'all') && Math.max(...widths) - Math.min(...widths) <= 1;
+            // (Léo, 12/12) « Les deux » only with two cards or more (this computer: one, or none).
+            items.some(item => item.dataset.value === 'all') === (items.filter(item => !['auto', 'all', 'cpu'].includes(item.dataset.value)).length > 1) &&
+            Math.max(...widths) - Math.min(...widths) <= 1;
         }) && sizes.every(box => Math.abs(box.height - sizes[0].height) <= 0.5 && box.height >= 30) &&
           !block.querySelector('select, input');
       })()`), { within: 3000 });
     await js(`(() => {
       window.__gpusReach ??= window.fetch;
       window.__gpusLocal = true;
+      // (Léo, 12/12) Two cards, then one (the step without « Les deux »).
+      window.__gpusCount = 2;
       const reach = window.__gpusReach, MIB = 1024 * 1024;
       window.fetch = async (address, options) => {
         const url = String(address?.url ?? address);
@@ -7416,7 +7420,7 @@ try {
         return new Response(JSON.stringify({ ...info, gpus: [
           { id: 'GPU-verif-3090', name: 'RTX 3090', memory: 24576 * MIB, computeCap: 8.6 },
           { id: 'GPU-verif-4070', name: 'RTX 4070 SUPER', memory: 12282 * MIB, computeCap: 8.9 },
-        ] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        ].slice(2 - window.__gpusCount) }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       };
       return true;
     })()`);
@@ -7455,6 +7459,21 @@ try {
           mine.filter(item => !['cpu', 'all'].includes(item.dataset.value)).every(item => item.getAttribute('aria-disabled') !== 'true') &&
           ${segment('generation', 'all')}.getAttribute('aria-disabled') === 'true' &&
           ${segment('llm', 'all')}.classList.contains('is-auto') && document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden;
+      })()`), { within: 4000 });
+    // (Léo, 12/12: « Quand on n'a qu'une seule carte graphique, ça n'a aucun sens. On l'affiche pas du tout. »)
+    await run('Cartes graphiques : une seule carte, pas de « Les deux » sur les trois lignes, les autres se partagent la largeur', async () => {
+      await js(`(window.__gpusLocal = true, window.__gpusCount = 1, true)`);
+      return reopen();
+    }, () =>
+      js(`(() => {
+        const lines = ${rows};
+        return lines.length === 3 && lines.every(line => {
+          const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')],
+            box = group.getBoundingClientRect(), widths = items.map(item => item.getBoundingClientRect().width),
+            gap = parseFloat(getComputedStyle(group).columnGap) || 0, inner = parseFloat(getComputedStyle(group).paddingLeft) + parseFloat(getComputedStyle(group).paddingRight);
+          return items.map(item => item.dataset.value).join(' ') === 'auto GPU-verif-4070 cpu' && !/Les deux|Toutes/.test(line.textContent) &&
+            Math.max(...widths) - Math.min(...widths) <= 1 && Math.abs(widths.reduce((sum, width) => sum + width, 0) + gap * 2 + inner - box.width) <= 2;
+        }) && document.querySelector('#gpu-rows .gpu-row[data-row="generation"] .gpu-choice[data-value="GPU-verif-4070"]').classList.contains('is-auto');
       })()`), { within: 4000 });
     await js(`(() => { window.fetch = window.__gpusReach ?? window.fetch; return true; })()`);
     const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`);
@@ -7627,15 +7646,126 @@ try {
    * its bubble; no button is greyed without its reason; « Libérer la mémoire »; « Journaux » is a sub-page of the tab,
    * and a sub-page opened from another one comes back to it.
    */
-  async function settingsApplication() {
-    // (Cartes graphiques, 11/12) Their block above « Ordinateur et moteurs » (graphicsCards).
-    await run('Application : cinq groupes, une ligne pour les moteurs', () => click('#settings-tab-application'), () =>
+  /**
+   * (Léo, 12/12) Paramètres › Application: « Supprimer tout l'historique » is a bin at the left of « Ouvrir » on the line
+   * Corbeille, of its height, which asks first (the confirmation of always, cancelled here); the search still finds it,
+   * and « Redémarrer », « Fermer ». The Corbeille with 40 conversations more (put there by the server): its list goes
+   * down to the bottom of the settings and scrolls in itself, never the page; « Supprimer définitivement » erases in one
+   * click, nothing asked. The conversations put there are erased after. Leaves the tab Application on its page, at
+   * 1280 × 720.
+   */
+  async function applicationRetouches() {
+    await run('Application : « Supprimer tout l’historique », une corbeille à gauche de « Ouvrir », de sa hauteur', async () => true, () =>
       js(`(() => {
-        const titles = [...document.querySelectorAll('#settings-panel-application [data-settings-page=""] .settings-block > h3')].map(h => h.textContent);
-        return titles.join('|') === 'Conversations|Démarrage|Cartes graphiques|Ordinateur et moteurs|L’application' &&
+        const bin = document.getElementById('history-clear'), line = bin?.closest('.settings-row'),
+          open = line?.querySelector('[data-settings-open="corbeille"]');
+        if (!open) return false;
+        const a = bin.getBoundingClientRect(), b = open.getBoundingClientRect();
+        return line.querySelector('.settings-row-name').firstChild.textContent === 'Corbeille' &&
+          bin.getAttribute('aria-label') === 'Supprimer tout l’historique' && bin.dataset.tip === 'Supprimer tout l’historique' &&
+          bin.textContent.trim() === '' && bin.querySelector('use')?.getAttribute('href') === '#i-trash' && !bin.disabled &&
+          Math.abs(a.height - b.height) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.width - a.height) < 0.5 &&
+          a.right < b.left && b.left - a.right <= 12 &&
+          ![...document.querySelectorAll('#settings-panel-application .settings-row-name')].some(name => /Supprimer tout/.test(name.textContent));
+      })()`), { within: 2500 });
+    await run('Application : la corbeille demande d’abord, « Annuler » ne supprime rien', () => click('#history-clear'), async () => {
+      const asked = await js(`document.getElementById('history-delete-dialog').open &&
+        document.getElementById('history-delete-title').textContent === 'Mettre tout l’historique à la corbeille ?'`);
+      if (!asked) return false;
+      await click('#history-delete-cancel');
+      return js(`!document.getElementById('history-delete-dialog').open && document.getElementById('settings').open`);
+    }, { within: 2000 });
+    const search = word => js(`(() => { const input = document.getElementById('settings-search'); input.value = ${JSON.stringify(word)}; input.dispatchEvent(new Event('input')); return true; })()`),
+      found = `[...document.querySelectorAll('#settings-found .settings-found-row')].map(row => row.querySelector('.settings-found-path').textContent + ' : ' + row.querySelector('.settings-found-name').textContent)`;
+    for (const [word, wanted] of [
+      ['supprimer historique', 'Application › Conversations : Supprimer tout l’historique'],
+      ['redémarrer', 'Application : Redémarrer'],
+      ['fermer', 'Application : Fermer l’application'],
+    ])
+      await run(`Application : « ${word} » trouve « ${wanted.split(' : ')[1]} »`, () => search(word), () =>
+        js(`${found}.includes(${JSON.stringify(wanted)})`), { within: 1500 });
+    await run('Application : « Ouvrir » sur « Supprimer tout l’historique » donne le focus à la corbeille', async () => {
+      await search('supprimer historique');
+      return js(`(() => { const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Supprimer tout l’historique'); row?.querySelector('button').click(); return Boolean(row); })()`);
+    }, () =>
+      js(`document.activeElement === document.getElementById('history-clear') && document.getElementById('settings-search').value === '' &&
+        !document.getElementById('history-delete-dialog').open`), { within: 1500 });
+    // Forty conversations in the bin, by the server: saved, then deleted.
+    const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      post = (route, body) =>
+        fetch(app.url + '/api/' + route, { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      seeded = [];
+    for (let index = 1; index <= 40; index++) {
+      const id = randomUUID(),
+        title = `Corbeille de vérification ${index}`;
+      if ((await post('history/save', { id, title, messages: [{ role: 'user', content: title }] })).ok && (await post('history/delete', { id, confirm: true })).ok)
+        seeded.push(id);
+    }
+    const trashSeen = `(() => {
+        const body = document.getElementById('settings-body'), list = document.getElementById('history-trash-list'),
+          card = list.closest('.settings-card').getBoundingClientRect(),
+          foot = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom);
+        return { items: list.children.length, page: body.scrollHeight <= body.clientHeight + 1, scrolls: list.scrollHeight > list.clientHeight + 1,
+          gap: Math.round((foot - card.bottom) * 10) / 10, shown: document.getElementById('settings-panel-application').dataset.page };
+      })()`;
+    for (const [width, height] of [[1158, 675], [1912, 1020]])
+      await run(`Corbeille : 40 conversations, la liste jusqu’en bas des Paramètres, elle seule défile (${width} × ${height})`, async () => {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        // Read again at the opening of the settings.
+        return js(`(async () => {
+          document.getElementById('settings').close();
+          await new Promise(requestAnimationFrame);
+          document.getElementById('settings-open').click();
+          await new Promise(requestAnimationFrame);
+          document.getElementById('settings-tab-application').click();
+          document.querySelector('#settings-panel-application [data-settings-page=""] [data-settings-open="corbeille"]').click();
+          return true;
+        })()`);
+      }, async () => {
+        const seen = await js(trashSeen);
+        return seeded.length === 40 && seen.items >= 40 && seen.shown === 'corbeille' && seen.page && seen.scrolls && Math.abs(seen.gap) <= 1.5;
+      }, { within: 4000 });
+    let erased = '';
+    await run('Corbeille : « Supprimer définitivement » efface d’un clic, sans question', async () => {
+      await js(`(() => { window.__asked = 0; window.__confirm ??= window.confirm; window.confirm = () => (window.__asked++, false); return true; })()`);
+      erased = await js(`(() => { const first = document.querySelector('#history-trash-list .history-trash-item');
+        const title = first.querySelector('.history-trash-title').textContent; first.querySelector('.history-trash-erase').click(); return title; })()`);
+      return true;
+    }, async () => {
+      const titles = await js(`[...document.querySelectorAll('#history-trash-list .history-trash-title')].map(item => item.textContent)`),
+        left = (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).conversations ?? [];
+      return /^Corbeille de vérification /.test(erased) && !titles.includes(erased) && titles.length >= 39 && !left.some(item => item.title === erased) &&
+        (await js(`window.__asked === 0 && document.getElementById('notice').hidden !== false`));
+    }, { within: 3000 });
+    await js(`(() => { window.confirm = window.__confirm ?? window.confirm; return true; })()`);
+    for (const id of seeded) await post('history/erase', { id, confirm: true });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await click('#settings-panel-application [data-settings-page="corbeille"] [data-settings-back]');
+    await until(() => js(`document.getElementById('settings-panel-application').dataset.page === ''`), 1500);
+  }
+  async function settingsApplication() {
+    // (Cartes graphiques, 11/12) Their block above « Ordinateur et moteurs » (graphicsCards). (Léo, 12/12) No group
+    // « L'application » any more: « Redémarrer » and « Fermer » alone, side by side, at the bottom right of the page.
+    await run('Application : quatre groupes, une ligne pour les moteurs, « Redémarrer · Fermer » en bas à droite', () => click('#settings-tab-application'), () =>
+      js(`(() => {
+        const page = document.querySelector('#settings-panel-application [data-settings-page=""]'),
+          titles = [...page.querySelectorAll('.settings-block > h3')].map(h => h.textContent),
+          body = document.getElementById('settings-body'), frame = body.getBoundingClientRect(),
+          foot = frame.bottom - parseFloat(getComputedStyle(body).paddingBottom),
+          restart = document.getElementById('restart-app'), close = document.getElementById('shutdown-app'),
+          a = restart.getBoundingClientRect(), b = close.getBoundingClientRect(),
+          card = page.querySelector('.settings-card').getBoundingClientRect(),
+          actions = restart.parentElement;
+        return titles.join('|') === 'Conversations|Démarrage|Cartes graphiques|Ordinateur et moteurs' &&
+          !page.querySelector('.app-settings') && actions === close.parentElement && actions.children.length === 2 &&
+          !actions.closest('.settings-card') && actions.innerText.replace(/\\s+/g, ' ').trim() === 'Redémarrer Fermer' &&
+          restart.textContent === 'Redémarrer' && close.textContent === 'Fermer' && Boolean(restart.dataset.tip) && Boolean(close.dataset.tip) &&
+          Math.abs(a.top - b.top) < 0.5 && a.right < b.left && b.left - a.right <= 12 && Math.abs(b.right - card.right) <= 1 &&
+          body.scrollHeight <= body.clientHeight + 1 && Math.abs(b.bottom - foot) <= 1.5 &&
           document.getElementById('engines-said').textContent.length > 0 && Boolean(document.getElementById('generation-warm').closest('#settings-panel-application')) &&
           document.getElementById('history-trash-count').textContent.length > 0;
       })()`), { within: 2500 });
+    await applicationRetouches();
     await run('Ordinateur et moteurs : les quatre cases, les courbes en direct, ce qui fait tourner Moodix', () =>
       click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]'), () =>
       js(`(() => {

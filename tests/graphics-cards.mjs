@@ -150,23 +150,33 @@ test('the block of the maquette V3: two cards, everything in Automatique', () =>
   assert.equal(dictation.segments.find(item => item.value === 'all').reason, REASONS.dictationAll);
 });
 
-test('one card: the same three lines, « Les deux » greyed with its reason, the sign of sharing', () => {
+test('(Léo, 12/12) one card: the same three lines without « Les deux », the sign of sharing', () => {
   const rows = blockModel(context([RTX4070]));
   assert.deepEqual(rows.map(said), [
-    'Génération: Automatique[x] | RTX 4070 SUPER[a] | Les deux[g] | Processeur[g]',
-    'LLM: Automatique[x] | RTX 4070 SUPER[a] | Les deux[g] | Processeur {shared}',
-    'Dictée: Automatique[x] | RTX 4070 SUPER | Les deux[g] | Processeur[a]',
+    'Génération: Automatique[x] | RTX 4070 SUPER[a] | Processeur[g]',
+    'LLM: Automatique[x] | RTX 4070 SUPER[a] | Processeur {shared}',
+    'Dictée: Automatique[x] | RTX 4070 SUPER | Processeur[a]',
   ]);
-  assert.equal(rows[0].segments.find(item => item.value === 'all').reason, REASONS.oneCard);
   assert.equal(rows[1].note.tip, shareTip(['RTX 4070 SUPER']));
   assert.match(rows[1].note.tip, /partagent la RTX 4070 SUPER\. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient/);
-  // No card at all: the lines are there all the same.
+  // No card at all: the lines are there all the same, without « Les deux » either.
   assert.deepEqual(blockModel(context([])).map(row => row.segments.map(item => item.value).join(' ')), [
-    'auto all cpu',
-    'auto all cpu',
-    'auto all cpu',
+    'auto cpu',
+    'auto cpu',
+    'auto cpu',
   ]);
-  assert.equal(blockModel(context([]))[0].segments[1].reason, REASONS.noCard);
+  // « Les deux » kept from two cards, one left: Automatique chosen in its place, on the page as for the engines.
+  const kept = gpuChoices({ generation: 'all', llm: 'all', dictation: 'all' });
+  assert.deepEqual(blockModel(context([RTX4070]), kept).map(said), [
+    'Génération: Automatique[x] | RTX 4070 SUPER[a] | Processeur[g]',
+    'LLM: Automatique[x] | RTX 4070 SUPER[a] | Processeur {shared}',
+    'Dictée: Automatique[x] | RTX 4070 SUPER | Processeur[a]',
+  ]);
+  assert.deepEqual(placement(context([RTX4070]), kept), placement(context([RTX4070])));
+  assert.deepEqual(placement(context([]), kept), { generation: ['cpu'], llm: ['cpu'], dictation: ['cpu'] });
+  assert.deepEqual(blockModel(context([]), kept)[1].segments.map(item => item.checked), [true, false]);
+  // Two cards again: « Les deux » is back, chosen as it was kept.
+  assert.equal(blockModel(context([RTX3090, RTX4070]), kept)[1].segments.find(item => item.value === 'all').checked, true);
 });
 
 test('three cards: « Toutes », the same structure; a LLM in the cloud: its line greyed, its choice kept, one card to the generation', () => {
@@ -210,10 +220,11 @@ test('a card the generation cannot use, a card chosen that is no longer there: g
   // The RTX 3090 chosen for the generation, gone: still named on every line, greyed, chosen on its own; Moodix does as
   // in Automatique meanwhile, and shows what it takes.
   const gone = blockModel(context([RTX4070]), { generation: 'GPU-3090', cards: { 'GPU-3090': { name: 'RTX 3090', memory: 1 } } });
+  // (Léo, 12/12) One card detected: no « Les deux », the card gone counts for nothing there.
   assert.deepEqual(gone.map(said), [
-    'Génération: Automatique | RTX 4070 SUPER[a] | RTX 3090[x][g] | Les deux[g] | Processeur[g]',
-    'LLM: Automatique[x] | RTX 4070 SUPER[a] | RTX 3090[g] | Les deux[g] | Processeur {shared}',
-    'Dictée: Automatique[x] | RTX 4070 SUPER | RTX 3090[g] | Les deux[g] | Processeur[a]',
+    'Génération: Automatique | RTX 4070 SUPER[a] | RTX 3090[x][g] | Processeur[g]',
+    'LLM: Automatique[x] | RTX 4070 SUPER[a] | RTX 3090[g] | Processeur {shared}',
+    'Dictée: Automatique[x] | RTX 4070 SUPER | RTX 3090[g] | Processeur[a]',
   ]);
   assert.deepEqual([gone[0].segments[2].sub, gone[0].segments[2].reason], ['non détectée', REASONS.missing]);
   // The dictation without a llama.cpp made for a card: its cards greyed with what its page says.
@@ -394,6 +405,16 @@ test('the block on the page: three lines, a choice kept at once with the prefere
   ui.show({ cards: namedCards([RTX4090, RTX3090, RTX4070]) });
   assert.notEqual(box.children[0], before);
   assert.equal(button('generation', 'all').children[0].textContent, 'Toutes');
+  // (Léo, 12/12) One card: no « Les deux » on any line, the others share the width (the LLM back in Automatique, so
+  // that no card gone stays named).
+  button('llm', 'auto').onclick();
+  ui.show({ cards: namedCards([RTX4070]) });
+  for (const row of ['generation', 'llm', 'dictation']) {
+    assert.equal(button(row, 'all'), undefined, row);
+    assert.equal(line(row).children[1].style['--gpu-count'], '3');
+  }
+  ui.show({ cards: [] });
+  assert.deepEqual(buttons('llm').map(item => item.dataset.value), ['auto', 'cpu']);
 });
 
 test('the choices travel with the preferences, kept as they are valid, read back after a restart', async () => {

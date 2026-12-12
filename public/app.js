@@ -3002,7 +3002,8 @@ function requestSettingsClose(after) {
 /**
  * The bin of the history, in Paramètres › Application (0.6.103): what was deleted these 30 days, by the
  * user or by the application, with why in a few words; « Restaurer » gives it back, « Supprimer
- * définitivement » erases it now (asked first). After 30 days it goes by itself, at the next launch.
+ * définitivement » erases it now. After 30 days it goes by itself, at the next launch. (Léo, 12/12: « Il n'y a pas de
+ * confirmation, ça supprime et basta. ») One click: its line goes at once, nothing asked.
  */
 const TRASH_REASONS = {
   user: 'Supprimée par vous',
@@ -3033,7 +3034,7 @@ async function refreshTrash() {
       back.type = 'button';
       erase.type = 'button';
       back.onclick = () => void restoreFromTrash(item);
-      erase.onclick = () => void eraseFromTrash(item);
+      erase.onclick = () => void eraseFromTrash(item, row);
       row.append(what, back, erase);
       return row;
     }),
@@ -3054,13 +3055,9 @@ async function restoreFromTrash(item) {
   }
   await refreshTrash();
 }
-async function eraseFromTrash(item) {
-  if (
-    !confirm(
-      `« ${item.title || 'Sans titre'} » sera effacée pour de bon, avec la liste de ses prises (leurs fichiers restent dans le dossier de sortie). Cela ne peut pas être annulé. Continuer ?`,
-    )
-  )
-    return;
+/** `row`: its line, gone at once; a refusal of the server brings it back (refreshTrash) and is said. */
+async function eraseFromTrash(item, row = null) {
+  row?.remove?.();
   try {
     await api('history/erase', { id: item.id, confirm: true });
     $('live-status').textContent = `« ${item.title || 'Sans titre'} » effacée définitivement.`;

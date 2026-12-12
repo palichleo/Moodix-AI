@@ -308,7 +308,7 @@ async function settingsUI({
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
       ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, refreshHistory, updateControls,' +
       ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
-      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication };',
+      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, refreshTrash };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -1600,6 +1600,51 @@ test('the miniature of a work over leaves with its conversation when the history
   miniature.running = true;
   await ui.clearHistory();
   assert.deepEqual(forgotten, [shown]);
+});
+
+test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définitivement » erases in one click', async () => {
+  let asked = 0,
+    trash = [
+      { id: 'a', title: 'Un phare', reason: 'user', deletedAt: '2026-12-12T08:00:00.000Z' },
+      { id: 'b', title: 'Une forêt', reason: 'user-all', deletedAt: '2026-12-12T08:00:00.000Z' },
+    ];
+  const ui = await settingsUI({
+    confirm: () => (asked++, true),
+    pieces: { shortDate: () => 'à l’instant' },
+    request: async call => {
+      if (call.route === 'history/trash') return Response.json({ conversations: trash });
+      if (call.route === 'history/erase') {
+        trash = trash.filter(item => item.id !== call.body.id);
+        return Response.json({ erased: true });
+      }
+      return null;
+    },
+  });
+  // « Supprimer tout l'historique », an icon beside « Ouvrir »: the confirmation of always.
+  ui.$('history-clear').onclick();
+  assert.equal(ui.$('history-delete-dialog').open, true);
+  assert.equal(ui.$('history-delete-title').textContent, 'Mettre tout l’historique à la corbeille ?');
+  assert.equal(ui.calls.some(call => call.route === 'history/clear'), false);
+  ui.$('history-delete-dialog').open = false;
+  await ui.refreshTrash();
+  const list = ui.$('history-trash-list');
+  assert.equal(list.children.length, 2);
+  const [row] = list.children,
+    erase = row.children[2];
+  let gone = false;
+  row.remove = () => (gone = true);
+  assert.equal(erase.textContent, 'Supprimer définitivement');
+  erase.onclick();
+  // Its line goes at once, nothing asked; the server erases it, the bin is read again.
+  assert.equal(gone, true);
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.equal(asked, 0);
+  assert.deepEqual(
+    ui.calls.filter(call => call.route === 'history/erase').map(call => call.body),
+    [{ id: 'a', confirm: true }],
+  );
+  assert.equal(list.children.length, 1);
+  assert.equal(ui.$('history-trash-count').textContent, '1 conversation · vidées après 30 jours');
 });
 
 test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed in « Ordinateur et moteurs » says why', async () => {

@@ -2,7 +2,9 @@
  * Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques, maquette V3 and Léo's prompt of
  * 11/12): three lines, Génération · LLM · Dictée, each a row of choices of the same size: Automatique, one per
  * card detected, « Les deux » (« Toutes » past two cards), Processeur. What cannot be chosen is greyed with its reason
- * in its bubble, never hidden; what Moodix takes by itself, in Automatique, is marked by a discreet ground.
+ * in its bubble, never hidden; what Moodix takes by itself, in Automatique, is marked by a discreet ground. (Léo, 12/12:
+ * « Quand on n'a qu'une seule carte graphique, ça n'a aucun sens. On l'affiche pas du tout. ») « Les deux » is not
+ * there at all with fewer than two cards detected.
  *
  * This module is the reckoning alone, without the page (graphics-cards-ui.mjs draws it): the cards named, the choices
  * kept (the server reads them with the same function, /api/preferences), what Automatique takes, what is greyed and
@@ -277,7 +279,9 @@ function withMissing(context, choices) {
  * chosen, whether Moodix takes it in Automatique, why it cannot be chosen) and the sign beside its name, if any
  * (`shared`: the generation and the LLM on one card; `cloud`, `address`: the LLM runs elsewhere; `cloud` on the line
  * of the generation: its models by default are cloud ones, its choices stay in reach). Every line has the same
- * segments in the same order, whatever can be chosen on it.
+ * segments in the same order, whatever can be chosen on it. (Léo, 12/12) « Les deux » only with two cards detected
+ * or more: with one, or none, it is on no line, and a choice « all » kept from before shows Automatique chosen, which
+ * stands in for it (placement does the same: the server runs it as Automatique).
  *
  * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, need },
  * dictation: { place: 'cpu' | 'gpu', card: { available, reason } }, generation: { place: generationPlace(…) } }.
@@ -289,9 +293,12 @@ export function blockModel(context, choices = gpuChoices()) {
     auto = automatic(given),
     shared = sharedCards(given, kept),
     place = given.llm?.place ?? 'local',
-    allName = given.cards.length > 2 ? 'Toutes' : 'Les deux';
+    allName = given.cards.length > 2 ? 'Toutes' : 'Les deux',
+    several = given.cards.length > 1;
   return ROWS.map(row => {
     const value = kept[row],
+      // « all » kept, one card or none: no segment says it, Automatique is the one chosen.
+      chosen = value === ALL && !several ? AUTO : value,
       // Automatique is shown when it is chosen, or stands in for a choice that cannot be taken now (a card gone).
       autoShown = place !== 'local' && row === 'llm' ? false : value === AUTO || Boolean(choiceReason(row, value, given, cardsOf)),
       taken = auto[row],
@@ -302,13 +309,13 @@ export function blockModel(context, choices = gpuChoices()) {
       segments = [
         { value: AUTO, label: 'Automatique' },
         ...cardsOf.map(card => ({ value: card.id, label: card.name, sub: card.missing ? 'non détectée' : card.size, card: true })),
-        { value: ALL, label: allName },
+        ...(several ? [{ value: ALL, label: allName }] : []),
         { value: CPU, label: 'Processeur' },
       ].map(segment => ({
         ...segment,
         sub: segment.sub ?? '',
         card: Boolean(segment.card),
-        checked: segment.value === value,
+        checked: segment.value === chosen,
         auto: marked(segment.value),
         reason: choiceReason(row, segment.value, given, cardsOf),
       }));

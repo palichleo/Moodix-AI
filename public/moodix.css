@@ -823,10 +823,12 @@ fieldset {
 .history-trash {
   margin-top: 16px;
 }
+/* (Léo, 12/12: « Pourquoi la liste est petite comme ça, alors qu'on a énormément de place ? ») No height of its own: it
+   takes the height of its page, down to the bottom of the settings (the end of moodix.css), and scrolls only past it. */
 .history-trash-list {
   display: grid;
   gap: 8px;
-  max-height: 240px;
+  min-height: 0;
   margin: 0;
   padding: 0;
   overflow: auto;
@@ -15135,10 +15137,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   color: var(--text-1);
   font: 400 13px/1 var(--font-mono);
   text-align: right;
-}
-/* The application: Redémarrer and Fermer l'application, in its tab. */
-#settings .app-settings .settings-row button {
-  flex: none;
 }
 #settings .environment-check {
   display: flex;
@@ -31566,4 +31564,97 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* (La taille d'une image agrandie, à 10 px du coin de l'image, qui remplit son cadre maintenant.) */
 #atelier #studio-view .studio-frame > .studio-frame-size {
   --shown-width: min(100cqw, 100cqh * var(--media-ratio, 1));
+}
+
+/* ----------------------------------------------------------- Paramètres › Application, retouches de Léo du 12/12 */
+/* L'onglet Application et ses sous-pages prennent la hauteur des Paramètres : la page en colonne, pour que
+   « Redémarrer · Fermer » se pose en bas du panneau quand la page est plus courte que lui, et que la liste de la
+   Corbeille aille jusqu'en bas. Pendant une recherche, rien de cela (les panneaux sont cachés). */
+#settings:not(.is-searching) .settings-body:has(> #settings-panel-application:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+}
+#settings:not(.is-searching) #settings-panel-application:not([hidden]) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+#settings #settings-panel-application > .settings-page[data-settings-page='']:not([hidden]) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+/* (« Pourquoi on met pas juste deux boutons en bas à droite, Redémarrer et Fermer, plutôt que de mettre du texte comme
+   ça inutilement ? ») Plus de titre ni de carte : les deux boutons, côte à côte, à droite, au pied de la page. */
+#settings .app-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: var(--set-group);
+}
+#settings .app-actions button.secondary {
+  flex: none;
+  min-height: 0;
+  height: var(--set-ctl);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .app-actions button.secondary:hover:enabled {
+  background: var(--set-pick);
+}
+/* (« Juste à gauche du bouton Ouvrir, tu mets un bouton corbeille ») Supprimer tout l'historique : une icône seule, de
+   la hauteur de « Ouvrir », son liseré ; la corbeille d'un rouge adouci, franche au survol. Elle ouvre la même
+   confirmation qu'avant. */
+#settings .settings-card button.secondary.history-clear-icon {
+  justify-content: center;
+  width: var(--set-ctl);
+  padding: 0;
+  color: color-mix(in srgb, var(--danger) 72%, var(--text-3));
+}
+#settings .settings-card button.secondary.history-clear-icon:is(:hover, :focus-visible):enabled {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+/* La Corbeille : sa section ne prend que ce que ses conversations demandent, jusqu'au bas de la page ; au-delà, la liste
+   défile en elle-même, jamais la page. Le titre et son « ? » sur une ligne, la carte dessous. */
+#settings:not(.is-searching) #settings-panel-application:has(> [data-settings-page='corbeille']:not([hidden])) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+#settings #settings-panel-application > [data-settings-page='corbeille']:not([hidden]) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+#settings .settings-block.trash-settings {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, auto);
+  min-height: 0;
+}
+#settings .trash-settings > .help-tip {
+  justify-self: start;
+}
+#settings .trash-settings > .history-trash {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  align-self: stretch;
+  min-height: 0;
+}
+#settings .history-trash > [data-settings-item] {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+#settings .history-trash .history-trash-list {
+  flex: 0 1 auto;
+  scrollbar-width: thin;
 }
