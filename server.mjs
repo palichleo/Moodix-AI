@@ -537,6 +537,27 @@ export async function createApplication({
   let savingPreferences = false;
   let disablingHistory = false;
   let clearingHistory = false;
+  // (0.6.871) The bin, one click after another (« Supprimer définitivement » on two lines in a row): what is asked of
+  // it while it erases or gives back waits its turn instead of being refused. Anything else that holds the history
+  // (all of it deleted, its keeping turned off) still refuses it.
+  let binTurns = Promise.resolve();
+  const inBin = async (work, held = () => false) => {
+    const before = binTurns;
+    let release;
+    binTurns = new Promise(resolve => (release = resolve));
+    try {
+      await before;
+      if (clearingHistory || disablingHistory || held()) throw problem('Attendez la fin de l’opération en cours.', 409);
+      clearingHistory = true;
+      try {
+        return await work();
+      } finally {
+        clearingHistory = false;
+      }
+    } finally {
+      release();
+    }
+  };
   let persistingGallery = false;
   let galleryBatch = Promise.resolve();
   // What becomes of each conversation, one line each (0.6.103): data/history-journal.jsonl.
@@ -3971,45 +3992,35 @@ export async function createApplication({
         }
       }
       // Paramètres › Application, the bin (0.6.103): a conversation given back, or erased for good now.
-      if (path === '/api/history/restore') {
-        if (clearingHistory || disablingHistory) throw problem('Attendez la fin de l’opération en cours.', 409);
-        clearingHistory = true;
-        try {
+      if (path === '/api/history/restore')
+        return await inBin(async () => {
           await historySaves;
           const restored = await history.restore(body?.id, { tab });
           return send(200, { restored: body.id, conversation: restored && historyView(restored) });
-        } finally {
-          clearingHistory = false;
-        }
-      }
+        });
       if (path === '/api/history/erase') {
         if (body?.confirm !== true) throw problem('Confirmez l’effacement définitif de la conversation.');
-        if (clearingHistory || disablingHistory) throw problem('Attendez la fin de l’opération en cours.', 409);
-        clearingHistory = true;
-        try {
+        return await inBin(async () => {
           // (0.6.871) With its media and all that was kept of them (eraseConversation).
           const erased = await eraseConversation(body.id, { tab });
           return send(200, { erased: erased.erased === true });
-        } finally {
-          clearingHistory = false;
-        }
+        });
       }
       // (0.6.871) A take of the bin of the takes: given back in its run, or erased for good with its file.
       if (path === '/api/takes/restore' || path === '/api/takes/erase') {
         if (path === '/api/takes/erase' && body?.confirm !== true) throw problem('Confirmez l’effacement définitif de la prise.');
-        if (clearingHistory || disablingHistory || persistingGallery) throw problem('Attendez la fin de l’opération en cours.', 409);
-        clearingHistory = true;
-        try {
-          if (path === '/api/takes/erase') return send(200, await eraseTake(body?.conversationId, body?.id));
-          const entry = await gallery.trashedTake(body?.conversationId, body?.id),
-            project = await projectFor(entry.conversationId);
-          // Its conversation went to another project meanwhile: the numbers that follow there, as a move gives them.
-          const numbers = project === entry.project ? null : await takes.next(project, entry.indices.length);
-          const restored = await gallery.restoreTake(entry.conversationId, entry.id, { numbers });
-          return send(200, { restored: entry.id, record: galleryView(restored) });
-        } finally {
-          clearingHistory = false;
-        }
+        return await inBin(
+          async () => {
+            if (path === '/api/takes/erase') return send(200, await eraseTake(body?.conversationId, body?.id));
+            const entry = await gallery.trashedTake(body?.conversationId, body?.id),
+              project = await projectFor(entry.conversationId);
+            // Its conversation went to another project meanwhile: the numbers that follow there, as a move gives them.
+            const numbers = project === entry.project ? null : await takes.next(project, entry.indices.length);
+            const restored = await gallery.restoreTake(entry.conversationId, entry.id, { numbers });
+            return send(200, { restored: entry.id, record: galleryView(restored) });
+          },
+          () => persistingGallery,
+        );
       }
       if (path === '/api/history/clear') {
         if (body?.confirm !== true) throw problem('Confirmez la suppression de l’historique.');

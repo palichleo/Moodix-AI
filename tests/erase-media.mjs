@@ -363,3 +363,28 @@ test('the model still reads and makes from a take of the bin; erased for good, i
   // And its file stays until then: nothing here erases it.
   assert.ok((await stat(take.path)).isFile());
 });
+
+test('two lines of the bin erased one click after the other: the second waits its turn, neither is refused', async t => {
+  const dataDir = await folder(t),
+    { call, historyDir } = await server(t, dataDir),
+    gallery = new Gallery({ historyDir }),
+    ids = [randomUUID(), randomUUID(), randomUUID()],
+    takes = [];
+  for (const [index, id] of ids.entries()) {
+    assert.equal((await call('history/save', conversation(id, 'Conversation ' + index))).status, 200);
+    takes.push(await made(dataDir, id, { take: index + 1 }));
+    await gallery.put(takes.at(-1).record, { persist: true });
+    assert.equal((await call('history/delete', { id, confirm: true })).status, 200);
+  }
+  // Asked together, as two clicks in a row are: each answered in its turn.
+  // The bin listed meanwhile (the page lists it again after each click) never fails on a folder that goes.
+  const lists = Promise.all(Array.from({ length: 30 }, () => call('history/trash')));
+  const answers = await Promise.all(ids.map(id => call('history/erase', { id, confirm: true })));
+  assert.deepEqual([...new Set((await lists).map(list => list.status))], [200]);
+  assert.deepEqual(
+    answers.map(answer => [answer.status, answer.body]),
+    ids.map(() => [200, { erased: true }]),
+  );
+  for (const { path } of takes) assert.equal(await gone(path), true, path);
+  assert.deepEqual((await call('history/trash')).body.conversations, []);
+});

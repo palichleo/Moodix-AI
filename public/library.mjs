@@ -27,6 +27,8 @@
  * its bottom right as in the window of a take, ▶ or the cube in its middle for a clip or an object (no length written
  * any more), « ▣ 3 » at its bottom left; its number cut by « … » rather than under the star. AVIS: three lines without
  * « Tout », all lit at first, remembered. A small cursor above the sheet and Ctrl + wheel: the height of its rows.
+ * (0.6.870) A project chosen in the panel unfolds its conversations under it, the newest first, a few of them: one or
+ * several chosen narrow it to them; « Voir les 21 autres » opens them all, with a search, beside the panel.
  */
 import { deleteQuestion } from './take-delete.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
@@ -37,6 +39,7 @@ import { OBJECT_KIND } from './objects.mjs';
 import { dateWord, hasPrompt, shortModel } from './media-details.mjs';
 import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
+import { closePopup, openPopup } from './glass-menu.mjs';
 import {
   castOf as tileCast,
   keepMark,
@@ -93,6 +96,13 @@ const SECTIONS = [
   { id: 'projects', title: 'Projets' },
 ];
 const SECTION_IDS = SECTIONS.map(section => section.id);
+/**
+ * (0.6.870) The conversations shown under a project chosen: those with the newest takes, TALKS when it is the only one
+ * chosen, TALKS_EACH under each of several; the others in their window (« Voir les 21 autres »). Never « Voir l'autre »
+ * for one: it is shown.
+ */
+const TALKS = 6,
+  TALKS_EACH = 3;
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /**
@@ -207,11 +217,21 @@ const reelFacets = bobine => ({
 /** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout »; AVIS: opinionShown). */
 const passes = (id, chosen, value) =>
   id === 'opinions' ? opinionShown(chosen, value) : chosen ? chosen.has(value) : true;
-/** The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. */
+/**
+ * The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. (0.6.870)
+ * `conversations`: a project with some of its conversations chosen gives their takes alone; the others, all theirs.
+ */
 export function filtered(runs, chosen = {}) {
+  const talks = chosen.conversations?.size ? chosen.conversations : null,
+    narrowed = new Set(
+      talks ? runs.filter(record => talks.has(record.conversationId)).map(record => record.projectId || 'inbox') : [],
+    );
   return runs.filter(record => {
     const facets = facetsOf(record);
-    return SECTION_IDS.every(id => passes(id, chosen[id] ?? null, facets[id]));
+    return (
+      SECTION_IDS.every(id => passes(id, chosen[id] ?? null, facets[id])) &&
+      (!narrowed.has(facets.projects) || talks.has(record.conversationId))
+    );
   });
 }
 
@@ -463,6 +483,9 @@ export function setupLibrary({
   } catch {
     filter.opinions = null;
   }
+  // (0.6.870) The conversations chosen (null: none), each in a project chosen too; the projects they narrow.
+  filter.conversations = null;
+  let narrowed = new Set();
   const keepOpinions = () => remember(OPINIONS_KEY, filter.opinions ? JSON.stringify([...filter.opinions]) : '');
   // (0.6.830) The height of the rows of the sheet, as the cursor left it.
   let row = rowOf(recall(ZOOM_KEY));
@@ -486,7 +509,10 @@ export function setupLibrary({
     // (0.6.598) The creations read once: until then, the sheet waits (« Aucune création » was said meanwhile).
     loaded = false,
     // (0.6.624) The pile of each take that has one (pilesOf), from all the takes read; the piles unfolded, by pile.
-    piles = new Map();
+    piles = new Map(),
+    // (0.6.870) The conversations that have takes: of each, its newest take and its project; by project, the newest first.
+    talks = new Map(),
+    talksIn = new Map();
   // (0.6.624) The piles unfolded: (0.6.625) each with the try it shows first, kept while it is unfolded (a star given
   // there moves none of its tries under the pointer).
   const opened = new Map();
@@ -523,6 +549,31 @@ export function setupLibrary({
     lists[id] = list;
     $('library-sections').append(box);
   }
+  /** (0.6.870) The name of a conversation in the panel: as everywhere, or why it has none. */
+  const talkName = id => {
+    const { record } = talks.get(id) ?? {};
+    return record?.legacy ? 'Sans conversation' : record?.unsaved ? 'Non enregistrée' : titleOf(id);
+  };
+  /** (0.6.870) A name that may be cut by « … »: whole under the pointer. */
+  const tipped = (element, name) => {
+    if (name.length > 20) element.dataset.tip = name;
+    else delete element.dataset.tip;
+  };
+  /** (0.6.870) The projects the conversations chosen narrow, read again after each change of them. */
+  function narrow() {
+    if (!filter.conversations?.size) filter.conversations = null;
+    narrowed = new Set([...(filter.conversations ?? [])].map(id => talks.get(id)?.project));
+  }
+  /** (0.6.870) A conversation chosen or let go, in its line of the panel or in the window of them all. */
+  function pickTalk(id) {
+    const chosen = new Set(filter.conversations ?? []);
+    if (!chosen.delete(id)) {
+      chosen.add(id);
+      filter.projects = new Set(filter.projects ?? []).add(talks.get(id).project);
+    }
+    filter.conversations = chosen;
+    changed();
+  }
   /**
    * A line of a section (a chip of FORMAT), made once: its icon, or the picture of a project, its name, its number. A
    * checkbox: chosen or not.
@@ -538,8 +589,15 @@ export function setupLibrary({
     button.dataset.value = value;
     button.setAttribute('role', 'checkbox');
     kept = { button, section, value };
-    if (chip) button.textContent = label;
-    else {
+    if (chip) {
+      button.textContent = label;
+      // (0.6.870) Its shape drawn before its name (moodix.css): 12 px on its longest side.
+      const { ratio } = FORMATS.find(format => format.id === value) ?? {};
+      if (ratio) {
+        setVar(button, '--chip-w', Math.round(Math.min(1, ratio) * 12) + 'px');
+        setVar(button, '--chip-h', Math.round(Math.min(1, 1 / ratio) * 12) + 'px');
+      }
+    } else {
       const mark = node('span', cover ? 'library-cover' + (none ? ' is-none' : '') : 'library-choice-icon');
       mark.setAttribute('aria-hidden', 'true');
       if (!cover) mark.append(icon(glyph));
@@ -576,7 +634,21 @@ export function setupLibrary({
       else chosen.add(value);
       filter[section] = chosen.size ? chosen : null;
     }
+    if (section === 'projects') dropTalks();
     changed();
+    // (0.6.870) What unfolds under a project low in the panel: in sight.
+    if (section === 'projects' && filter.projects?.has(value)) {
+      const box = branches.get(value)?.box;
+      if (box?.parentElement) box.scrollIntoView?.({ block: 'nearest' });
+    }
+  }
+  /** (0.6.870) The conversations chosen of a project that is not chosen any more, or that have no take left, let go. */
+  function dropTalks() {
+    if (!filter.conversations) return;
+    filter.conversations = new Set(
+      [...filter.conversations].filter(id => talks.has(id) && filter.projects?.has(talks.get(id).project)),
+    );
+    narrow();
   }
   /** Whether a filter is on: a section not at « Tout », or words searched. */
   const active = () => SECTION_IDS.some(id => filter[id]) || Boolean(search.value.trim());
@@ -584,6 +656,7 @@ export function setupLibrary({
   // search (the button goes).
   reset.onclick = () => {
     for (const id of SECTION_IDS) filter[id] = null;
+    dropTalks();
     keepOpinions();
     search.value = '';
     changed();
@@ -613,8 +686,129 @@ export function setupLibrary({
       cover: covers.get(id) ?? '',
     }));
   }
+  // (0.6.870) ------------------------------------------------------------- the conversations of a project
+  /** The conversations of a project the other filters leave a take to, and those chosen; the newest first. */
+  const talksShown = (project, counts) =>
+    (talksIn.get(project) ?? []).filter(id => counts.conversations.get(id) || filter.conversations?.has(id));
+  /** The line of a conversation, under its project or in their window (`date`): its name, its number. */
+  function talkLine(lines, id, counts, date = false) {
+    let kept = lines.get(id);
+    if (!kept) {
+      const button = node('button', 'library-choice is-talk');
+      button.type = 'button';
+      button.dataset.value = id;
+      button.setAttribute('role', 'checkbox');
+      kept = { button, name: node('span', 'library-choice-name'), count: node('span', 'library-choice-count') };
+      button.append(
+        kept.name,
+        ...(date ? [node('span', 'library-choice-date', shortDate(talks.get(id)?.record.createdAt))] : []),
+        kept.count,
+      );
+      button.onclick = () => pickTalk(id);
+      lines.set(id, kept);
+    }
+    const name = talkName(id);
+    if (kept.name.textContent !== name) {
+      kept.name.textContent = name;
+      tipped(kept.button, name);
+    }
+    markChoice(kept, filter.conversations?.has(id) ?? false, counts.conversations.get(id) ?? 0);
+    return kept.button;
+  }
+  const branches = new Map();
+  /**
+   * What unfolds under a project chosen: its conversations with the newest takes and those chosen, then « Voir les 21
+   * autres ». Nothing for a project with a single one: it would show the same takes.
+   */
+  function branchOf(project, counts) {
+    if (!filter.projects?.has(project) || (talksIn.get(project)?.length ?? 0) < 2) return [];
+    const all = talksShown(project, counts);
+    if (!all.length) return [];
+    let kept = branches.get(project);
+    if (!kept) {
+      kept = { box: node('div', 'library-talks'), lines: new Map(), more: node('button', 'library-talks-more') };
+      kept.box.setAttribute('role', 'group');
+      kept.more.type = 'button';
+      kept.more.setAttribute('aria-haspopup', 'dialog');
+      kept.more.onclick = () => (talksOpen?.project === project ? closeTalks() : openTalks(project, kept.more));
+      branches.set(project, kept);
+    }
+    kept.box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
+    const most = filter.projects.size === 1 ? TALKS : TALKS_EACH,
+      few = all.length <= most + 1 ? all : all.filter((id, at) => at < most || filter.conversations?.has(id)),
+      left = all.length - few.length;
+    kept.more.textContent = left > 1 ? `Voir les ${left} autres` : 'Voir l’autre';
+    kept.more.setAttribute('aria-expanded', String(talksOpen?.project === project));
+    put(kept.box, [...few.map(id => talkLine(kept.lines, id, counts)), ...(left ? [kept.more] : [])]);
+    return [kept.box];
+  }
+  /**
+   * The window of all the conversations of a project, at the right of the panel: a search, then each with the date of
+   * its newest take and its number. A click chooses or lets go, the window stays; Échap or a click elsewhere closes it.
+   */
+  let talksOpen = null,
+    seenCounts = null;
+  function openTalks(project, opener) {
+    closeTalks();
+    const box = node('div', 'library-talks-window'),
+      field = node('label', 'library-find'),
+      words = node('input', 'library-find-words'),
+      list = node('div', 'library-talks-list'),
+      none = node('p', 'library-talks-none', 'Aucune conversation à ce nom.');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
+    Object.assign(words, { type: 'search', placeholder: 'Chercher une conversation…', autocomplete: 'off' });
+    words.setAttribute('aria-label', 'Chercher une conversation de ' + projectName(project));
+    field.append(icon('search'), words);
+    box.append(node('h3', 'library-talks-title', projectName(project)), field, list, none);
+    talksOpen = { project, opener, box, words, list, none, lines: new Map() };
+    words.oninput = () => paintTalks();
+    box.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeTalks({ refocus: true });
+    });
+    $('library-view').append(box);
+    opener.setAttribute('aria-expanded', 'true');
+    paintTalks();
+    openPopup(box, opener, { beside: opener });
+    words.focus?.();
+    globalThis.document?.addEventListener?.('pointerdown', besideTalks, true);
+  }
+  function besideTalks(event) {
+    if (talksOpen && !talksOpen.box.contains(event.target) && !talksOpen.opener.contains(event.target)) closeTalks();
+  }
+  function closeTalks({ refocus = false } = {}) {
+    if (!talksOpen) return;
+    const { box, opener } = talksOpen;
+    talksOpen = null;
+    globalThis.document?.removeEventListener?.('pointerdown', besideTalks, true);
+    closePopup(box);
+    box.remove();
+    opener.setAttribute('aria-expanded', 'false');
+    if (refocus) opener.focus?.();
+  }
+  /** Its lines, as the filters and its own search leave them; it closes with its project. */
+  function paintTalks() {
+    if (!talksOpen) return;
+    const { project, words, list, none, lines } = talksOpen;
+    if (!filter.projects?.has(project) || !talksIn.has(project)) return closeTalks();
+    const asked = plain(words.value.trim()),
+      found = talksShown(project, seenCounts).filter(id => !asked || plain(talkName(id)).includes(asked));
+    put(
+      list,
+      found.map(id => talkLine(lines, id, seenCounts, true)),
+    );
+    none.hidden = found.length > 0;
+  }
+  /** Words without their accents nor their capitals: « foret » finds « Forêt brumeuse ». */
+  const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** The panel as the filters and the takes are now: what is chosen, the numbers, the projects and their pictures. */
   function paintPanel(counts, order) {
+    seenCounts = counts;
+    // (0.6.870) A section at « Tout » is calm; once it filters, what is chosen in it stands out (moodix.css).
+    for (const id of SECTION_IDS) lists[id].parentElement?.classList.toggle('is-filtered', Boolean(filter[id]));
     const all = section => {
       const kept = choiceOf(section, 'all');
       markChoice(kept, !filter[section]);
@@ -640,7 +834,8 @@ export function setupLibrary({
           kept = choiceOf('opinions', item.id, { glyph: item.icon, label: item.label });
         markChoice(kept, lit, counts.opinions.get(item.id) ?? 0);
         if (lit && filter.opinions?.size === 1) kept.button.dataset.tip = 'Un avis reste toujours affiché.';
-        else delete kept.button.dataset.tip;
+        // (0.6.870) Its drawing and its number alone in the panel: its name under the pointer.
+        else kept.button.dataset.tip = item.label;
         return kept.button;
       }),
     );
@@ -655,23 +850,33 @@ export function setupLibrary({
     ]);
     put(lists.projects, [
       all('projects'),
-      ...order.map(({ id, cover }) => {
+      ...order.flatMap(({ id, cover }) => {
         const name = projectName(id),
           kept = line('projects', id, { cover: true, label: name }, counts.projects.get(id) ?? 0),
           url = id === 'inbox' || !cover ? 'none' : `url(${JSON.stringify(cover)})`;
         // Its name as it was typed (renamed since), its newest picture.
         if (kept.name.textContent !== name) kept.name.textContent = name;
+        tipped(kept.button, name);
+        // (0.6.870) Some of its conversations chosen: not the whole of it.
+        if (narrowed.has(id)) kept.button.setAttribute('aria-checked', 'mixed');
         if (kept.url !== url) {
           kept.url = url;
           setVar(kept.cover, '--cover', url);
         }
-        return kept.button;
+        return [kept.button, ...branchOf(id, counts)];
       }),
     ]);
+    paintTalks();
     reset.hidden = !active();
   }
   /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
   const summary = () => ({ project: filter.projects?.size === 1 ? [...filter.projects][0] : 'all' });
+  /** (0.6.870) What follows the name of a project narrowed to some of its conversations: their names, or how many. */
+  function talksSaid(project) {
+    if (!narrowed.has(project)) return '';
+    const chosen = (talksIn.get(project) ?? []).filter(id => filter.conversations.has(id));
+    return ' › ' + (chosen.length > 2 ? chosen.length + ' conversations' : chosen.map(talkName).join(', '));
+  }
   /**
    * (0.6.621) The line above the sheet: the projects shown, as they were typed and in the order of the panel (none
    * when every project is), and the number of takes shown (« 157 PRISES », moodix.css writes it in capitals); the
@@ -686,7 +891,7 @@ export function setupLibrary({
     const named = filter.projects
         ? order
             .filter(item => filter.projects.has(item.id))
-            .map(item => projectName(item.id))
+            .map(item => projectName(item.id) + talksSaid(item.id))
             .join(', ')
         : '',
       shownNames = $('library-shown');
@@ -698,8 +903,13 @@ export function setupLibrary({
       else delete shownNames.dataset.tip;
     }
   }
-  /** (0.6.622) Nothing plays in the sheet any more: a sound is heard in the window of its take. */
-  function hush() {}
+  /**
+   * (0.6.622) Nothing plays in the sheet any more: a sound is heard in the window of its take. (0.6.870) The Archives
+   * left: the window of the conversations closes.
+   */
+  function hush() {
+    closeTalks();
+  }
   // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
   const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };
   const kindWord = (record, media) =>
@@ -1988,13 +2198,18 @@ export function setupLibrary({
           words,
         ),
       onlyReels = filter.kinds?.size === 1 && filter.kinds.has('bobine'),
-      counts = Object.fromEntries(SECTION_IDS.map(id => [id, new Map()])),
+      counts = Object.fromEntries([...SECTION_IDS, 'conversations'].map(id => [id, new Map()])),
       // (0.6.625) Shown: what passes every section. It adds to the number of a line when it passes all the other
       // sections (a project: its takes; its bobines when only they are asked).
-      tally = (facets, take) => {
+      // (0.6.870) `talk`: the conversation of a take (none for a bobine). A project narrowed to some of its
+      // conversations passes with theirs alone; each of them counts as its project does.
+      tally = (facets, take, talk = null) => {
         let missed = null;
         for (const id of SECTION_IDS)
-          if (!passes(id, filter[id], facets[id])) {
+          if (
+            !passes(id, filter[id], facets[id]) ||
+            (id === 'projects' && narrowed.has(facets.projects) && !filter.conversations.has(talk))
+          ) {
             if (missed) return false;
             missed = id;
           }
@@ -2003,10 +2218,11 @@ export function setupLibrary({
           // (0.6.830) A take counts in each line of AVIS it has the mark of.
           for (const value of id === 'opinions' ? facets[id] : [facets[id]])
             if (value) counts[id].set(value, (counts[id].get(value) ?? 0) + 1);
+          if (id === 'projects' && talk) counts.conversations.set(talk, (counts.conversations.get(talk) ?? 0) + 1);
         }
         return !missed;
       };
-    shown = runs.filter(record => found(record) && tally(facetsOf(record), true));
+    shown = runs.filter(record => found(record) && tally(facetsOf(record), true, record.conversationId));
     // (0.6.154) The bobines among the takes, at the date they were put in the Archives.
     const reels = bobines.filter(
         bobine => (!words || reelNameFound(bobine.name, words)) && tally(reelFacets(bobine), false),
@@ -2116,6 +2332,7 @@ export function setupLibrary({
         }
       if (!filter.projects.size) filter.projects = null;
     }
+    dropTalks();
     paintGrid({ keep });
     if (gone) onFilter(summary());
   }
@@ -2149,6 +2366,17 @@ export function setupLibrary({
       failed = error.message;
     }
     loaded = true;
+    // (0.6.870) The conversations of the takes read (the newest take first: so are they).
+    talks = new Map();
+    talksIn = new Map();
+    for (const record of runs) {
+      const id = record.conversationId,
+        project = record.projectId || 'inbox';
+      if (!id || talks.has(id)) continue;
+      talks.set(id, { project, record });
+      if (talksIn.has(project)) talksIn.get(project).push(id);
+      else talksIn.set(project, [id]);
+    }
     // (0.6.624) The piles of all the takes read; those unfolded that are no more forgotten.
     piles = pilesOf(runs);
     const still = new Set(piles.values());
@@ -2169,6 +2397,7 @@ export function setupLibrary({
       if (project !== undefined) {
         // (0.6.830) AVIS stays as it was left: it is remembered, the other sections are not.
         for (const id of SECTION_IDS) if (id !== 'opinions') filter[id] = null;
+        dropTalks();
         if (project !== 'all') filter.projects = new Set([project]);
       }
       render({ keep: false });
@@ -2181,6 +2410,8 @@ export function setupLibrary({
     /** (0.6.625) The filters as they are: each section null (« Tout ») or what is chosen in it; the words searched. */
     filter: () => ({
       ...Object.fromEntries(SECTION_IDS.map(id => [id, filter[id] ? [...filter[id]] : null])),
+      // (0.6.870) The conversations chosen, when there are.
+      ...(filter.conversations ? { conversations: [...filter.conversations] } : {}),
       words: search.value.trim(),
     }),
     /** (0.6.625) Sections set at once, as the panel would (`{ kinds: ['video'], projects: null }`). */
