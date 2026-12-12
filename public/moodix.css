@@ -504,12 +504,6 @@ fieldset {
   margin-bottom: 9px;
 }
 
-.field-tag {
-  font-size: var(--size-1);
-  font-weight: 400;
-  color: var(--muted);
-  margin-left: auto;
-}
 .field-group input,
 .field-group select {
   display: block;
@@ -566,31 +560,6 @@ fieldset {
   padding: 3px;
   font-size: var(--size-1);
   margin-left: auto;
-}
-.logs-panel {
-  margin: 19px 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-raised);
-}
-.logs-panel summary {
-  cursor: pointer;
-  padding: 11px;
-  font-size: var(--size-1);
-  color: var(--muted);
-}
-.logs-panel pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font:
-    12px/1.6 ui-monospace,
-    Consolas,
-    monospace;
-  color: var(--muted);
-  max-height: 230px;
-  overflow: auto;
-  padding: 0 12px 12px;
-  margin: 0;
 }
 
 .settings-footer button {
@@ -1228,8 +1197,7 @@ dialog::backdrop {
 }
 
 .message.user .message-body,
-.message-body pre,
-.logs-panel {
+.message-body pre {
   box-shadow: inset 0 1px 0 var(--edge);
 }
 .markdown a {
@@ -2447,12 +2415,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   margin-top: 0;
   border-top: 0;
 }
-#settings .logs-panel {
-  margin: 8px 0 0;
-}
-#settings .logs-panel summary {
-  padding: 8px 10px;
-}
 /* Workflow editor, at the same density. */
 #settings #workflow-editor .settings-header {
   padding-block: 12px;
@@ -2579,9 +2541,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
 }
 #settings .models-folder-settings .field-help:first-child {
   margin-top: 0;
-}
-#settings .logs-panel pre {
-  max-height: 360px;
 }
 
 
@@ -3363,9 +3322,6 @@ body[data-view='studio']:not([data-chat='open']) .chat-panel {
   outline-offset: 2px;
 }
 /* « Agent » and « Générer » as one group at the right of the bar: they wrap together. */
-.studio-actionbar {
-  container: actionbar / inline-size;
-}
 #studio-view .studio-go-group .studio-agent,
 #studio-view .studio-go-group .studio-go {
   margin-left: 0;
@@ -4075,90 +4031,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 /* (0.6.215, maquette du 22/11) The window of the camera: each movement is a small scene that shows what the
    camera does, in place of the list. By family; the one chosen wears a ring and plays in a loop, the others play
    under the pointer; one the words alone do not hold is greyed, « pas fiable » under its name. */
-#studio-view .studio-camera-window {
-  gap: 12px;
-  width: 566px;
-  max-width: none;
-  max-height: none;
-  overflow: visible;
-}
-.studio-camera-groups {
-  display: grid;
-  grid-template-columns: repeat(6, 82px);
-  gap: 12px 8px;
-}
-.studio-camera-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.studio-camera-group[data-size='2'] {
-  grid-column: span 2;
-}
-.studio-camera-group[data-size='3'] {
-  grid-column: span 3;
-}
-.studio-camera-group[data-size='4'] {
-  grid-column: span 4;
-}
-.studio-camera-family {
-  color: var(--text-3);
-  font: 500 10.5px/1 var(--font-ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.studio-camera-tiles {
-  display: flex;
-  gap: 8px;
-}
-#studio-view .studio-camera-move {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  width: 82px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 12px/1.2 var(--font-ui);
-  cursor: pointer;
-}
-#studio-view .studio-camera-move:is(:hover, :focus-visible, .is-chosen) {
-  outline: none;
-  color: var(--text-1);
-}
-.studio-camera-move.is-chosen .camera-scene {
-  outline: 1.5px solid var(--text-1);
-  outline-offset: 1px;
-}
-.studio-camera-move:is(:hover, :focus-visible):not(.is-chosen) .camera-scene {
-  outline: 1px solid rgba(238, 232, 222, 0.32);
-  outline-offset: 1px;
-}
-#studio-view .studio-camera-move.is-off {
-  color: var(--text-3);
-  cursor: default;
-}
-.studio-camera-move.is-off .camera-scene {
-  opacity: 0.42;
-}
-.studio-camera-move-note {
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-}
-.studio-camera-pace {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.studio-camera-pace > .studio-label {
-  width: 60px;
-  color: var(--text-2);
-  font: 400 13px/1.2 var(--font-ui);
-}
 .studio-camera-speeds {
   display: flex;
   gap: 2px;
@@ -4183,428 +4055,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 #studio-view .studio-camera-speed:disabled {
   opacity: 0.45;
   cursor: default;
-}
-/* The sentence the application adds after the prompt for that choice, which is what goes to the model: read
-   before « Générer », not after. */
-.studio-camera-added {
-  margin: 0;
-  color: var(--text-3);
-  font: 400 12px/1.4 var(--font-ui);
-}
-.studio-camera-sentence {
-  margin-left: 4px;
-  color: var(--text-2);
-  font: 400 13px/1.45 var(--font-ui);
-}
-/* The small scene: a ground with its grid, a subject (a block whose front face is the light one), four marks
-   behind it, a sun far away, seen in true perspective. The camera that moves is the 3D transform of that world:
-   a zoom grows the picture as one, a travelling slides what is near faster than what is far, an orbit turns the
-   subject where it stands. */
-.camera-scene {
-  position: relative;
-  display: block;
-  width: 82px;
-  height: 46px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: #1d2129;
-}
-.camera-scene-zoom,
-.camera-scene-lens {
-  position: absolute;
-  inset: 0;
-}
-.camera-scene-lens {
-  perspective: 90px;
-  perspective-origin: 50% 46%;
-}
-.camera-scene-world {
-  position: absolute;
-  top: 64%;
-  left: 50%;
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  transform-style: preserve-3d;
-}
-.camera-scene-world i {
-  position: absolute;
-  display: block;
-  transform-style: preserve-3d;
-}
-.camera-scene-ground,
-.camera-scene-grid {
-  top: -800px;
-  left: -800px;
-  width: 1600px;
-  height: 1600px;
-  transform: translateZ(-750px) rotateX(90deg);
-}
-.camera-scene-ground {
-  background: #111318;
-}
-.camera-scene-grid {
-  background:
-    repeating-linear-gradient(0deg, rgba(238, 232, 222, 0.2) 0 1px, transparent 1px 20px),
-    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 1px, transparent 1px 20px);
-  mask-image: linear-gradient(to bottom, transparent 0 62%, #000 86%);
-}
-.camera-scene-subject {
-  top: 0;
-  left: 0;
-}
-.camera-scene-subject b {
-  position: absolute;
-  top: -24px;
-  left: -6px;
-  display: block;
-  width: 12px;
-  height: 24px;
-}
-.camera-scene-subject b:nth-child(1) {
-  background: #eee8de;
-  transform: translateZ(6px);
-}
-.camera-scene-subject b:nth-child(2) {
-  background: #5d6470;
-  transform: rotateY(180deg) translateZ(6px);
-}
-.camera-scene-subject b:nth-child(3) {
-  background: #9aa0aa;
-  transform: rotateY(90deg) translateZ(6px);
-}
-.camera-scene-subject b:nth-child(4) {
-  background: #7b828d;
-  transform: rotateY(-90deg) translateZ(6px);
-}
-.camera-scene-subject b:nth-child(5) {
-  height: 12px;
-  background: #c9c4ba;
-  transform: rotateX(90deg) translateZ(6px);
-}
-.camera-scene-post {
-  top: -34px;
-  left: -2px;
-  width: 4px;
-  height: 34px;
-  background: #4a4f59;
-}
-.camera-scene-post::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: #3b4049;
-  transform: rotateY(90deg);
-}
-.camera-scene-post.is-1 {
-  transform: translate3d(-46px, 0, -70px);
-}
-.camera-scene-post.is-2 {
-  transform: translate3d(38px, 0, -110px);
-}
-.camera-scene-post.is-3 {
-  transform: translate3d(78px, 0, -40px);
-}
-.camera-scene-post.is-4 {
-  transform: translate3d(-90px, 0, -150px);
-}
-.camera-scene-sun {
-  top: -16px;
-  left: -16px;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(246, 195, 67, 0.75), rgba(246, 195, 67, 0) 70%);
-  transform: translate3d(70px, -70px, -330px);
-}
-/* Played under the pointer or the focus, and in a loop for the one chosen; at the speed chosen in the window
-   (data-speed, written by the Studio). From its start to its end, held a moment, then again. */
-.camera-scene-world,
-.camera-scene-zoom,
-.camera-scene-subject {
-  animation-duration: var(--camera-time, 2.6s);
-  animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
-  animation-iteration-count: infinite;
-  animation-play-state: paused;
-}
-.studio-camera-window[data-speed='slow'] {
-  --camera-time: 4.2s;
-}
-.studio-camera-window[data-speed='fast'] {
-  --camera-time: 1.5s;
-}
-.studio-camera-move:is(:hover, :focus-visible, .is-chosen) :is(.camera-scene-world, .camera-scene-zoom, .camera-scene-subject) {
-  animation-play-state: running;
-}
-@keyframes camera-dolly-in {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -34px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -2px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='dolly_in'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -34px) rotateY(0deg);
-  animation-name: camera-dolly-in;
-}
-@keyframes camera-dolly-out {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -2px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -34px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='dolly_out'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -2px) rotateY(0deg);
-  animation-name: camera-dolly-out;
-}
-@keyframes camera-truck-left {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(-12px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(16px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='truck_left'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(-12px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-truck-left;
-}
-@keyframes camera-truck-right {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(12px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(-16px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='truck_right'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(12px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-truck-right;
-}
-@keyframes camera-pan-left {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(6deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(-9deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='pan_left'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(6deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-pan-left;
-}
-@keyframes camera-pan-right {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(-6deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(9deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='pan_right'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(-6deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-pan-right;
-}
-@keyframes camera-tilt-up {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(-2deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(6deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='tilt_up'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(-2deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-tilt-up;
-}
-@keyframes camera-tilt-down {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(5deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(-3deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='tilt_down'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(5deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-tilt-down;
-}
-@keyframes camera-crane-up {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 3px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 26px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='crane_up'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 3px, -30px) rotateY(0deg);
-  animation-name: camera-crane-up;
-}
-@keyframes camera-crane-down {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 26px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 3px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='crane_down'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 26px, -30px) rotateY(0deg);
-  animation-name: camera-crane-down;
-}
-@keyframes camera-orbit-left {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(-8deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(58deg);
-  }
-}
-.camera-scene[data-move='orbit_left'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(-8deg);
-  animation-name: camera-orbit-left;
-}
-@keyframes camera-orbit-right {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(8deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(-58deg);
-  }
-}
-.camera-scene[data-move='orbit_right'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(8deg);
-  animation-name: camera-orbit-right;
-}
-@keyframes camera-follow {
-  0%,
-  8% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(24px, 8px, -30px) rotateY(0deg);
-  }
-  80%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(-24px, 8px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='follow'] .camera-scene-world {
-  transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(24px, 8px, -30px) rotateY(0deg);
-  animation-name: camera-follow;
-}
-@keyframes camera-zoom-in {
-  0%,
-  8% {
-    transform: scale(1);
-  }
-  80%,
-  100% {
-    transform: scale(1.55);
-  }
-}
-@keyframes camera-zoom-out {
-  0%,
-  8% {
-    transform: scale(1.55);
-  }
-  80%,
-  100% {
-    transform: scale(1);
-  }
-}
-.camera-scene[data-move='zoom_in'] .camera-scene-zoom {
-  animation-name: camera-zoom-in;
-}
-.camera-scene[data-move='zoom_out'] .camera-scene-zoom {
-  transform: scale(1.55);
-  animation-name: camera-zoom-out;
-}
-/* In the hand: small shakes, no direction. */
-@keyframes camera-handheld {
-  0%,
-  100% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0deg) translateZ(-90px) translate3d(0px, 8px, -30px) rotateY(0deg);
-  }
-  17% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0.9deg) translateZ(-90px) translate3d(-1.6px, 9.4px, -30px) rotateY(0deg);
-  }
-  34% {
-    transform: translateZ(90px) rotateX(0.8deg) rotateY(0deg) translateZ(-90px) translate3d(1.2px, 7.1px, -30px) rotateY(0deg);
-  }
-  52% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(-0.8deg) translateZ(-90px) translate3d(-0.9px, 8.9px, -30px) rotateY(0deg);
-  }
-  70% {
-    transform: translateZ(90px) rotateX(-0.7deg) rotateY(0deg) translateZ(-90px) translate3d(1.5px, 7.6px, -30px) rotateY(0deg);
-  }
-  86% {
-    transform: translateZ(90px) rotateX(0deg) rotateY(0.5deg) translateZ(-90px) translate3d(-0.6px, 8.6px, -30px) rotateY(0deg);
-  }
-}
-.camera-scene[data-move='handheld'] .camera-scene-world {
-  animation-name: camera-handheld;
-  animation-duration: 1.7s;
-  animation-timing-function: linear;
-}
-/* « Suivi »: the subject walks and the camera goes with it. « Fixe »: the subject walks, the camera does not move. */
-@keyframes camera-walk {
-  0%,
-  8% {
-    transform: translateX(-24px);
-  }
-  80%,
-  100% {
-    transform: translateX(24px);
-  }
-}
-.camera-scene[data-move='follow'] .camera-scene-subject {
-  transform: translateX(-24px);
-  animation-name: camera-walk;
-}
-@keyframes camera-pace {
-  0%,
-  100% {
-    transform: translateX(-14px);
-  }
-  50% {
-    transform: translateX(14px);
-  }
-}
-.camera-scene[data-move='static'] .camera-scene-subject {
-  transform: translateX(-14px);
-  animation-name: camera-pace;
-  animation-timing-function: ease-in-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .camera-scene-world,
-  .camera-scene-zoom,
-  .camera-scene-subject {
-    animation: none;
-  }
 }
 /* (0.6.240, maquette du 22/11) « Changer la caméra » d'une vidéo faite : the window of its piece. « Fixe » or
    « Du début à la fin », the sphere the camera is dragged on, then its three bars. The three colours say what
@@ -5073,19 +4523,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-frame.is-busy .studio-bars span.is-lit {
   background: #eceef2;
 }
-/* The row under the preview: formats on the left, Générer on the right. Between them 6 px at least
-   (0.5.127; « Générer » is pushed to the right, the space is wider whenever there is room), 10 px
-   between two lines when it wraps. */
-.studio-actionbar {
-  /* The format bar and « Générer » share one height: buttons of 38 px, 4 px inside the bar. */
-  --format-button: 38px;
-  --format-inset: 4px;
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 6px;
-}
 /* A bar narrower than its parts at their size (a window of 1280 px: 399 px for 456; 0.5.127): the
    formats, « Agent » and « Générer » tightened to stay on one line. Buttons of format of 44 px
    (« ··· » 36), « Générer » of 150 px, 6 px between « Agent » and « Générer ». Narrower still,
@@ -5093,15 +4530,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 
 .studio-formats-wrap {
   position: relative;
-}
-#studio-view .studio-formats {
-  display: flex;
-  gap: 4px;
-  padding: var(--format-inset);
-  margin: 0;
-  border-radius: 14px;
-  background: var(--field);
-  transition: box-shadow 0.4s ease;
 }
 #studio-view .studio-format {
   min-height: var(--format-button);
@@ -5410,9 +4838,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 /* The Studio while its tools are read the first time (studio.mjs, skeleton): its blocks are
    there at once, the screen with the room of its bar; then what they hold fades in. */
-.studio-actionbar.is-waiting {
-  min-height: calc(var(--format-button) + 2 * var(--format-inset));
-}
 .studio-desk.is-arriving .studio-block-body > :not(.studio-screen),
 .studio-desk.is-arriving .studio-screen > * {
   animation: studio-arrive 0.28s ease-out both;
@@ -5746,10 +5171,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   inset: -4px -10px;
 }
 /* The name of the line set takes the colour of the light. */
-[data-ai-lit] .studio-set-label,
-[data-ai-lit] .studio-bar-name,
-[data-ai-lit] > span:first-child,
-[data-ai-lit] .studio-set-name {
+[data-ai-lit] > span:first-child {
   color: var(--ai-lit) !important;
 }
 /* The mark of Moodix AI at the corner of a field it set: who set it, without a word (its name in its bubble). */
@@ -6273,13 +5695,6 @@ html[data-switch='open']::view-transition-old(chat) {
   background: #0b0c0f;
 }
 /* Bloc Modèle: the name of the model, its list without a box of its own. */
-.studio-set-model {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 6px 0 12px;
-}
 #studio-view .studio-model-pick {
   flex: 1 1 auto;
   min-width: 0;
@@ -6664,86 +6079,7 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-item:has(.studio-item-pick:focus-visible) {
   outline-color: #eceef2;
 }
-#studio-view .studio-item-pick {
-  position: relative;
-  display: block;
-  min-height: 0;
-  cursor: pointer;
-}
-#studio-view .studio-item-pick:focus-visible {
-  outline: none;
-}
-#studio-view .studio-item-pick > img,
-#studio-view .studio-item-pick > video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-#studio-view .studio-item-pick .studio-thumb-wave {
-  top: 34%;
-  bottom: 34%;
-  left: 14px;
-  right: 14px;
-  /* A sound of the Sortie: grey stripes, no colour (moodix-design.md 7 bis 17). */
-  background: repeating-linear-gradient(90deg, #6e7480 0 3px, transparent 3px 7px);
-}
-.studio-item-number {
-  position: absolute;
-  bottom: 6px;
-  left: 6px;
-  z-index: 2;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(11, 12, 15, 0.85);
-  color: var(--text-1);
-  font-family: var(--font-mono);
-  font-size: var(--size-1);
-  font-weight: 600;
-  line-height: 1.45;
-  pointer-events: none;
-}
-#studio-view .studio-item-main,
-#studio-view .studio-item-del {
-  position: absolute;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  padding: 0;
-  color: var(--text-1);
-}
-/* (0.6.240) « Changer la caméra », at the left of « Prolonger » on a clip. */
-#studio-view .studio-item-main.studio-item-second {
-  right: 40px;
-}
-#studio-view .studio-item-main.is-off {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-#studio-view .studio-item-del {
-  top: 6px;
-  left: 6px;
-}
 
-#studio-view .studio-item-del {
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-#studio-view .studio-item:hover .studio-item-del,
-#studio-view .studio-item:focus-within .studio-item-del {
-  opacity: 1;
-}
-@media (hover: none) {
-  #studio-view .studio-item-del {
-    opacity: 1;
-  }
-}
-#studio-view .studio-item-main:hover:enabled:not(.is-off),
-#studio-view .studio-item-del:hover:enabled {
-  background: rgba(11, 12, 15, 0.95);
-  color: #ffffff;
-}
 /* The menu of a right click or a long press, at the top right of the picture. */
 .studio-item-menu {
   position: absolute;
@@ -6757,30 +6093,6 @@ html[data-switch='open']::view-transition-old(chat) {
   border: 1px solid #262a33;
   border-radius: 8px;
   background: rgba(11, 12, 15, 0.95);
-}
-#studio-view .studio-menu-item {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-1);
-  font-family: var(--font-ui);
-  font-size: var(--size-1);
-  font-weight: 700;
-  text-align: left;
-}
-#studio-view .studio-menu-item:hover:enabled,
-#studio-view .studio-menu-item:focus-visible {
-  background: #1c1f26;
-  outline: none;
-}
-#studio-view .studio-menu-item[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 /* « Supprimer #3 ? », on the picture: ✕ to keep it, the light bin to take it away. */
 .studio-item-confirm {
@@ -6893,19 +6205,6 @@ html[data-switch='open']::view-transition-old(chat) {
 }
 /* The creations, and the button that shows the whole project (on the line « SORTIE », at the
    right: captures 20 to 23). */
-.studio-sortie-row {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-  min-height: 0;
-}
-.studio-sortie-row > .studio-strip,
-.studio-sortie-row > .studio-empty-strip {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 #studio-view .studio-block.is-output {
   position: relative;
 }
@@ -6930,35 +6229,6 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-sort button:hover,
 #studio-view .studio-sort button:focus-visible {
   color: var(--text-1);
-}
-/* (0.6.559) Unfolded, or showing one kind only: its button lit; the other kinds at its left, on its line. */
-#studio-view .studio-sort.is-open .studio-sort-go,
-#studio-view .studio-sort.is-sorted .studio-sort-go {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
-.studio-sort-menu {
-  display: flex;
-  gap: 2px;
-  margin-right: 6px;
-}
-/* Empty (moodix-design.md 7 bis 18): the icon of the mode and what it says, centred, without a
-   frame; dashes are kept for the empty image slots, where a file can really be dropped. */
-.studio-empty-strip {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  box-sizing: border-box;
-  height: 117px;
-  margin: 4px;
-  color: var(--text-3);
-  font-size: var(--size-2);
-}
-.studio-empty-strip svg {
-  width: 18px;
-  height: 18px;
 }
 
 /* ------------------------------------------------------------------ « Enregistrer » */
@@ -8491,9 +7761,6 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   letter-spacing: -0.4px;
   line-height: 1.05;
 }
-.welcome-accent {
-  color: var(--accent);
-}
 /* La zone de saisie, en verre : le texte en haut, les outils en icônes au pied ; Joindre et Réflexion
    de 34 px (coins de 8), Envoyer et Interrompre de 38 px (coins de 10). */
 #chat-form.composer {
@@ -9571,24 +8838,7 @@ body:not([data-view='chat']) .resume {
 .proposal-card[data-phase='waiting'] .proposal-status {
   color: var(--accent);
 }
-.proposal-body {
-  display: grid;
-  gap: 8px 28px;
-}
-/* The inputs as pictures on the left, the settings in lines on the right; a sound, without inputs,
-   has its settings across the card. */
-.proposal-body:has(> .proposal-media:not([hidden])) {
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
-  column-gap: 24px;
-  align-items: start;
-}
-.proposal-body > :not(.proposal-media, .proposal-grid) {
-  grid-column: 1 / -1;
-}
 /* The plan is said in the message above: the line of intention would say it twice. */
-.proposal-body .video-intention {
-  display: none;
-}
 #messages .proposal-card .proposal-grid {
   display: flex;
   flex-direction: column;
@@ -9599,11 +8849,6 @@ body:not([data-view='chat']) .resume {
   background: none;
 }
 /* Under « Paramètres avancés », the lines in two columns. */
-#messages .proposal-card .proposal-panels .proposal-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 0 28px;
-}
 #messages .proposal-card .proposal-field {
   display: flex;
   align-items: center;
@@ -9615,9 +8860,6 @@ body:not([data-view='chat']) .resume {
   border-bottom: 1px solid rgba(238, 232, 222, 0.07);
   color: var(--text-2);
   font: 400 14px/1.3 var(--font-ui);
-}
-#messages .proposal-card .proposal-body > .proposal-grid > .proposal-field:last-child {
-  border-bottom: 0;
 }
 #messages .proposal-card .proposal-field.is-wide {
   flex-direction: column;
@@ -9817,73 +9059,6 @@ body:not([data-view='chat']) .resume {
 .proposal-note.proposal-warning {
   color: var(--warning);
 }
-/* (0.6.476) Le modèle d'une vidéo de Moodix AI, dans le titre de sa carte : un bouton à liseré, comme le modèle d'une
-   carte « À créer » de la Bobine (« LTX 2.5 ⌄ ») ; il ouvre la liste des modèles, une de nos listes de verre. En ambre
-   quand celui choisi n'est pas sur cet ordinateur : son téléchargement est proposé dans la carte, à la place de ses
-   réglages, comme le fait la carte « Il manque un fichier » (que la carte habille de son verre, sans le doubler). */
-.proposal-model {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  box-sizing: border-box;
-  height: 24px;
-  min-height: 0;
-  margin: -7px 0;
-  padding: 0 8px;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 7px;
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-2);
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  vertical-align: middle;
-  cursor: pointer;
-}
-.proposal-model > svg {
-  width: 7px;
-  height: 7px;
-  opacity: 0.6;
-  transform: rotate(90deg);
-}
-.proposal-model:hover {
-  border-color: rgba(238, 232, 222, 0.32);
-  color: var(--text-1);
-}
-.proposal-model[data-missing='true'] {
-  color: var(--warning);
-}
-#messages .proposal-card .proposal-offer .missing-card {
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  box-shadow: none;
-}
-/* (0.6.493) Dans la carte, la tête « Il manque un fichier » de l'offre n'est pas redite : le titre de la carte nomme
-   le modèle, en ambre, et son statut le dit. À 1280 × 720, elle poussait ce titre sous la barre du haut. */
-#messages .proposal-card .proposal-offer .missing-head {
-  display: none;
-}
-/* (0.6.493) Et l'offre plus serrée dans la carte (lignes des fichiers, marges des licences et du pied, 32 px de moins
-   pour MiniMax H3 Omni) : à 1280 × 720, la carte entière tient sous le fil d'Ariane, son titre et le bouton du modèle
-   hors du masque du haut de la conversation. Les licences restent toutes lues avant « Télécharger ». */
-#messages .proposal-card .proposal-offer .missing-file {
-  padding: 1px 0;
-}
-#messages .proposal-card .proposal-offer .license-block {
-  margin-top: 10px;
-}
-#messages .proposal-card .proposal-offer .license-head {
-  margin-bottom: 5px;
-}
-#messages .proposal-card .proposal-offer .license-list {
-  gap: 5px;
-}
-#messages .proposal-card .proposal-offer .missing-foot {
-  margin-top: 10px;
-}
 /* (0.6.493) « Générer » grisé quand la proposition n'est plus valable (expirée, refaite dans un autre onglet) : sa
    raison dans sa bulle, jamais allumé pour être refusé. */
 #messages .proposal-card .proposal-go[aria-disabled='true'],
@@ -9895,32 +9070,6 @@ body:not([data-view='chat']) .resume {
 }
 #messages .proposal-card .proposal-go[aria-disabled='true'] .proposal-go-play {
   border-left-color: var(--text-4);
-}
-/* (0.6.476) Un texte sous « Paramètres avancés » (le prompt négatif de Wan 2.2) : sur toute la largeur de ses deux
-   colonnes. */
-#messages .proposal-card .proposal-panels .proposal-grid > .proposal-field.is-wide {
-  grid-column: 1 / -1;
-}
-.proposal-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 12px;
-}
-.proposal-cancel {
-  min-height: 0;
-  padding: 8px 6px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.proposal-cancel:hover {
-  color: var(--text-1);
 }
 /* Générer, en verre : ▶ dans la couleur d'accent, le mot en ivoire, 40 px, coins de 10. */
 .proposal-go {
@@ -10074,42 +9223,6 @@ body:not([data-view='chat']) .resume {
   margin: 0 0 0 8px;
   color: var(--text-3);
   font: 400 12px/1 var(--font-mono);
-}
-.proposal-toggles {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 16px;
-}
-.proposal-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 0;
-  padding: 6px 2px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.proposal-toggle:hover {
-  color: var(--text-1);
-}
-.proposal-toggle::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1.2px solid currentColor;
-  border-bottom: 1.2px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.2s ease;
-}
-.proposal-toggle[aria-expanded='true']::after {
-  transform: rotate(45deg);
-}
-.proposal-panels > * {
-  margin-top: 12px;
 }
 .proposal-back {
   min-height: 0;
@@ -10690,50 +9803,6 @@ body:not([data-view='chat']) .resume {
   text-shadow: none;
 }
 
-/* The bar under the screen: the actions of the take at the left, the Double verre in the middle. */
-#studio-view .studio-actionbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-}
-#studio-view .studio-actionbar .output-actions {
-  display: flex;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-#studio-view .studio-actionbar .output-actions.is-held {
-  opacity: 0.38;
-}
-#studio-view .studio-actionbar .output-action {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 10px;
-  background: rgba(238, 232, 222, 0.03);
-  color: var(--text-1);
-}
-#studio-view .studio-actionbar .output-action > span {
-  display: none;
-}
-#studio-view .studio-actionbar .output-action svg {
-  margin: 0;
-}
-#studio-view .studio-actionbar .output-action:hover:enabled,
-#studio-view .studio-actionbar .output-action:focus-visible {
-  border-color: rgba(238, 232, 222, 0.3);
-  background: rgba(238, 232, 222, 0.08);
-}
-#studio-view .studio-actionbar .output-action:disabled {
-  opacity: 0.38;
-}
 /* The Double verre: « ▶ Générer » | the Agent (the Éclipse); a glass of ivory at 9 %, its edge at 24 %,
    46 px high, corners of 10. Under way, the glass fills with the accent and « EN COURS · 46 % »;
    « Arrêter » in place of the Agent. A proposal: « Refuser » at its left, the half Agent tinted. */
@@ -10846,64 +9915,9 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-block.is-settings > .studio-block-body > :last-child {
   border-bottom: 0;
 }
-#studio-view .studio-set-model {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding-block: 10px;
-}
-#studio-view .studio-set-model :is(.studio-model-pick, .studio-model-name) {
-  color: var(--text-1);
-  font: 500 17px/1.2 var(--font-ui);
-}
-#studio-view .studio-set-model .studio-model-pick {
-  border: 0;
-  background-color: transparent;
-}
-#studio-view .studio-set-format {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-}
-#studio-view .studio-set-format > .studio-label,
 #studio-view .studio-bar-label {
   color: var(--text-2);
   font: 400 14px/1 var(--font-ui);
-}
-#studio-view .studio-set-format .studio-formats-wrap {
-  position: relative;
-}
-#studio-view .studio-set-format .studio-formats {
-  display: flex;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-#studio-view .studio-set-format .studio-format {
-  min-width: 36px;
-  height: 30px;
-  min-height: 0;
-  padding: 0 7px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-3);
-  font: 400 13px/1 var(--font-mono);
-}
-#studio-view .studio-set-format .studio-format[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
-#studio-view .studio-set-format .studio-format:hover:enabled {
-  color: var(--text-1);
-}
-#studio-view .studio-set-format .studio-format-menu {
-  right: 0;
-  left: auto;
-  z-index: 6;
-  background: var(--room-menu);
 }
 /* A line: its label and its value above, its bar under them, at full width. */
 #studio-view .studio-set-shape {
@@ -11008,10 +10022,6 @@ body:not([data-view='chat']) .resume {
    to the next, and when a creation began; full, the room above it was 7 px short (« Plus de réglages » scrolled at
    1280 × 720, the column Entrée with the Caméra at 1440 × 900). The bar that scrolls the takes, when they are more than
    its width, goes 7 px past the row, over the room under the Sortie (18 px). */
-#studio-view .studio-block.is-output .studio-sortie-row {
-  flex: none;
-  height: 125px;
-}
 #studio-view .studio-item {
   position: relative;
   flex: none;
@@ -11021,55 +10031,8 @@ body:not([data-view='chat']) .resume {
   width: auto;
   height: auto;
 }
-#studio-view .studio-item-pick {
-  width: var(--strip-h);
-  height: var(--strip-h);
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.3);
-  outline: 1px solid rgba(238, 232, 222, 0.1);
-  outline-offset: -1px;
-}
-#studio-view .studio-item.is-shown .studio-item-pick,
-#studio-view .studio-item-pick:hover {
-  outline: 1.5px solid var(--text-1);
-}
-#studio-view .studio-item-pick :is(img, video) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 0;
-}
-#studio-view .studio-item-pick.has-strip > img {
-  opacity: 0;
-}
 #studio-view .studio-item.is-suite {
   margin-right: calc(-1 * var(--strip-gap) + 2px);
-}
-#studio-view .studio-item.is-suite .studio-item-pick {
-  border-radius: 6px 0 0 6px;
-}
-.studio-item-caption {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-#studio-view .studio-item-number {
-  position: static;
-  padding: 0;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  letter-spacing: inherit;
-}
-#studio-view .studio-item.is-shown .studio-item-number {
-  color: var(--text-1);
 }
 .studio-item-meta {
   color: var(--text-4, var(--text-3));
@@ -11097,31 +10060,8 @@ body #studio-view .studio-screen-head .kind-tab[aria-selected='true'] {
   background: none;
   box-shadow: none;
 }
-#studio-view .studio-actionbar > .output-actions {
-  display: flex;
-  grid-template-columns: none;
-}
-#studio-view .studio-actionbar > .output-actions > .output-action {
-  flex: none;
-  width: 46px;
-}
 /* (0.6.240) A clip has four actions under the screen with « Changer la caméra »: on one line beside
    « Générer », narrower where the screen is (a window of 1280 px). */
-#studio-view .studio-actionbar > .output-actions {
-  flex-wrap: nowrap;
-}
-@media (max-width: 1399px) {
-  #studio-view .studio-actionbar > .output-actions:has(> .output-action:nth-child(4)) {
-    gap: 6px;
-  }
-  #studio-view .studio-actionbar > .output-actions:has(> .output-action:nth-child(4)) > .output-action {
-    width: 34px;
-  }
-}
-#studio-view .studio-set-format {
-  flex-direction: row;
-  align-items: center;
-}
 #studio-view .studio-lora-heading {
   color: var(--text-2);
   font: 400 14px/1 var(--font-ui);
@@ -11141,12 +10081,6 @@ body #studio-view .studio-screen-head .kind-tab[aria-selected='true'] {
   border: 0;
   outline: 0;
   box-shadow: none;
-}
-#studio-view .studio-item-pick {
-  min-width: var(--strip-h);
-}
-#studio-view .studio-item-caption {
-  letter-spacing: 0.06em;
 }
 #studio-view .studio-item-meta {
   min-width: 0;
@@ -11251,14 +10185,6 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat
     border-color 0.15s,
     background-color 0.15s;
 }
-/* The creation under way at the left of the Sortie (capture 24): dark, « EN COURS » and how far. */
-#studio-view .studio-item.is-making .studio-item-pick {
-  background: radial-gradient(circle at 40% 45%, rgba(238, 232, 222, 0.08), rgba(0, 0, 0, 0.35) 70%);
-}
-#studio-view .studio-item.is-making .studio-item-number {
-  color: var(--text-2);
-  text-transform: uppercase;
-}
 /* The Flux replaces the moving background of before on the screen too. */
 #studio-view .studio-frame.has-flux::before,
 #studio-view .studio-frame.has-flux::after {
@@ -11271,7 +10197,6 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat
 #studio-view .studio-frame > .take-flux {
   z-index: 1;
 }
-#studio-view .studio-item.is-making .studio-item-pick { width: 120px; }
 
 /* ------------------------------------------------------------------ the Pellicule (phase 4) */
 /* La Pellicule (pellicule-maquette.md ; captures 30 à 34) : « Pellicule » en Gloock et le nombre de
@@ -14624,17 +13549,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .engines-state[data-state='problem'] i {
   background: var(--warning);
 }
-#settings .settings-badge {
-  margin-left: 6px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
-  color: var(--text-2);
-  font: 400 var(--size-label)/1.2 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  vertical-align: 1px;
-}
 /* La corbeille : sa liste dans sa carte. */
 #settings .history-trash .history-trash-empty {
   margin: 0;
@@ -15360,10 +14274,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   font: 400 13px/1 var(--font-mono);
   text-align: right;
 }
-#settings .environment-check {
-  display: flex;
-  justify-content: flex-start;
-}
 /* The foot of the page of a model (« Remettre les valeurs de base », « Enregistrer »). (0.6.800) The settings have
    none any more: they save themselves. */
 #settings .settings-footer {
@@ -15418,8 +14328,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 34px;
   border-radius: 8px;
 }
-#messages .output-action svg,
-#studio-view .studio-actionbar .output-action svg {
+#messages .output-action svg {
   width: 18px;
   height: 18px;
 }
@@ -15577,10 +14486,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   }
 }
 /* The Sortie: « PRISE 4 » at the left and its length at the right, whole. */
-#studio-view .studio-item-caption {
-  width: auto;
-  min-width: 100%;
-}
 #studio-view .studio-item-meta {
   overflow: visible;
   text-overflow: clip;
@@ -15593,80 +14498,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 
 /* « Créations du projet » in a card (16/11): under the cases, at the left of the settings, as in
    the Studio; the image taken goes in its case. A file over the card: the empty cases in the accent. */
-.proposal-body:has(> .proposal-shelf:not([hidden])) {
-  grid-auto-flow: row dense;
-}
-.proposal-body:has(> .proposal-shelf:not([hidden])) > .proposal-grid {
-  grid-column: 2;
-  grid-row: span 2;
-}
-.proposal-body > .proposal-shelf {
-  display: grid;
-  grid-column: 1;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px 12px 8px;
-  border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.18);
-}
-.proposal-shelf-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-  color: var(--text-2);
-  font: 400 14px/1.2 var(--font-ui);
-}
-.proposal-shelf-row {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  overflow-x: auto;
-  padding: 2px 2px 6px;
-  scrollbar-width: thin;
-}
-.proposal-shelf-note {
-  color: var(--text-3);
-  font: 400 13px/1.4 var(--font-ui);
-}
-#messages .proposal-card .proposal-shelf-pick {
-  flex: none;
-  width: 56px;
-  height: 56px;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.3);
-  outline: 1px solid rgba(238, 232, 222, 0.1);
-  outline-offset: -1px;
-}
-#messages .proposal-card .proposal-shelf-pick:hover,
-#messages .proposal-card .proposal-shelf-pick:focus-visible {
-  outline: 1.5px solid var(--text-1);
-}
-#messages .proposal-card .proposal-shelf-pick img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-#messages .proposal-card .proposal-shelf-file {
-  justify-self: start;
-  min-height: 0;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 13px/1 var(--font-ui);
-}
-#messages .proposal-card .proposal-shelf-file:hover {
-  color: var(--text-1);
-}
 #messages .proposal-card.is-dropping .proposal-input.is-empty .proposal-input-frame {
   border-color: var(--accent);
   color: var(--accent);
@@ -15676,47 +14507,8 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #studio-view .studio-frame-label.is-coming {
   color: var(--accent);
 }
-/* A clip of the Sortie: a strip of its frames at its format, 30 px a second (captures 21 and 22),
-   wide enough for its line (« PRISE 31  06.04 S »); a fine dark line between two frames. */
-#studio-view .studio-item[data-media='video'] .studio-item-pick {
-  width: clamp(120px, calc(var(--seconds, 4) * 30px), 480px);
-}
-#studio-view .studio-item-pick.has-strip {
-  --frame-w: calc(var(--strip-h) * var(--ratio, 1.7778));
-  background:
-    linear-gradient(90deg, transparent calc(100% - 2px), rgba(8, 7, 10, 0.8) 0) left center / var(--frame-w) 100% repeat-x,
-    var(--strip) left center / var(--frame-w) 100% repeat-x;
-}
 /* A sound: a card (capture 23), « PRISE 29 · 30.00 S » and its kind at the top, its stripes, its
    name at the foot; nothing under it. */
-#studio-view .studio-item.is-sound .studio-item-pick {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  width: 260px;
-  padding: 14px 14px 12px;
-  border-radius: 8px;
-  background: rgba(var(--room-glass), 0.5);
-  outline-color: rgba(238, 232, 222, 0.12);
-  text-align: left;
-}
-#studio-view .studio-item.is-sound .studio-item-caption {
-  display: none;
-}
-.studio-sound-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  white-space: nowrap;
-}
-#studio-view .studio-item.is-shown .studio-sound-head > :first-child {
-  color: var(--text-1);
-}
 #studio-view .studio-item.is-sound .studio-thumb-wave {
   position: static;
   display: block;
@@ -15727,14 +14519,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   background: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 2px, transparent 2px 5px);
   -webkit-mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
   mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
-}
-.studio-sound-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font: 400 13px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* The Paramètres (16/11). « Vos LLM » (capture 40): one LLM a line, the chosen one lit; a round
@@ -16449,9 +15233,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 
 /* A drag (16/11, capture 25): what is carried fades at its place (35 %); the case under the hand
    grows (106 %) and shows what comes in it. */
-#studio-view .studio-item.is-carried .studio-item-pick {
-  opacity: 0.35;
-}
 #studio-view .studio-slot.is-target .studio-slot-pick {
   position: relative;
 }
@@ -17444,10 +16225,6 @@ body[data-setup='open'] :is(#top, .workspace) {
 #studio-view .studio-go-group .studio-go:disabled:not([role='progressbar']) :is(.studio-go-label, svg) {
   color: rgba(238, 232, 222, 0.45);
 }
-#studio-view .studio-empty-strip {
-  justify-content: flex-start;
-  color: var(--text-3);
-}
 
 /* 56 · An update installs: the page in « mise au point », a panel of glass of 440 px in the middle,
    the Éclipse that breathes, « Mise à jour vers 0.6.20 », three steps and a line; no button. Failed,
@@ -18280,29 +17057,6 @@ button.glass-select::after {
   }
 }
 
-/* ------------------------------------------------------------------ after the try of 0.6.25 (16/11) */
-/* On a take of the Sortie, « Prolonger » (or « Animer ») is the button of the bar of the screen, smaller:
-   a rounded square with its fine line and the same picto, 6 px from the right and the bottom of the
-   picture (not of the tile, whose caption is under the picture). The bin takes the same shape. */
-#studio-view .studio-item-main,
-#studio-view .studio-item-del {
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
-  background: rgba(11, 12, 15, 0.82);
-}
-#studio-view .studio-item-main {
-  top: calc(var(--strip-h, 96px) - 32px);
-  right: 6px;
-  bottom: auto;
-}
-#studio-view .studio-item-main svg,
-#studio-view .studio-item-del svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
 /* The button of the Sortie: its picto on whole pixels, in the middle (15 px in 26 fell on halves). */
 #studio-view .studio-sort svg {
   display: block;
@@ -18689,10 +17443,6 @@ button.glass-select::after {
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-.remote-privacy {
-  margin: 10px 14px 0;
-  color: var(--text-3);
-}
 #settings .api-editor .field-group {
   margin-bottom: 12px;
 }
@@ -18893,16 +17643,6 @@ button.glass-select::after {
   padding-bottom: 8px;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.glass-menu-title {
-  margin: 8px 10px 4px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-.glass-menu-title:first-child {
-  margin-top: 4px;
 }
 .glass-menu-filter {
   box-sizing: border-box;
@@ -19384,65 +18124,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   justify-content: flex-end;
   gap: 14px;
 }
-.account-lead {
-  margin: 0 0 10px;
-  color: var(--text-1);
-  font: 400 13px/1.5 var(--font-ui);
-}
-.account-steps {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: account;
-}
-.account-steps > li {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 10px;
-  min-height: 30px;
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-ui);
-  counter-increment: account;
-}
-.account-steps > li::before {
-  content: counter(account);
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  color: var(--text-2);
-  font: 400 12px/1 var(--font-mono);
-}
-.account-steps a {
-  color: var(--text-2);
-  font: 400 12px/1.3 var(--font-mono);
-  text-decoration: underline;
-  text-decoration-color: rgba(238, 232, 222, 0.32);
-  text-underline-offset: 3px;
-  white-space: nowrap;
-}
-.account-steps a:hover {
-  color: var(--text-1);
-}
-.account-note {
-  margin: 10px 0 0;
-  color: var(--text-2);
-  font: 400 12px/1.5 var(--font-ui);
-}
-.account-note.account-problem {
-  color: var(--warning);
-}
 /* « Fichiers », at the foot: the folder of the models and the token, nothing written under them. */
-#settings .models-files [data-settings-item] {
-  display: grid;
-  flex: 1 1 100%;
-  gap: 4px;
-}
 .models-file-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -19470,13 +18152,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   margin: 0;
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
-}
-#settings .models-files #hf-token-status:empty {
-  display: none;
-}
-#settings .models-files #hf-token-status {
-  margin: 0 4px 0 12px;
-  text-align: right;
 }
 @media (max-width: 1320px) {
   .model-versions {
@@ -19938,11 +18613,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   text-transform: uppercase;
   color: var(--muted);
   white-space: nowrap;
-}
-.montage-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
 }
 .montage-count {
   /* (0.6.200, check of 21/11, overload, point G) Never under 12 px: it was 11.5. */
@@ -20694,9 +19364,6 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .bobine-desk > .montage-screen {
   grid-area: prev;
 }
-#bobine-view .bobine-desk > .bobine-create {
-  grid-area: create;
-}
 #bobine-view .bobine-desk > .montage-timeline {
   grid-area: line;
 }
@@ -21157,261 +19824,6 @@ body[data-view='bobine'] .chat-panel {
   text-transform: uppercase;
   color: var(--ink);
 }
-/* « À créer », toujours là (capture 70). (0.6.456, Bobine Pro, B01) Sa tête est celle de « Prises » : plus de titre en Gloock.
-   (0.6.460) 11 px entre son bord et ce qu'il contient, mesurés sur B01 et B06. */
-#bobine-view .studio-block.bobine-create {
-  --block-pad: 0 11px 11px;
-}
-#bobine-view .bobine-create > .studio-block-body {
-  gap: 0;
-}
-/* (0.6.460, Bobine Pro, B01) Une carte par prise à créer, 8 px entre deux ; la première à 2 px sous la tête, comme sur la
-   maquette. */
-.bobine-lines {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  padding-top: 1px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-/* La carte : un fond à 3,5 %, un liseré à 7 %, des coins de 10, 11 px autour de ce qu'elle dit, 11 px entre ses parties
-   (ce qu'elle est, son texte, ses pièces). */
-.bobine-line {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  padding: 11px;
-  border: 1px solid rgba(238, 232, 222, 0.07);
-  border-radius: 10px;
-  background: rgba(238, 232, 222, 0.035);
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-}
-/* En haut, ce qu'elle est (« Suite de la prise 86 », Jost 13,5 px) et dessous ses instants, en mono ; son modèle à droite,
-   dans une case de 26 px. */
-.bobine-line-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-}
-.bobine-line-head {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-.bobine-line-title {
-  overflow: hidden;
-  font: 500 13.5px/1.3 var(--font-ui);
-  color: var(--text-1);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* (0.6.464, relecture des lots 5 et 6, n° 5) Sur deux lignes quand il le faut : « 16.79 → 41.79 · 3 × 08.33 S · EN COURS »
-   (231 px pour 180) passait sous le bouton du modèle, contre son bord. Son état va alors sous ses instants. */
-.bobine-line-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 8px;
-  min-width: 0;
-}
-.bobine-line-when {
-  font: 400 10.5px/1.3 var(--font-mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.bobine-line-right {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  box-sizing: border-box;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  font: 400 10.5px/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.bobine-line[aria-pressed='true'] .bobine-line-when {
-  color: var(--ink);
-}
-/* (0.6.461, Bobine Pro, B04) Son modèle, un bouton à liseré de 26 px sur 80 : son nom en mono de 10,5 px (10 sur la
-   maquette : la taille des étiquettes, la plus petite de la page, règle du 16/11), un petit « ⌄ » à 8 px de lui ; il
-   ouvre la liste des modèles, et reste tel quel pendant qu'elle est ouverte (B04). En ambre quand il n'est pas sur cet
-   ordinateur. */
-#bobine-view .bobine-line-model {
-  gap: 8px;
-  padding: 0 8px;
-  border-color: rgba(238, 232, 222, 0.16);
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-2);
-  cursor: pointer;
-}
-#bobine-view .bobine-line-model > svg {
-  width: 7px;
-  height: 7px;
-  opacity: 0.6;
-  transform: rotate(90deg);
-}
-#bobine-view .bobine-line-model:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.32);
-  color: var(--text-1);
-}
-#bobine-view .bobine-line-model:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-#bobine-view .bobine-line-right[data-missing='true'] {
-  color: var(--warning);
-}
-/* (0.6.461) Son état (« En cours », « Échec ») à côté de ses instants, en mono comme eux : son modèle tient la droite. */
-.bobine-line-state {
-  flex: none;
-  font: 400 10.5px/1.3 var(--font-mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink);
-  white-space: nowrap;
-}
-.bobine-line[data-state='failed'] .bobine-line-state {
-  color: var(--warning);
-}
-/* (0.6.460, Bobine Pro, B01 et B06) Son texte dans un puits plus sombre que la carte (le fond des champs du bureau), aux
-   coins de 8 : une ligne tous les 20 px, à 8 px de son haut et 10 px de son bord. (Son liseré sans l'identifiant de la
-   page : l'ambre d'un échec, plus bas, passe devant.) */
-#bobine-view .bobine-desk textarea.bobine-line-words {
-  padding: 8px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 20px;
-  resize: none;
-}
-.bobine-line textarea.bobine-line-words {
-  border-color: rgba(238, 232, 222, 0.06);
-}
-#bobine-view .bobine-desk textarea.bobine-line-words::placeholder {
-  color: var(--text-4);
-}
-.bobine-line[data-state='failed'] textarea.bobine-line-words {
-  border-color: rgba(214, 160, 90, 0.55);
-}
-.bobine-line-reason {
-  margin: 0;
-  font: 400 12px/1.35 var(--font-ui);
-  color: var(--warning);
-}
-.bobine-halt {
-  flex: none;
-  align-self: flex-start;
-  height: 30px;
-  margin: 8px 0 0;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: none;
-  color: var(--ink);
-  font: 500 12.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-/* Le bouton, en verre, en parts (capture 70) : « ▶ Créer 2 prises » | l'Éclipse ; en création, il se remplit (capture 87). */
-.bobine-go {
-  flex: none;
-  display: flex;
-  align-items: stretch;
-  height: 46px;
-  margin-top: 12px;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 12px;
-  background: rgba(238, 232, 222, 0.05);
-  overflow: hidden;
-}
-.bobine-go-main {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 0 14px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: 500 15px/1 var(--font-ui);
-  cursor: pointer;
-}
-.bobine-go-main svg {
-  width: 13px;
-  height: 13px;
-}
-.bobine-go-main:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-.bobine-go-main[data-state='running'] {
-  justify-content: flex-start;
-  color: var(--ink);
-  font: 500 13px/1 var(--font-mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-/* (Capture 87 : « 1 SUR 2 · 46 % » sur une ligne, jamais coupé en deux.) */
-.bobine-go-main[data-state] > .bobine-go-label {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.bobine-go-main[data-state='running'] svg {
-  display: none;
-}
-.bobine-go-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 0;
-  background: rgba(238, 232, 222, 0.1);
-  transition: width 0.5s linear;
-}
-.bobine-go-label {
-  position: relative;
-}
-.bobine-go-part {
-  flex: none;
-  width: 48px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-left: 1px solid rgba(238, 232, 222, 0.12);
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-}
-.bobine-go-part svg {
-  width: 17px;
-  height: 17px;
-}
-.bobine-go-part:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-.bobine-go-part:enabled:hover,
-.bobine-go-main:enabled:hover {
-  background: rgba(238, 232, 222, 0.06);
-}
 /* La timeline, sur toute la largeur. */
 #bobine-view .studio-block.montage-timeline {
   height: auto;
@@ -21728,25 +20140,7 @@ body[data-view='bobine'] .chat-panel {
   background: #000;
 }
 
-/* ------------------------------------------------------------------ La Bobine, lot 3 (0.6.152) */
-/* Une prise plus longue que ce que son modèle fait d'un coup (capture 74) : une ligne de « À créer »,
-   « 2 × 04.50 S » à droite de ce qu'elle est ; sur la piste, chaque partie après la première est une
-   suite, en pointillés. */
-.bobine-line-middle {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-}
 /* (0.6.460, Bobine Pro, B01) À côté de ses instants, en mono comme eux. */
-.bobine-line-parts {
-  flex: none;
-  font: 400 10.5px/1.3 var(--font-mono);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  white-space: nowrap;
-}
 .bobine-part {
   position: absolute;
   top: 0;
@@ -21822,73 +20216,9 @@ body[data-view='bobine'] .chat-panel {
   display: none;
 }
 
-/* ------------------------------------------------------------------ La Bobine, lot 4 (0.6.153) */
-/* (Capture 86) « Arrêter » à gauche du bouton, sur sa ligne, pendant que Moodix AI écrit. */
-.bobine-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-}
-.bobine-foot > .bobine-go {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-top: 0;
-}
-.bobine-foot > .bobine-halt {
-  align-self: center;
-  margin: 0;
-  border: 0;
-  padding: 0 4px;
-  color: var(--muted);
-}
-.bobine-foot > .bobine-halt:hover {
-  color: var(--ink);
-}
 /* Dans le champ de la prise : « ● MOODIX AI ÉCRIT », ou « MOODIX AI ENRICHIT » au coin du texte. */
-.bobine-line-field {
-  position: relative;
-}
-.bobine-line-writing {
-  position: absolute;
-  top: 13px;
-  left: 11px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 500 10.5px/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
-  pointer-events: none;
-}
-.bobine-line-writing::before {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink);
-  animation: bobine-breathe 1.6s ease-in-out infinite;
-}
-.bobine-line[data-state='enriching'] .bobine-line-writing {
-  top: auto;
-  bottom: 8px;
-  left: auto;
-  right: 10px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(10, 10, 12, 0.8);
-}
 #bobine-view .montage-piece.is-writing > .montage-piece-name::before {
   content: '● ';
-}
-/* Enrichir (captures 84 et 85) : la baguette en main, tout ce qui peut être enrichi s'éclaire d'un liseré
-   fin, dans « À créer » et sur la piste ; ce qui est sous le pointeur s'éclaire davantage, des deux côtés ;
-   enrichi, il s'éclaire un instant. */
-.bobine-go-wand[aria-pressed='true'] {
-  background: rgba(238, 232, 222, 0.12);
-  color: var(--ink);
 }
 /* (0.6.459) No drawn wand in place of the pointer, no dashes (27/11: « enlève le pointeur dans bobine (le fake
    pointeur). À la place je veux juste que les zones d'intérêt s'illuminent, sans abuser, en restant pro »): the
@@ -21897,18 +20227,15 @@ body[data-view='bobine'] .chat-panel {
 .bobine-desk[data-wand='true'] :is(.bobine-line[data-enrichable='true'], .bobine-line[data-enrichable='true'] *, .montage-piece[data-enrichable='true'], .montage-piece[data-enrichable='true'] *) {
   cursor: pointer;
 }
-.bobine-desk[data-wand='true'] .bobine-line[data-enrichable='true'] .bobine-line-words,
 .bobine-desk[data-wand='true'] .montage-piece[data-enrichable='true'] {
   outline: 1px solid rgba(208, 202, 221, 0.3);
   outline-offset: 2px;
   transition: outline-color 0.3s ease-out, background-color 0.3s ease-out;
 }
-.bobine-desk[data-wand='true'] .bobine-line[data-enrichable='true'][data-linked='true'] .bobine-line-words,
 .bobine-desk[data-wand='true'] .montage-piece[data-enrichable='true'][data-linked='true'] {
   outline-color: rgba(208, 202, 221, 0.65);
   background-color: rgba(208, 202, 221, 0.1);
 }
-.bobine-line[data-lit='true'] .bobine-line-words,
 .montage-piece[data-lit='true'] {
   box-shadow: 0 0 0 1px rgba(208, 202, 221, 0.9), 0 0 18px rgba(208, 202, 221, 0.35);
   transition: box-shadow 0.4s ease-out;
@@ -21919,77 +20246,12 @@ body[data-view='bobine'] .chat-panel {
 /* La liste et la piste se répondent (capture 78) : la ligne sous le pointeur et sa prise, avec ses photos.
    (0.6.460, Bobine Pro, B01) Le liseré de sa carte s'éclaire ; la tête de lecture sur sa prise, il passe à l'accent (34 %),
    plus vif sous le pointeur ; l'ambre d'un échec reste. */
-.bobine-line[data-linked='true'] {
-  border-color: rgba(238, 232, 222, 0.22);
-}
-.bobine-line[data-under='true'] {
-  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
-}
-.bobine-line[data-under='true'][data-linked='true'] {
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-}
-.bobine-line[data-state='failed'],
-.bobine-line[data-state='failed'][data-linked='true'] {
-  border-color: rgba(214, 160, 90, 0.42);
-}
 .bobine-desk:not([data-wand='true']) .montage-piece[data-linked='true'] {
   outline: 1px solid rgba(238, 232, 222, 0.7);
   outline-offset: 1px;
 }
 .montage-photo[data-linked='true'] {
   border-color: rgba(208, 202, 221, 0.9);
-}
-/* Un modèle absent (capture 89) : son nom en ambre dans la ligne, une phrase au-dessus du bouton, et
-   « Télécharger · 20,0 Go » à la place de « Créer » (0.6.155 : téléchargé là, sans la carte du chat). */
-.bobine-missing {
-  flex: none;
-  margin: auto 0 0;
-  font: 400 12.5px/1.4 var(--font-ui);
-  color: var(--warning);
-}
-/* (0.6.175) Au même endroit, sans alerte : un travail en cours ailleurs (le Studio, le Chat, une autre
-   conversation) fait attendre « Créer », et la phrase dit lequel. */
-.bobine-waits {
-  flex: none;
-  margin: auto 0 0;
-  font: 400 12.5px/1.4 var(--font-ui);
-  color: var(--muted);
-}
-#bobine-view .bobine-create .bobine-waits {
-  margin: 10px 0 0;
-}
-/* (0.6.194, audit du 21/11, A4) « À créer » vide : par où commencer, le geste qui pose une prise à créer,
-   sous le titre, dans la couleur calme de ce qui est dit au-dessus du bouton. */
-.bobine-none {
-  margin: 0;
-  font: 400 12.5px/1.4 var(--font-ui);
-  color: var(--muted);
-}
-/* (0.6.182) The step and the time of the take being made, above the button, as the Studio says them under
-   « Générer »; in amber when the engine lacks video memory and tries again more slowly. */
-#bobine-view .bobine-create .bobine-stage {
-  flex: none;
-  margin: 10px 0 0;
-  font: 400 12.5px/1.4 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-#bobine-view .bobine-create .bobine-stage[data-warned='true'] {
-  color: var(--warning);
-}
-/* (0.6.200, check of 21/11, overload, problem 4) One line at a time above « Créer », never two lines high: the
-   page says it short where its words would take two (montage.mjs), cut with « … » rather than wrapped whatever
-   comes; whole in its bubble. The wait and the step are never said at once. */
-#bobine-view .bobine-create :is(.bobine-waits, .bobine-stage) {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#bobine-view .bobine-create .bobine-missing + .bobine-waits {
-  margin-top: 4px;
-}
-.bobine-go-download {
-  justify-content: center;
 }
 
 /* ------------------------------------------------------------------ La Bobine, lot 5 (0.6.154) */
@@ -22022,43 +20284,6 @@ body[data-view='bobine'] .chat-panel {
   opacity: 0.35;
   cursor: default;
 }
-#bobine-view .bobine-save {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  margin-left: 6px;
-  padding: 0 14px;
-  border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 10px;
-  background: rgba(20, 19, 24, 0.6);
-  color: var(--ink);
-  font: 500 13.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-#bobine-view .bobine-save svg {
-  width: 15px;
-  height: 15px;
-}
-#bobine-view .bobine-save:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.3);
-}
-#bobine-view .bobine-save:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-#bobine-view .bobine-save[data-unsaved='true']::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgb(208, 202, 221);
-  box-shadow: 0 0 0 2px rgba(12, 11, 14, 0.95), 0 0 10px rgba(208, 202, 221, 0.5);
-}
 #bobine-view .montage-export > svg:last-child {
   width: 12px;
   height: 12px;
@@ -22068,33 +20293,6 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-export[aria-expanded='true'] {
   border-color: rgba(238, 232, 222, 0.4);
-}
-/* Le menu d'« Exporter » (captures 90 et 91) : verre sombre ; chaque choix, son nom et où il va, en mono. */
-.bobine-export-menu {
-  min-width: 310px;
-}
-.glass-menu-item.bobine-export-item {
-  display: grid;
-  gap: 7px;
-  padding: 11px 14px;
-  white-space: normal;
-}
-.bobine-export-name {
-  color: var(--text-1);
-  font: 500 14px/1.2 var(--font-ui);
-}
-.bobine-export-where {
-  color: var(--text-3);
-  font: 400 10.5px/1.3 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  overflow-wrap: anywhere;
-}
-.glass-menu-item.bobine-export-item.is-off {
-  opacity: 0.6;
-}
-.glass-menu-item.bobine-export-item.is-off .bobine-export-name {
-  color: var(--text-3);
 }
 
 /* Une bobine dans les Archives (capture 92) : une bande de film perforée, les images de ses premières
@@ -22164,48 +20362,9 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-pop {
   transform: translateX(-50%);
 }
-/* « À créer » qui défile : un fondu au bas de la liste, la phrase ambre jamais sur une carte. */
-.bobine-lines[data-more='true'] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
-}
-#bobine-view .bobine-create .bobine-missing {
-  margin: 10px 0 0;
-}
-/* (0.6.461) Ce qu'il lui faut en une ligne (« LTX 2.5 demande un compte Hugging Face. »), seulement dans une fenêtre
-   basse (plus bas) : ailleurs, la phrase entière. */
-.bobine-missing-brief,
-.bobine-line-brief {
-  display: none;
-}
-/* Une licence à conditions, à lire avant le téléchargement : au-dessus du bouton, à la place de la phrase. */
-#bobine-view .bobine-create .license-block {
-  flex: none;
-  max-height: 42%;
-  margin-top: 10px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
 /* (Un son court : son nom s’arrête avant son volume, à droite ; il ne passe plus dessous.) */
 #bobine-view .montage-piece.is-sound > .montage-piece-name {
   max-width: calc(100% - 74px);
-}
-/* (Le texte d’une prise à créer, entier jusqu’à quatre lignes : il grandit avec lui, jamais une ligne coupée en deux.)
-   (0.6.210) Ses marges et son cadre en plus de ses lignes : le cadre était pris sur la dernière (3,87 lignes vues
-   pour 4). Un bloc : il laissait 6 px vides sous lui, comme un mot dans une ligne. (0.6.460, Bobine Pro, B01) Ses
-   marges font 16 px : 66 px au moins, comme sur la maquette (deux lignes et 8 px de plus), quatre lignes au plus. */
-#bobine-view .bobine-desk textarea.bobine-line-words {
-  display: block;
-  field-sizing: content;
-  height: auto;
-  min-height: calc(2lh + 26px);
-  max-height: calc(4lh + 18px);
-}
-/* (0.6.200) A take whose creation failed: why, before its field, and its field two lines high (it scrolls in
-   it), so that the reason is read without scrolling « À créer » at 1280 × 720. */
-#bobine-view .bobine-desk .bobine-line:has(.bobine-line-reason) textarea.bobine-line-words {
-  min-height: calc(2lh + 18px);
-  max-height: calc(2lh + 18px);
 }
 /* (Ce que montre l’aperçu, « PRISE 4 », « À CRÉER · SUITE DE LA PRISE 5 » : sur la plaque sombre des étiquettes, captures 70 et 83.) */
 /* (0.6.457, Bobine Pro, B01) Seulement sur une prise à créer (ou introuvable), à 12 px du coin. En mono de 10,5 px
@@ -22237,297 +20396,6 @@ body[data-view='bobine'] .chat-panel {
   display: none;
 }
 
-/* (0.6.157) La ligne survolée d’« À créer » (capture 78) avait un cadre à dix pixels de ce qu’elle dit, pris sur les bords
-   de la liste : (0.6.460) c’est une carte, son liseré s’éclaire (plus haut). */
-
-/* ------------------------------------------------------------------ La Bobine, les pièces d’une ligne (0.6.210) */
-/* (Captures 103, 103b et 104 ; LOTS.md, lot 13) Les pièces d’une prise à créer dans sa ligne, là où « Nouvelle
-   prise · image de fin » était écrit : son image de 24 px et son mot en 12 px, 26 px de haut, puis « + ». Les
-   mêmes mots que le plateau du Studio et la carte du Chat (public/pieces.mjs). */
-#bobine-view .bobine-line-middle {
-  align-items: center;
-}
-/* (0.6.462, Bobine Pro, B05) De gauche à droite : « À prolonger » ou « Début », « Fin », « Sujet 1 »…, puis « + ». Chaque pièce
-   fait 54 × 44, à 6 px de la suivante : son image dans une case de 6 px de rayon, son mot dessous, centré, à 10 px, en Jost
-   12 px TX3 (11 px sur la maquette : 12 px au moins, référence du 16/11). Une case vide est en pointillés, le signe Image au
-   milieu. « + » fait 28 × 44, son bord plein ; grisé quand il n’y a plus rien à ajouter. Trop de pièces pour la carte : elles
-   passent à la ligne. */
-.bobine-pieces {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 6px;
-  min-width: 0;
-}
-#bobine-view .bobine-piece {
-  display: inline-flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  box-sizing: border-box;
-  width: 54px;
-  height: auto;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  box-shadow: none;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-#bobine-view .bobine-piece-box {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 54px;
-  height: 44px;
-  overflow: hidden;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 6px;
-  background: rgba(238, 232, 222, 0.04);
-  transition: border-color 120ms ease;
-}
-#bobine-view .bobine-piece-box > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-#bobine-view .bobine-piece-box > svg {
-  width: 15px;
-  height: 15px;
-  color: var(--text-3);
-}
-#bobine-view .bobine-piece.is-empty > .bobine-piece-box {
-  border-style: dashed;
-  border-color: rgba(238, 232, 222, 0.24);
-  background: transparent;
-}
-/* (Ce qu’une suite prolonge : la prise d’avant, rien ne s’ouvre d’elle.) */
-#bobine-view .bobine-piece.is-fixed {
-  cursor: default;
-}
-#bobine-view button.bobine-piece:is(:hover, :focus-visible):enabled {
-  color: var(--text-2);
-}
-#bobine-view button.bobine-piece:is(:hover, :focus-visible):enabled > .bobine-piece-box {
-  border-color: rgba(238, 232, 222, 0.32);
-}
-#bobine-view .bobine-piece[aria-expanded='true'] {
-  color: var(--text-1);
-}
-#bobine-view .bobine-piece[aria-expanded='true'] > .bobine-piece-box {
-  border-color: var(--accent);
-}
-/* (Son image n’est plus dans le projet : en ambre, comme sa place sur la piste Images.) */
-#bobine-view .bobine-piece[data-missing='true'] > .bobine-piece-box {
-  border-color: rgba(214, 160, 90, 0.55);
-}
-/* (0.6.462) Une image de « Prises » au-dessus d’une pièce, ou de la carte (un sujet de plus) : là où elle irait, en accent. */
-#bobine-view .bobine-piece[data-over='true'] > .bobine-piece-box,
-#bobine-view .bobine-line[data-over='true'] {
-  border-color: var(--accent);
-}
-#bobine-view .bobine-piece-add {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  box-sizing: border-box;
-  width: 28px;
-  height: 44px;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 6px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-3);
-  cursor: pointer;
-}
-#bobine-view .bobine-piece-add > svg {
-  width: 13px;
-  height: 13px;
-}
-#bobine-view .bobine-piece-add:is(:hover, :focus-visible):enabled:not([aria-disabled='true']),
-#bobine-view .bobine-piece-add[aria-expanded='true'] {
-  border-color: rgba(238, 232, 222, 0.32);
-  color: var(--text-1);
-}
-/* (Pendant qu’une prise se fait ou s’écrit : grisés, leur raison dans leur bulle. (0.6.462) « + » sans rien à ajouter aussi.) */
-#bobine-view .bobine-piece:disabled,
-#bobine-view .bobine-piece-add:disabled,
-#bobine-view .bobine-piece-add[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
-}
-/* (0.6.461, Bobine Pro, B04) Une image que le modèle de la prise ne prend pas : grisée, gardée, pas envoyée ; on peut la
-   changer ou la retirer, sa raison dans sa bulle. (0.6.462) Un sujet de trop aussi. */
-#bobine-view .bobine-piece[data-left='true']:enabled {
-  opacity: 0.45;
-}
-/* (0.6.462) Dans une fenêtre basse, la carte doit tenir dans « À créer » (1280 × 720) : des pièces de 40 × 30, sans leur mot,
-   que leur nom dit au lecteur d’écran et leur bulle sous le pointeur ; « + » de 28 × 30. */
-@media (max-height: 800px) {
-  #bobine-view .bobine-piece {
-    width: 40px;
-    gap: 0;
-  }
-  #bobine-view .bobine-piece-box {
-    width: 40px;
-    height: 30px;
-  }
-  #bobine-view .bobine-piece-word {
-    display: none;
-  }
-  #bobine-view .bobine-piece-add {
-    height: 30px;
-  }
-}
-/* Leur liste, une de nos listes de verre : le nom de chaque choix à gauche, ce qu’on en dit à droite
-   (« déjà donnée », « avec SCAIL-2 »), comme « Ajouter » du Studio. */
-.glass-menu.bobine-piece-menu .glass-menu-item {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding-left: 14px;
-}
-.glass-menu.bobine-piece-menu .glass-menu-note {
-  margin-left: 0;
-}
-/* (0.6.461, Bobine Pro, B04) La liste des modèles : 250 px, à 5 px de son bord ; chaque modèle sur 58 px, son nom (13,5 px,
-   500) et ce qu'il prend dessous (12 px, TX3), la coche d'accent du sien à droite. Grisé, son nom et ce qu'il prend en
-   TX4, sa raison dans sa bulle. Un modèle qui n'est pas sur cet ordinateur : son nom en ambre. */
-.glass-menu.bobine-model-menu {
-  gap: 0;
-  width: 250px;
-  padding: 5px;
-}
-.glass-menu.bobine-piece-menu .glass-menu-item.bobine-model-item {
-  min-height: 58px;
-  padding: 0 16px 0 14px;
-  white-space: normal;
-}
-.bobine-model-text {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.bobine-model-name {
-  color: var(--text-1);
-  font: 500 13.5px/1.2 var(--font-ui);
-}
-.bobine-model-takes {
-  color: var(--text-3);
-  font: 400 12px/1.25 var(--font-ui);
-}
-.bobine-model-item > svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--accent);
-}
-.glass-menu-item.bobine-model-item.is-off {
-  opacity: 1;
-}
-.glass-menu-item.bobine-model-item.is-off:is(:hover, :focus-visible) {
-  background: rgba(238, 232, 222, 0.05);
-}
-.bobine-model-item.is-off :is(.bobine-model-name, .bobine-model-takes) {
-  color: var(--text-4);
-}
-.bobine-model-item[data-missing='true']:not(.is-off) .bobine-model-name {
-  color: var(--warning);
-}
-/* « Créations du projet » : les images du projet, quatre par rangée ; celle que la prise a déjà est cerclée. */
-.glass-menu.bobine-pick {
-  gap: 10px;
-  width: 248px;
-  padding: 12px;
-}
-.bobine-pick-title {
-  margin: 0;
-  color: var(--text-2);
-  font: 400 14px/1.2 var(--font-ui);
-}
-.bobine-pick-none {
-  margin: 0;
-  color: var(--text-3);
-  font: 400 13px/1.4 var(--font-ui);
-}
-.bobine-pick-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
-  max-height: 172px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.glass-menu .bobine-pick-item {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  aspect-ratio: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.25);
-  box-shadow: none;
-  cursor: pointer;
-}
-.bobine-pick-item > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.bobine-pick-name {
-  padding: 0 3px;
-  color: var(--text-3);
-  font: 400 12px/1.2 var(--font-ui);
-  text-align: center;
-}
-.glass-menu .bobine-pick-item:is(:hover, :focus-visible) {
-  outline: none;
-  border-color: rgba(238, 232, 222, 0.5);
-}
-.glass-menu .bobine-pick-item[aria-pressed='true'] {
-  border-color: var(--accent);
-}
-/* Pour tenir en 1280 × 720 avec les pièces (captures 103 et 103b) : pendant qu’une prise se fait, son texte sur
-   trois lignes au plus (il ne peut pas changer alors), quatre au repos ; au-delà, il défile dans son champ.
-   (0.6.460) Chaque ligne est une carte : plus de marges à retirer au-dessus de la première et sous la dernière. */
-#bobine-view .bobine-desk .bobine-line[data-state='making'] textarea.bobine-line-words {
-  max-height: calc(3lh + 18px);
-}
-/* (0.6.210) « Jamais une ligne coupée en deux » au pied du champ, pour de bon (on la voyait dans la capture
-   103) : un texte plus long que le champ montrait le haut de la ligne suivante dans sa marge du bas. Le champ
-   fait un nombre entier de lignes (plus haut), et sa marge du bas ne montre plus de texte : elle est couverte
-   par le fond du champ, sauf sa barre de défilement. (0.6.460) 8 px, sa marge, sous des coins de 8. */
-#bobine-view .bobine-line-field::after {
-  content: '';
-  position: absolute;
-  right: 12px;
-  bottom: 1px;
-  left: 1px;
-  height: 8px;
-  border-radius: 0 0 0 7px;
-  background: var(--field);
-  pointer-events: none;
-}
-/* (Sous la baguette, le champ survolé est teinté et laisse voir ce qui est sous lui : rien n’est posé dessus.) */
-.bobine-desk[data-wand='true'] .bobine-line[data-enrichable='true'][data-linked='true'] .bobine-line-field::after {
-  display: none;
-}
 /* La barre d’une prise trop étroite pour ses emplacements de photo : dans la prise, en bas à gauche, sous
    son texte et loin de sa durée (en bas à droite). */
 #bobine-view .montage-pop[data-inside='true'] {
@@ -22638,11 +20506,6 @@ body[data-view='bobine'] .chat-panel {
   line-height: 18px;
   white-space: nowrap;
 }
-/* (0.6.460, Bobine Pro, B06) 10 px entre le champ et le bouton (22 avant : la marge du champ et celle du bouton), comme
-   entre ce qui est dit au-dessus du bouton et lui. */
-#bobine-view .bobine-create .bobine-foot {
-  margin-top: 10px;
-}
 /* (0.6.460, Bobine Pro) Une fenêtre basse (1280 × 720 : 326 px pour « À créer ») : une carte tient entière sans que la
    liste défile, même quand le modèle manque et que « LTX 2.5 n’est pas sur cet ordinateur. » est dit au-dessus du
    bouton (140 px pour elle, 136 pour la carte). Les têtes des deux panneaux à 40 px, la carte à 9 px de ses bords et
@@ -22651,84 +20514,6 @@ body[data-view='bobine'] .chat-panel {
 @media (max-height: 800px) {
   #bobine-view .bobine-panel-head {
     height: 40px;
-  }
-  #bobine-view .bobine-line {
-    gap: 8px;
-    padding: 9px;
-  }
-  #bobine-view .bobine-desk textarea.bobine-line-words {
-    min-height: calc(1lh + 18px);
-  }
-  #bobine-view .bobine-create .bobine-foot {
-    margin-top: 8px;
-  }
-  /* (0.6.461) Ce qu'il manque, en une ligne : la phrase entière, sur quatre lignes, prenait la place de la carte de
-     « À créer ». Elle reste dans sa bulle et pour un lecteur d'écran. */
-  #bobine-view .bobine-create .bobine-missing:has(> .bobine-missing-brief) {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  #bobine-view .bobine-missing-whole,
-  #bobine-view .bobine-line-whole {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-  }
-  #bobine-view .bobine-missing-brief,
-  #bobine-view .bobine-line-brief {
-    display: inline;
-  }
-  /* (0.6.464) Une carte dont le modèle fait la prise plus longue : sa note en une ligne (sa première phrase, l'entière dans
-     sa bulle), et son champ d'une ligne d'abord, comme sans elle (deux au plus, il défile au-delà) : sinon la carte, de
-     201 px, ne tenait plus entière dans « À créer » (167 px à 1280 × 720). */
-  #bobine-view .bobine-line-reason.is-note {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  #bobine-view .bobine-desk .bobine-line:has(.bobine-line-reason.is-note) textarea.bobine-line-words {
-    min-height: calc(1lh + 18px);
-  }
-  /* (0.6.475) Faite en parties, sa note dans la bulle de « 3 × 08.33 S », en ambre comme elle : sur une ligne à elle,
-     la carte d'un texte de deux lignes (184 px) ne tenait plus entière dans « À créer » (167 px à 1280 × 720). Sa
-     ligne reste pour un lecteur d'écran. */
-  #bobine-view .bobine-line-reason.is-note.is-parts {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-  }
-  #bobine-view .bobine-line-parts[data-tip] {
-    color: var(--warning);
-  }
-  /* (0.6.505) Made longer by its model (« MiniMax H3 fait 5,2 s au moins »), its note in the bubble of its instants
-     « 05.04 → 07.04 », in amber as it: on a line of its own, the card of a take of 2 s with a text of two lines
-     (184,4 px) was no longer held whole in « À créer » (167 px at 1280 × 720). Its line stays for a screen reader. */
-  #bobine-view .bobine-line-reason.is-note.is-when {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-  }
-  #bobine-view .bobine-line-when[data-tip] {
-    color: var(--warning);
-  }
-  /* (0.6.505) What is said above the button, 8 px under what comes before it, as all of « À créer » here (10 px
-     elsewhere): with it, the list kept 139,5 px for a card of 140,2 (its pieces 30 px high since 0.6.462), which
-     went 1,7 px beyond it at 1280 × 720 (a model to download). */
-  #bobine-view .bobine-create .bobine-missing {
-    margin-top: 8px;
   }
 }
 /* Les prises posées par ce film, tant qu'on n'y touche pas : la lumière de Moodix AI, un trait plein à la place
@@ -23786,158 +21571,6 @@ body[data-view='bobine'] .chat-panel {
   /* (0.6.771) On one line: in 9:16 (LTX 2.5 opens at 288 × 512 since 0.6.767) it went on two. */
   white-space: nowrap;
 }
-/* ------------------------------------------------------------------ (0.6.254) The tries, « × 1 » to « × 4 » */
-/* Under the left part of the glass of « Générer » (A09, « Les essais, ouverts »): opaque, the count in Jost (without
-   the × before it since 0.6.454), a check at the right of the one chosen. */
-#studio-view .studio-tries-menu {
-  min-width: 94px;
-  padding: 6px;
-  border-radius: 12px;
-  background: var(--room-menu);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-#studio-view .studio-tries-menu .glass-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-  color: var(--text-1);
-  font: 500 14.5px/1 var(--font-ui);
-}
-#studio-view .studio-tries-menu .glass-menu-item svg:last-child:not(:first-child) {
-  width: 12px;
-  height: 12px;
-  margin-left: auto;
-  padding-left: 14px;
-  box-sizing: content-box;
-  color: var(--text-2);
-}
-#studio-view .studio-tries-menu .glass-menu-item.is-on {
-  background: rgba(238, 232, 222, 0.1);
-}
-/* ------------------------------------------------------------------ (0.6.255) The actions, a column at the right */
-/* Lot 3 (captures A03, B00 to B06; RAIL_CSS of outil/gen_actions.py): the actions of the take on the screen in a
-   column 16 px after the right edge of the frame, at the height of its top, whatever its format. At rest, buttons of
-   54 × 54; the column under the pointer (or the focus of the keyboard) unfolds at once, each button 112 wide with its
-   name under its icon (82 high before 0.6.261). No bubble: their names are said (aria-label); a greyed one says why in
-   its own. */
-#studio-view .studio-frame-over > .studio-rail {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 16px);
-  display: flex;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  pointer-events: auto;
-  transition: transform 0.2s ease;
-}
-/* (0.6.261) Unfolded where the stage has no room at its right: over the frame by what lacks (--rail-shift, set with
-   the size of the frame), never cut by the stage. */
-#studio-view .studio-frame-over > .studio-rail:is(:hover, :focus-within) {
-  transform: translateX(calc(-1 * var(--rail-shift, 0px)));
-}
-#studio-view .studio-rail > .output-action {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  width: 54px;
-  height: 54px;
-  min-height: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 10px;
-  background: rgba(12, 11, 14, 0.55);
-  box-shadow: inset 0 0 0 1px #2a2730;
-  color: var(--text-1);
-  cursor: pointer;
-  transform: none;
-  transition:
-    width 0.2s ease,
-    height 0.2s ease,
-    background 0.15s ease;
-}
-#studio-view .studio-rail > .output-action > svg {
-  flex: none;
-  width: 23px;
-  height: 23px;
-  stroke-width: 1.6;
-  opacity: 1;
-}
-#studio-view .studio-rail > .output-action > span {
-  display: block;
-  max-height: 0;
-  margin-top: 0;
-  padding: 0 6px;
-  opacity: 0;
-  color: var(--text-2);
-  font: 400 12px/1.25 var(--font-ui);
-  letter-spacing: 0;
-  text-align: center;
-  /* (0.6.261) On one line: the longest, « Changer la caméra », is 97 px for 100. */
-  box-sizing: border-box;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition:
-    max-height 0.2s ease,
-    opacity 0.15s ease,
-    margin 0.2s ease;
-}
-/* (0.6.261) Unfolded in its width only, its name under its icon: as tall as folded, nothing moves under the pointer
-   (at 82 px, the pointer come on « Agrandir » found « Interpoler » under it, and the column of a clip in 9:16 went
-   out of the stage at 1280 × 720, « Agrandir » out of reach). */
-#studio-view .studio-rail:is(:hover, :focus-within) > .output-action {
-  width: 112px;
-}
-#studio-view .studio-rail:is(:hover, :focus-within) > .output-action > span {
-  max-height: 15px;
-  margin-top: 3px;
-  opacity: 1;
-}
-#studio-view .studio-rail > .output-action:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']),
-#studio-view .studio-rail > .output-action.is-on {
-  background: rgba(238, 232, 222, 0.13);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.36);
-  transform: none;
-}
-#studio-view .studio-rail > .output-action:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) > span,
-#studio-view .studio-rail > .output-action.is-on > span {
-  color: var(--text-1);
-}
-#studio-view .studio-rail > .output-action:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-/* (0.6.261) Greyed by aria-disabled: still reached by the keys, its reason in its bubble (output-actions.mjs). */
-#studio-view .studio-rail > .output-action:is(:disabled, [aria-disabled='true']) {
-  opacity: 0.4;
-  cursor: default;
-}
-/* During a creation or a proposal: held, as in the bar before (is-held, inert). */
-#studio-view .studio-rail.is-held {
-  opacity: 0.38;
-}
-@media (prefers-reduced-motion: reduce) {
-  #studio-view .studio-frame-over > .studio-rail,
-  #studio-view .studio-rail > .output-action,
-  #studio-view .studio-rail > .output-action > span {
-    transition: none;
-  }
-}
 /* ------------------------------------------------------------------ (0.6.256) Agrandir, Interpoler: their page */
 /* Lot 4 (captures A04, A05, B08, B09): the prompt greyed (it needs none, why under the pointer), the take in its
    case « À agrandir », at the right the model and its factor (× 2 · × 4) with what it makes under it, in mono. */
@@ -24218,13 +21851,6 @@ body[data-view='bobine'] .chat-panel {
   font: 400 12px/1.35 var(--font-ui);
   text-align: center;
 }
-#studio-view .camera-block-speeds {
-  margin-top: 12px;
-}
-.camera-block-speeds > .studio-camera-speed,
-.camera-menu-speeds > .studio-camera-speed {
-  flex: 1 1 0;
-}
 #studio-view .studio-camera-speed[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
@@ -24245,58 +21871,22 @@ body[data-view='bobine'] .chat-panel {
 .camera-block-ball .camera-ball {
   width: 100%;
 }
-.camera-ball-svg,
-.camera-ball-svg > svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.camera-ball-subject {
-  position: absolute;
-  top: 43.57%;
-  left: 40.79%;
-  display: grid;
-  width: 18.42%;
-  height: 12.86%;
-  overflow: hidden;
-  place-items: center;
-  border: 1px solid rgba(238, 232, 222, 0.6);
-  border-radius: 3px;
-  background: #131217;
-  color: rgba(238, 232, 222, 0.75);
-}
-.camera-ball-subject > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.camera-ball-subject.is-picto > svg {
-  width: 52%;
-  height: 72%;
-}
-.camera-ball.is-dim .camera-ball-subject {
-  opacity: 0.4;
-}
 /* The movement in a loop of 2.8 s: still at its start a moment, drawn to its end, held there; the camera goes
    along with it. Under the pointer for a small ball of the menu; never for who asks for less motion (the drawing
    is then whole, the camera at its start). (0.6.263) Nor under the motion « Figé », and the ball of the block not
    while a generation runs, as the grain of the room (part 4): it is then drawn as when it does not play. Its loop
    cost some 165 ms of the page every 3 s and 150 layouts a second (the camera of the SVG moved at each image). */
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-line,
-:root:not([data-motion='fige']) .camera-menu-option:is(:hover, :focus-visible):not(.is-off) .camera-ball-line {
+:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-line {
   animation: camera-ball-draw 2.8s infinite;
   stroke-dasharray: 1 1;
 }
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-head,
-:root:not([data-motion='fige']) .camera-menu-option:is(:hover, :focus-visible):not(.is-off) .camera-ball-head {
+:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-head {
   animation: camera-ball-head 2.8s infinite;
 }
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='line'],
-:root:not([data-motion='fige']) .camera-menu-option:is(:hover, :focus-visible):not(.is-off) .camera-ball-cam[data-way='line'] {
+:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='line'] {
   animation: camera-ball-go 2.8s infinite;
 }
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='shake'],
-:root:not([data-motion='fige']) .camera-menu-option:is(:hover, :focus-visible):not(.is-off) .camera-ball-cam[data-way='shake'] {
+:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='shake'] {
   animation: camera-ball-shake 0.7s steps(1) infinite;
 }
 @keyframes camera-ball-draw {
@@ -24351,10 +21941,7 @@ body[data-view='bobine'] .chat-panel {
 @media (prefers-reduced-motion: reduce) {
   .camera-ball .camera-ball-line,
   .camera-ball .camera-ball-head,
-  .camera-ball .camera-ball-cam,
-  .camera-menu-option .camera-ball-line,
-  .camera-menu-option .camera-ball-head,
-  .camera-menu-option .camera-ball-cam {
+  .camera-ball .camera-ball-cam {
     animation: none !important;
     stroke-dasharray: none !important;
   }
@@ -24368,167 +21955,6 @@ body[data-view='bobine'] .chat-panel {
 :root[data-page-hidden='true'] :is(.camera-ball, .camera-menu-option) :is(.camera-ball-line, .camera-ball-head, .camera-ball-cam),
 body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-line, .camera-ball-head, .camera-ball-cam) {
   animation-play-state: paused !important;
-}
-/* (K01) Its menu, opaque, at the right of the block: « Au choix du modèle » at its head, the movements by family in
-   two columns, each a small ball of 70 px and its short name, the speed at its foot and what is added to the
-   prompt under it. It never hides « Générer » (placeCameraMenu). */
-#studio-view .glass-menu.camera-menu {
-  gap: 0;
-  width: 660px;
-  max-width: calc(100vw - 32px);
-  max-height: none;
-  padding: 16px 18px 16px;
-  overflow: visible;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 14px;
-  background: #121116;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  backdrop-filter: none;
-}
-.camera-menu-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.camera-menu-head > .studio-window-title {
-  font-size: 14.5px;
-}
-/* Two columns (K01): Travelling, Panoramique, Sans déplacement at the left; Zoom, Grue, Orbite at the right. */
-.camera-menu-cols {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
-  column-gap: 26px;
-}
-.camera-menu-group[data-family='0'] {
-  grid-area: 1 / 1;
-}
-.camera-menu-group[data-family='2'] {
-  grid-area: 2 / 1;
-}
-.camera-menu-group[data-family='5'] {
-  grid-area: 3 / 1;
-}
-.camera-menu-group[data-family='1'] {
-  grid-area: 1 / 2;
-}
-.camera-menu-group[data-family='3'] {
-  grid-area: 2 / 2;
-}
-.camera-menu-group[data-family='4'] {
-  grid-area: 3 / 2;
-}
-.camera-menu-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
-}
-.camera-menu-family {
-  color: var(--text-3);
-  font: 500 12px/1 var(--font-mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-.camera-menu-row {
-  display: flex;
-  gap: 4px;
-}
-#studio-view .camera-menu-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 80px;
-  min-height: 0;
-  padding: 5px 0 7px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font: 400 12px/1.2 var(--font-ui);
-  cursor: pointer;
-}
-#studio-view .camera-menu-option:is(:hover, :focus-visible):not(.is-off) {
-  outline: none;
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-1);
-}
-#studio-view .camera-menu-option.is-chosen {
-  background: rgba(238, 232, 222, 0.1);
-  box-shadow: inset 0 0 0 1.3px rgba(238, 232, 222, 0.7);
-  color: var(--text-1);
-  font-weight: 500;
-}
-#studio-view .camera-menu-option.is-off {
-  color: var(--text-3);
-  cursor: default;
-}
-#studio-view .camera-menu-option.is-off:focus-visible {
-  outline: 1px solid rgba(238, 232, 222, 0.32);
-}
-.camera-menu-note {
-  margin-top: -1px;
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-}
-/* « Au choix du modèle », at the top right: its ball without a camera, its name beside it. */
-#studio-view .camera-menu-option.is-model {
-  flex-direction: row;
-  gap: 12px;
-  width: auto;
-  padding: 6px 10px 6px 6px;
-  font-size: 13px;
-}
-.camera-menu-pace {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(238, 232, 222, 0.08);
-}
-.camera-menu-pace > .studio-label {
-  color: var(--text-3);
-  font: 400 13px/1.2 var(--font-ui);
-}
-#studio-view .camera-menu-speeds {
-  width: 280px;
-}
-.camera-menu-added {
-  margin: 8px 0 0;
-  color: var(--text-3);
-  font: 400 12px/1.4 var(--font-ui);
-  text-align: right;
-}
-.camera-menu-sentence {
-  margin-left: 4px;
-  color: var(--text-2);
-}
-/* A shorter window (1440 × 900): its small balls a little smaller, so that it stays above « Générer ». */
-@media (max-height: 920px) {
-  #studio-view .camera-menu-option .camera-ball {
-    width: 58px;
-  }
-  #studio-view .camera-menu-option {
-    width: 68px;
-    padding: 4px 0 5px;
-  }
-  #studio-view .camera-menu-option.is-model .camera-ball {
-    width: 36px;
-  }
-  .camera-menu-group {
-    margin-top: 8px;
-  }
-  .camera-menu-pace {
-    margin-top: 10px;
-    padding-top: 10px;
-  }
-  #studio-view .glass-menu.camera-menu {
-    width: 590px;
-    padding: 12px 16px;
-  }
 }
 /* (0.6.262) With pieces kept for another model (their line under the plateau): the block on one row, its ball of 96 px
    at the left of its name and its speed, so that the column does not scroll (40 to 46 px too many at 1912 × 948 and
@@ -24562,51 +21988,9 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   grid-area: why;
   text-align: left;
 }
-#studio-view .studio-camera-block.is-row > .camera-block-speeds {
-  grid-area: speeds;
-  align-self: end;
-  margin-top: 8px;
-}
-#studio-view .studio-camera-block.is-row > .camera-block-speeds > .studio-camera-speed {
-  height: 26px;
-  padding: 0 4px;
-  font-size: 12px;
-}
 /* A short one (1280 × 800, 1280 × 720): three columns of two families, smaller balls; and the block itself on one
    line (0.6.262; on one row of 120 px before, its ball of 96 px: 52 px too many at 1280 × 720 under LTX 2.5). */
 @media (max-height: 820px) {
-  .camera-menu-cols {
-    grid-template-columns: auto auto auto;
-    column-gap: 18px;
-  }
-  .camera-menu-group[data-family='0'] {
-    grid-area: 1 / 1;
-  }
-  .camera-menu-group[data-family='2'] {
-    grid-area: 2 / 1;
-  }
-  .camera-menu-group[data-family='1'] {
-    grid-area: 1 / 2;
-  }
-  .camera-menu-group[data-family='5'] {
-    grid-area: 2 / 2;
-  }
-  .camera-menu-group[data-family='3'] {
-    grid-area: 1 / 3;
-  }
-  .camera-menu-group[data-family='4'] {
-    grid-area: 2 / 3;
-  }
-  #studio-view .camera-menu-option .camera-ball {
-    width: 52px;
-  }
-  /* (« Descendante » is read whole: 62 px cut it.) */
-  #studio-view .camera-menu-option {
-    width: 70px;
-  }
-  #studio-view .glass-menu.camera-menu {
-    width: auto;
-  }
   /* Its small ball, « Caméra », the movement and the switch; why under them; its speed in its menu. */
   #studio-view .studio-camera-block:not(.is-off) {
     display: grid;
@@ -24644,30 +22028,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   #studio-view .studio-camera-block:not(.is-off) > .camera-block-why {
     grid-area: why;
     text-align: left;
-  }
-  #studio-view .studio-camera-block:not(.is-off) > .camera-block-speeds {
-    display: none;
-  }
-}
-/* (0.6.262) Shorter still (1280 × 720): its small balls of 44 px, its head and its foot closer, so that it holds between
-   the top of the column and « Générer » (338 px there; 373 before, raised 30 px over the bar of the conversation). */
-@media (max-height: 760px) {
-  #studio-view .glass-menu.camera-menu {
-    padding: 10px 16px;
-  }
-  #studio-view .camera-menu-option .camera-ball {
-    width: 44px;
-  }
-  #studio-view .camera-menu-option.is-model .camera-ball {
-    width: 28px;
-  }
-  .camera-menu-group {
-    gap: 4px;
-    margin-top: 5px;
-  }
-  .camera-menu-pace {
-    margin-top: 8px;
-    padding-top: 8px;
   }
 }
 /* (0.6.262) Kept for a model that takes it, under one that does not: « Caméra », its movement and its × on one line,
@@ -25030,12 +22390,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   left: calc(50% - 1px);
   width: 2px;
   background: rgba(238, 232, 222, 0.92);
-}
-#studio-view .studio-rail > .output-action-compare {
-  margin-top: 8px;
-}
-#studio-view .studio-rail > .output-action-compare[aria-pressed='true'] > svg {
-  color: var(--accent);
 }
 /* ------------------------------------------------------------------ (0.6.477) The boxes of MOSS Image */
 /* claude_design/bbox/maquettes (captures B20 to B33, outil/piece-boites.css; LOTS.md): the piece « Boîtes » of the
@@ -25592,9 +22946,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
    for under it, then « Pas sur cet ordinateur · 17,7 Go » in amber; « Télécharger · 17,7 Go » in the glass of
    « Générer », as wide as its words (217 px, as approved), its arrow of 16 px drawn with a line; what it lacks in
    amber above the buttons (0.6.474: in the line kept there, .studio-under). */
-#studio-view .studio-set-model :is(.studio-model-pick, .studio-model-name).is-absent {
-  color: var(--warning);
-}
 #studio-view .studio-model-note.studio-absent-note {
   padding: 0 12px 10px;
   color: var(--text-3);
@@ -25936,10 +23287,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   padding: 9px 11px;
   line-height: 1.55;
   resize: vertical;
-}
-.dictation-settings .dictation-note {
-  margin-top: 10px;
-  font-size: 13px;
 }
 .dictation-settings .dictation-state {
   margin-top: 6px;
@@ -26524,8 +23871,7 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   opacity: 0.45;
   cursor: default;
 }
-#studio-view .studio-cran[aria-disabled='true'][aria-checked='true'],
-#studio-view .studio-set-format.is-locked .studio-format[aria-disabled='true'][aria-checked='true'] {
+#studio-view .studio-cran[aria-disabled='true'][aria-checked='true'] {
   opacity: 0.6;
 }
 /* A continuation: the size of its clip still read, the rest in retreat, why under them. */
@@ -30270,9 +27616,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .model-add-list .mx-card {
   position: relative;
 }
-#settings .mx-add-chips {
-  padding: 2px 0 12px;
-}
 /* (0.6.784) « Modèles cloud » : le catalogue d'un compte sur autant de rangées qu'il en prend ; long, sa carte défile
    seule (la fenêtre des Paramètres ne défile jamais). */
 #settings .model-add-list {
@@ -30878,9 +28221,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   }
   #settings .mx-steps {
     margin-top: 8px;
-  }
-  #settings .mx-add-chips {
-    padding: 4px 0;
   }
   /* (La phrase de chaque étape, en bulle : la page tient à 1158 × 675.) */
   #settings .mx-step .mx-sub {

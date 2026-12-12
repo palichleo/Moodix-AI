@@ -12174,7 +12174,7 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
   }
 });
 
-test('(0.6.211) the styles of the camera: its case with a full line, its window with its small scenes and the sentence added', async () => {
+test('(0.6.211) the styles of the camera: its case with a full line; (0.6.879) its window of small scenes is gone', async () => {
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
     rule = selector => {
@@ -12183,45 +12183,12 @@ test('(0.6.211) the styles of the camera: its case with a full line, its window 
       return css.slice(at, css.indexOf('}', at));
     };
   assert.match(rule('#studio-view .studio-camera .studio-slot.is-filled .studio-slot-pick'), /border: 1px solid rgba\(238, 232, 222, 0\.24\);/);
-  // (0.6.215) Its window: wide for six small scenes a row, whole (it never scrolls); the name under a scene and
-  // « pas fiable » are read: 12 px.
-  assert.match(rule('#studio-view .studio-camera-window'), /width: 566px;\s+max-width: none;\s+max-height: none;\s+overflow: visible;/);
-  assert.match(rule('.studio-camera-groups'), /grid-template-columns: repeat\(6, 82px\);/);
-  for (const size of [2, 3, 4]) assert.match(rule(`.studio-camera-group[data-size='${size}']`), new RegExp(`grid-column: span ${size};`));
-  assert.match(rule('#studio-view .studio-camera-move'), /width: 82px;[\s\S]*font: 400 12px\/1\.2 var\(--font-ui\);/);
-  assert.match(rule('.studio-camera-move-note'), /font: 400 12px\/1 var\(--font-ui\);/);
-  assert.match(rule('.studio-camera-move.is-off .camera-scene'), /opacity: 0\.42;/);
-  assert.match(rule('.studio-camera-move.is-chosen .camera-scene'), /outline: 1\.5px solid var\(--text-1\);/);
   assert.match(rule("#studio-view .studio-camera-speed[aria-pressed='true']"), /color: var\(--text-1\);/);
-  // The scenes: still, then played under the pointer, under the focus, and in a loop for the one chosen; at the
-  // speed chosen in the window.
-  assert.match(rule('.camera-scene'), /width: 82px;\s+height: 46px;\s+overflow: hidden;/);
-  assert.match(rule('.camera-scene-world,\n.camera-scene-zoom,\n.camera-scene-subject'), /animation-duration: var\(--camera-time, 2\.6s\);[\s\S]*animation-iteration-count: infinite;\s+animation-play-state: paused;/);
-  assert.match(rule('.studio-camera-move:is(:hover, :focus-visible, .is-chosen) :is(.camera-scene-world, .camera-scene-zoom, .camera-scene-subject)'), /animation-play-state: running;/);
-  assert.match(rule(".studio-camera-window[data-speed='slow']"), /--camera-time: 4\.2s;/);
-  assert.match(rule(".studio-camera-window[data-speed='fast']"), /--camera-time: 1\.5s;/);
-  // Every movement of the list has a scene that moves: an animation of its own, which exists.
-  const { CAMERA_MOVES } = await import('../public/camera.mjs');
-  const names = new Set();
-  for (const move of CAMERA_MOVES) {
-    const moved = [...css.matchAll(new RegExp(`\\n\\.camera-scene\\[data-move='${move.id}'\\] \\.camera-scene-(?:world|zoom|subject) \\{([^}]*)\\}`, 'g'))];
-    assert.ok(moved.length >= 1, move.id);
-    const name = moved[0][1].match(/animation-name: ([a-z-]+);/)?.[1];
-    assert.ok(name && css.includes(`\n@keyframes ${name} {`), `${move.id} : ${name}`);
-    names.add(name);
-  }
-  assert.equal(names.size, CAMERA_MOVES.length, 'one animation each');
-  // What each shows: an orbit turns the world about the subject, a zoom grows the picture as one, a travelling
-  // brings the camera nearer, a panoramic turns it where it stands.
-  const frames = name => css.slice(css.indexOf(`\n@keyframes ${name} {`), css.indexOf('\n}\n', css.indexOf(`\n@keyframes ${name} {`)));
-  assert.match(frames('camera-orbit-left'), /translate3d\(0px, 8px, -30px\) rotateY\(-8deg\);[\s\S]*translate3d\(0px, 8px, -30px\) rotateY\(58deg\);/);
-  assert.match(frames('camera-zoom-in'), /transform: scale\(1\);[\s\S]*transform: scale\(1\.55\);/);
-  assert.match(frames('camera-dolly-in'), /translate3d\(0px, 8px, -34px\) rotateY\(0deg\);[\s\S]*translate3d\(0px, 8px, -2px\) rotateY\(0deg\);/);
-  assert.match(frames('camera-pan-left'), /rotateY\(6deg\) translateZ\(-90px\)[\s\S]*rotateY\(-9deg\) translateZ\(-90px\)/);
-  // Stopped for who asks for less motion.
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  \.camera-scene-world,\n  \.camera-scene-zoom,\n  \.camera-scene-subject \{\n    animation: none;/);  // What is added to the prompt is read: 13 px, never under 12.
-  assert.match(rule('.studio-camera-added'), /font: 400 12px\/1\.4 var\(--font-ui\);/);
-  assert.match(rule('.studio-camera-sentence'), /font: 400 13px\/1\.45 var\(--font-ui\);/);
+  // (0.6.879) Its window (0.6.215: six small scenes a row, each with an animation of its own, the sentence added to
+  // the prompt under them) left the page with the block of the camera (0.6.257); no code drew it any more, and its
+  // styles went with the dead CSS: the window, the scenes, their eighteen animations, the sentence.
+  assert.doesNotMatch(css, /studio-camera-(?:window|groups?|move|added|sentence)|camera-scene/);
+  assert.doesNotMatch(css, /@keyframes camera-(?:orbit|zoom|dolly|pan|tilt|truck|crane|follow|handheld|walk|pace)/);
   // Its sign is one of the page's.
   assert.match(await readFile(new URL('../public/index.html', import.meta.url), 'utf8'), /<symbol id="i-camera" viewBox="0 0 24 24">/);
 });

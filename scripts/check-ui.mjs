@@ -161,8 +161,8 @@ const RESTING = `(() => {
  * aside), its ::before and ::after, the ::backdrop of an open window, the ::placeholder of a field, its box; of what
  * is not drawn, only that it is not (the step that shows it reads it). In the dark theme: no code sets the light one.
  * A difference is said with the step that showed it first, and the check fails. Both readings are made in one go
- * (nothing of the page runs between them), with the transitions and the animations held still (a colour read at the
- * first instant of a transition is still the one before); what they are is compared apart. Never before a commit.
+ * (nothing of the page runs between them), with the transitions held still (a colour read at the first instant of a
+ * transition is still the one before); what the transitions are is compared apart. Never before a commit.
  */
 // (0.6.877) `MOODIX_CHECK_RULES=<file>`: the rules of the sheets no step ever applied to anything (the browser's own
 // count, CSS.startRuleUsageTracking), written there as JSON: by sheet, the place of each rule that was used. A rule
@@ -177,10 +177,25 @@ const STYLE_PROBE = `(() => {
     return made;
   };
   const sets = { before: %%BEFORE%%.map(([name, text]) => sheet(text, name)), after: %%AFTER%%.map(([name, text]) => sheet(text, name)) };
-  // Held still while the styles are read; stronger than any rule of the page.
+  // No transition while the styles are read (stronger than any rule of the page): a colour read at the first instant
+  // of one is still the colour before. The animations are left as they are: taken away, they started again from
+  // their first image once given back, under the steps that followed (a menu seen without its dress, a view 6 px
+  // lower); both readings are made at the same instant of each.
   const still = sheet('*:not(#a#b#c), *:not(#a#b#c)::before, *:not(#a#b#c)::after, *:not(#a#b#c)::backdrop, ' +
-    '*:not(#a#b#c)::placeholder, *:not(#a#b#c)::marker { transition-property: none !important; animation-name: none !important; }', 'still.css');
+    '*:not(#a#b#c)::placeholder, *:not(#a#b#c)::marker { transition-property: none !important; }', 'still.css');
   const MOVING = /^(transition|animation)/;
+  // What is read of each element: the properties the sheets set, those of the folder or those of public/ (a rule
+  // gives them one by one, a shorthand by what it stands for). No other can come out different: read whole, the
+  // 390 properties of each element made a check of three quarters of an hour.
+  const set = new Set();
+  const note = rules => {
+    for (const rule of rules) {
+      if (rule.style) for (const name of rule.style) if (!name.startsWith('--')) set.add(name);
+      if (rule.cssRules) note(rule.cssRules);
+    }
+  };
+  for (const made of [...sets.before, ...sets.after]) note(made.cssRules);
+  const READ = { false: [...set].filter(name => !MOVING.test(name)).sort(), true: [...set].filter(name => MOVING.test(name)).sort() };
   const named = element => element.localName + (element.id ? '#' + element.id : '') +
     (typeof element.className === 'string' && element.className.trim() ? '.' + element.className.trim().split(/\\s+/).join('.') : '');
   const path = element => {
@@ -206,12 +221,7 @@ const STYLE_PROBE = `(() => {
         const style = getComputedStyle(element, pseudo || null);
         let text = '';
         if (pseudo && !moving && (pseudo === '::before' || pseudo === '::after') && /^(none|normal)$/.test(style.content)) text = 'content:' + style.content + ';';
-        else
-          for (let index = 0; index < style.length; index++) {
-            const name = style[index];
-            if (name.startsWith('--') || MOVING.test(name) !== moving) continue;
-            text += name + ':' + style.getPropertyValue(name) + ';';
-          }
+        else for (const name of READ[moving]) text += name + ':' + style.getPropertyValue(name) + ';';
         if (!pseudo && !moving) {
           const box = element.getBoundingClientRect();
           text += 'BOX:' + [box.left, box.top, box.width, box.height, element.scrollWidth, element.scrollHeight].map(value => Math.round(value * 100) / 100).join(' ') + ';';
@@ -268,7 +278,7 @@ const STYLE_PROBE = `(() => {
       // (What this reading changed of the page is not a movement of the page: see RESTING.)
       window.__restingForget?.();
     }
-    return { elements, found };
+    return { elements, found, read: READ.false.length + READ.true.length };
   };
 })()`;
 const local = process.env.LOCALAPPDATA || '';
