@@ -367,3 +367,83 @@ export function clipPlayer({ node, video, onExpand = null, label = '', what = 'l
   player.attach(video, { length });
   return player;
 }
+
+/**
+ * (0.6.868, maquette « lecteur V7 ») The line of progress of the player of the Studio, at the joint of its screen and of
+ * the bar under it: very fine, the same under a take, an image and the bobine. Clicked or pulled, it goes there
+ * (`seek(seconds)`); `cuts(times, total)` marks where the plans of a bobine meet; with nothing to read (an image, an
+ * empty screen) it stays there, greyed. Let go by the mouse, the keys go back to `home()` (the screen).
+ */
+export function playerLine({ node, what = 'la prise', seek, home = null }) {
+  const box = node('div', 'player-line is-still'),
+    marks = node('span', 'player-line-cuts'),
+    line = node('input', 'player-line-seek');
+  Object.assign(line, { type: 'range', min: '0', max: '1000', step: '1', value: '0', disabled: true });
+  line.setAttribute('aria-label', 'Position dans ' + what);
+  marks.setAttribute('aria-hidden', 'true');
+  let length = 0,
+    held = false,
+    byHand = false,
+    drawn = '';
+  line.onpointerdown = () => void (byHand = true);
+  line.oninput = () => {
+    held = true;
+    if (length > 0) seek((Number(line.value) / 1000) * length);
+  };
+  line.onchange = () => {
+    held = false;
+    if (byHand) home?.()?.focus?.({ preventScroll: true });
+    byHand = false;
+  };
+  box.append(marks, line);
+  return {
+    element: box,
+    /** Where the screen is, in seconds, and how long what it shows lasts (0: nothing to read). */
+    say(at, total) {
+      length = Number(total) > 0 ? Number(total) : 0;
+      const now = Math.min(length, Math.max(0, Number(at) || 0)),
+        share = length ? now / length : 0,
+        still = !length;
+      if (line.disabled !== still) line.disabled = still;
+      box.classList?.toggle?.('is-still', still);
+      if (!held) line.value = String(Math.round(share * 1000));
+      box.style?.setProperty?.('--progress', (share * 100).toFixed(2) + '%');
+    },
+    /** The cuts between the plans of a bobine: a small mark at each, none at its two ends. */
+    cuts(times = [], total = 0) {
+      const inside = total > 0 ? [...new Set(times.map(time => Math.round((time / total) * 10000) / 100))].filter(at => at > 0.2 && at < 99.8) : [],
+        key = inside.join(' ');
+      if (key === drawn) return;
+      drawn = key;
+      marks.replaceChildren?.(
+        ...inside.map(at => {
+          const mark = node('i', 'player-line-cut');
+          mark.style?.setProperty?.('left', at + '%');
+          return mark;
+        }),
+      );
+    },
+  };
+}
+
+// (0.6.868, maquette « lecteur V7 ») The margins of the player, in pixels: at each side of the media (the column of the
+// actions is at its right, the same at its left keeps it in the middle), above and under it, and what « PRISE 65 » and
+// « Revenir à la bobine » take at its top when the media would go under them. The same in moodix.css (.player-stage).
+export const PLAYER = { side: 56, edge: 14, top: 46, reach: 244 };
+/**
+ * The largest frame of `ratio` (none: the whole room) the stage `box` ({ width, height }) holds within the margins of
+ * the player: { width, height, top }, `top` true when room is kept at its top (the frame would have gone under what is
+ * said in its corners, `reach` px wide), never otherwise: the media goes as high as it can.
+ */
+export function playerRoom(box, ratio, reach = PLAYER.reach) {
+  const fit = (width, height) =>
+      !(ratio > 0)
+        ? { width, height }
+        : ratio >= width / height
+          ? { width, height: Math.round(width / ratio) }
+          : { width: Math.round(height * ratio), height },
+    width = Math.max(40, box.width - 2 * PLAYER.side),
+    size = fit(width, Math.max(40, box.height - 2 * PLAYER.edge)),
+    under = (box.height - size.height) / 2 < PLAYER.top && (box.width - size.width) / 2 < reach;
+  return under ? { ...fit(width, Math.max(40, box.height - PLAYER.top - PLAYER.edge)), top: true } : { ...size, top: false };
+}

@@ -625,11 +625,12 @@ test('a take is stretched by its edges and moved by dragging it; a change leaves
   // (0.6.519) Its videos fix its size: another format is not taken while they are there, nothing is drawn again.
   Object.assign(f.get('montage-format')[0], { value: '1:1' }).onchange();
   assert.deepEqual([f.get('montage-screen')[0], f.ui.state().montage.format], [screen, '16:9']);
-  // Taken away, another format draws them again.
+  // Taken away, another format is taken. (0.6.868) The preview stays in the page: its frame eases to the new shape,
+  // and the polar picker open under it stays open (a screen drawn again had neither).
   for (let left = 4; left-- && f.plans().length; ) f.plans()[0].onkeydown({ key: 'Delete' });
   assert.equal(f.plans().length, 0);
   Object.assign(f.get('montage-format')[0], { value: '1:1' }).onchange();
-  assert.notEqual(f.get('montage-screen')[0], screen);
+  assert.equal(f.get('montage-screen')[0], screen);
   // (Its resolution kept: 720p in 1:1 is 768 × 768.)
   assert.deepEqual([f.get('montage-frame')[0].style.aspectRatio, f.ui.state().montage.width], ['768 / 768', 768]);
 });
@@ -4732,11 +4733,11 @@ test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn ag
     f.ui.refreshed();
     await settle();
     assert.deepEqual([f.get('montage-screen')[0], f.ui.state().playing], [section, true]);
-    // Out of the whole screen, a format chosen draws the preview again, as before.
+    // (0.6.868) Out of the whole screen too, a format chosen keeps the preview: its frame takes the shape.
     shown.fullscreenElement = null;
     f.get('montage-format')[0].value = '1:1';
     f.get('montage-format')[0].onchange();
-    assert.notEqual(f.get('montage-screen')[0], section);
+    assert.equal(f.get('montage-screen')[0], section);
   } finally {
     delete shown.fullscreenElement;
   }

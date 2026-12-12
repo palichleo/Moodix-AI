@@ -35,7 +35,7 @@ import { createShapePicker } from './polar-shape.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
-import { screenProgress, watchIdle } from './take-player.mjs';
+import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
 import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
@@ -232,6 +232,9 @@ export function setupMontage({
   // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
   // (« Revenir à l’image 183 »), or null.
   backTo: wayBack = () => null,
+  // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
+  // looked at: `takeActs(record, planId)` gives their column (an element), or null when it has none.
+  takeActs = null,
   // (0.6.820, his feedback of 05/12) The time of the bobine aimed at by the hand (its ruler pressed, its marker pulled,
   // a press in the void of a track, Origine, Fin, the space bar): `aimed()` puts the bobine back on the screen of the
   // page, where a take was looked at. `playsTake()`: the space bar when a take that plays is on that screen, which
@@ -620,7 +623,10 @@ export function setupMontage({
       openPopup,
       closePopup,
       onPick: (format, size, { live }) => {
-        if (!live) shapeTo(format, `${size.width}x${size.height}`);
+        // (0.6.868) While the point is held, the frame of the screen follows it (it eases, moodix.css); let go, the
+        // bobine takes the size.
+        if (live) frameTo(size);
+        else shapeTo(format, `${size.width}x${size.height}`);
       },
       onFormat: format => formatTo(format),
     }));
@@ -637,6 +643,41 @@ export function setupMontage({
       sizes: format => (format === montage.format ? sizeLines() : montageSizeChoices(format, sizeRefused)),
       held: heldWhy() || (busy() ? 'La bobine est en cours de création.' : ''),
     };
+  }
+  /** (0.6.868) The frame of the screen at the shape of `size` (the bobine's own when none is given). */
+  function frameTo(size = montage) {
+    const frame = media?.frame;
+    if (!frame || !(size?.width > 0 && size?.height > 0)) return;
+    frame.style.aspectRatio = `${size.width} / ${size.height}`;
+    frame.style.setProperty?.('--ratio', String(size.width / size.height));
+    // (The same, as a number the page eases: the width and the height of the frame go together, moodix.css.)
+    frame.style.setProperty?.('--reel-ratio', String(size.width / size.height));
+    frame.dataset.tall = String(size.height > size.width);
+    fitStage(size);
+  }
+  /** (0.6.868) Room kept at the top of the stage, or not, for a frame of the shape of `size` (playerRoom). */
+  function fitStage(size = montage) {
+    const stage = media?.stage,
+      width = stage?.clientWidth ?? 0,
+      height = stage?.clientHeight ?? 0;
+    if (!stage?.dataset || !(width > 40 && height > 40) || !(size?.width > 0 && size?.height > 0)) return;
+    const top = String(playerRoom({ width, height }, size.width / size.height).top);
+    if (stage.dataset.top !== top) stage.dataset.top = top;
+  }
+  /**
+   * (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media: those of the
+   * Studio for that take (takeActs), drawn again when another take comes under the head (`again`: or when what they
+   * may do changed).
+   */
+  function sayActs(at, again = false) {
+    if (!media?.acts || !takeActs) return;
+    const plan = at && !isTodo(at.plan) ? at.plan : null,
+      record = plan ? recordOf(plan.source) : null,
+      key = record ? plan.id + '|' + record.id : '';
+    if (!again && media.acted === key) return;
+    media.acted = key;
+    const column = record && !record.imported ? takeActs(record, plan.id) : null;
+    media.acts.replaceChildren(...(column ? [column] : []));
   }
   /** (0.6.867) The format of the bobine chosen, its resolution kept (montageSizeIn). */
   function formatTo(format) {
@@ -1161,7 +1202,9 @@ export function setupMontage({
     saving = timers.set(() => void keep(), saveDelay);
     status = '';
     if (renamed && !reshaped) fil();
-    if (reshaped) draw();
+    // (0.6.868) Its screen stays in the page (draw, `reshaped`): the frame eases to its new shape, and the polar
+    // picker open in its bar stays open (a screen made again had neither: a new frame, a panel taken off the page).
+    if (reshaped) draw({ reshaped: true });
     else if (still) sayGo();
     else update({ panel: !sliding });
   }
@@ -1519,6 +1562,8 @@ export function setupMontage({
     // (0.6.600) « BOBINE · PRISE 65 »: the take under the head, its number; « BOBINE » over a take to create or a hole.
     const tagged = 'Bobine' + (at && !todo && takeLabel(at.plan.source) ? ' · ' + takeLabel(at.plan.source) : '');
     if (media.tag && media.tag.textContent !== tagged) media.tag.textContent = tagged;
+    sayActs(at);
+    live.line?.cuts(cutsOf(), total());
     if (media.caption.textContent !== said) {
       // (0.6.463) What follows « À créer » in a span of its own, that a narrow picture leaves out (moodix.css): at
       // 1280 × 720, in a square film, « 86 » went alone on a second line. The card of « À créer » says it all.
@@ -1723,6 +1768,7 @@ export function setupMontage({
     if (live.head && live.head.style.left !== left) live.head.style.left = left;
     // (0.6.821) Shown whole: the line of progress over the foot of its picture.
     if (live.progress && fullOf() === live.tools?.section) live.progress.say(head, total());
+    live.line?.say(head, total());
     // (0.6.459, Bobine Pro, B01) The take to create under the head: its dashes lit (moodix.css). (0.6.460) And the
     // edge of its card in « À créer ».
     lightUnder(live.under);
@@ -2440,6 +2486,7 @@ export function setupMontage({
     // The frame has the shape of the film, as large as its block lets it be (moodix.css).
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
+    frame.style.setProperty?.('--reel-ratio', String(montage.width / montage.height));
     // (0.6.159) An upright film: the text of a take to create goes above its end photo, not beside it.
     frame.dataset.tall = String(montage.height > montage.width);
     // (An empty bobine: its frame and the Éclipse, no words; capture 71.)
@@ -2459,7 +2506,13 @@ export function setupMontage({
       corner = node('div', 'montage-screen-corner'),
       back = button('montage-back', '', () => wayBack()?.go?.(), 'image');
     corner.append(back);
-    stage.append(tag, corner);
+    // (0.6.868, maquette « lecteur V7 ») The same player as under a take looked at: the actions of the take under the
+    // head at the right of the media (sayActs), and the fine line of progress at the joint of the screen and its bar,
+    // a small mark where two plans meet.
+    const acts = node('div', 'studio-bar-acts player-acts'),
+      line = playerLine({ node, what: 'la bobine', seek: time => seek(time), home: () => section });
+    stage.classList?.add?.('player-stage');
+    stage.append(tag, corner, acts);
     // (0.6.841) A take of the Prises carried to the screen and dropped there: shown on it (showTake, what a click on
     // its tile did before: the click opens it in the window of a take now).
     stage.ondragover = event => {
@@ -2515,11 +2568,17 @@ export function setupMontage({
     reelPicker.update(reelModel());
     transport.append(times, controls, tools);
     stage.append(frame);
-    body.append(stage, transport);
+    body.append(stage, line.element, transport);
+    // (Room at the top of the stage only when the frame would go under what its corners say: playerRoom, moodix.css.)
+    if (typeof page?.ResizeObserver === 'function') {
+      live.watching?.disconnect?.();
+      live.watching = new page.ResizeObserver(() => fitStage());
+      live.watching.observe(stage);
+    }
     stop();
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { video, spare, players: [video, spare], warm, picture, blank, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag };
+    media = { video, spare, players: [video, spare], warm, picture, blank, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,
@@ -2529,6 +2588,7 @@ export function setupMontage({
       tools: { loop, mute, full, section },
       back,
       progress,
+      line,
     });
     sayTools();
     sayBack();
@@ -2658,12 +2718,7 @@ export function setupMontage({
    * the shape of the film, its list the format chosen.
    */
   function reshape() {
-    const frame = media?.frame;
-    if (frame) {
-      frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
-      frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
-      frame.dataset.tall = String(montage.height > montage.width);
-    }
+    frameTo();
     if (live.format) sayFormat(live.format);
   }
 
@@ -5552,13 +5607,14 @@ export function setupMontage({
     letGo = onUp;
   }
 
-  function draw() {
+  function draw({ reshaped = false } = {}) {
     if (!root || !montage) return;
     const focused = page?.document?.activeElement,
       inside = focused && focused !== root && root.contains?.(focused),
       // (0.6.463) The preview on the whole screen stays where it is, and the film goes on: taken off the page, it left
       // the full screen and stopped (a format chosen in its row, Ctrl + Z on it, a take that began or ended).
-      kept = Boolean(parts?.screen) && fullOf() === parts.screen && Boolean(root.replaceChild);
+      // (0.6.868) The same when the film only takes another shape (settle).
+      kept = Boolean(parts?.screen) && (reshaped || fullOf() === parts.screen) && Boolean(root.replaceChild) && Boolean(parts.screen.isConnected ?? true);
     if (kept) {
       for (const [name, make] of [
         ['takes', takes],
@@ -6281,6 +6337,30 @@ export function setupMontage({
      */
     reelSizes: format =>
       !montage ? [] : format === montage.format ? sizeLines() : montageSizeChoices(format, sizeRefused),
+    /** (0.6.868) What the actions of the take under the head may do changed (a creation began or ended): drawn again. */
+    actsChanged() {
+      if (!media || !montage) return;
+      sayActs(montage.plans.length ? planAt(montage, Math.min(head, Math.max(0, total() - 0.001))) : null, true);
+    },
+    /**
+     * (0.6.868, maquette « lecteur V7 ») What an action of the screen made of the take of the plan `id`: `record` laid in
+     * its place (« Changer de caméra », « Interpoler », « Upscale »), or after it (`after`: « Prolonger », a new plan;
+     * its file holds the take it continues first, the plan shows what follows). False when the bobine cannot take it.
+     */
+    putFromAction(id, record, { after = false } = {}) {
+      const index = montage?.plans.findIndex(plan => plan.id === id) ?? -1,
+        old = montage?.plans[index];
+      if (!old || isTodo(old) || refusal()) return false;
+      const laid = newId();
+      let next = withTake(after ? montage : withoutItem(montage, id), record, { id: laid, index: after ? index + 1 : index });
+      if (!next.plans.some(plan => plan.id === laid)) return false;
+      const before = recordOf(old.source),
+        gone = after && before ? (takeSeconds(before) ?? 0) : 0,
+        whole = takeSeconds(record) ?? 0;
+      if (gone > 0 && whole > gone + 0.2) next = withItemChanged(next, laid, { from: gone });
+      change(next, { select: laid });
+      return true;
+    },
     /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once in the polar picker. */
     setReelShape(format, value) {
       shapeTo(format, value);

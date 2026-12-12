@@ -30786,25 +30786,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* (La lecture au milieu exact, la moitié droite est étroite : à 1168 × 788, sa fenêtre, 104 px pour lui ; à 1440 × 900,
    150. Sous 780 px de barre, la silhouette dit le format, le rapport passe dans sa bulle, et la taille exacte reste
    entière, « 1920 × 1088 » compris.) */
-@container bobine-transport (width < 780px) {
-  #bobine-view .montage-tools {
-    gap: 0;
-  }
-  #bobine-view .montage-transport .montage-tools > .montage-tool {
-    width: 26px;
-  }
-  #bobine-view .montage-tools .polar-face {
-    gap: 4px;
-    padding: 0 4px;
-    letter-spacing: 0;
-  }
-  #bobine-view .montage-tools .polar-face-ratio {
-    display: none;
-  }
-  #bobine-view .montage-tools .polar-face-size {
-    margin-left: 0;
-  }
-}
+/* (0.6.868 : la même règle sous une prise et sous la bobine, à la fin de cette feuille, « le lecteur ».) */
 /* Le panneau : le seul graphique, dans le verre des menus, sans titre ni pied. */
 .polar-panel[popover],
 .polar-panel {
@@ -30965,4 +30947,435 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   .polar-panel.is-entering {
     animation: none;
   }
+}
+
+/* ------------------------------------------------------------------ le lecteur du Studio, le même partout (0.6.868) */
+/* (Maquette « lecteur V7 », son mot du 11/12 : « il faut absolument que ça soit uniformisé ».) Une prise, une image et
+   la bobine sont montrées par le même lecteur : une seule surface sombre jusqu'aux bords du panneau (plus de cadre
+   dans un cadre), « PRISE 65 » en haut à gauche et le retour en haut à droite aux mêmes places, le média à angles
+   droits au milieu, ses actions en icônes à sa droite, la ligne de progression très fine au joint, puis la même barre :
+   le temps, la lecture, le son, le format, le plein écran. Rien ne change de place d'un état à l'autre ; ce qui ne
+   sert pas (la lecture sous une image) reste là, grisé. Les marges sont celles de PLAYER (take-player.mjs). */
+#atelier #studio-view .studio-block.is-preview > .studio-block-body {
+  padding: 0;
+  gap: 0;
+}
+#atelier #studio-view .studio-block.is-preview .studio-screen,
+#atelier #bobine-view .montage-screen .montage-stage {
+  margin: 0;
+  border-radius: 11px 11px 0 0;
+  background: linear-gradient(180deg, #09080b, #040305);
+}
+#atelier #bobine-view .montage-screen .montage-stage {
+  padding: 14px 56px;
+}
+#atelier #bobine-view .montage-screen .montage-stage[data-top='true'] {
+  padding-top: 46px;
+}
+#atelier #studio-view .studio-block.is-preview .studio-stage {
+  padding: 0;
+  box-sizing: border-box;
+}
+#atelier #studio-view .studio-block.is-preview .studio-stage[data-top='true'] {
+  padding-top: 32px;
+}
+/* En haut : l'étiquette à gauche, le retour à droite, à 10 px du haut et 12 px des bords, sous une prise comme sur la
+   bobine. */
+#atelier #studio-view .studio-screen-top {
+  top: 10px;
+  right: 12px;
+  left: 12px;
+  align-items: flex-start;
+}
+#atelier #studio-view .studio-screen-top > .studio-screen-corner {
+  height: 28px;
+}
+#atelier #studio-view .player-tag,
+#atelier #bobine-view .montage-screen .montage-frame-tag {
+  flex: none;
+  box-sizing: border-box;
+  height: 19px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(12, 11, 14, 0.66);
+  color: var(--text-1);
+  font: 500 10.5px / 1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#atelier #studio-view .player-tag.is-coming {
+  color: var(--accent);
+}
+#atelier #studio-view .player-tag[hidden] {
+  display: none;
+}
+/* (Son numéro est dit en haut du lecteur : plus sur l'image.) */
+#atelier #studio-view .studio-frame-label.is-take:not(.is-start) {
+  display: none;
+}
+/* Le média : à angles droits, sans marge dans son cadre ; le cadre du format choisi garde un trait très fin quand la
+   prise n'a pas sa forme. */
+#atelier #studio-view .studio-block.is-preview .studio-frame {
+  border-radius: 0;
+  background: #000;
+  outline-color: rgba(238, 232, 222, 0.07);
+}
+#atelier #studio-view .studio-block.is-preview .studio-frame.is-audio {
+  background: none;
+}
+#atelier #studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+#atelier #studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result[style*='--media-ratio'] {
+  width: min(100cqw, 100cqh * var(--media-ratio));
+  height: auto;
+}
+/* (Sa position est dite par la ligne du joint ; plein écran, par la barre posée sur l'image.) */
+#atelier #studio-view .studio-block.is-preview:not(:fullscreen) .studio-seek {
+  display: none;
+}
+
+/* Les actions de ce qui est montré, à droite du média : des icônes ; sous le pointeur (le média ou elles), leurs noms
+   se déplient vers la gauche, par-dessus le bord du média, qui ne bouge pas. */
+#atelier :is(#studio-view, #bobine-view) .player-acts {
+  position: absolute;
+  z-index: 6;
+  top: 46px;
+  right: 11px;
+  bottom: 14px;
+  grid-area: auto;
+  justify-self: auto;
+  width: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-actions {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  pointer-events: none;
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action {
+  flex: none;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 34px;
+  height: 34px;
+  min-height: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 0;
+  padding: 0 8.5px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 12px / 1 var(--font-ui, inherit);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition:
+    background 0.18s ease,
+    color 0.18s ease;
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action > span {
+  display: block;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    margin 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#atelier #studio-view .studio-screen:hover .player-acts .output-action,
+#atelier #bobine-view .montage-stage:hover .player-acts .output-action,
+#atelier :is(#studio-view, #bobine-view) .player-acts:focus-within .output-action {
+  background: rgba(14, 13, 17, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+#atelier #studio-view .studio-screen:hover .player-acts .output-action > span,
+#atelier #bobine-view .montage-stage:hover .player-acts .output-action > span,
+#atelier :is(#studio-view, #bobine-view) .player-acts:focus-within .output-action > span {
+  max-width: 170px;
+  margin: 0 8px 0 3px;
+  opacity: 1;
+}
+#atelier #studio-view .studio-screen:hover .player-acts .output-action:not(:disabled, [aria-disabled='true']),
+#atelier #bobine-view .montage-stage:hover .player-acts .output-action:not(:disabled, [aria-disabled='true']),
+#atelier :is(#studio-view, #bobine-view) .player-acts:focus-within .output-action:not(:disabled, [aria-disabled='true']) {
+  color: rgba(238, 232, 222, 0.86);
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']),
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action.is-on {
+  background: rgba(238, 232, 222, 0.12);
+  color: var(--text-1);
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-action:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.42;
+}
+#atelier :is(#studio-view, #bobine-view) .player-acts .output-actions.is-held {
+  opacity: 0.5;
+}
+
+/* La ligne de progression, au joint de l'écran et de sa barre : deux pixels sur toute la largeur, ce qui est passé un
+   peu plus clair ; les coupes d'une bobine, de petits traits. Grisée quand rien ne se lit. */
+.player-line {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  align-self: stretch;
+  height: 2px;
+  background:
+    linear-gradient(to right, rgba(238, 232, 222, 0.62) var(--progress, 0%), transparent var(--progress, 0%)),
+    rgba(238, 232, 222, 0.09);
+}
+.player-line.is-still {
+  background: rgba(238, 232, 222, 0.06);
+}
+.player-line-seek {
+  position: absolute;
+  inset: -7px 0;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.player-line-seek:disabled {
+  cursor: default;
+}
+.player-line-seek::-webkit-slider-runnable-track {
+  height: 16px;
+  background: none;
+}
+.player-line-seek::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-1);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.player-line:hover .player-line-seek:enabled::-webkit-slider-thumb,
+.player-line-seek:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+.player-line-seek:focus-visible {
+  outline: none;
+}
+.player-line-cuts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.player-line-cut {
+  position: absolute;
+  top: -1px;
+  width: 2px;
+  height: 4px;
+  margin-left: -1px;
+  background: #0a090c;
+  box-shadow: 0 0 0 0.5px rgba(238, 232, 222, 0.22);
+}
+.studio-block.is-preview:fullscreen .player-line {
+  display: none;
+}
+
+/* La barre : la même sous une prise et sous la bobine. Le temps à gauche, la lecture au milieu exact, à droite la
+   boucle, le son, le format et le plein écran. */
+#atelier #studio-view .studio-screen-bar,
+#atelier #bobine-view .montage-transport {
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 16px;
+  border-top: 0;
+  column-gap: 12px;
+}
+#atelier #studio-view .studio-times,
+#atelier #bobine-view .montage-times {
+  grid-area: 1 / 1;
+  justify-self: start;
+  min-width: 0;
+  font: 400 12px / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+#atelier #studio-view .studio-times > *,
+#atelier #bobine-view .montage-times > * {
+  font: inherit;
+  letter-spacing: inherit;
+}
+#atelier #studio-view .player-clock-total,
+#atelier #bobine-view .montage-clock-total {
+  color: var(--text-3);
+}
+#atelier #studio-view .studio-transport-keys,
+#atelier #bobine-view .montage-controls {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#atelier #studio-view .studio-transport-keys > .studio-play {
+  margin: 0 4px;
+}
+#atelier #studio-view .studio-tools,
+#atelier #bobine-view .montage-tools {
+  grid-area: 1 / 3;
+  justify-self: end;
+  max-width: 100%;
+  gap: 0;
+}
+#atelier #studio-view .studio-screen-bar:has(.studio-quiet) > .studio-tools {
+  max-width: 100%;
+}
+#atelier #studio-view .studio-tools > .polar-shape,
+#atelier #bobine-view .montage-tools > .polar-shape {
+  margin: 0 2px;
+}
+#atelier #bobine-view .montage-transport .montage-tools > .montage-tool,
+#atelier #studio-view .studio-tools > .studio-tool {
+  flex: none;
+  width: 28px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #aaa7af;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+#atelier #studio-view .studio-tools > .studio-tool > svg {
+  width: 15px;
+  height: 15px;
+}
+#atelier #studio-view .studio-tools > .studio-tool:hover:enabled {
+  background: rgba(238, 232, 222, 0.08);
+  color: var(--text-1);
+}
+/* Rien à lire (une image, un écran vide, une prise en cours) : la lecture reste à sa place, grisée. */
+#atelier #studio-view .studio-transport.is-still > .studio-times,
+#atelier #studio-view :is(.studio-step, .studio-play, .studio-loop, .studio-quiet):disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+#atelier #studio-view .studio-play:disabled {
+  background: rgba(238, 232, 222, 0.05);
+}
+#atelier #studio-view .studio-tools > :is(.studio-loop, .studio-quiet)[aria-pressed='true']:enabled,
+#atelier #bobine-view .montage-tools > :is(.montage-loop, .montage-mute)[aria-pressed='true'] {
+  color: var(--text-1);
+  background: rgba(238, 232, 222, 0.1);
+}
+/* (La ligne dite sous l'écran, au-dessus du joint.) */
+#atelier #studio-view .studio-under {
+  bottom: 60px;
+}
+/* Une barre étroite : la silhouette dit le format, sa taille reste entière ; les outils se resserrent. La même règle
+   sous une prise et sous la bobine. */
+@container studio-bar (width < 720px) {
+  #atelier #studio-view .studio-tools {
+    gap: 0;
+  }
+  #atelier #studio-view .studio-tools > .studio-tool {
+    width: 26px;
+  }
+  #atelier #studio-view .studio-tools .polar-face {
+    gap: 4px;
+    padding: 0 4px;
+    letter-spacing: 0;
+  }
+  #atelier #studio-view .studio-tools .polar-face-ratio {
+    display: none;
+  }
+  #atelier #studio-view .studio-tools .polar-face-size {
+    margin-left: 0;
+  }
+}
+@container bobine-transport (width < 720px) {
+  #atelier #bobine-view .montage-tools {
+    gap: 0;
+  }
+  #atelier #bobine-view .montage-transport .montage-tools > .montage-tool {
+    width: 26px;
+  }
+  #atelier #bobine-view .montage-tools .polar-face {
+    gap: 4px;
+    padding: 0 4px;
+    letter-spacing: 0;
+  }
+  #atelier #bobine-view .montage-tools .polar-face-ratio {
+    display: none;
+  }
+  #atelier #bobine-view .montage-tools .polar-face-size {
+    margin-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #atelier :is(#studio-view, #bobine-view) .player-acts .output-action,
+  #atelier :is(#studio-view, #bobine-view) .player-acts .output-action > span {
+    transition: none;
+  }
+}
+/* Le cadre de la bobine vers une autre forme : son rapport est un nombre que la page fait glisser, la largeur et la
+   hauteur avec lui, ensemble (avant, la largeur et le rapport glissaient chacun de leur côté : le cadre dépassait un
+   instant de sa scène). */
+@property --reel-ratio {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1.75;
+}
+#atelier #bobine-view .montage-screen .montage-frame {
+  width: min(100cqw, 100cqh * var(--reel-ratio));
+  aspect-ratio: var(--reel-ratio) !important;
+  transition: --reel-ratio 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #atelier #bobine-view .montage-screen .montage-frame {
+    transition: none;
+  }
+}
+/* (La taille d'une image agrandie, à 10 px du coin de l'image, qui remplit son cadre maintenant.) */
+#atelier #studio-view .studio-frame > .studio-frame-size {
+  --shown-width: min(100cqw, 100cqh * var(--media-ratio, 1));
 }

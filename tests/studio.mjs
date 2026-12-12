@@ -2299,7 +2299,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
       order = () => body.find('is-preview')[0].children[0].children.map(child => child.className.split(' ')[0]);
     assert.equal(under().length, 1);
     assert.deepEqual(under()[0].children, []);
-    assert.deepEqual(order().slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
+    assert.deepEqual(order().slice(-3), ['studio-under', 'player-line', 'studio-screen-bar']);
     await body.find('studio-go')[0].onclick();
     assert.equal(body.find('studio-error')[0]?.textContent, 'Seed : un entier positif, ou vide pour celle du modèle.');
     assert.equal(under().length, 1);
@@ -4174,7 +4174,7 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
   try {
     const { body } = page;
     // (0.6.600) Above the bar under the screen.
-    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
+    assert.deepEqual(order(body).slice(-3), ['studio-under', 'player-line', 'studio-screen-bar']);
     assert.deepEqual(said(body), [['studio-absent-line', 'Krea 2 n’est pas sur cet ordinateur.']]);
     // A failure (Ctrl+E, nothing written): said in its place, one sentence in a line one line high.
     page.page['studio-view'].onkeydown({ key: 'e', ctrlKey: true, preventDefault() {} });
@@ -4188,7 +4188,7 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
     job = { state: 'error', workflowId: 'krea', error: 'Réseau injoignable.' };
     assert.ok(await untilSeen(() => said(body)[0]?.[0] === 'studio-error'));
     assert.deepEqual(said(body), [['studio-error', 'Téléchargement impossible : Réseau injoignable.']]);
-    assert.deepEqual(order(body).slice(-3), ['studio-screen', 'studio-under', 'studio-screen-bar']);
+    assert.deepEqual(order(body).slice(-3), ['studio-under', 'player-line', 'studio-screen-bar']);
   } finally {
     page.restore();
   }
@@ -4985,7 +4985,7 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
   }
 });
 
-test('(0.6.255) the actions of the take stand at the left of the bar under the screen (0.6.600); each has its bubble (0.6.820), the reason of one greyed under its words; held while a take is made; none for a sound or a clip continued', async () => {
+test('(0.6.255) the actions of the take stand at the right of the media (0.6.868; under the screen in 0.6.600); each has its bubble (0.6.820), the reason of one greyed under its words; held while a take is made; none for a sound or a clip continued', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     sound = { id: 's', name: 'Bruitages', roles: {}, settings: [] };
   const held = [];
@@ -5031,7 +5031,7 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
       ];
     assert.deepEqual(named(), [
       ['output-action-reangle', 'Changer la caméra', true, words[0] + '\n' + reangle],
-      ['output-action-upscale', 'Agrandir', false, words[1]],
+      ['output-action-upscale', 'Upscale', false, words[1]],
       ['output-action-animate', 'Animer', true, words[2] + '\nAucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
       ['output-action-object', 'Objet 3D', true, words[3] + '\nAucun modèle ne fait d’objet 3D ici.'],
@@ -5068,7 +5068,7 @@ test('(0.6.255) the actions of the take stand at the left of the bar under the s
         ['Prolonger', false],
         ['Changer la caméra', false],
         ['Interpoler', true],
-        ['Agrandir', false],
+        ['Upscale', false],
       ],
     );
     // Continued: its actions go (as they went from the bar before 0.6.255).
