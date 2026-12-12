@@ -25,6 +25,8 @@ import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 // (0.6.595) The words of the box once the examples of the welcome have stopped (a dictation wrote in it).
 import { HINT } from '../public/prompt-examples.mjs';
+// (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
+import { fingerprint, notePassed } from './check-ui-passed.mjs';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // (0.6.742) Whether the bubble of the page is on the screen (public/help-tips.mjs, seenNow): then only it takes the
@@ -59,6 +61,8 @@ const browser = BROWSERS.find(path => existsSync(path));
 const FLUIDITY = process.argv.find(argument => argument.startsWith('--fluidity')),
   PERF = Boolean(FLUIDITY),
   WINDOW = FLUIDITY === '--fluidity=window';
+// The sources as they are before anything is started: what changes while the check runs is not what it went through.
+const CHECKED = await fingerprint().catch(() => null);
 if (!browser) {
   console.log('Vérification de l’interface sautée : aucun navigateur Chromium trouvé (MOODIX_BROWSER pour en indiquer un).');
   process.exit(0);
@@ -10406,6 +10410,7 @@ try {
     for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
     await finish(1);
   }
+  if (!FLUIDITY && CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
   console.error('Vérification de l’interface impossible : ' + error.message);
