@@ -6911,7 +6911,7 @@ try {
     const ready = `(() => { const image = document.querySelector('#studio-view .studio-frame-result'); return Boolean(image?.complete && image.naturalWidth === 1344 && document.querySelectorAll('#studio-view .studio-bar-acts .output-action').length >= 2); })()`;
     let rest = null;
     await run(
-      'Studio : une image en 16:9, ses actions à droite du média (1280 × 720)',
+      'Studio : une image en 16:9 jusqu’aux bords, ses actions par-dessus à droite (1280 × 720)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         // Its menu lists the conversations once it has read them: opened if it is not, its line clicked once it is there.
@@ -6943,10 +6943,13 @@ try {
           if (button[0] < left - 0.5 || button[1] < top - 0.5 || button[2] > right + 0.5 || button[3] > bottom + 0.5) wanted.push(`l’action ${index + 1} sort de l’écran`);
           if (Math.round(button[2] - button[0]) < 28) wanted.push(`l’action ${index + 1} fait moins de 28 px`);
           if (rest.others.some(other => over(button, other))) wanted.push(`l’action ${index + 1} passe sur la lecture ou le format`);
-          // (At rest, beside the media, never on it; under the pointer its name unfolds over the edge of the media.)
-          if (over(button, rest.frame)) wanted.push(`l’action ${index + 1} passe sur le média`);
           if (rest.buttons.some((other, at) => at !== index && over(button, other))) wanted.push(`l’action ${index + 1} passe sur une autre`);
         });
+        // (0.6.870, his word of 12/12: « ça doit vraiment toucher les bords ») The frame goes to the edges of its screen:
+        // both sides, or the top and the bottom; the actions are drawn over it.
+        const sides = rest.frame[0] <= left + 1 && rest.frame[2] >= right - 1,
+          ends = rest.frame[1] <= top + 1 && rest.frame[3] >= bottom - 1;
+        if (!sides && !ends) wanted.push('le cadre ne touche pas les bords de l’écran (' + rest.frame.map(Math.round).join(', ') + ' dans ' + rest.screen.map(Math.round).join(', ') + ')');
         if (rest.bar[1] < rest.frame[3] - 0.5) wanted.push('la barre passe sur le cadre');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;

@@ -426,10 +426,11 @@ export function playerLine({ node, what = 'la prise', seek, home = null }) {
   };
 }
 
-// (0.6.868, maquette « lecteur V7 ») The margins of the player, in pixels: at each side of the media (the column of the
-// actions is at its right, the same at its left keeps it in the middle), above and under it, and what « PRISE 65 » and
-// « Revenir à la bobine » take at its top when the media would go under them. The same in moodix.css (.player-stage).
-export const PLAYER = { side: 56, edge: 14, top: 46, reach: 244 };
+// (0.6.868, maquette « lecteur V7 ») The margins of the player, in pixels: at each side of the media, above and under
+// it, and what its corners take at its top. (0.6.870, his word of 12/12: « ça doit vraiment toucher les bords, peu
+// importe la résolution ») None any more: the frame goes to the edges of its stage, and « PRISE 65 », « Revenir à la
+// bobine » and the actions are drawn over it.
+export const PLAYER = { side: 0, edge: 0, top: 0, reach: 0 };
 /**
  * The largest frame of `ratio` (none: the whole room) the stage `box` ({ width, height }) holds within the margins of
  * the player: { width, height, top }, `top` true when room is kept at its top (the frame would have gone under what is
