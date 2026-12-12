@@ -4097,7 +4097,9 @@ try {
       { within: 2000 },
     );
     await screen(1280, 720);
-    await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+    // (0.6.889) Closed without a step of its own: « Échap (prise de la planche) » checks that key on this window.
+    await key('Escape', 'Escape', 27);
+    await until(noDialog, 2000);
   }
   /**
    * (0.6.614, étape 5 of the window of a take) Every kind of take in one conversation, opened from the Archives: a
@@ -4712,6 +4714,83 @@ try {
       screenNow = () => js(`document.getElementById('atelier').dataset.screen`),
       clock = () => js(`document.querySelector('#bobine-view .montage-clock')?.textContent ?? ''`),
       reading = () => js(`document.querySelector('#bobine-view .montage-play')?.dataset.playing === 'true'`);
+    // (0.6.821, his point 3) Shown whole, the bobine and a take alone have their line of progress over the foot of the
+    // picture: the time gone by, the line (a click goes there), the length. Let go by the mouse, the keys of the
+    // player still answer; the line goes when the pointer rests, the picture where it was, and comes back when it
+    // moves.
+    await send('Browser.grantPermissions', { origin: app.url, permissions: ['automaticFullscreen'] }).catch(() => {});
+    let wholeLeft = 0;
+    const WHOLE = scope => `(() => {
+        const root = document.querySelector('${scope}'), bar = root?.querySelector('.screen-progress');
+        if (!bar) return null;
+        const style = getComputedStyle(bar), box = bar.getBoundingClientRect(),
+          line = bar.querySelector('input').getBoundingClientRect(),
+          held = (root.querySelector('.montage-frame') ?? bar.parentElement).getBoundingClientRect(),
+          fine = root.querySelector('.studio-seek');
+        return {
+          shown: style.display !== 'none', opacity: Number(style.opacity),
+          inside: box.left >= held.left - 0.5 && box.right <= held.right + 0.5 && box.top >= held.top - 0.5 &&
+            box.bottom <= held.bottom + 0.5,
+          line: { x: line.left + line.width / 2, y: line.top + line.height / 2 },
+          picture: [held.left, held.top, held.width, held.height].map(Math.round).join(' '),
+          times: [...bar.querySelectorAll('.take-player-time')].map(time => time.textContent),
+          home: document.activeElement === root,
+          twice: Boolean(fine) && getComputedStyle(fine).display !== 'none',
+        };
+      })()`,
+      whole = async (scope, button, read) => {
+        const found = [],
+          full = () => js(`document.fullscreenElement === document.querySelector('${scope}')`);
+        if (!(await tap(button))) return ['pas de bouton « Plein écran »'];
+        if ((await until(full, 4000)) === false) return ['le plein écran ne vient pas'];
+        await mouse('mouseMoved', 600, 300, { button: 'none' });
+        await wait(400);
+        const first = await js(WHOLE(scope));
+        if (!first?.shown || first.opacity < 0.99) found.push('la ligne de progression ne se voit pas');
+        else {
+          if (!first.inside) found.push('la ligne de progression sort de l’image');
+          if (first.twice) found.push('le trait fin de la prise reste sous la ligne de progression');
+          if (/^0?0[.:]00$/.test(first.times[1] ?? '')) found.push('la durée n’est pas dite');
+          await mouse('mouseMoved', first.line.x, first.line.y, { button: 'none' });
+          await mouse('mousePressed', first.line.x, first.line.y);
+          await mouse('mouseMoved', first.line.x + 3, first.line.y, { buttons: 1 });
+          await mouse('mouseReleased', first.line.x + 3, first.line.y);
+          await wait(300);
+          const there = await js(WHOLE(scope));
+          if (there.times[0] === first.times[0]) found.push('un clic sur le trait ne déplace rien');
+          if (!there.home) found.push('le trait lâché garde le focus : les touches du lecteur ne répondent plus');
+          await key(' ', 'Space', 32);
+          if ((await until(read, 2000)) === false) found.push('Espace ne lit pas');
+          if (!(await full())) found.push('Espace a quitté le plein écran');
+          await key(' ', 'Space', 32);
+          await mouse('mouseMoved', 600, 200, { button: 'none' });
+          // (Where the picture stands once the whole screen has settled: its frame takes a moment to grow.)
+          const shown = await js(WHOLE(scope)),
+            gone = await until(async () => (await js(WHOLE(scope))).opacity < 0.01, 8000);
+          if (shown.opacity < 0.99) found.push('la ligne s’efface sous une souris qui bouge');
+          if (gone === false) found.push('la ligne reste quand la souris ne bouge plus');
+          const rest = await js(WHOLE(scope));
+          if (rest.picture !== shown.picture)
+            found.push(`l’image a bougé quand la ligne s’est effacée : ${shown.picture} puis ${rest.picture}`);
+          await mouse('mouseMoved', 640, 220, { button: 'none' });
+          if ((await until(async () => (await js(WHOLE(scope))).opacity > 0.99, 3000)) === false)
+            found.push('la ligne ne revient pas quand la souris bouge');
+        }
+        await js(`document.exitFullscreen?.().catch(() => {})`);
+        await until(() => js(`!document.fullscreenElement`), 3000);
+        wholeLeft = Date.now();
+        return found;
+      };
+    await run(
+      'Studio : en plein écran, la bobine a sa ligne de progression, qui s’efface au repos sans rien déplacer',
+      async () => {
+        await sizeTo(...SIZES[0]);
+        return reel();
+      },
+      async () => none(await whole('#bobine-view .montage-screen', '#bobine-view .montage-full', reading)),
+      FILMS,
+    );
+    // (0.6.889) These two steps here, between the two whole screens: the five seconds a browser asks for go by in them.
     await run(
       'Studio : le repère tiré dans la règle ramène la bobine, sans rien sélectionner',
       async () => {
@@ -4787,85 +4866,11 @@ try {
       },
       FILMS,
     );
-    // (0.6.821, his point 3) Shown whole, the bobine and a take alone have their line of progress over the foot of the
-    // picture: the time gone by, the line (a click goes there), the length. Let go by the mouse, the keys of the
-    // player still answer; the line goes when the pointer rests, the picture where it was, and comes back when it
-    // moves.
-    await send('Browser.grantPermissions', { origin: app.url, permissions: ['automaticFullscreen'] }).catch(() => {});
-    const WHOLE = scope => `(() => {
-        const root = document.querySelector('${scope}'), bar = root?.querySelector('.screen-progress');
-        if (!bar) return null;
-        const style = getComputedStyle(bar), box = bar.getBoundingClientRect(),
-          line = bar.querySelector('input').getBoundingClientRect(),
-          held = (root.querySelector('.montage-frame') ?? bar.parentElement).getBoundingClientRect(),
-          fine = root.querySelector('.studio-seek');
-        return {
-          shown: style.display !== 'none', opacity: Number(style.opacity),
-          inside: box.left >= held.left - 0.5 && box.right <= held.right + 0.5 && box.top >= held.top - 0.5 &&
-            box.bottom <= held.bottom + 0.5,
-          line: { x: line.left + line.width / 2, y: line.top + line.height / 2 },
-          picture: [held.left, held.top, held.width, held.height].map(Math.round).join(' '),
-          times: [...bar.querySelectorAll('.take-player-time')].map(time => time.textContent),
-          home: document.activeElement === root,
-          twice: Boolean(fine) && getComputedStyle(fine).display !== 'none',
-        };
-      })()`,
-      whole = async (scope, button, read) => {
-        const found = [],
-          full = () => js(`document.fullscreenElement === document.querySelector('${scope}')`);
-        if (!(await tap(button))) return ['pas de bouton « Plein écran »'];
-        if ((await until(full, 4000)) === false) return ['le plein écran ne vient pas'];
-        await mouse('mouseMoved', 600, 300, { button: 'none' });
-        await wait(400);
-        const first = await js(WHOLE(scope));
-        if (!first?.shown || first.opacity < 0.99) found.push('la ligne de progression ne se voit pas');
-        else {
-          if (!first.inside) found.push('la ligne de progression sort de l’image');
-          if (first.twice) found.push('le trait fin de la prise reste sous la ligne de progression');
-          if (/^0?0[.:]00$/.test(first.times[1] ?? '')) found.push('la durée n’est pas dite');
-          await mouse('mouseMoved', first.line.x, first.line.y, { button: 'none' });
-          await mouse('mousePressed', first.line.x, first.line.y);
-          await mouse('mouseMoved', first.line.x + 3, first.line.y, { buttons: 1 });
-          await mouse('mouseReleased', first.line.x + 3, first.line.y);
-          await wait(300);
-          const there = await js(WHOLE(scope));
-          if (there.times[0] === first.times[0]) found.push('un clic sur le trait ne déplace rien');
-          if (!there.home) found.push('le trait lâché garde le focus : les touches du lecteur ne répondent plus');
-          await key(' ', 'Space', 32);
-          if ((await until(read, 2000)) === false) found.push('Espace ne lit pas');
-          if (!(await full())) found.push('Espace a quitté le plein écran');
-          await key(' ', 'Space', 32);
-          await mouse('mouseMoved', 600, 200, { button: 'none' });
-          // (Where the picture stands once the whole screen has settled: its frame takes a moment to grow.)
-          const shown = await js(WHOLE(scope)),
-            gone = await until(async () => (await js(WHOLE(scope))).opacity < 0.01, 8000);
-          if (shown.opacity < 0.99) found.push('la ligne s’efface sous une souris qui bouge');
-          if (gone === false) found.push('la ligne reste quand la souris ne bouge plus');
-          const rest = await js(WHOLE(scope));
-          if (rest.picture !== shown.picture)
-            found.push(`l’image a bougé quand la ligne s’est effacée : ${shown.picture} puis ${rest.picture}`);
-          await mouse('mouseMoved', 640, 220, { button: 'none' });
-          if ((await until(async () => (await js(WHOLE(scope))).opacity > 0.99, 3000)) === false)
-            found.push('la ligne ne revient pas quand la souris bouge');
-        }
-        await js(`document.exitFullscreen?.().catch(() => {})`);
-        await until(() => js(`!document.fullscreenElement`), 3000);
-        return found;
-      };
-    await run(
-      'Studio : en plein écran, la bobine a sa ligne de progression, qui s’efface au repos sans rien déplacer',
-      async () => {
-        await sizeTo(...SIZES[0]);
-        return reel();
-      },
-      async () => none(await whole('#bobine-view .montage-screen', '#bobine-view .montage-full', reading)),
-      FILMS,
-    );
     await run(
       'Studio : en plein écran, une prise seule a la même ligne, les touches du lecteur répondent',
       async () => {
-        // (A browser refuses a whole screen asked within five seconds of the one it left.)
-        await pause(5600);
+        // (A browser refuses a whole screen asked within five seconds of the one it left: what is left of them.)
+        await pause(Math.max(0, 5600 - (Date.now() - wholeLeft)));
         await show(954);
         return js(`(() => { const sound = document.querySelector('#studio-view .studio-frame-sound audio');
           if (!sound) return false;
@@ -9351,9 +9356,6 @@ try {
     },
   );
   await dictationSteps();
-  // (0.6.600) « Moodix AI » at the top left of the page, until the conversation has its pastille there (étape 2).
-  await run('Agent', () => click('#agent-open'), () => js(`document.body.dataset.chat === 'open'`), { soon: true });
-  await run('Échap (Agent)', () => key('Escape', 'Escape', 27), () => js(`document.body.dataset.chat !== 'open'`), { soon: true });
   // (0.6.95) A video proposed from the chat of the Agent: set at once in the Studio (0.6.539), and what
   // Moodix AI understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
   // without moving the Studio; the prompt unfolds; « Refuser » takes them away. The model and the tools of the
@@ -10403,21 +10405,10 @@ try {
       const table = await (await fetch('/api/capabilities', { headers: { Authorization: 'Bearer ' + ${token} } })).json();
       return ['image', 'image_edit'].every(id => table.usages.find(usage => usage.id === id).default.explicit === false);
     })()`), { within: 2500 });
-  // Given back to Moodix, both (the steps after see the table of before).
-  await run('Modèles : rendus à Moodix', async () => {
-    await js(`(async () => {
-      const key = ${token},
-        ask = body => fetch('/api/capabilities/default', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      await ask({ usage: 'image', model: null });
-      await ask({ usage: 'image_edit', model: null });
-      return true;
-    })()`);
-    await send('Page.reload');
-    await wait(2000);
-    await click('#settings-open');
-    await wait(600);
-    return click('#settings-tab-workflows');
-  }, () => js(`${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix'`), { within: 6000 });
+  // (0.6.889) Both are given back to Moodix by the two steps above (the second reads it on the server): no step that
+  // asks it again and reloads the page. Back to the table, which the steps after start from.
+  await click('#model-page-back');
+  await until(() => js(`${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix'`), 3000);
   // (0.6.783, retour du 05/12 : « Lire la licence ne fait rien ») In the window of Moodix a link that leaves opens
   // nothing by itself (wry answers « handled » to each new window): the page asks the server, which opens the browser
   // of the system. Never the real server here (it would open the browser of this machine): `fetch` answers in its
