@@ -1,3 +1,5 @@
+/* (0.6.882) Dans la couche `avant`, comme tout ce qui précède « Scope » dans moodix.css (voir sa tête). */
+@layer avant {
 /* (0.6.690) La Distribution : les personnages et les lieux du projet (public/distribution.mjs), maquette du 05/12
    (D1 à D5). Dans la colonne de droite du Studio, à côté de « Prises » ; sa fiche et le choix d'une image sont des
    fenêtres de verre posées contre leur carte. */
@@ -863,4 +865,7 @@ div.cast-sheet-uses {
 .cast-chooser-blank svg {
   width: 12px;
   height: 12px;
+}
+
+/* Fin de la couche `avant`. */
 }

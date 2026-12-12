@@ -4451,7 +4451,7 @@ async function proCss() {
   // (0.6.880) The sheet up to its last section, « Scope » (tests/scope.mjs): the rules named here are those the bobine
   // brought, and that section names some of the same elements after them.
   const whole = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    css = whole.slice(0, whole.indexOf('\n/*\n * « Scope » (0.6.875)'));
+    css = whole.slice(0, whole.indexOf('/* ───────── « Scope » (0.6.875), ce qui s\'y décide encore au poids'));
   const rule = selector => {
     const at = css.lastIndexOf('\n' + selector + ' {');
     assert.notEqual(at, -1, selector);
@@ -5849,7 +5849,7 @@ test('(0.6.516) the styles of the timeline: square corners on what is laid there
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   // (0.6.880) Said rule by rule until then (border-radius: 0 on a take, a sound, a photo, what is carried there): the
   // one radius of « Scope » covers every one of them, and those declarations left the sheet.
-  const bobine = css.slice(0, css.indexOf('\n/*\n * « Scope » (0.6.875)'));
+  const bobine = css.slice(0, css.indexOf('/* ───────── « Scope » (0.6.875), ce qui s\'y décide encore au poids'));
   assert.doesNotMatch(bobine, /\n#bobine-view \.montage-(?:piece|photo|track)[^{]*\{[^}]*border-radius/);
   // One row of sounds: the timeline 44 px lower (38 in a low window); two, as high as it was.
   assert.match(css, /\n#bobine-view \.bobine-desk\[data-audio='1'\] \{\n  --line-h: 216px;/);

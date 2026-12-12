@@ -996,6 +996,10 @@ try {
       const out = [];
       for (const { select, pseudo = [''], properties } of ${seenOf})
         for (const element of document.querySelectorAll(select)) {
+          // (0.6.882) Not while one of its transitions runs, or one of what holds it: a colour or a size half-way
+          // would be said once in one run, never in the other.
+          if ([element, element.parentElement, element.parentElement?.parentElement].some(one =>
+            one?.getAnimations().some(move => move instanceof CSSTransition && move.playState === 'running'))) continue;
           const where = (element.parentElement ? named(element.parentElement) + ' > ' : '') + named(element);
           for (const part of pseudo) {
             const style = getComputedStyle(element, part || null);

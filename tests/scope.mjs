@@ -3,24 +3,51 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-// (0.6.880) The layer is melted into moodix.css: its rules are the last section of that sheet, from its title on.
-const scope = async () => {
+// (0.6.880) « Scope » is melted into moodix.css. (0.6.882) Everything before it is in a cascade layer, `avant`, and it
+// wins by standing out of that layer, not by `!important`: its rules are the last section of the sheet, from its
+// title on (`above`); what of it is still decided by weight is the end of the layer (`within`).
+const WITHIN = '/* ───────── « Scope » (0.6.875), ce qui s\'y décide encore au poids',
+  CLOSED = '\n/* Fin de la couche `avant`. */\n}\n',
+  ABOVE = '\n/*\n * « Scope » (0.6.875)';
+const parts = async () => {
   const css = await read('public/moodix.css'),
-    at = css.indexOf('\n/*\n * « Scope » (0.6.875)');
-  assert.ok(at > 0, 'the section of Scope in moodix.css');
-  return css.slice(at + 1);
+    [from, closed, at] = [css.indexOf(WITHIN), css.indexOf(CLOSED), css.indexOf(ABOVE)];
+  assert.ok(from > 0 && closed > from && at > closed, 'the two parts of Scope in moodix.css');
+  return { css, before: css.slice(0, from), within: css.slice(from, closed), above: css.slice(at + 1) };
+};
+const scope = async () => {
+  const { within, above } = await parts();
+  return within + '\n' + above;
 };
 
-test('« Scope » (0.6.875) is no layer any more: melted into moodix.css, its last section (0.6.880)', async () => {
-  const [page, server, css] = await Promise.all(['public/index.html', 'server.mjs', 'public/moodix.css'].map(read));
+test('« Scope » is the last section of moodix.css, above the layer of everything before it (0.6.880, 0.6.882)', async () => {
+  const [page, server] = await Promise.all(['public/index.html', 'server.mjs'].map(read));
   assert.match(page, /<link rel="stylesheet" href="\/moodix\.css">\n {2}<link rel="stylesheet" href="\/distribution\.css">\n(?! {2}<link rel="stylesheet")/);
   assert.ok(!page.includes('scope.css') && !server.includes('scope.css'));
   await assert.rejects(readFile(new URL('../public/scope.css', import.meta.url)));
-  // The last section of the sheet: at equal weight, the last rule wins.
-  assert.ok((await scope()).length > 10000 && css.endsWith(await scope()));
-  // What it always beat is gone from the rest of the sheet: every blur of an element out of the room, every corner
-  // radius of what the one radius covers (656 and 70 declarations).
-  const before = css.slice(0, css.length - (await scope()).length);
+  const { css, before, within, above } = await parts();
+  // One layer, opened at the head of the sheet and closed just before « Scope »; the other sheet is in it too.
+  assert.match(css, /^\/\*[^]*?\*\/\n@layer avant \{\n/);
+  assert.equal(css.split('@layer avant {').length, 2);
+  assert.ok(css.endsWith(above) && above.length > 8000);
+  assert.match(await read('public/distribution.css'), /^\/\*[^]*?\*\/\n@layer avant \{\n[^]*\n\/\* Fin de la couche `avant`\. \*\/\n\}\n$/);
+  // Above the layer nothing needs an `!important`: a rule out of a layer wins over every rule in it.
+  assert.doesNotMatch(above, /:[^;{}]*!important\s*;/);
+  // In the layer, the `!important` of « Scope » that are left are those an older one stands against (a display under
+  // [hidden], an outline under :focus-visible, the page dimmed behind a window), and the two that hold for
+  // everything: one radius, no blur. 166 before the layer.
+  const kept = [...within.matchAll(/^\s*([a-z-]+):[^;]*!important;/gm)].map(found => found[1]);
+  assert.ok(kept.length <= 27, String(kept.length));
+  assert.deepEqual(
+    [...new Set(kept)].sort(),
+    ['-webkit-backdrop-filter', 'backdrop-filter', 'background', 'border-radius', 'box-shadow', 'color', 'display', 'filter', 'opacity', 'outline', 'transform'],
+  );
+  // (An animation or the code itself sets the same property on the element, and only an `!important` holds it back:
+  // the case called by « Créer » greyed, the pill of a creation done, the line from Début to Fin.)
+  assert.match(within, /#top \.conv-pill,\n#top \.conv-dictate \{\n {2}background: transparent !important;\n\}/);
+  assert.match(within, /#atelier \.studio-span-line \{\n {2}background: rgba\(238, 232, 222, 0\.3\) !important;\n\}/);
+  // What it always beat is gone from the rest of the sheet (0.6.880): every blur of an element out of the room,
+  // every corner radius of what the one radius covers.
   assert.ok((before.match(/^\s*(?:-webkit-)?backdrop-filter:/gm) ?? []).length <= 8);
   assert.ok((before.match(/^\s*border(?:-[a-z]+-[a-z]+)?-radius:/gm) ?? []).length <= 60);
 });
@@ -57,19 +84,19 @@ test('« Scope »: one bar of 44 px of the matter of the room, no black band nor
   const css = await scope();
   assert.match(css, /--scope-bar: 44px;/);
   // No black band, no black column (« ça fait un T », 12/12): the bar is the room, a line under it.
-  assert.match(css, /#top\.top-bar \{[^}]*height: var\(--scope-bar\) !important;[^}]*background: transparent !important;\n {2}box-shadow: inset 0 -1px 0 var\(--scope-edge\) !important;/);
+  assert.match(css, /#top\.top-bar \{[^}]*height: var\(--scope-bar\);[^}]*background: transparent;\n {2}box-shadow: inset 0 -1px 0 var\(--scope-edge\);/);
   assert.doesNotMatch(css, /background: var\(--scope-black\)|linear-gradient\(\s*to right/);
   // In the window of Moodix the mark is in the title bar: nothing of the bar leans on it (the bar broke there).
   assert.match(css, /#top\.top-bar::before \{\n {2}content: '';\n {2}order: 1;\n {2}flex: 1 1 auto;\n\}/);
   assert.doesNotMatch(css, /top-brand \{\n {2}margin-right: auto/);
-  assert.match(css, /html\[data-fenetre\] #atelier \.bobine-head,\nhtml\[data-fenetre\] body\[data-view='chat'\] \.workspace > #thread \{\n {2}left: 14px !important;/);
+  assert.match(css, /html\[data-fenetre\] #atelier \.bobine-head,\nhtml\[data-fenetre\] body\[data-view='chat'\] \.workspace > #thread \{\n {2}left: 14px;/);
   // Project / conversation (or bobine), undo and redo: in the bar, never under the three places.
   assert.match(
     css,
-    /#atelier \.bobine-head,\nbody\[data-view='chat'\] \.workspace > #thread \{\n {2}position: fixed !important;[^}]*max-width: calc\(50vw - 190px\) !important;/,
+    /#atelier \.bobine-head,\nbody\[data-view='chat'\] \.workspace > #thread \{\n {2}position: fixed;[^}]*max-width: calc\(50vw - 190px\);/,
   );
   // Settings, screen, takes and track laid on the room, lines between them.
-  assert.match(css, /#atelier \.studio-block \{\n {2}border: 0 !important;\n {2}background: transparent !important;\n {2}box-shadow: none !important;\n\}/);
+  assert.match(css, /#atelier \.studio-block \{\n {2}border: 0;\n {2}background: transparent;\n {2}box-shadow: none;\n\}/);
   // The words under a box and the title of the Camera keep their writing (12 px at least).
   assert.doesNotMatch(css, /studio-piece-word|camera-block-title/);
 });
@@ -84,7 +111,7 @@ test('the frame of the screen is the scene of the window of a take, lit by the t
   assert.match(studio, /if \(media === 'audio'\) return void paintLight\(canvas, null\);/);
   assert.match(studio, /lightFrame\(light, working \|\| gpuBlocked\(\) \? null : last\);\n {4}frame\.append\(\n {6}light,/);
   // Its ground lets the room through (« un gros carré plein, gris », 12/12), for the frame of the bobine too.
-  assert.match(css, /#atelier #studio-view \.studio-frame:not\(\.is-audio\),\n#atelier \.montage-frame \{\n {2}background: color-mix\(in srgb, var\(--room-menu\) 42%, transparent\) !important;\n\}/);
+  assert.match(css, /#atelier #studio-view \.studio-frame:not\(\.is-audio\),\n#atelier \.montage-frame \{\n {2}background: color-mix\(in srgb, var\(--room-menu\) 42%, transparent\);\n\}/);
   // No line around it: it touches the lines of its zone, and two lines side by side were in each other's way (12/12).
   // The line of a take carried onto it stays its own.
   assert.match(
@@ -101,7 +128,7 @@ test('the frame of the screen is the scene of the window of a take, lit by the t
   assert.match(css, /#bobine-view \.montage-frame \{\n {2}isolation: isolate;\n\}\n#bobine-view \.montage-frame-light \{\n {2}z-index: -1;\n\}/);
   assert.match(css, /#studio-view \.studio-frame-light,\n#bobine-view \.montage-frame-light \{\n {2}position: absolute;\n {2}top: -15%;\n {2}left: -15%;\n {2}width: 130%;\n {2}height: 130%;/);
   // A hole of the bobine stays black, as in the film.
-  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-hole='true'\] \{\n {2}background: #000 !important;\n\}/);
+  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-hole='true'\] \{\n {2}background: #000;\n\}/);
 });
 
 test('the frame of the bobine is lit by the plan under the head (0.6.875)', async () => {
