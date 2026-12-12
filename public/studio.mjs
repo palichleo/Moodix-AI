@@ -1611,7 +1611,7 @@ export function setupStudio({
     savedJust = null;
   let flashUntil = 0,
     flashTimer = null,
-    // The line from the start to the end: its colour and its figure follow the duration bar.
+    // The line from the start to the end: its figure follows the duration bar.
     span = null;
   /**
    * The role of the verb an input of the workflow takes, from the name of its slot in the family
@@ -1952,15 +1952,14 @@ export function setupStudio({
     return { ...length, low, high, share: high > low ? (length.value - low) / (high - low) : 1 };
   }
   /**
-   * The line from the start to the end, in the colour of the duration bar: the same gradient,
-   * spread so that its end is the colour of the length set; the figure in that colour too.
+   * The figure on the line from the start to the end, in the colour of the length set. (0.6.885) The line itself is
+   * plain since « Scope »: the gradient of the duration bar, which was spread along it, is gone.
    */
   function paintSpan() {
     if (!span) return;
     const length = spanLength(span.workflow);
     span.time.hidden = !length;
     if (!length) return;
-    span.line.style.backgroundSize = 100 / Math.max(length.share, 0.01) + '% 100%';
     const text = seconds(length.value);
     span.time.textContent = text;
     span.time.style.color = barColour(length.share);
@@ -2068,7 +2067,7 @@ export function setupStudio({
     if (adjustable) {
       const time = durationHandle(workflow);
       middle.append(time);
-      span = { line, time, workflow };
+      span = { time, workflow };
       paintSpan();
     }
     return row;

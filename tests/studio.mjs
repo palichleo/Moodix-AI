@@ -3387,7 +3387,6 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     time.onkeydown({ key: 'End', preventDefault() {} });
     assert.equal(time.textContent, '10.04 S');
     assert.equal(time.style.color, 'rgb(238, 232, 222)');
-    assert.equal(line.style.backgroundSize, '100% 100%');
 
     // A start image: its picto stays, small, in a badge; the former swap button is gone.
     await drop(0, 'a.png');

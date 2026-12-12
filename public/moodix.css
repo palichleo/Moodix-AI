@@ -3804,8 +3804,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-span-line {
   flex: 1 1 auto;
   height: 2px;
-  background: linear-gradient(90deg, #3d6bf5 0%, #22a060 33.333%, #f6c343 66.667%, #e8402f 100%) left center / 100% 100%
-    no-repeat;
 }
 .studio-span.is-both .studio-span-line {
   position: absolute;
@@ -24584,14 +24582,12 @@ body[data-view='studio'][data-chat='open'] #atelier {
   margin: 0;
   inset: auto;
 }
-/* (0.6.600) Le nom de la bobine n'est pas coupé : la demande à Moodix AI lui laisse sa place. */
+/* (0.6.600) Le nom de la bobine prend la place qu'il lui faut. (0.6.885) Jusqu'à celle que la barre lui laisse :
+   au-delà il se coupe par « … » (entier, il passait par-dessus le projet et sous Chat · Studio · Archives). */
 #top .bobine-fil button.montage-pick.glass-select {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 72px;
   max-width: none;
-}
-#top .bobine-fil .glass-select-text {
-  overflow: visible;
-  text-overflow: clip;
 }
 /* (0.6.600) Une prise à créer à 60 px de haut : son texte sur deux lignes, à gauche de son modèle. */
 #atelier #bobine-view .montage-piece.is-todo:not(.is-sound-todo) > .montage-piece-kind {
@@ -28623,11 +28619,6 @@ body *:not(.room, .room *) {
 #top .conv-dictate {
   background: transparent !important;
 }
-#atelier .studio-prompt-field,
-.workspace #chat-form.composer,
-.workspace .library-find {
-  box-shadow: none !important;
-}
 #atelier .studio-block,
 #atelier .studio-block > .studio-block-body,
 #atelier .studio-screen {
@@ -28643,10 +28634,6 @@ body *:not(.room, .room *) {
   color: #11110f !important;
 }
 
-/* Le trait Début → Fin : ivoire ; la durée posée dessus, sans pastille. */
-#atelier .studio-span-line {
-  background: rgba(238, 232, 222, 0.3) !important;
-}
 #atelier .studio-camera-block.is-line {
   border-radius: 0 !important;
 }
@@ -28796,9 +28783,10 @@ html[data-fenetre] #top .top-fil {
   margin: 0;
   gap: 4px;
 }
-/* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. */
+/* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. (0.6.885) Quand la
+   place manque, c'est le nom de la bobine qui se coupe d'abord, bien avant celui du projet ; annuler et rétablir
+   restent entiers. */
 #top .top-fil .thread[data-scope='bobine'] {
-  flex: none;
   height: 33px;
   margin-left: -9px;
   gap: 2px;
@@ -28808,8 +28796,12 @@ body:not([data-view='studio']) #top .bobine-fil {
 }
 #top .top-fil .bobine-fil {
   width: auto;
-  flex: none;
+  flex: 0 100 auto;
+  min-width: 0;
   gap: 2px;
+}
+#top .top-fil .bobine-step {
+  flex: none;
 }
 #top .top-fil .bobine-step {
   margin-left: 0;
@@ -28819,11 +28811,14 @@ body:not([data-view='studio']) #top .bobine-fil {
 }
 
 /* ───────── Ce dans quoi l'on écrit a partout le même fond. ───────── */
+/* (0.6.885) Sans trait au repos ; le champ du prompt s'allume quand « Créer », grisé, est cliqué (studio-called) :
+   un `!important` éteignait ce signal. */
 #atelier .studio-prompt-field,
 .workspace #chat-form.composer,
 .workspace .library-find {
   border-color: transparent;
   background: var(--scope-field);
+  box-shadow: none;
 }
 
 /* ═════════ Le Studio : réglages, écran, prises et piste posés sur la salle, des filets entre eux ; seul le cadre de
@@ -28901,6 +28896,11 @@ body:not([data-view='studio']) #top .bobine-fil {
 #atelier .montage-photo.is-slot {
   border: 0;
   background: var(--scope-key);
+}
+/* Le trait Début → Fin : ivoire, uni (0.6.885 : son dégradé d'avant et le code qui en réglait la taille sont retirés) ;
+   la durée posée dessus, sans pastille. */
+#atelier .studio-span-line {
+  background: rgba(238, 232, 222, 0.3);
 }
 #atelier .studio-duration {
   border-color: transparent;

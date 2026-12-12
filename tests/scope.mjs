@@ -37,15 +37,23 @@ test('« Scope » is the last section of moodix.css, above the layer of everythi
   // [hidden], an outline under :focus-visible, the page dimmed behind a window), and the two that hold for
   // everything: one radius, no blur. 166 before the layer.
   const kept = [...within.matchAll(/^\s*([a-z-]+):[^;]*!important;/gm)].map(found => found[1]);
-  assert.ok(kept.length <= 27, String(kept.length));
+  assert.ok(kept.length <= 24, String(kept.length));
   assert.deepEqual(
     [...new Set(kept)].sort(),
-    ['-webkit-backdrop-filter', 'backdrop-filter', 'background', 'border-radius', 'box-shadow', 'color', 'display', 'filter', 'opacity', 'outline', 'transform'],
+    ['-webkit-backdrop-filter', 'backdrop-filter', 'background', 'border-radius', 'color', 'display', 'filter', 'opacity', 'outline', 'transform'],
   );
-  // (An animation or the code itself sets the same property on the element, and only an `!important` holds it back:
-  // the case called by « Créer » greyed, the pill of a creation done, the line from Début to Fin.)
+  // (An animation sets the same property on the element, and only an `!important` holds it back: the pill of a
+  // creation done.)
   assert.match(within, /#top \.conv-pill,\n#top \.conv-dictate \{\n {2}background: transparent !important;\n\}/);
-  assert.match(within, /#atelier \.studio-span-line \{\n {2}background: rgba\(238, 232, 222, 0\.3\) !important;\n\}/);
+  // (0.6.885) Two that were held back so and are not any more: the case called by « Créer » greyed lights up again
+  // (studio-called), and the line from Début to Fin lost the gradient the code was still sizing.
+  assert.match(above, /#atelier \.studio-prompt-field,\n\.workspace #chat-form\.composer,\n\.workspace \.library-find \{\n {2}border-color: transparent;\n {2}background: var\(--scope-field\);\n {2}box-shadow: none;\n\}/);
+  assert.match(above, /#atelier \.studio-span-line \{\n {2}background: rgba\(238, 232, 222, 0\.3\);\n\}/);
+  assert.doesNotMatch(css, /studio-span-line \{[^}]*linear-gradient/);
+  // (0.6.885) The name of the bobine is cut by « … » where the bar has no more room, well before the project's.
+  assert.match(above, /#top \.top-fil \.bobine-fil \{\n {2}width: auto;\n {2}flex: 0 100 auto;\n {2}min-width: 0;\n {2}gap: 2px;\n\}/);
+  assert.match(css, /#top \.bobine-fil button\.montage-pick\.glass-select \{\n {2}flex: 0 1 auto;\n {2}min-width: 72px;\n {2}max-width: none;\n\}/);
+  assert.doesNotMatch(css, /#top \.bobine-fil \.glass-select-text \{\n {2}overflow: visible;/);
   // What it always beat is gone from the rest of the sheet (0.6.880): every blur of an element out of the room,
   // every corner radius of what the one radius covers.
   assert.ok((before.match(/^\s*(?:-webkit-)?backdrop-filter:/gm) ?? []).length <= 8);
