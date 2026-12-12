@@ -46,7 +46,7 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Arch
   // title bar of the window.
   assert.match(css, /\.top-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[^}]*height: 72px;[^}]*padding: 0 36px;/);
   assert.match(css, /\n\.brand-eclipse \{\n {2}display: block;\n {2}width: 18px;\n {2}height: 18px;\n {2}overflow: visible;\n\}/);
-  assert.match(css, /\n\.top-brand \{[^}]*width: 32px;\n {2}height: 30px;\n {2}margin-left: -7px;\n {2}border-radius: 8px;/);
+  assert.match(css, /\n\.top-brand \{[^}]*width: 32px;\n {2}height: 30px;\n {2}margin-left: -7px;/);
   assert.match(css, /\.top-brand:hover,\n\.top-brand:focus-visible \{\n {2}background: rgba\(238, 232, 222, 0\.07\);\n\}/);
   assert.doesNotMatch(css, /\.top-mark|\.top-name/);
   // In the window of Moodix (desktop/src/main.rs, `data-fenetre` on <html>), the Éclipse is in its title bar: its
@@ -175,7 +175,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
   // (0.6.622, maquette D1) Its filet ivory at 16 %, at 42 % under the pointer, corners of 8; its focus ring 2 px ivory.
-  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-tile::after \{[^}]*border-radius: 8px;[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-tile::after \{[^}]*box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.16\);/);
   assert.match(css, /:is\(#library-view, #bobine-view\) \.library-tile:hover::after \{\n {2}box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0\.42\);/);
   assert.match(css, /:is\(#library-view, #bobine-view\) \.library-pick:focus-visible \{\n {2}outline: 2px solid #eee8de;/);
   // (0.6.621) Each take at the place the sheet gives it (library.mjs, justify): no row of the page sizes them any more.
@@ -239,7 +239,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (0.6.622) Nothing written on a tile but its number, its kind, its star and « Je n'aime pas »: its prompt, where and
   // when it was made in its fiche, under it.
   assert.doesNotMatch(css, /\.library-veil|\.library-prompt|\.library-meta|\.library-listen|\.library-sound-head/);
-  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-number \{[^}]*height: 20px;[^}]*border-radius: 5px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 11px\/1 var\(--font-mono\);/);
+  assert.match(css, /:is\(#library-view, #bobine-view\) \.library-number \{[^}]*height: 20px;[^}]*background: rgba\(7, 6, 9, 0\.74\);[^}]*font: 400 11px\/1 var\(--font-mono\);/);
   assert.match(css, /#library-view \.library-fiche \{[^}]*width: min\(320px, 100%\);[^}]*pointer-events: none;/);
   assert.match(css, /\.library-fiche-prompt \{[^}]*-webkit-line-clamp: 3;/);
   assert.doesNotMatch(css, /library-words|library-top|project-empty/);
@@ -306,7 +306,7 @@ test('the model in its capsule: one icon ⏻ whatever its state, a dot says it, 
   assert.match(app, /\$\('toggle-engine'\)\.setAttribute\('aria-label', engineLabel\);\n {2}\$\('toggle-engine'\)\.title = engineLabel;/);
   // The name of the model beside it, from the library of models, or its file.
   assert.match(app, /\$\('engine-name'\)\.textContent =\n {4}model\?\.name \|\|/);
-  assert.match(css, /#top \.engine-button::after \{[^}]*top: 5px;[^}]*right: 5px;[^}]*width: 6px;[^}]*height: 6px;[^}]*border-radius: 50%;/);
+  assert.match(css, /#top \.engine-button::after \{[^}]*top: 5px;[^}]*right: 5px;[^}]*width: 6px;[^}]*height: 6px;/);
   assert.match(css, /#top \.engine-button\.is-running::after \{\n {2}background: #78c08f;/);
   // (0.6.281) Amber: the colour of the alert (#e0a35c, written before it, never acted).
   assert.match(css, /#top \.engine-button\.is-running\.is-busy::after,\n#top \.engine-button\.is-paused::after \{\n {2}background: var\(--alert\);/);
@@ -317,7 +317,7 @@ test('the model in its capsule: one icon ⏻ whatever its state, a dot says it, 
   // (0.6.595) A box of 36 px, corners of 8: the switch, the name alone (« ChatGPT », « Claude », the local model),
   // a filet, the gear. No badge « Distant » (amber is for the alerts): where the messages go is in the bubble of the
   // name.
-  assert.match(css, /\.top-capsule \{[^}]*height: 36px;[^}]*border-radius: 8px;/);
+  assert.match(css, /\.top-capsule \{[^}]*height: 36px;/);
   assert.match(css, /\.top-engine-name \{[^}]*font: 500 14px\/1\.2 var\(--font-ui\);/);
   assert.doesNotMatch(html + css + app, /engine-remote|top-engine-remote|>Distant</);
   assert.match(app, /if \(s\.remote\?\.leaves\) \$\('engine-name'\)\.dataset\.tip = `Modèle de chat distant : vos messages partent chez \$\{goesTo\}\.`;/);
@@ -365,11 +365,11 @@ test('the welcome: no logo, no title (0.6.562); a box of glass, which says « É
   assert.doesNotMatch(html + (await read('app.js')), /quelques mots suffisent/);
   // Being written in: its border of 1 px a little lighter, no ring around it; the box of glass.
   assert.match(css, /\.composer:has\(textarea:focus-visible\),\n\.composer:focus-within \{\n {2}outline: none;/);
-  assert.match(css, /:root:not\(\[data-theme='light'\]\) #chat-form\.composer \{[^}]*background: var\(--glass\);[^}]*backdrop-filter: blur\(24px\) saturate\(1\.15\);/);
+  assert.match(css, /:root:not\(\[data-theme='light'\]\) #chat-form\.composer \{[^}]*background: var\(--glass\);/);
   assert.match(css, /:root:not\(\[data-theme='light'\]\) #chat-form\.composer:focus-within \{\n {2}border-color: rgba\(238, 232, 222, 0\.17\);/);
   // Joindre of 34 px (corners of 8), Envoyer of 38 px (corners of 10).
-  assert.match(css, /#chat-form #attach \{[^}]*width: 34px;[^}]*height: 34px;[^}]*border-radius: var\(--radius-s\);/);
-  assert.match(css, /#chat-form \.send-button \{[^}]*width: 38px;[^}]*height: 38px;[^}]*border-radius: var\(--radius-l\);/);
+  assert.match(css, /#chat-form #attach \{[^}]*width: 34px;[^}]*height: 34px;/);
+  assert.match(css, /#chat-form \.send-button \{[^}]*width: 38px;[^}]*height: 38px;/);
   // (0.6.454) The share of the context is a ring in the bar of the box (the test after this one): nothing left of the
   // line under the box, hidden until the pointer came over the box.
   assert.doesNotMatch(css, /context-track|#chat-form:hover ~ \.context-meter/);
@@ -440,7 +440,7 @@ test('(0.6.454) Moodix AI opened in the Studio before the first message: no pane
   };
   const panel = rule(at + ' > .chat-panel'),
     box = rule(":root:not([data-theme='light']) " + at + ' #chat-form.composer');
-  for (const part of ['padding-top: 0;', 'border-color: transparent;', 'background: transparent;', 'backdrop-filter: none;', 'box-shadow: none;'])
+  for (const part of ['padding-top: 0;', 'border-color: transparent;', 'background: transparent;', 'box-shadow: none;'])
     assert.ok(panel.includes(part), part);
   // The middle of the box (122 px high) on the middle of the window.
   assert.match(panel, /--chat-foot: calc\(50% - 61px\);/);
@@ -449,9 +449,7 @@ test('(0.6.454) Moodix AI opened in the Studio before the first message: no pane
     'min-height: 100px;',
     'padding-top: 16px;',
     'border-color: rgba(238, 232, 222, 0.17);',
-    'border-radius: 16px;',
     'background: rgba(16, 15, 20, 0.86);',
-    'backdrop-filter: blur(18px);',
     'box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);',
   ])
     assert.ok(box.includes(part), part);

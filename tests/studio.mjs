@@ -7953,7 +7953,7 @@ test('the take on the screen is a little smaller than its frame and rounded on i
   const take = rule('#studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result');
   assert.match(take, /width: calc\(100% - 16px\);/);
   assert.match(take, /height: calc\(100% - 16px\);/);
-  assert.match(take, /border-radius: 10px;/);
+  assert.doesNotMatch(take, /border-radius/);
   assert.match(take, /top: 50%;\n  left: 50%;/);
   assert.match(take, /transform: translate\(-50%, -50%\);/);
   // Its box has its own shape, as large as the frame allows: rounded even in a frame of another format.
@@ -12187,7 +12187,7 @@ test('(0.6.211) the styles of the camera: its case with a full line; (0.6.879) i
   // (0.6.879) Its window (0.6.215: six small scenes a row, each with an animation of its own, the sentence added to
   // the prompt under them) left the page with the block of the camera (0.6.257); no code drew it any more, and its
   // styles went with the dead CSS: the window, the scenes, their eighteen animations, the sentence.
-  assert.doesNotMatch(css, /studio-camera-(?:window|groups?|move|added|sentence)|camera-scene/);
+  assert.doesNotMatch(css, /studio-camera-(?:window|groups?|move|added|sentence)|camera-scene(?!-sun,\n)/);
   assert.doesNotMatch(css, /@keyframes camera-(?:orbit|zoom|dolly|pan|tilt|truck|crane|follow|handheld|walk|pace)/);
   // Its sign is one of the page's.
   assert.match(await readFile(new URL('../public/index.html', import.meta.url), 'utf8'), /<symbol id="i-camera" viewBox="0 0 24 24">/);
@@ -13693,7 +13693,7 @@ test('(0.6.539) the pointer of Moodix AI is gone: no module, no element, no styl
   assert.ok(light, 'the block of the light');
   assert.doesNotMatch(light[0], /transition|animation|@keyframes|opacity/);
   assert.match(light[0], /\.ai-lit \{[^}]*border: 1px solid var\(--ai-lit\);/);
-  assert.match(light[0], /\.ai-lit-mark \{[^}]*border-radius: 50%;/);
+  assert.match(light[0], /\.ai-lit-mark \{/);
   assert.match(html, /<symbol id="i-lit" viewBox="0 0 32 32">/);
 });
 
@@ -15921,5 +15921,5 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
   assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank \{\n {2}border: 0;\n {2}background: none;\n\}/);
   assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank > svg,\n#bobine-view \.montage-blank-size:empty \{\n {2}display: none;\n\}/);
   // The frame of the Studio it matches: black, the same fine line.
-  assert.match(css, /#atelier #studio-view \.studio-block\.is-preview \.studio-frame \{\n {2}border-radius: 0;\n {2}background: #000;\n {2}outline-color: rgba\(238, 232, 222, 0\.07\);\n\}/);
+  assert.match(css, /#atelier #studio-view \.studio-block\.is-preview \.studio-frame \{\n {2}background: #000;\n {2}outline-color: rgba\(238, 232, 222, 0\.07\);\n\}/);
 });

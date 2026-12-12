@@ -168,6 +168,15 @@ const RESTING = `(() => {
 // count, CSS.startRuleUsageTracking), written there as JSON: by sheet, the place of each rule that was used. A rule
 // never used here is not dead for all that: the check does not go through every state of the page.
 const RULES = process.env.MOODIX_CHECK_RULES || '';
+/**
+ * (0.6.880) `MOODIX_CHECK_SEEN=<file>` with `MOODIX_CHECK_SEEN_OF=<file>` ([{ select, pseudo: ['', '::before'],
+ * properties: [...] }]): what some elements look like through the whole check, read at the end of each step without
+ * touching the page (the proof by MOODIX_CHECK_STYLES changes its sheets for an instant, and the steps that hold to
+ * the pointer feel it). Written as a sorted list of « element | property: value », each said once. Run on the sheets
+ * of before, then on those of after: the two lists alike, those elements kept their look in every state the check
+ * goes through. The check itself is the one of a commit, and counts as one.
+ */
+const SEEN = process.env.MOODIX_CHECK_SEEN || '';
 const STYLES = process.env.MOODIX_CHECK_STYLES || '',
   STYLE_SHEETS = ['moodix.css', 'distribution.css', 'scope.css'];
 const STYLE_PROBE = `(() => {
@@ -978,6 +987,24 @@ try {
   // (MOODIX_CHECK_RULES) The sheets by the name the browser gives each, and the rules used, by sheet.
   const sheetNames = new Map(),
     rulesUsed = new Map();
+  // (MOODIX_CHECK_SEEN) What was seen so far, and the reading of one step.
+  const seenLines = new Set(),
+    seenOf = SEEN ? await readFile(process.env.MOODIX_CHECK_SEEN_OF, 'utf8') : '[]',
+    SEEN_NOW = `(() => {
+      const named = element => element.localName + (element.id ? '#' + element.id : '') +
+        (typeof element.className === 'string' && element.className.trim() ? '.' + element.className.trim().split(/\\s+/).sort().join('.') : '');
+      const out = [];
+      for (const { select, pseudo = [''], properties } of ${seenOf})
+        for (const element of document.querySelectorAll(select)) {
+          const where = (element.parentElement ? named(element.parentElement) + ' > ' : '') + named(element);
+          for (const part of pseudo) {
+            const style = getComputedStyle(element, part || null);
+            if (part && /^(none|normal)$/.test(style.content)) continue;
+            for (const property of properties) out.push(where + part + ' | ' + property + ': ' + style.getPropertyValue(property));
+          }
+        }
+      return [...new Set(out)];
+    })()`;
   const takeRules = async () => {
     for (const rule of (await send('CSS.takeCoverageDelta')).coverage ?? []) {
       if (!rule.used) continue;
@@ -1416,6 +1443,7 @@ try {
     results.push([name, done !== false && shown !== false]);
     if (STYLES) await sameStyles(name);
     if (RULES) await takeRules();
+    if (SEEN) for (const line of (await js(SEEN_NOW).catch(() => [])) ?? []) seenLines.add(line);
     if (TIMES) {
       const last = stepTimes.at(-1);
       stepTimes.push({ name, ms: Date.now() - began, gap: began - (last ? last.end : STARTED), end: Date.now() });
@@ -10819,6 +10847,7 @@ try {
         until: Object.fromEntries([...polled].sort((a, b) => b[1] - a[1])),
       }),
     );
+  if (SEEN) await writeFile(SEEN, [...seenLines].sort().join('\n') + '\n');
   if (RULES)
     await writeFile(RULES, JSON.stringify(Object.fromEntries([...rulesUsed].map(([name, used]) => [name, [...used]]))));
   if (STYLES) {

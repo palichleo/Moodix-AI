@@ -3987,7 +3987,7 @@ test('(0.6.210, 0.6.462) the subjects of a take to create on its take: 18 px at 
   // Its subjects on the track: 18 px at its bottom left.
   assert.match(rule('#bobine-view .montage-piece-subjects'), /left: 8px;\s+bottom: 8px;\s+display: flex;\s+gap: 3px;/);
   // (0.6.516) Square, as everything laid on the timeline.
-  assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;[\s\S]*border-radius: 0;/);
+  assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;/);
 });
 
 test('a bobine asked from the Archives is not opened in the place of one whose take is being created (0.6.295)', async () => {
@@ -4448,7 +4448,10 @@ test('without the audio of the page, or refused, a player of the preview stops a
 /** moodix.css as one text, and the last rule of a selector (the one that wins), from its brace to its end. */
 async function proCss() {
   const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  // (0.6.880) The sheet up to its last section, « Scope » (tests/scope.mjs): the rules named here are those the bobine
+  // brought, and that section names some of the same elements after them.
+  const whole = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    css = whole.slice(0, whole.indexOf('\n/*\n * « Scope » (0.6.875)'));
   const rule = selector => {
     const at = css.lastIndexOf('\n' + selector + ' {');
     assert.notEqual(at, -1, selector);
@@ -4498,7 +4501,7 @@ test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, th
   assert.match(rule('#bobine-view .bobine-desk'), /--line-h: 260px;[\s\S]*gap: 12px;[\s\S]*grid-template-columns: 316px minmax\(0, 1fr\) 316px;/);
   assert.match(
     rule('#bobine-view .studio-block'),
-    /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*border-radius: 12px;[\s\S]*background: rgba\(18, 17, 22, 0\.66\);[\s\S]*backdrop-filter: blur\(18px\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
+    /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*background: rgba\(18, 17, 22, 0\.66\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
   );
   assert.match(rule('#bobine-view .bobine-panel-head'), /height: 46px;/);
   assert.match(rule('#bobine-view .bobine-panel-name'), /font: 500 10\.5px\/1 var\(--font-ui\);[\s\S]*letter-spacing: 0\.2em;[\s\S]*text-transform: uppercase;[\s\S]*color: var\(--text-2\);/);
@@ -4776,15 +4779,15 @@ test('(0.6.457, Bobine Pro, B01-B03) the screen names only a take to create, or 
 test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14 px from its edges with square corners, a veil without dots, the row of 48 px', async () => {
   const { css, rule } = await proCss();
   assert.match(rule('#bobine-view .studio-block.montage-screen'), /--block-pad: 0;/);
-  assert.match(rule('#bobine-view .montage-stage'), /padding: 14px;\n  border-radius: 11px 11px 0 0;\n  background: linear-gradient\(180deg, #09080b, #040305\);/);
-  assert.match(rule('#bobine-view .montage-frame'), /border-radius: 0;/);
+  assert.match(rule('#bobine-view .montage-stage'), /padding: 14px;\n  background: linear-gradient\(180deg, #09080b, #040305\);/);
+  assert.doesNotMatch(rule('#bobine-view .montage-frame'), /border-radius/);
   assert.match(
     rule('#bobine-view .montage-transport'),
     // (0.6.820, his feedback of 05/12: « ça devrait être centré ») Two equal halves around the reading, at any width:
     // each took at least the width of what it holds before, and the tools pushed the reading 34 px aside at 1270 × 675.
     /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[\s\S]*height: 48px;\n  padding: 0 16px;\n  border-top: 1px solid rgba\(238, 232, 222, 0.06\);/,
   );
-  assert.match(rule('#bobine-view .montage-play'), /width: 38px;\n  height: 38px;[\s\S]*border-radius: 50%;\n  background: rgba\(238, 232, 222, 0.1\);/);
+  assert.match(rule('#bobine-view .montage-play'), /width: 38px;\n  height: 38px;[\s\S]*background: rgba\(238, 232, 222, 0.1\);/);
   // (0.6.865) The time going by at the size of the length, lighter only.
   assert.match(rule('#bobine-view .montage-clock'), /font: 400 12px\/1 var\(--font-mono\);[\s\S]*color: var\(--ink\);/);
   assert.match(rule('#bobine-view .montage-clock-total'), /font: 400 12px\/1 var\(--font-mono\);[\s\S]*color: var\(--text-3\);/);
@@ -4799,7 +4802,7 @@ test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14
   assert.match(css, /@container bobine-transport \(width < 704px\) \{\n  #bobine-view \.montage-controls > \.montage-step:is\(:first-child, :last-child\) \{\n    display: none;/);
   // The lists without their margin and their arrow under 640 px: the reading stays in the middle at 1270 × 675.
   assert.match(css, /@container bobine-transport \(width < 640px\) \{[^}]*\}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select \{\n    gap: 0;\n    margin: 0;\n  \}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select::after \{\n    display: none;/);
-  assert.match(rule('#bobine-view .montage-screen:fullscreen'), /border: 0;\n  border-radius: 0;/);
+  assert.match(rule('#bobine-view .montage-screen:fullscreen'), /border: 0;/);
   // (0.6.820, his capture 26) A drag on the track or its ruler selects none of their words; a field there still does.
   assert.match(rule('.bobine-desk .montage-timeline'), /user-select: none;/);
   assert.match(rule('.bobine-desk .montage-timeline :is(input, textarea, [contenteditable])'), /user-select: text;/);
@@ -5844,30 +5847,10 @@ test('(0.6.516) the styles of the timeline: square corners on what is laid there
   // « Ça ferait beaucoup plus pro si les bords des prises c'était pas arrondi, mais bien carré » (30/11).
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // (0.6.600) The rule of that selector itself, at the start of its line: « #atelier #bobine-view .montage-piece » (the
-  // bobine under the Studio, its takes 60 px high) is another.
-  const rule = selector => {
-    const at = css.lastIndexOf('\n' + selector + ' {');
-    assert.notEqual(at, -1, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  for (const selector of [
-    '#bobine-view .montage-piece',
-    '#bobine-view .montage-piece.is-sound,\n#bobine-view .montage-track:not([data-track=\'plans\']) .bobine-drop',
-    "#bobine-view .montage-piece.is-sound[aria-pressed='true']::after",
-    '#bobine-view .montage-piece.is-sound > :is(.montage-piece-name, .montage-piece-length)',
-    "#bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop)",
-    "#bobine-view .montage-track[data-track='plans'] .bobine-edge-hint",
-    '#bobine-view .montage-photo,\n#bobine-view .montage-photo:is(.is-start, .is-end)',
-    '#bobine-view .montage-piece-subject',
-    '.bobine-ghost-length',
-  ])
-    assert.match(rule(selector), /border-radius: 0;/, selector);
-  // What they hold follows them (inherit), the bar of a take being made too; the panels and the bar keep their corners.
-  assert.match(rule('#bobine-view .montage-piece:not(.is-sound, .is-todo)::after'), /border-radius: inherit;/);
-  assert.match(rule('#bobine-view .montage-piece.is-making > .montage-piece-bar'), /border-radius: 0;/);
-  assert.match(rule('#bobine-view .studio-block'), /border-radius: 12px;/);
-  assert.match(rule('#bobine-view .montage-pop'), /border-radius: 12px;/);
+  // (0.6.880) Said rule by rule until then (border-radius: 0 on a take, a sound, a photo, what is carried there): the
+  // one radius of « Scope » covers every one of them, and those declarations left the sheet.
+  const bobine = css.slice(0, css.indexOf('\n/*\n * « Scope » (0.6.875)'));
+  assert.doesNotMatch(bobine, /\n#bobine-view \.montage-(?:piece|photo|track)[^{]*\{[^}]*border-radius/);
   // One row of sounds: the timeline 44 px lower (38 in a low window); two, as high as it was.
   assert.match(css, /\n#bobine-view \.bobine-desk\[data-audio='1'\] \{\n  --line-h: 216px;/);
   const low = /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-desk\[data-audio='1'\] \{\n    --line-h: 202px;/;

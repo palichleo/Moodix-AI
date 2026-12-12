@@ -109,7 +109,6 @@ button svg {
   display: inline-block;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--muted);
   flex-shrink: 0;
 }
@@ -194,7 +193,6 @@ button svg {
 .message-body pre {
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: 10px;
   padding: 16px;
   overflow: auto;
   white-space: pre;
@@ -244,7 +242,6 @@ button svg {
   gap: 5px;
   padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
   background: transparent;
   color: var(--muted);
   font-size: var(--size-1);
@@ -270,7 +267,6 @@ button svg {
   max-width: 220px;
   object-fit: contain;
   border: 1px solid var(--line);
-  border-radius: 10px;
   background: var(--surface);
 }
 .pending-message {
@@ -349,7 +345,6 @@ button svg {
   position: relative;
   width: 66px;
   height: 66px;
-  border-radius: 9px;
   background: var(--surface-raised);
   border: 1px solid var(--line);
 }
@@ -357,7 +352,6 @@ button svg {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 9px;
 }
 .attachment button {
   position: absolute;
@@ -367,7 +361,6 @@ button svg {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--muted);
@@ -385,7 +378,6 @@ button svg {
   left: 4px;
   bottom: 4px;
   padding: 1px 5px;
-  border-radius: 6px;
   background: rgb(0 0 0 / 0.62);
   color: #fff;
   font-size: var(--size-1);
@@ -411,7 +403,6 @@ button svg {
   position: relative;
   flex: none;
   border: 1px solid var(--line);
-  border-radius: 10px;
   overflow: hidden;
   background: #000;
 }
@@ -424,7 +415,6 @@ button svg {
 .message-video-missing {
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
   color: var(--muted);
   font-size: var(--size-1);
 }
@@ -435,7 +425,6 @@ button svg {
   color: var(--danger);
   background: var(--danger-bg);
   border: 1px solid var(--danger-line);
-  border-radius: 9px;
   margin-bottom: 10px;
   padding: 10px 12px;
   font-size: var(--size-1);
@@ -452,7 +441,6 @@ button svg {
   border: 0;
   background: transparent;
   color: var(--muted);
-  border-radius: 7px;
 }
 .icon-button:hover {
   background: var(--hover);
@@ -509,7 +497,6 @@ fieldset {
   display: block;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 7px;
   width: 100%;
   padding: 11px;
   font-size: var(--size-1);
@@ -538,7 +525,6 @@ fieldset {
   border: 1px solid var(--danger-line);
   background: var(--danger-bg);
   color: var(--danger);
-  border-radius: 8px;
   font-size: var(--size-1);
   line-height: 1.6;
   margin-bottom: 20px;
@@ -710,7 +696,6 @@ fieldset {
     monospace;
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: 4px;
   padding: 0.12em 0.3em;
   overflow-wrap: anywhere;
 }
@@ -780,7 +765,6 @@ fieldset {
   background: transparent;
   border: 1px solid var(--danger);
   color: var(--danger);
-  border-radius: 7px;
   padding: 8px 10px;
   font-size: var(--size-1);
 }
@@ -828,7 +812,6 @@ fieldset {
   flex-shrink: 0;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
   font-size: 12.5px;
@@ -854,7 +837,6 @@ fieldset {
   overflow: auto;
   max-height: calc(100dvh - 32px);
   border: 1px solid var(--line);
-  border-radius: 14px;
   padding: 24px;
 }
 #history-delete-dialog h2 {
@@ -891,7 +873,6 @@ fieldset {
   margin: auto;
   padding: 25px;
   border: 1px solid var(--line);
-  border-radius: 14px;
 }
 .tool-dialog h2 {
   margin-top: 0;
@@ -912,7 +893,6 @@ fieldset {
     monospace;
   background: var(--surface);
   padding: 14px;
-  border-radius: 8px;
 }
 .dialog-actions {
   display: flex;
@@ -954,7 +934,6 @@ fieldset {
   resize: vertical;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 7px;
   background: var(--bg);
   color: var(--ink);
   font-size: var(--size-1);
@@ -1050,7 +1029,6 @@ fieldset {
   -webkit-appearance: none;
   padding: 0;
   border: 0;
-  border-radius: 99px;
   height: 5px;
   min-height: 5px;
   width: 100%;
@@ -1063,7 +1041,6 @@ fieldset {
   width: 16px;
   height: 16px;
   border: 3px solid var(--surface);
-  border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 1px var(--line-strong);
 }
@@ -1272,7 +1249,6 @@ dialog::backdrop {
   margin: 1em 0;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
   background: var(--surface-raised);
   box-shadow: inset 0 1px 0 var(--edge);
 }
@@ -1280,7 +1256,6 @@ dialog::backdrop {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: none;
   box-shadow: none;
   max-width: 100%;
@@ -1299,7 +1274,6 @@ dialog::backdrop {
   min-height: 0;
   padding: 5px;
   border: 1px solid transparent;
-  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   opacity: 0.45;
@@ -1372,7 +1346,6 @@ dialog::backdrop {
   width: 100%;
   aspect-ratio: 1;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
   overflow: hidden;
   background: #10171e;
   box-shadow:
@@ -1465,7 +1438,6 @@ dialog::backdrop {
   display: block;
   padding: 0;
   border: 0;
-  border-radius: 12px;
   overflow: hidden;
   background: var(--bg);
   width: 100%;
@@ -1478,7 +1450,6 @@ dialog::backdrop {
   height: 100%;
   object-fit: contain;
   border: 1px solid var(--line);
-  border-radius: 12px;
 }
 /* The original is on its way and no small picture stands in for it: the tile shows the same
    moving background as a generation (the rule of .generation-frame::before above), not black. */
@@ -1556,7 +1527,6 @@ html[data-page-hidden='true'] .generation-frame::after,
   /* Exactly the preview's width: the bar measures the image it is producing. */
   width: 100%;
   margin: 8px 0 6px;
-  border-radius: 999px;
   background: var(--progress-track);
   overflow: hidden;
   opacity: 1;
@@ -1574,7 +1544,6 @@ html[data-page-hidden='true'] .generation-frame::after,
   display: block;
   width: 42%;
   height: 100%;
-  border-radius: inherit;
   background: linear-gradient(90deg, transparent, #a8c9cd, #c3bcda, transparent);
   animation: generation-progress-slide 1.35s ease-in-out infinite;
 }
@@ -1607,7 +1576,6 @@ html[data-page-hidden='true'] .generation-frame::after,
   right: -2px;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
   background: var(--progress-head);
   box-shadow:
     0 0 4px 1px var(--progress-glow),
@@ -1726,7 +1694,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   width: 100%;
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 9px;
   padding: 10px 12px;
   background: var(--surface);
   color: var(--ink);
@@ -1768,7 +1735,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   gap: 10px;
   padding: 0 13px;
   border: 1px solid var(--line);
-  border-radius: 11px;
   background: var(--surface);
 }
 .settings-search svg {
@@ -1863,7 +1829,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   resize: vertical;
   min-height: 98px;
   border: 1px solid var(--line);
-  border-radius: 9px;
   padding: 12px;
   color: var(--ink);
   background: var(--bg);
@@ -1896,7 +1861,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   display: block;
   width: 100%;
   max-height: 65dvh;
-  border-radius: 12px;
 }
 .video-original {
   width: 100%;
@@ -1941,7 +1905,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   display: block;
   resize: vertical;
   border: 1px solid var(--line);
-  border-radius: 9px;
   background: var(--bg);
   color: var(--ink);
   font: inherit;
@@ -1991,7 +1954,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   padding: 8px 10px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
 }
 .proposal-field {
   display: grid;
@@ -2028,7 +1990,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   text-align: right;
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: 7px;
   transition:
     border-color 0.15s,
     background-color 0.15s;
@@ -2106,7 +2067,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
   padding: 10px 14px;
 }
 .proposal-prompt:hover {
@@ -2131,7 +2091,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--muted);
 }
@@ -2213,7 +2172,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   min-height: 32px;
   padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
   background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
   color: var(--ink);
   font-size: var(--size-1);
@@ -2298,22 +2256,18 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   height: 30px;
   translate: -50% -50%;
   border: 2.5px solid #fff;
-  border-radius: 50%;
   background: rgb(255 255 255 / 0.12);
-  backdrop-filter: blur(6px);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
 }
 .image-compare .compare-tag {
   position: absolute;
   top: 10px;
   padding: 3px 8px;
-  border-radius: 999px;
   font-size: var(--size-1);
   font-weight: 600;
   letter-spacing: 0.02em;
   color: #fff;
   background: rgb(0 0 0 / 0.5);
-  backdrop-filter: blur(6px);
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.16s ease;
@@ -2473,7 +2427,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   margin: 0;
   padding: 8px 11px;
   border: 1px solid transparent;
-  border-radius: 9px;
   background: transparent;
   box-shadow: none;
   color: var(--muted);
@@ -2507,7 +2460,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   min-width: 20px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 99px;
   font-size: var(--size-1);
   line-height: 18px;
   text-align: center;
@@ -2522,7 +2474,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   content: '';
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--update-light);
   flex-shrink: 0;
 }
@@ -2563,7 +2514,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   min-height: 52px;
   padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
   background: var(--bg);
 }
 .component-name {
@@ -2597,7 +2547,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   width: 20px;
   height: 20px;
   border: 1px solid var(--line);
-  border-radius: 50%;
   background: var(--bg);
   color: var(--muted);
   font-size: var(--size-1);
@@ -2661,7 +2610,6 @@ html[data-page-hidden='true'] .generation-progress > span::after,
   min-height: 34px;
   padding: 7px 12px 7px 11px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
@@ -2761,7 +2709,6 @@ dialog,
   overflow: auto;
   padding: 24px;
   border: 1px solid var(--line-strong);
-  border-radius: 18px;
   background-color: var(--sidebar);
   box-shadow:
     inset 0 1px 0 var(--metal-edge),
@@ -2792,7 +2739,6 @@ dialog,
 #conversation-name,
 #conversation-project-button {
   min-height: 42px;
-  border-radius: 8px;
   font-size: var(--size-1);
 }
 #project-name:focus-visible,
@@ -2817,7 +2763,6 @@ dialog,
   #project-dialog,
   #conversation-dialog {
     padding: 21px;
-    border-radius: 16px;
   }
   #project-form,
   #conversation-form {
@@ -2913,7 +2858,6 @@ dialog,
   overflow: auto;
   max-height: calc(100dvh - 32px);
   border: 1px solid var(--line);
-  border-radius: 14px;
   padding: 24px;
 }
 #project-delete-dialog h2 {
@@ -3041,7 +2985,6 @@ dialog {
   background-image: none;
   box-shadow: none;
   font-weight: 700;
-  border-radius: 12px;
 }
 .primary:hover:enabled {
   background: var(--button-hover);
@@ -3049,7 +2992,6 @@ dialog {
 .secondary {
   background-color: transparent;
   border-color: var(--line-strong);
-  border-radius: 12px;
   font-weight: 650;
 }
 .secondary:hover:enabled {
@@ -3080,7 +3022,6 @@ summary:focus-visible {
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 9px;
   background: #0f1115;
 }
 #studio-kinds .kind-tab {
@@ -3092,7 +3033,6 @@ summary:focus-visible {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
   transition:
@@ -3118,7 +3058,6 @@ body[data-view='studio'] #studio-kinds .kind-tab[aria-selected='true'] {
 .message-avatar {
   flex: none;
   border: 0;
-  border-radius: 0;
   clip-path: none;
   background: none;
   box-shadow: none;
@@ -3228,7 +3167,6 @@ body[data-view='studio'] #welcome {
 #chat-form.composer,
 .composer {
   border: 1px solid #262a33;
-  border-radius: 22px;
   background: #15171c;
   padding: 10px 10px 8px 14px;
   box-shadow: none;
@@ -3246,7 +3184,6 @@ body[data-view='studio'] #welcome {
 .send-button {
   width: 44px;
   height: 44px;
-  border-radius: 999px;
   background: var(--button);
   color: var(--on-accent);
   background-image: none;
@@ -3258,7 +3195,6 @@ body[data-view='studio'] #welcome {
 .attach-button {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
 }
 .composer-region {
   flex-direction: column;
@@ -3298,7 +3234,6 @@ body[data-view='studio']:not([data-chat='open']) .chat-panel {
   gap: 8px;
   padding: 0 16px;
   border: 1px solid #262a33;
-  border-radius: 8px;
   background: #14161b;
   color: var(--ink);
   font-family: var(--font-ui);
@@ -3472,7 +3407,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   display: flex;
   flex-direction: column;
   gap: 12px;
-  border-radius: 20px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-top: 2px solid var(--block);
@@ -3509,7 +3443,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--field-line);
-  border-radius: 12px;
   background: var(--field);
   color: var(--ink);
   font-family: var(--font-ui);
@@ -3521,7 +3454,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-desk textarea {
   min-height: 120px;
   padding: 14px;
-  border-radius: 14px;
   font-size: var(--size-4);
   line-height: 1.55;
   resize: vertical;
@@ -3568,7 +3500,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 .studio-enrich .secondary {
   min-height: 40px;
-  border-radius: 999px;
   font-size: var(--size-2);
 }
 .studio-link {
@@ -3592,7 +3523,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-input-block {
   padding: 12px;
   border: 1px solid #262a33;
-  border-radius: 10px;
   background: #0b0c0f;
   transition: box-shadow 0.45s ease;
 }
@@ -3698,7 +3628,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0;
   border: 1px dashed rgba(238, 232, 222, 0.18);
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   transition:
@@ -3808,7 +3737,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
-  border-radius: 4px;
   background: rgba(11, 12, 15, 0.85);
   color: var(--text-1);
   font-family: var(--font-mono);
@@ -3836,7 +3764,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0;
   border: 1px solid #2a2e37;
-  border-radius: 999px;
   background: #0b0c0f;
   color: var(--text-2);
   opacity: 0;
@@ -3870,7 +3797,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-span-line {
   flex: 1 1 auto;
   height: 2px;
-  border-radius: 999px;
   background: linear-gradient(90deg, #3d6bf5 0%, #22a060 33.333%, #f6c343 66.667%, #e8402f 100%) left center / 100% 100%
     no-repeat;
 }
@@ -3898,7 +3824,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0 8px;
   border: 1px solid #2a2e37;
-  border-radius: 999px;
   background: #0b0c0f;
   color: var(--text-2);
 }
@@ -3963,7 +3888,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0 11px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
   font: 400 13px/1.2 var(--font-ui);
@@ -3994,7 +3918,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 30px;
   padding: 0 10px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   font: 400 13px/1 var(--font-ui);
@@ -4035,7 +3958,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   display: flex;
   gap: 2px;
   padding: 2px;
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.22);
 }
 #studio-view .studio-camera-speed {
@@ -4043,7 +3965,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   font: 400 13px/1 var(--font-ui);
@@ -4313,7 +4234,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 8px;
   background: linear-gradient(#171a20 0 54%, #0e1014 54%);
   container-type: size;
 }
@@ -4349,7 +4269,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 70cqw;
   height: 70cqh;
   overflow: hidden;
-  border-radius: 2px;
   background: #22252c;
   box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.25);
   backface-visibility: hidden;
@@ -4371,7 +4290,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   max-width: calc(100% - 24px);
   margin: 0;
   padding: 5px 9px;
-  border-radius: 6px;
   background: rgba(0, 0, 0, 0.55);
   color: var(--text-2);
   font: 400 12px/1.3 var(--font-ui);
@@ -4387,7 +4305,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   flex: none;
   margin: 0;
   padding: 8px 10px;
-  border-radius: 12px;
   background: var(--surface-raised);
   font-size: var(--size-2);
   line-height: 1.4;
@@ -4403,7 +4320,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-screen {
   width: 100%;
   padding: 10px;
-  border-radius: 28px;
   background: var(--screen);
   box-shadow: inset 0 0 0 1px #20232b;
 }
@@ -4440,7 +4356,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 #studio-view .studio-frame.is-audio {
   background: transparent;
-  border-radius: 14px;
 }
 .studio-frame-result {
   position: absolute;
@@ -4513,7 +4428,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 .studio-bars span {
   flex: 1;
-  border-radius: 999px;
   background: #4a4f59;
   transition: background 0.4s ease;
 }
@@ -4536,7 +4450,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-width: 52px;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--soft);
   font-family: var(--font-mono);
@@ -4560,7 +4473,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   z-index: 8;
   width: 272px;
   padding: 6px;
-  border-radius: 14px;
   background: #15171c;
   border: 1px solid #262a33;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
@@ -4571,7 +4483,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 .studio-format-menu button {
   min-height: 40px;
   border: 0;
-  border-radius: 10px;
   background: var(--chip);
   color: var(--ink);
   font-family: var(--font-mono);
@@ -4596,7 +4507,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0 20px;
   border: 1px solid #2e323c;
-  border-radius: 8px;
   background: #1c1f26;
   background-image: none;
   color: #ffffff;
@@ -4735,7 +4645,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
   background: rgba(11, 12, 15, 0.82);
   color: var(--text-1);
   pointer-events: auto;
@@ -4786,7 +4695,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   right: 12px;
   top: 30%;
   bottom: 30%;
-  border-radius: 4px;
   opacity: 0.8;
   background: repeating-linear-gradient(90deg, var(--fn-output) 0 3px, transparent 3px 7px);
 }
@@ -4834,7 +4742,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   gap: inherit;
   align-items: inherit;
   padding: var(--block-pad);
-  border-radius: inherit;
 }
 /* The Studio while its tools are read the first time (studio.mjs, skeleton): its blocks are
    there at once, the screen with the room of its bar; then what they hold fades in. */
@@ -4882,7 +4789,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   max-width: 460px;
   margin: 0;
   padding: 8px;
-  border-radius: 16px;
   background: var(--surface);
   border: 1px solid var(--line);
 }
@@ -4904,10 +4810,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   max-width: none;
   padding: 10px 14px 10px 10px;
   border: 0;
-  border-radius: 14px;
   background: var(--glass, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
   cursor: pointer;
   transition: box-shadow 0.15s ease;
@@ -4931,7 +4834,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   max-width: none;
   height: 56px;
   aspect-ratio: auto;
-  border-radius: 10px;
 }
 #messages .generation-grid > .generation-card.is-compact.is-receipt .card-text {
   display: flex;
@@ -4965,7 +4867,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   height: 36px;
   min-height: 0;
   padding: 0 16px 0 14px;
-  border-radius: var(--radius-l);
   font-size: 14px;
 }
 /* Under way, its picture so far and its fine line of progress in its frame (« EN COURS » at its right says the
@@ -4994,7 +4895,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   width: 32px;
   height: 32px;
   padding: 0;
-  border-radius: 8px;
   color: var(--text-2);
 }
 body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >
@@ -5022,7 +4922,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   min-width: 56px;
   max-width: 100px;
   aspect-ratio: 3 / 2;
-  border-radius: 10px;
   overflow: hidden;
   isolation: isolate;
   background: var(--surface-raised);
@@ -5037,7 +4936,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   height: 100%;
   object-fit: cover;
   display: block;
-  border-radius: 0;
 }
 .generation-card.is-compact .generation-original {
   padding: 0;
@@ -5076,7 +4974,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   grid-area: open;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 999px;
   border: 1px solid #2a2e37;
   background: transparent;
   color: var(--ink);
@@ -5116,7 +5013,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   min-height: 32px;
   padding: 0 8px;
   font-size: var(--size-1);
-  border-radius: 10px;
 }
 .generation-card.is-compact .output-action svg {
   width: 14px;
@@ -5140,7 +5036,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   z-index: 4;
   inset: -3px;
   border: 1px solid var(--ai-lit);
-  border-radius: 14px;
   background: rgba(208, 202, 221, 0.045);
   box-shadow:
     0 0 0 4px var(--ai-lit-soft),
@@ -5150,11 +5045,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 /* A line of the Réglages: inside its column, off its edges and the next line. */
 .studio-block.is-settings .ai-lit {
   inset: 4px 8px;
-  border-radius: 10px;
   box-shadow: inset 0 0 22px var(--ai-lit-soft);
-}
-.kind-tabs > .ai-lit {
-  border-radius: 12px;
 }
 /* (The tabs in the head of the screen are set static: their light would frame the whole head.) */
 #studio-view .studio-screen-head > #studio-kinds.kind-tabs[data-ai-lit] {
@@ -5163,7 +5054,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 /* The prompt is the top of its block, which cuts what goes beyond it: the light on its edges. */
 .studio-prompt-field > .ai-lit {
   inset: 1px;
-  border-radius: 12px;
   box-shadow: inset 0 0 26px var(--ai-lit-soft);
 }
 /* A bar (Durée, Résolution): the light around its name and its bar. */
@@ -5185,7 +5075,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   width: 18px;
   height: 18px;
   border: 1px solid var(--ai-lit);
-  border-radius: 50%;
   background: #17161c;
   color: var(--ai-lit);
   pointer-events: auto;
@@ -5219,7 +5108,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 
 .studio-decline {
   min-height: 52px;
-  border-radius: 14px;
 }
 /* The ring of the focused message box: visible (3:1 and more), without the glare of white. */
 :root {
@@ -5320,7 +5208,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 }
 #studio-view .studio-prompt-field textarea {
   border: 1px solid #262a33;
-  border-radius: 10px;
   background: #0b0c0f;
   transition:
     border-color 0.25s ease,
@@ -5348,7 +5235,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   bottom: 1px;
   height: 64px;
   z-index: 1;
-  border-radius: 0 0 0 9px;
   background: linear-gradient(to bottom, rgba(11, 12, 15, 0), #0b0c0f 88%);
   pointer-events: none;
 }
@@ -5449,7 +5335,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   height: 32px;
   min-height: 32px;
   padding: 0;
-  border-radius: 999px;
   border: 1px solid var(--field-line);
   background: var(--field);
   color: var(--soft);
@@ -5509,7 +5394,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 999px;
   background: rgba(11, 12, 15, 0.82);
   color: var(--text-1);
 }
@@ -5656,7 +5540,6 @@ html[data-switch='open']::view-transition-old(chat) {
   }
   ::-webkit-scrollbar-thumb {
     border: 2px solid transparent;
-    border-radius: 999px;
     background: var(--scroll-thumb) padding-box;
   }
   .chat-area:hover::-webkit-scrollbar-thumb,
@@ -5691,7 +5574,6 @@ html[data-switch='open']::view-transition-old(chat) {
   flex: none;
   padding: 10px 12px;
   border: 1px solid #262a33;
-  border-radius: 10px;
   background: #0b0c0f;
 }
 /* Bloc Modèle: the name of the model, its list without a box of its own. */
@@ -5778,7 +5660,6 @@ html[data-switch='open']::view-transition-old(chat) {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   cursor: pointer;
 }
 #studio-view .studio-bar::-webkit-slider-runnable-track {
@@ -5789,7 +5670,6 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-bar::-webkit-slider-thumb {
   -webkit-appearance: none;
   border: 0;
-  border-radius: 50%;
 }
 #studio-view .studio-bar::-moz-range-track {
   height: 2px;
@@ -5803,7 +5683,6 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-bar:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 #studio-view .studio-bar:disabled {
   opacity: 0.4;
@@ -5818,7 +5697,6 @@ html[data-switch='open']::view-transition-old(chat) {
   width: 2px;
   height: 8px;
   margin: -4px 0 0 -1px;
-  border-radius: 1px;
   background: #3a3f4a;
   pointer-events: none;
 }
@@ -5851,7 +5729,6 @@ html[data-switch='open']::view-transition-old(chat) {
   margin-left: auto;
   padding: 0;
   border: 1px solid #262a33;
-  border-radius: 999px;
   background: transparent;
   color: var(--soft);
 }
@@ -5932,7 +5809,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
   background: transparent;
   color: var(--muted);
 }
@@ -6030,7 +5906,6 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-seed input {
   height: 30px;
   min-height: 0;
-  border-radius: 8px;
 }
 #studio-view .studio-dice {
   display: grid;
@@ -6040,7 +5915,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   padding: 0;
   border: 1px solid #262a33;
-  border-radius: 8px;
   background: transparent;
   color: var(--soft);
 }
@@ -6069,7 +5943,6 @@ html[data-switch='open']::view-transition-old(chat) {
   overflow-y: hidden;
 }
 #studio-view .studio-item {
-  border-radius: 6px;
   outline: 2px solid transparent;
   outline-offset: 2px;
   transition: outline-color 0.15s;
@@ -6091,7 +5964,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-width: 120px;
   padding: 4px;
   border: 1px solid #262a33;
-  border-radius: 8px;
   background: rgba(11, 12, 15, 0.95);
 }
 /* « Supprimer #3 ? », on the picture: ✕ to keep it, the light bin to take it away. */
@@ -6104,7 +5976,6 @@ html[data-switch='open']::view-transition-old(chat) {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  border-radius: 6px;
   background: rgba(11, 12, 15, 0.86);
 }
 .studio-confirm-text {
@@ -6127,7 +5998,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
 }
 #studio-view .studio-confirm-no,
 #library-view .studio-confirm-no {
@@ -6222,7 +6092,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
 }
@@ -6244,7 +6113,6 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
   background: transparent;
   color: var(--text-3);
   transition:
@@ -6354,7 +6222,6 @@ body[data-view='library'] .library-view {
 .library-tile {
   position: relative;
   min-width: 0;
-  border-radius: 6px;
 }
 .library-pick {
   position: relative;
@@ -6364,7 +6231,6 @@ body[data-view='library'] .library-view {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 6px;
   background: var(--screen);
 }
 .library-pick > img,
@@ -6425,7 +6291,6 @@ body[data-view='library'] .chat-panel {
   overflow-y: auto;
   padding: 6px;
   border: 1px solid #262a33;
-  border-radius: 14px;
   background: #15171c;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
@@ -6436,7 +6301,6 @@ body[data-view='library'] .chat-panel {
   gap: 10px;
   height: 48px;
   padding: 4px 8px 4px 4px;
-  border-radius: 10px;
   cursor: pointer;
 }
 .ref-picker-item:hover,
@@ -6447,7 +6311,6 @@ body[data-view='library'] .chat-panel {
   width: 40px;
   height: 40px;
   overflow: hidden;
-  border-radius: 7px;
   background: #0f1115;
 }
 .ref-picker-picture img {
@@ -6476,7 +6339,6 @@ body[data-view='library'] .chat-panel {
 }
 .ref-token {
   padding: 0 4px;
-  border-radius: 5px;
   background: rgba(236, 238, 242, 0.08);
   color: var(--text-1);
   font-weight: 600;
@@ -6496,7 +6358,6 @@ body[data-view='library'] .chat-panel {
   width: 220px;
   padding: 6px;
   border: 1px solid #262a33;
-  border-radius: 12px;
   background: #15171c;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   pointer-events: none;
@@ -6505,7 +6366,6 @@ body[data-view='library'] .chat-panel {
   display: block;
   width: 100%;
   max-height: 160px;
-  border-radius: 8px;
   object-fit: cover;
 }
 .ref-peek-caption {
@@ -6551,7 +6411,6 @@ body[data-view='library'] .chat-panel {
   width: clamp(36px, calc(64px * var(--ratio, 1)), 128px);
   height: 64px;
   overflow: hidden;
-  border-radius: 6px;
   background: rgba(0, 0, 0, 0.3);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
 }
@@ -6607,7 +6466,6 @@ button.message-cited-item:focus-visible {
   max-width: min(320px, calc(100vw - 16px));
   padding: 5px 9px;
   border: 1px solid #262a33;
-  border-radius: 8px;
   background: #1c1f26;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   color: var(--text-1);
@@ -7077,12 +6935,6 @@ body:has(dialog[open]) .room-grain {
   opacity: 0.018;
 }
 
-/* ------------------------------------------------------------------ glass and shapes */
-/* Ce qui se clique est un carré arrondi : 8 px sous 38 px de haut (tous les boutons d'icône), 10 px
-   à partir de 38 px ; chaque écran prend les siens en étant redessiné. */
-:root:not([data-theme='light']) .icon-button {
-  border-radius: var(--radius-s);
-}
 /* Le filet aux quatre couleurs de l'ancienne fenêtre n'a plus sa place dans la salle. */
 
 /* ------------------------------------------------------------------ the top bar (1b) */
@@ -7098,7 +6950,6 @@ body {
   min-height: 0;
   margin: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
 }
 .top-bar {
@@ -7144,7 +6995,6 @@ body {
   width: 32px;
   height: 30px;
   margin-left: -7px;
-  border-radius: 8px;
   color: var(--text-1);
   text-decoration: none;
 }
@@ -7228,7 +7078,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-2);
   font: 400 15px/1 var(--font-ui);
@@ -7252,7 +7101,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   left: 0;
   width: 16px;
   height: 1.5px;
-  border-radius: 1px;
   background: var(--text-1);
   transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
   pointer-events: none;
@@ -7272,10 +7120,7 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   box-sizing: border-box;
   height: 36px;
   padding: 0 4px;
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.55);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
 #top .engine-button,
@@ -7289,7 +7134,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
@@ -7315,7 +7159,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   right: 5px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--grey-3, #7a808b);
   box-shadow: none;
 }
@@ -7353,7 +7196,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   right: 4px;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--accent);
 }
 
@@ -7378,7 +7220,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   min-height: 0;
   padding: 0 9px;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   font: 400 15px/1 var(--font-ui);
   cursor: pointer;
@@ -7426,7 +7267,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   box-sizing: border-box;
   width: 268px;
   padding: 8px;
-  border-radius: var(--radius-l);
   background: var(--room-menu, var(--surface));
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.08),
@@ -7473,7 +7313,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: var(--radius-s);
 }
 .thread-line:hover,
 .thread-line:focus-within {
@@ -7492,7 +7331,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   min-height: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: rgba(238, 232, 222, 0.84);
   font: 400 14.5px/1 var(--font-ui);
@@ -7551,7 +7389,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -7576,7 +7413,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   height: 32px;
   margin: 0 2px 6px;
   padding: 0 10px;
-  border-radius: var(--radius-s);
   background: rgba(0, 0, 0, 0.22);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
@@ -7613,7 +7449,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   min-height: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: rgba(238, 232, 222, 0.84);
   font: 400 14.5px/1 var(--font-ui);
@@ -7771,13 +7606,10 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   box-sizing: border-box;
   min-height: 124px;
   padding: 18px 15px 14px;
-  border-radius: 16px;
 }
 :root:not([data-theme='light']) #chat-form.composer {
   border: 1px solid rgba(238, 232, 222, 0.09);
   background: var(--glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
 }
 :root:not([data-theme='light']) #chat-form.composer:focus-within {
   border-color: rgba(238, 232, 222, 0.17);
@@ -7859,7 +7691,6 @@ body:not([data-view='chat']) .prompt-icon {
   height: 46px;
   overflow: hidden;
   border: 1.5px solid currentColor;
-  border-radius: 6px;
 }
 .pi-film {
   width: 62px;
@@ -7892,7 +7723,6 @@ body:not([data-view='chat']) .prompt-icon {
 .pi-frames span {
   flex: none;
   width: 27px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.16);
 }
 .pi-picture {
@@ -7929,7 +7759,6 @@ body:not([data-view='chat']) .prompt-icon {
 .pi-bars span {
   width: 4px;
   height: 40px;
-  border-radius: 2px;
   background: currentColor;
   animation: pi-bar 0.9s ease-in-out -0.2s infinite alternate;
 }
@@ -7975,7 +7804,6 @@ body:not([data-view='chat']) .prompt-icon {
   inset: 0;
   box-sizing: border-box;
   border: 1.5px solid currentColor;
-  border-radius: 3px;
   background: rgba(238, 232, 222, 0.03);
   transform: rotateY(0deg) translateZ(19px);
 }
@@ -8084,7 +7912,6 @@ body:not([data-view='chat']) .prompt-icon {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-2);
 }
@@ -8103,7 +7930,6 @@ body:not([data-view='chat']) .prompt-icon {
   width: 38px;
   height: 38px;
   padding: 0;
-  border-radius: var(--radius-l);
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -8151,7 +7977,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 12px 0 8px;
   border: 1px solid rgba(238, 232, 222, 0.09);
-  border-radius: 10px;
   background: rgba(12, 11, 14, 0.5);
   color: var(--text-1);
   font: 400 14px/1.3 var(--font-ui);
@@ -8168,7 +7993,6 @@ body:not([data-view='chat']) .resume {
   box-sizing: border-box;
   width: 44px;
   height: 44px;
-  border-radius: 6px;
   object-fit: cover;
 }
 .resume-thumb.is-words {
@@ -8228,7 +8052,6 @@ body:not([data-view='chat']) .resume {
   max-width: 78%;
   padding: 11px 16px;
   border: 0;
-  border-radius: 12px;
   background: rgba(238, 232, 222, 0.07);
   color: var(--text-1);
   font: 400 15px/1.6 var(--font-ui);
@@ -8248,7 +8071,6 @@ body:not([data-view='chat']) .resume {
 #messages .message-ref img {
   width: 64px;
   height: 64px;
-  border-radius: var(--radius-s);
   object-fit: cover;
   outline: 1px solid rgba(238, 232, 222, 0.16);
   outline-offset: -1px;
@@ -8342,7 +8164,6 @@ body:not([data-view='chat']) .resume {
   height: 34px;
   /* 4 px from the micro: the bar puts 13 between its tools. */
   margin-right: -9px;
-  border-radius: 8px;
   cursor: help;
 }
 #chat-form .send-tools:has(> #cancel:not([hidden])) > .context-meter {
@@ -8407,16 +8228,12 @@ body:not([data-view='chat']) .resume {
    La pastille du moteur est dans la barre du haut, la même partout : elle le prend sur toutes les pages. */
 :root:not([data-theme='light']) .top-capsule {
   background: var(--chat-glass);
-  -webkit-backdrop-filter: var(--chat-glass-blur);
-  backdrop-filter: var(--chat-glass-blur);
   box-shadow: var(--chat-glass-line);
 }
 /* La saisie : son filet de 1 px est le liseré (à 17 % quand on écrit, comme avant). */
 :root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer {
   border-color: rgba(238, 232, 222, 0.1);
   background: var(--chat-glass);
-  -webkit-backdrop-filter: var(--chat-glass-blur);
-  backdrop-filter: var(--chat-glass-blur);
 }
 :root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer:focus-within {
   border-color: rgba(238, 232, 222, 0.17);
@@ -8428,8 +8245,6 @@ body:not([data-view='chat']) .resume {
     #messages .proposal-card,
     #messages .missing-card:not(.proposal-offer .missing-card)) {
   background: var(--chat-glass);
-  -webkit-backdrop-filter: var(--chat-glass-blur);
-  backdrop-filter: var(--chat-glass-blur);
   box-shadow: var(--chat-glass-line);
 }
 :root:not([data-theme='light']) body[data-view='chat'] #messages .generation-grid >
@@ -8439,16 +8254,12 @@ body:not([data-view='chat']) .resume {
 /* La bulle de l'utilisateur, un peu plus claire que la saisie pour qu'on ne les confonde pas. */
 :root:not([data-theme='light']) body[data-view='chat'] #messages .message.user .message-body {
   background: var(--chat-bubble);
-  -webkit-backdrop-filter: var(--chat-bubble-blur);
-  backdrop-filter: var(--chat-bubble-blur);
   box-shadow: var(--chat-glass-line);
 }
 /* Les conversations récentes ; au survol, le ton de la bulle. */
 :root:not([data-theme='light']) body[data-view='chat'] .resume-item {
   border-color: rgba(238, 232, 222, 0.1);
   background: var(--chat-glass);
-  -webkit-backdrop-filter: var(--chat-glass-blur);
-  backdrop-filter: var(--chat-glass-blur);
 }
 :root:not([data-theme='light']) body[data-view='chat'] .resume-item:hover:enabled {
   border-color: rgba(238, 232, 222, 0.18);
@@ -8466,8 +8277,6 @@ body:not([data-view='chat']) .resume {
 :root:not([data-theme='light']) body[data-view='chat'] .prompt-icon > :is(.pi-film, .pi-picture) {
   color: color-mix(in srgb, var(--grey-1) 75%, transparent);
   background: var(--chat-glass);
-  -webkit-backdrop-filter: var(--chat-glass-blur);
-  backdrop-filter: var(--chat-glass-blur);
 }
 :root:not([data-theme='light']) body[data-view='chat'] .prompt-icon .pi-frames span {
   background: rgba(238, 232, 222, 0.12);
@@ -8535,7 +8344,6 @@ body:not([data-view='chat']) .resume {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
@@ -8552,7 +8360,6 @@ body:not([data-view='chat']) .resume {
   background: rgba(238, 232, 222, 0.04);
   margin: 0;
   border: 0;
-  border-radius: var(--radius-s);
   overflow: hidden;
   outline: 1px solid rgba(238, 232, 222, 0.16);
   outline-offset: -1px;
@@ -8566,7 +8373,6 @@ body:not([data-view='chat']) .resume {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 0;
 }
 /* A creation of the Studio is a take like the others: its card words are said by its line. */
 #messages .generation-card.has-take :is(.card-text, .card-open) {
@@ -8602,7 +8408,6 @@ body:not([data-view='chat']) .resume {
 #messages .take-duration {
   position: absolute;
   padding: 5px 7px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.72);
   color: var(--text-1);
   font: 400 var(--size-label)/1 var(--font-mono);
@@ -8619,7 +8424,6 @@ body:not([data-view='chat']) .resume {
   margin: 0;
   padding: 3px;
   border: 0;
-  border-radius: var(--radius-l);
   background: rgba(18, 17, 22, 0.86);
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -8691,7 +8495,6 @@ body:not([data-view='chat']) .resume {
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
   background: var(--accent);
 }
 /* How long the take has been in the making (0.6.93): at the right end of the line of its stage, in
@@ -8717,7 +8520,6 @@ body:not([data-view='chat']) .resume {
   height: 2px;
   margin: 0;
   overflow: hidden;
-  border-radius: 0 0 var(--radius-s) var(--radius-s);
   background: rgba(255, 255, 255, 0.12);
 }
 #messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress > span {
@@ -8777,7 +8579,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 50%;
   background: rgba(14, 13, 17, 0.62);
   transform: translate(-50%, -50%);
   cursor: pointer;
@@ -8811,10 +8612,7 @@ body:not([data-view='chat']) .resume {
   box-sizing: border-box;
   margin: 2px 0 0;
   padding: 16px 18px 14px;
-  border-radius: 14px;
   background: var(--glass, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
 }
 .proposal-head {
@@ -8845,7 +8643,6 @@ body:not([data-view='chat']) .resume {
   gap: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: none;
 }
 /* Under « Paramètres avancés », the lines in two columns. */
@@ -8873,7 +8670,6 @@ body:not([data-view='chat']) .resume {
   min-height: 28px;
   padding: 4px 10px;
   border: 0;
-  border-radius: 7px;
   background-color: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
   font: 400 13px/1.4 var(--font-mono);
@@ -8891,7 +8687,6 @@ body:not([data-view='chat']) .resume {
   min-height: 76px;
   padding: 10px 12px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: var(--radius-s);
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
   font: 400 14px/1.5 var(--font-ui);
@@ -8932,7 +8727,6 @@ body:not([data-view='chat']) .resume {
   overflow: hidden;
   padding: 0;
   border: 0;
-  border-radius: 4px;
   background: rgba(0, 0, 0, 0.25);
 }
 .proposal-input.is-reference .proposal-input-frame {
@@ -9034,7 +8828,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 1px solid #2a2e37;
-  border-radius: 999px;
   background: #0b0c0f;
   color: var(--text-2);
   opacity: 0;
@@ -9082,7 +8875,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 18px 0 16px;
   border: 1px solid rgba(238, 232, 222, 0.24);
-  border-radius: var(--radius-l);
   background: rgba(238, 232, 222, 0.09);
   color: var(--text-1);
   font: 500 15px/1 var(--font-ui);
@@ -9193,7 +8985,6 @@ body:not([data-view='chat']) .resume {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-s);
   background: rgba(0, 0, 0, 0.22);
 }
 .proposal-length {
@@ -9202,7 +8993,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   color: var(--text-3);
   font: 400 12px/1 var(--font-mono);
@@ -9252,7 +9042,6 @@ body:not([data-view='chat']) .resume {
 }
 #studio-view .studio-block {
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 12px;
   background: rgba(var(--room-glass), 0.46);
   box-shadow: none;
 }
@@ -9272,7 +9061,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 16px 16px 12px;
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 12px;
   background: rgba(var(--room-glass), 0.46);
 }
 #studio-view .studio-block.is-input .studio-prompt-field textarea {
@@ -9282,7 +9070,6 @@ body:not([data-view='chat']) .resume {
   max-height: 46vh;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
   font: 400 15px/1.75 var(--font-ui);
@@ -9305,7 +9092,6 @@ body:not([data-view='chat']) .resume {
   left: 1px;
   z-index: 1;
   height: 64px;
-  border-radius: 0 0 0 9px;
   background: linear-gradient(to bottom, rgba(11, 12, 15, 0), #0b0c0f 88%);
   pointer-events: none;
 }
@@ -9338,7 +9124,6 @@ body:not([data-view='chat']) .resume {
   margin: 0 0 0 -15px;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 50%;
   background: rgba(24, 23, 29, 0.86);
   color: var(--text-1);
 }
@@ -9369,13 +9154,11 @@ body:not([data-view='chat']) .resume {
   gap: 12px;
   padding: 14px 16px 16px;
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 12px;
   background: rgba(var(--room-glass), 0.46);
   box-shadow: none;
 }
 #studio-view .studio-slot-pick {
   border: 1px dashed rgba(238, 232, 222, 0.18);
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
 }
@@ -9430,7 +9213,6 @@ body:not([data-view='chat']) .resume {
   width: min(460px, 100%);
   padding: 12px 14px;
   border: 1px solid var(--ai-lit);
-  border-radius: 14px;
   background: rgba(24, 23, 29, 0.92);
   box-shadow: 0 0 26px var(--ai-lit-glow);
 }
@@ -9439,7 +9221,6 @@ body:not([data-view='chat']) .resume {
   place-items: center;
   width: 26px;
   height: 26px;
-  border-radius: 50%;
   background: var(--ai-lit-soft);
   color: var(--ai-lit);
 }
@@ -9461,7 +9242,6 @@ body:not([data-view='chat']) .resume {
   min-height: 40px;
   padding: 0 6px 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 10px;
   background: rgba(255, 255, 255, 0.03);
 }
 #studio-view .studio-ask-field:focus-within {
@@ -9499,7 +9279,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
 }
@@ -9583,7 +9362,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 12px 0 8px;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 999px;
   background: rgba(24, 23, 29, 0.86);
   color: var(--text-2);
   font: 500 13px/1 var(--font-ui);
@@ -9637,7 +9415,6 @@ body:not([data-view='chat']) .resume {
   margin: 0;
   padding: 3px;
   border: 0;
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.26);
   box-shadow: none;
 }
@@ -9652,7 +9429,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   font: 500 14px/1 var(--font-ui);
@@ -9688,7 +9464,6 @@ body:not([data-view='chat']) .resume {
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.26);
   transform: translateY(-50%);
 }
@@ -9702,7 +9477,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -9744,7 +9518,6 @@ body:not([data-view='chat']) .resume {
   position: absolute;
   inset: 0;
   z-index: 1;
-  border-radius: inherit;
   overflow: hidden;
   background: #0b0c0f;
   cursor: pointer;
@@ -9773,7 +9546,6 @@ body:not([data-view='chat']) .resume {
 }
 /* The take in its filet (ivory at 16 %, corners of 8); « PRISE n » at its top left in mono. */
 #studio-view .studio-frame {
-  border-radius: 8px;
   background: rgba(0, 0, 0, 0.3);
   outline: 1px solid rgba(238, 232, 222, 0.16);
   outline-offset: -1px;
@@ -9786,7 +9558,6 @@ body:not([data-view='chat']) .resume {
   z-index: 3;
   display: block;
   padding: 5px 7px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.72);
   color: var(--text-1);
   font: 400 var(--size-label)/1 var(--font-mono);
@@ -9824,7 +9595,6 @@ body:not([data-view='chat']) .resume {
   height: 44px;
   padding: 0 22px 0 20px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
   font: 500 15px/1 var(--font-ui);
@@ -9861,7 +9631,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
 }
@@ -9882,7 +9651,6 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 16px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--text-2);
   font: 400 15px/1 var(--font-ui);
@@ -9908,7 +9676,6 @@ body:not([data-view='chat']) .resume {
   padding: 14px 16px;
   border: 0;
   border-bottom: 1px solid rgba(238, 232, 222, 0.07);
-  border-radius: 0;
   background: none;
   box-shadow: none;
 }
@@ -9981,7 +9748,6 @@ body:not([data-view='chat']) .resume {
   margin: 0;
   padding: 0 16px;
   border: 0;
-  border-radius: 0 0 12px 12px;
   background: none;
   color: var(--text-2);
 }
@@ -9995,7 +9761,6 @@ body:not([data-view='chat']) .resume {
   overflow: visible;
   border: 0;
   border-top: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 0;
   background: none;
   --block-pad: 0;
 }
@@ -10056,7 +9821,6 @@ body #studio-view .studio-screen-head .kind-tab[aria-selected='true'] {
 }
 #studio-view .studio-block.is-preview .studio-screen {
   padding: 0;
-  border-radius: 0;
   background: none;
   box-shadow: none;
 }
@@ -10106,10 +9870,7 @@ body[data-view='studio'][data-chat='open'] .chat-scrim {
 body[data-view='studio'][data-chat='open'] .chat-panel {
   width: min(700px, calc(100% - 2 * var(--pad)));
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 18px;
   background: rgba(16, 15, 20, 0.84);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
 /* (0.6.454) Before the first message (agent-studio-maquette.md, A, chosen on 25/11): no panel. It held the box alone,
@@ -10122,8 +9883,6 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) > .ch
   padding-top: 0;
   border-color: transparent;
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: none;
 }
 body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) .composer-region {
@@ -10133,10 +9892,7 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) .comp
   min-height: 100px;
   padding-top: 16px;
   border-color: rgba(238, 232, 222, 0.17);
-  border-radius: 16px;
   background: rgba(16, 15, 20, 0.86);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
 body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat-form .composer-tools {
@@ -10251,7 +10007,6 @@ body[data-view='library'] .library-view {
   margin: 0 8px 0 auto;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   -webkit-appearance: none;
   appearance: none;
@@ -10267,7 +10022,6 @@ body[data-view='library'] .library-view {
   height: 12px;
   margin-top: -5px;
   border: 0;
-  border-radius: 50%;
   background: #aaa7af;
   -webkit-appearance: none;
   appearance: none;
@@ -10312,10 +10066,7 @@ body[data-view='library'] .library-view {
   padding: 0 8px;
   display: flex;
   align-items: center;
-  border-radius: 6px;
   background: rgba(22, 20, 28, 0.72);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
   color: var(--text-1);
   font: 400 11px/1 var(--font-mono);
@@ -10376,7 +10127,6 @@ body[data-view='library'] .library-view {
   min-height: 0;
   padding: 0 4px;
   border: 0;
-  border-radius: 4px;
   background: none;
   color: #d0cadd;
   font: 400 12.5px/1 var(--font-ui);
@@ -10396,7 +10146,6 @@ body[data-view='library'] .library-view {
   display: flex;
   align-items: center;
   gap: 8px;
-  border-radius: 6px;
   background: rgba(238, 232, 222, 0.04);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
   color: #8b8891;
@@ -10472,7 +10221,6 @@ body[data-view='library'] .library-view {
   align-items: center;
   gap: 10px;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: #9b98a1;
   font: 400 13.5px/1 var(--font-ui);
@@ -10558,7 +10306,6 @@ body[data-view='library'] .library-view {
   width: 22px;
   height: 22px;
   margin: 0 -2px;
-  border-radius: 4px;
   background: #1a191f var(--cover, none) center / cover no-repeat;
   opacity: 0.7;
   transition: opacity 0.15s ease;
@@ -10585,7 +10332,6 @@ body[data-view='library'] .library-view {
   align-items: center;
   gap: 7px;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: #9b98a1;
   font: 400 11px/1 var(--font-mono);
@@ -10598,7 +10344,6 @@ body[data-view='library'] .library-view {
   height: var(--chip-h, 12px);
   margin: 0 calc((12px - var(--chip-w, 12px)) / 2);
   border: 1px solid currentColor;
-  border-radius: 1.5px;
   opacity: 0.75;
 }
 .library-chip[data-value='all']::before {
@@ -10669,14 +10414,12 @@ body[data-view='library'] .library-view {
   justify-content: center;
   gap: 6px;
   border: 0;
-  border-radius: 5px;
   background: none;
   color: #8b8891;
 }
 .library-talks-more > i {
   width: 5px;
   height: 5px;
-  border-radius: 50%;
   background: currentColor;
 }
 .library-talks-more:is(:hover, [aria-expanded='true']) {
@@ -10695,7 +10438,6 @@ body[data-view='library'] .library-view {
   display: flex;
   flex-direction: column;
   border: 0;
-  border-radius: 8px;
   background: #16151a;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
@@ -10774,14 +10516,12 @@ body[data-view='library'] .library-view {
    Each take in its format: upright ones narrow, square ones square, wide ones wide. */
 :is(#library-view, #bobine-view) .library-tile {
   position: relative;
-  border-radius: 8px;
 }
 :is(#library-view, #bobine-view) .library-tile::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 1;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
   pointer-events: none;
   transition: box-shadow 0.15s ease;
@@ -10795,7 +10535,6 @@ body[data-view='library'] .library-view {
   aspect-ratio: auto;
   overflow: hidden;
   border: 0;
-  border-radius: 8px;
   background: #141318;
   outline: none;
 }
@@ -10828,7 +10567,6 @@ body[data-view='library'] .library-view {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border-radius: 5px;
   background: rgba(7, 6, 9, 0.74);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
   color: #eee8de;
@@ -10892,7 +10630,6 @@ body[data-view='library'] .library-view {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: #eee8de;
   opacity: 0;
@@ -10913,7 +10650,6 @@ body[data-view='library'] .library-view {
   width: var(--pane);
   height: var(--pane);
   padding: var(--pane-air);
-  border-radius: 6px;
   background: rgba(7, 6, 9, 0.74);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
@@ -11025,7 +10761,6 @@ body[data-view='library'] .library-view {
   width: var(--sign);
   height: var(--sign);
   padding: 8px;
-  border-radius: 50%;
   background: rgba(7, 6, 9, 0.44);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
   color: rgba(238, 232, 222, 0.9);
@@ -11078,7 +10813,6 @@ body[data-view='library'] .library-view {
   flex: none;
   width: 2px;
   height: max(2px, calc(var(--level, 0) * 100%));
-  border-radius: 1px;
   background: rgba(238, 232, 222, 0.7);
 }
 /* The kind of a sound at the left of its foot, in mono 11 px: the wave and its length. */
@@ -11124,7 +10858,6 @@ body[data-view='library'] .library-view {
 #library-view .library-edge {
   position: absolute;
   height: 8px;
-  border-radius: 7px 7px 0 0;
   pointer-events: none;
 }
 #library-view .library-edge.is-near {
@@ -11151,7 +10884,6 @@ body[data-view='library'] .library-view {
   gap: 4px;
   pointer-events: auto;
   border: 0;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.72);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.18);
   color: #eee8de;
@@ -11188,7 +10920,6 @@ body[data-view='library'] .library-view {
   right: 0;
   left: 0;
   height: 2px;
-  border-radius: 1px;
   background: rgba(238, 232, 222, 0.32);
 }
 #library-view .library-fold-button {
@@ -11200,7 +10931,6 @@ body[data-view='library'] .library-view {
   min-height: 0;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
   background: #0c0b0e;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
   color: #d6d2cc;
@@ -11236,7 +10966,6 @@ body[data-view='library'] .library-view {
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 7px;
   background: none;
   color: #171320;
 }
@@ -11257,7 +10986,6 @@ body[data-view='library'] .library-view {
   height: 16px;
   display: grid;
   place-items: center;
-  border-radius: 4px;
   box-shadow: inset 0 0 0 1.5px rgba(238, 232, 222, 0.45);
 }
 .library-all:is([aria-checked='true'], [aria-checked='mixed']) .library-all-box {
@@ -11297,7 +11025,6 @@ body[data-view='library'] .library-view {
   width: 11px;
   height: 11px;
   place-items: center;
-  border-radius: 3px;
   box-shadow: inset 0 0 0 1.3px rgba(238, 232, 222, 0.85);
   color: transparent;
 }
@@ -11347,7 +11074,6 @@ body[data-view='library'] .library-view {
   display: flex;
   align-items: center;
   gap: 4px;
-  border-radius: 13px;
   background: #16151a;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
@@ -11379,7 +11105,6 @@ body[data-view='library'] .library-view {
   align-items: center;
   gap: 7px;
   border: 0;
-  border-radius: 9px;
   background: none;
   color: #e6e1d9;
   font: 400 13.5px/1 var(--font-ui);
@@ -11429,7 +11154,6 @@ body[data-view='library'] .library-view {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-radius: 12px;
   background: #16151a;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
@@ -11460,7 +11184,6 @@ body[data-view='library'] .library-view {
   box-sizing: border-box;
   width: min(320px, 100%);
   padding: 12px 14px;
-  border-radius: 11px;
   background: #131216;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
@@ -11482,7 +11205,6 @@ body[data-view='library'] .library-view {
   padding: 0 8px;
   display: flex;
   align-items: center;
-  border-radius: 6px;
   background: rgba(0, 0, 0, 0.55);
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.07),
@@ -11584,7 +11306,6 @@ body[data-view='library'] .library-view {
   min-height: 0;
   padding: 0 18px;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.05);
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
@@ -11622,7 +11343,6 @@ body[data-view='library'] .library-view {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: #eee8de;
@@ -11660,7 +11380,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 14px;
   background: none;
   color: #85818b;
   cursor: pointer;
@@ -11719,7 +11438,6 @@ body[data-view='library'] .library-view {
   width: 720px;
   height: 720px;
   overflow: hidden;
-  border-radius: 14px;
   background: #0f0e12;
   box-shadow:
     0 0 0 1px rgba(238, 232, 222, 0.09),
@@ -11767,7 +11485,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 2px;
   background: none;
   cursor: pointer;
 }
@@ -11778,7 +11495,6 @@ body[data-view='library'] .library-view {
   display: block;
   width: 100%;
   height: 3px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.38);
   transition: background-color 0.3s ease;
 }
@@ -11863,7 +11579,6 @@ body[data-view='library'] .library-view {
   width: var(--frame-width, 680px);
   height: var(--frame-height, 608px);
   overflow: hidden;
-  border-radius: 8px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   isolation: isolate;
 }
@@ -11872,7 +11587,6 @@ body[data-view='library'] .library-view {
   position: absolute;
   inset: 0;
   z-index: 6;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
   pointer-events: none;
 }
@@ -11897,7 +11611,6 @@ body[data-view='library'] .library-view {
   width: 100%;
   height: 100%;
   max-height: none;
-  border-radius: 0;
   object-fit: cover;
 }
 #original-dialog #original-video {
@@ -11991,8 +11704,6 @@ body[data-view='library'] .library-view {
   height: 56px;
   border: 0;
   background: rgba(12, 11, 14, 0.55);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
 }
 #original-dialog .media-frame .take-player-bar {
@@ -12002,7 +11713,6 @@ body[data-view='library'] .library-view {
   gap: 6px;
   height: 30px;
   padding: 0;
-  border-radius: 0;
   background: none;
 }
 #original-dialog .media-frame .take-player :is(.take-player-small, .take-player-sound, .take-player-whole) {
@@ -12015,7 +11725,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: #eee8de;
 }
@@ -12041,7 +11750,6 @@ body[data-view='library'] .library-view {
   letter-spacing: 0;
 }
 #original-dialog .media-frame:fullscreen {
-  border-radius: 0;
   background: #000;
 }
 #original-dialog .media-frame:fullscreen :is(#original-video, #original-image) {
@@ -12082,7 +11790,6 @@ body[data-view='library'] .library-view {
   gap: 7px;
   height: 24px;
   padding: 0 9px 0 7px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.62);
   color: #aaa7af;
   font: 400 12px/1 var(--font-ui);
@@ -12096,7 +11803,6 @@ body[data-view='library'] .library-view {
   gap: 7px;
   height: 26px;
   padding: 0 10px;
-  border-radius: 7px;
   background: rgba(12, 11, 14, 0.55);
   color: #aaa7af;
   font: 400 12.5px/1 var(--font-ui);
@@ -12119,7 +11825,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.55);
   color: #d6d2cc;
   pointer-events: auto;
@@ -12172,7 +11877,6 @@ body[data-view='library'] .library-view {
 }
 #original-dialog .media-wave:focus-visible {
   outline-offset: -2px;
-  border-radius: 8px;
 }
 #original-dialog .media-wave-bars {
   position: absolute;
@@ -12188,7 +11892,6 @@ body[data-view='library'] .library-view {
   flex: none;
   width: 3px;
   height: var(--level, 18%);
-  border-radius: 1.5px;
   background: rgba(238, 232, 222, 0.26);
 }
 #original-dialog .media-wave-bar.is-played {
@@ -12244,7 +11947,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0 13px 0 11px;
   border: 1px solid rgba(238, 232, 222, 0.13);
-  border-radius: 9px;
   background: rgba(12, 11, 14, 0.38);
   color: #e6e1d9;
   font: 400 13px/1 var(--font-ui);
@@ -12313,7 +12015,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: #eee8de;
   color: #121116;
 }
@@ -12333,7 +12034,6 @@ body[data-view='library'] .library-view {
   width: 360px;
   height: 720px;
   overflow: hidden;
-  border-radius: 14px;
   background: #0f0e12;
   box-shadow:
     0 0 0 1px rgba(238, 232, 222, 0.09),
@@ -12357,7 +12057,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: #8b8891;
   font: 400 13px/1 var(--font-ui);
@@ -12400,7 +12099,6 @@ body[data-view='library'] .library-view {
   height: 28px;
   margin-left: auto;
   padding: 0 10px;
-  border-radius: 7px;
   /* (Darker than the panel: an information, not something to click.) */
   background: rgb(7, 6, 9);
   box-shadow:
@@ -12457,7 +12155,6 @@ body[data-view='library'] .library-view {
   margin: -4px 0 0;
   padding: 0;
   border: 0;
-  border-radius: 7px;
   background: none;
   color: #aaa7af;
 }
@@ -12489,7 +12186,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: #17161b;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.16),
@@ -12569,7 +12265,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: #aaa7af;
 }
@@ -12628,7 +12323,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0 9px 0 3px;
   border: 0;
-  border-radius: 7px;
   background: rgba(238, 232, 222, 0.05);
   color: #eee8de;
   cursor: pointer;
@@ -12644,7 +12338,6 @@ body[data-view='library'] .library-view {
   flex: none;
   width: 24px;
   height: 24px;
-  border-radius: 4px;
   background: rgba(238, 232, 222, 0.06);
   object-fit: cover;
 }
@@ -12684,7 +12377,6 @@ body[data-view='library'] .library-view {
   width: 24px;
   height: 24px;
   overflow: hidden;
-  border-radius: 4px;
   background: linear-gradient(
     120deg,
     rgb(95, 154, 74),
@@ -12725,7 +12417,6 @@ body[data-view='library'] .library-view {
   padding: 0;
   border: 0;
   border-top: 1px solid rgba(238, 232, 222, 0.06);
-  border-radius: 0;
   background: none;
   color: #aaa7af;
   font: 400 13.5px/1 var(--font-ui);
@@ -12764,7 +12455,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.06);
   color: #eee8de;
 }
@@ -12797,7 +12487,6 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: #aaa7af;
   cursor: pointer;
@@ -12929,10 +12618,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--set-edge);
-  border-radius: 18px;
   background: var(--set-glass);
-  -webkit-backdrop-filter: blur(28px);
-  backdrop-filter: blur(28px);
   box-shadow: 0 40px 90px rgba(0, 0, 0, 0.55);
 }
 #settings::backdrop {
@@ -12984,7 +12670,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   margin: 14px 0 12px;
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
   background: var(--set-field);
   box-shadow: inset 0 0 0 1px var(--set-pick);
   color: var(--text-3);
@@ -13023,7 +12708,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 9px;
   background: transparent;
   color: var(--text-2);
   font: 400 14.5px/1 var(--font-ui);
@@ -13060,7 +12744,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 6px;
   height: 6px;
   margin-left: auto;
-  border-radius: 50%;
   background: var(--accent);
 }
 #settings.is-searching .settings-tab[aria-selected='true'] {
@@ -13097,7 +12780,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .settings-update {
   margin-top: 10px;
   padding: 12px;
-  border-radius: 11px;
   background: var(--set-field);
   box-shadow: inset 0 0 0 1px var(--set-pick);
 }
@@ -13118,7 +12800,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 7px;
   height: 7px;
   margin-left: 8px;
-  border-radius: 50%;
   background: var(--accent);
   vertical-align: 1px;
   visibility: hidden;
@@ -13158,7 +12839,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
 }
@@ -13192,7 +12872,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
   font: 500 13px/1 var(--font-ui);
@@ -13242,7 +12921,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   margin-right: 2px;
   padding: 0 8px 0 2px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
   font: 400 13px/1 var(--font-ui);
@@ -13263,7 +12941,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-1);
@@ -13287,7 +12964,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: none;
   box-shadow: none;
 }
@@ -13312,7 +12988,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 20px;
   margin: calc(var(--set-group) - 2px) 0 4px;
   border: 1px solid var(--set-edge);
-  border-radius: 50%;
   background: transparent;
   color: var(--text-4);
   /* (0.6.200, check of 21/11, overload, point G) Never under 12 px: it was 11. */
@@ -13333,7 +13008,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .settings-card {
   margin: 0;
   padding: 2px 16px;
-  border-radius: 12px;
   background: var(--set-well);
   box-shadow: inset 0 0 0 1px var(--set-rule);
 }
@@ -13397,7 +13071,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 20px;
   margin: 0;
   border: 0;
-  border-radius: 6px;
   background: rgba(238, 232, 222, 0.14);
   appearance: none;
   -webkit-appearance: none;
@@ -13411,7 +13084,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   left: 3px;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
   background: var(--text-1);
   transition: transform 0.15s ease;
 }
@@ -13426,13 +13098,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings :is(input[type='text'], input[type='password'], input[type='number'], input:not([type]), select):not(.settings-search input) {
   min-height: 38px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
 }
 #settings textarea {
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 12px;
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
   font: 400 15px/1.6 var(--font-ui);
@@ -13440,7 +13110,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings button.secondary {
   min-height: 38px;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 10px;
   background: transparent;
   color: var(--text-1);
 }
@@ -13453,7 +13122,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.26);
 }
 .settings-segment {
@@ -13461,7 +13129,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 11px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   font: 400 14px/1 var(--font-ui);
@@ -13482,7 +13149,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 11px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   font: 400 14px/1 var(--font-ui);
@@ -13512,7 +13178,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
   font: 500 13px/1 var(--font-ui);
@@ -13543,7 +13208,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .engines-state i {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--success);
 }
 #settings .engines-state[data-state='problem'] i {
@@ -13572,7 +13236,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .live-mark i {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--success);
 }
 #settings .live-tiles {
@@ -13646,7 +13309,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .live-graph-frame {
   height: 104px;
   overflow: hidden;
-  border-radius: 7px;
   background: var(--set-field);
 }
 #settings .live-graph-frame svg {
@@ -13674,7 +13336,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 3px;
   margin-top: 3px;
   overflow: hidden;
-  border-radius: 2px;
 }
 #settings .live-band-piece {
   background: var(--text-3);
@@ -13699,7 +13360,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 10px;
   height: 3px;
   margin-right: 7px;
-  border-radius: 2px;
   background: var(--text-3);
   vertical-align: middle;
 }
@@ -13727,7 +13387,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   display: inline-flex;
   align-items: baseline;
   max-width: 100%;
-  border-radius: 4px;
 }
 #settings .engine-version {
   margin-left: 10px;
@@ -14183,7 +13842,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: var(--s);
   overflow: hidden;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 8px;
   /* A dusk, as the picture of the maquette: never the grain on it. */
   background:
     radial-gradient(90% 55% at 68% 82%, rgba(222, 170, 178, 0.5), transparent 70%),
@@ -14229,7 +13887,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   line-height: 0;
 }
@@ -14326,7 +13983,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #messages .output-action {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
 }
 #messages .output-action svg {
   width: 18px;
@@ -14355,13 +14011,11 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 #settings .history-toggle input[type='checkbox'] {
   width: 36px;
   height: 21px;
-  border-radius: 11px;
   background: color-mix(in srgb, var(--ivory) 12%, transparent);
 }
 #settings .history-toggle input[type='checkbox']::after {
   width: 15px;
   height: 15px;
-  border-radius: 50%;
   background: var(--text-2);
 }
 #settings .history-toggle input[type='checkbox']:checked::after {
@@ -14373,7 +14027,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--set-button);
   font: 400 13px/1 var(--font-ui);
 }
@@ -14441,7 +14094,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 /* « Ouvrir » : l'endroit trouvé est cerné un instant de l'accent. */
 #settings .is-found {
-  border-radius: 8px;
   box-shadow: 0 0 0 2px var(--accent);
   transition: box-shadow 0.3s ease;
 }
@@ -14515,7 +14167,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: auto;
   height: 16px;
   margin: 0;
-  border-radius: 2px;
   background: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 2px, transparent 2px 5px);
   -webkit-mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
   mask: linear-gradient(to bottom, transparent, #000 25% 75%, transparent);
@@ -14533,7 +14184,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   align-items: center;
   gap: 4px;
   padding: 0 12px 0 0;
-  border-radius: 10px;
 }
 .llm-row.is-chosen {
   background: rgba(238, 232, 222, 0.06);
@@ -14548,7 +14198,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 11px 14px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--text-1);
   text-align: left;
@@ -14580,7 +14229,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 .llm-tag {
   padding: 2px 6px;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 4px;
   color: var(--text-3);
   font: 400 var(--size-label)/1 var(--font-mono);
   letter-spacing: 0.12em;
@@ -14602,7 +14250,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
 }
@@ -14625,7 +14272,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   margin-top: 12px;
   padding: 14px 16px 16px;
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 12px;
 }
 
 /* Moteur et calcul in lines (capture 41): the name at the left, its setting at the right. */
@@ -14695,7 +14341,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   width: 6px;
   height: 6px;
   margin-left: -3px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.32);
 }
 .notch.is-lit {
@@ -14754,7 +14399,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 14px;
   margin-top: 0;
   border: 0;
-  border-radius: 50%;
   background: var(--text-1);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   -webkit-appearance: none;
@@ -14885,7 +14529,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 14px;
   margin: 0 7px 0 0;
   border: 0;
-  border-radius: 1px;
   background: var(--text-1);
   box-shadow: 7px 0 0 var(--text-1);
 }
@@ -14898,7 +14541,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   align-items: center;
   gap: 12px;
   padding: 26px 14px 10px;
-  border-radius: 0 0 8px 8px;
   background: linear-gradient(to top, rgba(10, 9, 12, 0.72), transparent);
   pointer-events: auto;
 }
@@ -14931,7 +14573,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   height: 10px;
   margin-top: -4px;
   border: 0;
-  border-radius: 50%;
   background: var(--accent);
   opacity: 0;
   -webkit-appearance: none;
@@ -14958,7 +14599,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 .take-player-seek:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 .take-player-time {
   flex: none;
@@ -14976,7 +14616,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-1);
 }
@@ -14992,7 +14631,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   position: absolute;
   width: 18px;
   height: 1.5px;
-  border-radius: 1px;
   background: currentColor;
   transform: rotate(-45deg);
 }
@@ -15193,7 +14831,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   z-index: 70;
   box-sizing: border-box;
   padding: 8px;
-  border-radius: var(--radius-l);
   background: var(--room-menu, var(--surface));
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.08),
@@ -15223,7 +14860,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 }
 .settings-hit {
   padding: 0 2px;
-  border-radius: 3px;
   background: rgba(238, 232, 222, 0.16);
   color: inherit;
   text-decoration: underline;
@@ -15364,7 +15000,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   height: 30px;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
   background: rgba(var(--room-glass), 0.66);
   color: var(--grey-1);
   font-size: 13px;
@@ -15379,13 +15014,11 @@ body[data-setup='open'] :is(#top, .workspace) {
   position: relative;
   width: 64px;
   height: 2px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.1);
 }
 .fl-pill-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 2px;
   background: var(--accent);
 }
 .fl-pill-value {
@@ -15427,7 +15060,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   box-sizing: border-box;
   padding: 20px 22px;
   border: 1px solid rgba(238, 232, 222, 0.09);
-  border-radius: 12px;
   background: rgba(var(--room-glass), 0.66);
   color: var(--text-1);
   text-align: left;
@@ -15486,7 +15118,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   max-width: 100%;
   box-sizing: border-box;
   border: 1px solid rgba(238, 232, 222, 0.09);
-  border-radius: 12px;
   background: rgba(var(--room-glass), 0.66);
 }
 .fl-panel > * + * {
@@ -15530,7 +15161,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   height: 32px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: #d6d2cc;
   font-size: 14px;
@@ -15582,13 +15212,11 @@ body[data-setup='open'] :is(#top, .workspace) {
 .fl-bar {
   position: relative;
   height: 2px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.08);
 }
 .fl-bar-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 2px;
   background-image: linear-gradient(90deg, #4f7f99, #a8c9cd 28%, #c3bcda 56%, #e6f1f8 78%, #a8c9cd 100%);
 }
 .fl-whole-legend,
@@ -15614,13 +15242,11 @@ body[data-setup='open'] :is(#top, .workspace) {
 .fl-disk-bar {
   position: relative;
   height: 4px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.08);
 }
 .fl-disk-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.34);
 }
 /* The foot: « Retour » at the left, a text link; the buttons at the right. */
@@ -15657,7 +15283,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   box-sizing: border-box;
   padding: 0 20px;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.12);
   color: var(--text-1);
   font-size: 14px;
@@ -15706,7 +15331,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   box-sizing: border-box;
   padding: 0 14px;
   border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 10px;
   background: rgba(12, 11, 14, 0.6);
 }
 .fl-field .fl-mark {
@@ -15775,7 +15399,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   box-sizing: border-box;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.6);
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
@@ -15806,7 +15429,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   height: 16px;
   box-sizing: border-box;
   border: 1px solid rgba(238, 232, 222, 0.4);
-  border-radius: 4px;
   color: var(--on-accent);
 }
 .fl-check-box svg {
@@ -15976,7 +15598,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   --s: 50px;
   width: 100%;
   box-sizing: border-box;
-  border-radius: 6px;
 }
 .fl .watermark-choice[aria-checked='true'] .watermark-frame {
   border-color: var(--text-1);
@@ -16002,13 +15623,11 @@ body[data-setup='open'] :is(#top, .workspace) {
   gap: 2px;
   padding: 3px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 9px;
   background: transparent;
 }
 .fl .settings-segment {
   height: 28px;
   padding: 0 12px;
-  border-radius: 6px;
   color: var(--grey-1);
   font-size: 13px;
 }
@@ -16020,7 +15639,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   height: 28px;
   padding: 0 11px;
   border-color: rgba(238, 232, 222, 0.12);
-  border-radius: 14px;
   color: var(--grey-1);
   font-size: 13px;
 }
@@ -16052,7 +15670,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   min-height: 64px;
   overflow: hidden;
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 8px;
   background: var(--room-bg);
 }
 .fl-preview-name {
@@ -16241,11 +15858,8 @@ body[data-setup='open'] :is(#top, .workspace) {
   padding: 30px 30px 26px;
   overflow: auto;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 18px;
   background: rgba(22, 20, 26, 0.84);
   color: var(--text-1);
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 .update-mark {
@@ -16313,7 +15927,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   height: 2px;
   margin: 16px 0 18px;
   overflow: hidden;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.12);
 }
 .update-line span {
@@ -16366,13 +15979,10 @@ body[data-setup='open'] :is(#top, .workspace) {
   gap: 10px;
   padding: 10px 16px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 10px;
   background: rgba(22, 20, 26, 0.72);
   color: var(--text-2);
   font: 400 13.5px/1 var(--font-ui);
   transform: translateX(-50%);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   transition: opacity 0.4s ease;
 }
 .return-band.is-leaving {
@@ -16381,7 +15991,6 @@ body[data-setup='open'] :is(#top, .workspace) {
 .return-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: #78c08f;
 }
 #return-text strong {
@@ -16455,7 +16064,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   left: 10px;
   z-index: 4;
   padding: 4px 7px;
-  border-radius: 5px;
   background: rgba(10, 9, 12, 0.72);
   color: var(--alert);
   font: 500 10.5px/1 var(--font-mono);
@@ -16502,7 +16110,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 9px;
   background: rgba(238, 232, 222, 0.1);
   color: var(--text-1);
   font: 500 14px/1 var(--font-ui);
@@ -16574,7 +16181,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   min-height: 38px;
   padding: 0 14px;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.08);
   color: var(--text-1);
   font: 500 13.5px/1 var(--font-ui);
@@ -16598,10 +16204,7 @@ body[data-setup='open'] :is(#top, .workspace) {
   flex: 0 0 100%;
   box-sizing: border-box;
   padding: 16px 18px 14px;
-  border-radius: 14px;
   background: var(--glass, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
 }
 .missing-head {
@@ -16626,7 +16229,6 @@ body[data-setup='open'] :is(#top, .workspace) {
 .missing-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--alert);
 }
 .missing-name {
@@ -16664,7 +16266,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 9px;
   background: rgba(238, 232, 222, 0.1);
   color: var(--text-1);
   font: 500 14px/1 var(--font-ui);
@@ -16693,7 +16294,6 @@ body[data-setup='open'] :is(#top, .workspace) {
   flex: 1 1 auto;
   height: 2px;
   overflow: hidden;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.12);
 }
 .missing-fill {
@@ -16921,7 +16521,6 @@ button.glass-select:disabled {
   min-height: 34px;
   padding: 7px 12px 7px 11px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
@@ -16956,7 +16555,6 @@ button.glass-select::after {
   margin: 0;
   overflow: auto;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 12px;
   background: var(--room-menu, #15171c);
   color: var(--text-1);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -16974,7 +16572,6 @@ button.glass-select::after {
   min-height: 36px;
   padding: 0 14px 0 30px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   font: 400 14px/1.2 var(--font-ui);
@@ -17124,7 +16721,6 @@ button.glass-select::after {
   min-height: 28px;
   padding: 4px 10px;
   border: 0;
-  border-radius: 7px;
   background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
@@ -17161,7 +16757,6 @@ button.glass-select::after {
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: #615e67;
@@ -17312,7 +16907,6 @@ button.glass-select::after {
   margin: 0 0 0 auto;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 8px;
   background: rgba(238, 232, 222, 0.03);
   color: var(--text-2);
   font: 500 14px/1 var(--font-ui);
@@ -17364,7 +16958,6 @@ button.glass-select::after {
   left: 50%;
   width: calc(100% - 16px);
   height: calc(100% - 16px);
-  border-radius: 10px;
   object-fit: contain;
   transform: translate(-50%, -50%);
 }
@@ -17475,7 +17068,6 @@ button.glass-select::after {
   margin-left: 4px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: rgba(238, 232, 222, 0.06);
   color: #d6d2cc;
   font: 400 13px/1 var(--font-ui);
@@ -17567,7 +17159,6 @@ button.glass-select::after {
   width: 100%;
   height: 40px;
   padding: 0 8px 0 12px;
-  border-radius: 8px;
   text-align: left;
 }
 .model-choice-root .model-choice-row + .model-choice-row {
@@ -17651,7 +17242,6 @@ button.glass-select::after {
   margin: 2px 0 4px;
   padding: 0 10px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 8px;
   background: rgba(238, 232, 222, 0.04);
   color: var(--text-1);
   font: 400 13px/1 var(--font-ui);
@@ -17711,10 +17301,7 @@ button.glass-select::after {
   z-index: 60;
   box-sizing: border-box;
   width: var(--mini-width);
-  border-radius: 14px;
   background: var(--glass, var(--surface));
-  -webkit-backdrop-filter: blur(24px) saturate(1.15);
-  backdrop-filter: blur(24px) saturate(1.15);
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.08),
     0 18px 48px rgba(0, 0, 0, 0.45);
@@ -17731,7 +17318,6 @@ button.glass-select::after {
   margin: 0;
   padding: 10px 12px 12px;
   border: 0;
-  border-radius: inherit;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -17781,7 +17367,6 @@ button.glass-select::after {
   display: block;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  border-radius: var(--radius-s);
   background: #0e0d11;
 }
 .work-mini:not(.has-take) .work-mini-frame {
@@ -17871,7 +17456,6 @@ button.glass-select::after {
   display: block;
   height: 2px;
   overflow: hidden;
-  border-radius: 1px;
   background: rgba(255, 255, 255, 0.12);
 }
 .work-mini-fill {
@@ -17909,7 +17493,6 @@ button.glass-select::after {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
@@ -17984,10 +17567,7 @@ button.glass-select::after {
   min-width: 220px;
   max-width: 320px;
   margin-right: auto;
-  border-radius: var(--radius-l);
   background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
 }
 .work-mini.is-foot .work-mini-back {
@@ -18048,7 +17628,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 .settings-held {
   margin: 0 0 18px;
   padding: 10px 14px;
-  border-radius: var(--radius-l);
   background: rgba(238, 232, 222, 0.05);
   color: var(--text-2);
   font: 400 13px/1.5 var(--font-ui);
@@ -18079,7 +17658,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   height: 36px;
   padding: 0 14px;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 10px;
   background: transparent;
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
@@ -18189,7 +17767,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   column-gap: 18px;
   padding: 22px 24px 0;
   border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
-  border-radius: 18px;
   background: linear-gradient(
     120deg,
     color-mix(in srgb, var(--accent) 15%, transparent),
@@ -18209,7 +17786,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   place-items: center;
   width: 46px;
   height: 46px;
-  border-radius: 13px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   color: var(--accent);
 }
@@ -18250,14 +17826,12 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 #settings .model-hero-switch input[type='checkbox'] {
   width: 56px;
   height: 30px;
-  border-radius: 10px;
 }
 #settings .model-hero-switch input[type='checkbox']::after {
   top: 4px;
   left: 4px;
   width: 22px;
   height: 22px;
-  border-radius: 7px;
 }
 #settings .model-hero-switch input[type='checkbox']:checked::after {
   transform: translateX(26px);
@@ -18285,7 +17859,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   margin: 9px 0;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
   background: none;
   color: var(--text-1);
   font: 400 14px/1.4 var(--font-ui);
@@ -18332,7 +17905,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   column-gap: 8px;
   min-height: 46px;
   padding: 0 4px 0 12px;
-  border-radius: 12px;
 }
 .set-line:is(:hover, :focus-within) {
   background: rgba(238, 232, 222, 0.04);
@@ -18392,7 +17964,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   margin-left: -9px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
   background: none;
   color: var(--text-2);
   font: 400 13px/1.3 var(--font-mono);
@@ -18434,7 +18005,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   min-height: 0;
   padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-1);
   font: 400 14px/1 var(--font-ui);
@@ -18478,7 +18048,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   height: 32px;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 9px;
   background-color: rgba(0, 0, 0, 0.26);
   color: var(--text-1);
   font: 400 13px/30px var(--font-mono);
@@ -18536,7 +18105,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   min-height: 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-3);
   font: 400 13px/1 var(--font-ui);
@@ -18628,7 +18196,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   height: 24px;
   padding: 0 9px;
   border: 0;
-  border-radius: 7px;
   background: none;
   color: var(--muted);
   font: 400 12px/1 var(--font-ui);
@@ -18653,7 +18220,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   height: 66px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
   overflow: hidden;
   background: rgba(238, 232, 222, 0.03);
   color: var(--ink);
@@ -18686,7 +18252,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 .montage-frame {
   position: relative;
   width: min(100cqw, calc(100cqh * var(--ratio, 1.75)));
-  border-radius: 10px;
   overflow: hidden;
   background: #000;
 }
@@ -18709,7 +18274,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   padding: 12px;
   text-align: center;
   border: 1px solid var(--line);
-  border-radius: inherit;
   background: var(--surface);
 }
 .montage-caption {
@@ -18780,7 +18344,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   height: 34px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 10px;
   background: #d8d2e2;
   color: #16151a;
   font: 500 13px/1 var(--font-ui);
@@ -18853,7 +18416,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 .montage-lane {
   position: relative;
   height: 26px;
-  border-radius: 9px;
   /* (Un son tiré au-delà de la fin de la timeline ne sort pas de son bloc.) */
   overflow: hidden;
 }
@@ -18867,7 +18429,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   min-width: 6px;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 9px;
   overflow: hidden;
   background: #0c0b0f center / cover no-repeat;
   color: var(--ink);
@@ -18880,7 +18441,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 45%, rgba(0, 0, 0, 0.6));
 }
 .montage-piece.is-sound {
-  border-radius: 7px;
   background:
     repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.16) 0 2px, transparent 2px 5px) center / 100% 46% no-repeat,
     rgba(238, 232, 222, 0.03);
@@ -18935,7 +18495,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   width: 2px;
   height: 14px;
   margin: -7px 0 0 -1px;
-  border-radius: 1px;
   background: var(--ink);
   opacity: 0;
   transition: opacity 0.12s;
@@ -19011,7 +18570,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   top: -4px;
   width: 9px;
   height: 9px;
-  border-radius: 50%;
   background: var(--ink);
 }
 
@@ -19036,11 +18594,9 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
 }
 .montage-photo.is-start {
   border-left: 2px solid var(--ink);
-  border-radius: 2px 7px 7px 2px;
 }
 .montage-photo.is-end {
   border-right: 2px solid var(--ink);
-  border-radius: 7px 2px 2px 7px;
 }
 .montage-photo[aria-pressed='true'] {
   border-color: var(--ink);
@@ -19130,14 +18686,12 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   right: 8px;
   bottom: 7px;
   height: 3px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.18);
   overflow: hidden;
 }
 .montage-piece-bar-done {
   display: block;
   height: 100%;
-  border-radius: 2px;
   background: var(--ink);
   transition: width 0.5s linear;
 }
@@ -19161,14 +18715,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    pris, et leurs bords se font face sans arrondi. Elle se lit comme le prolongement de la vidéo. */
 .montage-piece.is-todo.is-suite:not(.is-making) {
   border-left: 0;
-}
-.montage-piece.is-todo.is-suite {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.montage-piece:has(+ .montage-piece.is-suite) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
 }
 
 /* ------------------------------------------------------------------ Montage : les vignettes (0.6.145) */
@@ -19249,7 +18795,6 @@ body[data-view='bobine'] .chat-panel {
   min-height: 0;
   padding: 0 9px;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   box-shadow: none;
   color: var(--text-1);
@@ -19263,7 +18808,6 @@ body[data-view='bobine'] .chat-panel {
   height: 33px;
   min-height: 0;
   padding: 0 10px;
-  border-radius: var(--radius-s);
   font: 500 15px/1 var(--font-ui);
 }
 .bobine-ask {
@@ -19276,7 +18820,6 @@ body[data-view='bobine'] .chat-panel {
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
   background: none;
   color: var(--ink);
   font: 500 12.5px/1 var(--font-ui);
@@ -19299,7 +18842,6 @@ body[data-view='bobine'] .chat-panel {
   height: 36px;
   padding: 0 14px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  border-radius: 10px;
   background: rgba(20, 19, 24, 0.6);
   color: var(--ink);
   font: 500 13.5px/1 var(--font-ui);
@@ -19372,10 +18914,7 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .studio-block {
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.07);
-  border-radius: 12px;
   background: rgba(18, 17, 22, 0.66);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
 }
 #bobine-view .studio-block.montage-takes {
@@ -19425,7 +18964,6 @@ body[data-view='bobine'] .chat-panel {
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-3);
   cursor: pointer;
@@ -19450,7 +18988,6 @@ body[data-view='bobine'] .chat-panel {
   height: 32px;
   margin: 0 0 10px;
   padding: 0 10px;
-  border-radius: 8px;
   background: rgba(12, 11, 15, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
@@ -19487,7 +19024,6 @@ body[data-view='bobine'] .chat-panel {
   height: 26px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
   color: var(--text-3);
 }
 #bobine-view .montage-filter:hover {
@@ -19513,7 +19049,6 @@ body[data-view='bobine'] .chat-panel {
   aspect-ratio: 4 / 3;
   overflow: visible;
   border: 0;
-  border-radius: 8px;
   background: none;
   cursor: default;
 }
@@ -19568,13 +19103,11 @@ body[data-view='bobine'] .chat-panel {
   grid-area: 1 / 1;
   width: 80px;
   height: 48px;
-  border-radius: 6px;
 }
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-pick::after {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 6px;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
   pointer-events: none;
 }
@@ -19628,13 +19161,11 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-stage {
   padding: 14px;
-  border-radius: 11px 11px 0 0;
   background: linear-gradient(180deg, #09080b, #040305);
 }
 #bobine-view .montage-frame {
   /* (0.6.463) Ce qui y est dit suit sa largeur (sa légende, plus bas) : elle vient de sa forme, jamais de ce qu’elle montre. */
   container: bobine-frame / inline-size;
-  border-radius: 0;
 }
 #bobine-view .montage-transport {
   flex: none;
@@ -19676,7 +19207,6 @@ body[data-view='bobine'] .chat-panel {
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-2);
   cursor: pointer;
@@ -19705,10 +19235,7 @@ body[data-view='bobine'] .chat-panel {
   margin: 0 4px;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 50%;
   background: rgba(238, 232, 222, 0.1);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
   color: var(--ink);
   display: inline-flex;
   align-items: center;
@@ -19741,7 +19268,6 @@ body[data-view='bobine'] .chat-panel {
   min-height: 0;
   margin: 0 4px;
   padding: 0 10px;
-  border-radius: 8px;
   font: 400 12px/1 var(--font-mono);
   letter-spacing: 0.04em;
 }
@@ -19768,11 +19294,7 @@ body[data-view='bobine'] .chat-panel {
 /* Plein écran : l'aperçu et sa ligne, l'écran noir jusqu'aux bords. */
 #bobine-view .montage-screen:fullscreen {
   border: 0;
-  border-radius: 0;
   background: #040305;
-}
-#bobine-view .montage-screen:fullscreen .montage-stage {
-  border-radius: 0;
 }
 #bobine-view .montage-blank {
   border: 1px solid rgba(238, 232, 222, 0.08);
@@ -19809,7 +19331,6 @@ body[data-view='bobine'] .chat-panel {
   width: 104px;
   height: 58px;
   border: 1px solid rgba(238, 232, 222, 0.4);
-  border-radius: 6px;
   background: #000 center / cover no-repeat;
 }
 .montage-frame-end-label {
@@ -19817,7 +19338,6 @@ body[data-view='bobine'] .chat-panel {
   left: 5px;
   top: 5px;
   padding: 2px 4px;
-  border-radius: 3px;
   background: rgba(10, 10, 12, 0.78);
   font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
@@ -19857,7 +19377,6 @@ body[data-view='bobine'] .chat-panel {
    droite ; une prise à créer en pointillés, avec son texte sur deux lignes ; une suite « ↳ SUITE ». */
 #bobine-view .montage-piece-name {
   padding: 3px 5px;
-  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.08em;
@@ -19868,7 +19387,6 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-piece-length {
   padding: 3px 5px;
-  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
@@ -19926,7 +19444,6 @@ body[data-view='bobine'] .chat-panel {
   gap: 2px;
   padding: 4px;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 10px;
   background: #16151a;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
@@ -19940,7 +19457,6 @@ body[data-view='bobine'] .chat-panel {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 7px;
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -20045,7 +19561,6 @@ body[data-view='bobine'] .chat-panel {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -20085,7 +19600,6 @@ body[data-view='bobine'] .chat-panel {
   align-items: center;
   justify-content: center;
   border: 1px dashed rgba(238, 232, 222, 0.32);
-  border-radius: 8px;
   background: rgba(238, 232, 222, 0.03);
   color: rgba(238, 232, 222, 0.62);
   pointer-events: none;
@@ -20105,7 +19619,6 @@ body[data-view='bobine'] .chat-panel {
   right: 8px;
   bottom: 7px;
   padding: 3px 5px;
-  border-radius: 0;
   background: rgba(10, 10, 12, 0.72);
   font: 400 10.5px/1 var(--font-mono);
   letter-spacing: 0.06em;
@@ -20177,7 +19690,6 @@ body[data-view='bobine'] .chat-panel {
   align-items: center;
   justify-content: center;
   border: 1px dashed rgba(238, 232, 222, 0.28);
-  border-radius: 7px;
   background: rgba(238, 232, 222, 0.02);
   box-shadow: none;
   color: rgba(238, 232, 222, 0.42);
@@ -20264,7 +19776,6 @@ body[data-view='bobine'] .chat-panel {
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-2);
   cursor: pointer;
@@ -20324,7 +19835,6 @@ body[data-view='bobine'] .chat-panel {
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
-  border-radius: 2px;
   object-fit: cover;
   background: rgba(238, 232, 222, 0.04);
 }
@@ -20339,7 +19849,6 @@ body[data-view='bobine'] .chat-panel {
   height: 34px;
   padding: 0 8px 7px;
   align-items: flex-end;
-  border-radius: 0 0 2px 2px;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
 }
 .library-reel-name {
@@ -20373,7 +19882,6 @@ body[data-view='bobine'] .chat-panel {
   top: 12px;
   left: 12px;
   padding: 5px 8px;
-  border-radius: 4px;
   background: rgba(8, 7, 10, 0.72);
   font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.14em;
@@ -20411,7 +19919,6 @@ body[data-view='bobine'] .chat-panel {
   bottom: 0;
   border: 1px dashed rgba(238, 232, 222, 0.26);
   border-left: 0;
-  border-radius: 0 9px 9px 0;
   pointer-events: none;
 }
 
@@ -20431,11 +19938,9 @@ body[data-view='bobine'] .chat-panel {
   inset: 0;
   z-index: -1;
   height: auto;
-  border-radius: 0;
   background: none;
 }
 #bobine-view .montage-piece.is-making .montage-piece-bar-done {
-  border-radius: 0;
   background: rgba(238, 232, 222, 0.1);
   box-shadow: inset 0 -2px 0 rgba(238, 232, 222, 0.8);
 }
@@ -20452,7 +19957,6 @@ body[data-view='bobine'] .chat-panel {
   right: auto;
   max-width: calc(100% - 28px);
   padding: 7px 10px;
-  border-radius: 6px;
   background: rgba(10, 10, 12, 0.72);
   text-shadow: none;
 }
@@ -20501,7 +20005,6 @@ body[data-view='bobine'] .chat-panel {
   box-sizing: border-box;
   height: 18px;
   padding: 0 7px;
-  border-radius: 4px;
   background: rgba(10, 10, 12, 0.78);
   line-height: 18px;
   white-space: nowrap;
@@ -20526,7 +20029,6 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-piece > .ai-lit {
   inset: 0;
   border: 0;
-  border-radius: inherit;
   background: none;
   box-shadow: inset 0 0 22px var(--ai-lit-soft);
 }
@@ -20596,7 +20098,6 @@ body[data-view='bobine'] .chat-panel {
   z-index: 3;
   overflow: hidden;
   border: 1px dashed rgba(238, 232, 222, 0.62);
-  border-radius: 9px;
   background: rgba(238, 232, 222, 0.06) center / cover no-repeat;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
   opacity: 0.78;
@@ -20606,7 +20107,6 @@ body[data-view='bobine'] .chat-panel {
     width 120ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 .bobine-drop.is-sound {
-  border-radius: 7px;
   box-shadow: none;
 }
 .bobine-drop.is-sound > .montage-piece-name {
@@ -20736,7 +20236,6 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-lane {
   height: auto;
   align-self: stretch;
-  border-radius: 0;
 }
 
 /* La règle : un trait par seconde (4 px), un plus long toutes les 5 s (8 px), « 0:10 » toutes les 10 s, en mono TX3
@@ -20796,7 +20295,6 @@ body[data-view='bobine'] .chat-panel {
   top: 11px;
   width: 13px;
   height: 16px;
-  border-radius: 3px 3px 0 0;
   background: #eee8de;
   clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
 }
@@ -20817,7 +20315,6 @@ body[data-view='bobine'] .chat-panel {
   bottom: auto;
   height: var(--bobine-take-height, 84px);
   border-color: rgba(238, 232, 222, 0.09);
-  border-radius: 0;
 }
 #bobine-view .montage-piece:not(.is-sound, .is-todo) {
   border-width: 0;
@@ -20829,7 +20326,6 @@ body[data-view='bobine'] .chat-panel {
   inset: 0;
   z-index: 3;
   border: 1px solid rgba(238, 232, 222, 0.09);
-  border-radius: inherit;
   pointer-events: none;
 }
 #bobine-view .montage-piece[data-missing='true']:not(.is-sound, .is-todo)::after {
@@ -20889,7 +20385,6 @@ body[data-view='bobine'] .chat-panel {
   top: 7px;
   bottom: auto;
   padding: 0;
-  border-radius: 0;
   background: none;
   font: 300 10.5px/1 var(--font-mono);
   letter-spacing: 0.08em;
@@ -20941,7 +20436,6 @@ body[data-view='bobine'] .chat-panel {
   left: 8px;
   top: 7px;
   padding: 0;
-  border-radius: 0;
   background: none;
   font: 300 10.5px/1 var(--font-mono);
   letter-spacing: 0.14em;
@@ -20956,7 +20450,6 @@ body[data-view='bobine'] .chat-panel {
   right: 8px;
   bottom: auto;
   padding: 0;
-  border-radius: 0;
   background: none;
   color: var(--text-3);
 }
@@ -21011,7 +20504,6 @@ body[data-view='bobine'] .chat-panel {
   width: 18px;
   height: 18px;
   border: 1px solid rgba(238, 232, 222, 0.3);
-  border-radius: 0;
   background: rgba(238, 232, 222, 0.06) center / cover no-repeat;
 }
 #bobine-view .montage-piece-subject[data-left='true'] {
@@ -21134,12 +20626,6 @@ body[data-view='bobine'] .chat-panel {
   bottom: auto;
   height: var(--bobine-take-height, 84px);
 }
-#bobine-view .montage-track[data-track='plans'] :is(.bobine-ghost, .bobine-drop) {
-  border-radius: 0;
-}
-#bobine-view .montage-track[data-track='plans'] .bobine-edge-hint {
-  border-radius: 0;
-}
 
 /* Un son sur une piste audio : une bande d'accent à 7 %, un liseré à 22 %, son onde en lilas, « PRISE 97 » et sa durée
    sur une plaque sombre ; son texte dans sa bulle, son volume dans sa petite barre. */
@@ -21148,7 +20634,6 @@ body[data-view='bobine'] .chat-panel {
   top: 4px;
   bottom: auto;
   height: 34px;
-  border-radius: 0;
 }
 #bobine-view .montage-piece.is-sound {
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
@@ -21170,7 +20655,6 @@ body[data-view='bobine'] .chat-panel {
 #bobine-view .montage-piece.is-sound > :is(.montage-piece-name, .montage-piece-length) {
   top: 3px;
   padding: 2px 6px;
-  border-radius: 0;
   background: rgba(12, 11, 15, 0.6);
   color: var(--text-2);
   text-shadow: none;
@@ -21200,7 +20684,6 @@ body[data-view='bobine'] .chat-panel {
   position: absolute;
   inset: 0;
   z-index: 3;
-  border-radius: 0;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   pointer-events: none;
 }
@@ -21223,7 +20706,6 @@ body[data-view='bobine'] .chat-panel {
 }
 #bobine-view .montage-pop {
   border-color: rgba(238, 232, 222, 0.1);
-  border-radius: 12px;
   background: var(--room-menu, #121116);
 }
 #bobine-view .montage-pop-button {
@@ -21252,7 +20734,6 @@ body[data-view='bobine'] .chat-panel {
   width: 25px;
   height: 25px;
   border: 1px solid rgba(238, 232, 222, 0.5);
-  border-radius: 0;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 #bobine-view .montage-photo.is-slot {
@@ -21347,20 +20828,14 @@ body[data-view='bobine'] .chat-panel {
   height: auto;
   overflow: visible;
   border: 0;
-  border-radius: 0;
   background: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 #studio-view .studio-go-glass,
 #studio-view .studio-go-group:not(.is-checking) > .studio-agent {
   position: relative;
   box-sizing: border-box;
   height: 46px;
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.09);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
 }
 #studio-view .studio-go-glass {
   display: inline-flex;
@@ -21373,7 +20848,6 @@ body[data-view='bobine'] .chat-panel {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.24);
   pointer-events: none;
 }
@@ -21386,7 +20860,6 @@ body[data-view='bobine'] .chat-panel {
   margin: 0;
   padding: 0 10px 0 15px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
   font: 500 14.5px/1 var(--font-ui);
@@ -21409,7 +20882,6 @@ body[data-view='bobine'] .chat-panel {
   height: 100%;
   padding: 0 22px 0 18px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
   font: 500 15px/1 var(--font-ui);
@@ -21525,7 +20997,6 @@ body[data-view='bobine'] .chat-panel {
   left: 10px;
   right: 10px;
   height: 1.5px;
-  border-radius: 2px;
 }
 #studio-view .studio-go-group .studio-agent-light::after {
   width: 40%;
@@ -21602,7 +21073,6 @@ body[data-view='bobine'] .chat-panel {
   min-height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--text-3);
   font: 500 12px/28px var(--font-mono);
@@ -21662,7 +21132,6 @@ body[data-view='bobine'] .chat-panel {
   inset: 0;
   z-index: 2;
   overflow: hidden;
-  border-radius: inherit;
   pointer-events: none;
 }
 #studio-view .studio-finish-band::before {
@@ -21698,7 +21167,6 @@ body[data-view='bobine'] .chat-panel {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: inherit;
   opacity: 0.5;
   pointer-events: none;
 }
@@ -21714,7 +21182,6 @@ body[data-view='bobine'] .chat-panel {
   z-index: 60;
   margin: 0;
   object-fit: cover;
-  border-radius: 8px;
   transform-origin: 0 0;
   pointer-events: none;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
@@ -21766,7 +21233,6 @@ body[data-view='bobine'] .chat-panel {
   min-height: 0;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  border-radius: 999px;
   background: rgba(0, 0, 0, 0.24);
   cursor: pointer;
   transition:
@@ -21779,7 +21245,6 @@ body[data-view='bobine'] .chat-panel {
   left: 2px;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
   background: var(--text-3);
   transition:
     transform 0.2s ease,
@@ -21810,7 +21275,6 @@ body[data-view='bobine'] .chat-panel {
   padding: 0;
   place-items: center;
   border: 0;
-  border-radius: 6px;
   background: transparent;
   color: var(--text-3);
 }
@@ -22231,7 +21695,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   width: 12px;
   height: 12px;
   margin: -6px 0 0 -6px;
-  border-radius: 50%;
   background: var(--text-1);
   box-shadow: 0 0 0 2px var(--room-menu, #15171c);
 }
@@ -22303,10 +21766,8 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   padding: 14px 18px 16px;
   overflow: visible;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 14px;
   background: #121116;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  backdrop-filter: none;
 }
 #studio-view .glass-menu.camera-block-pane > .camera-block-stage {
   margin-top: 8px;
@@ -22336,7 +21797,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   bottom: calc((100cqh - var(--shown-width) / var(--media-ratio, 1)) / 2 + 10px);
   z-index: 2;
   padding: 4px 8px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.72);
   color: var(--text-1);
   font: 500 12px/1.2 var(--font-mono);
@@ -22442,7 +21902,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 .studio-boxes-tag {
   padding: 3px 6px 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
   color: var(--text-2);
   font: 500 12px/1 var(--font-ui);
 }
@@ -22484,7 +21943,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   grid-template-columns: minmax(0, 1fr) 24px;
   align-items: center;
   gap: 4px;
-  border-radius: 8px;
 }
 /* The whole line opens its box: its window in the frame, this one closes. */
 #studio-view .studio-boxes-pick {
@@ -22497,7 +21955,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0;
   padding: 0 2px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-1);
   font: 400 13px/1.3 var(--font-ui);
@@ -22516,7 +21973,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   width: 22px;
   height: 22px;
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
   color: var(--text-1);
   font: 500 12px/1 var(--font-mono);
 }
@@ -22547,7 +22003,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   box-shadow: none;
@@ -22573,7 +22028,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   font: 400 13px/1 var(--font-ui);
@@ -22608,7 +22062,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 6px 10px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   color: var(--text-1);
   font: 400 13px/1.4 var(--font-ui);
@@ -22682,7 +22135,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   box-sizing: border-box;
   container: layout-box / size;
   border: 1.5px solid rgba(238, 232, 222, 0.72);
-  border-radius: 3px;
   background: rgba(238, 232, 222, 0.05);
   box-shadow: 0 0 0 1px rgba(10, 9, 12, 0.5);
 }
@@ -22734,7 +22186,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   gap: 5px;
   max-width: calc(100% - 6px);
   padding: 2px 6px 3px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.8);
   color: var(--text-1);
   font: 500 12px/1.2 var(--font-ui);
@@ -22828,7 +22279,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   width: 10px;
   height: 10px;
   border: 2px solid var(--room-bg);
-  border-radius: 50%;
   background: var(--text-1);
 }
 #studio-view .studio-layout-handle::before {
@@ -22862,7 +22312,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   right: 4px;
   bottom: 4px;
   padding: 2px 6px 3px;
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.86);
   color: var(--text-1);
   font: 400 12px/1.2 var(--font-mono);
@@ -22881,7 +22330,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   z-index: 5;
   padding: 4px 8px 5px;
   border: 1px solid color-mix(in srgb, var(--alert, var(--warning)) 45%, transparent);
-  border-radius: 6px;
   background: rgba(12, 11, 14, 0.86);
   color: var(--alert, var(--warning));
   font: 400 12px/1.3 var(--font-ui);
@@ -22902,7 +22350,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   box-sizing: border-box;
   container: take-box / size;
   border: 1px solid rgba(255, 255, 255, 0.95);
-  border-radius: 3px;
   box-shadow:
     0 0 0 1px rgba(10, 9, 12, 0.55),
     inset 0 0 0 1px rgba(10, 9, 12, 0.35);
@@ -22920,14 +22367,11 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.74);
   color: var(--text-1);
   box-shadow: none;
   cursor: pointer;
   pointer-events: auto;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 .take-eye-button > svg {
   width: 18px;
@@ -22991,10 +22435,7 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   box-sizing: border-box;
   padding: 20px 24px;
   overflow: hidden;
-  border-radius: 12px;
   background: rgba(12, 11, 14, 0.88);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
 }
 #studio-view .studio-license-pane > .license-block {
@@ -23018,7 +22459,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0;
   padding: 0 16px;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  border-radius: 10px;
   background: transparent;
   color: var(--text-2);
   font: 400 14.5px/1 var(--font-ui);
@@ -23078,7 +22518,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
@@ -23109,7 +22548,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 .dictation-mic.in-bobine {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
 }
 .dictation-mic.in-bobine svg {
   width: 15px;
@@ -23131,7 +22569,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   content: '';
   position: absolute;
   inset: -4px;
-  border-radius: 12px;
   box-shadow: 0 0 0 1px rgba(240, 147, 141, 0.28);
   pointer-events: none;
 }
@@ -23204,7 +22641,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   display: block;
   width: 2px;
   height: 3px;
-  border-radius: 1px;
   background: rgba(238, 232, 222, 0.5);
 }
 .dictation-bars i.is-now {
@@ -23220,7 +22656,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   font-size: 12px;
   color: var(--text-2);
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 5px;
   padding: 0 5px;
 }
 .dictation-ring {
@@ -23272,7 +22707,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   display: block;
   width: 5px;
   height: 12px;
-  border-radius: 2px;
   background: rgba(238, 232, 222, 0.1);
 }
 .dictation-meter i.is-on {
@@ -23338,7 +22772,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: var(--text-1);
 }
@@ -23365,9 +22798,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 }
 .work-mini-back {
   flex: none;
-}
-.work-mini.has-now.has-queue:not(.is-folded, .is-foot) .work-mini-back {
-  border-radius: 14px 14px 0 0;
 }
 /* Where the window has no more room (the page too low, the Studio at 1168 × 788), the list scrolls as one, never each
    of its groups cut to a sliver. */
@@ -23405,7 +22835,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0 0 4px;
   padding: 4px 6px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-1);
   font: 400 13px/1.2 var(--font-ui);
@@ -23466,7 +22895,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
   background: var(--text-3);
 }
 .work-mini-queue-why.is-card::before {
@@ -23503,7 +22931,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   box-sizing: border-box;
   min-height: 46px;
   padding: 0 4px 0 8px;
-  border-radius: 8px;
   color: var(--text-2);
 }
 .work-mini-row:hover {
@@ -23571,7 +22998,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
   background: transparent;
   color: var(--text-4);
   cursor: pointer;
@@ -23647,7 +23073,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.09);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
   color: var(--text-1);
@@ -23676,7 +23101,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
   margin: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--text-3);
   font: 400 13px/1 var(--font-ui);
@@ -23737,9 +23161,6 @@ body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-l
 }
 /* Its foot there (« Reprendre · 3 » while the button of the Studio follows a take after a reload) stays in sight at
    the bottom of the window, its lines scrolling under it: at 1440 × 900 it was below the room, out of sight. */
-.work-mini.is-docked .work-mini-file {
-  border-radius: inherit;
-}
 .work-mini.is-docked .work-mini-foot {
   position: sticky;
   bottom: 0;
@@ -23849,7 +23270,6 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   min-height: 0;
   padding: 0 7px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-3);
   font: 400 13px/1 var(--font-mono);
@@ -23927,7 +23347,6 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
   min-height: 0;
   margin: 0 4px 0 0;
   padding: 0 10px;
-  border-radius: 8px;
   font: 400 12px/1 var(--font-mono);
   letter-spacing: 0.04em;
 }
@@ -24129,10 +23548,7 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
 #atelier #studio-view .studio-block {
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.07);
-  border-radius: 12px;
   background: rgba(18, 17, 22, 0.66);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
 }
 body[data-view='studio'][data-chat='open'] #atelier {
@@ -24163,7 +23579,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   gap: 2px;
   margin: 0;
   padding: 3px;
-  border-radius: 10px;
   background: rgba(238, 232, 222, 0.04);
 }
 #atelier #studio-view #studio-kinds .kind-tab {
@@ -24175,7 +23590,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   justify-content: center;
   gap: 6px;
   padding: 0 6px;
-  border-radius: 8px;
   color: var(--text-2);
 }
 #atelier #studio-view #studio-kinds .kind-tab svg {
@@ -24222,7 +23636,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-content: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
   letter-spacing: 0;
@@ -24252,7 +23665,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-height: 0;
   padding: 0 4px 0 8px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   box-shadow: none;
   color: var(--text-2);
@@ -24279,7 +23691,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   overflow: auto;
   padding: 10px 12px 12px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 12px;
   /* (Opaque, comme tout menu qui s'ouvre par-dessus du texte : reference-maquettes.md.) */
   background: #121116;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
@@ -24312,7 +23723,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   margin: 0;
   padding: 0;
   border: 1px solid var(--field-line);
-  border-radius: 10px;
   background: var(--field);
   overflow: hidden;
 }
@@ -24329,7 +23739,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   margin: 0;
   padding: 10px 12px 4px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
   resize: none;
@@ -24425,7 +23834,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 32px;
   padding: 0 2px;
   border: 1px solid var(--field-line);
-  border-radius: 8px;
   background: none;
 }
 #atelier #studio-view .studio-tries-step {
@@ -24466,7 +23874,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   align-items: stretch;
   height: 32px;
   border: 0;
-  border-radius: 8px;
   background: none;
   box-shadow: none;
   overflow: hidden;
@@ -24477,7 +23884,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 32px;
   padding: 0 16px;
   border: 0;
-  border-radius: 8px;
   background: #eee8de;
   color: #121116;
   font: 500 14px/1 var(--font-ui);
@@ -24513,7 +23919,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   inset: 0 auto 0 0;
   width: calc(var(--studio-progress, 0) * 100%);
   background: color-mix(in srgb, var(--accent) 34%, transparent);
-  border-radius: inherit;
 }
 #atelier #studio-view .studio-prompt-foot .studio-go-glass:not(.is-working) .studio-go-bar {
   display: none;
@@ -24581,7 +23986,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-block.is-preview .studio-screen {
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 10px;
   background: #0a090c;
 }
 #atelier #studio-view .studio-block.is-preview .studio-screen-head {
@@ -24647,7 +24051,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   gap: 6px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.6);
   color: var(--ink);
   font: 400 12.5px/1 var(--font-ui);
@@ -24678,7 +24081,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #studio-view .studio-under > * {
   max-width: 100%;
   padding: 6px 10px;
-  border-radius: 8px;
   background: rgba(12, 11, 14, 0.82);
   pointer-events: auto;
 }
@@ -24726,7 +24128,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
 }
@@ -24783,7 +24184,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-2);
 }
@@ -24801,10 +24201,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.2);
-  border-radius: 50%;
   background: rgba(238, 232, 222, 0.1);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
   color: var(--ink);
 }
 #atelier #studio-view .studio-transport .studio-play svg {
@@ -24852,7 +24249,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   overflow: hidden;
   padding: 0 10px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
@@ -24909,7 +24305,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-2);
 }
@@ -24946,7 +24341,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 11px;
   height: 11px;
   margin-top: -4px;
-  border-radius: 50%;
   background: #eee8de;
 }
 /* (0.6.821) Tout le cadre : la bande de 40 px du lecteur d'avant (.studio-frame-sound, plus haut) gardait sa hauteur,
@@ -24969,7 +24363,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier :fullscreen .screen-progress {
   z-index: 6;
   display: flex;
-  border-radius: 0;
   transition: opacity 0.25s ease;
 }
 #atelier :fullscreen[data-idle='true'] .screen-progress:not(:hover, :focus-within) {
@@ -25024,7 +24417,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   position: static;
   inset: auto;
   padding: 10px 8px 8px;
-  border-radius: 0;
   background: none;
 }
 .studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) {
@@ -25035,7 +24427,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 999px;
 }
 .studio-take-menu .studio-confirm-no {
   background: #1c1f26;
@@ -25064,7 +24455,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   top: 10px;
   left: 12px;
   padding: 4px 6px;
-  border-radius: 4px;
   background: rgba(12, 11, 14, 0.66);
   font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.12em;
@@ -25124,7 +24514,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   gap: 8px;
   padding: 0 12px 0 10px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: rgba(12, 11, 14, 0.4);
   color: var(--text-1);
   font: 500 13.5px/1 var(--font-ui);
@@ -25194,7 +24583,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   display: inline-flex;
   align-items: center;
   height: 28px;
-  border-radius: 8px;
   background: rgba(238, 232, 222, 0.06);
 }
 #atelier #studio-view .studio-reel-link-go {
@@ -25230,7 +24618,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   font: 400 13px/1 var(--font-mono);
 }
 #atelier #studio-view .studio-reel-choice .studio-tries-step.is-on {
-  border-radius: 6px;
   background: rgba(238, 232, 222, 0.12);
   color: var(--ink);
 }
@@ -25340,7 +24727,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   display: inline-flex;
   align-items: center;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: rgba(16, 15, 20, 0.6);
   color: var(--text-2);
   cursor: pointer;
@@ -25393,7 +24779,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
   background: #121116;
   color: #eee8de;
   font: 700 12px/1 var(--font-ui);
@@ -25465,7 +24850,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-dictate-picture {
   width: 22px;
   height: 22px;
-  border-radius: 4px;
   object-fit: cover;
 }
 .conv-dictate-sound {
@@ -25482,7 +24866,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 22px;
   height: 22px;
   overflow: hidden;
-  border-radius: 4px;
 }
 .conv-look.is-before:not(.conv-dictate-sound) {
   background: #6f6d75;
@@ -25504,7 +24887,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-wave i {
   width: 2px;
   min-height: 4px;
-  border-radius: 1px;
   background: currentColor;
 }
 .conv-dictate-cancel {
@@ -25520,7 +24902,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 300px;
   padding: 12px 14px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 12px;
   background: #121116;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
@@ -25533,7 +24914,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 30px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
   background: #eee8de;
   color: #121116;
   font: 500 13px/1 var(--font-ui);
@@ -25543,7 +24923,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   display: inline-block;
   margin: 0 2px;
   padding: 1px 6px;
-  border-radius: 5px;
   background: rgba(238, 232, 222, 0.1);
   font: 500 12px/1.4 var(--font-mono);
   color: var(--ink);
@@ -25589,10 +24968,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
   display: flex;
   flex-direction: column;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 14px;
   background: rgba(16, 15, 20, 0.84);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
   translate: none;
   transition: none;
@@ -25641,7 +25017,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   margin-right: auto;
   padding: 0 6px;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--ink);
   font: 500 14px/1 var(--font-ui);
@@ -25667,7 +25042,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: none;
   color: var(--text-2);
   cursor: pointer;
@@ -25793,7 +25167,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   margin: 0;
   padding: 10px 10px 8px 14px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  border-radius: 12px;
   background: rgba(11, 10, 14, 0.7);
   box-shadow: none;
 }
@@ -25816,7 +25189,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   margin: 4px 0 10px;
   padding: 12px 14px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 12px;
   background: rgba(238, 232, 222, 0.03);
   color: var(--text-1);
 }
@@ -25880,7 +25252,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   padding: 0;
   border: 0;
   border-bottom: 1px dashed rgba(238, 232, 222, 0.55);
-  border-radius: 0;
   background: none;
   color: var(--ink);
   font: inherit;
@@ -25931,7 +25302,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   position: relative;
   width: 26px;
   height: 14px;
-  border-radius: 999px;
   background: rgba(238, 232, 222, 0.16);
 }
 .compris-auto-knob::after {
@@ -25941,7 +25311,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   left: 2px;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
   background: var(--text-2);
 }
 .compris-auto.is-on {
@@ -25976,7 +25345,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
   background: #eee8de;
   color: #121116;
   font: 500 13px/1 var(--font-ui);
@@ -25990,7 +25358,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.18);
-  border-radius: 8px;
   background: none;
   color: var(--ink);
   font: 400 13px/1 var(--font-ui);
@@ -26010,7 +25377,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 12px;
   border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 10px;
   background: none;
   color: var(--text-2);
   font: 400 13px/1 var(--font-ui);
@@ -26052,7 +25418,6 @@ html body .compris.is-asking {
   place-items: center;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  border-radius: 6px;
   background: rgba(238, 232, 222, 0.05);
 }
 .compris-take-picture img {
@@ -26072,7 +25437,6 @@ html body .compris.is-asking {
   min-height: 0;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
   background: none;
   color: var(--ink);
   font: 400 13px/1.35 var(--font-ui);
@@ -26091,7 +25455,6 @@ button.compris-take.is-choice {
   min-height: 0;
   padding: 4px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 10px;
   background: none;
   color: inherit;
   text-align: left;
@@ -26235,7 +25598,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-width: 30px;
   height: 30px;
   min-height: 0;
-  border-radius: 8px;
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate {
   box-sizing: border-box;
@@ -26243,13 +25605,11 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   height: 32px;
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.user .message-body {
   max-width: 86%;
   padding: 9px 12px;
-  border-radius: 12px 12px 4px 12px;
   background: rgba(238, 232, 222, 0.08);
   font: 400 14px/1.5 var(--font-ui);
 }
@@ -26354,7 +25714,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     width: 32px;
     min-height: 32px;
     padding: 0;
-    border-radius: 8px;
   }
   #chat-form .composer-recover > span {
     position: absolute;
@@ -26402,7 +25761,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   align-items: center;
   height: 18px;
   padding: 0 6px;
-  border-radius: 4px;
   box-shadow: inset 0 0 0 1px var(--set-button, color-mix(in srgb, var(--text-1) 14%, transparent));
   color: var(--text-2);
   font: 400 var(--size-label)/1 var(--font-mono);
@@ -26448,7 +25806,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-1);
@@ -26466,7 +25823,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: var(--text-2);
 }
@@ -26487,7 +25843,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   background: color-mix(in srgb, var(--text-1) 14%, transparent);
   transition: background-color 0.15s ease;
 }
@@ -26497,7 +25852,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   left: 3px;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
   background: var(--text-1);
   transition: transform 0.15s ease;
 }
@@ -26527,7 +25881,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   content: '';
   width: 6px;
   height: 6px;
-  border-radius: 50%;
   background: var(--text-4);
 }
 #settings .cloud-state.is-on::before {
@@ -26546,7 +25899,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
   background: var(--set-pick, color-mix(in srgb, var(--text-1) 7%, transparent));
   color: var(--text-2);
 }
@@ -26604,13 +25956,11 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   display: block;
   height: 4px;
   overflow: hidden;
-  border-radius: 2px;
   background: color-mix(in srgb, var(--text-1) 10%, transparent);
 }
 #settings .cloud-bar > span {
   display: block;
   height: 100%;
-  border-radius: inherit;
   background: var(--accent);
 }
 #settings .cloud-bar.is-free {
@@ -26688,7 +26038,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   align-items: center;
   height: 32px;
   padding: 0 12px;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--set-button, color-mix(in srgb, var(--text-1) 14%, transparent));
   color: var(--text-1);
   font: 400 13px/1 var(--font-ui);
@@ -26732,7 +26081,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--text-1);
 }
 #settings :is(.cloud-row, .settings-head-button)[data-lit='true'] {
-  border-radius: 10px;
   outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
   outline-offset: 3px;
   background: color-mix(in srgb, var(--accent) 9%, transparent);
@@ -26876,7 +26224,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   grid-template-columns: minmax(0, 1fr) auto;
   min-height: 46px;
   padding: 0;
-  border-radius: 0;
   background: none;
 }
 #settings .llm-row.is-line + .llm-row.is-line {
@@ -26896,7 +26243,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 .llm-badge {
   flex: none;
   padding: 2px 6px;
-  border-radius: 4px;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-2);
   font: 400 var(--size-label)/1.2 var(--font-mono);
@@ -26936,7 +26282,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
 }
@@ -26990,7 +26335,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   resize: none;
   border: 0;
-  border-radius: 9px;
   background: var(--set-field);
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-1);
@@ -27052,7 +26396,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   box-sizing: border-box;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-2);
@@ -27066,7 +26409,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--set-button);
 }
@@ -27111,7 +26453,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 50px;
   padding: 7px 12px;
   border: 0;
-  border-radius: 9px;
   background: transparent;
   color: var(--text-1);
   text-align: left;
@@ -27215,7 +26556,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   margin: 0;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-1);
@@ -27251,7 +26591,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-fiche .provider-key .text-button {
   margin: 0;
   padding: 0 12px;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--set-button);
   color: var(--text-1);
   font: 400 13px/1 var(--font-ui);
@@ -27290,7 +26629,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
 }
@@ -27345,13 +26683,11 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .llm-advice-bar {
   height: 3px;
   margin-top: 6px;
-  border-radius: 2px;
   background: var(--set-button);
 }
 #settings .llm-advice-bar span {
   display: block;
   height: 3px;
-  border-radius: 2px;
   background: var(--accent);
 }
 #settings .llm-advice-warn {
@@ -27452,7 +26788,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-card {
   margin: 0;
   padding: 2px 16px;
-  border-radius: 12px;
   background: var(--mx-well);
   box-shadow: inset 0 0 0 1px var(--mx-rule);
 }
@@ -27474,7 +26809,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 11px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--mx-edge);
   color: var(--text-1);
@@ -27516,7 +26850,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-badge {
   flex: none;
   padding: 2px 6px;
-  border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
   color: var(--text-2);
   font: 400 var(--size-label) / 1.3 var(--font-mono);
@@ -27557,7 +26890,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   width: 14px;
   height: 14px;
-  border-radius: 50%;
   box-shadow: inset 0 0 0 1px currentColor;
   color: var(--text-4);
   font: 400 12px/1 var(--font-ui);
@@ -27657,7 +26989,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   gap: 6px;
   max-width: 420px;
   padding: 8px;
-  border-radius: 10px;
   background: var(--room-menu);
   box-shadow: inset 0 0 0 1px var(--mx-edge), 0 12px 30px color-mix(in srgb, var(--room-bg) 70%, transparent);
 }
@@ -27700,7 +27031,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-default {
   margin: 0 -4px;
   padding: 0 4px;
-  border-radius: 9px;
   transition: background 0.15s, opacity 0.15s;
 }
 #settings .mx-default[data-dragging='true']:not([data-refused]) {
@@ -27723,7 +27053,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   max-width: 100%;
   padding: 0 9px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
   color: var(--text-2);
@@ -27839,7 +27168,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-key-local {
   width: 14px;
   height: 10px;
-  border-radius: 3px;
   background: color-mix(in srgb, var(--ivory) 20%, transparent);
 }
 #settings .mx-legend .native-unhide {
@@ -27914,7 +27242,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* Le grand bloc : « Proposé à Moodix AI », puis « Quand il le choisit » et « Pour quoi ». */
 #settings .mx-ai {
   padding: 16px 18px 14px;
-  border-radius: 12px;
   background: var(--mx-well);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
 }
@@ -27929,7 +27256,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
 }
@@ -27987,7 +27313,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   resize: none;
   padding: 10px 12px;
   border: 0;
-  border-radius: 9px;
   background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
   color: var(--text-1);
@@ -28049,7 +27374,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   display: block;
   width: 36px;
   height: 21px;
-  border-radius: 11px;
   background: color-mix(in srgb, var(--ivory) 12%, transparent);
   transition: background 0.15s;
 }
@@ -28060,7 +27384,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   left: 3px;
   width: 15px;
   height: 15px;
-  border-radius: 50%;
   background: var(--text-2);
   transition: left 0.15s, background 0.15s;
 }
@@ -28108,7 +27431,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 50%;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 28%, transparent);
   color: var(--text-2);
   font: 400 12px/1 var(--font-mono);
@@ -28128,7 +27450,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .mx-done i {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
   background: var(--success, var(--accent));
 }
 #settings .mx-token {
@@ -28143,7 +27464,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   box-sizing: border-box;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
   color: var(--text-1);
@@ -28167,13 +27487,11 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   display: block;
   width: 160px;
   height: 3px;
-  border-radius: 2px;
   background: color-mix(in srgb, var(--ivory) 12%, transparent);
 }
 #settings .mx-bar > span {
   display: block;
   height: 3px;
-  border-radius: 2px;
   background: var(--accent);
 }
 #settings .mx-confirm {
@@ -28270,7 +27588,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   padding: 0 10px 0 8px;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   box-shadow: none;
   color: var(--text-1);
@@ -28305,7 +27622,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 .polar-face-rect {
   box-sizing: border-box;
   border: 1.25px solid currentColor;
-  border-radius: 2px;
   opacity: 0.85;
   transition:
     width 320ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -28356,7 +27672,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   padding: 8px 6px 4px;
   overflow: visible;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: 14px;
   background: var(--room-menu, #15171c);
   color: var(--text-1);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -28380,7 +27695,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   width: 100%;
   height: auto;
   overflow: visible;
-  border-radius: 10px;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -28536,7 +27850,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   justify-content: center;
   width: 20px;
   height: 20px;
-  border-radius: 50%;
   color: var(--text-3);
   cursor: default;
 }
@@ -28557,7 +27870,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   gap: 8px;
   min-width: 0;
   padding: 0;
-  border-radius: 0;
   background: none;
 }
 #settings .gpu-choice {
@@ -28612,10 +27924,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
    grain, langue et « Où » de la dictée, « Où il tourne », ce qu'un compte cloud crée. */
 #settings .settings-segments {
   gap: 4px;
-  border-radius: 999px;
-}
-#settings .settings-segment {
-  border-radius: 999px;
 }
 
 /* (Retouches de Léo du 11/12 : « Le bouton Supprimer est complètement collé à la barre du haut. C'est hyper serré. »)
@@ -28711,7 +28019,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #studio-view .studio-block.is-preview .studio-screen,
 #atelier #bobine-view .montage-screen .montage-stage {
   margin: 0;
-  border-radius: 11px 11px 0 0;
   background: linear-gradient(180deg, #09080b, #040305);
 }
 /* (0.6.870, son mot du 12/12 : « ça doit vraiment toucher les bords, peu importe la résolution ».) Plus de marge autour
@@ -28745,7 +28052,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   box-sizing: border-box;
   height: 19px;
   padding: 4px 6px;
-  border-radius: 4px;
   background: rgba(12, 11, 14, 0.66);
   color: var(--text-1);
   font: 500 10.5px / 1 var(--font-mono);
@@ -28766,7 +28072,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* Le média : à angles droits, sans marge dans son cadre ; le cadre du format choisi garde un trait très fin quand la
    prise n'a pas sa forme. */
 #atelier #studio-view .studio-block.is-preview .studio-frame {
-  border-radius: 0;
   background: #000;
   outline-color: rgba(238, 232, 222, 0.07);
 }
@@ -28776,7 +28081,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result {
   width: 100%;
   height: 100%;
-  border-radius: 0;
 }
 #atelier #studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result[style*='--media-ratio'] {
   width: min(100cqw, 100cqh * var(--media-ratio));
@@ -28834,7 +28138,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   gap: 0;
   padding: 0 8.5px;
   border: 0;
-  border-radius: 9px;
   /* (0.6.870) Sur le média maintenant : un fond sombre léger au repos, pour se lire sur une image claire. */
   background: rgba(12, 11, 14, 0.5);
   color: rgba(238, 232, 222, 0.82);
@@ -28865,8 +28168,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #bobine-view .montage-stage:hover .player-acts .output-action,
 #atelier :is(#studio-view, #bobine-view) .player-acts:focus-within .output-action {
   background: rgba(14, 13, 17, 0.78);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 #atelier #studio-view .studio-screen:hover .player-acts .output-action > span,
 #atelier #bobine-view .montage-stage:hover .player-acts .output-action > span,
@@ -28932,7 +28233,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   height: 10px;
   margin-top: 3px;
   border: 0;
-  border-radius: 50%;
   background: var(--text-1);
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -29027,7 +28327,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
   background: transparent;
   color: #aaa7af;
   cursor: pointer;
@@ -29180,7 +28479,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   height: var(--set-ctl);
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
   box-shadow: inset 0 0 0 1px var(--set-button);
   font: 400 13px/1 var(--font-ui);
 }
@@ -29268,7 +28566,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #settings .history-trash :is(.history-trash-restore, .history-trash-erase) {
   height: var(--set-ctl);
   padding: 0 12px;
-  border-radius: 8px;
   font: 400 13px/1 var(--font-ui);
 }
 #settings .history-trash .history-trash-restore {
@@ -29277,4 +28574,523 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 #settings .history-trash .history-trash-restore:hover:enabled {
   background: var(--set-pick);
+}
+
+/*
+ * « Scope » (0.6.875) : la direction artistique modernisée. Posée d'abord par-dessus cette feuille (scope.css) pour
+ * pouvoir être essayée, elle en est la dernière section depuis la 0.6.880. Ce qu'elle battait toujours est retiré du
+ * reste de la feuille : chaque flou d'un élément hors de la salle, chaque rayon de ce que le rayon unique couvre. Ses
+ * autres règles gardent leur `!important` : une règle plus ancienne et plus précise porte encore la même propriété
+ * (survol, focus, état grisé) ; les retirer se fait règle par règle.
+ *
+ * 1. Une seule matière : la salle que l'on a choisie (son fond, son grain, sa lumière). La barre de titre de la
+ *    fenêtre, la barre de la page, les réglages, les prises, la piste : tout est posé dessus, rien n'est une boîte.
+ *    Des filets fins séparent les zones.
+ * 2. L'écran est le seul objet posé sur la salle : un cadre à son format, celui de la fenêtre d'une prise, éclairé par
+ *    le média qu'il montre. Aucun autre fond plein.
+ * 3. Un seul rayon, 2 px. Aucun flou. Les touches et les champs : un voile blanc léger, qui prend la teinte de la
+ *    salle (jamais un ton chaud sur une salle froide).
+ * 4. Une barre de 44 px sous celle de la fenêtre, de la même matière : projet / conversation (ou bobine), les lieux,
+ *    Moodix AI, le modèle.
+ */
+
+/* ───────── La salle par défaut : ivoire, gris chauds, noir chaud. Les autres salles gardent leurs couleurs. ───────── */
+.room-sample[data-room='salle'],
+:root:not([data-theme='light']) {
+  --room-bg: #0b0b0a;
+  --room-glass: 24, 24, 22;
+  --room-menu: #151514;
+  /* L'accent reste distinct de l'ivoire du texte : la courbe de la carte, des points d'état se lisent par là. */
+  --accent: #d3c9b6;
+  --on-accent: #14130f;
+  --grey-1: #aba8a1;
+  --grey-2: #86837c;
+  --grey-3: #5f5d57;
+}
+
+:root {
+  --scope-r: 2px;
+  --scope-bar: 44px;
+  --scope-black: #000;
+  /* Un filet ; un champ où l'on écrit ; une touche. Du blanc à peine posé : il prend la teinte de la salle. */
+  --scope-edge: rgba(255, 255, 255, 0.075);
+  --scope-field: rgba(255, 255, 255, 0.04);
+  --scope-key: rgba(255, 255, 255, 0.07);
+  /* Ce qui doit masquer ce qui passe dessous (la durée sur son trait) : le fond de la salle. */
+  --scope-ground: var(--room-bg);
+  /* Le fond d'un plan sur la piste, d'un son sur la planche : presque noir, de la teinte de la salle. */
+  --scope-deep: color-mix(in srgb, rgb(var(--room-glass)) 45%, black);
+}
+
+/* ───────── Un seul rayon, pour la page, ses menus et ses fenêtres. Ce qui est un cercle par nature le reste : la
+   salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même. ───────── */
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .pi-sun,
+    .camera-block-ball,
+    .camera-scene-sun,
+    .dictation-dot
+  ) {
+  border-radius: var(--scope-r) !important;
+}
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .studio-enrich-go,
+    .studio-progress,
+    .bobine-line-writing,
+    .work-mini-stage
+  )::before,
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .studio-enrich-go,
+    .studio-progress,
+    .bobine-line-writing,
+    .work-mini-stage
+  )::after {
+  border-radius: var(--scope-r) !important;
+}
+body ::-webkit-scrollbar-thumb,
+body input[type='range']::-webkit-slider-thumb {
+  border-radius: var(--scope-r) !important;
+}
+
+/* ───────── Aucun flou : ni sous un volet, ni sous un menu, ni sous une fenêtre. ───────── */
+body *:not(.room, .room *) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Derrière une fenêtre (les Paramètres, un média, une question), la page s'éteint : elle ne se floute plus et ne
+   recule plus. (Un flou ou une échelle sur la page déplacerait
+   aussi ce que la barre lui emprunte : projet / conversation.) */
+:root body:has(dialog:modal) :is(#top, .workspace),
+:root body[data-chat='open']:has(dialog:modal:not(#original-dialog)) #chat-panel#chat-panel {
+  filter: none !important;
+  transform: none !important;
+  opacity: 0.28 !important;
+}
+/* Moodix AI ouvert sur le Studio : sa fenêtre est opaque, le Studio reste tel quel derrière elle. (Éteint, l'écran
+   noir laissait passer la lumière de la salle.) */
+:root body[data-view='studio'][data-chat='open'] :is(#studio-view, #atelier) {
+  filter: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+:root dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5) !important;
+}
+
+/* ───────── La salle garde sa lumière partout (la dernière prise, ou l'irisée) : sous la bobine à l'écran et dans les
+   Archives aussi. Elle s'y éteignait, et la page, qui n'a plus de panneaux, se retrouvait sur un fond nu (son mot du
+   12/12 : « le fond disparaît, c'est un bug »). Sous la bobine, la lueur du plan sous la tête de lecture (.room-reel)
+   s'y ajoute ; le halo neutre des Archives (.room-archives) n'a plus lieu d'être. ───────── */
+:root:not([data-lighting='irisee']) body[data-view='studio']:has(#atelier[data-screen='reel']) :is(.room-veil, .room-glow),
+:root[data-lighting='irisee'] body[data-view='studio']:has(#atelier[data-screen='reel']) .room-iris,
+:root:not([data-lighting='irisee']) body[data-view='library'] :is(.room-veil, .room-glow),
+:root[data-lighting='irisee'] body[data-view='library'] .room-iris,
+:root[data-light='plusieurs']:not([data-lighting='irisee']) body[data-view='library'] .room-halos,
+:root body[data-view='library'] .room-vignette {
+  display: block !important;
+}
+:root body[data-view='library'] .room-archives {
+  display: none !important;
+}
+
+/* ───────── Menus et fenêtres : opaques, de la couleur de menu de la salle (plus de verre, plus de violet en dur). ───────── */
+.glass-menu,
+#settings,
+#original-dialog .media-scene,
+#original-dialog .media-panel,
+.workspace #library-bar,
+body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel {
+  background: var(--room-menu) !important;
+}
+
+/* ───────── La barre : de la matière de la salle, comme la barre de titre de la fenêtre au-dessus d'elle ; un filet
+   dessous. Rien n'y tient par la marque : dans la fenêtre de Moodix, la marque est dans la barre de titre. ───────── */
+#top.top-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: var(--scope-bar) !important;
+  min-height: 0 !important;
+  padding: 0 12px !important;
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+#top .top-brand {
+  order: 0;
+}
+/* Ce qui pousse Moodix AI et le modèle à droite, que la marque soit là ou non. */
+#top.top-bar::before {
+  content: '';
+  order: 1;
+  flex: 1 1 auto;
+}
+#top .top-places {
+  position: absolute !important;
+  left: 50% !important;
+  top: 0 !important;
+  height: var(--scope-bar) !important;
+  transform: translateX(-50%) !important;
+  align-items: stretch !important;
+  gap: 4px !important;
+}
+#top .top-place {
+  height: var(--scope-bar) !important;
+  padding: 0 14px !important;
+  border-radius: 0 !important;
+}
+#top .top-place[aria-current='page'] {
+  box-shadow: inset 0 -1.5px 0 var(--ivory) !important;
+}
+#top #top-line {
+  display: none !important;
+}
+#top #top-agent {
+  order: 2;
+  max-width: none !important;
+  margin: 0 6px 0 0 !important;
+}
+#top .top-capsule {
+  order: 3;
+  margin: 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#top .top-capsule-rule {
+  opacity: 0 !important;
+}
+#top .conv-pill,
+#top .conv-dictate {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* Projet / conversation (ou bobine), annuler et rétablir : dans la barre, après la marque (dans la fenêtre de
+   Moodix, au bord). Ils ne passent jamais sous les lieux : la moitié de la fenêtre, moins la moitié des lieux. */
+#atelier .bobine-head,
+body[data-view='chat'] .workspace > #thread {
+  position: fixed !important;
+  top: 0 !important;
+  left: 50px !important;
+  z-index: 9 !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  max-width: calc(50vw - 190px) !important;
+  height: var(--scope-bar) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+html[data-fenetre] #atelier .bobine-head,
+html[data-fenetre] body[data-view='chat'] .workspace > #thread {
+  left: 14px !important;
+  max-width: calc(50vw - 150px) !important;
+}
+#atelier .bobine-head .bobine-fil {
+  width: auto !important;
+  flex: none !important;
+  gap: 2px !important;
+}
+#atelier .bobine-head .bobine-step {
+  margin-left: 0 !important;
+}
+#atelier .bobine-head .bobine-step:first-of-type {
+  margin-left: 14px !important;
+}
+
+/* ───────── Ce dans quoi l'on écrit a partout le même fond. ───────── */
+#atelier .studio-prompt-field,
+.workspace #chat-form.composer,
+.workspace .library-find {
+  border-color: transparent !important;
+  background: var(--scope-field) !important;
+  box-shadow: none !important;
+}
+
+/* ═════════ Le Studio : réglages, écran, prises et piste posés sur la salle, des filets entre eux ; seul le cadre de
+   l'image est noir. ═════════ */
+#atelier {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+#atelier .studio-block {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#atelier .studio-block,
+#atelier .studio-block > .studio-block-body,
+#atelier .studio-screen {
+  border-radius: 0 !important;
+}
+#atelier .montage-stage,
+#atelier .player-stage,
+#atelier .studio-screen {
+  background: transparent !important;
+}
+#atelier .studio-block.is-input {
+  box-shadow: inset -1px 0 0 var(--scope-edge) !important;
+}
+#atelier .studio-block.montage-takes {
+  box-shadow: inset 1px 0 0 var(--scope-edge) !important;
+}
+#atelier .studio-block.montage-timeline {
+  box-shadow: inset 0 1px 0 var(--scope-edge) !important;
+}
+
+/* Vidéo · Image · Son · 3D : des étiquettes gravées, un trait sous celle qui est choisie. */
+#atelier #studio-view #studio-kinds {
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab {
+  height: 36px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
+  box-shadow: inset 0 -1.5px 0 var(--ivory) !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
+  font: 500 10.5px/1.5 var(--font-ui) !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+}
+
+/* Le pied du prompt : sans boîte dans la boîte ; Créer, l'ivoire plein. */
+#atelier .studio-tries {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+#atelier .studio-go {
+  min-width: 88px !important;
+}
+/* Rien à créer encore : une touche éteinte, sans trait. */
+#atelier .studio-go.is-blank {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+#atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) {
+  border-color: transparent !important;
+  background: var(--ivory) !important;
+}
+#atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) :is(.studio-go-label, svg) {
+  color: #11110f !important;
+}
+
+/* Les cases à remplir : une touche pleine, plus de pointillés (les pointillés font « gabarit »). */
+#atelier .studio-slot-pick,
+#atelier .studio-add-pick {
+  border: 0 !important;
+  background: var(--scope-field) !important;
+}
+#atelier .bobine-add-plan,
+#atelier .montage-photo.is-slot {
+  border: 0 !important;
+  background: var(--scope-key) !important;
+}
+/* Le trait Début → Fin : ivoire ; la durée posée dessus, sans pastille. */
+#atelier .studio-span-line {
+  background: rgba(238, 232, 222, 0.3) !important;
+}
+#atelier .studio-duration {
+  border-color: transparent !important;
+  background: var(--scope-ground) !important;
+}
+
+/* Caméra : une ligne de réglage, un filet au-dessus ; l'interrupteur, un rail fin et un curseur net. */
+#atelier .studio-camera-block.is-line {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--scope-edge) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#atelier .camera-block-switch {
+  width: 30px !important;
+  height: 16px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+#atelier .camera-block-switch .camera-block-knob {
+  width: 12px !important;
+  height: 12px !important;
+  background: var(--grey-2) !important;
+}
+/* Allumé : le rail ivoire, le curseur sombre, comme les interrupteurs des Paramètres. */
+#atelier .camera-block-switch[aria-checked='true'] {
+  background: var(--accent) !important;
+}
+#atelier .camera-block-switch[aria-checked='true'] .camera-block-knob {
+  background: var(--on-accent) !important;
+}
+
+/* Le cadre de l'écran : celui de la fenêtre d'une prise. Un fond qui laisse passer la salle, et la lumière de la prise
+   qu'il montre (studio.mjs, lightFrame) : au format choisi, ce que la prise ne couvre pas prend ses couleurs, jamais du
+   noir. Le cadre de la bobine est le même, éclairé par le plan sous la tête de lecture (montage.mjs, lightScreen).
+   Aucun trait autour : il touche les filets de sa zone, et deux traits côte à côte se gênaient (son mot du 12/12). */
+#atelier #studio-view .studio-frame:not(.is-audio),
+#atelier .montage-frame {
+  background: color-mix(in srgb, var(--room-menu) 42%, transparent) !important;
+}
+/* (Pas pendant qu'une prise y est glissée : le trait de la cible reste le sien.) */
+#atelier #studio-view .studio-stage:not(.is-target) .studio-frame:not(.is-audio),
+#atelier .montage-stage:not(.is-target) > .montage-frame {
+  outline: 0 !important;
+}
+/* Vide, il n'est pas un aplat : quatre repères de cadrage au milieu de ses bords, comme dans un viseur, et une lueur
+   très légère en son milieu. (Pas dans ses coins : « PRISE 65 » et « Revenir à la bobine » s'y posent.) Le même pour
+   l'écran du Studio et pour la bobine vide. */
+#atelier #studio-view .studio-frame.is-empty > .studio-frame-fill,
+#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank {
+  --mark: rgba(255, 255, 255, 0.34);
+  background:
+    linear-gradient(var(--mark), var(--mark)) center top 12px / 1px 12px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) center bottom 12px / 1px 12px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) left 12px center / 12px 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right 12px center / 12px 1px no-repeat,
+    radial-gradient(ellipse 62% 56% at 50% 50%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02) 45%, transparent 72%) !important;
+}
+#atelier #studio-view .studio-frame.is-empty > .studio-frame-fill {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+/* Un trou de la bobine reste noir, comme dans le film. */
+#atelier #bobine-view .montage-frame[data-hole='true'] {
+  background: #000 !important;
+}
+/* (La lumière de la bobine est le dernier enfant de son cadre : dessous par son rang.) */
+#bobine-view .montage-frame {
+  isolation: isolate;
+}
+#bobine-view .montage-frame-light {
+  z-index: -1;
+}
+#studio-view .studio-frame-light,
+#bobine-view .montage-frame-light {
+  position: absolute;
+  top: -15%;
+  left: -15%;
+  width: 130%;
+  height: 130%;
+  pointer-events: none;
+}
+/* L'écran et sa barre : plus de pastille autour du format, la lecture sans trait. */
+#atelier .polar-face {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+#atelier .studio-play {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+#atelier .montage-grid .library-pick {
+  background: var(--scope-field) !important;
+}
+
+/* Un plan posé sur la piste : presque noir, de la teinte de la salle. */
+#atelier .montage-piece,
+#atelier .montage-piece-frame {
+  background-color: var(--scope-deep) !important;
+}
+#atelier .montage-piece-wave {
+  background-color: color-mix(in srgb, var(--scope-deep) 96%, transparent) !important;
+}
+/* La piste : Images en repère fin, Vidéo la plus haute, Audio assez haute pour une onde. */
+#atelier #bobine-view .montage-track[data-track='photos'] {
+  height: 32px !important;
+}
+#atelier #bobine-view .montage-track:not([data-track='photos']):not([data-track='plans']) {
+  height: 48px !important;
+}
+
+/* ═════════ Le Chat : la conversation posée sur la salle, sans colonne ni cadre. ═════════ */
+/* Les conversations à reprendre, sous la saisie de l'accueil : des touches, sans trait. */
+.workspace .resume-item {
+  border-color: transparent !important;
+  background: var(--scope-field) !important;
+}
+.workspace :is(.pi-film, .pi-picture) {
+  background: transparent !important;
+}
+/* La bulle de la demande : un ton, pas un verre. */
+.workspace .message.user .message-body {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+  box-shadow: none !important;
+}
+/* Les prises d'une réponse : des lignes, un filet entre elles. */
+.workspace .generation-card.is-compact {
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+.workspace .generation-card .card-open {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+/* La saisie : le fond du prompt du Studio ; Envoyer, l'ivoire plein de Créer. */
+.workspace #chat-form.composer {
+  border: 0 !important;
+}
+.workspace #model-choice {
+  background: transparent !important;
+}
+.workspace #send {
+  box-shadow: none !important;
+}
+.workspace #send:not(:disabled):not([aria-disabled='true']) {
+  background: var(--ivory) !important;
+  color: #11110f !important;
+}
+
+/* ═════════ Les Archives : la planche posée sur la salle ; les filtres à gauche, un filet entre les deux. ═════════ */
+.workspace #library-view {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  padding-left: 0 !important;
+}
+.workspace #library-filters {
+  align-self: stretch !important;
+  margin: 0 !important;
+  padding: 14px 12px 0 !important;
+  border: 0 !important;
+  box-shadow: inset -1px 0 0 var(--scope-edge) !important;
+}
+.workspace #library-view .library-line {
+  margin-top: 14px !important;
+}
+.workspace #library-filters .library-choice {
+  box-shadow: none !important;
+}
+.workspace #library-section-opinions + .library-choices .library-choice {
+  background: var(--scope-field) !important;
+}
+.workspace #library-view .library-tile.is-sound .library-pick {
+  background: var(--scope-deep) !important;
+}
+.workspace .library-all-box {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3) !important;
+}
+.workspace #library-view .library-when {
+  background: var(--scope-ground) !important;
+  box-shadow: none !important;
 }

@@ -405,7 +405,7 @@ test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, i
   ])
     assert.ok(css.includes(window(selector) + '\n  ' + rule), selector);
   assert.match(css, /#chat-panel#chat-panel\n  :is\(#attach, #send\) \{\n  width: 30px;/);
-  assert.match(css, /#chat-panel#chat-panel #messages\n  \.message\.user \.message-body \{\n  max-width: 86%;\n  padding: 9px 12px;\n  border-radius: 12px 12px 4px 12px;/);
+  assert.match(css, /#chat-panel#chat-panel #messages\n  \.message\.user \.message-body \{\n  max-width: 86%;\n  padding: 9px 12px;/);
   // The name of a conversation begun in it: its words, not the marks of the page.
   const { conversationTitle } = await import('../public/transcript.mjs');
   assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');

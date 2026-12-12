@@ -345,8 +345,9 @@ test('a list is dressed wherever it is drawn, and the check of the interface loo
   const rule = /\n:where\(button\.glass-select\) \{\n([^}]*)\}/.exec(css);
   assert.ok(rule, 'the dress of a list when no screen gives it one');
   const dressed = Object.fromEntries([...rule[1].matchAll(/^\s*([a-z-]+):\s*([^;]+);/gm)].map(found => [found[1], found[2]]));
-  // What the browser would draw of its own: the fill, the border, the corners, the room, the ink.
-  for (const property of ['background', 'border', 'border-radius', 'padding', 'min-height', 'color']) assert.ok(dressed[property], property);
+  // What the browser would draw of its own: the fill, the border, the room, the ink. (0.6.880) Its corners are those
+  // of everything else, the one radius of « Scope ».
+  for (const property of ['background', 'border', 'padding', 'min-height', 'color']) assert.ok(dressed[property], property);
   assert.doesNotMatch(dressed.background, /buttonface|revert|initial/i);
   assert.match(dressed.border, /^1px solid /);
   // It weighs nothing (`:where`): the screens that dress their lists keep the last word.

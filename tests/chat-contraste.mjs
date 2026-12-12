@@ -53,7 +53,8 @@ test('(0.6.640) the dark glass is the room halved, the bubble its glass at 80 %,
   assert.deepEqual(Object.keys(found).sort(), ['ecran', 'lavande', 'nuit', 'salle', 'tirage', 'velours']);
   // What Léo computed (05/12): Lavande gives 8, 7, 12 and 22, 20, 30; the others the same way (whole parts).
   const expected = {
-    salle: [[6, 5, 7], [17, 16, 22]],
+    // (0.6.875) The room one opens Moodix in is the one of « Scope »: warm greys, no violet (6, 5, 7 and 17, 16, 22 before).
+    salle: [[5, 5, 5], [19, 19, 17]],
     ecran: [[11, 10, 13], [25, 24, 30]],
     nuit: [[5, 6, 10], [14, 17, 25]],
     velours: [[9, 5, 8], [24, 15, 20]],
@@ -81,10 +82,10 @@ test('(0.6.640) the dark glass holds the page Chat alone, dark, never the small 
     // No fade added, nothing that blinks.
     assert.doesNotMatch(body, /transition|animation/, selectors);
   }
-  // The surfaces Léo named, each in the glass with its blur.
-  const glazed = all.filter(
-    rule => /background: var\(--chat-(glass|bubble)\)/.test(rule.body) && /backdrop-filter/.test(rule.body),
-  );
+  // The surfaces Léo named, each in the glass. (0.6.880) Without its blur: « Scope » lets none through, and those
+  // declarations left the sheet with it.
+  const glazed = all.filter(rule => /background: var\(--chat-(glass|bubble)\)/.test(rule.body));
+  for (const rule of all) assert.doesNotMatch(rule.body, /backdrop-filter/, rule.selectors);
   const named = glazed.map(rule => rule.selectors).join(' | ');
   for (const surface of [
     '.top-capsule',

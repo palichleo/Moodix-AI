@@ -3,19 +3,30 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+// (0.6.880) The layer is melted into moodix.css: its rules are the last section of that sheet, from its title on.
+const scope = async () => {
+  const css = await read('public/moodix.css'),
+    at = css.indexOf('\n/*\n * « Scope » (0.6.875)');
+  assert.ok(at > 0, 'the section of Scope in moodix.css');
+  return css.slice(at + 1);
+};
 
-test('« Scope » (0.6.875) is a layer laid over the page, served and linked last', async () => {
-  const [page, server] = await Promise.all(['public/index.html', 'server.mjs'].map(read));
-  // After the two sheets it takes over: at equal weight, the last one wins.
-  assert.match(
-    page,
-    /<link rel="stylesheet" href="\/moodix\.css">\n {2}<link rel="stylesheet" href="\/distribution\.css">\n {2}<link rel="stylesheet" href="\/scope\.css">/,
-  );
-  assert.ok(server.includes("['/scope.css', ['scope.css', 'text/css; charset=utf-8']],"));
+test('« Scope » (0.6.875) is no layer any more: melted into moodix.css, its last section (0.6.880)', async () => {
+  const [page, server, css] = await Promise.all(['public/index.html', 'server.mjs', 'public/moodix.css'].map(read));
+  assert.match(page, /<link rel="stylesheet" href="\/moodix\.css">\n {2}<link rel="stylesheet" href="\/distribution\.css">\n(?! {2}<link rel="stylesheet")/);
+  assert.ok(!page.includes('scope.css') && !server.includes('scope.css'));
+  await assert.rejects(readFile(new URL('../public/scope.css', import.meta.url)));
+  // The last section of the sheet: at equal weight, the last rule wins.
+  assert.ok((await scope()).length > 10000 && css.endsWith(await scope()));
+  // What it always beat is gone from the rest of the sheet: every blur of an element out of the room, every corner
+  // radius of what the one radius covers (656 and 70 declarations).
+  const before = css.slice(0, css.length - (await scope()).length);
+  assert.ok((before.match(/^\s*(?:-webkit-)?backdrop-filter:/gm) ?? []).length <= 8);
+  assert.ok((before.match(/^\s*border(?:-[a-z]+-[a-z]+)?-radius:/gm) ?? []).length <= 60);
 });
 
 test('« Scope »: one radius, no blur, one matter taken from the room', async () => {
-  const css = await read('public/scope.css');
+  const css = await scope();
   assert.match(css, /--scope-r: 2px;/);
   // The keys and the fields are a thin white veil: they take the tint of the room in hand (a warm tone on a cold room
   // was what he found ugly, 12/12), and nothing of the page is a surface of its own.
@@ -43,7 +54,7 @@ test('« Scope »: one radius, no blur, one matter taken from the room', async (
 });
 
 test('« Scope »: one bar of 44 px of the matter of the room, no black band nor column', async () => {
-  const css = await read('public/scope.css');
+  const css = await scope();
   assert.match(css, /--scope-bar: 44px;/);
   // No black band, no black column (« ça fait un T », 12/12): the bar is the room, a line under it.
   assert.match(css, /#top\.top-bar \{[^}]*height: var\(--scope-bar\) !important;[^}]*background: transparent !important;\n {2}box-shadow: inset 0 -1px 0 var\(--scope-edge\) !important;/);
@@ -64,7 +75,7 @@ test('« Scope »: one bar of 44 px of the matter of the room, no black band nor
 });
 
 test('the frame of the screen is the scene of the window of a take, lit by the take it shows (0.6.875)', async () => {
-  const [studio, css] = await Promise.all(['public/studio.mjs', 'public/scope.css'].map(read));
+  const [studio, css] = await Promise.all([read('public/studio.mjs'), scope()]);
   // The same light as the window of a take (media-light.mjs), made once per take and kept.
   assert.ok(studio.includes("import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';"));
   assert.match(studio, /const frameLights = new Map\(\);\n {2}function lightFrame\(canvas, record\) \{/);

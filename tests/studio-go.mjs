@@ -17,7 +17,6 @@ test('Générer: dark, its triangle and word centred, 46 px, 8 px corners (moodi
     'height: calc(var(--format-button) + 2 * var(--format-inset));',
     'padding: 0 20px;',
     'border: 1px solid #2e323c;',
-    'border-radius: 8px;',
     'background: #1c1f26;',
     'color: #ffffff;',
     'font-weight: 800;',
