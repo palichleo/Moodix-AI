@@ -6,9 +6,10 @@
  *
  * What goes is decided in one place, the Studio's own deletion (studio.mjs, `remove`: the route
  * /api/studio/delete): the record of the take leaves its conversation (its prompt, its settings, its
- * number), its thumbnail with it; its file stays in the output folder. There is no bin for a take.
+ * number), its thumbnail with it; its file stays in the output folder. (0.6.871) It goes to the bin of Paramètres ›
+ * Application › Corbeille for 30 days, under its number: given back from there, or erased for good with its file.
  */
-export const DELETE_TIP = 'Supprimer de sa conversation (le fichier reste dans le dossier output)';
+export const DELETE_TIP = 'Supprimer (la prise va 30 jours dans la corbeille)';
 // (0.6.198) « cette vidéo », as the filters of the Archives say « Vidéos » (« ce clip » before).
 // (0.6.527) « cet objet 3D ».
 const WHAT = { image: 'cette image', video: 'cette vidéo', audio: 'ce son', object: 'cet objet 3D' };

@@ -31658,3 +31658,42 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   flex: 0 1 auto;
   scrollbar-width: thin;
 }
+/* (0.6.871, l'air des Paramètres : « hyper serré, pas assez aérien ») Une ligne de la Corbeille a l'air d'une ligne de
+   réglage : ses boutons à la hauteur des autres (--set-ctl), --set-air au-dessus et au-dessous, un filet entre deux
+   lignes ; la première ne colle plus au haut de la carte. La carte garde son bord, la liste défile seule. */
+#settings .history-trash .history-trash-list {
+  grid-auto-rows: max-content;
+  gap: 0;
+}
+#settings .history-trash .history-trash-item {
+  box-sizing: border-box;
+  gap: 8px;
+  min-height: max(var(--set-row), calc(var(--set-ctl) + 2 * var(--set-air) + 1px));
+  padding: var(--set-air) 0;
+}
+#settings .history-trash .history-trash-item + .history-trash-item {
+  border-top: 1px solid var(--set-rule);
+}
+#settings .history-trash .history-trash-what {
+  gap: 3px;
+}
+#settings .history-trash .history-trash-title {
+  font: 400 14px/1.3 var(--font-ui);
+}
+#settings .history-trash .history-trash-why {
+  color: var(--text-3);
+  font: 400 12.5px/1.3 var(--font-ui);
+}
+#settings .history-trash :is(.history-trash-restore, .history-trash-erase) {
+  height: var(--set-ctl);
+  padding: 0 12px;
+  border-radius: 8px;
+  font: 400 13px/1 var(--font-ui);
+}
+#settings .history-trash .history-trash-restore {
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--set-button);
+}
+#settings .history-trash .history-trash-restore:hover:enabled {
+  background: var(--set-pick);
+}

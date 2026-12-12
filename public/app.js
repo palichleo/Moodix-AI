@@ -417,8 +417,8 @@ function confirmHistoryDeletion(item = null) {
   $('history-delete-description').textContent = item
     ? '« ' +
       item.title +
-      ' » ira dans la corbeille de l’historique, avec ses prises. Vous pourrez la restaurer pendant 30 jours depuis Paramètres › Application ; ensuite, elle sera effacée. Les fichiers originaux restent à leur emplacement. Le brouillon de saisie sera conservé.'
-    : 'Toutes les conversations iront dans la corbeille de l’historique, avec leurs prises. Vous pourrez les restaurer pendant 30 jours depuis Paramètres › Application ; ensuite, elles seront effacées. Les fichiers originaux restent à leur emplacement. L’échange affiché sera fermé ; le brouillon de saisie sera conservé.';
+      ' » ira 30 jours dans la corbeille (Paramètres › Application), avec ses prises. Ensuite, la conversation et ses médias seront effacés. Le brouillon de saisie sera conservé.'
+    : 'Toutes les conversations iront 30 jours dans la corbeille (Paramètres › Application), avec leurs prises. Ensuite, conversations et médias seront effacés. L’échange affiché sera fermé ; le brouillon de saisie sera conservé.';
   $('history-delete-error').hidden = true;
   if (!$('history-delete-dialog').open) $('history-delete-dialog').showModal();
 }
@@ -3002,7 +3002,9 @@ function requestSettingsClose(after) {
 /**
  * The bin of the history, in Paramètres › Application (0.6.103): what was deleted these 30 days, by the
  * user or by the application, with why in a few words; « Restaurer » gives it back, « Supprimer
- * définitivement » erases it now. After 30 days it goes by itself, at the next launch. (Léo, 12/12: « Il n'y a pas de
+ * définitivement » erases it now. After 30 days it goes by itself (at the launch, and every six hours, 0.6.871). Erased,
+ * it leaves nothing: its media with it (server.mjs, eraseConversation). (0.6.871) The takes deleted alone are in it too,
+ * under their number and the name of their conversation. (Léo, 12/12: « Il n'y a pas de
  * confirmation, ça supprime et basta. ») One click: its line goes at once, nothing asked.
  */
 const TRASH_REASONS = {
@@ -3012,12 +3014,20 @@ const TRASH_REASONS = {
   'recovery-empty': 'Création sans résultat, retrouvée après un rechargement',
   prune: 'Jamais enregistrée',
 };
+/** (0.6.871) The name of a take of the bin: « Prise 65 », « Prises 65, 66 », its model when it has no number. */
+const binnedTakeName = item =>
+  item.takes?.length ? (item.takes.length > 1 ? 'Prises ' : 'Prise ') + item.takes.join(', ') : item.workflowName || 'Prise';
 async function refreshTrash() {
   const list = $('history-trash-list');
   if (!list) return;
   let items;
   try {
-    items = (await (await api('history/trash')).json()).conversations ?? [];
+    const answer = await (await api('history/trash')).json();
+    // (0.6.871) The takes deleted alone beside the conversations, the most recently deleted first.
+    items = [
+      ...(answer.conversations ?? []),
+      ...(answer.takes ?? []).map(item => ({ ...item, kind: 'take', title: binnedTakeName(item) })),
+    ].sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
   } catch {
     return;
   }
@@ -3027,9 +3037,16 @@ async function refreshTrash() {
         what = node('span', 'history-trash-what'),
         back = node('button', 'history-trash-restore', 'Restaurer'),
         erase = node('button', 'history-trash-erase', 'Supprimer définitivement');
+      if (item.kind === 'take') row.dataset.kind = 'take';
       what.append(
         node('span', 'history-trash-title', item.title || 'Sans titre'),
-        node('span', 'history-trash-why', `${TRASH_REASONS[item.reason] ?? 'Supprimée'} · ${shortDate(item.deletedAt)}`),
+        node(
+          'span',
+          'history-trash-why',
+          item.kind === 'take'
+            ? `${item.from ? `De « ${item.from} »` : 'Prise supprimée'} · ${shortDate(item.deletedAt)}`
+            : `${TRASH_REASONS[item.reason] ?? 'Supprimée'} · ${shortDate(item.deletedAt)}`,
+        ),
       );
       back.type = 'button';
       erase.type = 'button';
@@ -3040,16 +3057,26 @@ async function refreshTrash() {
     }),
   );
   $('history-trash-empty').hidden = items.length > 0;
-  // (0.6.661) On its line of Application, how many wait there.
-  $('history-trash-count').textContent = items.length
-    ? `${items.length} ${items.length > 1 ? 'conversations' : 'conversation'} · vidées après 30 jours`
-    : 'Vide';
+  // (0.6.661) On its line of Application, how many wait there. (0.6.871) The takes counted apart.
+  const conversations = items.filter(item => item.kind !== 'take').length,
+    takes = items.length - conversations,
+    said = [
+      conversations ? `${conversations} ${conversations > 1 ? 'conversations' : 'conversation'}` : '',
+      takes ? `${takes} ${takes > 1 ? 'prises' : 'prise'}` : '',
+    ].filter(Boolean);
+  $('history-trash-count').textContent = items.length ? `${said.join(', ')} · vidées après 30 jours` : 'Vide';
 }
 async function restoreFromTrash(item) {
   try {
-    await api('history/restore', { id: item.id });
-    $('live-status').textContent = `« ${item.title || 'Sans titre'} » restaurée.`;
-    await refreshHistory().catch(error => notice(error.message));
+    if (item.kind === 'take') {
+      await api('takes/restore', { conversationId: item.conversationId, id: item.id });
+      $('live-status').textContent = `${item.title} restaurée.`;
+      if (state.view === 'library') void libraryUI.refresh();
+    } else {
+      await api('history/restore', { id: item.id });
+      $('live-status').textContent = `« ${item.title || 'Sans titre'} » restaurée.`;
+      await refreshHistory().catch(error => notice(error.message));
+    }
   } catch (error) {
     notice(error.message);
   }
@@ -3059,8 +3086,13 @@ async function restoreFromTrash(item) {
 async function eraseFromTrash(item, row = null) {
   row?.remove?.();
   try {
-    await api('history/erase', { id: item.id, confirm: true });
-    $('live-status').textContent = `« ${item.title || 'Sans titre'} » effacée définitivement.`;
+    if (item.kind === 'take') {
+      await api('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
+      $('live-status').textContent = `${item.title} effacée définitivement.`;
+    } else {
+      await api('history/erase', { id: item.id, confirm: true });
+      $('live-status').textContent = `« ${item.title || 'Sans titre'} » effacée définitivement.`;
+    }
   } catch (error) {
     notice(error.message);
   }
@@ -5341,7 +5373,15 @@ async function sendMessage(event) {
             ).json();
           const looked = [];
           for (const item of request.takes) {
-            let result = await read(item);
+            let result;
+            try {
+              result = await read(item);
+            } catch (error) {
+              if (signal.aborted) throw error;
+              // (0.6.871) One erased for good meanwhile: said for it alone, the others read.
+              looked.push({ item, result: { metadata: { status: 'error', message: error.message }, images: [] } });
+              continue;
+            }
             // Its copy dates from an earlier session: made again from the original file.
             if (!result.images.length && result.metadata.status === 'unavailable')
               try {

@@ -2240,7 +2240,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
         // (0.6.600, his choice 13 of 04/12) Greyed without a model that turns the view of an image here.
         ['Changer la caméra', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
         ['Ouvrir', 'Ouvrir : l’original, ses paramètres, Télécharger'],
-        ['Supprimer', 'Supprimer de sa conversation (le fichier reste dans le dossier output)'],
+        ['Supprimer', 'Supprimer (la prise va 30 jours dans la corbeille)'],
       ],
     );
     // Their bubbles beside the menu (help-tips.mjs): above its line, that of « Ouvrir » covered the line before.
@@ -2366,7 +2366,7 @@ test('(0.6.147) « Supprimer » asks with the number of the take and the montage
     assert.equal(question.attributes['aria-label'], 'Supprimer la prise 7 ? Elle sert dans la bobine « Le pêcheur ».');
     assert.equal(
       question.find('studio-confirm-yes')[0].title,
-      'Supprimer de sa conversation (le fichier reste dans le dossier output)',
+      'Supprimer (la prise va 30 jours dans la corbeille)',
     );
     question.find('studio-confirm-no')[0].onclick();
     // In no montage: no line.

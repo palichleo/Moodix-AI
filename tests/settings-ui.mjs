@@ -1647,6 +1647,44 @@ test('(Léo, 12/12) the bin of « Corbeille » asks first; « Supprimer définit
   assert.equal(ui.$('history-trash-count').textContent, '1 conversation · vidées après 30 jours');
 });
 
+test('(0.6.871) the bin lists the takes deleted alone beside the conversations, under their number and their conversation', async () => {
+  let trash = {
+    conversations: [{ id: 'a', title: 'Un phare', reason: 'user', deletedAt: '2026-12-12T08:00:00.000Z' }],
+    takes: [
+      { id: 't1', conversationId: 'c', from: 'Le renard', takes: [65], deletedAt: '2026-12-12T09:00:00.000Z' },
+      { id: 't2', conversationId: 'c', from: 'Le renard', takes: [66, 67], deletedAt: '2026-12-12T07:00:00.000Z' },
+    ],
+  };
+  const ui = await settingsUI({
+    pieces: { shortDate: () => 'à l’instant' },
+    request: async call => {
+      if (call.route === 'history/trash') return Response.json(trash);
+      if (call.route === 'takes/restore' || call.route === 'takes/erase') {
+        trash = { ...trash, takes: trash.takes.filter(item => item.id !== call.body.id) };
+        return Response.json({});
+      }
+      return null;
+    },
+  });
+  await ui.refreshTrash();
+  const list = ui.$('history-trash-list'),
+    titles = () => list.children.map(row => row.children[0].children[0].textContent);
+  // The most recently deleted first, takes and conversations mixed; a take says where it comes from.
+  assert.deepEqual(titles(), ['Prise 65', 'Un phare', 'Prises 66, 67']);
+  assert.equal(list.children[0].children[0].children[1].textContent, 'De « Le renard » · à l’instant');
+  assert.equal(ui.$('history-trash-count').textContent, '1 conversation, 2 prises · vidées après 30 jours');
+  // « Restaurer » and « Supprimer définitivement » of a take go to its own routes.
+  list.children[0].children[1].onclick();
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.deepEqual(ui.calls.filter(call => call.route === 'takes/restore').map(call => call.body), [{ conversationId: 'c', id: 't1' }]);
+  const row = list.children.find(item => item.children[0].children[0].textContent === 'Prises 66, 67');
+  row.remove = () => {};
+  row.children[2].onclick();
+  for (let turn = 0; turn < 5; turn++) await tick();
+  assert.deepEqual(ui.calls.filter(call => call.route === 'takes/erase').map(call => call.body), [{ conversationId: 'c', id: 't2', confirm: true }]);
+  assert.deepEqual(titles(), ['Un phare']);
+});
+
 test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed in « Ordinateur et moteurs » says why', async () => {
   // (Léo, 05/12, on 0.6.780: « Arrêter » and « Localiser le mien » greyed without a word. The whole group was locked
   // as soon as the LLM ran: « Arrêter », which shows only then, could never be pressed.)

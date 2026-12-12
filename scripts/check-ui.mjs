@@ -7701,15 +7701,42 @@ try {
       if ((await post('history/save', { id, title, messages: [{ role: 'user', content: title }] })).ok && (await post('history/delete', { id, confirm: true })).ok)
         seeded.push(id);
     }
+    // (0.6.871) And three takes deleted alone, mixed with them: pictures brought into a conversation, then deleted.
+    const takesOwner = randomUUID(),
+      binnedTakes = [];
+    await post('history/save', { id: takesOwner, title: 'Conversation des prises', messages: [{ role: 'user', content: 'Conversation des prises' }] });
+    const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    for (let index = 1; index <= 3; index++) {
+      const made = await fetch(app.url + '/api/distribution/import', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png', 'X-Cast-Conversation': takesOwner, 'X-Cast-Name': 'Prise de verification' },
+        body: picture,
+      });
+      const record = made.ok ? await made.json() : null;
+      if (record && (await post('studio/delete', { conversationId: takesOwner, id: record.id })).ok) binnedTakes.push(record.id);
+    }
     const trashSeen = `(() => {
         const body = document.getElementById('settings-body'), list = document.getElementById('history-trash-list'),
           card = list.closest('.settings-card').getBoundingClientRect(),
-          foot = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom);
-        return { items: list.children.length, page: body.scrollHeight <= body.clientHeight + 1, scrolls: list.scrollHeight > list.clientHeight + 1,
-          gap: Math.round((foot - card.bottom) * 10) / 10, shown: document.getElementById('settings-panel-application').dataset.page };
+          foot = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom),
+          rows = [...list.children], air = parseFloat(getComputedStyle(document.getElementById('settings')).getPropertyValue('--set-air')) || 6,
+          seen = rows.filter(row => { const r = row.getBoundingClientRect(); return r.top >= card.top && r.bottom <= card.bottom; }),
+          // (0.6.871) Each line has the air of a line of settings: its buttons --set-air away from its edges, a rule between two.
+          spaced = seen.every((row, at) => {
+            const r = row.getBoundingClientRect(), buttons = [...row.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+            return buttons.length === 2 && buttons.every(b => b.top - r.top >= air - 0.5 && r.bottom - b.bottom >= air - 0.5) &&
+              (row === rows[0] || getComputedStyle(row).borderTopStyle === 'solid');
+          }),
+          first = rows[0]?.querySelector('button')?.getBoundingClientRect(),
+          takes = rows.filter(row => row.dataset.kind === 'take');
+        return { items: rows.length, page: body.scrollHeight <= body.clientHeight + 1, scrolls: list.scrollHeight > list.clientHeight + 1,
+          gap: Math.round((foot - card.bottom) * 10) / 10, shown: document.getElementById('settings-panel-application').dataset.page,
+          spaced: spaced && seen.length > 2, top: first ? first.top - card.top : 0, air,
+          takes: takes.length, named: takes.every(row => /^Prise \\d+$/.test(row.querySelector('.history-trash-title').textContent) &&
+            row.querySelector('.history-trash-why').textContent.startsWith('De « Conversation des prises » · ')) };
       })()`;
-    for (const [width, height] of [[1158, 675], [1912, 1020]])
-      await run(`Corbeille : 40 conversations, la liste jusqu’en bas des Paramètres, elle seule défile (${width} × ${height})`, async () => {
+    for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
+      await run(`Corbeille : 40 conversations et 3 prises, des lignes aérées, la liste jusqu’en bas des Paramètres, elle seule défile (${width} × ${height})`, async () => {
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         // Read again at the opening of the settings.
         return js(`(async () => {
@@ -7723,12 +7750,13 @@ try {
         })()`);
       }, async () => {
         const seen = await js(trashSeen);
-        return seeded.length === 40 && seen.items >= 40 && seen.shown === 'corbeille' && seen.page && seen.scrolls && Math.abs(seen.gap) <= 1.5;
+        return seeded.length === 40 && binnedTakes.length === 3 && seen.items >= 43 && seen.shown === 'corbeille' && seen.page && seen.scrolls &&
+          Math.abs(seen.gap) <= 1.5 && seen.spaced && seen.top >= seen.air + 1.5 && seen.takes === 3 && seen.named;
       }, { within: 4000 });
     let erased = '';
     await run('Corbeille : « Supprimer définitivement » efface d’un clic, sans question', async () => {
       await js(`(() => { window.__asked = 0; window.__confirm ??= window.confirm; window.confirm = () => (window.__asked++, false); return true; })()`);
-      erased = await js(`(() => { const first = document.querySelector('#history-trash-list .history-trash-item');
+      erased = await js(`(() => { const first = document.querySelector('#history-trash-list .history-trash-item:not([data-kind="take"])');
         const title = first.querySelector('.history-trash-title').textContent; first.querySelector('.history-trash-erase').click(); return title; })()`);
       return true;
     }, async () => {
@@ -7737,8 +7765,23 @@ try {
       return /^Corbeille de vérification /.test(erased) && !titles.includes(erased) && titles.length >= 39 && !left.some(item => item.title === erased) &&
         (await js(`window.__asked === 0 && document.getElementById('notice').hidden !== false`));
     }, { within: 3000 });
+    // (0.6.871) A take of the bin, erased the same way: its line goes, the server no longer lists it.
+    let erasedTake = '';
+    await run('Corbeille : une prise s’efface aussi d’un clic', async () => {
+      erasedTake = await js(`(() => { const row = document.querySelector('#history-trash-list .history-trash-item[data-kind="take"]');
+        const title = row.querySelector('.history-trash-title').textContent; row.querySelector('.history-trash-erase').click(); return title; })()`);
+      return true;
+    }, async () => {
+      const listed = (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).takes ?? [];
+      return /^Prise \d+$/.test(erasedTake) && listed.length === 2 && !listed.some(item => 'Prise ' + item.takes.join(', ') === erasedTake) &&
+        (await js(`document.querySelectorAll('#history-trash-list .history-trash-item[data-kind="take"]').length === 2 && window.__asked === 0`));
+    }, { within: 3000 });
     await js(`(() => { window.confirm = window.__confirm ?? window.confirm; return true; })()`);
     for (const id of seeded) await post('history/erase', { id, confirm: true });
+    for (const item of (await (await fetch(app.url + '/api/history/trash', { headers: { Authorization: 'Bearer ' + token } })).json()).takes ?? [])
+      await post('takes/erase', { conversationId: item.conversationId, id: item.id, confirm: true });
+    await post('history/delete', { id: takesOwner, confirm: true });
+    await post('history/erase', { id: takesOwner, confirm: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await click('#settings-panel-application [data-settings-page="corbeille"] [data-settings-back]');
     await until(() => js(`document.getElementById('settings-panel-application').dataset.page === ''`), 1500);
