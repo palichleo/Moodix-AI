@@ -56,10 +56,11 @@ import { Thumbnails, thumbnailColors } from './lib/thumbnails.mjs';
 import { ToolRuntime, chatImageUrls, collectToolCalls, firstWholeCall, unreadAnswer } from './lib/tool-runtime.mjs';
 import { roomSettings } from './public/room.mjs';
 import { gpuChoices } from './public/graphics-cards.mjs';
+import { GpuPlanner, apart } from './lib/gpu-devices.mjs';
 import { WATERMARKS, watermarkSetting } from './public/watermark.mjs';
 import { nativeFields, uniqueCallIds } from './lib/native-messages.mjs';
 import { readSSE } from './public/stream.mjs';
-import { Engine, defaults, nativeEnvironment, normalizeConfig, problem } from './lib/engine.mjs';
+import { Engine, defaults, nativeEnvironment, normalizeConfig, placedKey, problem } from './lib/engine.mjs';
 import { ChatModel, estimateContext, listModels, testConnection } from './lib/chat-model.mjs';
 import { PRESETS, RemoteModels, apiKey, connectionOf, hostOf } from './lib/remote-models.mjs';
 import { ChatGPTAccount } from './lib/chatgpt.mjs';
@@ -437,6 +438,8 @@ export async function createApplication({
   reelEncode: givenReelEncode = null,
   // (0.6.570) The shortcut of Moodix on the Desktop (lib/desktop-shortcut.mjs); tests pass their own.
   desktopShortcut: givenDesktopShortcut = null,
+  // (Cartes graphiques) The NVIDIA cards of this computer (lib/system-live.mjs, readCards); tests pass their own.
+  readGpus = null,
   // A generation call with a two-line prompt is sent back once (lib/thin-prompt.mjs).
   fullPrompts = true,
   currentSources = appSources,
@@ -521,8 +524,8 @@ export async function createApplication({
     if (WATERMARKS.includes(saved?.watermark)) preferences.watermark = saved.watermark;
     // (0.6.591) The first launch: under way (« open », its page shown until « Commencer »), or ended (« done »).
     if (SETUP_STATES.includes(saved?.setup)) preferences.setup = saved.setup;
-    // (Cartes graphiques) Where each engine runs, chosen in Paramètres › Application: read back as it is kept. No
-    // engine reads it yet.
+    // (Cartes graphiques) Where each engine runs, chosen in Paramètres › Application: read back as it is kept (the
+    // engines read it at their start, lib/gpu-devices.mjs).
     if (saved?.gpus !== undefined) preferences.gpus = gpuChoices(saved.gpus);
   } catch {
     /* Missing or damaged preferences use the default appearance. */
@@ -593,7 +596,8 @@ export async function createApplication({
       : {}),
   });
   const token = randomBytes(32).toString('hex');
-  const engine = new Engine({ spawnProcess, cacheDir: join(dataDir, 'model-cache') });
+  // (Cartes graphiques) The cards the chat model is given, asked at each of its starts (gpuPlanner, below).
+  const engine = new Engine({ spawnProcess, cacheDir: join(dataDir, 'model-cache'), devices: () => gpuPlanner.devices('llm') });
   // The chat model of Moodix AI, the one of llama.cpp or a remote one (lib/chat-model.mjs): what the
   // chat, the Studio and the generations ask. `engine` stays for what only concerns llama.cpp.
   const remotes = new RemoteModels(dataDir);
@@ -866,7 +870,15 @@ export async function createApplication({
     extractStill: (path, at) => generation.videoStill(path, at),
     // (0.6.451) The dictation leaves the card to a generation (`dictation` is made below, with the builds of
     // llama.cpp; nothing is generated before).
-    releaseCard: () => Promise.all([dictation.release(), voice.release()]),
+    // (Cartes graphiques) Not the dictation on a card the generation does not use: it goes on there. The voice runs on
+    // the card of the generation.
+    releaseCard: () => Promise.all([dictationApart() ? false : dictation.release(), voice.release()]),
+    // (Cartes graphiques) The chat model stays during a creation when it is on other cards, all of it there.
+    chatApart: () =>
+      chat.local &&
+      engine.state === 'ready' &&
+      engine.placed?.whole === true &&
+      apart(engine.placed.cards, [generation.cardInUse()]),
     projectOf: conversationId => projectFor(conversationId),
     // The LoRAs kept for a model with « Enregistrer », those whose file is still listed (one gone
     // would fail the creation): a creation asked in the Chat is made with them. Those gone are
@@ -1343,7 +1355,10 @@ export async function createApplication({
         ...(await generation.catalog.list()).filter(workflow => !workflow.importDraft).map(workflow => workflow.name),
         ...(await generation.styles()),
       ],
-      cardBusy: () => runtime.active,
+      // (Cartes graphiques) A creation holds the card of the dictation only when it is the generation's.
+      cardBusy: () => runtime.active && !dictationApart(),
+      devices: () => gpuPlanner.devices('dictation'),
+      where: () => gpuPlanner.dictationPlace(),
     }).load());
   // (0.6.720) La voix (lib/voice.mjs): a reply said with a voice, by a llama-server of its own, kept as a take.
   const voice =
@@ -1359,6 +1374,12 @@ export async function createApplication({
       stamp: record => stampRecord(outputDir, record, { version: applicationVersion }),
       persist: () => preferences.saveHistory,
       cardBusy: () => runtime.active,
+      // (Cartes graphiques) The voice runs on the card of the generation (its memory, its variables).
+      readCard: async () => {
+        const card = (await voiceDevices())?.card;
+        return cardState(card ? { card } : undefined);
+      },
+      devices: () => voiceDevices(),
       spawnProcess,
     }).load());
   const desktopShortcut = givenDesktopShortcut ?? new DesktopShortcut({ root, spawnProcess });
@@ -1425,12 +1446,88 @@ export async function createApplication({
    */
   const systemLive = new SystemLive({
     modelsDir: () => generation.modelsDir(),
+    // (Cartes graphiques) Who held the card measured: with several cards, the one of the generation (measuredCard).
     who: () => {
       if (runtime.active) return 'creation';
-      if (['loading', 'ready'].includes(engine.state) && !chat.status().remote && config.gpuLayers !== 0) return 'ai';
-      return dictation.running?.place === 'gpu' ? 'dictation' : '';
+      const measured = systemLive.measured ?? null,
+        on = cards => !measured || !cards?.length || cards.includes(measured);
+      if (
+        ['loading', 'ready'].includes(engine.state) &&
+        !chat.status().remote &&
+        config.gpuLayers !== 0 &&
+        on(engine.placed?.cards)
+      )
+        return 'ai';
+      return dictation.running?.place === 'gpu' && on(dictation.engine?.placed?.cards) ? 'dictation' : '';
     },
+    card: () => measuredCard(),
   });
+  /**
+   * (Cartes graphiques) Where each engine runs (Paramètres › Application › Cartes graphiques): the same reckoning as the
+   * page (public/graphics-cards.mjs, placement), with what decides it here: the cards read once, the LLM in use, the
+   * « Où » of the dictation, the models of the generation by default, the choices kept. lib/gpu-devices.mjs.
+   */
+  const gpuPlanner = new GpuPlanner({
+    readCards: () => (readGpus ? readGpus() : systemLive.cards()),
+    choices: () => preferences.gpus,
+    llm: async () => ({
+      place: chat.local ? 'local' : 'cloud',
+      gpuLayers: config.gpuLayers,
+      need: (await llmFacts(config.modelPath).catch(() => null))?.bytes ?? 0,
+    }),
+    dictation: async () => ({ place: dictation.settings?.place ?? 'cpu' }),
+    // Not waited for long: past three seconds, the generation is taken as here, as the page takes it before it reads it.
+    generationTable: () =>
+      Promise.race([director.table(), new Promise(resolve => setTimeout(resolve, 3000).unref?.())]).catch(() => null),
+  });
+  generation.devices = () => gpuPlanner.generation();
+  /** The voice runs on the card of the generation; never on the processor for it (its own place decides that). */
+  async function voiceDevices() {
+    const devices = await gpuPlanner.devices('generation');
+    return devices?.cpu ? null : devices;
+  }
+  /**
+   * The dictation on a card the generation does not use: a creation leaves it there, and it starts there meanwhile.
+   * Known from the cards its engine was given (running) or will be (the last reckoning), and the generation's.
+   */
+  function dictationApart() {
+    const used = generation.cardInUse();
+    if (!used) return false;
+    const own = dictation.running ? dictation.engine?.placed?.cards : gpuPlanner.last?.placement.dictation;
+    return apart(own, [used]);
+  }
+  /** The card the curves measure: the generation's, when there are several (null: every line, as before). */
+  function measuredCard() {
+    const last = gpuPlanner.last;
+    if (!last || last.cards.length < 2) return null;
+    const card = generation.cardInUse() ?? last.placement.generation[0];
+    return last.cards.some(item => item.id === card) ? card : null;
+  }
+  /**
+   * (Cartes graphiques) The chat model started during a creation (/api/start): only on other cards than the
+   * generation's, and when its last launch there, as it is set now, put all of it on them; else refused, as before.
+   */
+  async function startsApart() {
+    const used = generation.cardInUse();
+    if (!chat.local || !used) return false;
+    const devices = await gpuPlanner.devices('llm').catch(() => null);
+    return (
+      Boolean(devices) &&
+      apart(devices.cards, [used]) &&
+      engine.placed?.whole === true &&
+      engine.placed.key === placedKey(config, devices)
+    );
+  }
+  /**
+   * (Cartes graphiques) Another choice kept: each engine takes it at its next start; the engine of the generation, started
+   * and doing nothing, starts again on its card at once; under a creation, once it is over.
+   */
+  async function applyGpuChoices() {
+    await gpuPlanner.plan().catch(() => null);
+    if (runtime.active) await runtime.finished.catch?.(() => {});
+    if (runtime.active || closing) return;
+    await generation.applyCards().catch(error => console.error('Carte de la génération :', error.message));
+  }
   let llamaInstalling = null;
   /**
    * The build of llama.cpp just installed becomes the one the chat model runs on: once nothing
@@ -1996,6 +2093,8 @@ export async function createApplication({
       // (0.6.663) What this computer is (`brief`: without the disk of the models), and its measures since `since`.
       if (path === '/api/system' && req.method === 'GET') {
         const info = await systemLive.info({ disk: requestURL.searchParams.get('brief') !== '1' });
+        // (Cartes graphiques) Where each engine runs, reckoned again for the curves (the card they measure).
+        void gpuPlanner.plan().catch(() => {});
         return send(200, info ?? {});
       }
       if (path === '/api/system/live' && req.method === 'GET')
@@ -3667,7 +3766,7 @@ export async function createApplication({
         )
           throw problem('Préférences invalides.');
         // (Cartes graphiques) What is valid of the choices, the rest in Automatique. Kept during a creation too: the
-        // block is never locked (the prompt of 11/12, §9), and nothing reads it yet.
+        // block is never locked (the prompt of 11/12, §9); each engine takes it at its next start (applyGpuChoices).
         if ('gpus' in body) {
           if (!body.gpus || typeof body.gpus !== 'object' || Array.isArray(body.gpus))
             throw problem('Choix des cartes graphiques invalides.');
@@ -3699,6 +3798,7 @@ export async function createApplication({
           savingPreferences = false;
           disablingHistory = false;
         }
+        if ('gpus' in body) void applyGpuChoices();
         return send(200, { preferences });
       }
       if (path === '/api/history/delete') {
@@ -3982,12 +4082,13 @@ export async function createApplication({
         return send(200, { config });
       }
       if (path === '/api/start') {
-        if (runtime.active) throw problem('La génération utilise le GPU. Attendez sa fin.', 409);
+        if (runtime.active && !(await startsApart())) throw problem('La génération utilise le GPU. Attendez sa fin.', 409);
         if (saving || savingGeneration || pickingFile)
           throw problem('Choix de fichier ou enregistrement en cours.', 409);
         // The chat model takes the card: what the Studio left loaded in the generator leaves first.
-        // A remote one takes nothing of it.
-        if (chat.local) await runtime.yieldGpu();
+        // A remote one takes nothing of it. (Cartes graphiques) Nor one started on other cards during a creation: the
+        // generator is never told to let go of its models while it makes one.
+        if (chat.local && !runtime.active) await runtime.yieldGpu();
         await chat.start(config);
         return send(202, chat.status());
       }
