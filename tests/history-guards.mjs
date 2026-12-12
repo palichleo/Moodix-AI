@@ -85,19 +85,34 @@ test('a conversation deleted by hand goes to the bin, is listed there, given bac
   assert.equal((await call('history/erase', { id })).status, 400);
   assert.deepEqual(await (await call('history/erase', { id, confirm: true })).json(), { erased: true });
   await assert.rejects(readdir(join(historyDir, '.corbeille', id)), { code: 'ENOENT' });
-  // The journal: one line each, with who asked and the version, and never what it said.
+  // The journal: one line each, with who asked and the version, and never what it said. (0.6.871) Erased for good, its
+  // lines before go (its name was in each): only that it was erased stays, without its name.
   const said = await lines(journal);
   assert.deepEqual(
     said.map(({ event, id: which, reason, tab, messages, takes }) => [event, which, reason, tab, messages, takes]),
+    [['effacée', id, 'user', 'onglet-1', 4, 1]],
+  );
+  assert.ok(said.every(line => line.title === undefined && Number.isFinite(Date.parse(line.date)) && /^\d+\.\d+\.\d+$/.test(line.version)));
+  const text = await readFile(journal, 'utf8');
+  assert.equal(text.includes('Réponse 1') || text.includes('Mots secrets'), false, 'never its messages nor its name');
+});
+
+test('(0.6.871) the steps before an erasing are each said in the journal, with the name, until then', async t => {
+  const dataDir = await folder(t),
+    { call, journal } = await server(t, dataDir),
+    id = randomUUID();
+  await call('history/save', conversation(id, 2, 'Mots secrets'));
+  await call('history/delete', { id, confirm: true });
+  await call('history/restore', { id });
+  await call('history/delete', { id, confirm: true });
+  assert.deepEqual(
+    (await lines(journal)).map(({ event, title }) => [event, title]),
     [
-      ['corbeille', id, 'user', 'onglet-1', 4, 1],
-      ['restaurée', id, 'user', 'onglet-1', 4, 1],
-      ['corbeille', id, 'user', 'onglet-1', 4, 1],
-      ['effacée', id, 'user', 'onglet-1', 4, 1],
+      ['corbeille', 'Mots secrets 0'],
+      ['restaurée', 'Mots secrets 0'],
+      ['corbeille', 'Mots secrets 0'],
     ],
   );
-  assert.ok(said.every(line => line.title === 'Mots secrets 0' && Number.isFinite(Date.parse(line.date)) && /^\d+\.\d+\.\d+$/.test(line.version)));
-  assert.equal((await readFile(journal, 'utf8')).includes('Réponse 1'), false, 'never its messages');
 });
 
 test('« Supprimer l’historique » puts every conversation in the bin, each said; a restore never writes over one there', async t => {

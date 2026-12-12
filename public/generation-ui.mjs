@@ -989,7 +989,13 @@ export function setupGenerationUI({
             if (!output.gone && !output.removed) image({ record: response, index });
           finish({ record: response });
         } catch (error) {
-          if (!disposed) fail('Original indisponible : ' + error.message);
+          if (disposed) return;
+          // (0.6.871) In the bin of the takes, or erased for good: said as it is, as a file deleted by hand.
+          if (/^Cette prise /.test(error.message ?? '')) {
+            for (const target of tiles) if (target.open) target.open.disabled = true;
+            return fail(error.message);
+          }
+          fail('Original indisponible : ' + error.message);
         }
       },
       get finished() {

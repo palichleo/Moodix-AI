@@ -48,10 +48,11 @@ import { mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
-import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS } from './lib/history.mjs';
+import { AUTOMATIC_REASONS, History, MAX_CONVERSATION_MESSAGES, TRASH_DAYS, TRASH_DAYS_MS } from './lib/history.mjs';
 import { HistoryJournal } from './lib/history-journal.mjs';
 import { chooseLocalFile, isFileKind } from './lib/file-picker.mjs';
-import { Gallery } from './lib/gallery.mjs';
+import { ERASED_SAID, Gallery } from './lib/gallery.mjs';
+import { MediaEraser } from './lib/erase-media.mjs';
 import { Thumbnails, thumbnailColors } from './lib/thumbnails.mjs';
 import { ToolRuntime, chatImageUrls, collectToolCalls, firstWholeCall, unreadAnswer } from './lib/tool-runtime.mjs';
 import { roomSettings } from './public/room.mjs';
@@ -394,6 +395,9 @@ async function keptSecret(path) {
   await writeFile(path, bytes, { mode: 0o600 });
   return bytes;
 }
+
+/** (0.6.871) How often the bins are looked at while Moodix stays open (purgeBins). */
+const BINS_EVERY_MS = 6 * 60 * 60 * 1000;
 
 export async function createApplication({
   port = 8787,
@@ -749,12 +753,20 @@ export async function createApplication({
             const mediaType = run.mediaType || 'image';
             found.push({ take: output.take, id: run.id, index, conversationId: id, mediaType });
           });
+    // (0.6.871) And those of their bins: named by the model, they are still made from (their file is there).
+    for (const entry of await gallery.trashedTakes([...ids]).catch(() => []))
+      if (entry.record.provider === 'native')
+        for (const index of entry.indices) {
+          const take = entry.record.outputs[index]?.take;
+          if (Number.isInteger(take) && !found.some(item => item.take === take))
+            found.push({ take, id: entry.runId, index, conversationId: entry.conversationId, mediaType: entry.record.mediaType || 'image' });
+        }
     return found.sort((a, b) => a.take - b.take);
   }
   /** The sources of a call named by their number, `{ take: 12 }`, made the take they stand for. */
   async function withTakes(text, conversationId, project) {
     // (lib/takes.mjs: what else a source says stays, the `frame` of a video take among it.)
-    return takesToOutputs(text, () => projectTakes(conversationId, project), conversationId);
+    return takesToOutputs(text, () => projectTakes(conversationId, project), conversationId, () => takes.erased(project));
   }
   /**
    * Conversations that go to another project (moved, or their project deleted): their takes take
@@ -780,6 +792,72 @@ export async function createApplication({
   // Small pictures of the creations, made by the page and kept here (lib/thumbnails.mjs).
   const thumbnails = await new Thumbnails(join(dataDir, 'thumbnails')).load();
   const resources = new Resources(join(dataDir, 'resources'));
+  /**
+   * (0.6.871) Erased for good, a conversation or a take of the bin leaves nothing (Léo, 12/12: « Il faut pas une seule
+   * trace de ce qui a été supprimé »): its files in the folder of the outputs and what the engine kept of them
+   * (lib/erase-media.mjs), the numbers of its takes kept alone (lib/takes.mjs), the references drawn from its videos,
+   * its thumbnails and films, what this session read of them. `generating` and `forgetReadings` are given below, once
+   * the engine and the films exist.
+   */
+  let generating = () => false,
+    forgetReadings = async () => {};
+  const eraser = new MediaEraser({ outputDir, dataDir, cited: () => gallery.citedSources(), busy: () => generating() });
+  /** What goes with `outputs` ({ record, runId, index, output }) of conversation `conversationId`, in `project`. */
+  async function eraseAround(conversationId, project, outputs) {
+    await takes
+      .erase(project, outputs.map(({ output }) => output.take).filter(Number.isInteger))
+      .catch(error => console.error('Numéros de prise effacés :', error.message));
+    // (D3) The pictures taken from them for the references of the project (« Première image · PRISE 12 »).
+    const origins = outputs.map(({ runId, index }) => `take/${conversationId}/${runId}/${index}/`);
+    for (const record of await resources.list().catch(() => []))
+      if (typeof record.origin === 'string' && origins.some(origin => record.origin.startsWith(origin)))
+        await resources.remove(record.id).catch(error => console.error('Référence non effacée :', error.message));
+    for (const { runId, index } of outputs) {
+      await forgetReadings(conversationId, runId, index).catch(() => {});
+      await thumbnails.forget(conversationId, runId, index).catch(() => {});
+    }
+  }
+  /** The outputs of `records` that a take still is: { record, runId, index, output }. */
+  const takesOf = records =>
+    records.flatMap(record =>
+      record.outputs.flatMap((output, index) => (output.removed ? [] : [{ record, runId: record.id, index, output }])),
+    );
+  /** The files of `outputs` to erase: those of the engine only, never of an earlier ComfyUI. */
+  const filesOf = outputs => outputs.filter(({ record }) => record.provider === 'native').map(({ output }) => output.source);
+  /** A conversation of the bin erased for good, with all of it. */
+  async function eraseConversation(id, { tab = '', reason = 'user', event = 'effacée' } = {}) {
+    const { records } = await gallery.takesIn(join(history.trashDirectory, id), id).catch(() => ({ records: [] })),
+      outputs = takesOf(records);
+    // Kept to erase before the conversation leaves: a stop in between leaves them to the next pass.
+    await eraser.forget(filesOf(outputs));
+    const erased = await history.erase(id, { tab, reason, event });
+    if (erased.erased) {
+      await eraseAround(id, erased.projectId ?? 'inbox', outputs);
+      await forgetReadings(id).catch(() => {});
+      await thumbnails.forget(id).catch(() => {});
+    }
+    await eraser.drain().catch(error => console.error('Effacement des fichiers :', error.message));
+    return erased;
+  }
+  /** A take of the bin of the takes erased for good. */
+  async function eraseTake(conversationId, entryId) {
+    const entry = await gallery.trashedTake(conversationId, entryId),
+      outputs = takesOf([entry.record]);
+    await eraser.forget(filesOf(outputs));
+    const dropped = await gallery.dropTake(conversationId, entryId);
+    if (dropped) await eraseAround(conversationId, entry.project, outputs);
+    await eraser.drain().catch(error => console.error('Effacement des fichiers :', error.message));
+    return { erased: Boolean(dropped) };
+  }
+  /** (0.6.871) What waited 30 days in the bins (conversations and takes) erased for good; then what was held before. */
+  async function purgeBins({ now = Date.now() } = {}) {
+    for (const id of await history.expired({ now }).catch(error => (console.error(error), [])))
+      await eraseConversation(id, { reason: 'trente-jours', event: 'purgée' }).catch(error => console.error(error));
+    for (const entry of await gallery.trashedTakes().catch(error => (console.error(error), [])))
+      if (now - Date.parse(entry.deletedAt) > TRASH_DAYS_MS)
+        await eraseTake(entry.conversationId, entry.id).catch(error => console.error(error));
+    await eraser.drain().catch(error => console.error('Effacement des fichiers :', error.message));
+  }
   // The secret of the media addresses (their `?key=`): kept in the data folder, the same from one
   // launch to the next (0.5.128). A page left open through a restart takes the new key of the page
   // by itself (public/app.js) and goes on showing and playing what it shows.
@@ -825,9 +903,9 @@ export async function createApplication({
   await history
     .pruneUnsaved([pendingSession?.conversationId, pendingSession?.aside?.conversationId])
     .catch(error => console.error(error));
-  // What waited 30 days in the bin of the history goes for good, its thumbnails with it (0.6.103).
-  for (const id of await history.purgeTrash().catch(error => (console.error(error), [])))
-    await thumbnails.forget(id).catch(() => {});
+  // What waited 30 days in the bin of the history goes for good, its thumbnails with it (0.6.103). (0.6.871) Its media
+  // with it, and the takes of the bin as long there; what Windows held at the last pass goes now.
+  await purgeBins();
   // (0.6.442) The bobines set aside as long go too, at the same moment (lib/montages.mjs).
   await montages.purgeTrash().catch(error => console.error(error));
   // (0.6.517) Then the sounds brought from the computer that no bobine has named for a week (lib/montage-sounds.mjs).
@@ -899,9 +977,12 @@ export async function createApplication({
         return resources.media(ref.resource_id, 'original');
       }
       // Made in another conversation of the project (the Sortie of the Studio is the project's).
+      // (0.6.871) A take of the bin too: its file is still there.
       const record = await gallery.get(ref.output_conversation ?? conversationId, ref.output_id, {
         includeImages: false,
+        trashed: true,
       });
+      if (record.outputs[ref.output_index ?? 0]?.removed) throw problem(ERASED_SAID, 404);
       if (record.provider !== 'native' || !record.outputs[ref.output_index ?? 0]?.source)
         throw problem('Le fichier original de ce résultat est indisponible.');
       const output = record.outputs[ref.output_index ?? 0];
@@ -1273,6 +1354,14 @@ export async function createApplication({
    */
   const filmsDone = start =>
     Promise.allSettled([...filmsRead].filter(([key]) => key.startsWith(start)).map(([, reading]) => reading));
+  // (0.6.871) What an erasing for good waits for, and forgets of this session (eraseAround).
+  generating = () => runtime.active || exporting > 0 || generation.worker.status?.().busy === true;
+  forgetReadings = async (conversationId, runId = null, index = null) => {
+    const start = conversationId + '.' + (runId ? runId + '.' : ''),
+      ours = key => (index === null ? key.startsWith(start) : key === start + index);
+    await Promise.allSettled([...filmsRead].filter(([key]) => ours(key)).map(([, reading]) => reading));
+    for (const key of [...waves.keys()]) if (ours(key)) waves.delete(key);
+  };
   /** The creation the cover of a conversation shows: its thumbnail when there is one, else the image itself. */
   const coverOf = conversationId =>
     history.preview(conversationId, async runId => {
@@ -1655,7 +1744,7 @@ export async function createApplication({
         : null;
     // Not saved yet, the conversation is in the project the page names (its takes are numbered there).
     if (conversationId) namedProjects.set(conversationId, project);
-    const runs = conversationId ? (await gallery.list(conversationId, { includeImages: false })).runs : [];
+    const runs = conversationId ? (await gallery.list(conversationId, { includeImages: false, trashed: true })).runs : [];
     if (wording === CAPABLE) {
       // A capable model: at the end of the user's last message, after the consigne, the tools and
       // the history its provider keeps in cache. In the consigne, each project changed the start
@@ -2485,7 +2574,15 @@ export async function createApplication({
           result.runs = result.runs.map(run => galleryView(marked(run, read)));
           return send(200, result);
         }
-        const record = await gallery.get(conversationId, runId, { includeImages: index === undefined });
+        let record;
+        try {
+          record = await gallery.get(conversationId, runId, { includeImages: index === undefined });
+        } catch (error) {
+          if (error.status !== 404 || index !== undefined) throw error;
+          // (0.6.871) Its run gone whole: in the bin of the takes, or erased for good; said so in its card of the Chat.
+          const found = await gallery.get(conversationId, runId, { includeImages: false, trashed: true }).catch(failure => failure);
+          throw found instanceof Error ? found : problem('Cette prise est dans la corbeille.', 404);
+        }
         if (res.destroyed) return;
         // (0.6.583) Its file deleted by hand: the card of its message says so (public/generation-ui.mjs).
         if (index === undefined) return send(200, galleryView(marked(record, await presence())));
@@ -2498,8 +2595,22 @@ export async function createApplication({
       if (req.method === 'GET' && path === '/api/projects') return send(200, { projects: await projects.list() });
       // The bin of the history (0.6.103), Paramètres › Application: what waits there, 30 days at most.
       // (With the history off too: what it holds is on the disk.)
-      if (req.method === 'GET' && path === '/api/history/trash')
-        return send(200, { conversations: (await history.trash()).filter(item => item.saved), days: TRASH_DAYS });
+      // (0.6.871) With the takes deleted alone, each under its number and the name of its conversation.
+      if (req.method === 'GET' && path === '/api/history/trash') {
+        const titles = new Map(
+          (await history.summaries().catch(() => ({ conversations: [] }))).conversations.map(item => [item.id, item.title]),
+        );
+        const binned = (await gallery.trashedTakes()).map(entry => ({
+          id: entry.id,
+          conversationId: entry.conversationId,
+          from: entry.conversationId === STUDIO_ID ? 'Studio' : (titles.get(entry.conversationId) ?? ''),
+          takes: entry.indices.map(index => entry.record.outputs[index]?.take).filter(Number.isInteger),
+          mediaType: entry.record.mediaType || 'image',
+          workflowName: entry.record.workflowName,
+          deletedAt: entry.deletedAt,
+        }));
+        return send(200, { conversations: (await history.trash()).filter(item => item.saved), takes: binned, days: TRASH_DAYS });
+      }
       if (req.method === 'GET' && (path === '/api/history' || path.startsWith('/api/history/'))) {
         if (!preferences.saveHistory) throw problem('L’historique est désactivé.', 403);
         if (path === '/api/history') {
@@ -3414,16 +3525,19 @@ export async function createApplication({
         if (applyingUpdate || closing || relaunching) throw problem('L’application est occupée.', 409);
         return send(200, await maquette.scene(body));
       }
-      // A creation leaves the Studio of its conversation (or the former Studio); its file stays in output.
+      // A creation leaves the Studio of its conversation (or the former Studio); its file stays in output. (0.6.871) To
+      // the bin of the takes, 30 days (Paramètres › Application › Corbeille), under its number: given back from there,
+      // or erased for good with its file. Not on the disk (the history off): forgotten, as before.
       if (path === '/api/studio/delete') {
         if (runtime.active || clearingHistory || persistingGallery) throw problem('Une opération est en cours.', 409);
         const owner = body.conversationId ?? STUDIO_ID;
-        await gallery.remove(owner, body.id, body.outputIndex);
+        const binned = await gallery.trashTake(owner, body.id, body.outputIndex, { project: await projectFor(owner) });
+        if (!binned) await gallery.remove(owner, body.id, body.outputIndex);
         // Its thumbnail goes with it (it would stay the cover of its conversation). (0.6.463) Its film too, once
         // read if it was being read.
         await filmsDone(`${owner}.${body.id}.`);
         await thumbnails.forget(owner, body.id, body.outputIndex).catch(() => {});
-        return send(200, { removed: body.id });
+        return send(200, { removed: body.id, binned: Boolean(binned) });
       }
       // « Enregistrer » of the Studio: the settings of a model as the Studio has them, kept apart
       // from its workflow (Paramètres › Modèles is never touched), given back when it is chosen.
@@ -3686,7 +3800,8 @@ export async function createApplication({
           throw problem('Attendez la fin de l’opération en cours.', 409);
         persistingGallery = true;
         try {
-          const record = await gallery.get(body.conversationId, body.id);
+          // (0.6.871) A take of the bin read by the model: its copy kept for the session, its record untouched (put).
+          const record = await gallery.get(body.conversationId, body.id, { trashed: path === '/api/gallery/analysis' });
           if (path === '/api/gallery/review') {
             if (
               typeof body.text !== 'string' ||
@@ -3731,7 +3846,16 @@ export async function createApplication({
                   },
             );
           }
-          return send(200, await gallery.put(record, { persist: preferences.saveHistory }));
+          // (0.6.871) The takes of the bin among them: their copies kept for the session only, nothing written of them.
+          const binned = record.outputs.map(output =>
+            output.trashed ? { analysisDataUrl: output.analysisDataUrl, analysisFrames: output.analysisFrames } : null,
+          );
+          if (!binned.some(Boolean)) return send(200, await gallery.put(record, { persist: preferences.saveHistory }));
+          const live = record.outputs.some(output => !output.trashed && !output.removed);
+          record.outputs = record.outputs.map(output => (output.trashed ? { removed: true } : output));
+          const saved = live ? await gallery.put(record, { persist: preferences.saveHistory }) : null;
+          gallery.keepCopies(body.conversationId, body.id, binned);
+          return send(200, saved ?? (await gallery.get(body.conversationId, body.id, { trashed: true })));
         } finally {
           persistingGallery = false;
         }
@@ -3863,10 +3987,26 @@ export async function createApplication({
         if (clearingHistory || disablingHistory) throw problem('Attendez la fin de l’opération en cours.', 409);
         clearingHistory = true;
         try {
-          const erased = await history.erase(body.id, { tab });
-          await filmsDone(`${body.id}.`);
-          await thumbnails.forget(body.id);
+          // (0.6.871) With its media and all that was kept of them (eraseConversation).
+          const erased = await eraseConversation(body.id, { tab });
           return send(200, { erased: erased.erased === true });
+        } finally {
+          clearingHistory = false;
+        }
+      }
+      // (0.6.871) A take of the bin of the takes: given back in its run, or erased for good with its file.
+      if (path === '/api/takes/restore' || path === '/api/takes/erase') {
+        if (path === '/api/takes/erase' && body?.confirm !== true) throw problem('Confirmez l’effacement définitif de la prise.');
+        if (clearingHistory || disablingHistory || persistingGallery) throw problem('Attendez la fin de l’opération en cours.', 409);
+        clearingHistory = true;
+        try {
+          if (path === '/api/takes/erase') return send(200, await eraseTake(body?.conversationId, body?.id));
+          const entry = await gallery.trashedTake(body?.conversationId, body?.id),
+            project = await projectFor(entry.conversationId);
+          // Its conversation went to another project meanwhile: the numbers that follow there, as a move gives them.
+          const numbers = project === entry.project ? null : await takes.next(project, entry.indices.length);
+          const restored = await gallery.restoreTake(entry.conversationId, entry.id, { numbers });
+          return send(200, { restored: entry.id, record: galleryView(restored) });
         } finally {
           clearingHistory = false;
         }
@@ -4255,7 +4395,11 @@ export async function createApplication({
               several = null;
             try {
               if (args?.takes !== undefined) {
-                const named = takesToRead(args, (await gallery.list(body.conversationId, { includeImages: false })).runs);
+                const named = takesToRead(
+                  args,
+                  (await gallery.list(body.conversationId, { includeImages: false, trashed: true })).runs,
+                  await takes.erased(await projectFor(body.conversationId)),
+                );
                 if (named.length > 1) several = named;
                 else args = { run_id: named[0].runId, output_index: named[0].outputIndex };
               }
@@ -4683,9 +4827,27 @@ export async function createApplication({
     }, controlTimeoutMs);
     controlTimer.unref();
   }
+  // (0.6.871) The bins looked at every six hours while Moodix stays open, not only at its launch; never under a creation,
+  // an answer or another operation on the history: ten minutes later then.
+  let binsTimer = null;
+  const binsPass = () => {
+    binsTimer = null;
+    if (closing || leaving) return;
+    const busy = generating() || chat.busy || clearingHistory || disablingHistory || persistingGallery;
+    if (busy) return void (binsTimer = setTimeout(binsPass, 10 * 60 * 1000).unref());
+    clearingHistory = true;
+    void purgeBins()
+      .catch(error => console.error('Corbeille :', error.message))
+      .finally(() => {
+        clearingHistory = false;
+        if (!closing && !leaving) binsTimer = setTimeout(binsPass, BINS_EVERY_MS).unref();
+      });
+  };
+  binsTimer = setTimeout(binsPass, BINS_EVERY_MS).unref();
   function closeApplication() {
     return (closing ||= (async () => {
       clearTimeout(controlTimer);
+      clearTimeout(binsTimer);
       const serverClosed = new Promise(done => server.close(done));
       updateController.abort();
       // (0.6.391) Each step, whatever the one before did: the first that failed left the rest undone, the

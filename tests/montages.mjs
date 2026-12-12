@@ -651,7 +651,7 @@ test('a bobine set aside comes back as it was; after 30 days in the corbeille it
   assert.deepEqual(await left('inbox'), names.inbox.slice(1));
   // At launch, right after the bin of the history; and its way back, beside « Supprimer la bobine ».
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-    history = server.indexOf('await history.purgeTrash()'),
+    history = server.indexOf('await purgeBins();'),
     purge = server.indexOf('await montages.purgeTrash()');
   assert.ok(history > 0 && purge > history && purge - history < 300);
   assert.match(server, /path === '\/api\/montages\/restore'/);
