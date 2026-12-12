@@ -127,6 +127,8 @@ const staticFiles = new Map([
   ['/unexpected-errors.mjs', ['unexpected-errors.mjs', 'text/javascript; charset=utf-8']],
   ['/moodix.css', ['moodix.css', 'text/css; charset=utf-8']],
   ['/distribution.css', ['distribution.css', 'text/css; charset=utf-8']],
+  // (0.6.875) « Scope »: the modernised look, a layer over moodix.css (see the head of the file).
+  ['/scope.css', ['scope.css', 'text/css; charset=utf-8']],
   ['/distribution.mjs', ['distribution.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.723) The line « Voix » of the sheet of a character.
   ['/cast-voice.mjs', ['cast-voice.mjs', 'text/javascript; charset=utf-8']],

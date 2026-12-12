@@ -2972,14 +2972,15 @@ try {
       everything = [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']].join('|');
     let panelTotal = '';
     await run(
-      'Archives : le panneau des filtres, à 20 px des bords, la planche à 32 px',
+      // (0.6.875, « Scope ») Against the edge of the window, down to its bottom: a line at its right, no margin around.
+      'Archives : le panneau des filtres, au bord et jusqu’en bas, la planche à 32 px',
       () => js(`${sheet}.scrollTop = 0`).then(() => true),
       async () => {
         const seen = await seePanel(),
           wanted = [];
         panelTotal = seen.total;
-        if (seen.place.join() !== `20,${seen.width},20,32`) wanted.push('sa place : ' + seen.place.join(', '));
-        if (seen.radius !== '0px') wanted.push('ses coins : ' + seen.radius);
+        if (seen.place.join() !== `0,${seen.width},0,32`) wanted.push('sa place : ' + seen.place.join(', '));
+        if (seen.radius !== '2px') wanted.push('ses coins : ' + seen.radius);
         if (seen.ticked.join('|') !== everything || !seen.reset)
           wanted.push('« Tout » partout : ' + JSON.stringify(seen));
         if (!/^\d+$/.test(seen.dislikes ?? '')) wanted.push('le nombre de « Je n’aime pas » : ' + seen.dislikes);
@@ -3280,7 +3281,8 @@ try {
         const wanted = [];
         if (!seen.focus || !seen.ring) return false;
         if (seen.inner !== 'none,none,0px') wanted.push('un contour dans le champ : ' + seen.inner);
-        if (seen.outer !== 'solid,2px,6px') wanted.push('le contour du champ : ' + seen.outer);
+        // (0.6.875) The one radius of the page, 2 px.
+        if (seen.outer !== 'solid,2px,2px') wanted.push('le contour du champ : ' + seen.outer);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -4556,7 +4558,11 @@ try {
         return {
           frame: [style(frame).backgroundColor, style(frame).outlineStyle, style(frame).outlineWidth, style(frame).outlineColor,
             style(frame).outlineOffset, style(frame).borderRadius].join(' | '),
-          layer: [style(layer).backgroundColor, style(layer).backgroundImage, style(layer).borderTopWidth].join(' | '),
+          layer: [style(layer).backgroundColor, style(layer).borderTopWidth].join(' | '),
+          // (0.6.875) The four marks at the middle of its sides and the faint glow of the empty frame: on the fill of
+          // the frame of the Studio, on the blank of the bobine, the very same.
+          marks: style(frame.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-frame-fill')}) ?? frame).backgroundImage +
+            ' @ ' + style(frame.querySelector(${JSON.stringify(reel ? ':scope > .montage-blank' : ':scope > .studio-frame-fill')}) ?? frame).backgroundPosition,
           glyph: [...layer.querySelectorAll('svg')].some(seen),
           words: words.textContent,
           writing: [style(words).fontFamily, style(words).fontSize, style(words).fontWeight, style(words).letterSpacing,
@@ -4647,7 +4653,10 @@ try {
           differ('le cadre', studio.frame, reel.frame);
           differ('la scène autour', studio.scene, reel.scene);
           differ('l’écriture du milieu', studio.writing, reel.writing);
-          if (!/^rgba\(0, 0, 0, 0\) \| none \| 0px$/.test(reel.layer)) found.push('un voile sur le cadre de la bobine : ' + reel.layer);
+          if (!/^rgba\(0, 0, 0, 0\) \| 0px$/.test(reel.layer)) found.push('un voile sur le cadre de la bobine : ' + reel.layer);
+          differ('les repères du cadre', studio.marks, reel.marks);
+          if ((studio.marks.match(/linear-gradient/g) ?? []).length !== 4 || !/radial-gradient/.test(studio.marks))
+            found.push('le cadre vide sans ses quatre repères et sa lueur : ' + studio.marks);
           if (reel.glyph) found.push('l’Éclipse reste au milieu de la bobine vide');
           if (!/^\d+:\d+ · \d+ × \d+$/.test(studio.words)) found.push('le Studio vide dit « ' + studio.words + ' »');
           if (reel.words !== sized) found.push('la bobine vide dit « ' + reel.words + ' » (attendu : « ' + sized + ' »)');
@@ -5245,16 +5254,18 @@ try {
    * of « Le moteur démarre… » was 23 px taller than once the engine was ready.
    */
   /**
-   * (0.6.602, l'atelier, étape 2) The pill of the conversation at the top left of the Studio and of the Archives (not in
-   * the Chat), the dictation beside it; its click opens the small window over the page, whole in the window at the four
+   * (0.6.602, l'atelier, étape 2) The pill of the conversation in the bar of the Studio and of the Archives (not in the
+   * Chat), the dictation beside it; (0.6.875, « Scope ») at the right of the three places, before the model; its click opens the small window over the page, whole in the window at the four
    * sizes, its head (name, « Ouvrir dans Chat », « Réduire »), its input that follows what is looked at; Échap folds it.
    */
   /**
-   * (0.6.640) The dark glass of the Chat (claude_design/chat-contraste-plan.md), in the rooms Salle, Lavande and
-   * Velours: each surface the ground of its room halved at 45 % (the bubble of the user, the glass of its room at
-   * 80 %, at 55 %), a blur of 15 px, an ivory edge at 10 %; the small lines in the secondary grey of the room; Envoyer
-   * in ivory at 14 % when there is something to send, as before when there is nothing. The conversation of the clips,
-   * then the welcome. The small window of the Studio is checked in its own steps (conversationCorner).
+   * (0.6.640) The dark glass of the Chat, then (0.6.875, « Scope », his word of 12/12: « ça me plaît beaucoup ») no glass
+   * at all: in the rooms Salle, Lavande and Velours, the conversation is laid on the room. The box where one writes
+   * and a recent conversation are a white veil of 4 %, the bubble of the user one of 7 %, a take of an answer is bare
+   * with a line under it, the pill of the engine is bare; nothing is blurred; the small lines in the secondary grey of
+   * the room; Envoyer in the full ivory of « Créer » when there is something to send, as before when there is nothing.
+   * The conversation of the clips, then the welcome. The small window of the Studio is checked in its own steps
+   * (conversationCorner).
    */
   const GLASS_LOOK = surfaces => `(() => {
     const root = getComputedStyle(document.documentElement), found = [];
@@ -5262,8 +5273,7 @@ try {
       const value = root.getPropertyValue(name).trim().slice(1);
       return [0, 2, 4].map(at => parseInt(value.slice(at, at + 2), 16));
     };
-    const ground = hex('--room-bg'), grey = hex('--grey-1'),
-      glass = root.getPropertyValue('--room-glass').split(',').map(Number);
+    const grey = hex('--grey-1');
     // A colour as the browser gives it: rgb(), rgba() or color(srgb …) (what color-mix leaves).
     const colour = text => {
       const legacy = text.match(/^rgba?\\(([^)]*)\\)$/), srgb = text.match(/^color\\(srgb ([^)]*)\\)$/);
@@ -5276,9 +5286,12 @@ try {
       const c = colour(text);
       return Boolean(c) && rgb.every((value, at) => Math.abs(c[at] - value) <= 0.6) && Math.abs(c[3] - alpha) <= 0.01;
     };
+    // (0.6.875, « Scope ») No glass any more: a field is a white veil of 4 %, a key one of 7 % (they take the tint of
+    // the room), the rest is bare on the room; nothing is blurred.
     const wanted = {
-      glass: [ground.map(value => value * 0.5), 0.45],
-      bubble: [glass.map(value => value * 0.8), 0.55],
+      field: [[255, 255, 255], 0.04],
+      key: [[255, 255, 255], 0.07],
+      bare: [[0, 0, 0], 0],
     };
     for (const [label, selector, kinds] of ${JSON.stringify(surfaces)}) {
       const element = document.querySelector(selector);
@@ -5289,13 +5302,12 @@ try {
       const style = getComputedStyle(element), said = what => found.push(label + ' : ' + what);
       for (const kind of kinds) {
         if (kind in wanted && !near(style.backgroundColor, ...wanted[kind])) said('fond ' + style.backgroundColor);
-        if (kind === 'blur' && style.backdropFilter !== 'blur(15px)') said('flou ' + style.backdropFilter);
-        if (kind === 'line' && !/rgba\\(238, 232, 222, 0\\.1\\) 0px 0px 0px 1px inset/.test(style.boxShadow))
-          said('liseré ' + style.boxShadow);
-        // (At 17 % while one writes in it, as before.)
-        const edge = element.matches(':focus-within') ? 0.17 : 0.1;
-        if (kind === 'border' && !near(style.borderTopColor, [238, 232, 222], edge))
-          said('filet ' + style.borderTopColor);
+        if (kind === 'flat' && style.backdropFilter !== 'none') said('flou ' + style.backdropFilter);
+        // (A take of an answer: a line under it, nothing around.)
+        if (kind === 'line' && !/^rgba\\(255, 255, 255, 0\\.075\\) 0px -1px 0px 0px inset$/.test(style.boxShadow))
+          said('filet ' + style.boxShadow);
+        if (kind === 'edgeless' && style.borderTopWidth !== '0px' && !near(style.borderTopColor, [0, 0, 0], 0))
+          said('trait ' + style.borderTopWidth + ' ' + style.borderTopColor);
         if (kind === 'grey' && !near(style.color, grey, 1)) said('gris ' + style.color);
       }
     }
@@ -5316,26 +5328,26 @@ try {
     for (const what of wrong) problems.push([step, 'état', what]);
     return wrong.length === 0;
   };
-  const CAPSULE_GLASS = ['La pastille du moteur', '.top-capsule', ['glass', 'blur', 'line']];
+  const CAPSULE_GLASS = ['La pastille du moteur', '.top-capsule', ['bare', 'flat']];
   async function chatGlass() {
-    const box = ['La saisie', '#chat-form.composer', ['glass', 'blur', 'border']];
+    const box = ['La saisie', '#chat-form.composer', ['field', 'flat', 'edgeless']];
     await run(
-      'Verre sombre : la conversation en Salle, Lavande et Velours (0.6.640)',
+      'Chat : la conversation en Salle, Lavande et Velours, posée sur la salle (0.6.875)',
       () => js(`document.body.dataset.view === 'chat' && document.querySelector('#messages .message.user') !== null`),
       () =>
         inRooms([
           box,
           CAPSULE_GLASS,
-          ['La bulle', '#messages .message.user .message-body', ['bubble', 'blur', 'line']],
-          ['Une carte de prise', '#messages .generation-card.is-receipt', ['glass', 'blur', 'line']],
+          ['La bulle', '#messages .message.user .message-body', ['key', 'flat', 'edgeless']],
+          ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
           ['« Space » du fil', '#thread .thread-project', ['grey']],
           ['Le chevron du modèle', '#chat-form #model-choice .model-choice-chevron', ['grey']],
         ]),
     );
-    // Envoyer: lit, ivory at 14 % and an ivory arrow; dimmed, as before. (Whether this copy lets a message go or not,
-    // the button is lit and dimmed here, then given back as it was.)
+    // (0.6.875) Envoyer: lit, the full ivory of « Créer » and a dark arrow; dimmed, as before. (Whether this copy lets a
+    // message go or not, the button is lit and dimmed here, then given back as it was.)
     await run(
-      'Verre sombre : Envoyer plein puis vide (0.6.640)',
+      'Chat : Envoyer plein puis vide (0.6.875)',
       () => js(`Boolean(document.getElementById('send'))`),
       () =>
         js(`(() => {
@@ -5345,30 +5357,29 @@ try {
             eased = send.style.transition;
           send.style.transition = 'none';
           send.disabled = false;
-          const lit = [look().backgroundColor, look().color].join(' '), hovered = send.matches(':hover');
+          const lit = [look().backgroundColor, look().color].join(' ');
           send.disabled = true;
           const dimmed = look().backgroundColor;
           send.disabled = was;
           send.style.transition = eased;
-          return lit === (hovered ? 'rgba(238, 232, 222, 0.2)' : 'rgba(238, 232, 222, 0.14)') + ' rgb(238, 232, 222)' &&
-            dimmed === 'rgba(238, 232, 222, 0.05)';
+          return lit === 'rgb(238, 232, 222) rgb(17, 17, 15)' && dimmed === 'rgba(238, 232, 222, 0.05)';
         })()`),
     );
     const film = '#prompt-icon:not([hidden]) > :is(.pi-film, .pi-picture)';
     await run(
-      'Verre sombre : l’accueil en Salle, Lavande et Velours (0.6.640)',
+      'Chat : l’accueil en Salle, Lavande et Velours, posé sur la salle (0.6.875)',
       () => fromMenu('#thread-conversation', '.thread-action'),
       async () => {
         const recent = () => js(`document.querySelectorAll('#resume-list .resume-item').length > 0`);
         if (!(await until(recent, 3000))) return false;
         // (The icon under the box changes with the example: its box is looked at when the film or the image shows.)
         const icon = (await js(`Boolean(document.querySelector(${JSON.stringify(film)}))`))
-          ? [['La boîte de l’icône', film, ['glass', 'blur']]]
+          ? [['La boîte de l’icône', film, ['bare', 'flat']]]
           : [];
         return inRooms([
           box,
           CAPSULE_GLASS,
-          ['Une conversation récente', '#resume-list .resume-item', ['glass', 'blur', 'border']],
+          ['Une conversation récente', '#resume-list .resume-item', ['field', 'flat', 'edgeless']],
           ['L’heure d’une récente', '#resume-list .resume-date', ['grey']],
           ...icon,
         ]);
@@ -5398,9 +5409,11 @@ try {
         middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
         style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
       let wrong = '';
-      if (a.left > 110 || b.left < a.right) wrong = 'la pastille n’est pas en haut à gauche';
-      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1 || b.right >= places.left)
-        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, face au modèle';
+      // (0.6.875, « Scope ») At the right of the three places, before the model: all that is of Moodix AI in one place.
+      if (a.left < places.right || b.left < a.right || b.right > capsule.left + 0.5)
+        wrong = 'la pastille n’est pas à droite des lieux, avant le modèle';
+      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1)
+        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, à côté du modèle';
       else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
         wrong = 'le champ de l’arrangeur est encore dans le fil';
       else if (Math.round(a.height) !== 36 || Math.round(b.height) !== 36) wrong = 'la pastille ou la dictée ne fait pas 36 px';
@@ -5459,7 +5472,8 @@ try {
             // The Archives under the bar: their panel of filters where the head was, whole in the page.
             const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
               return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
-            if (filters[0] < 72 || filters[0] > 100 || filters[1] < 0)
+            // (0.6.875) From the bar of 44 px down to the bottom of the window.
+            if (filters[0] < 40 || filters[0] > 60 || filters[1] < 0)
               wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
           }
         await js(`(() => { const root = document.documentElement;
@@ -5545,8 +5559,11 @@ try {
       async () => {
         const said = await js(`(async () => {
           const look = selector => getComputedStyle(document.querySelector(selector)), wrong = [],
-            panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled;
-          if (panel.backgroundColor !== 'rgba(16, 15, 20, 0.84)' || panel.backdropFilter !== 'blur(18px)')
+            panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled,
+            // (0.6.875) Opaque, the colour of a menu of the room in hand, nothing blurred under it.
+            hex = getComputedStyle(document.documentElement).getPropertyValue('--room-menu').trim().slice(1),
+            menu = 'rgb(' + [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ') + ')';
+          if (panel.backgroundColor !== menu || panel.backdropFilter !== 'none')
             wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
           if (look('#chat-form.composer').backgroundColor !== 'rgba(11, 10, 14, 0.7)')
             wrong.push('saisie : ' + look('#chat-form.composer').backgroundColor);
@@ -6040,7 +6057,9 @@ try {
     })()`;
     let studioCorner = null;
     await run(
-      'Archives : la prise regardée dans le Studio suit sous son voile, « Que voulez-vous faire ? », la lumière neutre',
+      // (0.6.875, his word of 12/12: « le fond disparaît quand on va dans Archives, c'est un bug ») The light of the room
+      // stays in the Archives: the one of the last take, or the irisée when it is chosen; no neutral halo of their own.
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Que voulez-vous faire ? », la lumière de la salle',
       async () => {
         studioCorner = await js(CORNER);
         if (!(await click('#library-open'))) return false;
@@ -6055,11 +6074,12 @@ try {
                 root = document.documentElement,
                 before = root.dataset.lighting;
               root.dataset.lighting = 'irisee';
-              const iris = shown('.room-iris');
-              root.dataset.lighting = before;
+              const iris = shown('.room-iris') && !shown('.room-veil') && !shown('.room-glow');
+              root.dataset.lighting = 'prise';
+              const take = shown('.room-veil') && shown('.room-glow') && !shown('.room-iris');
+              if (before === undefined) delete root.dataset.lighting; else root.dataset.lighting = before;
               return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Que voulez-vous faire ?'
-                && ['.room-veil', '.room-glow', '.room-halos', '.room-reel', '.room-iris', '.room-vignette'].every(item => !shown(item))
-                && !iris && shown('.room-archives') && shown('.room-grain');
+                && iris && take && shown('.room-vignette') && !shown('.room-reel') && !shown('.room-archives') && shown('.room-grain');
             })()`),
           1500,
         );
@@ -8731,14 +8751,18 @@ try {
   // (0.6.162) What is asked to Moodix AI. (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio ») Asked in the
   // conversation, its small window: the fil is the project, the bobine, what is said, Annuler and Rétablir, no field nor
   // Éclipse; Annuler and Rétablir at the right end of the row, at the right edge of the blocks.
-  await run('Bobine : le fil, sans champ de l’arrangeur ni Éclipse', async () => true, () =>
+  // (0.6.875, « Scope ») The fil is in the bar of the top: the bobine, « Annuler » and « Rétablir » after the project, in
+  // the row of the three places and never under them.
+  await run('Bobine : le fil dans la barre, sans champ de l’arrangeur ni Éclipse', async () => true, () =>
     js(`(() => {
       const fil = document.getElementById('bobine-fil'), steps = [...(fil?.querySelectorAll('.bobine-step') ?? [])],
-        blocks = document.querySelector('#bobine-view .montage-timeline')?.getBoundingClientRect();
-      if (!fil || steps.length !== 2 || !blocks) return false;
-      const last = steps[1].getBoundingClientRect();
+        bar = document.getElementById('top')?.getBoundingClientRect(),
+        places = document.querySelector('.top-places')?.getBoundingClientRect();
+      if (!fil || steps.length !== 2 || !bar || !places) return false;
+      const boxes = steps.map(step => step.getBoundingClientRect());
       return !fil.querySelector('.bobine-ask-field, textarea, .bobine-write') && !document.querySelector('[placeholder^="Demandez un film"]') &&
-        Math.abs(last.right - blocks.right) <= 2 && steps.every(step => step.getAttribute('aria-label'));
+        boxes.every(box => box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5 && box.right <= places.left) &&
+        boxes[0].right <= boxes[1].left + 0.5 && steps.every(step => step.getAttribute('aria-label'));
     })()`));
   // (0.6.210, LOTS.md, lot 13) A take to create, laid by a click in the void of the track « Vidéo ». (0.6.600, lot 4) Set
   // in the panel of creation at once, its link at the left of the line of the model (« ↳ Début de la bobine »), the bobine

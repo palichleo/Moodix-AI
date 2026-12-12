@@ -1,0 +1,516 @@
+/*
+ * « Scope » (0.6.875) : la direction artistique modernisée, posée par-dessus moodix.css pour pouvoir être essayée.
+ * C'est une couche : elle ne retire aucune règle de moodix.css, elle les reprend (d'où les `!important`). Une fois
+ * validée, elle est à fondre dans moodix.css, section par section, en y supprimant ce qu'elle remplace.
+ *
+ * 1. Une seule matière : la salle que l'on a choisie (son fond, son grain, sa lumière). La barre de titre de la
+ *    fenêtre, la barre de la page, les réglages, les prises, la piste : tout est posé dessus, rien n'est une boîte.
+ *    Des filets fins séparent les zones.
+ * 2. L'écran est le seul objet posé sur la salle : un cadre à son format, celui de la fenêtre d'une prise, éclairé par
+ *    le média qu'il montre. Aucun autre fond plein.
+ * 3. Un seul rayon, 2 px. Aucun flou. Les touches et les champs : un voile blanc léger, qui prend la teinte de la
+ *    salle (jamais un ton chaud sur une salle froide).
+ * 4. Une barre de 44 px sous celle de la fenêtre, de la même matière : projet / conversation (ou bobine), les lieux,
+ *    Moodix AI, le modèle.
+ */
+
+/* ───────── La salle par défaut : ivoire, gris chauds, noir chaud. Les autres salles gardent leurs couleurs. ───────── */
+.room-sample[data-room='salle'],
+:root:not([data-theme='light']) {
+  --room-bg: #0b0b0a;
+  --room-glass: 24, 24, 22;
+  --room-menu: #151514;
+  /* L'accent reste distinct de l'ivoire du texte : la courbe de la carte, des points d'état se lisent par là. */
+  --accent: #d3c9b6;
+  --on-accent: #14130f;
+  --grey-1: #aba8a1;
+  --grey-2: #86837c;
+  --grey-3: #5f5d57;
+}
+
+:root {
+  --scope-r: 2px;
+  --scope-bar: 44px;
+  --scope-black: #000;
+  /* Un filet ; un champ où l'on écrit ; une touche. Du blanc à peine posé : il prend la teinte de la salle. */
+  --scope-edge: rgba(255, 255, 255, 0.075);
+  --scope-field: rgba(255, 255, 255, 0.04);
+  --scope-key: rgba(255, 255, 255, 0.07);
+  /* Ce qui doit masquer ce qui passe dessous (la durée sur son trait) : le fond de la salle. */
+  --scope-ground: var(--room-bg);
+  /* Le fond d'un plan sur la piste, d'un son sur la planche : presque noir, de la teinte de la salle. */
+  --scope-deep: color-mix(in srgb, rgb(var(--room-glass)) 45%, black);
+}
+
+/* ───────── Un seul rayon, pour la page, ses menus et ses fenêtres. Ce qui est un cercle par nature le reste : la
+   salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même. ───────── */
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .pi-sun,
+    .camera-block-ball,
+    .camera-scene-sun,
+    .dictation-dot
+  ) {
+  border-radius: var(--scope-r) !important;
+}
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .studio-enrich-go,
+    .studio-progress,
+    .bobine-line-writing,
+    .work-mini-stage
+  )::before,
+body
+  *:not(
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+    .studio-enrich-go,
+    .studio-progress,
+    .bobine-line-writing,
+    .work-mini-stage
+  )::after {
+  border-radius: var(--scope-r) !important;
+}
+body ::-webkit-scrollbar-thumb,
+body input[type='range']::-webkit-slider-thumb {
+  border-radius: var(--scope-r) !important;
+}
+
+/* ───────── Aucun flou : ni sous un volet, ni sous un menu, ni sous une fenêtre. ───────── */
+body *:not(.room, .room *) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Derrière une fenêtre (les Paramètres, un média, une question), la page s'éteint : elle ne se floute plus et ne
+   recule plus. (Un flou ou une échelle sur la page déplacerait
+   aussi ce que la barre lui emprunte : projet / conversation.) */
+:root body:has(dialog:modal) :is(#top, .workspace),
+:root body[data-chat='open']:has(dialog:modal:not(#original-dialog)) #chat-panel#chat-panel {
+  filter: none !important;
+  transform: none !important;
+  opacity: 0.28 !important;
+}
+/* Moodix AI ouvert sur le Studio : sa fenêtre est opaque, le Studio reste tel quel derrière elle. (Éteint, l'écran
+   noir laissait passer la lumière de la salle.) */
+:root body[data-view='studio'][data-chat='open'] :is(#studio-view, #atelier) {
+  filter: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+:root dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5) !important;
+}
+
+/* ───────── La salle garde sa lumière partout (la dernière prise, ou l'irisée) : sous la bobine à l'écran et dans les
+   Archives aussi. Elle s'y éteignait, et la page, qui n'a plus de panneaux, se retrouvait sur un fond nu (son mot du
+   12/12 : « le fond disparaît, c'est un bug »). Sous la bobine, la lueur du plan sous la tête de lecture (.room-reel)
+   s'y ajoute ; le halo neutre des Archives (.room-archives) n'a plus lieu d'être. ───────── */
+:root:not([data-lighting='irisee']) body[data-view='studio']:has(#atelier[data-screen='reel']) :is(.room-veil, .room-glow),
+:root[data-lighting='irisee'] body[data-view='studio']:has(#atelier[data-screen='reel']) .room-iris,
+:root:not([data-lighting='irisee']) body[data-view='library'] :is(.room-veil, .room-glow),
+:root[data-lighting='irisee'] body[data-view='library'] .room-iris,
+:root[data-light='plusieurs']:not([data-lighting='irisee']) body[data-view='library'] .room-halos,
+:root body[data-view='library'] .room-vignette {
+  display: block !important;
+}
+:root body[data-view='library'] .room-archives {
+  display: none !important;
+}
+
+/* ───────── Menus et fenêtres : opaques, de la couleur de menu de la salle (plus de verre, plus de violet en dur). ───────── */
+.glass-menu,
+#settings,
+#original-dialog .media-scene,
+#original-dialog .media-panel,
+.workspace #library-bar,
+body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel {
+  background: var(--room-menu) !important;
+}
+
+/* ───────── La barre : de la matière de la salle, comme la barre de titre de la fenêtre au-dessus d'elle ; un filet
+   dessous. Rien n'y tient par la marque : dans la fenêtre de Moodix, la marque est dans la barre de titre. ───────── */
+#top.top-bar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  height: var(--scope-bar) !important;
+  min-height: 0 !important;
+  padding: 0 12px !important;
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+#top .top-brand {
+  order: 0;
+}
+/* Ce qui pousse Moodix AI et le modèle à droite, que la marque soit là ou non. */
+#top.top-bar::before {
+  content: '';
+  order: 1;
+  flex: 1 1 auto;
+}
+#top .top-places {
+  position: absolute !important;
+  left: 50% !important;
+  top: 0 !important;
+  height: var(--scope-bar) !important;
+  transform: translateX(-50%) !important;
+  align-items: stretch !important;
+  gap: 4px !important;
+}
+#top .top-place {
+  height: var(--scope-bar) !important;
+  padding: 0 14px !important;
+  border-radius: 0 !important;
+}
+#top .top-place[aria-current='page'] {
+  box-shadow: inset 0 -1.5px 0 var(--ivory) !important;
+}
+#top #top-line {
+  display: none !important;
+}
+#top #top-agent {
+  order: 2;
+  max-width: none !important;
+  margin: 0 6px 0 0 !important;
+}
+#top .top-capsule {
+  order: 3;
+  margin: 0 !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#top .top-capsule-rule {
+  opacity: 0 !important;
+}
+#top .conv-pill,
+#top .conv-dictate {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* Projet / conversation (ou bobine), annuler et rétablir : dans la barre, après la marque (dans la fenêtre de
+   Moodix, au bord). Ils ne passent jamais sous les lieux : la moitié de la fenêtre, moins la moitié des lieux. */
+#atelier .bobine-head,
+body[data-view='chat'] .workspace > #thread {
+  position: fixed !important;
+  top: 0 !important;
+  left: 50px !important;
+  z-index: 9 !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  max-width: calc(50vw - 190px) !important;
+  height: var(--scope-bar) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+html[data-fenetre] #atelier .bobine-head,
+html[data-fenetre] body[data-view='chat'] .workspace > #thread {
+  left: 14px !important;
+  max-width: calc(50vw - 150px) !important;
+}
+#atelier .bobine-head .bobine-fil {
+  width: auto !important;
+  flex: none !important;
+  gap: 2px !important;
+}
+#atelier .bobine-head .bobine-step {
+  margin-left: 0 !important;
+}
+#atelier .bobine-head .bobine-step:first-of-type {
+  margin-left: 14px !important;
+}
+
+/* ───────── Ce dans quoi l'on écrit a partout le même fond. ───────── */
+#atelier .studio-prompt-field,
+.workspace #chat-form.composer,
+.workspace .library-find {
+  border-color: transparent !important;
+  background: var(--scope-field) !important;
+  box-shadow: none !important;
+}
+
+/* ═════════ Le Studio : réglages, écran, prises et piste posés sur la salle, des filets entre eux ; seul le cadre de
+   l'image est noir. ═════════ */
+#atelier {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+#atelier .studio-block {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#atelier .studio-block,
+#atelier .studio-block > .studio-block-body,
+#atelier .studio-screen {
+  border-radius: 0 !important;
+}
+#atelier .montage-stage,
+#atelier .player-stage,
+#atelier .studio-screen {
+  background: transparent !important;
+}
+#atelier .studio-block.is-input {
+  box-shadow: inset -1px 0 0 var(--scope-edge) !important;
+}
+#atelier .studio-block.montage-takes {
+  box-shadow: inset 1px 0 0 var(--scope-edge) !important;
+}
+#atelier .studio-block.montage-timeline {
+  box-shadow: inset 0 1px 0 var(--scope-edge) !important;
+}
+
+/* Vidéo · Image · Son · 3D : des étiquettes gravées, un trait sous celle qui est choisie. */
+#atelier #studio-view #studio-kinds {
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab {
+  height: 36px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
+  box-shadow: inset 0 -1.5px 0 var(--ivory) !important;
+}
+#atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
+  font: 500 10.5px/1.5 var(--font-ui) !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+}
+
+/* Le pied du prompt : sans boîte dans la boîte ; Créer, l'ivoire plein. */
+#atelier .studio-tries {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+#atelier .studio-go {
+  min-width: 88px !important;
+}
+/* Rien à créer encore : une touche éteinte, sans trait. */
+#atelier .studio-go.is-blank {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+#atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) {
+  border-color: transparent !important;
+  background: var(--ivory) !important;
+}
+#atelier .studio-go:not(.is-blank):not([role='progressbar']):not([aria-disabled='true']) :is(.studio-go-label, svg) {
+  color: #11110f !important;
+}
+
+/* Les cases à remplir : une touche pleine, plus de pointillés (les pointillés font « gabarit »). */
+#atelier .studio-slot-pick,
+#atelier .studio-add-pick {
+  border: 0 !important;
+  background: var(--scope-field) !important;
+}
+#atelier .bobine-add-plan,
+#atelier .montage-photo.is-slot {
+  border: 0 !important;
+  background: var(--scope-key) !important;
+}
+/* Le trait Début → Fin : ivoire ; la durée posée dessus, sans pastille. */
+#atelier .studio-span-line {
+  background: rgba(238, 232, 222, 0.3) !important;
+}
+#atelier .studio-duration {
+  border-color: transparent !important;
+  background: var(--scope-ground) !important;
+}
+
+/* Caméra : une ligne de réglage, un filet au-dessus ; l'interrupteur, un rail fin et un curseur net. */
+#atelier .studio-camera-block.is-line {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border: 0 !important;
+  border-top: 1px solid var(--scope-edge) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+#atelier .camera-block-switch {
+  width: 30px !important;
+  height: 16px !important;
+  padding: 2px !important;
+  border: 0 !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+#atelier .camera-block-switch .camera-block-knob {
+  width: 12px !important;
+  height: 12px !important;
+  background: var(--grey-2) !important;
+}
+/* Allumé : le rail ivoire, le curseur sombre, comme les interrupteurs des Paramètres. */
+#atelier .camera-block-switch[aria-checked='true'] {
+  background: var(--accent) !important;
+}
+#atelier .camera-block-switch[aria-checked='true'] .camera-block-knob {
+  background: var(--on-accent) !important;
+}
+
+/* Le cadre de l'écran : celui de la fenêtre d'une prise. Un fond qui laisse passer la salle, et la lumière de la prise
+   qu'il montre (studio.mjs, lightFrame) : au format choisi, ce que la prise ne couvre pas prend ses couleurs, jamais du
+   noir. Le cadre de la bobine est le même, éclairé par le plan sous la tête de lecture (montage.mjs, lightScreen).
+   Aucun trait autour : il touche les filets de sa zone, et deux traits côte à côte se gênaient (son mot du 12/12). */
+#atelier #studio-view .studio-frame:not(.is-audio),
+#atelier .montage-frame {
+  background: color-mix(in srgb, var(--room-menu) 42%, transparent) !important;
+}
+/* (Pas pendant qu'une prise y est glissée : le trait de la cible reste le sien.) */
+#atelier #studio-view .studio-stage:not(.is-target) .studio-frame:not(.is-audio),
+#atelier .montage-stage:not(.is-target) > .montage-frame {
+  outline: 0 !important;
+}
+/* Vide, il n'est pas un aplat : quatre repères de cadrage au milieu de ses bords, comme dans un viseur, et une lueur
+   très légère en son milieu. (Pas dans ses coins : « PRISE 65 » et « Revenir à la bobine » s'y posent.) Le même pour
+   l'écran du Studio et pour la bobine vide. */
+#atelier #studio-view .studio-frame.is-empty > .studio-frame-fill,
+#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank {
+  --mark: rgba(255, 255, 255, 0.34);
+  background:
+    linear-gradient(var(--mark), var(--mark)) center top 12px / 1px 12px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) center bottom 12px / 1px 12px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) left 12px center / 12px 1px no-repeat,
+    linear-gradient(var(--mark), var(--mark)) right 12px center / 12px 1px no-repeat,
+    radial-gradient(ellipse 62% 56% at 50% 50%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02) 45%, transparent 72%) !important;
+}
+#atelier #studio-view .studio-frame.is-empty > .studio-frame-fill {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+/* Un trou de la bobine reste noir, comme dans le film. */
+#atelier #bobine-view .montage-frame[data-hole='true'] {
+  background: #000 !important;
+}
+/* (La lumière de la bobine est le dernier enfant de son cadre : dessous par son rang.) */
+#bobine-view .montage-frame {
+  isolation: isolate;
+}
+#bobine-view .montage-frame-light {
+  z-index: -1;
+}
+#studio-view .studio-frame-light,
+#bobine-view .montage-frame-light {
+  position: absolute;
+  top: -15%;
+  left: -15%;
+  width: 130%;
+  height: 130%;
+  pointer-events: none;
+}
+/* L'écran et sa barre : plus de pastille autour du format, la lecture sans trait. */
+#atelier .polar-face {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+#atelier .studio-play {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+#atelier .montage-grid .library-pick {
+  background: var(--scope-field) !important;
+}
+
+/* Un plan posé sur la piste : presque noir, de la teinte de la salle. */
+#atelier .montage-piece,
+#atelier .montage-piece-frame {
+  background-color: var(--scope-deep) !important;
+}
+#atelier .montage-piece-wave {
+  background-color: color-mix(in srgb, var(--scope-deep) 96%, transparent) !important;
+}
+/* La piste : Images en repère fin, Vidéo la plus haute, Audio assez haute pour une onde. */
+#atelier #bobine-view .montage-track[data-track='photos'] {
+  height: 32px !important;
+}
+#atelier #bobine-view .montage-track:not([data-track='photos']):not([data-track='plans']) {
+  height: 48px !important;
+}
+
+/* ═════════ Le Chat : la conversation posée sur la salle, sans colonne ni cadre. ═════════ */
+/* Les conversations à reprendre, sous la saisie de l'accueil : des touches, sans trait. */
+.workspace .resume-item {
+  border-color: transparent !important;
+  background: var(--scope-field) !important;
+}
+.workspace :is(.pi-film, .pi-picture) {
+  background: transparent !important;
+}
+/* La bulle de la demande : un ton, pas un verre. */
+.workspace .message.user .message-body {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+  box-shadow: none !important;
+}
+/* Les prises d'une réponse : des lignes, un filet entre elles. */
+.workspace .generation-card.is-compact {
+  background: transparent !important;
+  box-shadow: inset 0 -1px 0 var(--scope-edge) !important;
+}
+.workspace .generation-card .card-open {
+  border-color: transparent !important;
+  background: var(--scope-key) !important;
+}
+/* La saisie : le fond du prompt du Studio ; Envoyer, l'ivoire plein de Créer. */
+.workspace #chat-form.composer {
+  border: 0 !important;
+}
+.workspace #model-choice {
+  background: transparent !important;
+}
+.workspace #send {
+  box-shadow: none !important;
+}
+.workspace #send:not(:disabled):not([aria-disabled='true']) {
+  background: var(--ivory) !important;
+  color: #11110f !important;
+}
+
+/* ═════════ Les Archives : la planche posée sur la salle ; les filtres à gauche, un filet entre les deux. ═════════ */
+.workspace #library-view {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  padding-left: 0 !important;
+}
+.workspace #library-filters {
+  align-self: stretch !important;
+  margin: 0 !important;
+  padding: 14px 12px 0 !important;
+  border: 0 !important;
+  box-shadow: inset -1px 0 0 var(--scope-edge) !important;
+}
+.workspace #library-view .library-line {
+  margin-top: 14px !important;
+}
+.workspace #library-filters .library-choice {
+  box-shadow: none !important;
+}
+.workspace #library-section-opinions + .library-choices .library-choice {
+  background: var(--scope-field) !important;
+}
+.workspace #library-view .library-tile.is-sound .library-pick {
+  background: var(--scope-deep) !important;
+}
+.workspace .library-all-box {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3) !important;
+}
+.workspace #library-view .library-when {
+  background: var(--scope-ground) !important;
+  box-shadow: none !important;
+}

@@ -161,7 +161,7 @@ export function paintLight(canvas, pixels, side = LIGHT_SIDE) {
   if (canvas.width !== side) canvas.width = side;
   if (canvas.height !== side) canvas.height = side;
   if (!pixels) {
-    context.clearRect(0, 0, side, side);
+    context.clearRect?.(0, 0, side, side);
     return false;
   }
   const data = context.createImageData(side, side);

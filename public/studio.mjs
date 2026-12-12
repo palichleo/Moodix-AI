@@ -3,6 +3,7 @@ import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, 
 import { healThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { livePreview } from './live-preview.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
+import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { ACTION_TIPS, outputActions } from './output-actions.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { createShapePicker } from './polar-shape.mjs';
@@ -4967,6 +4968,36 @@ export function setupStudio({
     readout();
   }
   /**
+   * (0.6.875, his word of 12/12: « ce carré-là fait plus professionnel ») The frame of the screen is the scene of the
+   * window of a take (media-window.mjs): its ground, and the light of the take it shows (media-light.mjs: the take
+   * itself, very blurred and dark), so that a format chosen wider or taller than the take is filled with its colours,
+   * never with black. Made once per take and kept; painted again at each drawing of the Studio. Without a take, a
+   * sound, or nothing to read of it: the ground alone.
+   */
+  const frameLights = new Map();
+  function lightFrame(canvas, record) {
+    const output = record?.outputs?.[0] ?? {},
+      media = record ? mediaOf(record) : 'audio';
+    if (media === 'audio') return void paintLight(canvas, null);
+    const url = media === 'object' ? objectPicture(output) : output.thumbUrl || (media === 'image' ? output.originalUrl : ''),
+      key = [record.id ?? '', output.take ?? '', url || ''].join('|');
+    if (frameLights.has(key)) return void paintLight(canvas, frameLights.get(key));
+    const lit = picture => {
+      const channels = channelsOf({ picture, colors: output.colors }),
+        pixels = channels ? lightPixels(channels, { side: LIGHT_SIDE }) : null;
+      frameLights.set(key, pixels);
+      if (frameLights.size > 24) frameLights.delete(frameLights.keys().next().value);
+      // (The Studio drawn again meanwhile: this canvas is gone, the next one finds the light kept.)
+      paintLight(canvas, pixels);
+    };
+    if (!url || typeof Image !== 'function') return void lit(null);
+    const picture = Object.assign(new Image(), { decoding: 'async', src: url });
+    picture.decode().then(
+      () => lit(picture),
+      () => lit(null),
+    );
+  }
+  /**
    * The screen: a frame at the format of the take shown (of what will be made while one is made,
    * or with none), as large as the stage allows. It eases from the shape it had to the new one,
    * across formats and across modes, and follows the window when it is resized.
@@ -5001,7 +5032,12 @@ export function setupStudio({
       numbered = Number.isInteger(take),
       // While a take is made: the number it will have, in the accent, instead of its format.
       coming = working && !numbered ? upcomingTake() : null;
+    const light = node('canvas', 'studio-frame-light');
+    light.setAttribute?.('aria-hidden', 'true');
+    // Not under a take being made (its own picture comes), nor under the card held.
+    lightFrame(light, working || gpuBlocked() ? null : last);
     frame.append(
+      light,
       node('span', 'studio-frame-fill'),
       node(
         'span',

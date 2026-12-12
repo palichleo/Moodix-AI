@@ -34,6 +34,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
 import { createShapePicker } from './polar-shape.mjs';
 import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
+import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
 import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
@@ -869,6 +870,38 @@ export function setupMontage({
       return null;
     }
   }
+  /**
+   * (0.6.875) The frame of the bobine lit by the plan under the head, as the frame of the Studio and the scene of the
+   * window of a take are (media-light.mjs): a plan narrower or lower than the film is set in its own colours, never in
+   * black. Made once per take and kept; said again only when another take comes under the head (show is called sixty
+   * times a second while the film is read). No take there (an empty bobine, a hole, a take to create without a
+   * picture): no light.
+   */
+  const screenLights = new Map();
+  function lightScreen(record) {
+    const canvas = media?.light;
+    if (!canvas) return;
+    const url = record ? pictureOf(record) : '',
+      key = record ? [record.id ?? '', url || ''].join('|') : '';
+    if (media.lit === key) return;
+    media.lit = key;
+    if (!key) return void paintLight(canvas, null);
+    if (screenLights.has(key)) return void paintLight(canvas, screenLights.get(key));
+    const lit = picture => {
+      const channels = channelsOf({ picture, colors: record.outputs?.[0]?.colors }),
+        pixels = channels ? lightPixels(channels, { side: LIGHT_SIDE }) : null;
+      screenLights.set(key, pixels);
+      if (screenLights.size > 24) screenLights.delete(screenLights.keys().next().value);
+      // (Another take under the head meanwhile: its own light is on the way, this one is kept.)
+      if (media?.light === canvas && media.lit === key) paintLight(canvas, pixels);
+    };
+    if (!url || typeof Image !== 'function') return void lit(null);
+    const picture = Object.assign(new Image(), { decoding: 'async', src: url });
+    picture.decode().then(
+      () => lit(picture),
+      () => lit(null),
+    );
+  }
   function lightFrom(url) {
     if (url === tinted) return;
     tinted = url;
@@ -1552,6 +1585,8 @@ export function setupMontage({
     if (media.blankSize && media.blankSize.textContent !== sized) media.blankSize.textContent = sized;
     // (0.6.456) The room lit by what is under the head, read from its small picture; kept while a take is made.
     if (!busy) lightFrom((seen?.source && pictureOf(recordOf(seen.source))) || null);
+    // (0.6.875) And its own frame, by the same take; nothing under a take being made (its own picture comes).
+    lightScreen(!busy && seen?.source ? recordOf(seen.source) : null);
     blank.hidden = Boolean(url) || hole;
     // (0.6.200) « En cours » without its figure: the button of « Créer » says how far it is. (0.6.457, B02-B03) A take
     // laid shows its picture alone, its number is on the timeline; one that is not in the project any more says so.
@@ -2439,6 +2474,8 @@ export function setupMontage({
       stage = node('div', 'montage-stage'),
       frame = node('div', 'montage-frame'),
       blank = node('div', 'montage-blank'),
+      // (0.6.875) The light of the plan shown, under everything the frame holds (lightScreen).
+      glow = node('canvas', 'montage-frame-light'),
       video = node('video'),
       // (0.6.169) The player that loads the next clip while the one shown is read; the picture after it.
       spare = node('video'),
@@ -2508,7 +2545,9 @@ export function setupMontage({
     words.hidden = true;
     words.append(text);
     // (The player of the next clip after what is said over the frame: the page puts it under, moodix.css.)
-    frame.append(blank, picture, video, caption, words, end, spare, progress.element);
+    glow.setAttribute?.('aria-hidden', 'true');
+    // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
+    frame.append(blank, picture, video, caption, words, end, spare, progress.element, glow);
     // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left; at the top right of the black frame,
     // always at the same place, « Revenir à l’image 183 » (the take looked at last: backTo, the Studio).
     const tag = node('span', 'montage-frame-tag', 'Bobine'),
@@ -2587,7 +2626,7 @@ export function setupMontage({
     stop();
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { video, spare, players: [video, spare], warm, picture, blank, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
+    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,
