@@ -594,8 +594,6 @@ export function setupStudio({
   reveal = () => {},
   // Stops the turn of the chat that a generation approved here belongs to.
   stopTurn = () => {},
-  // Another conversation is open.
-  onConversation = () => {},
   // Resolves once the page has stopped moving (a change of view): drawing the Studio again then
   // made the movement stutter.
   afterMove = () => Promise.resolve(),
@@ -610,11 +608,9 @@ export function setupStudio({
   recoverGPU = async () => {},
   // The mark of Moodix AI drawn with a mask of its own (app.js, moodixMark): it breathes.
   mark = null,
-  // « Agent »: opens the chat of Moodix AI, as the band at the foot of the Studio did.
-  openAgent = () => {},
-  // (0.6.602, l'atelier, étape 2) Where « Moodix AI » goes: the page puts its pill there (app.js); without it,
-  // the button of the Studio at the top left of the page, as in 0.6.600.
-  placeAgent = null,
+  // (0.6.602, l'atelier, étape 2) « Moodix AI » at the top left of the page: the page puts the pill of the
+  // conversation there (app.js) each time the Studio is drawn. (0.6.888) The Studio has no button of its own any more.
+  placeAgent = () => {},
   // (0.6.602) A take made here (its record): the pill of the conversation says it for a second.
   onMade = () => {},
   // (0.6.602) What the user looks at changed (a take clicked, a take of the bobine set in the panel): the context of
@@ -1035,30 +1031,6 @@ export function setupStudio({
     control.onclick = onclick;
     return control;
   };
-  // « Agent », left of « Générer » (moodix-design.md 15 bis): the chat of Moodix AI opens from it as
-  // it did from the band at the foot. Made once and moved from one drawing to the next: the move
-  // between the chat and the Studio folds the chat into it (view transition, moodix.css).
-  // (0.6.253, generer-maquette.md, decided on 23/11) A button of its own, 8 px right of « Générer »: no longer the
-  // half of a Double verre. Always named, its Éclipse and « Moodix AI » (« Agent » before, hidden by the CSS), and
-  // « Demander à Moodix AI » under the pointer. It still opens the chat.
-  const AGENT_TIP = 'Demander à Moodix AI';
-  const agent = button('studio-agent', '', () => openAgent(), mark ? null : 'eclipse');
-  if (mark) agent.append(mark());
-  agent.id = 'agent-open';
-  agent.title = AGENT_TIP;
-  agent.setAttribute('aria-label', AGENT_TIP);
-  agent.setAttribute('aria-controls', 'chat-panel');
-  // No colour along its foot (moodix-design.md 7 bis 22: the colour goes to Générer); a light runs there while
-  // Moodix AI writes with the chat folded.
-  const light = node('span', 'studio-agent-light');
-  light.setAttribute('aria-hidden', 'true');
-  agent.append(node('span', 'studio-agent-word', 'Moodix AI'), light);
-  /** (0.6.600) « Moodix AI » at the top left of the page; (0.6.602) the pill of the page there when it has one. */
-  function putAgent() {
-    if (placeAgent) return void placeAgent(agent);
-    const agentSlot = $('atelier-agent');
-    if (agentSlot && agent.parentNode !== agentSlot) agentSlot.replaceChildren(agent);
-  }
   // The actions of the take on the screen, at the left of the bar (studio-maquette.md): the same
   // icons and the same help as in the conversation (output-actions.mjs), without « Ouvrir ».
   // (0.6.255, lot 3) In a column at the right of the frame (`rail`), their names under their icons when it unfolds.
@@ -9125,7 +9097,6 @@ export function setupStudio({
     wait.append(node('span', 'studio-go-label', installing ? 'Installation du moteur…' : 'Le moteur démarre…'), fill);
     glass.append(wait);
     group.append(glass);
-    agent.classList?.remove('is-thinking');
     // (0.6.600) The page as it will be once the engine is ready (shell): its glass where « Créer » comes.
     desk.append(said, ...shell(group));
     waitEngine();
@@ -9169,7 +9140,7 @@ export function setupStudio({
       node('div', 'studio-under'),
       node('div', 'studio-screen-bar'),
     );
-    putAgent();
+    placeAgent();
     return [write, preview].map(grained);
   }
   /**
@@ -9203,7 +9174,7 @@ export function setupStudio({
     const panel = node('section', 'studio-desk is-empty');
     panel.append(node('p', 'asset-empty', text));
     // The chat stays at hand when nothing can be made here: (0.6.600) at the top left of the page, as always.
-    putAgent();
+    placeAgent();
     return panel;
   }
   /**
@@ -10898,11 +10869,9 @@ export function setupStudio({
       if (choice) group.append(choice);
       glass.append(go);
     }
-    // Its Éclipse breathes while Moodix AI proposes: from its first setting to the user's answer.
-    agent.classList?.toggle('is-thinking', Boolean(!working && (answering() || ai)));
     group.append(glass);
-    // (0.6.600) « Moodix AI », until the conversation has its pastille there (étape 2): at the top left of the page.
-    putAgent();
+    // (0.6.602) The pill of the conversation, at the top left of the page.
+    placeAgent();
     // (0.6.480, maquette-studio-sans-modele) The model in hand is not on this computer: « Télécharger · 17,7 Go » in
     // the place of « Créer », in its glass; what it lacks in amber above them. (Merged with the queue, 0.6.466) Nor
     // between two requests of the queue (`next`): « Créer ensuite » stays, greyed with that reason (greyedWhy).
@@ -11481,7 +11450,6 @@ export function setupStudio({
     }
     draftsKey = next;
     forget();
-    onConversation();
     // Back in a conversation whose take of the Chat is being made: the Studio follows it again (settle
     // waits for its end).
     watch();

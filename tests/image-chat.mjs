@@ -103,7 +103,6 @@ async function exchange({
     thoughtTime,
     madeHeld,
     turnActions() {},
-    showLastReply() {},
     views,
     generationUI: {
       mount: container => {
@@ -430,7 +429,6 @@ test('restoring repeated model call IDs associates each generation with its foll
       ...chatVideos,
       ...transcript,
       turnActions() {},
-      showLastReply() {},
       state: { conversationId: 'selected' },
       generationUI: { restore: (_body, _conversation, run) => restored.push(run) },
       assistantMessage: () => ({ body: element(), reasoning: element(), thoughts: element(), note: element() }),
@@ -497,7 +495,6 @@ test('restored generations share a response until the next real user message', a
     thoughtTime,
     scrollToBottom() {},
     turnActions() {},
-    showLastReply() {},
     state: { conversationId: 'saved' },
     node,
     icon: () => node('svg'),

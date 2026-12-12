@@ -4791,7 +4791,6 @@ async function sendMessage(event) {
     // The takes it names, small under its words, as soon as it names them (those of its project:
     // not while another conversation is shown, 0.6.81).
     if (shownHere(talkId)) citedTakes.show(view, output);
-    if (output && shownHere(talkId)) showLastReply(output);
     scrollToBottom();
     lastRender = performance.now();
     talk().archiveSnapshot = snapshot();
@@ -5906,7 +5905,6 @@ async function sendMessage(event) {
     // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
     if (state.status?.remote) void state.modelChoice?.refresh();
     contextMeter.schedule();
-    showLastReply();
     // The message box is that of the conversation shown: the keyboard goes there only if it is this one.
     if (shownHere(talkId)) $('prompt').focus();
     // Answered: its name in a few words, asked beside it (the pictures still in their copies here).
@@ -5928,18 +5926,6 @@ function alignConversation() {
 
 alignConversation();
 
-/**
- * While the chat is folded in the Studio, its « Agent » button tells what Moodix AI does: a light
- * runs along its colours while an answer is written, and it glows once an answer came unseen,
- * until the chat is opened.
- */
-function showLastReply(streaming = '') {
-  const agent = $('agent-open'),
-    folded = state.view === 'studio' && document.body.dataset.chat !== 'open';
-  if (!agent) return;
-  agent.classList.toggle('is-working', Boolean(streaming) && state.generating === true);
-  if (streaming && folded) agent.dataset.unread = 'true';
-}
 // (0.6.92: no « ● Studio » in the message box of the Studio's chat any more, nor what showed it.)
 
 /**
@@ -6758,9 +6744,7 @@ const studioUI = setupStudio({
       ? Promise.resolve()
       : closeChat().then(() => revealStudio()),
   stopTurn: () => state.controller?.abort(),
-  onConversation: () => showLastReply(),
   afterMove,
-  openAgent: () => void openChat(),
   // (0.6.602, l'atelier, étape 2) The pill of the conversation and its dictation at the top left of the page, in the
   // place of « Moodix AI »; a take made, said there; what the user looks at, the context of what is said.
   placeAgent: () => state.corner?.place(),
@@ -7737,7 +7721,6 @@ function revealStudio() {
     state.view = 'studio';
     projectUI.render();
     updateControls();
-    showLastReply();
     // (0.6.841) The words of the small window, kept open from the Archives, are those of the Studio.
     if (coming) sayInput();
     if (!coming) return;
@@ -7790,8 +7773,6 @@ function openChat() {
   return switchView('open', () => {
     unsendChat();
     document.body.dataset.chat = 'open';
-    const agent = $('agent-open');
-    if (agent) delete agent.dataset.unread;
     // (0.6.602) The small window: where it was, or under the pill the first time; its failure seen now.
     state.corner?.opened(true);
     const area = $('chat-area');
@@ -7961,7 +7942,6 @@ async function newConversation(projectId = state.projectId || 'inbox') {
     // (0.6.595) The examples of the welcome again, from the first (unless a draft given back stops them at once).
     state.promptExamples?.reset();
     state.studio?.conversationChanged?.();
-    showLastReply();
   } finally {
     state.loadingHistory = false;
     updateControls();
@@ -8687,7 +8667,6 @@ try {
   if (!(await state.recovery.resumeTab())) welcomeInLastProject();
   // A creation being made in another conversation: followed there, the miniature shows it (0.6.82).
   await state.recovery.followElsewhere();
-  showLastReply();
   if (initial.warning) notice(initial.warning);
   contextMeter.schedule();
   updateControls();

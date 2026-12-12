@@ -1490,9 +1490,9 @@ async function studioPage(tools, routes = {}, options = {}) {
       );
     }
   }
-  // (0.6.600) The page « Studio » (#atelier, which screen shows) and the place of « Moodix AI » at its top left.
+  // (0.6.600) The page « Studio » (#atelier, which screen shows).
   const page = Object.fromEntries(
-    ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover', 'atelier', 'atelier-agent'].map(id => [
+    ['studio-view', 'studio-kinds', 'studio-body', 'ai-status', 'ai-takeover', 'atelier'].map(id => [
       id,
       new Element(),
     ]),
@@ -1603,7 +1603,7 @@ async function studioPage(tools, routes = {}, options = {}) {
     reveal: () => revealed.push(true),
     pace: 0,
     ...(options.run ? { run: options.run } : {}),
-    ...(options.openAgent ? { openAgent: options.openAgent } : {}),
+    ...(options.placeAgent ? { placeAgent: options.placeAgent } : {}),
     ...(options.openStudio ? { openStudio: options.openStudio } : {}),
     // (0.6.253) The bubble shown at once by « Générer » greyed and pressed: what it says then.
     sayTip: element => said.push(element.title),
@@ -3798,7 +3798,6 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
       ['Télécharger · 17,7 Go', 'Licence : Apache-2.0. En téléchargeant, vous l’acceptez.', false, 'download'],
     );
     assert.deepEqual([body.find('studio-go').length, body.find('studio-tries').length], [1, 0]);
-    assert.equal(page.page['atelier-agent'].children[0].id, 'agent-open');
     // What it lacks, in amber above the buttons (0.6.474: in the line kept there).
     assert.deepEqual(
       body.find('studio-absent-line').map(line => line.textContent),
@@ -3996,10 +3995,9 @@ test('while the generation engine starts, the Studio says so in the place of « 
       body.find('sr-only').map(said => [said.textContent, said.attributes.role]),
       [['Le moteur de génération démarre…', 'status']],
     );
-    // Its blocks as they will be (0.6.600: the panel and the screen), Moodix AI at hand (at the top left of the page);
+    // Its blocks as they will be (0.6.600: the panel and the screen);
     // nothing to press.
     assert.deepEqual([body.find('studio-block').length, body.find('studio-go').length], [2, 0]);
-    assert.equal(page.page['atelier-agent'].children[0].id, 'agent-open');
     // In each mode.
     page.mode('audio');
     assert.deepEqual(words(), ['Le moteur démarre…']);
@@ -4217,7 +4215,6 @@ test('(0.6.474) a model not on this computer: what it lacks in the line kept abo
       ],
       [2, 1],
     );
-    assert.equal(starting.page['atelier-agent'].children[0]?.id, 'agent-open');
   } finally {
     starting.restore();
   }
@@ -4928,15 +4925,15 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
     settings: [],
     seeded: true,
   };
-  let opened = 0;
-  const { page, body, restore } = await studioPage({ create_image: [image] }, {}, { openAgent: () => opened++ });
+  let placed = 0;
+  const { body, restore } = await studioPage({ create_image: [image] }, {}, { placeAgent: () => placed++ });
   try {
     const group = body.find('studio-go-group')[0],
-      [agent] = page['atelier-agent'].children,
       go = body.find('studio-go')[0];
-    assert.equal(agent.id, 'agent-open');
-    // (0.6.600, until the conversation has its pastille there) « Moodix AI » at the top left of the page, no longer
-    // beside « Créer »: [« − 1 + » | « Créer »] at the foot of the prompt.
+    // (0.6.602) « Moodix AI » is the pill of the conversation, at the top left of the page: the page puts it there each
+    // time the Studio is drawn (placeAgent). (0.6.888) The Studio makes no button of its own: [« − 1 + » | « Créer »]
+    // at the foot of the prompt.
+    assert.ok(placed > 0);
     const [glass] = body.find('studio-go-glass'),
       [tries] = body.find('studio-tries');
     assert.deepEqual([group.children, glass.children, body.find('studio-agent')], [[tries, glass], [go], []]);
@@ -4947,29 +4944,17 @@ test('« Moodix AI » (« Agent » before), at the top left of the page, opens t
       tries.children.map(child => child.attributes?.['aria-label'] ?? child.className),
       ['Une version de moins', 'studio-tries-count', 'Une version de plus'],
     );
-    assert.equal(agent.find('studio-agent-word')[0].textContent, 'Moodix AI');
-    // An icon, its word, its name for screen readers and in its tooltip.
-    assert.equal(agent.attributes['aria-label'], 'Demander à Moodix AI');
-    assert.equal(agent.title, 'Demander à Moodix AI');
-    assert.equal(agent.attributes['aria-controls'], 'chat-panel');
-    // No colour along its foot (moodix-design.md 7 bis 22), only the light of its work.
-    assert.equal(agent.find('studio-agent-rule').length, 0);
-    assert.equal(agent.find('studio-agent-light').length, 1);
-    agent.onclick();
-    assert.equal(opened, 1);
     // No colour along a foot any more; (0.6.600) no Sortie.
     assert.deepEqual([body.find('moodix-rule').length, body.find('is-output').length], [0, 0]);
   } finally {
     restore();
   }
-  // Nothing ready to make: the chat stays at hand all the same, (0.6.600) at the top left of the page.
-  const empty = await studioPage({ create_image: [] }, {}, { openAgent: () => opened++ });
+  // Nothing ready to make: the chat stays at hand all the same, (0.6.602) its pill placed by the page.
+  placed = 0;
+  const empty = await studioPage({ create_image: [] }, {}, { placeAgent: () => placed++ });
   try {
-    const [agent] = empty.page['atelier-agent'].children;
-    assert.ok(agent?.className.includes('studio-agent'), 'Agent shown with the message');
+    assert.ok(placed > 0, 'the pill placed with the message');
     assert.equal(empty.body.find('studio-agent').length, 0);
-    agent.onclick();
-    assert.equal(opened, 2);
   } finally {
     empty.restore();
   }
@@ -5861,12 +5846,11 @@ test('(0.6.456) the card held after a take that failed: the Studio says why unde
 test('(0.6.253) while the chat answers, « Générer » waits greyed with its reason, and comes back at its end; Moodix AI stays at hand', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
   const reason = 'Attendez la fin de la réponse en cours.';
-  let busy = reason,
-    opened = 0;
+  let busy = reason;
   const page = await studioPage(
     { create_image: [image] },
     { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
-    { openAgent: () => opened++, extra: { blocked: () => busy } },
+    { extra: { blocked: () => busy } },
   );
   const { body, asked, said, notices, restore } = page;
   const go = () => body.find('studio-go')[0],
@@ -5879,9 +5863,6 @@ test('(0.6.253) while the chat answers, « Générer » waits greyed with its re
     await go().onclick();
     await settle();
     assert.deepEqual([started(), said.at(-1), notices], [0, reason, []]);
-    // (0.6.600) At the top left of the page.
-    page.page['atelier-agent'].children[0].onclick();
-    assert.equal(opened, 1);
     // The answer ended: told by the page (busyChanged), the Studio is drawn again, « Générer » lit.
     busy = '';
     page.studio.busyChanged();

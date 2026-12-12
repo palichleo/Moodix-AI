@@ -588,7 +588,6 @@ test('Chat and Studio are two views of one conversation: switching is immediate,
       document,
       $: id => ({ id, setAttribute() {}, focus() {}, replaceChildren: (...nodes) => drawn.push([id, ...nodes]) }),
       updateControls: () => synced++,
-      showLastReply() {},
       // (0.6.841) The words of the small window are those of the Studio as it comes.
       sayInput: () => said.push(state.view),
       scrollToBottom() {},

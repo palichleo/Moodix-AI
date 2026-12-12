@@ -277,7 +277,6 @@ function page({
     notice: words => seen.notices.push(words),
     tabLine: () => seen.lines.push(state.view),
     turnActions() {},
-    showLastReply() {},
     renderAttachments() {},
     resizePrompt() {},
     scrollToBottom() {},

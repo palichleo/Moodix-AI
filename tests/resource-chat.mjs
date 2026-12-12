@@ -41,7 +41,6 @@ test('grouped resource frames retain their separate labels and never enter saved
     ...chatVideos,
     ...transcript,
     turnActions() {},
-    showLastReply() {},
     generationUI: { mount: () => ({ progress() {}, image() {}, finish() {}, fail() {} }) },
     assetsUI: { flush: async () => true },
     // The takes a reply names, under it (cited-takes.mjs).
@@ -167,7 +166,6 @@ test('a failed description save keeps the composer intact and never sends a chat
     ...chatVideos,
     ...transcript,
     turnActions() {},
-    showLastReply() {},
     generationUI: { mount: () => ({ progress() {}, image() {}, finish() {}, fail() {} }) },
     state,
     $: id => (id === 'send' ? send : prompt),

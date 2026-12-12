@@ -9595,11 +9595,10 @@ try {
     () => click('#studio-view .studio-decline'),
     () =>
       js(`(() => {
-        const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go'),
-          agent = document.getElementById('agent-open');
+        const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go');
         return !view.querySelector('.studio-explain') && !view.querySelector('.studio-prompt-more') &&
           !document.querySelector('[data-ai-lit], .ai-lit') &&
-          !view.querySelector('.studio-decline') && !agent.classList.contains('is-thinking') &&
+          !view.querySelector('.studio-decline') &&
           Boolean(go) && !go.classList.contains('is-unavailable') && document.getElementById('cancel').hidden;
       })()`),
     { within: 3000 },
