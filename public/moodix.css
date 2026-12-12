@@ -1853,9 +1853,10 @@ html[data-page-hidden='true'] .generation-progress > span::after,
 #tool-plan {
   margin: 18px 0;
 }
-.video-intention {
-  font-size: var(--size-2) !important;
-  color: var(--ink) !important;
+/* (0.6.887) `p.` : as heavy as « .field-group p », and after it. */
+p.video-intention {
+  font-size: var(--size-2);
+  color: var(--ink);
   white-space: pre-wrap;
 }
 
@@ -2120,8 +2121,9 @@ html[data-page-hidden='true'] .generation-progress > span::after,
 .proposal-advanced > summary:hover {
   color: var(--ink);
 }
-.proposal-note {
-  margin: 10px 0 0 !important;
+/* (0.6.887) With `.field-help`: as heavy as « .proposal-field > .field-help », and after it. */
+.field-help.proposal-note {
+  margin: 10px 0 0;
 }
 
 /* The buttons stay in view while the advanced settings are open. */
@@ -9252,7 +9254,7 @@ body:not([data-view='chat']) .resume {
   color: var(--text-3);
 }
 #studio-view .studio-ask-field.is-dictating > .studio-ask-words {
-  display: none !important;
+  display: none;
 }
 #studio-view .studio-ask-field > .dictation-strip.in-ask {
   flex: 1 1 auto;
