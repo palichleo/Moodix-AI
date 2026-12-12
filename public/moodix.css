@@ -6979,6 +6979,11 @@ body {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* (0.6.884) Le fil (projet / conversation, la bobine, annuler et rétablir) est dans la barre : ses icônes gardent le
+   trait de celles de la page. */
+.top-fil svg {
+  stroke-width: 1.65;
+}
 .top-bar :focus-visible,
 .thread :focus-visible {
   outline: 1.5px solid var(--accent);
@@ -7567,12 +7572,6 @@ body[data-view='chat'] .workspace:has(#messages:empty) {
   justify-content: center;
 }
 /* (0.6.595, maquette « Accueil · grande icône ») Le fil juste au-dessus de la zone, aligné sur son bord gauche. */
-body[data-view='chat'] .workspace:has(#messages:empty) > .thread {
-  align-self: center;
-  box-sizing: border-box;
-  width: min(760px, calc(100% - 40px));
-  margin: 0 0 10px;
-}
 body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   flex: 0 1 auto;
 }
@@ -18767,21 +18766,6 @@ body[data-view='bobine'] .chat-panel {
   display: none;
 }
 /* Le fil : le projet (le même bouton que dans le Chat, déplacé ici), puis « / bobine ⌄ ». */
-.bobine-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  min-height: 46px;
-}
-.bobine-thread {
-  display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.bobine-thread > .thread {
-  min-width: 0;
-  margin: 0 0 0 -9px;
-}
 .thread[data-scope='bobine'] :is(.thread-slash, .thread-conversation) {
   display: none;
 }
@@ -18795,7 +18779,7 @@ body[data-view='bobine'] .chat-panel {
 .bobine-fil-gap {
   flex: 1 1 auto;
 }
-#bobine-view .bobine-fil button.montage-pick.glass-select {
+#top .bobine-fil button.montage-pick.glass-select {
   width: auto;
   max-width: 360px;
   height: 33px;
@@ -18807,10 +18791,10 @@ body[data-view='bobine'] .chat-panel {
   color: var(--text-1);
   font: 500 15px/1 var(--font-ui);
 }
-#bobine-view .bobine-fil button.montage-pick.glass-select:hover:enabled {
+#top .bobine-fil button.montage-pick.glass-select:hover:enabled {
   background: rgba(238, 232, 222, 0.07);
 }
-#bobine-view .bobine-fil input.bobine-name {
+#top .bobine-fil input.bobine-name {
   width: 260px;
   height: 33px;
   min-height: 0;
@@ -18836,7 +18820,7 @@ body[data-view='bobine'] .chat-panel {
   border-color: rgba(214, 160, 90, 0.5);
   color: var(--warning);
 }
-#bobine-view .bobine-fil .montage-status {
+#top .bobine-fil .montage-status {
   max-width: 340px;
   font: 400 12.5px/1 var(--font-ui);
   color: var(--muted);
@@ -19776,7 +19760,7 @@ body[data-view='bobine'] .chat-panel {
 /* ------------------------------------------------------------------ La Bobine, lot 5 (0.6.154) */
 /* Le fil (capture 90) : Annuler et Rétablir, icônes seules ; « Enregistrer » et « Exporter ⌄ », boutons de
    verre au contour fin. Un point sur « Enregistrer » : la bobine a changé depuis qu'elle est dans les Archives. */
-#bobine-view .bobine-step {
+#top .bobine-step {
   display: inline-grid;
   place-items: center;
   width: 32px;
@@ -19787,18 +19771,18 @@ body[data-view='bobine'] .chat-panel {
   color: var(--text-2);
   cursor: pointer;
 }
-#bobine-view .bobine-step svg {
+#top .bobine-step svg {
   width: 17px;
   height: 17px;
 }
-#bobine-view .bobine-step.is-again svg {
+#top .bobine-step.is-again svg {
   transform: scaleX(-1);
 }
-#bobine-view .bobine-step:hover:enabled {
+#top .bobine-step:hover:enabled {
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
-#bobine-view .bobine-step:disabled {
+#top .bobine-step:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -23456,20 +23440,6 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
 #atelier > #studio-view > #studio-kinds {
   display: none;
 }
-#atelier .bobine-head {
-  grid-column: 1 / -1;
-  grid-row: 1;
-  min-height: 40px;
-  gap: 10px;
-}
-#atelier .atelier-agent {
-  flex: none;
-  display: flex;
-  align-items: center;
-}
-#atelier .atelier-agent:empty {
-  display: none;
-}
 /* La bobine : sa grille épouse celle de la page, ses blocs à leur place (Prises, écran de la bobine, timeline) ;
    elle laisse passer le pointeur hors d'eux, vers le panneau de création et l'écran d'une prise. */
 #atelier #bobine-view .bobine-desk {
@@ -24482,46 +24452,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   height: 28px;
 }
 /* « Moodix AI », en haut à gauche de la page jusqu'à ce que la conversation y ait sa pastille (étape 2). */
-#atelier .atelier-agent .studio-agent {
-  position: relative;
-  overflow: hidden;
-  box-sizing: border-box;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px 0 10px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  background: rgba(12, 11, 14, 0.4);
-  color: var(--text-1);
-  font: 500 13.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-#atelier .atelier-agent .studio-agent :is(svg, .eclipse) {
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-#atelier .atelier-agent .studio-agent .eclipse-ring {
-  stroke-opacity: 0.7;
-  stroke-width: 1.3px;
-}
-#atelier .atelier-agent .studio-agent-word {
-  display: inline;
-  white-space: nowrap;
-}
-#atelier .atelier-agent .studio-agent:is(:hover, :focus-visible) {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--ink);
-}
-#atelier .atelier-agent .studio-agent[data-unread='true'] {
-  box-shadow: 0 0 16px rgba(236, 238, 242, 0.35);
-}
-#atelier .atelier-agent .studio-agent-light {
-  left: 10px;
-  right: 10px;
-  height: 1.5px;
-}
 #atelier #bobine-view .bobine-panel-tool.montage-sort {
   display: inline-flex;
   align-items: center;
@@ -24655,11 +24585,11 @@ body[data-view='studio'][data-chat='open'] #atelier {
   inset: auto;
 }
 /* (0.6.600) Le nom de la bobine n'est pas coupé : la demande à Moodix AI lui laisse sa place. */
-#atelier .bobine-fil button.montage-pick.glass-select {
+#top .bobine-fil button.montage-pick.glass-select {
   flex: 0 0 auto;
   max-width: none;
 }
-#atelier .bobine-fil .glass-select-text {
+#top .bobine-fil .glass-select-text {
   overflow: visible;
   text-overflow: clip;
 }
@@ -28693,10 +28623,6 @@ body *:not(.room, .room *) {
 #top .conv-dictate {
   background: transparent !important;
 }
-#atelier .bobine-head,
-body[data-view='chat'] .workspace > #thread {
-  display: flex !important;
-}
 #atelier .studio-prompt-field,
 .workspace #chat-form.composer,
 .workspace .library-find {
@@ -28836,37 +28762,59 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
 }
 
 /* Projet / conversation (ou bobine), annuler et rétablir : dans la barre, après la marque (dans la fenêtre de
-   Moodix, au bord). Ils ne passent jamais sous les lieux : la moitié de la fenêtre, moins la moitié des lieux. */
-#atelier .bobine-head,
-body[data-view='chat'] .workspace > #thread {
-  position: fixed;
-  top: 0;
-  left: 50px;
-  z-index: 9;
-  box-sizing: border-box;
-  width: auto;
-  max-width: calc(50vw - 190px);
-  height: var(--scope-bar);
-  min-height: 0;
-  margin: 0;
-  padding: 0;
+   Moodix, au bord). Ils ne passent jamais sous les lieux : la moitié de la fenêtre, moins la moitié des lieux.
+   (0.6.884) Ils y sont pour de bon, dans la page elle-même (#top-fil) : une position fixe les y posait jusque-là,
+   depuis l'espace de travail pour le Chat et depuis la tête de la bobine pour le Studio. */
+#top .top-fil {
+  order: 0;
+  flex: none;
+  display: flex;
   align-items: center;
   gap: 4px;
+  box-sizing: border-box;
+  max-width: calc(50vw - 190px);
+  height: var(--scope-bar);
+  margin-left: 9px;
 }
-html[data-fenetre] #atelier .bobine-head,
-html[data-fenetre] body[data-view='chat'] .workspace > #thread {
-  left: 14px;
+/* Dans la fenêtre de Moodix la marque est dans la barre de titre : celle de la barre ne garde plus sa place. */
+html[data-fenetre] #top .top-brand {
+  display: none;
+}
+html[data-fenetre] #top .top-fil {
+  margin-left: 2px;
   max-width: calc(50vw - 150px);
 }
-#atelier .bobine-head .bobine-fil {
+/* Le Chat : projet / conversation, à la hauteur de la barre, qui se serrent quand la place manque. */
+#top .top-fil-thread {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#top .top-fil .thread {
+  flex: 0 1 auto;
+  height: var(--scope-bar);
+  margin: 0;
+  gap: 4px;
+}
+/* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. */
+#top .top-fil .thread[data-scope='bobine'] {
+  flex: none;
+  height: 33px;
+  margin-left: -9px;
+  gap: 2px;
+}
+body:not([data-view='studio']) #top .bobine-fil {
+  display: none;
+}
+#top .top-fil .bobine-fil {
   width: auto;
   flex: none;
   gap: 2px;
 }
-#atelier .bobine-head .bobine-step {
+#top .top-fil .bobine-step {
   margin-left: 0;
 }
-#atelier .bobine-head .bobine-step:first-of-type {
+#top .top-fil .bobine-step:first-of-type {
   margin-left: 14px;
 }
 

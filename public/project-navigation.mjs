@@ -95,8 +95,6 @@ export function setupProjectNavigation({
   const HELD = 'Pendant une génération, une conversation ou un projet ne peut être ni déplacé ni supprimé : attendez sa fin.';
   const projects = () => (state.projects?.length ? state.projects : [{ id: 'inbox', name: 'Conversations' }]);
   const currentProject = () => projects().find(project => project.id === (state.projectId || 'inbox')) ?? projects()[0];
-  // Where the fil is at home, above the Chat, when the head of the Studio has it (settle).
-  let home = null;
   /** `locked`: what greys it (moving by default; `busy` for what moves or deletes). */
   function button(label, cls, action, symbol, locked = moving) {
     const element = node('button', cls);
@@ -715,20 +713,8 @@ export function setupProjectNavigation({
     const bobine = state.view === 'studio';
     if (bobine) $('thread').dataset.scope = 'bobine';
     $('thread').hidden = !['chat', 'studio'].includes(state.view || 'chat');
-    settle(bobine ? 'bobine-thread' : null);
     document.body.dataset.view = state.view || 'chat';
     sync();
-  }
-  /**
-   * The fil in the head of the Studio (`#bobine-thread`), or back above the Chat (`where`: null).
-   */
-  function settle(where) {
-    const thread = $('thread'),
-      slot = where ? $(where) : null;
-    if (!thread.parentNode || (where && !slot)) return;
-    home ??= { parent: thread.parentNode, next: thread.nextSibling };
-    if (slot && thread.parentNode !== slot) slot.append(thread);
-    else if (!slot && thread.parentNode !== home.parent) home.parent.insertBefore(thread, home.next);
   }
   function sync() {
     // Never held by a work (0.6.81); for the 2 to 3 s Moodix AI sets the Studio, the reason is said.

@@ -38,9 +38,11 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Arch
   assert.doesNotMatch(html, /id="home-view"|id="project-grid"|<symbol id="i-home"/);
   assert.doesNotMatch(html, /all-files|assets-panel|resource-file|Ressources/);
   assert.match(html, /<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3\.5v7\.5"\/><path d="M6\.6 6\.8a7\.6 7\.6 0 1 0 10\.8 0"\/><\/symbol>/);
-  // The fil in the window, before the pages.
-  assert.ok(html.indexOf('<nav id="thread"') > html.indexOf('<div class="workspace">'));
-  assert.ok(html.indexOf('<nav id="thread"') < html.indexOf('<section id="library-view"'));
+  // (0.6.884) The fil in the bar itself, right after the mark, with the bobine's own (its name, undo, redo): until
+  // then it was in the window, before the pages, and a fixed position laid it over the bar.
+  assert.match(html, /<header id="top" class="top-bar"><a id="brand-home" class="top-brand"[^]*?<\/a><div id="top-fil" class="top-fil"><div class="top-fil-thread"><nav id="thread" class="thread" aria-label="Projet et conversation">[^]*?<\/nav><\/div><div id="bobine-fil" class="bobine-fil"><\/div><\/div>/);
+  assert.ok(html.indexOf('<nav id="thread"') < html.indexOf('<div class="workspace">'));
+  assert.doesNotMatch(html, /bobine-head|bobine-thread|atelier-agent/);
   const css = await read('moodix.css');
   // 72 px high, the three places in the middle; the Éclipse 18 px, in a box of 32 × 30 lit like the buttons of the
   // title bar of the window.
@@ -130,8 +132,8 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // The fil is one element, put there by its module: (0.6.148) in the head of the Studio; (0.6.625) never in the
   // Archives any more, whose panel chooses the projects shown.
   assert.equal(html.split('<nav id="thread"').length, 2, 'the same fil, not a copy');
-  assert.match(navigation, /settle\(bobine \? 'bobine-thread' : null\);/);
-  assert.match(navigation, /slot = where \? \$\(where\) : null;/);
+  // (0.6.884) It is not carried from the Chat to the head of the Studio any more: it stays in the bar.
+  assert.doesNotMatch(navigation, /settle\(|bobine-thread|insertBefore\(thread/);
   assert.doesNotMatch(navigation, /useLibrary|shelf\(|library\.choose|thread-shown/);
   assert.doesNotMatch(app, /useLibrary/);
   assert.match(app, /\$\('library-open'\)\.onclick = \(\) => showLibrary\(\);/);
@@ -375,8 +377,8 @@ test('the welcome: no logo, no title (0.6.562); a box of glass, which says « É
   assert.doesNotMatch(css, /context-track|#chat-form:hover ~ \.context-meter/);
   // (0.6.595) Nothing left of the shortcuts under the box, nor of the label they put in it.
   assert.doesNotMatch(css, /\.suggestions|suggestion-rule|\.prompt-label/);
-  // The fil just above the box, at its left edge; the box at the middle of the window, the room of the icon kept.
-  assert.match(css, /body\[data-view='chat'\] \.workspace:has\(#messages:empty\) > \.thread \{[^}]*width: min\(760px, calc\(100% - 40px\)\);[^}]*margin: 0 0 10px;/);
+  // (The fil was just above the box until « Scope » put it in the bar; its rule there went with its move, 0.6.884.)
+  assert.doesNotMatch(css, /workspace:has\(#messages:empty\) > \.thread/);
   assert.match(css, /\.workspace:has\(#messages:empty\) \.composer-region \{[^}]*padding: 0 0 96px;[^}]*overflow: visible;/);
   // The icon folds in 0,45 s, still when less motion is asked.
   assert.match(css, /\.prompt-icon \{[^}]*height: 96px;[^}]*transition: height 0\.45s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/);

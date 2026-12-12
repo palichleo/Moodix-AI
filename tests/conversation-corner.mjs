@@ -293,7 +293,7 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left
   const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
   // Its slot in the top bar, between the logo and Chat · Studio · Archives. (0.6.810, Léo le 05/12) The Archives use it
   // too: the same place, the same size, the same look as in the Studio (it was lower there, 34 px, in their head).
-  assert.match(html, /<\/a><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
+  assert.match(html, /<\/a><div id="top-fil" class="top-fil">[^]*?<\/div><\/div><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
   assert.match(app, /function placeCorner\(\) \{\n  const slot = \$\('top-agent'\);\n/);
   // (0.6.841) The head of the Archives, which held it until 0.6.810, is gone from the page and from its styles.
   assert.doesNotMatch(app + html + css, /library-agent|library-head\b/);

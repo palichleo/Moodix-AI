@@ -89,12 +89,12 @@ test('« Scope »: one bar of 44 px of the matter of the room, no black band nor
   // In the window of Moodix the mark is in the title bar: nothing of the bar leans on it (the bar broke there).
   assert.match(css, /#top\.top-bar::before \{\n {2}content: '';\n {2}order: 1;\n {2}flex: 1 1 auto;\n\}/);
   assert.doesNotMatch(css, /top-brand \{\n {2}margin-right: auto/);
-  assert.match(css, /html\[data-fenetre\] #atelier \.bobine-head,\nhtml\[data-fenetre\] body\[data-view='chat'\] \.workspace > #thread \{\n {2}left: 14px;/);
-  // Project / conversation (or bobine), undo and redo: in the bar, never under the three places.
-  assert.match(
-    css,
-    /#atelier \.bobine-head,\nbody\[data-view='chat'\] \.workspace > #thread \{\n {2}position: fixed;[^}]*max-width: calc\(50vw - 190px\);/,
-  );
+  // Project / conversation (or bobine), undo and redo: in the bar, never under the three places. (0.6.884) In the
+  // bar for good (#top-fil, in the page itself): no fixed position lays them there any more.
+  assert.match(css, /#top \.top-fil \{\n {2}order: 0;\n {2}flex: none;\n {2}display: flex;[^}]*max-width: calc\(50vw - 190px\);\n {2}height: var\(--scope-bar\);\n {2}margin-left: 9px;\n\}/);
+  assert.match(css, /html\[data-fenetre\] #top \.top-brand \{\n {2}display: none;\n\}\nhtml\[data-fenetre\] #top \.top-fil \{\n {2}margin-left: 2px;\n {2}max-width: calc\(50vw - 150px\);\n\}/);
+  assert.match(css, /body:not\(\[data-view='studio'\]\) #top \.bobine-fil \{\n {2}display: none;\n\}/);
+  assert.doesNotMatch(await read('public/moodix.css'), /position: fixed;[^}]*left: 50px|bobine-head|bobine-thread/);
   // Settings, screen, takes and track laid on the room, lines between them.
   assert.match(css, /#atelier \.studio-block \{\n {2}border: 0;\n {2}background: transparent;\n {2}box-shadow: none;\n\}/);
   // The words under a box and the title of the Camera keep their writing (12 px at least).
