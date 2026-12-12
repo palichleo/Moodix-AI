@@ -28,11 +28,246 @@ import { HINT } from '../public/prompt-examples.mjs';
 // (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
 import { fingerprint, notePassed } from './check-ui-passed.mjs';
 
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+// (0.6.877) `MOODIX_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
+// step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
+// it to its end), each condition asked until it holds by its line (`until`), the whole. Never before a commit.
+const TIMES = process.env.MOODIX_CHECK_TIMES || '',
+  STARTED = Date.now(),
+  waited = new Map(),
+  settled = new Map(),
+  heldBy = new Map(),
+  polled = new Map(),
+  stepTimes = [];
+/**
+ * (0.6.877) `pause(ms)`: that many milliseconds, whatever the page does: for what is not the page's (the browser that
+ * starts, the answer of a simulated engine), and for what no one can see end (a clip that plays, a clock the page
+ * reads). Everywhere else the steps `wait(ms)` (below): until the page is at rest, `ms` at most.
+ */
+const pause = ms => {
+  if (TIMES) {
+    const at = new Error().stack.split('\n')[2]?.match(/:(\d+):\d+\)?$/)?.[1] ?? '?',
+      sum = waited.get(at) ?? [0, 0];
+    waited.set(at, [sum[0] + 1, sum[1] + ms]);
+  }
+  return new Promise(resolve => setTimeout(resolve, ms));
+};
 // (0.6.742) Whether the bubble of the page is on the screen (public/help-tips.mjs, seenNow): then only it takes the
 // first Échap.
 const BUBBLE_SEEN = `(() => { const b = document.getElementById('help-bubble');
   return Boolean(b && !b.hidden && b.isConnected && b.checkVisibility({ visibilityProperty: true })); })()`;
+const RESTING = `(() => {
+  if (window.__resting) return;
+  // What moved last: when, and at which frame of the page (a page slow to draw is not at rest for being slow).
+  let last = performance.now(), what = 'début', frame = 0, lastFrame = 0;
+  const mark = by => { last = performance.now(); lastFrame = frame; what = by; };
+  requestAnimationFrame(function count() { frame++; requestAnimationFrame(count); });
+  const named = node => node?.nodeType === 1 ? node.localName + (node.id ? '#' + node.id : '') + (typeof node.className === 'string' && node.className ? '.' + node.className.split(' ')[0] : '') : (node?.parentElement ? named(node.parentElement) + '/texte' : 'texte');
+  const timers = new Map(), who = new Map(),
+    set = window.setTimeout, clear = window.clearTimeout, clearEvery = window.clearInterval;
+  // A timer set by a timer, set by a timer, set by a timer: a loop of the page that goes on by itself (the examples of
+  // the welcome, written letter by letter for ever). Like what the page repeats with setInterval, it is not waited
+  // for, and what it writes is not a movement.
+  const LOOP = 4;
+  let depth = 0;
+  window.setTimeout = function (handler, delay, ...rest) {
+    if (typeof handler !== 'function') return set.call(window, handler, delay, ...rest);
+    const mine = depth + 1;
+    const id = set.call(window, function (...given) {
+      timers.delete(id);
+      who.delete(id);
+      if (mine < LOOP) mark('minuterie ' + delay);
+      const before = depth;
+      depth = mine;
+      try {
+        return handler.apply(this, given);
+      } finally {
+        depth = before;
+        if (mine >= LOOP) watcher.takeRecords();
+      }
+    }, delay, ...rest);
+    if (mine < LOOP) {
+      timers.set(id, performance.now() + (Number(delay) || 0));
+      if (window.__restingDetail) who.set(id, Math.round(delay) + ' ms, ' + String(new Error().stack.split('\\n')[2]).trim().split('/').pop());
+    }
+    return id;
+  };
+  window.clearTimeout = id => { timers.delete(id); who.delete(id); return clear.call(window, id); };
+  window.clearInterval = id => { timers.delete(id); who.delete(id); return clearEvery.call(window, id); };
+  // What the page asks (fetch) until its answer comes, and an answer while it is read. (An answer that came is not a
+  // movement by itself: the page asks its status every 1,2 s. What it changes of the page is one.)
+  let asked = 0;
+  const urls = new Map();
+  const counted = promise => {
+    asked++;
+    const over = () => { asked--; };
+    return promise.then(value => { over(); return value; }, error => { over(); throw error; });
+  };
+  const reach = window.fetch;
+  window.fetch = function (...given) {
+    const asking = reach.apply(this, given);
+    if (window.__restingDetail) {
+      const one = Symbol(), over = () => urls.delete(one);
+      urls.set(one, String(given[0]?.url ?? given[0]).split('?')[0].slice(0, 60));
+      asking.then(over, over);
+    }
+    return counted(asking);
+  };
+  for (const name of ['json', 'text', 'blob', 'arrayBuffer', 'formData', 'bytes']) {
+    const read = Response.prototype[name];
+    if (read) Response.prototype[name] = function (...given) { return counted(read.apply(this, given)); };
+  }
+  // (An attribute written again with the value it had is no change: the page writes the title of its buttons at each
+  // status it reads.)
+  const watcher = new MutationObserver(changes => {
+    const change = changes.find(one => one.type !== 'attributes' || one.oldValue !== one.target.getAttribute(one.attributeName));
+    if (change) mark(change);
+  });
+  watcher.observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
+  // What a reading of the check itself changed of the page (a bare button added and taken away, RAW_LISTS) is not a
+  // movement of the page: forgotten.
+  window.__restingForget = () => void watcher.takeRecords();
+  for (const type of ['scroll', 'resize', 'load', 'error', 'transitionrun', 'transitionend', 'transitioncancel',
+    'animationstart', 'animationend', 'animationcancel', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'pause',
+    'seeking', 'seeked', 'ended', 'emptied', 'toggle', 'focusin', 'focusout', 'input', 'change', 'click', 'keydown',
+    'keyup', 'pointerdown', 'pointerup', 'pointermove', 'wheel', 'popstate', 'fullscreenchange', 'DOMContentLoaded'])
+    window.addEventListener(type, event => mark(event), { capture: true, passive: true });
+  // (MOODIX_CHECK_TIMES) What moved last, in words.
+  window.__restingWhat = () => typeof what === 'string' ? what : what instanceof Event ? what.type + ' ' + named(what.target) : what.type + ' ' + (what.attributeName ?? '') + ' ' + named(what.target);
+  // (What a step did just before its wait may reach the page at its next frame only: a size of the window, a scroll.
+  // Each wait, known by its number, sees a frame of the page go by before it believes its rest.)
+  let waiting = 0, waitingFrom = 0;
+  window.__resting = (left, rest, number) => {
+    const now = performance.now();
+    if (number !== waiting) { waiting = number; waitingFrom = frame; }
+    if (frame === waitingFrom) return 'image';
+    if (document.readyState !== 'complete') return 'chargement';
+    if (asked) return 'requête ' + [...urls.values()].join(' ');
+    for (const [id, due] of timers) if (due - now <= left) return 'minuterie ' + (who.get(id) ?? '');
+    if ((now - last < rest || frame - lastFrame < 3) && window.__restingDetail) return 'mouvement ' + window.__restingWhat();
+    if (document.fonts?.status === 'loading') return 'police';
+    for (const animation of document.getAnimations())
+      if (animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
+        return 'animation ' + (animation.animationName ?? animation.transitionProperty ?? '') + ' ' + named(animation.effect?.target) + ' ' + Math.round(animation.effect.getComputedTiming().endTime);
+    for (const media of document.querySelectorAll('video, audio'))
+      if (media.networkState === 2 && media.readyState < 2) return 'média';
+    return now - last < rest || frame - lastFrame < 3 ? 'mouvement' : '';
+  };
+})()`;
+/**
+ * (0.6.877) `MOODIX_CHECK_STYLES=<folder>`: the proof that a change of the style sheets changes nothing on the screen
+ * (the method of 25/11, lost with its tools). The folder holds the sheets as they were (moodix.css, distribution.css,
+ * scope.css: those it has). After each step, in the page as that step left it, every element is read twice, under the
+ * sheets of the folder and under those of public/: its whole computed style (the custom properties aside), its
+ * ::before and ::after, the ::backdrop of an open window, the ::placeholder of a field, its box; in the dark theme and
+ * in the light one. A difference is said with the step that showed it first, and the check fails. Both readings are
+ * made in one go (nothing of the page runs between them), with the transitions and the animations held still (a
+ * colour read at the first instant of a transition is still the one before); what they are is compared apart.
+ * Never before a commit: three times as long.
+ */
+// (0.6.877) `MOODIX_CHECK_RULES=<file>`: the rules of the sheets no step ever applied to anything (the browser's own
+// count, CSS.startRuleUsageTracking), written there as JSON: by sheet, the place of each rule that was used. A rule
+// never used here is not dead for all that: the check does not go through every state of the page.
+const RULES = process.env.MOODIX_CHECK_RULES || '';
+const STYLES = process.env.MOODIX_CHECK_STYLES || '',
+  STYLE_SHEETS = ['moodix.css', 'distribution.css', 'scope.css'];
+const STYLE_PROBE = `(() => {
+  const sheet = (text, name) => {
+    const made = new CSSStyleSheet({ baseURL: location.origin + '/' + name });
+    made.replaceSync(text);
+    return made;
+  };
+  const sets = { before: %%BEFORE%%.map(([name, text]) => sheet(text, name)), after: %%AFTER%%.map(([name, text]) => sheet(text, name)) };
+  // Held still while the styles are read; stronger than any rule of the page.
+  const still = sheet('*:not(#a#b#c), *:not(#a#b#c)::before, *:not(#a#b#c)::after, *:not(#a#b#c)::backdrop, ' +
+    '*:not(#a#b#c)::placeholder, *:not(#a#b#c)::marker { transition-property: none !important; animation-name: none !important; }', 'still.css');
+  const MOVING = /^(transition|animation)/;
+  const named = element => element.localName + (element.id ? '#' + element.id : '') +
+    (typeof element.className === 'string' && element.className.trim() ? '.' + element.className.trim().split(/\\s+/).join('.') : '');
+  const path = element => {
+    const parent = element.parentElement;
+    return (parent && parent !== document.body ? named(parent) + ' > ' : '') + named(element);
+  };
+  const read = (moving) => {
+    const out = [];
+    for (const element of document.querySelectorAll('*')) {
+      const pseudos = [''];
+      if (element.localName !== 'head' && !element.closest('head')) {
+        pseudos.push('::before', '::after');
+        if (element.matches('dialog[open], :fullscreen, [popover]')) pseudos.push('::backdrop');
+        if ('placeholder' in element) pseudos.push('::placeholder');
+      }
+      for (const pseudo of pseudos) {
+        const style = getComputedStyle(element, pseudo || null);
+        let text = '';
+        if (pseudo && !moving && (pseudo === '::before' || pseudo === '::after') && /^(none|normal)$/.test(style.content)) text = 'content:' + style.content + ';';
+        else
+          for (let index = 0; index < style.length; index++) {
+            const name = style[index];
+            if (name.startsWith('--') || MOVING.test(name) !== moving) continue;
+            text += name + ':' + style.getPropertyValue(name) + ';';
+          }
+        if (!pseudo && !moving) {
+          const box = element.getBoundingClientRect();
+          text += 'BOX:' + [box.left, box.top, box.width, box.height, element.scrollWidth, element.scrollHeight].map(value => Math.round(value * 100) / 100).join(' ') + ';';
+        }
+        out.push(text);
+      }
+    }
+    return out;
+  };
+  const labels = () => {
+    const out = [];
+    for (const element of document.querySelectorAll('*')) {
+      out.push(path(element));
+      if (element.localName !== 'head' && !element.closest('head')) {
+        out.push(path(element) + '::before', path(element) + '::after');
+        if (element.matches('dialog[open], :fullscreen, [popover]')) out.push(path(element) + '::backdrop');
+        if ('placeholder' in element) out.push(path(element) + '::placeholder');
+      }
+    }
+    return out;
+  };
+  const split = text => new Map(text.split(';').filter(Boolean).map(piece => { const at = piece.indexOf(':'); return [piece.slice(0, at), piece.slice(at + 1)]; }));
+  window.__styleProbe = () => {
+    const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(link => %%SHEETS%%.some(name => link.href.endsWith('/' + name))),
+      root = document.documentElement, theme = root.getAttribute('data-theme'), kept = document.adoptedStyleSheets;
+    const found = [];
+    let elements = 0;
+    try {
+      for (const link of links) link.disabled = true;
+      for (const light of [false, true]) {
+        if (light) root.setAttribute('data-theme', 'light');
+        else root.removeAttribute('data-theme');
+        for (const moving of [false, true]) {
+          const shots = {};
+          for (const which of ['before', 'after']) {
+            document.adoptedStyleSheets = [...kept, ...sets[which], ...(moving ? [] : [still])];
+            shots[which] = read(moving);
+          }
+          elements = shots.before.length;
+          let names = null;
+          for (let index = 0; index < shots.before.length; index++) {
+            if (shots.before[index] === shots.after[index]) continue;
+            names ??= labels();
+            const a = split(shots.before[index]), b = split(shots.after[index]);
+            for (const name of new Set([...a.keys(), ...b.keys()]))
+              if (a.get(name) !== b.get(name))
+                found.push([names[index], name, String(a.get(name)).slice(0, 80), String(b.get(name)).slice(0, 80), light ? 'clair' : 'sombre']);
+            if (found.length > 400) break;
+          }
+        }
+      }
+    } finally {
+      document.adoptedStyleSheets = kept;
+      if (theme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', theme);
+      for (const link of links) link.disabled = false;
+      // (What this reading changed of the page is not a movement of the page: see RESTING.)
+      window.__restingForget?.();
+    }
+    return { elements, found };
+  };
+})()`;
 const local = process.env.LOCALAPPDATA || '';
 const BROWSERS = [
   process.env.MOODIX_BROWSER,
@@ -701,7 +936,7 @@ async function finish(code) {
   socket?.close();
   chrome.kill();
   await app.close().catch(() => {});
-  await wait(600);
+  await pause(600);
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   await rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   process.exit(code);
@@ -710,14 +945,14 @@ try {
   // The browser says its port in its profile once it listens.
   let port;
   for (let attempt = 0; attempt < 80 && !port; attempt++) {
-    await wait(150);
+    await pause(150);
     port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0].trim();
   }
   if (!port) throw new Error('le navigateur n’a pas ouvert son port de pilotage');
   let page;
   for (let attempt = 0; attempt < 40 && !page; attempt++) {
     page = (await fetch(`http://127.0.0.1:${port}/json/list`).then(response => response.json()).catch(() => [])).find(target => target.type === 'page');
-    if (!page) await wait(150);
+    if (!page) await pause(150);
   }
   socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -726,8 +961,43 @@ try {
   });
   let id = 0;
   const pending = new Map();
+  const flying = new Map();
+  // (MOODIX_CHECK_RULES) The sheets by the name the browser gives each, and the rules used, by sheet.
+  const sheetNames = new Map(),
+    rulesUsed = new Map();
+  const takeRules = async () => {
+    for (const rule of (await send('CSS.takeCoverageDelta')).coverage ?? []) {
+      if (!rule.used) continue;
+      const name = sheetNames.get(rule.styleSheetId) ?? '?';
+      if (!rulesUsed.has(name)) rulesUsed.set(name, new Set());
+      rulesUsed.get(name).add(rule.startOffset + '-' + rule.endOffset);
+    }
+  };
+  // Whether the page was asked again and has not said itself loaded yet: the one that leaves is not the one to ask.
+  let loading = false;
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
+    // (0.6.877) The requests under way (wait, below): a request that left, one that ended. Not what stays open by
+    // nature (a stream of events), nor what the page asks itself (fetch): the browser never says « ended » of an
+    // answer nobody reads (api('studio/release') and others leave theirs), so the page counts those (RESTING).
+    if (message.method === 'Network.requestWillBeSent') {
+      if (!/^(EventSource|WebSocket|Fetch)$/.test(message.params.type ?? ''))
+        flying.set(message.params.requestId, { at: Date.now(), media: message.params.type === 'Media' });
+      return;
+    }
+    if (message.method === 'Network.loadingFinished' || message.method === 'Network.loadingFailed') {
+      flying.delete(message.params.requestId);
+      return;
+    }
+    if (message.method === 'CSS.styleSheetAdded') {
+      sheetNames.set(message.params.header.styleSheetId, message.params.header.sourceURL.split('/').pop());
+      return;
+    }
+    // The page asked again (Page.reload, Page.navigate: `send`, below) is there once it says itself loaded.
+    if (message.method === 'Page.loadEventFired') {
+      loading = false;
+      return;
+    }
     // (0.6.466) The creation the steps of the queue of the Studio simulate (studioQueue): this copy makes none.
     if (message.method === 'Fetch.requestPaused' && creation && CREATION.test(message.params.request.url))
       return void creationPaused(message.params);
@@ -864,7 +1134,7 @@ try {
         if (/\/api\/dictation\/transcribe$/.test(request.url)) {
           dictationPosted.push(Object.entries(request.headers ?? {}).find(([name]) => /^content-type$/i.test(name))?.[1] ?? '');
           // (A moment, as the engine takes: « Transcription… » is seen.)
-          await wait(700);
+          await pause(700);
           return await answer(JSON.stringify({ text: dictationSaid, seconds: 1, spent: 0.7 }));
         }
         if (/\/api\/dictation\/warm$/.test(request.url)) return await answer('{}');
@@ -905,7 +1175,7 @@ try {
     }
   }
   // Each exchange with the browser within 20 s: a page that stops answering is an error, said.
-  const send = (method, params = {}) =>
+  const command = (method, params = {}) =>
     new Promise((resolve, reject) => {
       const number = ++id,
         late = setTimeout(() => {
@@ -917,13 +1187,74 @@ try {
         if (message.error) reject(new Error(method + ' : ' + message.error.message));
         else resolve(message.result);
       });
+      if (method === 'Page.reload' || method === 'Page.navigate') loading = true;
       socket.send(JSON.stringify({ id: number, method, params }));
     });
+  // (0.6.877) A size given to the window has reached the page when this returns: the page may get it some frames
+  // after the browser said yes, and a wait asked meanwhile would find it at rest at its former size.
+  const send = async (method, params = {}) => {
+    const result = await command(method, params);
+    if (method === 'Emulation.setDeviceMetricsOverride' && params.width && params.height)
+      await until(() => js(`innerWidth === ${params.width} && innerHeight === ${params.height}`).catch(() => false), 2000);
+    return result;
+  };
   const js = async expression => {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (result.exceptionDetails) throw new Error(step + ' : ' + (result.exceptionDetails.exception?.description ?? result.exceptionDetails.text));
     return result.result.value;
   };
+  /**
+   * (0.6.877, his word of 12/12: the check « dure anormalement longtemps ») Three quarters of its six minutes were
+   * fixed waits: 0,7 s after each step, and some 180 more written in the steps, each long enough for the slowest
+   * computer. `wait(ms)` now ends as soon as the page is at rest, and after `ms` at the latest, as before: at rest,
+   * nothing is under way that could still change what the step looks at before those `ms` are over. That is: no
+   * request (the browser says them, above), no timer of the page due before the end of the wait, no transition or
+   * animation that ends, no font or media loading, and nothing that moved for REST ms and three frames of the page (a
+   * change of the page, a scroll, an event of a media, a key, a click: RESTING, in the page from its first line). What
+   * it cannot see end keeps a `pause`: a clip that plays, a clock. A wait always sees a frame of the page go by:
+   * what the step did just before may reach the page at its next frame only (a scroll); and a size given to the
+   * window is waited for where it is given (`send`).
+   */
+  const REST = 60;
+  const flyingNow = now => {
+    // (A media may keep its request open once it has what it shows: after a second it no longer counts.)
+    for (const request of flying.values()) if (!request.media || now - request.at < 1000) return 'fichier';
+    return '';
+  };
+  let waits = 0;
+  async function wait(ms) {
+    const line = TIMES ? (new Error().stack.split('\n')[2]?.match(/:(\d+):\d+\)?$/)?.[1] ?? '?') : '',
+      began = Date.now(),
+      end = began + ms,
+      number = ++waits;
+    let held = '';
+    for (;;) {
+      const left = end - Date.now();
+      if (left <= 0) break;
+      held =
+        (loading ? 'chargement' : '') ||
+        flyingNow(Date.now()) ||
+        (await js(`window.__resting ? window.__resting(${left}, ${REST}, ${number}) : 'page'`).catch(() => 'page')) ||
+        flyingNow(Date.now());
+      if (!held) break;
+      if (TIMES) {
+        const spent = Date.now();
+        await new Promise(resolve => setTimeout(resolve, Math.min(20, Math.max(0, end - Date.now()))));
+        heldBy.set(held, (heldBy.get(held) ?? 0) + Date.now() - spent);
+        continue;
+      }
+      await new Promise(resolve => setTimeout(resolve, Math.min(20, Math.max(0, end - Date.now()))));
+    }
+    if (TIMES) {
+      const sum = settled.get(line) ?? { times: 0, given: 0, took: 0, held: {} };
+      sum.times++;
+      sum.given += ms;
+      sum.took += Date.now() - began;
+      const word = held.split(' ')[0];
+      if (held) sum.held[word] = (sum.held[word] ?? 0) + 1;
+      settled.set(line, sum);
+    }
+  }
   const key = async (name, code, keyCode, modifiers = 0) => {
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: name, code, windowsVirtualKeyCode: keyCode, modifiers });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode, modifiers });
@@ -953,20 +1284,29 @@ try {
     // (0.6.821, MOODIX_CHECK_ALIGNED=1) What the measure of the alignments found, and the steps that showed it.
     surveyed = new Map();
   /**
-   * Asks the page for a condition until it holds, every 50 ms and `ceiling` ms at most, in place
+   * Asks the page for a condition until it holds, every 20 ms (50 before 0.6.877) and `ceiling` ms at most, in place
    * of a fixed wait: its last answer (false when it never held).
    */
   async function until(condition, ceiling) {
-    for (const end = Date.now() + ceiling; ; await wait(50)) {
-      const answer = await condition();
-      if (answer !== false || Date.now() >= end) return answer;
+    const line = TIMES ? (new Error().stack.split('\n')[2]?.match(/:(\d+):\d+\)?$/)?.[1] ?? '?') : '',
+      began = Date.now();
+    try {
+      for (const end = began + ceiling; ; await pause(20)) {
+        const answer = await condition();
+        if (answer !== false || Date.now() >= end) return answer;
+      }
+    } finally {
+      if (TIMES) polled.set(line, (polled.get(line) ?? 0) + Date.now() - began);
     }
   }
   /**
    * One step: what it does, then what the page must show. `allowed`: what this step may load in
    * vain, said beside it (the page answers it as it should). `within`: the page is asked for what
    * the step expects until it shows it, that many milliseconds at most, where the others wait
-   * 700 ms and ask once.
+   * for the page to be at rest (700 ms at most: `wait`, above; 700 ms always before 0.6.877) and ask once.
+   * `soon` (0.6.877): for a step whose question changes nothing and is false before its action (measured on each of
+   * them: 61 of the 149 steps without `within`): asked until it holds, without waiting for the rest of the page
+   * first. Never for a step that says what it found (problems.push) nor for one that checks that nothing happened.
    */
   // (`--fluidity`) What the browser counted so far, and what each step cost.
   const counted = async () =>
@@ -993,18 +1333,51 @@ try {
       if (seen(face) && look(getComputedStyle(face)) === plain) found.push('« ' + name(face) + ' » (' + face.className + ')');
     for (const list of document.querySelectorAll('select:not(.glass-select-native)'))
       if (seen(list)) found.push('« ' + name(list) + ' » (select ' + list.className + ')');
+    window.__restingForget?.();
     return found;
   })()`,
     rawLists = new Set();
-  async function run(name, action, expected, { allowed = null, within = 0 } = {}) {
+  // (MOODIX_CHECK_STYLES) The sheets as they were and as they are, given to the page once a document; what differs,
+  // by element and property, with the step that showed it first.
+  const styleTexts = STYLES
+      ? {
+          before: (await Promise.all(STYLE_SHEETS.map(async name => [name, await readFile(join(STYLES, name), 'utf8').catch(() => null)]))).filter(([, text]) => text !== null),
+          after: (await Promise.all(STYLE_SHEETS.map(async name => [name, await readFile(new URL('../public/' + name, import.meta.url), 'utf8').catch(() => null)]))).filter(([, text]) => text !== null),
+        }
+      : null,
+    styleDiffs = new Map(),
+    styleCount = { steps: 0, elements: 0, ms: 0 };
+  async function sameStyles(name) {
+    const began = Date.now();
+    if (!(await js('Boolean(window.__styleProbe)')))
+      await js(
+        STYLE_PROBE.replace('%%SHEETS%%', () => JSON.stringify(STYLE_SHEETS))
+          .replace('%%BEFORE%%', () => JSON.stringify(styleTexts.before))
+          .replace('%%AFTER%%', () => JSON.stringify(styleTexts.after)),
+      );
+    const { elements, found } = await js('window.__styleProbe()');
+    styleCount.steps++;
+    styleCount.elements += elements;
+    styleCount.ms += Date.now() - began;
+    for (const [where, property, before, after, theme] of found) {
+      const key = where + ' { ' + property + ' } ' + theme;
+      if (!styleDiffs.has(key)) styleDiffs.set(key, { step: name, before, after, times: 0 });
+      styleDiffs.get(key).times++;
+    }
+  }
+  async function run(name, action, expected, { allowed = null, within = 0, soon = false } = {}) {
     step = name;
     const before = PERF ? await counted() : null,
       began = Date.now();
     if (PERF) await js('window.__perfTake?.()');
     const done = await action();
-    if (!within) await wait(700);
+    // (0.6.877) `soon`: asked until it holds, 700 ms at most (it was asked once, after 700 ms); then the page is left
+    // to rest for what remains of them, as the step after expects it.
+    const acted = Date.now(),
+      early = soon ? await until(expected, 700) : null;
+    if (!within) await wait(Math.max(0, acted + 700 - Date.now()));
     if (allowed) allowances.push([name, allowed]);
-    const shown = expected ? await (within ? until(expected, within) : expected()) : true;
+    const shown = soon ? early : expected ? await (within ? until(expected, within) : expected()) : true;
     // An unexpected error said to the user (app.js) is one too.
     const said = await js(`document.getElementById('notice')?.hidden === false ? document.getElementById('notice-text').textContent : ''`);
     if (/inattendue/i.test(said)) problems.push([name, 'notice', said]);
@@ -1028,6 +1401,12 @@ try {
       for (const what of (await js(ALIGNED).catch(() => [])) ?? [])
         surveyed.set(what, [...(surveyed.get(what) ?? []), name]);
     results.push([name, done !== false && shown !== false]);
+    if (STYLES) await sameStyles(name);
+    if (RULES) await takeRules();
+    if (TIMES) {
+      const last = stepTimes.at(-1);
+      stepTimes.push({ name, ms: Date.now() - began, gap: began - (last ? last.end : STARTED), end: Date.now() });
+    }
     if (PERF) {
       const after = await counted(),
         seen = (await js('window.__perfTake?.()')) ?? { tasks: [], worst: 0, frames: 0 },
@@ -1431,7 +1810,7 @@ try {
       js(`${card()}.querySelector('video').paused === true && !${card()}.querySelector('video').controls`), { within: 5000 });
     // (0.6.568) A click anywhere on the card of a clip leads to the Studio, its take on the screen.
     await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
-    await run('Chat depuis le Studio (clips)', () => click('#chat-open'), view('chat'));
+    await run('Chat depuis le Studio (clips)', () => click('#chat-open'), view('chat'), { soon: true });
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
     // (0.6.830, « je ne veux plus ça en bas à gauche […] un bouton play au milieu […] pas trop gros ») A clip in the
@@ -1443,7 +1822,7 @@ try {
       for (const what of wanted) problems.push([step, 'état', what]);
       return seen.length === 2 && wanted.length === 0;
     });
-    await run('Chat depuis les Archives (clips)', () => click('#chat-open'), view('chat'));
+    await run('Chat depuis les Archives (clips)', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.527, 0.6.528) Objets 3D: a conversation with an image and the object made from it, a cube whose GLB is
@@ -1550,7 +1929,7 @@ try {
         line?.click();
         return !!line;
       })()`);
-    }, view('chat'));
+    }, view('chat'), { soon: true });
     // Its picture where a take is small, the cube of its kind at its corner (0.6.600: « 3D » before); its GLB in no image.
     // (0.6.841) In the Prises the cube is in its middle, as on its tile of the Archives.
     const small = (tile, mark) => `(() => {
@@ -1853,7 +2232,7 @@ try {
     });
     await run('Échap (fenêtre de l’objet 3D)', () => key('Escape', 'Escape', 27), () =>
       // (0.6.555) Its viewer in the window gone; the one of the screen of the Studio (« Objet 3D ») stays.
-      js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`));
+      js(`!document.querySelector('dialog[open]') && !document.querySelector('dialog .object-viewer')`), { soon: true });
     // (0.6.622) In the Archives, its thumbnail made from its picture (never the picture itself, which may be large,
     // never its GLB); (0.6.830) the cube alone in the middle of its tile, half clear, which a click goes through.
     await run(
@@ -1882,18 +2261,18 @@ try {
     })()`);
     await run('Archives : recherche par numéro et modèle', () => searchArchives('2 trellis'), () =>
       js(`document.getElementById('library-total').textContent === '1 prise' &&
-        document.querySelector('#library-grid .library-number')?.textContent === '2'`));
+        document.querySelector('#library-grid .library-number')?.textContent === '2'`), { soon: true });
     // (0.6.625) In the panel of filters: TYPE › 3D.
     const three = '#library-sections [data-section="kinds"] [data-value="object"]';
     await run('Archives : filtre 3D', () => click(three), () =>
-      js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
-    await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'));
+      js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`), { soon: true });
+    await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'), { soon: true });
     await run('Retour dans les Archives avec la recherche et le filtre', () => click('#library-open'), () =>
       js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
         document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
     // Every filter back (« Tout remettre »).
     await click('#library-reset:not([hidden])');
-    await run('Chat après la recherche', () => click('#chat-open'), view('chat'));
+    await run('Chat après la recherche', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.598) The sheet of the Archives with many takes: 400 images of a conversation of their own, one picture drawn
@@ -1921,7 +2300,12 @@ try {
     const conversation = randomUUID(),
       gallery = new Gallery({ historyDir: join(data, 'history') }),
       formats = [[1024, 1024], [1344, 768], [768, 1344], [1536, 640]],
-      at = Date.now() + 20000;
+      // (0.6.877) The 400 takes are the newest of the sheet, all of them: dated a minute apart from now, the takes the
+      // steps before made in the last minutes stood among the first six of them, at a place that changed with the
+      // time those steps took, and a row of the top of the sheet then came out of its ± 20 % one run in three.
+      // Dated SPACE ms apart, in the half minute to come, they keep their order and nothing made before is among them.
+      SPACE = 60,
+      at = Date.now() + 30000;
     await mkdir(join(data, 'output', 'image'), { recursive: true });
     await writeFile(join(data, 'output', 'image', 'verification-planche.png'), Buffer.from(picture, 'base64'));
     for (let n = 0; n < 400; n++) {
@@ -1938,7 +2322,7 @@ try {
           workflowName: 'Vérification',
           prompt: 'Planche ' + n,
           parameters: { width, height },
-          createdAt: new Date(at - n * 60000).toISOString(),
+          createdAt: new Date(at - n * SPACE).toISOString(),
           outputs: [{ source, width, height, take: 400 - n }],
         },
         { persist: true },
@@ -1982,7 +2366,7 @@ try {
           workflowName: 'Vérification',
           prompt: 'Essai ' + n,
           parameters: { width: 1024, height: 1024, versions: 'verification-essais' },
-          createdAt: new Date(at - 9 * 60000 - (n + 1) * 10000).toISOString(),
+          createdAt: new Date(at - 9 * SPACE - ((n + 1) * SPACE) / 6).toISOString(),
           outputs: [
             {
               source: { filename: 'verification-planche.png', subfolder: 'image', type: 'output' },
@@ -2129,7 +2513,7 @@ try {
         if (!(seen.middle > 0 && seen.middle < seen.room)) wanted.push('hors de la planche en hauteur');
         if (seen.position !== 'absolute' || seen.pointer !== 'none') wanted.push('elle prend de la place ou le pointeur');
         if (!/JetBrains Mono/.test(seen.font)) wanted.push('pas en mono');
-        await wait(1400);
+        await pause(1400);
         const after = JSON.parse(await js(month));
         if (after.shown || after.opacity > 0.01) wanted.push('toujours là 1,4 s après l’arrêt');
         for (const what of wanted) problems.push([step, 'état', what]);
@@ -2931,7 +3315,7 @@ try {
     await run('Archives : × désélectionne tout', () => click('#library-view .library-act.is-close'), async () => {
       const seen = await seeChoice();
       return !seen.chosen.length && !seen.choosing && !seen.shown;
-    });
+    }, { soon: true });
     // (0.6.625, maquette « Deux projets choisis ») The panel of filters, 20 px from the edges of the page and from its
     // foot, the sheet 32 px at its right; (0.6.870) as wide as the page lets it (216 to 288 px), no card. TYPE: a line
     // alone, then two, then « Tout » again, the number at the top following; the number of « Je n'aime pas » always
@@ -3239,7 +3623,7 @@ try {
           seen.ids.includes(firsts[0]) &&
           !seen.ids.includes(firsts[1])
         );
-      },
+      }, { soon: true },
     );
     await run(
       'Archives : AVIS gardé en quittant les Archives ; « Tout remettre » rallume les trois',
@@ -3344,8 +3728,8 @@ try {
         })()`),
       { within: 3000 },
     );
-    await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog);
-    await run('Chat après la planche', () => click('#chat-open'), view('chat'));
+    await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+    await run('Chat après la planche', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.610) The panel of a take with many pieces: a take made from a start image, an end image and five subjects,
@@ -3557,7 +3941,7 @@ try {
     // « Plus de détails », opened once: it stays open from one take to the next.
     await run('Fenêtre d’une prise : « Plus de détails » s’ouvre', () => click('#media-more-toggle'), () =>
       js(`!document.getElementById('media-more-list').hidden &&
-        document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true'`));
+        document.getElementById('media-more-toggle').getAttribute('aria-expanded') === 'true'`), { soon: true });
     for (const [width, height] of [[1280, 720], [1168, 788], [1440, 900], [1912, 948]])
       await run(
         `Prise de sept pièces : rien ne dépasse du panneau, tout à sa place (${width} × ${height})`,
@@ -3639,7 +4023,7 @@ try {
       const read = JSON.parse((await js(marks)) || '[]').slice(0, 3);
       return JSON.stringify(read) === JSON.stringify(['false', 'false', 'false']) &&
         JSON.stringify(await kept()) === JSON.stringify([null, null]);
-    });
+    }, { soon: true });
     // (0.6.613) A piece of it, an image, opened from « Vient de », then double-clicked: at 100 %, the focus on it;
     // Échap gives the whole image back and the window stays.
     const twice = async (x, y) => {
@@ -3671,8 +4055,8 @@ try {
       { within: 2000 },
     );
     await screen(1280, 720);
-    await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog);
-    await run('Chat après les pièces', () => click('#chat-open'), view('chat'));
+    await run('Échap (prise de sept pièces)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+    await run('Chat après les pièces', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.614, étape 5 of the window of a take) Every kind of take in one conversation, opened from the Archives: a
@@ -3949,7 +4333,7 @@ try {
         await js(`document.getElementById('original-dialog').focus()`);
         return key('Escape', 'Escape', 27);
       },
-      noDialog,
+      noDialog, { soon: true },
     );
     // The bars: up to 24 they share the row (24 bars of 24,5 px), at 25 each keeps 28 px and the row slides.
     for (const [count, width] of [[1, 680], [24, 24.5], [25, 28]]) {
@@ -3973,10 +4357,10 @@ try {
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       });
-      await run(`Échap (conversation de ${count})`, () => key('Escape', 'Escape', 27), noDialog);
+      await run(`Échap (conversation de ${count})`, () => key('Escape', 'Escape', 27), noDialog, { soon: true });
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-    await run('Chat après chaque sorte de prise', () => click('#chat-open'), view('chat'));
+    await run('Chat après chaque sorte de prise', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.258) The loupe of an image made larger: a conversation with an image and the same made larger (SeedVR2), both
@@ -4434,7 +4818,7 @@ try {
       'Studio : en plein écran, une prise seule a la même ligne, les touches du lecteur répondent',
       async () => {
         // (A browser refuses a whole screen asked within five seconds of the one it left.)
-        await wait(5600);
+        await pause(5600);
         await show(954);
         return js(`(() => { const sound = document.querySelector('#studio-view .studio-frame-sound audio');
           if (!sound) return false;
@@ -4903,7 +5287,7 @@ try {
         await click('#studio-view .studio-bar-acts .output-action-compare');
         await pointer(middle().x + 4, middle().y + 4);
       },
-      async () => (await look()) && !seen.loupe && seen.compare?.[0] === 'false',
+      async () => (await look()) && !seen.loupe && seen.compare?.[0] === 'false', { soon: true },
     );
     await run(
       'Studio : « Comparer » de nouveau, la loupe revient, puis s’en va hors de l’image',
@@ -4914,10 +5298,10 @@ try {
         await pointer(5, 790);
         return back;
       },
-      async () => (await look()) && !seen.loupe && seen.compare?.[0] === 'true',
+      async () => (await look()) && !seen.loupe && seen.compare?.[0] === 'true', { soon: true },
     );
     await rail();
-    await run('Chat (image agrandie)', () => click('#chat-open'), view('chat'));
+    await run('Chat (image agrandie)', () => click('#chat-open'), view('chat'), { soon: true });
   }
   /**
    * (0.6.466) The queue of the Studio (claude_design/maquette-file-studio): a take of the Studio under way (simulated:
@@ -5094,7 +5478,7 @@ try {
           await wait(150);
         }
       },
-      () => over(['En attente · 3', ...three.map(start)], 'Créer ensuite'),
+      () => over(['En attente · 3', ...three.map(start)], 'Créer ensuite'), { soon: true },
     );
     // (0.6.478) At 1280 × 720 the list is its title alone: its chevron opens it, Échap folds it. (0.6.600) A pill in the
     // corner of the page, as on the page of the Bobine before.
@@ -5154,7 +5538,7 @@ try {
       async () =>
         (await js(`document.querySelector('.work-mini .is-failed .work-mini-row-why')?.textContent`)) ===
           'Échec · Le modèle n’a pas pu être chargé.' &&
-        over(['En attente · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Créer ensuite'),
+        over(['En attente · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Créer ensuite'), { soon: true },
     );
     const paused = count =>
       `document.querySelectorAll('.work-mini .work-mini-rows.is-paused .work-mini-row').length === ${count}`;
@@ -5169,7 +5553,7 @@ try {
         (await js(`(() => {
           const said = document.querySelector('#studio-view .studio-error')?.textContent ?? '';
           return !document.querySelector('.work-mini .work-mini-queue-why') && said.startsWith('Génération arrêtée.');
-        })()`)) && over(['En pause · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Reprendre · 2'),
+        })()`)) && over(['En pause · 2', ...three.slice(1).map(start), 'Échec · ' + start(first)], 'Reprendre · 2'), { soon: true },
     );
     // (0.6.478) Elsewhere the window resumes the queue: « Reprendre · 2 » at its foot, and the next request goes.
     await run(
@@ -5201,7 +5585,7 @@ try {
         if (!(await click('#studio-view .studio-stop'))) return false;
         await until(() => js(paused(1)), 6000);
       },
-      () => over(['En pause · 1', start(three[2]), 'Échec · ' + start(first)], 'Reprendre · 1'),
+      () => over(['En pause · 1', start(three[2]), 'Échec · ' + start(first)], 'Reprendre · 1'), { soon: true },
     );
     // (0.6.501) The same queue under a model not on this computer: « Télécharger » where « Reprendre · 1 » was. The
     // window says « Reprendre · 1 » then, seen in its pill where it has no room (it was behind its chevron at
@@ -5222,7 +5606,7 @@ try {
       'Studio : un modèle absent, la file en pause, son « Reprendre · 1 » dans la fenêtre, sur rien du Studio',
       () => given(absentStudio(), '.studio-go.studio-get'),
       () =>
-        over(['En pause · 1', start(three[2]), 'Échec · ' + start(first)], 'Télécharger · 17,7 Go', 'Reprendre · 1'),
+        over(['En pause · 1', start(three[2]), 'Échec · ' + start(first)], 'Télécharger · 17,7 Go', 'Reprendre · 1'), { soon: true },
     );
     await given(null, '.studio-go:not(.studio-get)');
     await run(
@@ -5387,7 +5771,7 @@ try {
           ['L’heure d’une récente', '#resume-list .resume-date', ['grey']],
           ...icon,
         ]);
-      },
+      }, { soon: true },
     );
   }
   async function conversationCorner() {
@@ -6673,7 +7057,7 @@ try {
         const empty = `Boolean(document.querySelector('#bobine-view .montage-takes .montage-none'))`;
         return until(() => js(empty), 4000);
       },
-      async () => kept(await place(), 'Prises vides'),
+      async () => kept(await place(), 'Prises vides'), { soon: true },
     );
     await run(
       'Studio : le prompt d’une conversation pas commencée reste quand son projet change',
@@ -6851,7 +7235,7 @@ try {
           return choose('Wan 2.2');
         })()`);
       },
-      () => over('is-line'),
+      () => over('is-line'), { soon: true },
     );
     await run(
       'Studio : la Caméra gardée sous Wan 2.1 SCAIL-2, sur une ligne, la colonne Entrée sans défilement',
@@ -6864,7 +7248,7 @@ try {
           pick.onchange();
           return true;
         })()`),
-      () => over('is-off'),
+      () => over('is-off'), { soon: true },
     );
   }
   /**
@@ -7280,7 +7664,7 @@ try {
       async () => {
         const [name, pressed, visible, page] = JSON.parse(await js(focused));
         return name.includes('output-action-upscale') && pressed === 'true' && visible && page;
-      },
+      }, { soon: true },
     );
     // (0.6.450) On that page, « × 4 » (5376 × 3072) is beyond the card this copy says it has (shippedStudio): greyed
     // and struck, not chosen, why written under the size in a text of 12 px at least, whole in the Réglages and
@@ -7337,7 +7721,7 @@ try {
       async () => {
         const [name, pressed, visible, page] = JSON.parse(await js(focused));
         return name.includes('output-action-upscale') && pressed !== 'true' && visible && !page;
-      },
+      }, { soon: true },
     );
     await run(
       'Studio : « Animer » grisé, atteint par Tab, dit pourquoi',
@@ -7351,7 +7735,7 @@ try {
         // (0.6.820) Its bubble says what it does, as each icon under the screen, then why it is greyed.
         const why = 'Animer : une vidéo qui part de cette prise\nAucun modèle vidéo ne part d’une image.';
         return name.includes('output-action-animate') && greyed === 'true' && text === why && described === 'help-bubble';
-      },
+      }, { soon: true },
     );
   }
   // (0.6.452) For the steps of the dictation: a text in a page, a box emptied as a person would, two boxes side by side
@@ -7445,7 +7829,7 @@ try {
       'Dictée (chat) : un second clic écrit ses mots dans la case',
       async () => {
         // (Some moments of sound first: under 0,3 s, nothing is asked.)
-        await wait(500);
+        await pause(500);
         if (!(await tap('#dictate'))) return false;
         writing =
           (await until(() => js(`Boolean(document.querySelector('#chat-form .composer-options.is-dictating > .dictation-strip.is-writing')) && document.getElementById('dictate').classList.contains('is-busy')`), 1500)) === true;
@@ -7474,7 +7858,7 @@ try {
       async () => {
         if (!(await tap('#dictate'))) return false;
         if ((await until(() => js(`Boolean(document.querySelector(${said(chatStrip)})) && document.getElementById('dictate').classList.contains('is-listening')`), 4000)) !== true) return false;
-        await wait(400);
+        await pause(400);
         await key('Escape', 'Escape', 27);
         return true;
       },
@@ -7512,7 +7896,7 @@ try {
     );
     await run('Dictée : « Arrêter » le laisse', () => tap('#dictation-try'), () =>
       js(`document.getElementById('dictation-try').textContent === 'Essayer' && !document.querySelector('#dictation-meter > i.is-on')`), { within: 2000 });
-    await run('Dictée : Échap (Paramètres)', () => key('Escape', 'Escape', 27), noDialog);
+    await run('Dictée : Échap (Paramètres)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
     await send('Fetch.disable');
     dictationSaid = null;
     await run('Dictée : de nouveau le Studio, en Image', () => click('#studio-open'), () =>
@@ -8603,7 +8987,8 @@ try {
     await run(
       'Dictée (Studio) : ses mots à la suite du prompt',
       async () => {
-        await wait(500);
+        // (Some moments of sound, as in the chat.)
+        await pause(500);
         return tap(mic);
       },
       async () =>
@@ -8623,6 +9008,16 @@ try {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Page.enable');
+  await send('Network.enable');
+  if (RULES) {
+    await send('DOM.enable');
+    await send('CSS.enable');
+    await send('CSS.startRuleUsageTracking');
+  }
+  // (0.6.877) Whether the page is at rest (wait, above), asked of the page itself: `__resting(left, rest)` says what is
+  // still under way (a word), or '' when nothing is. Its timers are counted by their due time (one due after the end
+  // of the wait would not have run during it either); an animation that never ends is not waited for.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: RESTING + (TIMES ? '; window.__restingDetail = true;' : '') });
   // Any video of the page given the browser's controls, even for an instant (0.6.97: the player of
   // a take everywhere, take-player.mjs), from the first line of the page to the last step.
   await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -8690,15 +9085,15 @@ try {
       const menu = document.getElementById('model-choice-menu'), pill = document.getElementById('model-choice');
       return !menu.hidden && menu.querySelectorAll('.model-choice-row').length === 2 &&
         menu.getBoundingClientRect().bottom <= pill.getBoundingClientRect().top && document.getElementById('model-choice-text').textContent.length > 0;
-    })()`));
-  await run('liste des modèles', () => click('[data-key="row:model"]'), () => js(`${lists}.join() === 'true,false'`));
-  await run('liste de la réflexion', () => click('[data-key="row:effort"]'), () => js(`${lists}.join() === 'false,true'`));
+    })()`), { soon: true });
+  await run('liste des modèles', () => click('[data-key="row:model"]'), () => js(`${lists}.join() === 'true,false'`), { soon: true });
+  await run('liste de la réflexion', () => click('[data-key="row:effort"]'), () => js(`${lists}.join() === 'false,true'`), { soon: true });
   await run('réflexion Off', () => click('#effort-choice-menu [data-key="thinking:false"]'), () =>
     js(`document.getElementById('model-choice-menu').hidden && ${lists}.join() === 'false,false' &&
-      document.getElementById('effort-choice-text').textContent === 'Off'`));
+      document.getElementById('effort-choice-text').textContent === 'Off'`), { soon: true });
   await run('réflexion On', () => click('#model-choice').then(() => wait(200)).then(() => click('[data-key="row:effort"]'))
     .then(() => wait(200)).then(() => click('#effort-choice-menu [data-key="thinking:true"]')), () =>
-    js(`document.getElementById('effort-choice-text').textContent === 'On'`));
+    js(`document.getElementById('effort-choice-text').textContent === 'On'`), { soon: true });
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
     await js(`document.getElementById('prompt').focus()`);
@@ -8706,7 +9101,7 @@ try {
   }, () => js(`document.getElementById('prompt-example').hidden && document.getElementById('prompt-icon').classList.contains('is-folded') &&
     document.getElementById('prompt').value === 'U'`));
   await run('nouvelle conversation depuis le chat', () => fromMenu('#thread-conversation', '.thread-action'), view('chat'));
-  await run('studio', () => click('#studio-open'), view('studio'));
+  await run('studio', () => click('#studio-open'), view('studio'), { soon: true });
   for (const mode of ['Vidéo', 'Son', 'Image'])
     await run('mode ' + mode, () => click(`#studio-kinds .kind-tab[aria-label="${mode}"]`), view('studio'));
   // (0.6.148) « Bobine », a page of its own beside the Studio (ex-Montage, its fourth mode from 0.6.137 to
@@ -8910,8 +9305,8 @@ try {
   );
   await dictationSteps();
   // (0.6.600) « Moodix AI » at the top left of the page, until the conversation has its pastille there (étape 2).
-  await run('Agent', () => click('#agent-open'), () => js(`document.body.dataset.chat === 'open'`));
-  await run('Échap (Agent)', () => key('Escape', 'Escape', 27), () => js(`document.body.dataset.chat !== 'open'`));
+  await run('Agent', () => click('#agent-open'), () => js(`document.body.dataset.chat === 'open'`), { soon: true });
+  await run('Échap (Agent)', () => key('Escape', 'Escape', 27), () => js(`document.body.dataset.chat !== 'open'`), { soon: true });
   // (0.6.95) A video proposed from the chat of the Agent: set at once in the Studio (0.6.539), and what
   // Moodix AI understood is said at the top of the screen (its summary, 0.6.540), its prompt folded under it,
   // without moving the Studio; the prompt unfolds; « Refuser » takes them away. The model and the tools of the
@@ -9366,12 +9761,12 @@ try {
   simulated = null;
   await send('Fetch.disable');
   await run('nouvelle conversation depuis le Studio', () => fromMenu('#thread-conversation', '.thread-action'), view('studio'));
-  await run('menu des projets', () => click('#thread-project'), menuOpen);
-  await run('Échap (menu des projets)', () => key('Escape', 'Escape', 27), menuClosed);
+  await run('menu des projets', () => click('#thread-project'), menuOpen, { soon: true });
+  await run('Échap (menu des projets)', () => key('Escape', 'Escape', 27), menuClosed, { soon: true });
   await run('recherche des conversations', () =>
     click('#thread-conversation').then(() => wait(200)).then(() => js(`(() => { const f = document.querySelector('.thread-menu input'); if (!f) return false; f.value = 'renard'; f.dispatchEvent(new Event('input')); return true; })()`)),
   () => js(`!document.querySelector('.thread-empty')?.hidden`));
-  await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed);
+  await run('Échap (menu des conversations)', () => key('Escape', 'Escape', 27), menuClosed, { soon: true });
   // (0.6.625) The Archives: the panel of filters at their left, the fil no longer in their head; TYPE › Vidéos, then a
   // project in PROJETS (the line above the sheet names it); the logo opens a conversation in it.
   // (0.6.604, l'atelier, étape 4) The bobine made in the steps before is put in the Archives by itself: they are not empty
@@ -9380,22 +9775,22 @@ try {
     js(`document.body.dataset.view === 'library' && document.getElementById('thread').hidden
       && !!document.querySelector('#library-view > .library-filters #library-search')
       && (!document.getElementById('library-empty').hidden
-        || document.getElementById('library-grid').childElementCount > 0)`));
+        || document.getElementById('library-grid').childElementCount > 0)`), { soon: true });
   const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;
   await run('type Vidéos', () => click(line('kinds', 'video')), () =>
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
-      && !document.getElementById('library-reset').hidden`));
+      && !document.getElementById('library-reset').hidden`), { soon: true });
   await run('projet dans les Archives', () => click(line('projects', 'inbox')), () =>
     js(`document.body.dataset.view === 'library'
       && document.querySelector('${line('projects', 'inbox')}')?.getAttribute('aria-checked') === 'true'
-      && document.getElementById('library-shown').textContent === 'Sans projet'`));
+      && document.getElementById('library-shown').textContent === 'Sans projet'`), { soon: true });
   await run('nouveau chat du projet (le logo)', () => click('#brand-home'), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('.workspace > #thread:not([hidden])')
       && !document.getElementById('conversation-title').hidden
-      && document.getElementById('thread-project-name').textContent === 'Sans projet'`));
-  await run('Archives, de nouveau', () => click('#library-open'), view('library'));
-  await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'));
+      && document.getElementById('thread-project-name').textContent === 'Sans projet'`), { soon: true });
+  await run('Archives, de nouveau', () => click('#library-open'), view('library'), { soon: true });
+  await run('Chat depuis les Archives', () => click('#chat-open'), view('chat'), { soon: true });
   // (0.6.510, maquette « du Chat à la Bobine »; 0.6.553, the mock-up of 1/12, f1) A film asked in the Chat goes
   // to the Bobine at once: a new bobine, its three plans laid in takes lit by Moodix AI, what it said of it over the
   // field, « ‹ Chat » to go back; « Créer » waits. Back in the Chat, a receipt of one line says where the bobine is
@@ -9558,11 +9953,11 @@ try {
     await key('Escape', 'Escape', 27);
     await wait(300);
     return click('#chat-open');
-  }, view('chat'));
+  }, view('chat'), { soon: true });
   simulated = null;
   await send('Fetch.disable');
   await run('film : nouvelle conversation après lui', () => fromMenu('#thread-conversation', '.thread-action'), () =>
-    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
+    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
   // Its conversation read again from the disk: the same receipt, drawn from the result of its call; its button opens
   // its bobine again, its three takes there.
   await run(
@@ -9582,7 +9977,7 @@ try {
     js(`document.body.dataset.view === 'studio' && document.querySelectorAll('#bobine-view .montage-piece.is-todo:not(.is-sound-todo)').length === 3 &&
       document.querySelector('#bobine-fil .montage-pick, #bobine-view .montage-pick')?.selectedOptions[0]?.textContent.includes('astronaute')`), { within: 5000 });
   await run('film : retour au Chat, nouvelle conversation', () => click('#chat-open').then(() => wait(700)).then(() => fromMenu('#thread-conversation', '.thread-action')), () =>
-    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`));
+    js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages .film-receipt')`), { soon: true });
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that
   // gesture until 0.6.1; Escape never does).
@@ -9592,7 +9987,7 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: '#' });
     return js(`document.getElementById('prompt').value === '#'`);
   });
-  await run('Configuration', () => click('#settings-open'), dialog('settings'));
+  await run('Configuration', () => click('#settings-open'), dialog('settings'), { soon: true });
   // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
   // there, the microphone in one of our lists (every step checks them all), Français and Processeur chosen, « Carte
   // graphique » greyed (this copy has no build of llama.cpp for a card), the ten segments of the level.
@@ -10243,16 +10638,16 @@ try {
     return click('#model-page-back');
   }, () => js(`${modelPage}.hidden && document.getElementById('settings-panel-workflows').dataset.page === ''`), { within: 1500 });
   await size(1280);
-  await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog);
-  await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'));
-  await run('Échap (projet)', () => key('Escape', 'Escape', 27), noDialog);
+  await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+  await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'), { soon: true });
+  await run('Échap (projet)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
   // The LLM registered here has no files: its start is refused (400), and the page says so.
   await run('bouton du modèle', () => click('#toggle-engine'), null, { allowed: /\/api\/start$/ });
   await run('Échap', () => key('Escape', 'Escape', 27), noDialog);
   await size(900);
   await wait(400);
-  await run('Archives à 900 px', () => click('#library-open'), view('library'));
-  await run('Chat à 900 px', () => click('#chat-open'), view('chat'));
+  await run('Archives à 900 px', () => click('#library-open'), view('library'), { soon: true });
+  await run('Chat à 900 px', () => click('#chat-open'), view('chat'), { soon: true });
   await size(1280);
   await clips();
   // (0.6.640) The dark glass of the Chat, in three rooms: the conversation of the clips, Envoyer, the welcome.
@@ -10396,6 +10791,29 @@ try {
           'compilée par le pilote graphique, 100 à 250 ms une seule fois. Le navigateur d’un utilisateur la garde.)',
       );
   }
+  if (TIMES)
+    await writeFile(
+      TIMES,
+      JSON.stringify({
+        total: Date.now() - STARTED,
+        steps: stepTimes.map(({ name, ms, gap }) => ({ name, ms, gap })),
+        waits: Object.fromEntries([...waited].sort((a, b) => b[1][1] - a[1][1])),
+        settled: Object.fromEntries(settled),
+        heldBy: Object.fromEntries([...heldBy].sort((a, b) => b[1] - a[1])),
+        until: Object.fromEntries([...polled].sort((a, b) => b[1] - a[1])),
+      }),
+    );
+  if (RULES)
+    await writeFile(RULES, JSON.stringify(Object.fromEntries([...rulesUsed].map(([name, used]) => [name, [...used]]))));
+  if (STYLES) {
+    console.log(
+      `Styles comparés après ${styleCount.steps} étapes (${styleCount.elements} lectures d’éléments, ${Math.round(styleCount.ms / 1000)} s) : ` +
+        (styleDiffs.size ? `${styleDiffs.size} écart(s).` : 'aucun écart.'),
+    );
+    for (const [key, { step: where, before, after, times }] of [...styleDiffs].slice(0, 200))
+      console.log(`  · ${key}\n      ${before} → ${after} (${times} fois, d’abord « ${where} »)`);
+    if (styleDiffs.size) problems.push(['styles', 'écart', `${styleDiffs.size} écart(s) entre les feuilles de ${STYLES} et celles de public/`]);
+  }
   if (surveyed.size) {
     console.log(`Alignements du Studio, relevé (${surveyed.size}) :`);
     for (const [what, steps] of surveyed)
@@ -10410,7 +10828,7 @@ try {
     for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
     await finish(1);
   }
-  if (!FLUIDITY && CHECKED) await notePassed(CHECKED);
+  if (!FLUIDITY && !STYLES && !RULES && CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
   console.error('Vérification de l’interface impossible : ' + error.message);

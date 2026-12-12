@@ -63,7 +63,8 @@ test('the check notes what it went through, and the commit asks before running i
   assert.ok(check.includes("import { fingerprint, notePassed } from './check-ui-passed.mjs';"));
   // Read before the browser is started; noted only when every step passed, never by a measure of fluidity.
   assert.match(check, /const CHECKED = await fingerprint\(\)\.catch\(\(\) => null\);/);
-  assert.match(check, /if \(!FLUIDITY && CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
+  // (0.6.877) Nor after a measure of the styles or of the rules: neither is the check a commit asks for.
+  assert.match(check, /if \(!FLUIDITY && !STYLES && !RULES && CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
   assert.match(hook, /node scripts\/check-ui-passed\.mjs \|\| node scripts\/check-ui\.mjs \|\| exit 1/);
   // What must be installable is still checked at each commit.
   assert.match(hook, /\nnode scripts\/check-update\.mjs \|\| exit 1\n/);
