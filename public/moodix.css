@@ -1088,11 +1088,6 @@ fieldset {
     padding-bottom: 16px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  #settings[open] {
-    animation: none !important;
-  }
-}
 
 .token-range::-webkit-slider-runnable-track {
   height: 5px;
@@ -3082,13 +3077,13 @@ body[data-view='studio'] #studio-kinds .kind-tab[aria-selected='true'] {
 
 /* ------------------------------------------------------------------ views */
 body[data-view='studio'] .chat-area {
-  display: none !important;
+  display: none;
 }
 body[data-view='studio'] .composer-region {
-  display: flex !important;
+  display: flex;
 }
 body[data-view='studio'] #welcome {
-  display: none !important;
+  display: none;
 }
 .workspace > .notice {
   top: 76px;
@@ -3358,7 +3353,7 @@ body[data-view='studio'][data-chat='open'][data-chat-sent] .chat-panel {
   }
 }
 body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty)) .chat-area {
-  display: block !important;
+  display: block;
   flex: 0 1 auto;
   min-height: 0;
 }
@@ -6264,7 +6259,7 @@ body[data-view='library'] .library-view {
 }
 body[data-view='library'] .chat-area,
 body[data-view='library'] .composer-region {
-  display: none !important;
+  display: none;
 }
 body[data-view='library'] .chat-panel {
   display: none;
@@ -6806,15 +6801,6 @@ html:not([data-theme='light']) {
     transparent 100%
   );
   transition: --bobine-light 0.9s ease;
-}
-:root body[data-view='bobine'] .room-reel {
-  display: block;
-}
-:root body[data-view='bobine'] :is(.room-veil, .room-glow, .room-iris) {
-  display: none;
-}
-:root[data-lighting='irisee'][data-light='plusieurs'] body[data-view='bobine'] .room-halos {
-  display: block;
 }
 @media (prefers-reduced-motion: reduce) {
   .room-reel {
@@ -12522,13 +12508,6 @@ body[data-view='library'] .library-view {
   fill: currentColor;
 }
 @media (prefers-reduced-motion: reduce) {
-  #original-dialog .media-bars-row,
-  #original-dialog .media-bars-line,
-  #original-dialog .media-bars-take,
-  #original-dialog #original-image,
-  #original-dialog .media-step {
-    transition: none !important;
-  }
   #original-dialog .media-bars-take.is-making .media-bars-line,
   #original-dialog .media-piece-flux {
     animation: none;
@@ -13262,8 +13241,8 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#settings .live-tile-name {
-  margin-bottom: 5px !important;
+#settings .live-tile .live-tile-name {
+  margin-bottom: 5px;
   color: var(--text-3);
   font: 400 var(--size-label)/1.2 var(--font-mono);
   letter-spacing: 0.18em;
@@ -13465,8 +13444,8 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   #settings .live-tiles {
     padding: 6px 0 4px;
   }
-  #settings .live-tile-name {
-    margin-bottom: 2px !important;
+  #settings .live-tile .live-tile-name {
+    margin-bottom: 2px;
   }
   #settings .live-graph-head {
     margin-bottom: 3px;
@@ -14041,7 +14020,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 /* (0.6.652) La recherche (planche « La recherche ») : « 4 réglages pour « localiser » », une carte, une ligne par
    endroit : son chemin en mono, son nom et le mot souligné de l'accent, ce qu'il fait, « Ouvrir ». */
 #settings.is-searching .settings-panel {
-  display: none !important;
+  display: none;
 }
 #settings .settings-found {
   margin: 0;
@@ -14852,9 +14831,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
 /* The search of the settings (16/11, capture 49): « 2 réglages pour « lora » » in place of the title
    of a tab, the settings found in every tab together, each line on its own, the word marked; the
    titles of the tabs and the summaries of the folded parts go while it lasts. */
-.is-search-hidden {
-  display: none !important;
-}
 #settings.is-searching .settings-panel > .settings-panel-title,
 #settings.is-searching details > summary {
   display: none;
@@ -18747,22 +18723,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 .bobine-view {
   display: none;
 }
-body[data-view='bobine'] .bobine-view {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-  /* (0.6.459, Bobine Pro, B01) 16 px sous la timeline, comme sur la maquette. */
-  padding: 0 var(--pad) 16px;
-}
-body[data-view='bobine'] .chat-area,
-body[data-view='bobine'] .composer-region {
-  display: none !important;
-}
-body[data-view='bobine'] .chat-panel {
-  display: none;
-}
 /* Le fil : le projet (le même bouton que dans le Chat, déplacé ici), puis « / bobine ⌄ ». */
 .thread[data-scope='bobine'] :is(.thread-slash, .thread-conversation) {
   display: none;
@@ -21373,12 +21333,6 @@ body[data-view='bobine'] .chat-panel {
   .camera-block-knob {
     transition: none;
   }
-}
-/* (0.6.263) The page hidden or a window open over it, the ball rests where it is, as the grain (it goes on from
-   there when they are gone). */
-:root[data-page-hidden='true'] :is(.camera-ball, .camera-menu-option) :is(.camera-ball-line, .camera-ball-head, .camera-ball-cam),
-body:has(dialog[open]) :is(.camera-ball, .camera-menu-option) :is(.camera-ball-line, .camera-ball-head, .camera-ball-cam) {
-  animation-play-state: paused !important;
 }
 /* (0.6.262) With pieces kept for another model (their line under the plateau): the block on one row, its ball of 96 px
    at the left of its name and its speed, so that the column does not scroll (40 to 46 px too many at 1912 × 948 and
@@ -24883,7 +24837,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
   opacity: 0.55;
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] .chat-scrim {
-  display: none !important;
+  display: none;
 }
 html body[data-view='studio'][data-chat='open'] #atelier,
 html body[data-view='studio'][data-chat='open'] #studio-view {
@@ -25019,21 +24973,21 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   user-select: none;
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .chat-area {
-  display: block !important;
+  display: block;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 10px 14px 6px;
 }
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
-  display: block !important;
+  display: block;
   flex: none;
   padding: 6px 10px 10px;
 }
 /* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni jauge, ni accueil. */
 html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel :is(#welcome,
   .tool-separator, #context-meter, #compose-state, #prompt-example) {
-  display: none !important;
+  display: none;
 }
 /* (0.6.842, Léo le 05/12 : « très minimaliste ») The model in the small window: the pill of the bar of the Chat (the
    same one: its menu, its choice kept the same way), reduced to the name of the model, cut by « … » (whole in its

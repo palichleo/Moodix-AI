@@ -1379,7 +1379,8 @@ test('the model in the small window of the conversation: the pill of the Chat, r
   assert.match(html, /<form class="composer" id="chat-form">[\s\S]*id="model-choice"[\s\S]*<\/form>/);
   // No longer hidden there (the gauge, the sentence and the welcome still are).
   const hidden = rule(small + ' :is(#welcome,\n  .tool-separator, #context-meter, #compose-state, #prompt-example)');
-  assert.match(hidden, /display: none !important;/);
+  // (0.6.886) Hidden by the weight of that rule itself: no `!important` any more.
+  assert.match(hidden, /display: none;/);
   assert.doesNotMatch(css, /:is\(#welcome, #model-choice,/);
   // « Très minimaliste »: its name alone, cut by « … » (`.model-choice-text`), lower and without a ground; no level.
   const pill = rule(small + ' #model-choice');

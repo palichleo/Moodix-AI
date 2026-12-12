@@ -4510,8 +4510,9 @@ test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, th
   // iridescent light, which stays out of the Bobine even chosen.
   const stops = [...rule('.room-reel').matchAll(/var\(--bobine-light\) ([\d.]+)%/g)].map(match => Number(match[1]));
   assert.deepEqual([stops[0], Math.max(...stops)], [13, 13]);
-  assert.match(css, /\n:root body\[data-view='bobine'\] \.room-reel \{\n {2}display: block;\n\}/);
-  assert.match(css, /\n:root body\[data-view='bobine'\] :is\(\.room-veil, \.room-glow, \.room-iris\) \{\n {2}display: none;\n\}/);
+  // (0.6.886) No view « bobine » since the bobine is under the Studio (0.6.600): the rules that lit the room for that
+  // view went; the bobine on the screen of the Studio has its own (« Scope », tests/scope.mjs).
+  assert.doesNotMatch(css, /data-view='bobine'/);
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('class="room-halos"') < html.indexOf('class="room-reel"') && html.indexOf('class="room-reel"') < html.indexOf('class="room-iris"'));
