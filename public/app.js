@@ -8772,15 +8772,7 @@ async function recentReady() {
   piecesReady('recentes');
 }
 async function firstScreens() {
-  const within = ms => new Promise(done => setTimeout(done, ms)),
-    // A picture of the Studio is not read while the Studio is out of sight: read here by its address, it is there
-    // (kept by the browser) when the Studio shows it.
-    read = address =>
-      new Promise(done => {
-        const picture = new Image();
-        picture.onload = picture.onerror = done;
-        picture.src = address;
-      });
+  const within = ms => new Promise(done => setTimeout(done, ms));
   try {
     await Promise.race([
       (async () => {

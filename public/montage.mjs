@@ -26,16 +26,14 @@ import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castOf as tileCast, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
-import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
+import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
-import { licenseBlock, restrictedOf } from './model-licenses.mjs';
-import { licenseSentence } from './models-page.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { createShapePicker } from './polar-shape.mjs';
-import { PIECES, PIECE_WORDS, SHORT_MODELS } from './pieces.mjs';
+import { PIECES, PIECE_WORDS } from './pieces.mjs';
 import { fluxStart, takeFlux } from './take-flux.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
-import { OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
 import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
@@ -43,7 +41,6 @@ import {
   MONTAGE_RATES,
   TODO_LIMITS,
   creationOf,
-  folderName,
   framesAlong,
   holeAt,
   isTodo,
@@ -57,7 +54,6 @@ import {
   planStarts,
   rulerMarks,
   rulerWord,
-  secondsWord,
   seriesOf,
   snapped,
   soundRows,
@@ -65,7 +61,6 @@ import {
   takeFound,
   takeSeconds,
   takesPhoto,
-  takesWords,
   todoPlans,
   trackOf,
   usualSize,
@@ -80,13 +75,11 @@ import {
   isSoundTodo,
   withSoundMade,
   withSoundTodo,
-  withSubject,
   withTake,
   withTodoDrawn,
   withTodoMade,
   withoutItem,
   withoutPhoto,
-  withoutSubject,
 } from './montage-model.mjs';
 
 // (0.6.461, Bobine Pro, B04) The model of a take to create that has none of its own (« Oui, LTX 2.5 », 20/11), and where
@@ -148,8 +141,7 @@ const LEFT_WRITING = 'Série arrêtée : vous avez quitté la Bobine pendant que
 // (0.6.475) What the wand and the Éclipse beside « Créer » do, in their bubble while lit; greyed, why (partWhy).
 const WAND_TIP = 'Enrichir : Moodix AI détaille le texte d’une prise (cadre, lumière, mouvement) ; Échap pour finir',
   AGENT_TIP = 'Moodix AI écrit ce qui se passe dans les prises sans texte';
-const SAID = 4000,
-  POLL = 1000;
+const SAID = 4000;
 // (0.6.157) How long the suite shown under the end of a video is, in seconds (capture 72).
 const HINT = 2;
 // (0.6.169) How long a click on a take of « Prises » waits before it opens it: the time of a double click,
@@ -201,12 +193,6 @@ const sorted = value =>
 const alike = (one, other) => JSON.stringify(sorted([one.plans, one.sounds])) === JSON.stringify(sorted([other.plans, other.sounds]));
 /** (0.6.154) What a bobine is made of, as one text: its version in the Archives is compared by it. */
 const contentKey = ({ name, format, width, height, fps, plans, sounds }) => JSON.stringify(sorted({ name, format, width, height, fps, plans, sounds }));
-/** (0.6.154) « 01 À 05 »: the numbers of the files of the takes exported one by one. */
-const numbered = count => {
-  const width = Math.max(2, String(count).length),
-    first = '1'.padStart(width, '0');
-  return count > 1 ? `${first} à ${String(count).padStart(width, '0')}` : first;
-};
 
 export function setupMontage({
   api,
@@ -599,16 +585,6 @@ export function setupMontage({
       return { ...plan, todo: { ...plan.todo, model: lastModel } };
     });
     return touched ? { ...next, plans } : next;
-  }
-  /** (0.6.461) The model chosen in the card of a take to create: kept in it, and the one the next takes are made with. */
-  function chooseModel(id, family) {
-    lastModel = family;
-    try {
-      page?.localStorage?.setItem?.(MODEL_KEY, family);
-    } catch {
-      // (Not kept in this browser: the page keeps it while it lives.)
-    }
-    change(withItemChanged(montage, id, { model: family }));
   }
   const busy = () => Boolean(making || writing || inSeries() || arranging);
   // (0.6.519) The bobines whose format or resolution was chosen here by hand: they no longer take those of their
@@ -2853,21 +2829,6 @@ export function setupMontage({
       if (name && span.textContent !== name) span.textContent = name;
     }
   }
-  /** What a line of « À créer » says of what it is: « Suite de la prise 24 · image de fin » (0.6.190), « Nouvelle prise ». */
-  function whatOf(plan) {
-    const link = linkOf(montage, plan.id, lengthOf),
-      before = montage.plans[montage.plans.indexOf(plan) - 1],
-      // (0.6.149) Only a suite goes on from the take before it (after a take to create, once that one is
-      // made: « Suite de la prise à créer »); one no longer joined to its video says so.
-      suite = isSuite(plan),
-      photos = [plan.photos?.start && !suite ? 'image de début' : '', plan.photos?.end ? 'image de fin' : ''].filter(Boolean);
-    const first = !suite
-      ? 'Nouvelle prise'
-      : link.kind === 'loose'
-        ? 'Suite détachée de sa vidéo'
-        : 'Suite de la ' + (takeLabel(before?.source) || 'prise à créer').toLowerCase();
-    return [first, photos.length === 2 ? 'images de début et de fin' : photos[0]].filter(Boolean).join(' · ');
-  }
   /** (0.6.210) A take to create that goes on from the video before it: it has no start of its own. */
   const isSuite = plan => Boolean(plan.todo.suite) && !plan.photos?.start;
   function closePieces({ refocus = false } = {}) {
@@ -2879,218 +2840,6 @@ export function setupMontage({
     menu.remove?.();
     anchor.setAttribute?.('aria-expanded', 'false');
     if (refocus && anchor.isConnected !== false) anchor.focus?.();
-  }
-  /**
-   * (0.6.466, relecture du lot 7, n° 5; lots 5 et 6, n° 7) Where the keys go once a list of a piece has made its choice, as
-   * after the list of the model (pickModel): with the mouse (`mouse`), to the desk, where the space bar reads the film; with
-   * the keyboard, to the piece the list was opened from, drawn again at its place in its card (« Retirer le sujet »: the
-   * subject that takes its place), else to its « + ». They went to the page: the space bar no longer read the film, and the
-   * next Tab began at its top.
-   */
-  function backTo(plan, anchor, mouse) {
-    const placed = live.cardPieces?.get(plan.id),
-      again = mouse ? null : (placed?.get(anchor?.dataset?.place) ?? placed?.get('add'));
-    (again && !again.disabled ? again : root)?.focus?.({ preventScroll: true });
-  }
-  /**
-   * (0.6.210) One of our lists of glass, open under a piece of a line or under its « + » (`anchor`): one at a
-   * time on the page, the menu of « Exporter » closed for it. Échap, Tab or a press beside it closes it. In
-   * « À créer » itself, not in its line: a press in it is not a press on the line, which chooses its take
-   * and draws the list again.
-   */
-  function openPieces(plan, kind, anchor, menu, items, { align = 'start' } = {}) {
-    closePieces();
-    menu.onkeydown = event => {
-      const at = items.indexOf(page?.document?.activeElement),
-        to = { ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at + items.length - 1, ArrowLeft: at + items.length - 1, Home: 0, End: items.length - 1 }[event.key];
-      if (event.key === 'Tab') return closePieces();
-      if (event.key !== 'Escape' && (to === undefined || !items.length)) return;
-      event.preventDefault?.();
-      event.stopPropagation?.();
-      if (event.key === 'Escape') closePieces({ refocus: true });
-      else items[to % items.length]?.focus?.();
-    };
-    pieceMenu = { id: plan.id, kind, menu, anchor, beside: event => !menu.contains?.(event.target) && !anchor.contains?.(event.target) && closePieces() };
-    (parts?.create ?? root)?.append?.(menu);
-    // (0.6.461) The list of the model against the right edge of its card, under it (B04); the others from the left.
-    openPopup(menu, anchor, { align });
-    anchor.setAttribute('aria-expanded', 'true');
-    page?.addEventListener?.('pointerdown', pieceMenu.beside, true);
-    // The first choice that can be made in hand; when none can, the first all the same: its reason is read there.
-    (items.find(item => item.getAttribute?.('aria-disabled') !== 'true') ?? items[0])?.focus?.();
-  }
-  /** The choices of a list of a line, as lines of glass: `[{ name, note, off, run }]`, null for a rule. */
-  function piecesList(plan, kind, anchor, label, choices) {
-    const menu = node('div', 'glass-menu bobine-piece-menu'),
-      items = [];
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', label);
-    for (const choice of choices) {
-      if (!choice) {
-        const rule = node('div', 'glass-menu-rule');
-        rule.setAttribute('role', 'separator');
-        menu.append(rule);
-        continue;
-      }
-      const item = node('button', 'glass-menu-item' + (choice.off ? ' is-off' : ''));
-      item.type = 'button';
-      item.setAttribute('role', 'menuitem');
-      item.append(node('span', 'bobine-piece-choice', choice.name));
-      if (choice.note) {
-        item.append(node('span', 'glass-menu-note', choice.note));
-        item.setAttribute('aria-label', choice.name + ', ' + choice.note);
-      }
-      // Why it cannot be chosen, under the pointer and on the focus: at the left of the list, which is
-      // against the right edge of the page (capture 104).
-      if (choice.off) {
-        item.setAttribute('aria-disabled', 'true');
-        item.dataset.tip = choice.off;
-        item.dataset.tipSide = 'left';
-      }
-      item.onclick = event => {
-        if (choice.off) return;
-        closePieces();
-        choice.run();
-        // (0.6.466) Done here (« Retirer… »), not in a list it opens (« Changer… »): the keys where they go (backTo).
-        if (!pieceMenu) backTo(plan, anchor, event?.detail > 0);
-      };
-      items.push(item);
-      menu.append(item);
-    }
-    openPieces(plan, kind, anchor, menu, items);
-  }
-  /**
-   * (0.6.210, « Créations du projet », as the « + » of a card of the Chat) The images of the project, the
-   * newest first: the one taken is the image the take starts from, or ends on (withPhotoIn, as an image
-   * dropped on its place of the track Images). The one it has now is marked.
-   * (0.6.462, Bobine Pro, B05) Or one of its subjects (`side` 'subject'): the one at `at`, taken in its place, or one more
-   * (withSubject); its subjects are marked.
-   */
-  function pickImage(plan, side, anchor, at = null) {
-    const subject = side === 'subject',
-      menu = node('div', 'glass-menu bobine-piece-menu bobine-pick'),
-      grid = node('div', 'bobine-pick-grid'),
-      // (0.6.349) All of them, as « Prises » shows them: its grid scrolls (moodix.css). Beyond the 40 newest,
-      // the older ones were left out without a word.
-      images = (runs() ?? []).filter(record => trackOf(record) === 'image'),
-      now = subject ? (Number.isInteger(at) ? [plan.todo.subjects?.[at]] : (plan.todo.subjects ?? [])) : [plan.photos?.[side]],
-      items = [];
-    menu.setAttribute('role', 'dialog');
-    menu.setAttribute('aria-label', `${subject ? PIECES.reference.name + (Number.isInteger(at) ? ' ' + (at + 1) : '') : PIECES[side + '_image'].name} : créations du projet`);
-    menu.append(node('p', 'bobine-pick-title', 'Créations du projet'));
-    for (const record of images) {
-      const take = record.outputs?.[0]?.take,
-        name = Number.isInteger(take) ? 'Prise ' + take : 'Image',
-        pick = button(
-          'bobine-pick-item',
-          '',
-          event => {
-            closePieces();
-            const laid = subject ? withSubject(montage, record, plan.id, at) : withPhotoIn(montage, record, plan.id, side);
-            if (laid.reason) notice(laid.reason);
-            else change(laid.montage, { select: laid.chosen });
-            // (0.6.466, relecture du lot 7, n° 5) The keys back to its piece, or to the desk (backTo).
-            backTo(plan, anchor, event?.detail > 0);
-          },
-          '',
-          'Prendre : ' + name,
-        ),
-        picture = pictureOf(record);
-      if (picture) pick.append(Object.assign(node('img'), { src: picture, alt: '', loading: 'lazy', decoding: 'async', draggable: false }));
-      else pick.append(node('span', 'bobine-pick-name', name));
-      pick.setAttribute('aria-pressed', String(now.some(source => Boolean(source) && source.runId === record.id && source.conversationId === record.conversationId)));
-      items.push(pick);
-      grid.append(pick);
-    }
-    menu.append(images.length ? grid : node('p', 'bobine-pick-none', 'Aucune image dans ce projet pour l’instant.'));
-    openPieces(plan, 'pick-' + side + (subject ? '-' + (at ?? 'new') : ''), anchor, menu, items);
-  }
-  /**
-   * (0.6.461, Bobine Pro, B04) The model of a take to create, at the right of its card: « LTX 2.5 ⌄ », which opens the
-   * list of the models that make videos (pickModel). In amber when it is not on this computer (`model`, what the server
-   * answered: « Télécharger » takes the place of « Créer »). Greyed, as its pieces, while the bobine cannot be changed.
-   * Without the list of the models (a server that does not give it), the name the server answered, as before.
-   */
-  function modelButton(plan, model) {
-    const listed = videoOf(familyOf(plan));
-    if (!listed) {
-      const said = node('span', 'bobine-line-right', model?.name || '');
-      if (model?.missing) said.dataset.missing = 'true';
-      return said;
-    }
-    const held = refusal(),
-      control = node('button', 'bobine-line-right bobine-line-model');
-    control.type = 'button';
-    control.append(node('span', 'bobine-line-model-name', listed.name), icon('chevron'));
-    control.setAttribute('aria-haspopup', 'menu');
-    control.setAttribute('aria-expanded', 'false');
-    control.setAttribute('aria-label', 'Modèle de la prise : ' + listed.name);
-    control.dataset.tip = held || 'Choisir le modèle de cette prise';
-    control.disabled = Boolean(held);
-    if (model?.missing) control.dataset.missing = 'true';
-    control.onclick = event => {
-      // (Not a press on its card: the card would be drawn again under its list.)
-      event?.stopPropagation?.();
-      if (pieceMenu?.id === plan.id && pieceMenu.kind === 'model') return closePieces({ refocus: true });
-      pickModel(plan, control);
-    };
-    return control;
-  }
-  /**
-   * (0.6.461, Bobine Pro, B04) The models that make videos, in a list of glass under the model of a card, against its right
-   * edge: under each name what it takes (« Début, fin, 2 sujets, son »), the one of the take checked in the accent. For a
-   * suite, those that make none are greyed, their reason in the bubble at the left of the list (« pi H3 ne prolonge pas
-   * une vidéo. Pour une suite : LTX 2.5 ou MiniMax H3. »), as one this computer cannot run. One that is not on it may be
-   * chosen, its name in amber: its download takes the place of « Créer ». The one chosen is kept in the take, and the
-   * takes laid after are made with it (chooseModel).
-   */
-  function pickModel(plan, anchor) {
-    const menu = node('div', 'glass-menu bobine-piece-menu bobine-model-menu'),
-      family = familyOf(plan),
-      suite = isSuite(plan),
-      suites = orList(extenders()),
-      items = [];
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', 'Modèle de la prise');
-    for (const model of videoModels() ?? []) {
-      const own = model.family === family,
-        words = takesWords(model),
-        off = model.create_video?.unavailable
-          ? `${model.name} : ${model.create_video.unavailable}`
-          : suite && !model.extend_video
-            ? `${model.name} ne prolonge pas une vidéo.${suites ? ' Pour une suite : ' + suites + '.' : ''}`
-            : '',
-        item = node('button', 'glass-menu-item bobine-model-item' + (off ? ' is-off' : '')),
-        text = node('span', 'bobine-model-text');
-      item.type = 'button';
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(own));
-      item.setAttribute('aria-label', `${model.name}, ${words}`);
-      text.append(node('span', 'bobine-model-name', model.name), node('span', 'bobine-model-takes', words));
-      item.append(text);
-      if (own) item.append(icon('check'));
-      if (model[suite ? 'extend_video' : 'create_video']?.missing) item.dataset.missing = 'true';
-      // Why it cannot be chosen, under the pointer and on the focus: at the left of the list (B04).
-      if (off) {
-        item.setAttribute('aria-disabled', 'true');
-        item.dataset.tip = off;
-        item.dataset.tipSide = 'left';
-      }
-      // (0.6.464, relecture des lots 5 et 6, n° 7) Chosen with the keyboard, the keys go back to the model of the card, drawn
-      // again with its new name (the same one: as Échap): they went to the page, and the next Tab began at its top. With
-      // the mouse, to the desk, as after a button of the preview (0.6.463): the space bar reads the film.
-      item.onclick = event => {
-        if (off) return;
-        const mouse = event?.detail > 0;
-        closePieces({ refocus: own && !mouse });
-        if (!own) chooseModel(plan.id, model.family);
-        if (mouse) root?.focus?.({ preventScroll: true });
-        else if (!own) live.models?.get(plan.id)?.focus?.({ preventScroll: true });
-      };
-      items.push(item);
-      menu.append(item);
-    }
-    openPieces(plan, 'model', anchor, menu, items, { align: 'end' });
   }
   /**
    * (0.6.461, Bobine Pro, B04) Why the model of a take to create does not take its image of `side` ('start', 'end'): it
@@ -3132,104 +2881,10 @@ export function setupMontage({
       side = ['start', 'end'].find(changed);
     return side ? untaken({ ...after, todo: { ...after.todo, model: familyOf(before) } }, side) : '';
   }
-  /**
-   * (0.6.464, relecture des lots 5 et 6, n° 3) What the card of a take to create says when its model makes it longer than
-   * it is (MiniMax H3 and pi H3 make 5,17 s at least, Wan 2.2 2,06 s; the server makes the take at that length, and pushes
-   * what is glued after it): « MiniMax H3 fait 5,2 s au moins : la prise fera 5,2 s. Pour 2 s : LTX 2.5. », the models
-   * that make it at its length as it is named. Said, never refused (a take of 1,90 s made in 5,17 s, 20/11); not for a
-   * tenth of a second, which LTX 2.5 makes as well. `{ said, brief }` (its first sentence), or null when it is not so, or
-   * when its model is not known.
-   */
-  function shortOf(plan) {
-    const model = videoOf(familyOf(plan)),
-      verb = verbOf(plan),
-      shortest = model?.[verb]?.shortest,
-      { count, seconds } = partsOf(plan, limits(plan));
-    if (!(shortest > 0) || count > 1 || shortest - seconds <= 0.1 + 1e-9) return null;
-    const others = orList(
-        (videoModels() ?? [])
-          .filter(item => item.family !== model.family && item[verb]?.shortest > 0 && item[verb].shortest - seconds <= 0.1 + 1e-9 && fits(plan, item.family))
-          .map(item => item.name),
-      ),
-      brief = `${model.name} fait ${secondsWord(shortest, 'up')} au moins : la prise fera ${secondsWord(shortest, 'up')}.`;
-    return { said: brief + (others ? ` Pour ${secondsWord(seconds)} : ${others}.` : ''), brief };
-  }
-  /**
-   * (0.6.519, question 5 of the maquette « format et résolution ») A new take whose model does not make the size of
-   * the bobine (Wan 2.2 makes 1280 px a side at most; a bobine of 1080p is 1920 × 1088): said on its card before it
-   * is asked, as shortOf. The server makes it at a size its model takes (lib/tool-runtime.mjs sized), which this page
-   * cannot know for sure: no size is said, only that the film brings it to its own (its frame). A suite keeps its
-   * video's size. `{ said, brief }`, or null.
-   */
-  function sizeNote(plan) {
-    if (verbOf(plan) !== 'create_video') return null;
-    const id = modelFor('create_video', familyOf(plan)),
-      tool = id ? workflowOf('create_video', id) : null,
-      why = tool?.limits ? sizeRefusal(filmSize(), tool.limits, tool.name) : '';
-    if (!why) return null;
-    const after = 'La prise sera faite à une taille qu’il fait, puis mise à la taille de la bobine.';
-    return { said: `${why} ${after}`, brief: why };
-  }
-  /**
-   * (0.6.464) That note above the field of its card, in amber as a reason: in a low window its first sentence alone, on a
-   * line, the whole in its bubble and for a screen reader (moodix.css), as what is missing above the button (missingLine):
-   * whole, the card no longer held in « À créer » at 1280 × 720 (201 px for 167). The whole elsewhere.
-   */
-  function noteLine({ said, brief }, { parts = false } = {}) {
-    // (0.6.475) `parts`: the note of a take made in parts, said in a low window by the bubble of its parts.
-    const line = node('p', 'bobine-line-reason is-note' + (parts ? ' is-parts' : '')),
-      short = node('span', 'bobine-line-brief', brief);
-    // (0.6.505) Else that of a take its model makes longer, said in a low window by the bubble of its instants (the
-    // card gives it to them).
-    if (!parts) line.className += ' is-when';
-    short.setAttribute('aria-hidden', 'true');
-    short.dataset.tip = said;
-    line.append(node('span', 'bobine-line-whole', said), short);
-    return line;
-  }
-  /**
-   * (0.6.466, relecture du lot 7, n° 3) What the card of a take to create says when it is made in parts and its subjects do
-   * not all go to the parts after the first: those are suites (creationOf asks each part with the subjects its verb takes),
-   * and LTX 2.5 takes none beside the video it continues. « LTX 2.5 : les sujets ne vont qu’à la première partie (8,3 s).
-   * Pour toutes les parties : MiniMax H3. », the models that take them in a suite too named, when they make the take as it
-   * is. It was learnt once the first part was made, from the subjects greyed in the card of the rest. Said before it is
-   * asked, never refused, as shortOf. `{ said, brief }`, or null.
-   */
-  function partsSubjects(plan) {
-    const given = plan.todo.subjects?.length ?? 0,
-      { count, seconds } = partsOf(plan, limits(plan));
-    if (!given || count < 2) return null;
-    const able = abilities(plan),
-      first = Math.min(given, subjectsTaken(able, verbOf(plan))),
-      rest = Math.min(given, subjectsTaken(able, 'extend_video'));
-    if (!able || !(first > 0) || rest >= first) return null;
-    const others = orList(
-        (videoModels() ?? [])
-          .filter(item => item.family !== familyOf(plan) && Math.min(given, subjectsOf(item, 'extend_video')) >= first && fits(plan, item.family))
-          .map(item => item.name),
-      ),
-      brief = rest
-        ? `${able.name} : les parties après la première ne prennent que ${rest} sujet${rest > 1 ? 's' : ''}.`
-        : `${able.name} : les sujets ne vont qu’à la première partie (${secondsWord(seconds)}).`;
-    return { said: brief + (others ? ` Pour toutes les parties : ${others}.` : ''), brief };
-  }
   /** (0.6.462, Bobine Pro, B05) The verb the first part of a take to create is asked with: a suite continues its video. */
   const verbOf = plan => (isSuite(plan) ? 'extend_video' : 'create_video');
   /** (0.6.462) How many subjects a model of the list takes with `verb` (subjectsTaken); none for one this computer cannot run. */
   const subjectsOf = (model, verb) => (model?.[verb] && !model[verb].unavailable ? subjectsTaken({ takes: { [verb]: model[verb].roles } }, verb) : 0);
-  /**
-   * (0.6.462, Bobine Pro, B05) The other model that takes the most subjects with `verb`, more than `than`: `{ name, count }`,
-   * or null. What a « + » with nothing left names (« MiniMax H3 prend jusqu’à 3 sujets »).
-   */
-  function moreSubjects(plan, verb, than) {
-    return (
-      (videoModels() ?? [])
-        .filter(item => item.family !== familyOf(plan))
-        .map(item => ({ name: item.name, count: subjectsOf(item, verb) }))
-        .filter(item => item.count > than)
-        .sort((a, b) => b.count - a.count)[0] ?? null
-    );
-  }
   /**
    * (0.6.462, Bobine Pro, B05) Why the model of a take to create takes no subject ('' when it takes some, or when it is not
    * known): without their LoRA (a workflow of LTX 2.5 that lacks it), in a suite beside the video it continues (LTX 2.5:
@@ -3256,211 +2911,6 @@ export function setupMontage({
       taken = subjectsTaken(able, verbOf(plan));
     return at < taken ? '' : `${able.name} prend ${taken} sujet${taken > 1 ? 's' : ''} au plus : celui-ci reste là, mais n’est pas envoyé.`;
   }
-  /** (0.6.462, Bobine Pro, B05) Why one more subject cannot be laid in a take to create ('' when it can). */
-  function subjectOff(plan) {
-    const given = plan.todo.subjects?.length ?? 0;
-    if (given >= TODO_LIMITS.subjects) return `Une prise prend ${TODO_LIMITS.subjects} sujets au plus.`;
-    const none = noSubject(plan);
-    if (none) return none;
-    const able = abilities(plan),
-      verb = verbOf(plan),
-      taken = subjectsTaken(able, verb);
-    if (given < taken) return '';
-    const more = moreSubjects(plan, verb, taken);
-    return `${able.name} prend ${taken} sujet${taken > 1 ? 's' : ''} au plus${more ? ' : ' + more.name + ' en prend jusqu’à ' + more.count : ''}.`;
-  }
-  /**
-   * (0.6.462, Bobine Pro, B05) An image of « Prises » dropped on `target` (a piece of a card, or the card): laid there
-   * (`laid`, `{ montage, chosen }` or `{ reason }`), as on its place of the track Images. Lit while it is over it.
-   */
-  function dropsImage(target, laid, { inner = false } = {}) {
-    target.ondragover = event => {
-      if (!carried || trackOf(carried) !== 'image') return;
-      event.preventDefault();
-      // (On a piece: the piece is lit, not its card.)
-      if (inner) event.stopPropagation?.();
-      target.dataset.over = 'true';
-    };
-    target.ondragleave = () => delete target.dataset.over;
-    target.ondrop = event => {
-      delete target.dataset.over;
-      if (!carried || trackOf(carried) !== 'image') return;
-      event.preventDefault();
-      event.stopPropagation?.();
-      const dropped = carried;
-      carried = null;
-      const done = laid(dropped);
-      if (done.reason) return refused(done.reason);
-      change(done.montage, { select: done.chosen });
-    };
-  }
-  /**
-   * (0.6.210, LOTS.md, lot 13; captures 103, 103b and 104) The pieces of a take to create, in its line of
-   * « À créer », where « Nouvelle prise · image de fin » was written: what it starts from and ends on, named
-   * as on the plateau of the Studio and on a card of the Chat (public/pieces.mjs), each 26 px high with its
-   * picture, then « + » and its list. A second way to the images of the track Images, which they follow.
-   * - A suite has no start: its first piece is « À prolonger », the video it goes on from (as in the Studio
-   *   since 0.6.207); nothing to change in it, it is the take before.
-   * - A piece pressed opens its small list: « Changer… » (the images of the project) and « Retirer l’image de
-   *   fin », the words of the small bar of its take.
-   * - « + »: « Image de début » and « Image de fin », greyed once given; then what the Bobine does not make,
-   *   greyed with its reason. Greyed itself, as the pieces, while the bobine cannot be changed (takes being
-   *   made or written, Moodix AI arranging it), in the words of what is refused then (`refusal`).
-   * (0.6.462, Bobine Pro, B05) From left to right: « À prolonger » (a suite) or « Début » (a new take), « Fin », « Sujet 1 »,
-   * « Sujet 2 »…, then « + ». Each 54 × 44, its word under it (moodix.css). The place of its start or its end is drawn
-   * empty, in dashes with the sign Image, while its model takes it: pressed, the images of the project (pickImage). « + »
-   * offers its start, its end and one more subject while its model takes more; with nothing left, it is greyed, why in its
-   * bubble (« Rien d’autre à ajouter avec LTX 2.5 : MiniMax H3 prend jusqu’à 3 sujets. »). An image of « Prises » dropped
-   * on a piece takes its place (dropsImage); on the card, it is one more subject (createPanel).
-   */
-  function piecesOf(plan, model) {
-    const row = node('div', 'bobine-pieces'),
-      held = refusal(),
-      suite = isSuite(plan),
-      able = abilities(plan),
-      short = SHORT_MODELS.wan_scail2,
-      // (0.6.466, relecture du lot 7, n° 5) Each piece by its place (« start », « end », « subject-0 »…, « add »): where the
-      // keys go back once one of its lists has made its choice (backTo).
-      placed = new Map();
-    live.cardPieces?.set(plan.id, placed);
-    const placeAt = (place, piece) => {
-      piece.dataset.place = place;
-      placed.set(place, piece);
-      return piece;
-    };
-    const chip = (tag, className, word, picture, glyph) => {
-      const piece = node(tag, 'bobine-piece' + className),
-        box = node('span', 'bobine-piece-box');
-      if (tag === 'button') piece.type = 'button';
-      if (picture) box.append(Object.assign(node('img'), { src: picture, alt: '', decoding: 'async', draggable: false }));
-      else box.append(icon(glyph));
-      piece.append(box, node('span', 'bobine-piece-word', word));
-      return piece;
-    };
-    if (suite) {
-      // What it goes on from is said by its line (whatOf): « Suite de la prise 24 », « Suite détachée de sa vidéo ».
-      const before = montage.plans[montage.plans.indexOf(plan) - 1],
-        piece = chip('span', ' is-fixed', PIECE_WORDS.prolong, pictureOf(recordOf(before?.source)), 'forward');
-      piece.dataset.tip = whatOf(plan).split(' · ')[0];
-      row.append(piece);
-    }
-    // (A suite has no start image: with one, it is a new take, isSuite.)
-    for (const side of suite ? ['end'] : ['start', 'end']) {
-      const photo = plan.photos?.[side],
-        role = side + '_image',
-        // (0.6.461, Bobine Pro, B04) Its model does not take it: greyed, with why; kept, not sent.
-        left = notTaken(plan, side);
-      // (0.6.462, B05) Its place empty, while its model takes it (« + » says why it does not).
-      if (!photo && left) continue;
-      if (!photo) {
-        const slot = placeAt(side, chip('button', ' is-empty', PIECE_WORDS[role], '', 'image'));
-        slot.dataset.side = side;
-        slot.setAttribute('aria-label', `${PIECES[role].name} : choisir une image`);
-        slot.setAttribute('aria-haspopup', 'dialog');
-        slot.setAttribute('aria-expanded', 'false');
-        slot.dataset.tip = held || `${PIECES[role].name} : choisissez-la, ou glissez une image ici`;
-        slot.disabled = Boolean(held);
-        slot.onclick = event => {
-          event?.stopPropagation?.();
-          if (pieceMenu?.id === plan.id && pieceMenu.kind === 'pick-' + side) return closePieces({ refocus: true });
-          pickImage(plan, side, slot);
-        };
-        dropsImage(slot, dropped => withPhotoIn(montage, dropped, plan.id, side), { inner: true });
-        row.append(slot);
-        continue;
-      }
-      const record = recordOf(photo),
-        said = PIECES[role].name + (record ? ' · ' + (takeLabel(photo) || 'Image') : ' : sa prise n’est plus dans le projet') + (left ? '. ' + left : ''),
-        piece = placeAt(side, chip('button', '', PIECE_WORDS[role], pictureOf(record), 'image'));
-      piece.dataset.side = side;
-      piece.dataset.missing = String(!record);
-      if (left) piece.dataset.left = 'true';
-      piece.setAttribute('aria-label', said);
-      piece.setAttribute('aria-haspopup', 'menu');
-      piece.setAttribute('aria-expanded', 'false');
-      piece.dataset.tip = held || left || said;
-      piece.disabled = Boolean(held);
-      piece.onclick = event => {
-        // (Not a press on its line: the line would be drawn again under its list.)
-        event?.stopPropagation?.();
-        if (pieceMenu?.id === plan.id && pieceMenu.kind === side) return closePieces({ refocus: true });
-        piecesList(plan, side, piece, PIECES[role].name, [
-          { name: 'Changer…', run: () => pickImage(plan, side, piece) },
-          { name: side === 'start' ? 'Retirer l’image de début' : 'Retirer l’image de fin', run: () => change(withoutPhoto(montage, plan.id, side)) },
-        ]);
-      };
-      dropsImage(piece, dropped => withPhotoIn(montage, dropped, plan.id, side), { inner: true });
-      row.append(piece);
-    }
-    // (0.6.462, Bobine Pro, B05) Its subjects, « Sujet 1 », « Sujet 2 »…: one its model does not take stays, greyed with why.
-    (plan.todo.subjects ?? []).forEach((subject, at) => {
-      const record = recordOf(subject),
-        name = `${PIECES.reference.name} ${at + 1}`,
-        left = subjectLeft(plan, at),
-        said = name + (record ? ' · ' + (takeLabel(subject) || 'Image') : ' : sa prise n’est plus dans le projet') + (left ? '. ' + left : ''),
-        piece = placeAt('subject-' + at, chip('button', '', `${PIECE_WORDS.reference} ${at + 1}`, pictureOf(record), 'image'));
-      piece.dataset.subject = String(at);
-      piece.dataset.missing = String(!record);
-      if (left) piece.dataset.left = 'true';
-      piece.setAttribute('aria-label', said);
-      piece.setAttribute('aria-haspopup', 'menu');
-      piece.setAttribute('aria-expanded', 'false');
-      piece.dataset.tip = held || left || said;
-      piece.disabled = Boolean(held);
-      piece.onclick = event => {
-        event?.stopPropagation?.();
-        if (pieceMenu?.id === plan.id && pieceMenu.kind === 'subject-' + at) return closePieces({ refocus: true });
-        piecesList(plan, 'subject-' + at, piece, name, [
-          { name: 'Changer…', run: () => pickImage(plan, 'subject', piece, at) },
-          { name: 'Retirer le sujet', run: () => change(withoutSubject(montage, plan.id, at)) },
-        ]);
-      };
-      dropsImage(piece, dropped => withSubject(montage, dropped, plan.id, at), { inner: true });
-      row.append(piece);
-    });
-    const side = (which, role) => {
-      const { name, given } = PIECES[role];
-      if (which === 'start' && suite) return { name, off: 'Une suite part de la fin de sa vidéo : elle n’a que son image de fin.' };
-      if (plan.photos?.[which]) return { name, note: given, off: `${name} : ${given}. Cliquez sur sa pièce pour en changer.` };
-      // (0.6.461, Bobine Pro, B04) One its model does not take: which ones do. (0.6.475) Its place on the track Images
-      // says it too (untaken).
-      const off = untaken(plan, which);
-      if (off) return { name, off };
-      return { name, run: () => pickImage(plan, which, add) };
-    };
-    // (0.6.462, Bobine Pro, B05) One more subject, while its model takes more: how many it takes, beside its name.
-    const off = subjectOff(plan),
-      taken = subjectsTaken(able, verbOf(plan)),
-      subject = off
-        ? { name: PIECES.reference.name, off }
-        : { name: PIECES.reference.name, ...(Number.isFinite(taken) ? { note: `jusqu’à ${taken}` } : {}), run: () => pickImage(plan, 'subject', add) },
-      choices = [side('start', 'start_image'), side('end', 'end_image'), subject],
-      // Nothing left to add: greyed, and why (B05).
-      more = moreSubjects(plan, verbOf(plan), Number.isFinite(taken) ? taken : Infinity),
-      nothing = choices.every(choice => choice.off)
-        ? `Rien d’autre à ajouter avec ${able?.name || model?.name || 'ce modèle'}${more ? ' : ' + more.name + ' prend jusqu’à ' + more.count + ' sujets' : ''}.`
-        : '';
-    const add = button('bobine-piece-add', '', event => {
-      event?.stopPropagation?.();
-      if (nothing) return;
-      if (pieceMenu?.id === plan.id && pieceMenu.kind === 'add') return closePieces({ refocus: true });
-      // (Capture 104) What only another model takes is not made here. (0.6.461, B04) The models of the Bobine, by name.
-      const names = (videoModels() ?? []).map(item => item.name),
-        outside = names.length
-          ? `Pas dans la Bobine : ses prises se font avec ${orList(names)}.`
-          : `Pas dans la Bobine : toutes ses prises sont faites par ${model?.name || 'LTX 2.5'}.`;
-      piecesList(plan, 'add', add, 'Ajouter une pièce', [...choices, null, ...['follow', 'character'].map(kind => ({ name: PIECES[kind].name, note: 'avec ' + short, off: outside }))]);
-    }, 'plus');
-    placeAt('add', add);
-    add.setAttribute('aria-label', 'Ajouter une pièce');
-    add.setAttribute('aria-haspopup', 'menu');
-    add.setAttribute('aria-expanded', 'false');
-    add.dataset.tip = held || nothing || 'Ajouter une pièce : une image de début, de fin, un sujet…';
-    add.disabled = Boolean(held);
-    if (nothing) add.setAttribute('aria-disabled', 'true');
-    row.append(add);
-    return row;
-  }
   /**
    * What a take to create is at, on its take of the timeline and in its line. (0.6.200) « En cours » without its
    * figure, which the button of « Créer » says (« 1 sur 1 · 40 % »): « 40 % » was said four times (check of 21/11,
@@ -3477,284 +2927,6 @@ export function setupMontage({
           : failed.has(id)
             ? 'Échec'
             : '';
-  /**
-   * (0.6.148) « À créer », always there (capture 70): one line by take to create, in the order of the
-   * bobine, its instants, what it is, its model, and its text, written in place. Then the button.
-   * (0.6.460, Bobine Pro, B01) Each line a card: what it is (« Suite de la prise 86 ») and its instants under it, its
-   * model at the right; its text; then its pieces. The head of the timeline on its take: its edge lit (lightUnder).
-   */
-  function createPanel() {
-    const { section, body } = block('is-settings', 'bobine-create'),
-      lines = node('div', 'bobine-lines'),
-      starts = planStarts(montage),
-      series = seriesOf(montage, lengthOf, { limits, abilities, writable }),
-      ready = creatable(),
-      can = new Set(ready.map(item => item.id));
-    section.setAttribute('aria-label', 'À créer');
-    // (0.6.210) The list of a piece goes with the line it opened from, drawn again here.
-    closePieces();
-    live.models = new Map();
-    live.cardPieces = new Map();
-    live.states = new Map();
-    live.lines = new Map();
-    live.underCards = [];
-    live.wand = live.agent = null;
-    // (0.6.153, capture 89) The model a take needs and this computer lacks: said once, above the button.
-    let absent = null;
-    for (const item of series) {
-      const plan = itemOf(item.id),
-        index = montage.plans.indexOf(plan),
-        line = node('div', 'bobine-line'),
-        top = node('div', 'bobine-line-top'),
-        state = stateOf(item.id, { line: true }),
-        model = modelOf(item.id),
-        // (Capture 86: while Moodix AI writes it, its model stays at the right, its field says it.)
-        written = writing?.id === item.id,
-        // (0.6.461, Bobine Pro, B04) Its model at the right, which opens the list of the others (modelButton); its
-        // state (« En cours », « Échec ») under what it is, beside its instants (Moodix AI writing, its field says it).
-        right = modelButton(plan, model),
-        says = node('span', 'bobine-line-state', written ? '' : state),
-        field = node('textarea', 'bobine-line-words'),
-        reason =
-          failed.get(item.id) ||
-          (item.reason && (item.prompt || item.blocked)
-            ? item.reason
-            : item.ready && !can.has(item.id) && !model?.missing
-              ? 'Elle continue la prise d’avant, qui ne peut pas être créée.'
-              : '');
-      // (0.6.461, Bobine Pro, B04) Named as its card names it: « MiniMax H3 », not « MiniMax H3 Omni ».
-      if (model?.missing) absent ??= { ...model, name: modelName(plan) || model.name };
-      line.dataset.id = item.id;
-      line.dataset.state = failed.has(item.id) && !state.startsWith('En') ? 'failed' : beingMade(item.id) ? 'making' : enrichingId === item.id ? 'enriching' : '';
-      says.hidden = !says.textContent;
-      line.setAttribute('aria-pressed', String(chosen === item.id));
-      // (0.6.153, captures 84 et 85) What has a text can be enriched; just enriched, it lights up a moment.
-      line.dataset.enrichable = String(Boolean(enrich) && Boolean(item.prompt));
-      if (lit === item.id) line.dataset.lit = 'true';
-      // (0.6.460, Bobine Pro, B01) What it is, in words (« Suite de la prise 86 », « Nouvelle prise »: its images are its
-      // pieces), its instants under it, in mono; made in parts, how many, of how long each, beside them (capture 74).
-      const from = starts[index],
-        to = from + plan.to - plan.from,
-        heading = node('div', 'bobine-line-head'),
-        times = node('span', 'bobine-line-sub');
-      const when = node('span', 'bobine-line-when', `${mono(from)} → ${mono(to)}`);
-      times.append(when);
-      const parted = item.parts > 1 ? node('span', 'bobine-line-parts', `${item.parts} × ${mono(item.part)} s`) : null;
-      if (parted) times.append(parted);
-      times.append(says);
-      heading.append(node('span', 'bobine-line-title', whatOf(plan).split(' · ')[0]), times);
-      top.append(heading, right);
-      line.dataset.under = String(head >= from - 1e-6 && head < to - 1e-6);
-      live.underCards.push({ piece: line, from, to });
-      Object.assign(field, { value: plan.todo.prompt, rows: 2, maxLength: 4000, disabled: busy() || enrichingId === item.id });
-      // (0.6.194, audit of 21/11, A4) Empty, it says what it is for; not while Moodix AI writes in it.
-      if (!written) field.placeholder = 'Ce qui se passe dans cette prise';
-      field.dataset.id = item.id;
-      field.setAttribute('aria-label', `Ce qui se passe, de ${mono(starts[index])} à ${mono(starts[index] + plan.to - plan.from)}`);
-      field.oninput = () => change(withItemChanged(montage, item.id, { prompt: field.value }), { sliding: true, group: 'text:' + item.id });
-      // (With the wand, the field is not written in: the click enriches it.)
-      field.onpointerdown = event => {
-        if (wand) event.preventDefault?.();
-      };
-      // A line chosen chooses its take, and brings the head and the timeline to it (capture 78); with
-      // the wand, a click enriches it.
-      line.onclick = event => {
-        if (wand) return void enrichOne(item.id);
-        if (event.target === field) return;
-        chosen = item.id;
-        head = starts[index];
-        update();
-        reveal(item.id);
-      };
-      line.onpointerenter = () => linked(item.id, true);
-      line.onpointerleave = () => linked(item.id, false);
-      if (hovered === item.id) line.dataset.linked = 'true';
-      // (0.6.210, captures 103 and 104) Its pieces where what it is was written (« Nouvelle prise · image de
-      // fin »): those words stay the name of that row, for a screen reader. (0.6.460, B01) Under its text.
-      const middle = node('div', 'bobine-line-middle'),
-        box = node('div', 'bobine-line-field');
-      middle.setAttribute('role', 'group');
-      middle.setAttribute('aria-label', whatOf(plan));
-      middle.append(piecesOf(plan, model));
-      // (0.6.462, Bobine Pro, B05) An image of « Prises » dropped on the card: one more subject, as « + » lays it (subjectOff
-      // says why it cannot); on one of its pieces, that piece (piecesOf).
-      dropsImage(line, dropped => {
-        const off = subjectOff(plan);
-        return off ? { reason: off } : withSubject(montage, dropped, plan.id);
-      });
-      box.append(field);
-      if (written) box.append(node('span', 'bobine-line-writing', 'Moodix AI écrit'));
-      if (enrichingId === item.id) box.append(node('span', 'bobine-line-writing', 'Moodix AI enrichit'));
-      // (0.6.200) Why it failed before its field, read without scrolling at 1280 × 720 (its field two lines high
-      // then, moodix.css): after it, the reason was under the fade of the list.
-      // (0.6.464, relecture des lots 5 et 6, n° 3) Else, made longer by its model than it is: said there, before it is asked.
-      // (0.6.466, relecture du lot 7, n° 3) Or made in parts, its subjects going to its first part alone.
-      // (0.6.519) Or made at another size than the bobine's by its model (sizeNote).
-      const note = reason ? null : (shortOf(plan) ?? partsSubjects(plan) ?? sizeNote(plan));
-      // (0.6.475) Made in parts, that note is the bubble of « 3 × 08.33 s » in a low window, its line kept for a screen
-      // reader (moodix.css): on a line of its own, the card of a text of two lines (184 px) no longer held whole in
-      // « À créer » (167 px at 1280 × 720).
-      if (note && parted) parted.dataset.tip = note.said;
-      // (0.6.505) Made longer by its model (« MiniMax H3 fait 5,2 s au moins »), that note is the bubble of its
-      // instants « 05.04 → 07.04 » in the same way: on a line of its own, the card of a take of 2 s with a text of two
-      // lines (184,4 px) was no longer held whole in « À créer » (167 px at 1280 × 720).
-      else if (note) when.dataset.tip = note.said;
-      const inParts = Boolean(parted),
-        noted = reason ? node('p', 'bobine-line-reason', reason) : note && noteLine(note, { parts: inParts });
-      line.append(top, ...(noted ? [noted] : []), box, middle);
-      live.models.set(item.id, right);
-      live.states.set(item.id, says);
-      live.lines.set(item.id, line);
-      lines.append(line);
-    }
-    // (0.6.194, audit of 21/11, A4) Nothing to create: where to begin, the gesture that lays a take to
-    // create (drawable). Not while Moodix AI arranges the bobine: the takes it lays come here.
-    if (!series.length && !arranging) lines.append(node('p', 'bobine-none', 'Cliquez dans la piste Prises, là où elle est vide, pour poser une prise à créer.'));
-    const row = node('div', 'bobine-foot');
-    // (Capture 86: « Arrêter » at the left of the button while Moodix AI writes; in a series, its own stop.)
-    if (writing && !writing.series) row.append(button('bobine-halt', 'Arrêter', () => writing?.controller.abort()));
-    const foot = node('div', 'bobine-go');
-    // What is said above the button, in amber: the model this computer lacks, or why it cannot be downloaded.
-    // (0.6.479) Its files all here on a new installation, the engine alone to fetch: what it lacks, never « n’est pas
-    // sur cet ordinateur ».
-    const engineAlone = engineOnly(absent?.offer);
-    let said = absent ? (engineAlone ? engineText(absent.offer) : `${absent.name} n’est pas sur cet ordinateur.`) : '',
-      // (0.6.461) What it says in a line in a low window (moodix.css), the whole in its bubble: whole, its four lines took
-      // the room of « À créer » at 1280 × 720, whose card could not be seen whole any more.
-      briefly = engineAlone ? 'Il manque le moteur de génération.' : '',
-      licences = null;
-    live.download = null;
-    if (downloading || (absent?.offer && !ready.length && !inSeries())) {
-      // (Capture 89: nothing can be created without it: « Télécharger · 20,0 Go » takes the place of « Créer ».)
-      const { name, offer } = downloading ?? absent,
-        fetch = button('bobine-go-main bobine-go-download', '', () => void download({ name, offer }, { accepted: downloading?.stage === 'confirm' })),
-        label = node('span', 'bobine-go-label', ''),
-        fill = node('span', 'bobine-go-fill'),
-        // (0.6.479) With the engine of a new installation, which the same click prepares.
-        size = sizeText(withEngine(offer.left || offer.bytes, offer));
-      fetch.append(fill, icon('download'), label);
-      fetch.dataset.state = downloading?.stage ?? '';
-      if (downloading?.stage === 'running') {
-        // Its line, its figures, « Arrêter » at its left.
-        row.append(button('bobine-halt', 'Arrêter', () => void api('downloads/cancel', {}).catch(error => notice(error.message))));
-        fetch.disabled = true;
-        live.download = { fill, label };
-      } else if (downloading?.stage === 'confirm') {
-        // A licence with conditions: read here, accepted or refused, before anything is downloaded.
-        row.append(button('bobine-halt', 'Refuser', () => ((downloading = null), update())));
-        label.textContent = 'J’ai lu, télécharger · ' + size;
-        licences = licenseBlock({ node, files: offer.files, confirm: true });
-        said = '';
-      } else {
-        label.textContent = 'Télécharger · ' + size;
-        // Its licences under the pointer. (0.6.479) Its files all here: the engine it fetches.
-        fetch.title = engineOnly(offer)
-          ? engineText(offer)
-          : licenseSentence(offer.files) || `Télécharger ${name} (${size})`;
-        // (0.6.479) The engine of a new installation, said with its files (in a low window, what lacks alone).
-        if (engineText(offer) && !engineOnly(offer)) {
-          said = [said, engineText(offer)].filter(Boolean).join(' ');
-          briefly = `${name} n’est pas sur cet ordinateur.`;
-        }
-        if (offer.needsToken) {
-          fetch.disabled = true;
-          // (0.6.479) Where the token is made, said with the rest.
-          const account =
-            `${name} demande un compte Hugging Face : acceptez sa licence${offer.page ? ' sur ' + offer.page : ''} ` +
-            'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-            'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.';
-          // (0.6.479) Greyed, its bubble says why, as in the Studio and on the card of the chat (not its licences). The
-          // engine its button counts is said once the token is there: with it, the line took seven lines at 1440 × 900,
-          // and the card of « À créer » could not be seen whole any more.
-          fetch.title = account;
-          said = account;
-          briefly = `${name} demande un compte Hugging Face.`;
-        }
-        watch({ name, offer });
-      }
-      if (fetchError) [said, briefly] = [fetchError, ''];
-      foot.append(fetch);
-      Object.assign(live, { goMain: null, goLabel: null, goFill: null, pause: null });
-    } else {
-      // The button: « ▶ Créer 2 prises » | the wand (Enrichir) | the Éclipse (Moodix AI); being made, it fills.
-      const main = button('bobine-go-main', '', () => (heldOutside() ? undefined : filling?.stage === 'paused' ? void run(filling) : void createAll())),
-        label = node('span', 'bobine-go-label', ''),
-        fill = node('span', 'bobine-go-fill');
-      // (The fill under the rest: it grows from the left as the takes are made.)
-      main.append(fill, icon('play'), label);
-      foot.append(main);
-      if (inSeries()) {
-        const pause = button('bobine-go-part', '', () => {
-            if (filling.stage !== 'running') return;
-            filling.pausing = true;
-            sayGo();
-          }, 'pause', 'Mettre en pause après cette prise'),
-          stopAll = button('bobine-go-part', '', () => stopSeries(), 'stop', 'Arrêter');
-        pause.hidden = filling.stage !== 'running';
-        foot.append(pause, stopAll);
-        live.pause = pause;
-      } else live.pause = null;
-      // (Capture 87: while takes are created, the pause and the stop take the place of the wand and the Éclipse.)
-      if (enrich && !inSeries()) {
-        const magic = button('bobine-go-part bobine-go-wand', '', () => toggleWand(), 'wand', WAND_TIP);
-        magic.setAttribute('aria-pressed', String(wand));
-        foot.append(magic);
-        live.wand = magic;
-      }
-      if (write && !inSeries()) {
-        const agent = button(
-          'bobine-go-part bobine-go-agent' + (writing ? ' is-thinking' : ''),
-          '',
-          () => void askAgent(),
-          'eclipse',
-          AGENT_TIP,
-        );
-        foot.append(agent);
-        live.agent = agent;
-      }
-      Object.assign(live, { goMain: main, goLabel: label, goFill: fill });
-    }
-    row.append(foot);
-    // (0.6.155) The list that scrolls fades at its bottom, never under what is said above the button.
-    lines.onscroll = () => fade(lines);
-    // (0.6.175) Why « Créer » is greyed by a work going on outside the Bobine, in the same place (sayGo).
-    live.waiting = node('p', 'bobine-waits', '');
-    live.waiting.hidden = true;
-    // (0.6.182) The step and the time of the take being made, above the button too (sayStep).
-    live.step = node('p', 'bobine-stage', '');
-    sayStep();
-    // (0.6.710) What is asked to Moodix AI is asked in the conversation (ui.arrange): no field here.
-    body.append(
-      // (0.6.456, Bobine Pro, B01) The same head as « Prises », its count the takes to create.
-      headOf('À créer', series.length, { named: 'bobine-create-title', counted: 'bobine-create-count' }),
-      lines,
-      ...(said ? [missingLine(said, briefly)] : []),
-      live.waiting,
-      live.step,
-      ...(licences ? [licences] : []),
-      row,
-    );
-    live.list = lines;
-    sayGo();
-    sayDownload();
-    return section;
-  }
-  /**
-   * What is said in amber above the button. (0.6.461) With `briefly`, that line alone in a low window, cut with « … » if
-   * need be, the whole in its bubble and for a screen reader (moodix.css); the whole everywhere else.
-   */
-  function missingLine(said, briefly) {
-    const line = node('p', 'bobine-missing');
-    if (!briefly) {
-      line.textContent = said;
-      return line;
-    }
-    const brief = node('span', 'bobine-missing-brief', briefly);
-    brief.setAttribute('aria-hidden', 'true');
-    brief.dataset.tip = said;
-    line.append(node('span', 'bobine-missing-whole', said), brief);
-    return line;
-  }
   /** (0.6.155) Whether there is more of « À créer » under its bottom: it fades there (moodix.css). */
   function fade(lines = live.list) {
     if (!lines || !(lines.clientHeight > 0)) return;
@@ -4196,109 +3368,6 @@ export function setupMontage({
     target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
-  // A model this computer lacks (0.6.153, capture 89) -------------------------------------------------
-  /**
-   * (0.6.155) « Télécharger · 20,0 Go », as in Paramètres › Modèles (19/11): the click downloads at once,
-   * its licences under the pointer; one with conditions is shown at the click, to accept or to refuse,
-   * and nothing is downloaded before (the server asks for it). The button keeps its place meanwhile: its
-   * line, « 3,4 / 20,0 Go », « Arrêter » at its left; « À créer » keeps its lines. Once the model is
-   * there, the models of the takes are asked again.
-   */
-  async function download({ name, offer }, { accepted = false } = {}) {
-    if (!offer || offer.needsToken || downloading?.stage === 'running') return;
-    fetchError = '';
-    if (!accepted && restrictedOf(offer.files).length) {
-      downloading = { name, offer, stage: 'confirm' };
-      return update();
-    }
-    downloading = { name, offer, stage: 'running', received: 0, total: withEngine(offer.bytes, offer) };
-    update();
-    try {
-      const job = await (await api('downloads/start', { id: offer.workflowId, ...(accepted ? { accepted: true } : {}) })).json();
-      if (!downloading) return;
-      Object.assign(downloading, { received: job.received ?? 0, total: job.total || downloading.total });
-    } catch (error) {
-      downloading = null;
-      fetchError = 'Téléchargement impossible : ' + error.message;
-      return update();
-    }
-    sayDownload();
-    timers.set(followDownload, POLL);
-  }
-  /** (0.6.155) The download as it goes (GET /api/downloads), until the model is there, stopped or failed. */
-  async function followDownload() {
-    if (downloading?.stage !== 'running') return;
-    const { workflowId } = downloading.offer;
-    let job;
-    try {
-      ({ job } = await (await api('downloads')).json());
-    } catch {
-      return void timers.set(followDownload, POLL);
-    }
-    if (downloading?.offer.workflowId !== workflowId) return;
-    if (job.state === 'running' && job.workflowId !== workflowId) {
-      downloading = null;
-      fetchError = `Un autre téléchargement est en cours (${job.name}) : attendez sa fin.`;
-      return update();
-    }
-    if (job.state !== 'running') {
-      downloading = null;
-      if (job.state === 'error') fetchError = 'Téléchargement impossible : ' + job.error;
-      // (There, or stopped: what is left of it, asked again with the models.)
-      models.clear();
-      // (0.6.464, relecture des lots 5 et 6, n° 9) And their list: the model there now stayed in amber in it, and a take
-      // without a model of its own kept the one it had by default without it.
-      relisted();
-      return update();
-    }
-    // (0.6.479) And what it does once its files are there, the engine of a new installation being prepared.
-    Object.assign(downloading, {
-      received: job.received ?? 0,
-      total: job.total || downloading.total,
-      engine: job.engine,
-      current: job.current,
-    });
-    sayDownload();
-    timers.set(followDownload, POLL);
-  }
-  /** Its line and its figures, the panel not drawn again (a text being written there stays in the hand). */
-  function sayDownload() {
-    const said = live.download;
-    if (!said || downloading?.stage !== 'running') return;
-    const { received = 0, total = 0 } = downloading;
-    said.fill.style.width = (total ? Math.min(100, Math.round((received / total) * 1000) / 10) : 0) + '%';
-    // (« 3,4 / 20,0 Go »: what has come, in the unit of the whole.)
-    const giga = total >= 1024 ** 3,
-      come = received > 0 ? (giga ? (received / 1024 ** 3).toFixed(1).replace('.', ',') : Math.round(received / 1024 ** 2).toLocaleString('fr-FR')) : '0';
-    // (0.6.479) The engine of a new installation, prepared after the files: what it does (uv does not tell its bytes).
-    said.label.textContent =
-      downloading.engine === 'preparing'
-        ? `${downloading.current || 'Préparation du moteur'}…`
-        : `${come} / ${sizeText(total)}`;
-  }
-  /** (0.6.155) A download of this model already under way (from Paramètres › Modèles): followed here. */
-  function watch(absent) {
-    const id = absent?.offer?.workflowId;
-    if (!id || downloading || watched.has(id)) return;
-    watched.add(id);
-    void api('downloads')
-      .then(response => response.json())
-      .then(({ job }) => {
-        if (job?.state !== 'running' || job.workflowId !== id || downloading) return;
-        downloading = {
-          name: absent.name,
-          offer: absent.offer,
-          stage: 'running',
-          received: job.received ?? 0,
-          total: job.total || withEngine(absent.offer.bytes, absent.offer),
-          engine: job.engine,
-          current: job.current,
-        };
-        update();
-        timers.set(followDownload, POLL);
-      })
-      .catch(() => {});
-  }
   /**
    * (0.6.346) A model said missing may be there now, downloaded in Paramètres › Modèles or from a card of the
    * chat: what the server said of it was kept until the page was loaded again (« LTX 2.5 n’est pas sur cet

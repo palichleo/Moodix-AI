@@ -11,10 +11,10 @@ import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
-import { playerLine, playerRoom, playerTime, screenProgress, stillClip, watchIdle } from './take-player.mjs';
+import { playerLine, playerRoom, playerTime, screenProgress, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
-import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
+import { PIECES, PIECE_WORDS as WORDS } from './pieces.mjs';
 // (0.6.714) A CLOUD model in the Studio: its price, its cases, its guard, its one creation at a time.
 import * as cloudStudio from './studio-cloud.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
@@ -66,7 +66,7 @@ import { QUEUE_MOST, createQueue, queueParts } from './studio-queue.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
-import { DETAILS, OBJECT_KIND, OBJECT_MARK, OBJECT_REFUSED, objectPicture } from './objects.mjs';
+import { DETAILS, OBJECT_KIND, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { mountViewer } from './object-viewer.mjs';
 import { createMaquette } from './maquette.mjs';
 import { setupDistribution } from './distribution.mjs';
@@ -423,20 +423,7 @@ const KEPT = {
 // The inputs of a proposal are those Moodix AI chose: said on a click on one of its cases, and (0.6.203) why
 // « Ajouter » is greyed under it.
 const AI_INPUTS = 'Les images de cette proposition sont celles de Moodix AI : demandez-lui dans le chat pour en changer.';
-// (0.6.203, captures 94, 100 and 101) Each kind of piece in the list « Ajouter »: its name, what the list says of
-// it once given (`given`), and how a model that does not take it says which one does (`serves`: « Une vidéo à
-// suivre sert avec SCAIL-2 : choisissez-le dans Modèle. »). (0.6.209) `PIECES`, in public/pieces.mjs.
-// (0.6.203, his answer 8 of 21/11: « avec SCAIL-2 ») A model said short in that list: the name its family has
-// here, else what its name says in brackets (« Musique (ACE-Step 1.5 XL) »), else its name.
-// (0.6.210) `SHORT_MODELS`, in public/pieces.mjs: the list of a line of the Bobine says « avec SCAIL-2 » too.
-const shortModel = workflow =>
-  SHORT_MODELS[workflow.family] ?? String(workflow.name).match(/\(([^()]+)\)\s*$/)?.[1] ?? String(workflow.name);
 const figures = value => twoFigures(value) + ' S';
-/** The length of a sound in the Sortie (capture 23): « 08.00 S », « 1:45 » from a minute. */
-const soundFigures = value => {
-  const total = Math.round(Number(value));
-  return total >= 60 ? Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0') : figures(value);
-};
 const sizeKey = size => size.width + 'x' + size.height;
 // (0.6.600) « Changer la caméra » of an image without a model that turns the view of an image here.
 const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
@@ -6513,7 +6500,7 @@ export function setupStudio({
     finishing = { verb, record, workflow: null, factor: null };
     kept[kind] = record;
     failure = '';
-    menuFor = confirmFor = null;
+    menuFor = null;
     pieceOpen = null;
     render();
     $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -8137,11 +8124,6 @@ export function setupStudio({
   /** The clip a continuation goes on from; none for anything else. */
   const sourceOf = record =>
     transformOf(record) ? undefined : record.parameters?.references?.find(ref => ref.role === 'source_video')?.output_id;
-  /** The clip (the image) an upscale or an interpolation was made from. */
-  const transformedFrom = record =>
-    transformOf(record)
-      ? record.parameters?.references?.find(ref => ref.role === 'source_video' || ref.role === 'source_image')?.output_id
-      : undefined;
   /** (0.6.300) The cases of these drafts (one a mode) that hold the take `id`, emptied: whether one was. */
   function withoutTake(set, id, outputIndex) {
     let found = false;
@@ -8230,23 +8212,8 @@ export function setupStudio({
   // focus, all of them and « Ouvrir » under a right click or a long press; a click shows it whole
   // with its details; a deletion is asked on the picture itself.
   const KIND = { video: 'Clip', image: 'Image', audio: 'Son' };
-  // What the Sortie shows: the whole project to begin with (16/11); (0.6.559, his word of 1/12: « j'aimais bien
-  // quand le bouton permettait de choisir entre image, video, sons, (3d maintenant) ») its button at the right
-  // unfolds the kinds again, and one of them is chosen.
-  const SORTS = [
-    { id: 'all', icon: 'grid', label: 'Tout', none: 'Aucune création dans ce projet pour l’instant' },
-    // A mode without takes (etats-maquette.md, 55): what the Sortie will hold, the last at the left.
-    { id: 'image', icon: 'image', label: 'Images', none: 'Rien pour l’instant. Vos images apparaîtront ici, la dernière à gauche.' },
-    { id: 'video', icon: 'video', label: 'Vidéos', none: 'Rien pour l’instant. Vos vidéos apparaîtront ici, la dernière à gauche.' },
-    { id: 'audio', icon: 'wave', label: 'Sons', none: 'Rien pour l’instant. Vos sons apparaîtront ici, la dernière à gauche.' },
-    // (0.6.555) The objects in 3D of the page Objet 3D.
-    { id: 'object', icon: 'cube', label: 'Objets 3D', none: 'Rien pour l’instant. Vos objets apparaîtront ici.' },
-  ];
-  let sortieKind = 'all', // the kind the Sortie shows
-    sortOpen = false; // its button unfolded
-  let menuFor = null, // the creation whose menu is open
-    confirmFor = null, // the creation whose deletion waits for its confirmation
-    pressed = false; // a long press opened a menu: the click that ends it selects nothing
+  let sortOpen = false; // its button unfolded
+  let menuFor = null; // the creation whose menu is open
   // The size of each image shown, read from the picture itself: a record does not keep it.
   const measured = new Map();
   /**
@@ -8423,22 +8390,14 @@ export function setupStudio({
   }
   /** « Ouvrir » a creation (« Détails » before 0.6.198): shown whole, its details beside it (what a click on it does). */
   function showDetails(record) {
-    menuFor = confirmFor = null;
+    menuFor = null;
     render();
     viewOutput(record, 0);
   }
   function askDelete(record) {
     menuFor = null;
-    confirmFor = record.id;
     render();
     document.querySelector?.('#studio-view .studio-confirm-no')?.focus?.();
-  }
-  function openMenu(record) {
-    if (working) return;
-    confirmFor = null;
-    menuFor = record.id;
-    render();
-    document.querySelector?.('#studio-view .studio-item-menu button')?.focus?.();
   }
   /**
    * (0.6.600) The menu of a take of the Prises (a right click, the menu key, a long press): every action of the Sortie
@@ -8563,12 +8522,6 @@ export function setupStudio({
     },
     true,
   );
-  /** Back on the picture of a creation, its menu or its question closed. */
-  function backTo(record) {
-    menuFor = confirmFor = null;
-    render();
-    document.querySelector?.(`#studio-view .studio-item[data-id="${record.id}"] .studio-item-pick`)?.focus?.();
-  }
   /**
    * (0.6.194, audit of 21/11, A6) The menu of a creation closed where it is, the Studio not drawn again:
    * what was pressed beside it, or given the focus, keeps it (drawn again under the pointer, the click of
@@ -8616,7 +8569,7 @@ export function setupStudio({
           // moment ago) is an ordinary clip again.
           refilmId = null;
           failure = '';
-          menuFor = confirmFor = null;
+          menuFor = null;
           render();
           $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
         },
@@ -8642,7 +8595,7 @@ export function setupStudio({
           finishing = null;
           refilmId = record.id;
           failure = '';
-          menuFor = confirmFor = null;
+          menuFor = null;
           // Its tool open at once: it is what the action is for.
           pieceOpen = { role: 'orbit', index: 0 };
           pieceFocus = true;
@@ -8717,250 +8670,6 @@ export function setupStudio({
     });
     return list;
   }
-  /** A round button on the picture: its icon, its name and the creation's for screen readers. */
-  function onPicture(action, className, name) {
-    const control = button(className + (action.off ? ' is-off' : ''), '', action.run, action.glyph);
-    control.setAttribute('aria-label', action.label + ' · ' + name);
-    control.title = action.title;
-    // Off while a proposal waits, it says why on hover, on focus, and when it is pressed.
-    if (action.off) control.setAttribute('aria-disabled', 'true');
-    control.disabled = Boolean(working);
-    return control;
-  }
-  function item(record, next = null) {
-    const media = mediaOf(record),
-      output = record.outputs[0] ?? {},
-      number = numberOf(record),
-      // (0.6.198) A take by the number its badge shows (« PRISE 4 »): « Prise 4 »; one without it by its place in the
-      // Sortie, as its badge (« #3 »). The clip it comes from likewise (« Clip #4 · suite du clip #3 » before).
-      name = Number.isInteger(output.take) ? 'Prise ' + output.take : '#' + number,
-      madeFrom = (id, place) => {
-        const take = runs.find(run => run.id === id)?.outputs?.[0]?.take;
-        return Number.isInteger(take) ? 'la prise ' + take : '#' + place;
-      },
-      from = media === 'video' && sourceOf(record) ? numberOf({ id: sourceOf(record), mediaType: 'video' }) : null,
-      // An upscale or an interpolation of a clip: the clip it was made from.
-      transform = media === 'audio' ? null : transformOf(record),
-      origin = transform && transformedFrom(record) ? numberOf({ id: transformedFrom(record), mediaType: media }) : null,
-      said = [
-        name,
-        from ? 'suite de ' + madeFrom(sourceOf(record), from) : '',
-        transform ? (transform === 'AGRANDIE' ? 'agrandissement' : 'interpolation') + (origin ? ' de ' + madeFrom(transformedFrom(record), origin) : '') : '',
-        layoutCaption(record.prompt) || '',
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      actions = actionsOf(record),
-      shown = onStage()?.id === record.id,
-      tile = node(
-        'div',
-        'studio-item' +
-          (media === 'audio' ? ' is-sound' : '') +
-          (extending?.id === record.id ? ' is-selected' : '') +
-          (shown ? ' is-shown' : ''),
-      );
-    tile.dataset.id = record.id;
-    tile.dataset.media = media;
-    // The picture: a click shows it whole with its details (the screen keeps the last creation);
-    // the one on the screen is ringed in white here (moodix-design.md 24). Dragged to a slot of
-    // the inputs, it becomes that input.
-    const pick = button('studio-item-pick', '', () => {
-      if (pressed) return void (pressed = false);
-      showDetails(record);
-    });
-    pick.setAttribute('aria-label', said);
-    pick.title = said.length > 140 ? said.slice(0, 139) + '…' : said;
-    if (shown) pick.setAttribute('aria-current', 'true');
-    pick.draggable = !working;
-    pick.ondragstart = event => {
-      carried = record;
-      event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData('text/plain', name);
-      // Carried at the size of a slot of the inputs: the whole picture hid where it would go.
-      dragGhost(pick, event.dataTransfer, media, output.take);
-      tile.classList.add('is-carried');
-      carrying(media);
-    };
-    pick.ondragend = () => {
-      carried = null;
-      tile.classList.remove('is-carried');
-      carrying(null);
-    };
-    if (media === 'audio') {
-      // A card (capture 23): « PRISE 29 · 30.00 S » and its kind, its stripes, its name.
-      const head = node('span', 'studio-sound-head'),
-        wave = node('span', 'studio-thumb-wave'),
-        sound = lengthOfRecord(record),
-        title = String(layoutCaption(record.prompt) || 'Son').split('\n')[0];
-      head.append(
-        node('span', '', [Number.isInteger(output.take) ? 'PRISE ' + output.take : '#' + number, sound ? soundFigures(sound) : '']
-          .filter(Boolean)
-          .join(' · ')),
-        node('span', '', /musi|ace-?step|song/i.test(record.workflowName || '') ? 'MUSIQUE' : 'BRUITAGE'),
-      );
-      for (const part of [head, wave]) part.setAttribute('aria-hidden', 'true');
-      pick.append(head, wave, node('span', 'studio-sound-name', title));
-    } else {
-      // (0.6.527) An object in 3D: its picture, never its GLB.
-      const small = media === 'object' ? objectPicture(output) : output.thumbUrl,
-        key = record.id + '|' + (small || output.originalUrl || '');
-      let picture = pictures.get(key);
-      if (picture) used.add(key);
-      else if (small || media === 'image' || media === 'object') {
-        picture = node('img');
-        // The tile is what is dragged, not the picture as a file of the browser.
-        Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', draggable: false });
-        picture.src = small || output.originalUrl || '';
-        picture.onload = () => {
-          if (media === 'image' && !small) {
-            measured.set(record.id, { width: picture.naturalWidth, height: picture.naturalHeight });
-            void thumbnailOf(api, record, 0, picture);
-          }
-          // The thumbnail of a clip found black (kept before 0.5.125): made again from the clip.
-          else if (media === 'video' && small) void healThumbnail(api, record, 0, picture);
-        };
-      } else {
-        // Its first picture only, of which a thumbnail is made for the next time.
-        picture = stillClip(node('video'));
-        Object.assign(picture, {
-          muted: true,
-          preload: 'metadata',
-          playsInline: true,
-          draggable: false,
-          src: (output.originalUrl || '') + '#t=0.1',
-        });
-        picture.onloadeddata = () => void thumbnailOf(api, record, 0, picture);
-      }
-      if (!used.has(key)) {
-        pictures.set(key, picture);
-        used.add(key);
-      }
-      pick.append(picture);
-    }
-    // A right click, the menu key, or a long press: every action in a menu.
-    tile.oncontextmenu = event => {
-      event.preventDefault();
-      openMenu(record);
-    };
-    let holding = null;
-    pick.onpointerdown = event => {
-      if (event.pointerType !== 'touch') return;
-      holding = setTimeout(() => {
-        pressed = true;
-        openMenu(record);
-      }, 550);
-    };
-    pick.onpointerup = pick.onpointercancel = pick.onpointerleave = () => clearTimeout(holding);
-    // Under it (capture 22): « PRISE n » and its length (« 06.04 S »), its format for an image; a
-    // continuation, « ↳ SUITE +04.00 S », glued to its take; an upscale or an interpolation,
-    // « ↳ AGRANDIE » or « ↳ INTERPOLÉE » and its whole length. Made from a clip that is not in the
-    // Sortie (a file of the disk, a take deleted since), « ↳ » would point at nothing: its own number.
-    const take = output.take,
-      caption = node('span', 'studio-item-caption'),
-      badge = node(
-        'span',
-        'studio-item-number',
-        from ? '↳ SUITE' : transform && origin ? '↳ ' + transform : Number.isInteger(take) ? 'PRISE ' + take : '#' + number,
-      ),
-      length = lengthOfRecord(record, Boolean(from)),
-      shape = sizeOfRecord(record);
-    caption.setAttribute('aria-hidden', 'true');
-    caption.append(
-      badge,
-      node(
-        'span',
-        'studio-item-meta',
-        // (0.6.527) An object in 3D: « 3D » where an image says its format (capture 1b of objets-3d-30-11).
-        media === 'object' ? OBJECT_MARK :
-        media === 'image' ? (shape ? (formatOf(shape.width, shape.height)?.id ?? '') : '') : length ? (from ? '+' : '') + figures(length) : '',
-      ),
-    );
-    // A clip as wide as it is long (30 px a second: captures 21 and 22), at the height of the strip;
-    // its picture along it as frames at its format.
-    if (media === 'video') {
-      if (shape) tile.style.setProperty?.('--ratio', (shape.width / shape.height).toFixed(3));
-      if (length) tile.style.setProperty?.('--seconds', length.toFixed(2));
-      if (output.thumbUrl) {
-        pick.style.setProperty?.('--strip', `url("${output.thumbUrl}")`);
-        pick.classList.add('has-strip');
-      }
-    }
-    // (0.6.256) An agrandie (interpolée) made just after its take sits glued to it too.
-    if ((from && next?.id === sourceOf(record)) || (transform && origin && next?.id === transformedFrom(record))) tile.className += ' is-suite';
-    tile.append(pick, caption);
-    const main = actions.find(action => action.id === 'extend' || action.id === 'animate');
-    if (main) tile.append(onPicture(main, 'studio-item-main', name));
-    // (0.6.240) « Changer la caméra », beside it on a clip, when a model can film a video again.
-    const second = actions.find(action => action.id === 'refilm');
-    if (second) tile.append(onPicture(second, 'studio-item-main studio-item-second', name));
-    // No « i » on the picture: a click on it shows its details.
-    tile.append(
-      onPicture(
-        actions.find(action => action.id === 'delete'),
-        'studio-item-del',
-        name,
-      ),
-    );
-    if (menuFor === record.id) {
-      const menu = node('div', 'studio-item-menu');
-      menu.setAttribute('role', 'menu');
-      menu.setAttribute('aria-label', 'Actions · ' + name);
-      for (const action of actions) {
-        const entry = button('studio-menu-item' + (action.danger ? ' is-danger' : ''), action.label, () => {
-          menuFor = null;
-          action.run();
-        });
-        entry.setAttribute('role', 'menuitem');
-        entry.title = action.title;
-        // (0.6.198) Its bubble beside the menu, as beside a list (help-tips.mjs): above its line, « Ouvrir :
-        // l’original, ses paramètres, Télécharger » covered « Modifier ».
-        entry.dataset.tipSide = 'left';
-        if (action.off) entry.setAttribute('aria-disabled', 'true');
-        menu.append(entry);
-      }
-      menu.onkeydown = event => {
-        const entries = [...(menu.querySelectorAll?.('button') ?? [])],
-          at = entries.indexOf(document.activeElement);
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation?.();
-          backTo(record);
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
-          entries[(at + (event.key === 'ArrowDown' ? 1 : entries.length - 1)) % entries.length]?.focus?.();
-        }
-      };
-      // Closed when the focus leaves it for another control (Tab), where it is: the focus stays where it
-      // went. (0.6.194, audit of 21/11, A6) Listened to: `onfocusout` is no property of an element in
-      // Chromium, it was never called. Taken out of the page (drawn again), it goes nowhere and stays
-      // open: a press beside it closes it (dropMenu, at the end of setupStudio).
-      menu.addEventListener?.('focusout', event => {
-        if (menuFor === record.id && event.relatedTarget && !menu.contains?.(event.relatedTarget)) dropMenu(menu);
-      });
-      tile.append(menu);
-    }
-    // « Supprimer la prise 12 ? » (0.6.147: the number of the take, as the Pellicule asks it; the montages that
-    // use it said under it), written once for both (take-delete.mjs).
-    if (confirmFor === record.id)
-      tile.append(
-        deleteQuestion({
-          node,
-          icon,
-          record,
-          media,
-          shown: number,
-          name,
-          // A take of the Sortie is too small for the names of the montages: « Dans un montage ».
-          short: true,
-          onKeep: () => backTo(record),
-          onDelete: () => {
-            confirmFor = null;
-            void remove(record);
-          },
-        }),
-      );
-    return tile;
-  }
   /** The length of a creation (`added`: what a continuation adds to its clip). */
   function lengthOfRecord(record, added = false) {
     const p = record.parameters ?? {};
@@ -8975,75 +8684,6 @@ export function setupStudio({
       width = output.width ?? record.parameters?.width ?? measuredSize?.width,
       height = output.height ?? record.parameters?.height ?? measuredSize?.height;
     return width > 0 && height > 0 ? { width, height } : null;
-  }
-  // The pictures of the Sortie, kept from one drawing to the next (those of this drawing in `used`).
-  const pictures = new Map();
-  let used = new Set();
-  /**
-   * The Sortie: the creations of the project, of all its conversations, images, clips and sounds
-   * together (16/11), the newest at the left (a new one pushes the others to the right); its button
-   * at the right, released, keeps those of the kind of the mode (the images in Image, the clips in
-   * Vidéo, the sounds in Son). Empty, its icon and a line that say so, without a frame (one would look like a place
-   * to drop a file: moodix-design.md 7 bis 18).
-   */
-  function outputs() {
-    used = new Set();
-    const section = node('section', 'studio-block is-output studio-results'),
-      own = SORTS.find(item => item.id === mode) ?? SORTS[0],
-      sort = SORTS.find(item => item.id === sortieKind) ?? SORTS[0],
-      // Of the whole project, whatever the conversation open (a new one too): they are shared in it.
-      shown = sort.id === 'all' ? runs : runs.filter(record => mediaOf(record) === sort.id);
-    section.setAttribute('aria-label', 'Sortie');
-    // (0.6.478, variante A) The requests of the queue are in the window at the bottom right alone, under the settings
-    // (work-miniature.mjs): the Sortie keeps the take under way and the takes made. The take under way is drawn
-    // whatever the Sortie holds (0.6.466, B2: with no take yet, or none of the kind shown, it said it was empty while
-    // the screen made one). A take followed again after a reload: « EN COURS » too, when a queue waits.
-    const here = conversation(),
-      queued = queue.entries().some(entry => entry.conversation === here),
-      making = working && (!working.external || queued) ? node('div', 'studio-item is-making') : null,
-      ahead = Boolean(making);
-    if (!runs.length && !ahead) {
-      const empty = node('div', 'studio-empty-strip');
-      empty.append(node('span', '', own.none));
-      section.append(empty);
-      return section;
-    }
-    // The creations, and at their right the button that sorts them.
-    const row = node('div', 'studio-sortie-row');
-    section.append(row);
-    if (!shown.length && !ahead) {
-      const empty = node('div', 'studio-empty-strip');
-      empty.append(node('span', '', sort.none));
-      row.append(empty, sortButton(sort));
-      return section;
-    }
-    const strip = node('div', 'studio-strip studio-timeline');
-    strip.setAttribute('aria-label', sort.id === 'all' ? 'Créations du projet' : sort.label + ' du projet');
-    // The creation under way, at the far left (studio-maquette.md): dark, « EN COURS » and how far.
-    // (0.6.256, captures A05 and B09) A take being made larger or smoother: « ↳ AGRANDIE », glued to its take.
-    const larger = making ? working.finish : null,
-      finishFrom = larger && shown.some(record => record.id === larger.record.id) ? larger.record.id : null;
-    if (making) {
-      const pick = node('div', 'studio-item-pick'),
-        caption = node('span', 'studio-item-caption');
-      caption.append(node('span', 'studio-item-number', finishFrom ? FINISH[working.finish.verb].badge : 'En cours'), node('span', 'studio-item-meta', ''));
-      making.setAttribute('aria-hidden', 'true');
-      making.append(pick, caption);
-      if (finishFrom) making.className += ' is-suite';
-      else strip.append(making);
-    }
-    // A continuation made just after its clip sits glued to it (« une suite reste collée à sa prise »).
-    shown.forEach((record, at) => {
-      if (record.id === finishFrom) strip.append(making);
-      strip.append(item(record, shown[at + 1]));
-    });
-    // The wheel of a mouse scrolls it sideways, the pointer anywhere over the Sortie (a mouse has
-    // no sideways wheel); a sideways move of a trackpad is left to the browser.
-    section.onwheel = event => scrollSideways(strip, event);
-    row.append(strip, sortButton(sort));
-    // Those no longer shown (another mode, a creation removed) are let go.
-    for (const key of pictures.keys()) if (!used.has(key)) pictures.delete(key);
-    return section;
   }
   /**
    * What the hand carries (studio-maquette.md, « Glisser »; 16/11): the picture at the size of a slot
@@ -9133,69 +8773,6 @@ export function setupStudio({
     transfer.setDragImage(canvas, full[0] / 2, full[1] / 2);
     // Its picture is taken as the drag starts: the canvas can go.
     setTimeout(() => canvas.remove(), 0);
-  }
-  /**
-   * The button at the right of the Sortie: the icon of what it shows (the whole project to begin with). (0.6.559)
-   * A click unfolds the other kinds at its left, on its line; one of them chosen, the Sortie shows that kind.
-   */
-  function sortButton(sort) {
-    const focus = () => document.querySelector?.('#studio-view .studio-sort-go')?.focus?.(),
-      box = node('div', 'studio-sort' + (sortOpen ? ' is-open' : '') + (sort.id === 'all' ? '' : ' is-sorted')),
-      main = button('studio-sort-go is-current', '', () => {
-        sortOpen = !sortOpen;
-        render();
-        focus();
-      }, sort.icon);
-    main.setAttribute('aria-label', 'Trier la Sortie · ' + (sort.id === 'all' ? 'tout' : sort.label.toLowerCase()));
-    main.setAttribute('aria-haspopup', 'menu');
-    main.setAttribute('aria-expanded', String(sortOpen));
-    main.title = sort.id === 'all' ? 'Tout le projet' : sort.label + ' seulement';
-    if (sortOpen) {
-      const menu = node('div', 'studio-sort-menu');
-      menu.setAttribute('role', 'menu');
-      menu.setAttribute('aria-label', 'Trier la Sortie');
-      for (const other of SORTS.filter(item => item.id !== sort.id)) {
-        const choice = button('studio-sort-choice', '', () => {
-            sortieKind = other.id;
-            sortOpen = false;
-            render();
-            focus();
-          }, other.icon),
-          named = other.id === 'all' ? 'Tout le projet' : other.label + ' seulement';
-        choice.dataset.kind = other.id;
-        choice.setAttribute('role', 'menuitemradio');
-        choice.setAttribute('aria-checked', 'false');
-        choice.setAttribute('aria-label', named);
-        choice.title = named;
-        menu.append(choice);
-      }
-      box.append(menu);
-    }
-    box.append(main);
-    box.onkeydown = event => {
-      if (event.key !== 'Escape' || !sortOpen) return;
-      event.preventDefault();
-      event.stopPropagation?.();
-      sortOpen = false;
-      render();
-      focus();
-    };
-    // Closed when the focus leaves it for another control, as the menu of a take (listened to: `onfocusout` is no
-    // property of an element in Chromium); a press beside it closes it too (at the end of setupStudio).
-    box.addEventListener?.('focusout', event => {
-      if (!sortOpen || !event.relatedTarget || box.contains?.(event.relatedTarget)) return;
-      sortOpen = false;
-      render();
-    });
-    return box;
-  }
-  /** A turn of the wheel, as so many pixels sideways along `strip` (nothing when it all shows). */
-  function scrollSideways(strip, event) {
-    if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
-    // Lines (Firefox) or pages, as pixels.
-    const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? strip.clientWidth : 1;
-    event.preventDefault();
-    strip.scrollLeft += event.deltaY * unit;
   }
   /** A new creation goes at the left of the strip: the strip shows it. */
   function scrollStrip() {
@@ -9881,8 +9458,7 @@ export function setupStudio({
       : bound.element.to;
   function draftSaid() {
     if (bound.sound) return JSON.stringify([drafts.audio.prompt, soundLength(), bound.workflow]);
-    const draft = drafts.video,
-      element = bound.element;
+    const draft = drafts.video;
     return JSON.stringify([
       draft.prompt,
       takeLength(),

@@ -582,8 +582,9 @@ test('(0.6.198) a sentence that sends the user to a setting names where it is, a
   assert.doesNotMatch(html, /<input id="hf-token"/);
   // (0.6.650) llama.cpp to install: the engine of the chat and the dictation send there, where its line is.
   for (const name of ['lib/llm-profiles.mjs', 'lib/dictation.mjs']) assert.ok((await read(name)).includes(engine.path), name);
-  // The Hugging Face token: the Bobine, the card of a missing file in the Chat, the server's refusal, the README.
-  for (const name of ['public/montage.mjs', 'public/missing-file.mjs', 'lib/model-downloads.mjs']) {
+  // The Hugging Face token: the card of a missing file in the Chat, the server's refusal, the README. (0.6.878) The
+  // Bobine said it too, in its panel « À créer » that nothing opened since 0.6.600: gone with that dead code.
+  for (const name of ['public/missing-file.mjs', 'lib/model-downloads.mjs']) {
     const said = [...(await read(name)).matchAll(/enregistrez votre jeton dans ([^.`]+)\./g)].map(([, where]) => where);
     assert.ok(said.length > 0, name);
     for (const where of said) assert.equal(where, token.path, name);

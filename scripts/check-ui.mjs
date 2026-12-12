@@ -156,13 +156,13 @@ const RESTING = `(() => {
 /**
  * (0.6.877) `MOODIX_CHECK_STYLES=<folder>`: the proof that a change of the style sheets changes nothing on the screen
  * (the method of 25/11, lost with its tools). The folder holds the sheets as they were (moodix.css, distribution.css,
- * scope.css: those it has). After each step, in the page as that step left it, every element is read twice, under the
- * sheets of the folder and under those of public/: its whole computed style (the custom properties aside), its
- * ::before and ::after, the ::backdrop of an open window, the ::placeholder of a field, its box; in the dark theme and
- * in the light one. A difference is said with the step that showed it first, and the check fails. Both readings are
- * made in one go (nothing of the page runs between them), with the transitions and the animations held still (a
- * colour read at the first instant of a transition is still the one before); what they are is compared apart.
- * Never before a commit: three times as long.
+ * scope.css: those it has). After each step, in the page as that step left it, every element that is drawn is read
+ * twice, under the sheets of the folder and under those of public/: its whole computed style (the custom properties
+ * aside), its ::before and ::after, the ::backdrop of an open window, the ::placeholder of a field, its box; of what
+ * is not drawn, only that it is not (the step that shows it reads it). In the dark theme: no code sets the light one.
+ * A difference is said with the step that showed it first, and the check fails. Both readings are made in one go
+ * (nothing of the page runs between them), with the transitions and the animations held still (a colour read at the
+ * first instant of a transition is still the one before); what they are is compared apart. Never before a commit.
  */
 // (0.6.877) `MOODIX_CHECK_RULES=<file>`: the rules of the sheets no step ever applied to anything (the browser's own
 // count, CSS.startRuleUsageTracking), written there as JSON: by sheet, the place of each rule that was used. A rule
@@ -195,6 +195,12 @@ const STYLE_PROBE = `(() => {
         pseudos.push('::before', '::after');
         if (element.matches('dialog[open], :fullscreen, [popover]')) pseudos.push('::backdrop');
         if ('placeholder' in element) pseudos.push('::placeholder');
+      }
+      // What is not drawn (itself or what holds it set aside) is only said so: the step that shows it reads it whole.
+      if (!element.checkVisibility()) {
+        out.push('DESSINÉ:non;');
+        for (let rest = 1; rest < pseudos.length; rest++) out.push('');
+        continue;
       }
       for (const pseudo of pseudos) {
         const style = getComputedStyle(element, pseudo || null);
@@ -230,14 +236,13 @@ const STYLE_PROBE = `(() => {
   const split = text => new Map(text.split(';').filter(Boolean).map(piece => { const at = piece.indexOf(':'); return [piece.slice(0, at), piece.slice(at + 1)]; }));
   window.__styleProbe = () => {
     const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(link => %%SHEETS%%.some(name => link.href.endsWith('/' + name))),
-      root = document.documentElement, theme = root.getAttribute('data-theme'), kept = document.adoptedStyleSheets;
+      // (A copy: the list the document gives is the very one it changes.)
+      kept = [...document.adoptedStyleSheets];
     const found = [];
     let elements = 0;
     try {
       for (const link of links) link.disabled = true;
-      for (const light of [false, true]) {
-        if (light) root.setAttribute('data-theme', 'light');
-        else root.removeAttribute('data-theme');
+      for (const light of [false]) {
         for (const moving of [false, true]) {
           const shots = {};
           for (const which of ['before', 'after']) {
@@ -259,8 +264,6 @@ const STYLE_PROBE = `(() => {
       }
     } finally {
       document.adoptedStyleSheets = kept;
-      if (theme === null) root.removeAttribute('data-theme');
-      else root.setAttribute('data-theme', theme);
       for (const link of links) link.disabled = false;
       // (What this reading changed of the page is not a movement of the page: see RESTING.)
       window.__restingForget?.();
@@ -4721,6 +4724,11 @@ try {
         const found = [];
         if ((await until(async () => (await screenNow()) === 'media', 3000)) === false)
           return none(['le clic sur une prise de la piste ne l’a pas ouverte']);
+        // (0.6.878) The clip on the screen has its file before the key, as the clip of the chat (0.6.308): pressed in
+        // the instant the take came, on a busy computer, Espace found a player with nothing to read yet.
+        if (clip)
+          await until(() => js(`(video => Boolean(video?.currentSrc) && video.readyState > 0)(
+            document.querySelector('#studio-view .studio-frame video'))`), 3000);
         await key(' ', 'Space', 32);
         if (clip) {
           const read = await until(() => js(`(video => Boolean(video) && (!video.paused || video.currentTime > 0))(
@@ -9370,8 +9378,6 @@ try {
     // Any other request of an answer (none is expected): nothing said.
     silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
   };
-  // (0.6.551) The same Studio for a video set there from the Chat: it needs its model.
-  const verifStudio = simulated.studio;
   await send('Fetch.enable', {
     patterns: [
       { urlPattern: '*/api/studio', requestStage: 'Request' },
