@@ -219,7 +219,6 @@ const staticFiles = new Map([
   ['/pieces.mjs', ['pieces.mjs', 'text/javascript; charset=utf-8']],
   ['/camera.mjs', ['camera.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-orbit.mjs', ['camera-orbit.mjs', 'text/javascript; charset=utf-8']],
-  ['/camera-ball.mjs', ['camera-ball.mjs', 'text/javascript; charset=utf-8']],
   ['/conversation-corner.mjs', ['conversation-corner.mjs', 'text/javascript; charset=utf-8']],
   ['/compris.mjs', ['compris.mjs', 'text/javascript; charset=utf-8']],
   ['/camera-gesture.mjs', ['camera-gesture.mjs', 'text/javascript; charset=utf-8']],

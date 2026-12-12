@@ -774,44 +774,7 @@ export function withPhotoIn(montage, record, id, side) {
   };
 }
 
-/**
- * (0.6.462, Bobine Pro, B05) A subject laid in a take to create (« Sujet 1 », « Sujet 2 »…): an image of the project that
- * must be seen in it as it looks, given to its model beside its text (create_video and extend_video `reference`). At
- * `at` among its subjects it takes the place of the one there; else it comes after them. The same image is never two of
- * its subjects. `{ montage, chosen }`, or the montage as it was and `reason`. Its model may take fewer (creationOf):
- * those are kept, never sent.
- */
-export function withSubject(montage, record, id, at = null) {
-  const refused = reason => ({ montage, reason });
-  if (trackOf(record) !== 'image') return refused('Seule une image peut être un sujet.');
-  const plan = montage.plans.find(item => item.id === id);
-  if (!isTodo(plan)) return refused('Un sujet se pose dans une prise à créer.');
-  const subjects = [...(plan.todo.subjects ?? [])],
-    laid = sourceOf(record),
-    twice = subjects.findIndex(item => sameSource(item, laid)),
-    instead = Number.isInteger(at) && at >= 0 && at < subjects.length;
-  if (twice >= 0 && !(instead && twice === at)) return refused(`Cette image est déjà le sujet ${twice + 1} de cette prise.`);
-  if (instead) subjects[at] = laid;
-  else if (subjects.length >= TODO_LIMITS.subjects) return refused(`Une prise prend ${TODO_LIMITS.subjects} sujets au plus.`);
-  else subjects.push(laid);
-  return {
-    montage: { ...montage, plans: montage.plans.map(item => (item === plan ? { ...plan, todo: { ...plan.todo, subjects } } : item)) },
-    chosen: id,
-  };
-}
 
-/** (0.6.462) `montage` without the subject `at` of a take to create; those after it come one place nearer. */
-export function withoutSubject(montage, id, at) {
-  return {
-    ...montage,
-    plans: montage.plans.map(plan => {
-      if (plan.id !== id || !isTodo(plan) || !plan.todo.subjects?.[at]) return plan;
-      const subjects = plan.todo.subjects.filter((_, index) => index !== at),
-        { subjects: _all, ...todo } = plan.todo;
-      return { ...plan, todo: subjects.length ? { ...todo, subjects } : todo };
-    }),
-  };
-}
 
 /** `montage` without the start or the end photo of a plan. */
 export function withoutPhoto(montage, id, side) {
@@ -1075,24 +1038,6 @@ export function creationOf(montage, id, lengthOf = () => null, { limits = {}, ab
   return { ...rest, ...subjectsFor('extend_video'), verb: 'extend_video', continues: before.source, from: link.whole };
 }
 
-/**
- * (0.6.461, Bobine Pro, B04) What a model takes for a new take, as the list of the models says it under its name: read on
- * what its workflow takes (`create_video.roles`, how many of each) and whether it makes sound (`sound`). « Début, fin,
- * 2 sujets, son » (LTX 2.5), « 3 sujets, son » (MiniMax H3 Omni), « Début, fin, son » (pi H3), « Début seulement, sans
- * son » (Wan 2.2).
- * (0.6.466, relecture du lot 7, n° 4) No subject without their LoRA (`lora: false`, a workflow of LTX 2.5 that lacks it), as
- * subjectsTaken counts them: « Début, fin, son », where its card, its « + » and what is asked already left them out.
- */
-export function takesWords(model) {
-  const count = role => model?.create_video?.roles?.[role]?.count ?? 0,
-    subjects = model?.create_video?.roles?.reference?.lora === false ? 0 : count('reference'),
-    words =
-      count('start_image') && !count('end_image') && !subjects
-        ? ['début seulement']
-        : [count('start_image') ? 'début' : '', count('end_image') ? 'fin' : '', subjects ? `${subjects} sujet${subjects > 1 ? 's' : ''}` : ''].filter(Boolean);
-  const said = [...words, model?.sound ? 'son' : 'sans son'].join(', ');
-  return said.charAt(0).toUpperCase() + said.slice(1);
-}
 
 /** (0.6.461) Names said one after the other, the last with « ou »: « LTX 2.5 ou MiniMax H3 », « A, B ou C »; '' for none. */
 export const orList = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' ou ' + names.at(-1) : (names[0] ?? ''));

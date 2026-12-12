@@ -11,7 +11,6 @@ import {
   trackOf,
   withPhoto,
   withPhotoIn,
-  withSubject,
   withTake,
   withTodoDrawn,
 } from '../public/montage-model.mjs';
@@ -24,7 +23,7 @@ import { takesContext } from '../lib/model-wording.mjs';
 import { leavingQuestion, takesIn } from '../public/detached-takes.mjs';
 import { comparedSource } from '../public/image-compare.mjs';
 import { remakeOutputCopy } from '../public/session-copies.mjs';
-import { cardMeta, setupGenerationUI, takeLine } from '../public/generation-ui.mjs';
+import { setupGenerationUI, takeLine } from '../public/generation-ui.mjs';
 
 const C = '33333333-3333-4333-8333-333333333333',
   id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -228,12 +227,11 @@ test('the Bobine: an object goes on no track, is never an image of a take nor a 
     withPhoto(drawn, OBJECT, 1, { id: id(903) }),
     withPhotoIn(drawn, OBJECT, id(902), 'start'),
     withPhotoIn(drawn, OBJECT, id(902), 'end'),
-    withSubject(drawn, OBJECT, id(902)),
   ];
   for (const result of refused) assert.ok(result.reason, 'refused with its reason');
   assert.deepEqual(
     refused.map(result => result.montage.plans.length),
-    [1, 1, 1, 1],
+    [1, 1, 1],
   );
   // An image still goes where an object does not.
   assert.equal(withPhotoIn(drawn, PHOTO, id(902), 'start').reason, undefined);
@@ -325,7 +323,6 @@ test('its card in the chat: its picture, never its GLB; « 3D » where a format 
     lorasTitle: '',
     time: takeLine(OBJECT, 0).time,
   });
-  assert.equal(cardMeta({ media: 'object', width: 512, height: 512 }), 'OBJET 3D');
   const container = new Element(),
     opened = [],
     routes = [];

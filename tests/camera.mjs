@@ -2,11 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  CAMERA_DEFAULT,
   CAMERA_FAMILIES,
-  CAMERA_GROUPS,
   CAMERA_MOVES,
-  CAMERA_OFF_NOTE,
   CAMERA_SPEEDS,
   CAMERA_VERBS,
   cameraChoice,
@@ -16,7 +13,6 @@ import {
   cameraOf,
   cameraOff,
   cameraSentence,
-  cameraShort,
   cameraSpeedName,
   cameraSpeedValue,
   takesCamera,
@@ -68,8 +64,6 @@ test('each movement of the camera has its fixed sentence, at each speed', () => 
   assert.ok(all.every(sentence => /^[A-Z][^.]*\.$/.test(sentence)), 'one sentence, one full stop');
   assert.equal(new Set(CAMERA_MOVES.map(move => cameraSentence({ move: move.id, speed: 'normal' }))).size, CAMERA_MOVES.length);
   assert.equal(new Set(CAMERA_MOVES.map(move => move.id)).size, CAMERA_MOVES.length);
-  // What « Ajouter › Caméra » starts from is a choice of the list.
-  assert.deepEqual([CAMERA_DEFAULT, cameraSentence(CAMERA_DEFAULT)], [{ move: 'dolly_in', speed: 'normal' }, 'The camera dollies in.']);
 });
 
 test('a choice of camera is of the list or is none; the page of a take names it in French', () => {
@@ -115,10 +109,7 @@ test('(0.6.212) an orbit and a crane are greyed with why: no choice for a take t
       ['orbit_right', 'Pas fiable par les mots seuls : à l’essai, la caméra est restée fixe.'],
     ],
   );
-  assert.equal(CAMERA_OFF_NOTE, 'pas fiable');
   for (const none of [null, undefined, '', 'spin', 'toString', 'dolly_in', 'pan_left', 'static']) assert.equal(cameraOff(none), '', String(none));
-  // What « Ajouter › Caméra » starts from is not one of them.
-  assert.equal(cameraOff(CAMERA_DEFAULT.move), '');
   for (const move of ['crane_up', 'crane_down', 'orbit_left', 'orbit_right']) {
     // No choice for a take to make, at any speed...
     for (const speed of ['slow', 'normal', 'fast', undefined]) assert.equal(cameraChoice({ move, speed }), null, move);
@@ -179,28 +170,6 @@ test('the camera is taken by LTX 2.5, Wan 2.2 and MiniMax H3 for a new video; th
   }
 });
 
-test('(0.6.215) the movements by family, each with its short name: every movement of the list once', () => {
-  // The window of the Studio shows them so: the family above, the short name under each small scene.
-  assert.deepEqual(
-    CAMERA_GROUPS.map(group => [group.name, group.moves.map(move => `${move}=${cameraShort(move)}`).join(' ')]),
-    [
-      ['Travelling', 'dolly_in=Avant dolly_out=Arrière truck_left=Gauche truck_right=Droite'],
-      ['Zoom', 'zoom_in=Avant zoom_out=Arrière'],
-      ['Panoramique', 'pan_left=Gauche pan_right=Droite tilt_up=Haut tilt_down=Bas'],
-      ['Grue', 'crane_up=Montante crane_down=Descendante'],
-      ['Orbite', 'orbit_left=Gauche orbit_right=Droite'],
-      ['Sans déplacement', 'static=Fixe handheld=À l’épaule follow=Suivi'],
-    ],
-  );
-  const shown = CAMERA_GROUPS.flatMap(group => group.moves);
-  assert.deepEqual([...shown].sort(), CAMERA_MOVES.map(move => move.id).sort());
-  assert.equal(new Set(shown).size, shown.length);
-  // Six scenes a row: no family is wider, and a short name is never empty for a movement of the list.
-  assert.ok(CAMERA_GROUPS.every(group => group.moves.length >= 2 && group.moves.length <= 4));
-  assert.ok(CAMERA_MOVES.every(move => cameraShort(move.id).length > 0 && cameraShort(move.id).length <= 11));
-  for (const none of [null, undefined, '', 'spin', 'toString', 'constructor']) assert.equal(cameraShort(none), '', String(none));
-});
-
 test('(0.6.222) the camera a model reads itself: its two settings, read back as a choice of the window', () => {
   // The three speeds of the window as the number such a model reads, and back to the nearest of the three.
   assert.deepEqual(['slow', 'normal', 'fast', 'warp', undefined].map(cameraSpeedValue), [0.5, 1, 2, 1, 1]);
@@ -214,83 +183,3 @@ test('(0.6.222) the camera a model reads itself: its two settings, read back as 
   for (const none of [null, undefined, {}, { camera: 'none' }, { camera: 'spin' }, { camera: '' }, { camera: null }, { camera: 3 }, { camera_speed: 2 }]) assert.equal(cameraOf(none), null, JSON.stringify(none));
 });
 
-test('(0.6.257) the ball of the camera: the camera three quarters in front of the subject, the way of each movement, its drawing', async () => {
-  // (camera-avant-maquette.md, K00 and K01; outil/gen_camera_avant.py, move_path and ball) The sphere of « Changer la
-  // caméra » seen a little from above, in a view of 152 × 140: the subject at its middle, the camera at azimuth 50°.
-  const { BALL_CAMERA, BALL_SUBJECT, BALL_SUBJECT_BOX, BALL_VIEW, ballSvg, ballWay } = await import('../public/camera-ball.mjs');
-  assert.deepEqual(BALL_VIEW, { width: 152, height: 140 });
-  assert.deepEqual(BALL_SUBJECT, [76, 70]);
-  assert.deepEqual(BALL_CAMERA.map(value => Number(value.toFixed(2))), [122.51, 83.5]);
-  assert.deepEqual(Object.values(BALL_SUBJECT_BOX).map(value => Number(value.toFixed(4))), [0.4079, 0.4357, 0.1842, 0.1286]);
-  const distance = point => Math.hypot(point[0] - BALL_SUBJECT[0], point[1] - BALL_SUBJECT[1]),
-    from = distance(BALL_CAMERA);
-  // Along a line: a travelling nearer or farther, to the left or the right; a crane up or down.
-  assert.ok(distance(ballWay('dolly_in').to) < from * 0.6 && distance(ballWay('dolly_out').to) > from * 1.4);
-  assert.ok(ballWay('truck_left').to[0] < BALL_CAMERA[0] - 20 && ballWay('truck_right').to[0] > BALL_CAMERA[0] + 20);
-  assert.deepEqual([ballWay('crane_up').to[1] - BALL_CAMERA[1], ballWay('crane_down').to[1] - BALL_CAMERA[1]].map(Math.round), [-36, 30]);
-  // An orbit along the equator, from the camera; the hand that holds it; nothing for what turns or stays in place.
-  const orbit = ballWay('orbit_left').points;
-  assert.equal(orbit.length, 25);
-  assert.deepEqual(orbit[0], BALL_CAMERA);
-  assert.ok(orbit.every(point => Math.abs(((point[0] - 76) / (66 * 0.92)) ** 2 + ((point[1] - 70) / 21) ** 2 - 1) < 1e-9));
-  assert.ok(ballWay('orbit_right').points.at(-1)[1] < BALL_SUBJECT[1], 'to the right it goes behind the subject');
-  assert.deepEqual(ballWay('handheld'), { shake: true });
-  for (const move of ['zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'tilt_up', 'tilt_down', 'static', 'follow', 'nothing']) assert.equal(ballWay(move), null, move);
-  // Its drawing: the sphere alone for « Au choix du modèle »; for each movement, the camera and the way it goes.
-  const none = ballSvg(null);
-  assert.match(none, /^<svg class="camera-ball-art" viewBox="0 0 152 140" width="152" height="140" aria-hidden="true" focusable="false">/);
-  assert.doesNotMatch(none, /camera-ball-(cam|line|head|cone)/);
-  const { CAMERA_MOVES } = await import('../public/camera.mjs');
-  for (const { id } of CAMERA_MOVES) {
-    const drawn = ballSvg(id),
-      way = ballWay(id);
-    assert.match(drawn, new RegExp(`class="camera-ball-cam" data-way="${way?.to ? 'line' : way?.shake ? 'shake' : 'still'}"`), id);
-    // Everything but a fixed shot draws its movement in the accent, which the styles draw in a loop (pathLength 1).
-    if (id === 'static') assert.doesNotMatch(drawn, /camera-ball-line/);
-    else assert.match(drawn, /class="camera-ball-line" d="M[^"]+" pathLength="1" fill="none" stroke="currentColor"/, id);
-    // Where it goes along a line is where the camera is carried to.
-    if (way?.to) assert.match(drawn, new RegExp(`data-dx="${(way.to[0] - BALL_CAMERA[0]).toFixed(1)}" data-dy="${(way.to[1] - BALL_CAMERA[1]).toFixed(1)}"`), id);
-    // No style in its markup (the rules of security of the page refuse it: check-ui saw it) nor a variable in an
-    // attribute (never read there).
-    assert.doesNotMatch(drawn, / style=|var\(/, id);
-  }
-  // The page gives where the camera goes to the styles once the markup is in place.
-  const { ballDress } = await import('../public/camera-ball.mjs'),
-    set = {},
-    holder = { querySelector: selector => (selector === '.camera-ball-cam' ? { dataset: { dx: '-20.9', dy: '-6.1' }, style: { setProperty: (key, value) => (set[key] = value) } } : null) };
-  ballDress(holder);
-  assert.deepEqual(set, { '--dx': '-20.9px', '--dy': '-6.1px' });
-  ballDress({ querySelector: () => null });
-  ballDress(null);
-  // Its lines keep their width in pixels whatever its size; greyed, it is at 40 %.
-  assert.match(ballSvg('dolly_in', { size: 76 }), /class="camera-ball-line"[^>]*stroke-width="3\.20"/);
-  assert.match(ballSvg('dolly_in', { size: 304 }), /class="camera-ball-line"[^>]*stroke-width="0\.80"/);
-  assert.match(ballSvg('orbit_left', { size: 70, dim: true }), /^<svg [^>]*width="70" height="64" [^>]*opacity="0\.4">/);
-  assert.doesNotMatch(ballSvg('orbit_left', { size: 70 }), /opacity="0\.4"/);
-  // The styles: the movement looped every 2,8 s, never for who asks for less motion; its menu opaque; nothing under 12 px.
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    part = css.slice(css.indexOf('/* ------------------------------------------------------------------ la caméra avant (0.6.257) */'));
-  assert.ok(part.length > 1000);
-  assert.match(part, /:root:not\(\[data-motion='fige'\], \[data-generating='true'\]\) \.camera-ball\.is-playing:not\(\.is-dim\) \.camera-ball-line \{\n  animation: camera-ball-draw 2\.8s infinite;/);
-  // (0.6.263) As the grain of the room: never under « Figé », the ball of the block not while a generation runs (each
-  // of its four rules), resting the page hidden or a window open (check-ui reads what the page makes of them).
-  assert.equal([...part.matchAll(/^:root:not\(\[data-motion='fige'\], \[data-generating='true'\]\) \.camera-ball\.is-playing:not\(\.is-dim\) /gm)].length, 4);
-  // (0.6.879) The options of its menu played it under the pointer: no code draws that menu any more, its rules went.
-  assert.doesNotMatch(part, /^:root:not\(\[data-motion='fige'\]\) \.camera-menu-option/m);
-  assert.doesNotMatch(part, /^\.camera-(?:ball\.is-playing|menu-option:is\(:hover)/m);
-  assert.match(part, /:root\[data-page-hidden='true'\] :is\(\.camera-ball, \.camera-menu-option\) :is\(\.camera-ball-line, \.camera-ball-head, \.camera-ball-cam\),\nbody:has\(dialog\[open\]\) :is\(\.camera-ball, \.camera-menu-option\) :is\(\.camera-ball-line, \.camera-ball-head, \.camera-ball-cam\) \{\n  animation-play-state: paused !important;/);
-  assert.match(part, /\.camera-ball-cam\[data-way='line'\][^{]*\{\n  animation: camera-ball-go 2\.8s infinite;/);
-  assert.match(part, /@keyframes camera-ball-go \{[\s\S]*?transform: translate\(var\(--dx\), var\(--dy\)\);/);
-  assert.match(part, /@media \(prefers-reduced-motion: reduce\) \{\n  \.camera-ball \.camera-ball-line,[\s\S]*?animation: none !important;/);
-  // (0.6.879) Its menu was opaque (#121116): the menu itself is drawn by no code since 0.6.521, its rules went.
-  assert.doesNotMatch(part, /\.glass-menu\.camera-menu/);
-  // (0.6.600) Its own section, up to the next one: the sheet goes on after it.
-  const own = part.slice(0, part.indexOf('/* ------------------------------------------------------------------', 10));
-  const sizes = [...own.matchAll(/font(?:-size)?: (?:\d+ )?([\d.]+)px/g)].map(found => Number(found[1]));
-  // (0.6.879) Five of them left: the others were those of its menu.
-  assert.ok(sizes.length >= 5 && sizes.every(size => size >= 12), JSON.stringify(sizes));
-  // The page is served it, and the Studio draws with it.
-  assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera-ball\.mjs', \['camera-ball\.mjs',/);
-  // (0.6.521) The Studio draws the ball of public/camera-gesture.mjs in its block since; camera-ball.mjs waits there.
-  assert.match(await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8'), /from '\.\/camera-gesture\.mjs'/);
-});

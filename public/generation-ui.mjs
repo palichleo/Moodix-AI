@@ -32,21 +32,6 @@ const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).p
 const figures = value => twoFigures(value) + ' S';
 // (The length of a clip, its continuation counted: take-length.mjs, read by every screen.)
 export { clipSeconds };
-/** What a card says of a creation: its kind, its format and its length (« VIDÉO · 16:9 · 05.04 S »). */
-export function cardMeta({ media = 'image', width, height, seconds, added = false } = {}) {
-  // (0.6.528) An object in 3D: its kind alone, neither a format nor a length.
-  if (media === 'object') return KINDS.object;
-  const format =
-    media === 'audio' ? '' : (formatOf(width, height)?.id ?? (width && height ? width + '×' + height : ''));
-  // (`added`: the length a continuation adds to its clip, « SUITE · + 05.00 S ».)
-  return [
-    added ? 'Suite' : (KINDS[media] ?? KINDS.image),
-    format,
-    Number.isFinite(seconds) && seconds > 0 ? (added ? '+ ' : '') + figures(seconds) : '',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
 /**
  * Under a take: its number in its project (« PRISE 12 ») and its format (« 1:1 », « 16:9 · 768 × 448 »
  * for a clip, its length for a sound); `seconds`: the length written on a clip (« 06.04 S »).

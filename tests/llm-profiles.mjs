@@ -10,7 +10,7 @@ import { ChatModel } from '../lib/chat-model.mjs';
 import { waitForModel } from '../public/model-ready.mjs';
 import {
   CHAT_SAMPLING,
-  cardMemory,
+  cardState,
   engineBuild,
   expertsOnProcessor,
   localRequest,
@@ -339,11 +339,12 @@ test('la version du moteur : son numéro, ou rien quand il n’en dit pas', () =
 });
 
 test('la mémoire de la carte : la plus grande que nvidia-smi donne, rien sans réponse', async () => {
-  const answer = (error, stdout) => ({ run: (_command, _args, _options, done) => done(error, stdout) });
-  assert.equal(await cardMemory(answer(null, '12282\r\n')), CARD_12);
-  assert.equal(await cardMemory(answer(null, '6144\n12282\n')), CARD_12);
-  assert.equal(await cardMemory(answer(new Error('absent'), '')), null);
-  assert.equal(await cardMemory(answer(null, 'No devices were found')), null);
+  const answer = (error, stdout) => ({ run: (_command, _args, _options, done) => done(error, stdout) }),
+    total = async given => (await cardState(given))?.total ?? null;
+  assert.equal(await total(answer(null, '12282\r\n')), CARD_12);
+  assert.equal(await total(answer(null, '6144\n12282\n')), CARD_12);
+  assert.equal(await total(answer(new Error('absent'), '')), null);
+  assert.equal(await total(answer(null, 'No devices were found')), null);
 });
 
 async function launched(engine, timeout = 10000) {

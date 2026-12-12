@@ -980,15 +980,6 @@ test('the workflows are listed once for a whole answer, whatever the number of v
   assert.equal(listed, 1, 'the buttons under a creation');
 });
 
-test('under the preview: 1:1, 16:9 and 9:16, and a fourth format takes the place of « ··· »', async () => {
-  const { shownFormats } = await import('../public/studio.mjs');
-  const all = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
-  assert.deepEqual(shownFormats(all, '16:9'), { main: ['1:1', '16:9', '9:16'], extra: null });
-  assert.deepEqual(shownFormats(all, '4:3'), { main: ['1:1', '16:9', '9:16'], extra: '4:3' });
-  // A model that cannot make a square shows the two others.
-  assert.deepEqual(shownFormats(['16:9', '9:16', '21:9'], '21:9'), { main: ['16:9', '9:16'], extra: '21:9' });
-});
-
 test('a proposal of Moodix AI read in the Studio’s terms, with what the assistant may change', async () => {
   const { proposedValues } = await import('../public/studio.mjs');
   const offered = [

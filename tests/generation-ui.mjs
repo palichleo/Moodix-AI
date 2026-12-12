@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import {
   HELD_WORDS,
   UNRELEASED,
-  cardMeta,
   clipSeconds,
   heldCause,
   madeHeld,
@@ -1196,8 +1195,6 @@ test('a continuation says the length of its file under its take, and what it add
   // A clip that continues nothing: its frames.
   assert.equal(clipSeconds({ frames: 121, fps: 24 }), 121 / 24);
   assert.equal(clipSeconds({ frames: 121 }), null);
-  // On the card of a proposal: « Suite », and the 5 s it adds.
-  assert.equal(cardMeta({ media: 'video', width: 896, height: 1600, seconds: 5, added: true }), 'Suite · 9:16 · + 05.00 S');
 });
 
 test('a take being made tells the miniature where it is; a take put back from the history tells nothing (0.6.81)', async () => {

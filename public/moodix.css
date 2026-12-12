@@ -21325,34 +21325,11 @@ body[data-view='bobine'] .chat-panel {
 .studio-camera-block.is-off .camera-block-title {
   color: var(--text-3);
 }
-/* The ball: its drawing, and the subject laid over its middle (a frame of 28 × 18 in its 152 × 140). */
-.camera-ball {
-  position: relative;
-  display: block;
-  width: var(--ball, 152px);
-  color: var(--accent);
-}
-.camera-block-ball .camera-ball {
-  width: 100%;
-}
 /* The movement in a loop of 2.8 s: still at its start a moment, drawn to its end, held there; the camera goes
    along with it. Under the pointer for a small ball of the menu; never for who asks for less motion (the drawing
    is then whole, the camera at its start). (0.6.263) Nor under the motion « Figé », and the ball of the block not
    while a generation runs, as the grain of the room (part 4): it is then drawn as when it does not play. Its loop
    cost some 165 ms of the page every 3 s and 150 layouts a second (the camera of the SVG moved at each image). */
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-line {
-  animation: camera-ball-draw 2.8s infinite;
-  stroke-dasharray: 1 1;
-}
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-head {
-  animation: camera-ball-head 2.8s infinite;
-}
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='line'] {
-  animation: camera-ball-go 2.8s infinite;
-}
-:root:not([data-motion='fige'], [data-generating='true']) .camera-ball.is-playing:not(.is-dim) .camera-ball-cam[data-way='shake'] {
-  animation: camera-ball-shake 0.7s steps(1) infinite;
-}
 @keyframes camera-ball-draw {
   0%,
   20% {
@@ -21403,12 +21380,6 @@ body[data-view='bobine'] .chat-panel {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .camera-ball .camera-ball-line,
-  .camera-ball .camera-ball-head,
-  .camera-ball .camera-ball-cam {
-    animation: none !important;
-    stroke-dasharray: none !important;
-  }
   #studio-view .camera-block-switch,
   .camera-block-knob {
     transition: none;

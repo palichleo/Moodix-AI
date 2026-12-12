@@ -345,8 +345,6 @@ const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 const BOBINE_REPLY = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
 const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
 const MAX_STYLES = 3;
-// The three formats shown under the preview; « ··· » opens all of them.
-const MAIN_FORMATS = ['1:1', '16:9', '9:16'];
 // (0.6.518) A video of this many points or more is said longer to make (1920 × 1088; 1600 × 896 is not): a note, no
 // figure, as long as none was measured on this computer (maquette « format et résolution », « Grisé, jamais caché »).
 const longer = (size, kind) => kind === 'video' && size.width * size.height >= 1600000;
@@ -469,11 +467,6 @@ function madeSize(workflow, draft) {
   return sizeFits({ width, height }, workflow.limits) && nearestFormat(width, height)?.id === draft.format;
 }
 
-/** The formats under the preview: the three main ones, and the one chosen when it is another (it takes the place of « ··· »). */
-export function shownFormats(available, chosen) {
-  const main = MAIN_FORMATS.filter(id => available.includes(id));
-  return { main, extra: chosen && !main.includes(chosen) && available.includes(chosen) ? chosen : null };
-}
 
 /**
  * (0.6.326) The model a request names: by the identifier the server routed it to (`args.workflow_id`), then by

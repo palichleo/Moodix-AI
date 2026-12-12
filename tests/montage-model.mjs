@@ -484,7 +484,7 @@ test('the pictures along a take: one every 62 px, each the one of its strip at t
 });
 
 test('each take to create with its own model: cut by what it makes at once, refused in words, its images kept but not sent (0.6.461)', async () => {
-  const { orList, partsOf, secondsWord, seriesOf, takesPhoto, takesWords } = await import('../public/montage-model.mjs');
+  const { orList, partsOf, secondsWord, seriesOf, takesPhoto } = await import('../public/montage-model.mjs');
   // (0.6.464) A length in words, to the tenth: down for what a model makes at most, up for what it makes at least.
   assert.deepEqual(
     [secondsWord(14.375), secondsWord(14.375, 'down'), secondsWord(5.0625, 'down'), secondsWord(14.3, 'down'), secondsWord(5.1667, 'up'), secondsWord(4.25, 'up'), secondsWord(5.2, 'up')],
@@ -508,7 +508,6 @@ test('each take to create with its own model: cut by what it makes at once, refu
       const model = models[familyOf(plan)];
       return { name: model.name, unavailable: '', takes: { create_video: model.create_video.roles, extend_video: model.extend_video?.roles ?? null }, extenders: ['LTX 2.5', 'MiniMax H3'] };
     };
-  assert.deepEqual(Object.values(models).map(takesWords), ['Début, fin, 2 sujets, son', '3 sujets, son', 'Début, fin, son', 'Début seulement, sans son']);
   assert.deepEqual([orList([]), orList(['LTX 2.5']), orList(['LTX 2.5', 'MiniMax H3']), orList(['A', 'B', 'C'])], ['', 'LTX 2.5', 'LTX 2.5 ou MiniMax H3', 'A, B ou C']);
   const lengthOf = wanted => (wanted.runId === id(1) ? 5 : null),
     photo = n => ({ conversationId: C, runId: id(n), output: 0 }),
@@ -556,8 +555,8 @@ test('each take to create with its own model: cut by what it makes at once, refu
   assert.deepEqual(kept(minimax).plans, minimax.plans);
 });
 
-test('the subjects of a take to create: laid, changed, taken away; asked of its model as many as it takes, the others kept (0.6.462)', async () => {
-  const { TODO_LIMITS, subjectsTaken, takesWords, withSubject, withoutSubject } = await import('../public/montage-model.mjs');
+test('the subjects of a take to create: asked of its model as many as it takes, the others kept (0.6.462)', async () => {
+  const { subjectsTaken } = await import('../public/montage-model.mjs');
   // (Bobine Pro, B05) The models as the server lists them (lib/tool-catalog.mjs videoModels): LTX 2.5 takes two subjects for a
   // new take and none beside the video it continues; MiniMax H3 three, in a suite too; pi H3 none; a workflow of LTX 2.5
   // without the LoRA of its subjects, none.
@@ -578,8 +577,7 @@ test('the subjects of a take to create: laid, changed, taken away; asked of its 
       const model = models[familyOf(plan)];
       return { name: model.name, unavailable: '', takes: { create_video: model.create_video.roles, extend_video: model.extend_video?.roles ?? null }, extenders: ['LTX 2.5', 'MiniMax H3'] };
     };
-  const image = n => record(n, 'image'),
-    source = n => ({ conversationId: C, runId: id(n), output: 0 }),
+  const source = n => ({ conversationId: C, runId: id(n), output: 0 }),
     lengthOf = wanted => (wanted.runId === id(1) ? 5 : null),
     film = withTake(empty(), clip(1, 5), { id: id(11) }),
     drawn = withTodoDrawn(film, { id: id(21), at: 10, seconds: 5 }).montage,
@@ -591,29 +589,15 @@ test('the subjects of a take to create: laid, changed, taken away; asked of its 
     ),
     asked = (montage, plan, able = abilities) => creationOf(montage, plan, lengthOf, { limits, abilities: able }),
     subjectsOf = (montage, plan) => montage.plans.find(item => item.id === plan).todo.subjects;
-  // Laid one after the other, the take chosen; the same image never twice; at a place, it takes the place of the one there.
-  let montage = both;
-  for (const n of [2, 3, 4]) {
-    const laid = withSubject(montage, image(n), id(21));
-    assert.equal(laid.chosen, id(21));
-    montage = laid.montage;
-  }
+  // (0.6.881) Three subjects on the take to create, as a bobine of before keeps them: they were laid, changed and
+  // taken away in the panel « À créer », which no code draws since 0.6.600 (withSubject and withoutSubject went with
+  // it). What is kept of them is still read, and sent.
+  const subjected = (film, take, subjects) => ({
+      ...film,
+      plans: film.plans.map(plan => (plan.id === take ? { ...plan, todo: { ...plan.todo, subjects } } : plan)),
+    }),
+    montage = subjected(both, id(21), [source(2), source(3), source(4)]);
   assert.deepEqual(subjectsOf(montage, id(21)), [source(2), source(3), source(4)]);
-  assert.deepEqual(withSubject(montage, image(3), id(21)), { montage, reason: 'Cette image est déjà le sujet 2 de cette prise.' });
-  assert.deepEqual(subjectsOf(withSubject(montage, image(5), id(21), 1).montage, id(21)), [source(2), source(5), source(4)]);
-  assert.deepEqual(subjectsOf(withSubject(montage, image(3), id(21), 1).montage, id(21)), [source(2), source(3), source(4)], 'in its own place');
-  assert.deepEqual(withSubject(montage, image(2), id(21), 1).reason, 'Cette image est déjà le sujet 1 de cette prise.');
-  // Only an image, only in a take to create, nine at most.
-  assert.equal(withSubject(montage, clip(6, 5), id(21)).reason, 'Seule une image peut être un sujet.');
-  assert.equal(withSubject(montage, image(6), id(11)).reason, 'Un sujet se pose dans une prise à créer.');
-  let full = montage;
-  for (let n = 30; n < 30 + TODO_LIMITS.subjects - 3; n++) full = withSubject(full, image(n), id(21)).montage;
-  assert.deepEqual([subjectsOf(full, id(21)).length, withSubject(full, image(99), id(21)).reason], [9, 'Une prise prend 9 sujets au plus.']);
-  // Taken away: those after it come one place nearer; the last one gone, no list is left.
-  assert.deepEqual(subjectsOf(withoutSubject(montage, id(21), 0), id(21)), [source(3), source(4)]);
-  const alone = withSubject(both, image(2), id(21)).montage;
-  assert.deepEqual(withoutSubject(alone, id(21), 0).plans.find(plan => plan.id === id(21)).todo, { prompt: 'Il se lève.' });
-  assert.deepEqual(withoutSubject(montage, id(21), 7), montage);
   // Kept by the server as they are.
   assert.deepEqual(kept(montage).plans, montage.plans);
   // How many each model takes.
@@ -629,8 +613,6 @@ test('the subjects of a take to create: laid, changed, taken away; asked of its 
     ],
     [2, 0, 3, 0, 0, 0, Infinity],
   );
-  // (0.6.466, relecture du lot 7, n° 4) The list of the models says so too: no subject without their LoRA.
-  assert.deepEqual([takesWords({ ...models.ltx25, sound: true }), takesWords({ ...models.bare_ltx, sound: true })], ['Début, fin, 2 sujets, son', 'Début, fin, son']);
   // Asked: LTX 2.5 the first two of the three; the third kept, not sent.
   assert.deepEqual([asked(montage, id(21)).subjects, subjectsOf(montage, id(21)).length], [[{ source: source(2) }, { source: source(3) }], 3]);
   // MiniMax H3: all three. pi H3, or LTX 2.5 without its LoRA: none. Its model not known: all, nothing is left out.
@@ -639,7 +621,7 @@ test('the subjects of a take to create: laid, changed, taken away; asked of its 
   assert.deepEqual(['pi_h3', 'bare_ltx'].map(model => 'subjects' in asked(withItemChanged(montage, id(21), { model }), id(21))), [false, false]);
   assert.equal(asked(montage, id(21), null).subjects.length, 3);
   // A suite: none to LTX 2.5 beside the video it continues; MiniMax H3 takes them with it.
-  const followed = withSubject(withSubject(montage, image(2), id(22)).montage, image(3), id(22)).montage;
+  const followed = subjected(montage, id(22), [source(2), source(3)]);
   assert.deepEqual([asked(followed, id(22)).verb, 'subjects' in asked(followed, id(22))], ['extend_video', false]);
   assert.deepEqual(asked(withItemChanged(followed, id(22), { model: 'minimax_h3' }), id(22)).subjects, [{ source: source(2) }, { source: source(3) }]);
   // Made in parts: what is left to create keeps them, its suites made with them.

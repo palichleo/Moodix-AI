@@ -15,21 +15,6 @@ export const kindOf = record => ({ video: 'Vidéos', audio: 'Sons' })[record?.me
 /** A name without the one of its section at its start: « Wan 2.2 Caméra » in Wan 2.2 is « Caméra ». */
 const shortOf = (name, section) => (name.startsWith(section + ' ') ? name.slice(section.length + 1) : name);
 
-/**
- * The sections of the lines of a group, in their order: { name, does, lines }, its own line first, then those
- * that join it (`section`, the name of its own line). A line whose section is not among them, or joins another
- * one itself, is a section of its own.
- */
-export function sectionsOf(lines) {
-  const all = lines ?? [],
-    home = line =>
-      typeof line.section === 'string' && line.section !== line.name
-        ? all.find(other => other.name === line.section && (!other.section || other.section === other.name))
-        : null;
-  return all
-    .filter(line => !home(line))
-    .map(line => ({ name: line.name, does: line.does, lines: [line, ...all.filter(other => home(other) === line)] }));
-}
 
 /** The order of the versions of a model in its section: the one Moodix ships first, then by name. */
 const rankOf = (entry, file) => (String(file).toLowerCase() === String(entry.provided ?? '').toLowerCase() ? 0 : 1);
@@ -159,10 +144,3 @@ export function partsOf(section, workflows, downloads) {
   return parts;
 }
 
-/**
- * Whether a section is drawn as one line (its model alone: « Réglages » and « Proposé à Moodix AI » on its
- * line, as before) or with a row for each of its models.
- * (0.6.505) One model, whatever it is, keeps its line: as a section of one row, it said « 1 modèles » (its version
- * offered on its own, a file standing in for it that is not read as one; its only version to convert, or not read).
- */
-export const isSingle = parts => parts.length <= 1;

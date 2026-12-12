@@ -7,7 +7,6 @@ import {
   REMARKS_TOOL,
   namedTakes,
   takeToolRequest,
-  takeToolResult,
   takeToolsFor,
 } from '../lib/remarks-tool.mjs';
 
@@ -51,12 +50,3 @@ test('a call read for the page, or refused with why', () => {
   assert.equal(takeToolRequest(call('create_image', {})), null);
 });
 
-test('the answer of the user, as the model reads it', () => {
-  const remarks = { kind: 'remarks', items: [{ take: 1, understood: 'a' }] };
-  assert.deepEqual(takeToolResult(remarks, { validated: true, items: [{ take: 1, understood: 'b' }] }).items, [
-    { take: 1, understood: 'b' },
-  ]);
-  assert.equal(takeToolResult(remarks, { validated: false }).status, 'cancelled');
-  assert.equal(takeToolResult({ kind: 'choice' }, { take: 86 }).status, 'chosen');
-  assert.equal(takeToolResult({ kind: 'choice' }, {}).status, 'cancelled');
-});

@@ -28,12 +28,6 @@ export const filmSent = (request, bobine) => ({
     `L’utilisateur a confié ce film à la Bobine, dans la bobine « ${bobine.name} » : ses plans s’y posent en prises ` +
     'à créer, qu’il lit et crée là-bas. Rien n’a été généré dans cette conversation.',
 });
-/** « Annuler » of the card: declined as any card is (transcript: « Proposition annulée. »). */
-export const filmDeclined = () => ({
-  status: 'denied',
-  cancelled: 'card',
-  message: 'L’utilisateur a annulé cette proposition de film. Ne la refais pas sans nouvelle demande.',
-});
 /** The film a result of a call keeps (`film_proposed`, `film_sent`), or null: any other result. */
 export function filmOf(content) {
   try {

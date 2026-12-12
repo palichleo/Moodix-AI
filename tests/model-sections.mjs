@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSingle, kindOf, partsOf, sectionsOf } from '../public/model-sections.mjs';
+import { kindOf, partsOf } from '../public/model-sections.mjs';
 import { preparationBytes } from '../lib/python-environment.mjs';
 
 /**
@@ -30,6 +30,9 @@ const version = (name, file, more = {}) => ({
   ...more,
 });
 const offer = (bytes, more = {}) => ({ files: [], bytes, left: bytes, complete: true, ...more });
+// A section as partsOf is given one: its own line first, then those that join it. (0.6.881: `sectionsOf`, which made
+// them from the lines of the page « Modèles », was called by no code since that page is a table; gone, and its test.)
+const sectionOf = (line, ...joined) => ({ name: line.name, does: line.does, lines: [line, ...joined] });
 const OMNI = 'fasth3_omniref_8step_pruned_int8_convrot.safetensors',
   FL2VA = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
 const minimax = (versions, absent = []) => ({
@@ -59,33 +62,6 @@ const pi = {
 const brief = parts =>
   parts.map(part => [part.label, part.name, part.kind, part.state, part.serves, part.data.join(' · ')]);
 
-test('a line joins the section its family names, where that section’s line is; any other is its own (0.6.481)', () => {
-  const ltx = { name: 'LTX 2.5', order: 1, workflows: [] },
-    wan = { name: 'Wan 2.2', order: 4, workflows: [] },
-    camera = { name: 'Wan 2.2 Caméra', order: 5, section: 'Wan 2.2', workflows: [] },
-    lost = { name: 'Orphelin', section: 'Absent', workflows: [] },
-    chained = { name: 'Chaîne', section: 'pi H3', workflows: [] };
-  const sections = sectionsOf([ltx, minimax([]), pi, wan, camera, lost, chained]);
-  assert.deepEqual(
-    sections.map(section => [section.name, section.lines.map(line => line.name)]),
-    [
-      ['LTX 2.5', ['LTX 2.5']],
-      ['MiniMax H3', ['MiniMax H3', 'pi H3']],
-      ['Wan 2.2', ['Wan 2.2', 'Wan 2.2 Caméra']],
-      // A section that is not in the group, or a line that joins another itself: on its own.
-      ['Orphelin', ['Orphelin']],
-      ['Chaîne', ['Chaîne']],
-    ],
-  );
-  assert.equal(sections[1].does, 'Vidéos de 5 à 15 s, avec le son.');
-  assert.deepEqual([sectionsOf(undefined), sectionsOf([])], [[], []]);
-  // Out of its section's group (the page draws a group at a time), a line is on its own.
-  assert.deepEqual(
-    sectionsOf([pi]).map(section => section.name),
-    ['pi H3'],
-  );
-});
-
 test('MiniMax H3 holds its versions here, the one to download, and pi H3: each with what serves it (0.6.481)', () => {
   const workflows = [record('mm'), record('pi', { pipeline: 'pi_h3' })],
     versions = [version('Omni', OMNI, { source: 'provided', used: true, parameters: { steps: 8 } })],
@@ -95,7 +71,7 @@ test('MiniMax H3 holds its versions here, the one to download, and pi H3: each w
       versions: { mm_v0123456789abcdef: offer(20 * GIB, { left: 19 * GIB }) },
       job: { state: 'idle' },
     };
-  const [section] = sectionsOf([minimax(versions, absent), pi]),
+  const section = sectionOf(minimax(versions, absent), pi),
     parts = partsOf(section, workflows, downloads);
   assert.deepEqual(brief(parts), [
     ['Omni', 'MiniMax H3 · Omni', 'used', 'ready', true, 'INT8 · 8 étapes'],
@@ -114,7 +90,6 @@ test('MiniMax H3 holds its versions here, the one to download, and pi H3: each w
     parts.map(part => part.key),
     [`mm:${OMNI}`, `mm:${FL2VA}`, 'pi:'],
   );
-  assert.equal(isSingle(parts), false);
   // Under way: said on its row; no source known: greyed, and said.
   const running = partsOf(section, workflows, {
     ...downloads,
@@ -141,7 +116,7 @@ test('both versions here: the one Moodix ships first, the other one to take, gre
       version('Cinema', 'cinema-Q8_0.gguf', { format: 'GGUF Q8', how: 'convert' }),
       version('Essai', 'essai-w4a8.safetensors', { format: 'W4A8', how: 'refused', reason: 'W4A8' }),
     ];
-  const [section] = sectionsOf([minimax(versions), pi]),
+  const section = sectionOf(minimax(versions), pi),
     parts = partsOf(section, workflows, { offers: {}, job: {} });
   assert.deepEqual(brief(parts), [
     ['Omni', 'MiniMax H3 · Omni', 'other', 'other', false, 'INT8 · 8 étapes'],
@@ -169,7 +144,7 @@ test('both versions here: the one Moodix ships first, the other one to take, gre
     [true, undefined, undefined, undefined, undefined],
   );
   const said = versions.map(item => (item.file === OMNI ? { ...item, offered: false } : item)),
-    [again] = sectionsOf([minimax(said), pi]);
+    again = sectionOf(minimax(said), pi);
   assert.equal(partsOf(again, workflows, { offers: {}, job: {} })[0].offered, false);
 });
 
@@ -188,7 +163,7 @@ test('the version a workflow lacks to run is downloaded by that workflow, as its
       versions: { mm_v0123456789abcdef: offer(40 * GIB) },
       job: { state: 'idle' },
     };
-  const [section] = sectionsOf([minimax([], absent), pi]),
+  const section = sectionOf(minimax([], absent), pi),
     parts = partsOf(section, workflows, downloads);
   assert.deepEqual(brief(parts), [
     ['Omni', 'MiniMax H3 · Omni', 'absent', 'download', true, ''],
@@ -229,7 +204,7 @@ test('(0.6.479) a new installation: each row of a section counts the engine its 
       versions: { mm_v0123456789abcdef: offer(40 * GIB, { left: 39 * GIB, engine }) },
       job: { state: 'idle' },
     };
-  const [section] = sectionsOf([minimax([], absent), pi]);
+  const section = sectionOf(minimax([], absent), pi);
   assert.deepEqual(
     partsOf(section, workflows, downloads).map(part => [part.label, part.state, part.download.bytes]),
     [
@@ -269,7 +244,7 @@ test('Wan 2.2 and its Caméra, Real-ESRGAN’s two workflows, a model alone (0.6
       ],
     },
     workflows = [record('wan', { pipeline: 'wan22' }), record('cam', { pipeline: 'wan22_camera', enabled: false })];
-  const [section] = sectionsOf([wan, camera]);
+  const section = sectionOf(wan, camera);
   assert.deepEqual(brief(partsOf(section, workflows, {})), [
     ['Image vers vidéo', 'Wan 2.2 · Image vers vidéo', 'used', 'ready', true, 'INT8'],
     ['Caméra', 'Wan 2.2 Caméra', 'used', 'off', true, 'INT8'],
@@ -288,7 +263,7 @@ test('Wan 2.2 and its Caméra, Real-ESRGAN’s two workflows, a model alone (0.6
     ],
   };
   assert.deepEqual(
-    partsOf(sectionsOf([wan, two])[0], workflows, {})
+    partsOf(sectionOf(wan, two), workflows, {})
       .slice(1)
       .map(part => [part.label, part.name]),
     [
@@ -305,7 +280,7 @@ test('Wan 2.2 and its Caméra, Real-ESRGAN’s two workflows, a model alone (0.6
       ],
     },
     upscalers = [record('esr-image', { mediaType: 'image' }), record('esr-video', { mediaType: 'video' })];
-  assert.deepEqual(brief(partsOf(sectionsOf([esr])[0], upscalers, {})), [
+  assert.deepEqual(brief(partsOf(sectionOf(esr), upscalers, {})), [
     ['Images', 'Real-ESRGAN · Images', 'workflow', 'ready', true, '×4 Plus'],
     ['Vidéos', 'Real-ESRGAN · Vidéos', 'workflow', 'ready', true, '×2 Plus'],
   ]);
@@ -323,22 +298,11 @@ test('Wan 2.2 and its Caméra, Real-ESRGAN’s two workflows, a model alone (0.6
       },
     ],
   };
-  const single = partsOf(sectionsOf([alone])[0], [record('krea', { pipeline: 'krea2', ready: false })], {
+  const single = partsOf(sectionOf(alone), [record('krea', { pipeline: 'krea2', ready: false })], {
     offers: { krea: offer(GIB) },
   });
-  assert.deepEqual(
-    [brief(single), isSingle(single)],
-    [[['Turbo', 'Krea 2 · Turbo', 'absent', 'download', true, '']], true],
-  );
-  assert.deepEqual(
-    [
-      isSingle([]),
-      isSingle(
-        partsOf(sectionsOf([{ name: 'ACE-Step 1.5', workflows: [{ id: 'a', version: 'XL' }] }])[0], [record('a')], {}),
-      ),
-    ],
-    [true, true],
-  );
+  assert.deepEqual(brief(single), [['Turbo', 'Krea 2 · Turbo', 'absent', 'download', true, '']]);
+  assert.equal(partsOf(sectionOf({ name: 'ACE-Step 1.5', workflows: [{ id: 'a', version: 'XL' }] }), [record('a')], {}).length, 1);
   // A workflow that is not listed is no part.
-  assert.deepEqual(partsOf(sectionsOf([alone])[0], [], {}), []);
+  assert.deepEqual(partsOf(sectionOf(alone), [], {}), []);
 });

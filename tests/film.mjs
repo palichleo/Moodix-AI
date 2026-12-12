@@ -9,7 +9,6 @@ import { FILM_NOTE, ToolCatalog } from '../lib/tool-catalog.mjs';
 import { validateNativeWorkflow } from '../lib/native-workflows.mjs';
 import {
   FILM_SAID,
-  filmDeclined,
   filmOf,
   filmProposed,
   filmReceipt,
@@ -174,8 +173,6 @@ test('what the conversation keeps of a film draws its card again; any other resu
   // What the model reads of them: nothing was made, and where the film went.
   assert.match(proposed.message, /rien n’est créé ici/);
   assert.match(sent.message, /dans la bobine « Un film d’astronaute »/);
-  // « Annuler »: declined as any card (« Proposition annulée. » when the conversation is read again).
-  assert.deepEqual([filmDeclined().status, filmDeclined().cancelled], ['denied', 'card']);
   // No line of a call « interrompu » beside the card or the receipt.
   const made = call(FILM_TOOL, { request: ASKED });
   for (const data of [proposed, sent])
