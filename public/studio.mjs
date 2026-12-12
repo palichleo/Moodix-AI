@@ -856,7 +856,8 @@ export function setupStudio({
   // (0.6.600, Studio et Bobine réunis) The take clicked in the Prises or on the bobine, on the screen: the page in hand
   // untouched (its type, its prompt, its settings). Let go by a creation begun, an action on a take, a look (inspect),
   // another conversation (watchedShown).
-  let watched = null,
+  let leftFor = null,
+    watched = null,
     // (0.6.600) What the screen of the page shows: a take ('media') or the bobine ('reel'), in the same place, the
     // other hidden (#atelier[data-screen], moodix.css).
     screenOn = 'media';
@@ -4643,6 +4644,10 @@ export function setupStudio({
       const kind = mediaOf(seen);
       if (kind === 'audio') return { ratio: 3.4, label: '' };
       if (kind === 'object') return { ratio: 0, label: '' };
+      // (0.6.870, his word of 12/12: a video on the screen, the page on Image, « on voyait pas ce que le changement de
+      // résolution faisait ») A clip under the page of an image, or the reverse: the frame is the one of what the page
+      // will make, as under a take of its own kind; the take stays whole inside it.
+      if (mode === 'image' || mode === 'video') return shapeOf();
       const size = sizeOfRecord(seen) ?? measured.get(seen.id);
       return { ratio: size?.width > 0 && size?.height > 0 ? size.width / size.height : 16 / 9, label: '' };
     }
@@ -4935,7 +4940,8 @@ export function setupStudio({
       width = Math.max(0, box?.clientWidth ?? 0),
       height = box?.clientHeight ?? 0;
     // As large as the stage: the Studio fills the window, the screen with it.
-    return width > 40 && height > 40 ? { width: Math.min(width, 1600), height: Math.min(height, 1000) } : FRAME;
+    // (0.6.870) To its edges, however large the window is.
+    return width > 40 && height > 40 ? { width, height } : FRAME;
   }
   function reshape(frame, { ratio }, over = null) {
     // (0.6.555) No ratio (an object): the whole room of the stage.
@@ -10344,6 +10350,8 @@ export function setupStudio({
   }
   /** (0.6.600) The bobine on the screen of the page; what plays on the screen of a take stops. */
   function lookAtBobine() {
+    // (0.6.870) The take left for the bobine: the one the bobine offers to « go back » to.
+    leftFor = screenOn === 'media' ? (onStage()?.id ?? null) : leftFor;
     hushScreen();
     screenOn = 'reel';
     sayScreen();
@@ -10405,8 +10413,13 @@ export function setupStudio({
         (working ? null : (kept[mode] ?? ownRuns().find(item => mediaOf(item) === mode) ?? runs[0] ?? null));
     const take = record?.outputs?.[0]?.take;
     if (!record || !Number.isInteger(take)) return null;
-    const words = { video: 'à la vidéo', audio: 'au son', object: 'à l’objet' }[mediaOf(record)] ?? 'à l’image';
-    return { label: `Revenir ${words} ${take}`, kind: mediaOf(record), go: () => watchTake(record) };
+    // (0.6.870, his word of 12/12: « si on revient, c'est qu'on y était ») « Revenir » to the take one came from only;
+    // a take that was never on the screen is one to see.
+    const came = record.id === leftFor,
+      words = came
+        ? ({ video: 'à la vidéo', audio: 'au son', object: 'à l’objet' }[mediaOf(record)] ?? 'à l’image')
+        : ({ video: 'la vidéo', audio: 'le son', object: 'l’objet' }[mediaOf(record)] ?? 'l’image');
+    return { label: `${came ? 'Revenir' : 'Voir'} ${words} ${take}`, kind: mediaOf(record), go: () => watchTake(record) };
   }
   /**
    * (0.6.600, EcranBarres) Under the screen of a clip or of a sound, its reading in the middle of the bar: « Reculer »,

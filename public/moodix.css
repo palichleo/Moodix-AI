@@ -31154,18 +31154,19 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   border-radius: 11px 11px 0 0;
   background: linear-gradient(180deg, #09080b, #040305);
 }
+/* (0.6.870, son mot du 12/12 : « ça doit vraiment toucher les bords, peu importe la résolution ».) Plus de marge autour
+   du média : son cadre va jusqu'aux bords de la scène (les côtés en 21:9, le haut et le bas en 9:16), et « PRISE 65 »,
+   le retour et les actions sont dessinés par-dessus. */
 #atelier #bobine-view .montage-screen .montage-stage {
-  padding: 14px 56px;
-}
-#atelier #bobine-view .montage-screen .montage-stage[data-top='true'] {
-  padding-top: 46px;
+  padding: 0;
+  overflow: hidden;
 }
 #atelier #studio-view .studio-block.is-preview .studio-stage {
   padding: 0;
   box-sizing: border-box;
 }
-#atelier #studio-view .studio-block.is-preview .studio-stage[data-top='true'] {
-  padding-top: 32px;
+#atelier #studio-view .studio-block.is-preview .studio-screen {
+  overflow: hidden;
 }
 /* En haut : l'étiquette à gauche, le retour à droite, à 10 px du haut et 12 px des bords, sous une prise comme sur la
    bobine. */
@@ -31274,8 +31275,9 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   padding: 0 8.5px;
   border: 0;
   border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
+  /* (0.6.870) Sur le média maintenant : un fond sombre léger au repos, pour se lire sur une image claire. */
+  background: rgba(12, 11, 14, 0.5);
+  color: rgba(238, 232, 222, 0.82);
   font: 500 12px / 1 var(--font-ui, inherit);
   letter-spacing: 0.01em;
   white-space: nowrap;
