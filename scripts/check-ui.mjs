@@ -4475,7 +4475,8 @@ try {
       return JSON.stringify({
         image: image && image.complete && image.naturalWidth ? [box(image).left, box(image).top, box(image).right, box(image).bottom] : null,
         size: size && !size.hidden ? [size.textContent, box(size).right, box(size).bottom, getComputedStyle(size).fontFamily] : null,
-        compare: compare && [compare.getAttribute('aria-pressed'), Math.round(box(compare).left - box(compare.previousElementSibling).right)],
+        // (0.6.868) The actions stand in a column at the right of the media: « Comparer » under the last of them.
+        compare: compare && [compare.getAttribute('aria-pressed'), Math.round(Math.max(box(compare).left - box(compare.previousElementSibling).right, box(compare).top - box(compare.previousElementSibling).bottom))],
         loupe: loupe && !loupe.hidden ? [box(loupe).left, box(loupe).top, box(loupe).width, box(loupe).height, getComputedStyle(loupe).borderRadius,
           [...loupe.querySelectorAll('img')].map(item => item.getAttribute('src').includes(${JSON.stringify(takes.small)}) || item.getAttribute('src').includes('verification-small') ? 'avant' : 'après'),
           loupe.querySelector('img').style.width] : null,
@@ -4508,7 +4509,7 @@ try {
           wanted.push(`la taille n’est pas au coin de l’image (${Math.round(right)}, ${Math.round(bottom)})`);
         if (!/mono/i.test(seen.size[3])) wanted.push('la taille n’est pas en mono');
         if (seen.compare[0] !== 'true') wanted.push('« Comparer » n’est pas enfoncé au départ');
-        // (0.6.600) In the bar under the screen, after the actions: beside them, never over them.
+        // (0.6.600) After the actions (0.6.868: under them, in their column): never over them.
         if (!(seen.compare[1] >= 0)) wanted.push('« Comparer » passe sur les actions : ' + seen.compare[1]);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -5020,18 +5021,20 @@ try {
       'Verre sombre : Envoyer plein puis vide (0.6.640)',
       () => js(`Boolean(document.getElementById('send'))`),
       () =>
-        js(`(async () => {
+        js(`(() => {
+          // (The page greys Envoyer again whenever it looks at the box, and the colours change in 0.15 s: read after a
+          // wait, the lit colour was sometimes the dimmed one. Both are read at once, their transition put aside.)
           const send = document.getElementById('send'), was = send.disabled, look = () => getComputedStyle(send),
-            // (Its colours change in 0.15 s, as every button's.)
-            settled = () => new Promise(done => setTimeout(done, 300));
+            eased = send.style.transition;
+          send.style.transition = 'none';
           send.disabled = false;
-          await settled();
-          const lit = [look().backgroundColor, look().color].join(' ');
+          const lit = [look().backgroundColor, look().color].join(' '), hovered = send.matches(':hover');
           send.disabled = true;
-          await settled();
           const dimmed = look().backgroundColor;
           send.disabled = was;
-          return lit === 'rgba(238, 232, 222, 0.14) rgb(238, 232, 222)' && dimmed === 'rgba(238, 232, 222, 0.05)';
+          send.style.transition = eased;
+          return lit === (hovered ? 'rgba(238, 232, 222, 0.2)' : 'rgba(238, 232, 222, 0.14)') + ' rgb(238, 232, 222)' &&
+            dimmed === 'rgba(238, 232, 222, 0.05)';
         })()`),
     );
     const film = '#prompt-icon:not([hidden]) > :is(.pi-film, .pi-picture)';
@@ -6841,17 +6844,19 @@ try {
       const box = element => { const b = element.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; },
         frame = document.querySelector('#studio-view .studio-frame'),
         bar = document.querySelector('#studio-view .studio-screen-bar'),
-        acts = bar?.querySelector('.studio-bar-acts'),
+        // (0.6.868, maquette « lecteur V7 ») In a column at the right of the media, inside the screen.
+        screen = document.querySelector('#studio-view .studio-screen'),
+        acts = screen?.querySelector('.studio-bar-acts'),
         buttons = acts ? [...acts.querySelectorAll('.output-action')] : [],
         others = bar ? [...bar.querySelectorAll('.studio-transport button, .studio-tools button')] : [];
       return frame && bar && buttons.length
-        ? JSON.stringify({ bar: box(bar), frame: box(frame), buttons: buttons.map(box), others: others.map(box), names: buttons.map(button => button.className) })
+        ? JSON.stringify({ bar: box(bar), screen: box(screen), frame: box(frame), buttons: buttons.map(box), others: others.map(box), names: buttons.map(button => button.className) })
         : null;
     })()`;
     const ready = `(() => { const image = document.querySelector('#studio-view .studio-frame-result'); return Boolean(image?.complete && image.naturalWidth === 1344 && document.querySelectorAll('#studio-view .studio-bar-acts .output-action').length >= 2); })()`;
     let rest = null;
     await run(
-      'Studio : une image en 16:9, ses actions sous l’écran (1280 × 720)',
+      'Studio : une image en 16:9, ses actions à droite du média (1280 × 720)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         // Its menu lists the conversations once it has read them: opened if it is not, its line clicked once it is there.
@@ -6877,12 +6882,15 @@ try {
         rest = JSON.parse((await js(measure)) ?? 'null');
         const wanted = [];
         if (!rest) return false;
-        const [left, top, right, bottom] = rest.bar,
+        const [left, top, right, bottom] = rest.screen,
           over = (a, b) => a[0] < b[2] - 0.5 && a[2] > b[0] + 0.5 && a[1] < b[3] - 0.5 && a[3] > b[1] + 0.5;
         rest.buttons.forEach((button, index) => {
-          if (button[0] < left - 0.5 || button[1] < top - 0.5 || button[2] > right + 0.5 || button[3] > bottom + 0.5) wanted.push(`l’action ${index + 1} sort de la barre`);
+          if (button[0] < left - 0.5 || button[1] < top - 0.5 || button[2] > right + 0.5 || button[3] > bottom + 0.5) wanted.push(`l’action ${index + 1} sort de l’écran`);
           if (Math.round(button[2] - button[0]) < 28) wanted.push(`l’action ${index + 1} fait moins de 28 px`);
           if (rest.others.some(other => over(button, other))) wanted.push(`l’action ${index + 1} passe sur la lecture ou le format`);
+          // (At rest, beside the media, never on it; under the pointer its name unfolds over the edge of the media.)
+          if (over(button, rest.frame)) wanted.push(`l’action ${index + 1} passe sur le média`);
+          if (rest.buttons.some((other, at) => at !== index && over(button, other))) wanted.push(`l’action ${index + 1} passe sur une autre`);
         });
         if (rest.bar[1] < rest.frame[3] - 0.5) wanted.push('la barre passe sur le cadre');
         for (const what of wanted) problems.push([step, 'état', what]);

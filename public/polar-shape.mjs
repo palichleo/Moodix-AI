@@ -291,7 +291,11 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     if (!drag) return;
     const pick = drag.chosen;
     drag = null;
-    if (event?.type === 'pointercancel' || !pick) return paint();
+    if (event?.type === 'pointercancel' || !pick) {
+      // (What the host showed while the point was held goes back to what is chosen.)
+      if (model?.size) onPick?.(model.format, model.size, { live: true });
+      return paint();
+    }
     onPick?.(pick.format, pick.size, { live: false });
     paint();
   }
@@ -393,9 +397,15 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
   }
   face.onclick = () => (open ? close() : openPanel());
   panel.addEventListener?.('animationend', () => panel.classList.remove('is-entering'));
+  // (0.6.868) A press outside closes it. Read on the way down (capture) and from the path of the event: the graph is
+  // drawn again by the press itself (the point follows), and the round pressed, no longer in the page once the event
+  // came up to the document, counted as « outside »: the panel closed under a click beside a size.
   doc?.addEventListener?.('pointerdown', event => {
-    if (open && !wrap.contains?.(event.target)) close();
-  });
+    if (!open) return;
+    const path = event.composedPath?.() ?? [];
+    if (path.includes(wrap) || wrap.contains?.(event.target)) return;
+    close();
+  }, true);
   doc?.addEventListener?.('keydown', event => {
     if (open && event.key === 'Escape') {
       event.preventDefault();

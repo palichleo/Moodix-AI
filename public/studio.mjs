@@ -10,7 +10,7 @@ import { fileInfo } from './media-info.mjs';
 import { forgetCitedTakes } from './cited-takes.mjs';
 import { DELETE_TIP, deleteQuestion } from './take-delete.mjs';
 import { explanation, foldPrompt } from './studio-explain.mjs';
-import { playerTime, screenProgress, stillClip, watchIdle } from './take-player.mjs';
+import { playerLine, playerRoom, playerTime, screenProgress, stillClip, watchIdle } from './take-player.mjs';
 import { elapsedClock } from './generation-time.mjs';
 import { SETTING_TIPS, VALUE_NAMES, settingName } from './setting-names.mjs';
 import { PIECES, PIECE_WORDS as WORDS, SHORT_MODELS } from './pieces.mjs';
@@ -1092,6 +1092,57 @@ export function setupStudio({
     // take of the Studio is made, as « Animer ».
     refuse: id => (id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE),
   });
+  // (0.6.868, maquette « lecteur V7 ») The same actions at the right of the bobine on the screen, for the take under its
+  // head (reelActs). What they make goes on the bobine: « Changer de caméra », « Interpoler », « Upscale » in the place
+  // of that take, « Prolonger » as a new plan after it (reelSwap, settled once the take is made: settleSwap).
+  let reelAim = null,
+    reelSwap = null;
+  const reelActions = outputActions({
+    api,
+    node,
+    icon,
+    onDetails: null,
+    onAction: (record, index, id) => {
+      const plan = reelAim?.record === record.id ? reelAim.plan : null;
+      takeAction(record, id);
+      reelSwap =
+        plan && ['extend', 'refilm', 'interpolate', 'upscale', 'reangle'].includes(id)
+          ? { plan, from: record.id, verb: id, at: where(), seen: new Set(runs.map(run => run.id)) }
+          : null;
+    },
+    rail: true,
+    greyable,
+    onGreyed: button => queueMicrotask(() => sayTip(button)),
+    held: () => (ownWork() ? RAIL_HELD : ''),
+    refuse: id => (id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE),
+  });
+  /** (0.6.868) The column of the actions of the take `record`, the plan `plan` of the bobine under its head; or null. */
+  function reelActs(record, plan) {
+    const kind = mediaOf(record);
+    if (!info || kind === 'audio' || kind === 'object' || (record.external && !record.resource)) return null;
+    reelAim = { record: record.id, plan };
+    const row = reelActions(record, 0);
+    row.inert = answering() || locked();
+    if (row.inert) row.classList.add('is-held');
+    return row;
+  }
+  /** (0.6.868) The take an action of the bobine asked for is made: on the bobine, in the place of its plan or after it. */
+  function settleSwap() {
+    if (!reelSwap) return;
+    if (reelSwap.at !== where()) return void (reelSwap = null);
+    const made = runs.find(
+      run => !reelSwap.seen.has(run.id) && (run.parameters?.references ?? []).some(ref => ref.output_id === reelSwap.from),
+    );
+    if (!made) return;
+    const { plan, verb } = reelSwap,
+      take = made.outputs?.[0]?.take;
+    reelSwap = null;
+    if (montage.putFromAction(plan, made, { after: verb === 'extend' }))
+      notice(
+        (Number.isInteger(take) ? 'La prise ' + take : 'La prise') +
+          (verb === 'extend' ? ' est ajoutée à la bobine, après celle qu’elle prolonge.' : ' remplace celle de la bobine.'),
+      );
+  }
   // (0.6.255) What the column of the actions takes at the right of the frame: 16 px, then its buttons of 54.
   const RAIL_ROOM = 70;
   // (0.6.261) Its buttons unfolded: 112 px wide, as tall as folded (54), so that nothing moves under the pointer.
@@ -1193,6 +1244,7 @@ export function setupStudio({
     // clicked opens in the window of a take (openTake), as in the Archives; it comes on the screen of the page by
     // being dropped there (showTake still, and for a click on a take of the bobine).
     showTake: record => watchTake(record),
+    takeActs: (record, plan) => reelActs(record, plan),
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
@@ -4887,7 +4939,13 @@ export function setupStudio({
   }
   function reshape(frame, { ratio }, over = null) {
     // (0.6.555) No ratio (an object): the whole room of the stage.
-    const size = ratio > 0 ? frameSize(ratio, room(frame)) : room(frame);
+    // (0.6.868, maquette « lecteur V7 ») The room of the player: its stage less its margins and the column of the
+    // actions at its right (playerRoom, as the bobine's); room at its top only when the frame would go under « PRISE 65 »
+    // or « Revenir à la bobine ».
+    const whole = room(frame),
+      laid = whole !== FRAME ? playerRoom(whole, ratio) : null,
+      size = laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole;
+    if (frame.parentElement?.dataset) frame.parentElement.dataset.top = String(Boolean(laid?.top));
     for (const element of [frame, over].filter(Boolean)) {
       element.style.width = size.width + 'px';
       element.style.height = size.height + 'px';
@@ -5078,7 +5136,9 @@ export function setupStudio({
       });
       watching.observe(box);
     }
-    return { screen, box, frame, over };
+    // (0.6.868) « PRISE 65 » is said at the top left of the player (render), as « BOBINE · PRISE 65 » is on the bobine.
+    const tag = numbered ? 'PRISE ' + take : coming ? 'PRISE ' + coming : '';
+    return { screen, box, frame, over, tag, coming: Boolean(coming) };
   }
   /**
    * (0.6.255, lot 3) The take whose actions stand in a column at the right of the frame: the one on the screen (the
@@ -6361,6 +6421,8 @@ export function setupStudio({
     watched = null;
     screenOn = 'media';
     sayScreen();
+    // (0.6.868) Asked from a take looked at: what it makes stays a take of its own (the bobine sets it again, reelActions).
+    reelSwap = null;
     if (id === 'reangle') return reangleImage(record);
     if (id === 'animate') return animateImage(record);
     if (id === 'object') return objectFrom(record);
@@ -10359,51 +10421,87 @@ export function setupStudio({
     else player.pause?.();
     return true;
   }
+  /**
+   * (0.6.868, maquette « lecteur V7 ») The same bar under a clip, a sound, an image and the bobine: the time at the left;
+   * « Au début », « Reculer », the reading, « Avancer », « À la fin » in the middle; the loop and the sound at the right
+   * (`tools`, put before the format); over it the fine line of progress (`line`). With nothing to read (an image, an
+   * empty screen, a take being made) they stay where they are, greyed: the player keeps its shape.
+   */
   function mediaTransport() {
     const box = node('div', 'studio-transport'),
       element = shownMedia?.element,
-      player = element?.querySelector?.('audio, video') ?? null;
-    if (!player || working || gpuBlocked()) return box;
-    const time = node('span', 'studio-times'),
-      play = button(
-        'studio-play',
-        '',
-        () => (player.paused ? player.play?.()?.catch?.(() => {}) : player.pause?.()),
-        'play',
-      ),
-      back = button('studio-step', '', () => seekBy(-STEP_SECONDS), 'previous'),
-      ahead = button('studio-step', '', () => seekBy(STEP_SECONDS), 'forward'),
-      quiet = button('studio-tool studio-quiet', '', () => {
-        player.muted = !player.muted;
+      found = element?.querySelector?.('audio, video') ?? null,
+      player = !found || working || gpuBlocked() ? null : found,
+      lengthOf = () => (player && Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0),
+      to = seconds => {
+        if (player) player.currentTime = Math.max(0, Math.min(lengthOf(), seconds));
+      },
+      time = node('span', 'studio-times'),
+      clock = node('span', 'player-clock'),
+      whole = node('span', 'player-clock-total'),
+      play = button('studio-play', '', () => toggleTake(), 'play'),
+      first = button('studio-step', '', () => to(0), 'first'),
+      back = button('studio-step', '', () => to((player?.currentTime || 0) - STEP_SECONDS), 'previous'),
+      ahead = button('studio-step', '', () => to((player?.currentTime || 0) + STEP_SECONDS), 'forward'),
+      end = button('studio-step', '', () => to(lengthOf()), 'end'),
+      loop = button('studio-tool studio-loop', '', () => {
+        if (player) player.loop = !player.loop;
         say();
-      }, 'volume');
-    function seekBy(by) {
-      const length = Number.isFinite(player.duration) ? player.duration : 0;
-      player.currentTime = Math.max(0, Math.min(length || 0, (player.currentTime || 0) + by));
-    }
+      }, 'loop'),
+      quiet = button('studio-tool studio-quiet', '', () => {
+        if (player) player.muted = !player.muted;
+        say();
+      }, 'volume'),
+      progress = playerLine({
+        node,
+        seek: to,
+        home: () => globalThis.document?.querySelector?.('#studio-view .studio-block.is-preview'),
+      }),
+      tip = (control, words) => {
+        control.setAttribute('aria-label', words);
+        control.title = words;
+      };
     function say() {
-      const length = Number.isFinite(player.duration) ? player.duration : 0;
-      time.textContent = playerTime(player.currentTime || 0, length);
-      const playing = !player.paused && !player.ended;
-      play.replaceChildren(icon(playing ? 'pause' : 'play'));
-      play.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
-      play.title = playing ? 'Pause (Espace)' : 'Lecture (Espace)';
-      quiet.replaceChildren(icon(player.muted ? 'volume-off' : 'volume'));
-      quiet.setAttribute('aria-label', player.muted ? 'Remettre le son' : 'Couper le son');
-      quiet.title = player.muted ? 'Remettre le son' : 'Couper le son';
+      const length = lengthOf(),
+        [gone, all] = playerTime(player?.currentTime || 0, length).split(' / '),
+        playing = Boolean(player) && !player.paused && !player.ended;
+      if (clock.textContent !== gone) clock.textContent = gone;
+      if (whole.textContent !== ' / ' + all) whole.textContent = ' / ' + all;
+      progress.say(player?.currentTime || 0, length);
+      if (play.dataset.playing !== String(playing)) play.replaceChildren(icon(playing ? 'pause' : 'play'));
+      play.dataset.playing = String(playing);
+      tip(play, playing ? 'Pause (Espace)' : 'Lecture (Espace)');
+      const muted = Boolean(player?.muted);
+      if (quiet.dataset.quiet !== String(muted)) quiet.replaceChildren(icon(muted ? 'volume-off' : 'volume'));
+      quiet.dataset.quiet = String(muted);
+      quiet.setAttribute('aria-pressed', String(muted));
+      tip(quiet, muted ? 'Remettre le son' : 'Couper le son');
+      loop.setAttribute('aria-pressed', String(Boolean(player?.loop)));
+      tip(loop, player?.loop ? 'Boucle : la prise reprend au début' : 'Boucle');
     }
-    back.setAttribute('aria-label', 'Reculer');
-    back.title = 'Reculer';
-    ahead.setAttribute('aria-label', 'Avancer');
-    ahead.title = 'Avancer';
-    // (Beside what the screen set on it, never in its place: its shape is read once it is loaded, screenMedia.)
-    for (const event of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata'])
-      player.addEventListener?.(event, () => say());
+    tip(first, 'Au début (Origine)');
+    tip(back, 'Reculer (←)');
+    tip(ahead, 'Avancer (→)');
+    tip(end, 'À la fin (Fin)');
+    const controls = [first, back, play, ahead, end, loop, quiet];
+    for (const control of controls) control.disabled = !player;
+    box.classList.toggle('is-still', !player);
+    // (The player outlives the drawings, shownMedia: it hears once, and tells the bar drawn last.)
+    if (player) {
+      if (!player.saysBar) {
+        for (const event of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata', 'durationchange', 'seeking', 'volumechange', 'emptied'])
+          player.addEventListener?.(event, () => player.saysBar?.());
+      }
+      player.saysBar = say;
+    }
     say();
     const middle = node('div', 'studio-transport-keys');
-    for (const control of [back, play, ahead, quiet]) toScreen(control);
-    middle.append(back, play, ahead);
-    box.append(...(player.tagName === 'AUDIO' ? [time] : []), middle, quiet);
+    for (const control of controls) toScreen(control);
+    time.append(clock, whole);
+    middle.append(first, back, play, ahead, end);
+    box.append(time, middle);
+    box.tools = [loop, quiet];
+    box.line = progress.element;
     return box;
   }
   /** (0.6.600) An object in 3D on the screen: « Recentrer la vue » and « Tourner tout seul », left of its bar. */
@@ -10436,7 +10534,7 @@ export function setupStudio({
    * resolution of what the panel will make, then the full screen. Greyed where they mean nothing (a sound, an object, a
    * continuation that keeps those of its clip), why in their bubble.
    */
-  function screenTools(workflow) {
+  function screenTools(workflow, before = []) {
     const box = node('div', 'studio-tools'),
       full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
     full.setAttribute('aria-label', 'Plein écran');
@@ -10453,10 +10551,10 @@ export function setupStudio({
       shapePicker.update(model);
       aiTarget(shapePicker.face, 'ratio');
       aimed.push([shapePicker.face, 'size']);
-      box.append(...lists, shapePicker.element, full);
+      box.append(...before, ...lists, shapePicker.element, full);
     } else {
       shapePicker.close();
-      box.append(...lists, full);
+      box.append(...before, ...lists, full);
     }
     return box;
   }
@@ -10887,7 +10985,8 @@ export function setupStudio({
 
     // The screen: the take under way, the take looked at, else the last of the page; the way back to the bobine at its
     // top right; under it, its bar.
-    const { screen, over } = stage(),
+    const staged = stage(),
+      { screen, over } = staged,
       head = node('div', 'studio-screen-head'),
       heldGpu = gpuBlocked() && !working,
       freed = !heldGpu && !working && Date.now() < freedUntil,
@@ -10941,14 +11040,21 @@ export function setupStudio({
     // (One row at the top of the screen: what Moodix AI understood in the room left at the left of the corner, never
     // under it.)
     const top = node('div', 'studio-screen-top');
-    top.append(head, corner);
+    // (0.6.868, maquette « lecteur V7 ») « PRISE 65 » at the top left of the player, where the bobine says « BOBINE ·
+    // PRISE 65 »: no longer on the picture.
+    const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''), staged.tag);
+    tag.hidden = !staged.tag;
+    top.append(tag, head, corner);
     preview.append(top, screen);
     maquette.place(screen.querySelector('.studio-frame'));
     // (0.6.600) Under the screen, its bar follows what is looked at: the actions of the take at its left, in icons,
     // their names in their bubbles; its reading in the middle; the format and the resolution at its right, always
     // there.
+    // (0.6.868, maquette « lecteur V7 ») The actions at the right of the media, in a column of icons that unfolds under
+    // the pointer (their names); under the screen, the fine line of progress at the joint, then the time, the reading,
+    // the format and the full screen: the same places under a clip, an image (its reading greyed) and the bobine.
     const bar = node('div', 'studio-screen-bar'),
-      acts = node('div', 'studio-bar-acts'),
+      acts = node('div', 'studio-bar-acts player-acts'),
       onScreen = railTake();
     if (onScreen) {
       const row = takeActions(onScreen, 0);
@@ -10972,7 +11078,9 @@ export function setupStudio({
       const turns = objectTools();
       if (turns) acts.append(turns);
     }
-    bar.append(acts, mediaTransport(), screenTools(workflow));
+    const transport = mediaTransport();
+    screen.append(acts);
+    bar.append(transport, screenTools(workflow, transport.tools));
     // (0.6.466) A take of the Studio itself being made (or the moment to the next one of its queue): « Créer ensuite »
     // over the bar that fills, the form free. Requests paused in this conversation: « Reprendre · n ».
     // (0.6.600, lot 4) A take of the bobine set here never goes into the queue of the Studio (it would be made outside
@@ -11258,10 +11366,12 @@ export function setupStudio({
       below(ask ?? promptField, said);
       wholeInBubble(said);
     }
-    preview.append(under, bar);
+    preview.append(under, transport.line, bar);
 
     desk.append(...[write, preview].map(grained));
     desk.classList.toggle('is-generating', Boolean(working));
+    // (0.6.868) The actions of the bobine on the screen follow what the page may do now.
+    montage.actsChanged?.();
     // (0.6.466) Not by a take of the Studio itself: the next request is written meanwhile.
     if (locked()) for (const control of desk.querySelectorAll('textarea, select, input')) control.disabled = true;
     // What « Enregistrer » compares with, until the model is saved: the settings it showed first.
@@ -11505,6 +11615,7 @@ export function setupStudio({
     // (0.6.148) The bobine shows the takes of the project too: one made or removed is shown there. (0.6.600) Under the
     // Studio now.
     if (globalThis.document?.body?.dataset?.view === 'studio') montage.refreshed();
+    settleSwap();
   }
   /**
    * Reads the tools of the Studio (the server checks the files of every workflow: most of a

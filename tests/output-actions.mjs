@@ -183,7 +183,7 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
     // No « Ouvrir » in the Studio; « Agrandir », the word of its page there; their words said all the same.
     // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11). (0.6.600)
     // « Changer la caméra » of an image first, under the screen of the Studio only too.
-    assert.deepEqual(row.children.map(label), ['Changer la caméra', 'Agrandir', 'Animer', 'Objet 3D']);
+    assert.deepEqual(row.children.map(label), ['Changer la caméra', 'Upscale', 'Animer', 'Objet 3D']);
     assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
       'Changer la caméra : la même image, vue d’un autre angle',
       'Upscale : agrandir et affiner les détails',
@@ -333,12 +333,12 @@ test('(0.6.506) a model of Agrandir there, waiting only for the engine: its butt
     column = rail({ id: 'still' }, 0);
   await new Promise(setImmediate);
   // (0.6.600) « Changer la caméra » of an image first in the column: « Agrandir » after it.
-  const stillUpscale = column.children.find(button => label(button) === 'Agrandir'),
+  const stillUpscale = column.children.find(button => label(button) === 'Upscale'),
     words = 'Upscale : agrandir et affiner les détails\n';
   assert.deepEqual([stillUpscale.disabled, stillUpscale.title], [false, words + lacks]);
   const film = rail({ id: 'run', mediaType: 'video' }, 0);
   await new Promise(setImmediate);
-  const filmUpscale = film.children.find(button => label(button) === 'Agrandir');
+  const filmUpscale = film.children.find(button => label(button) === 'Upscale');
   assert.deepEqual([filmUpscale.disabled, filmUpscale.title], [true, words + 'Aucun modèle ne sait agrandir une vidéo.']);
 });
 

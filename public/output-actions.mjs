@@ -67,9 +67,7 @@ const ACTIONS = [
     verb: 'upscale',
     // (0.6.612) « Agrandir et affiner » is « Upscale » everywhere (his word of 05/12).
     label: 'Upscale',
-    // (0.6.255) Its name under its icon in the column of the Studio (lot 3).
-    // (Its short name in the column of the Studio stays the word of its page there, « ▶ Agrandir ».)
-    name: 'Agrandir',
+    // (0.6.868, maquette « lecteur V7 ») « Upscale » in the column of the player too (« Agrandir » before).
     tip: 'Upscale : agrandir et affiner les détails',
     icon: 'act-upscale',
     media: ['image', 'video'],
