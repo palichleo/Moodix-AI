@@ -14889,7 +14889,11 @@ body[data-setup='open'] :is(#top, .workspace) {
   border: 1px solid rgba(238, 232, 222, 0.09);
   background: rgba(var(--room-glass), 0.66);
 }
-.fl-panel > * + * {
+/* (0.6.901) « Every child but the first », no longer written `> * + *`: a brother of any kind after any other made
+   the browser compute again the style of everything a parent holds each time a child of it came or left, wherever
+   in the page (the small window of the chat, put beside the page as it opens: 16 000 elements with 400 takes in
+   the Studio). `:where()` weighs nothing: the rule keeps the weight it had. */
+.fl-panel > :where(:not(:first-child)) {
   border-top: 1px solid rgba(238, 232, 222, 0.07);
 }
 .fl-row {
@@ -15125,7 +15129,7 @@ body[data-setup='open'] :is(#top, .workspace) {
 .fl-panel.is-words {
   padding: 18px;
 }
-.fl-panel.is-words > * + * {
+.fl-panel.is-words > :where(:not(:first-child)) {
   border-top: 0;
 }
 .fl-word {
@@ -15323,7 +15327,7 @@ body[data-setup='open'] :is(#top, .workspace) {
     min-height: 28px;
   }
 }
-.fl-panel.is-room > * + * {
+.fl-panel.is-room > :where(:not(:first-child)) {
   border-top: 0;
 }
 .fl-column {

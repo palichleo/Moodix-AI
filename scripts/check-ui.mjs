@@ -3831,7 +3831,8 @@ try {
    * element was computed again (16 000 of them with 400 takes in the Studio, 95 ms each time: the take drawn on the
    * track of the Bobine followed the hand at ten images a second). Eighteen such changes, where the page holds its
    * windows and its bubble, where it holds its views and in the sheet of the Archives: together they style fewer
-   * elements than a quarter of the page (all of it eighteen times, before).
+   * elements than a quarter of the page (all of it eighteen times, before). (0.6.901) Each is put in before its
+   * brothers: a rule written `> * + *` had everything their parent holds styled again when a child came or left.
    */
   async function styleReach() {
     let elements = 0,
@@ -3846,7 +3847,7 @@ try {
             flush();
             for (const host of [document.body, document.querySelector('.workspace'), document.querySelector('#library-view > .library-creations')]) {
               const probe = document.createElement('span');
-              host.append(probe);
+              host.prepend(probe);
               flush();
               for (const change of [() => (probe.hidden = true), () => (probe.hidden = false), () => (probe.textContent = 'x'), () => (probe.textContent = '')]) {
                 change();
