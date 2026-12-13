@@ -18825,6 +18825,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    donnerait que leur bord. */
 #bobine-view .montage-grid {
   grid-auto-rows: min-content;
+  /* (0.6.903) Its size is the room its panel leaves it (it scrolls), never what its takes would need: said to the
+     browser, which otherwise laid every take out again to ask them, each time anything was laid out beside it (the
+     clock of the screen, a take hovered on the track: 55 ms with 2 000 takes, 2 ms so). */
+  contain: size;
 }
 #bobine-view .montage-take {
   min-width: 0;
