@@ -165,12 +165,7 @@ test(
         kind: 'tokenizer',
         family: 'krea2',
       });
-      await api('generation/config', {
-        enabled: true,
-        autoAllow: false,
-        maxIterations: 5,
-        pythonPath: process.execPath,
-      });
+      await api('settings', { generation: { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath } });
       const workflow = {
         schemaVersion: 1,
         id: 'integration-boat',
@@ -314,12 +309,7 @@ test(
         kind: 'tokenizer',
         family: 'krea2',
       });
-      await api('generation/config', {
-        enabled: true,
-        autoAllow: false,
-        maxIterations: 5,
-        pythonPath: process.execPath,
-      });
+      await api('settings', { generation: { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath } });
       // Same shape as a Krea 2 workflow imported with its optional image-to-image slot.
       await api('generation/workflows', {
         schemaVersion: 1,
@@ -597,7 +587,7 @@ async function boatsApp({ fullPrompts = false, remote = null, source = false, vi
       await api('generation/assets', { id: kind, path, kind, family: 'krea2' });
     }
     await api('generation/assets', { id: 'tokenizer', path: await tokenizerFolder(root), kind: 'tokenizer', family: 'krea2' });
-    await api('generation/config', { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath });
+    await api('settings', { generation: { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath } });
     await api('generation/workflows', {
       schemaVersion: 1,
       id: 'integration-boats',

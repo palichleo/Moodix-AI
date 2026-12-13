@@ -87,7 +87,7 @@ test('browse defaults follow the registered folders', async t => {
   assert.deepEqual(generation.workflows, []);
   assert.match(generation.folders.model, /[\\/]models[\\/]diffusion_models$/);
   const custom = join(root, 'another checkpoint folder');
-  assert.equal((await api('generation/config', { ...generation.config, modelRoot: custom })).status, 200);
+  assert.equal((await api('settings', { generation: { ...generation.config, modelRoot: custom } })).status, 200);
   for (const kind of ['directory', 'model', 'projector'])
     assert.equal((await api('files/choose', { kind })).status, 200);
   assert.equal(calls[0].initialPath, custom);

@@ -240,6 +240,14 @@ test('canonical digest changes only with saved content and saved files remain at
     assert.equal(listed[0].ready, true);
     assert.match(catalog.warnings[0], /broken/i);
     assert.deepEqual((await readdir(directory)).sort(), ['broken.json', 'portrait.json']);
+    // (0.6.891) Said once to who listens (the journal of the server), however many times the list is read.
+    const heard = [];
+    catalog.onWarning = message => heard.push(message);
+    catalog.said.clear();
+    await catalog.list();
+    await catalog.list();
+    assert.equal(heard.length, 1);
+    assert.match(heard[0], /Skipped workflow broken\.json/);
     await rm(join(directory, 'portrait.json'));
     assert.deepEqual(await catalog.list(), []);
   });

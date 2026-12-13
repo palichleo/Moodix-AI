@@ -2783,9 +2783,6 @@ export async function createApplication({
         if (exporting) throw problem('La Bobine exporte un film. Attendez sa fin.', 409);
         savingGeneration = true;
         try {
-          if (path === '/api/generation/config') {
-            return send(200, await generation.save(body));
-          }
           if (path === '/api/generation/test') {
             if (body.pythonPath !== undefined) await generation.save(body);
             void generation.start().catch(() => {});

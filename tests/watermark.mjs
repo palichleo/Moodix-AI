@@ -373,7 +373,7 @@ test('a film being assembled is an occupation: no relaunch, no closing « if idl
   refused = await call('shutdown', { onlyIfIdle: true, installationId: boot.installationId, sourceRevision: boot.sourceRevision });
   assert.equal(refused.status, 409);
   const exporting = 'La Bobine exporte un film. Attendez sa fin.';
-  refused = await call('generation/config', { ...boot.generation, pythonPath: 'C:/autre/python.exe' });
+  refused = await call('settings', { generation: { ...boot.generation, pythonPath: 'C:/autre/python.exe' } });
   assert.deepEqual([refused.status, refused.body.error], [409, exporting]);
   // The settings of the page: refused only for what closes the engine (another Python). (0.6.664) Generation is no
   // longer switched off: asked so, it stays on, and nothing closes.

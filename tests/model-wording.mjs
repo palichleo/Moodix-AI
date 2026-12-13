@@ -203,7 +203,7 @@ async function localMoodix(t, { remote = null } = {}) {
   await writeFile(join(tokenizer, 'vocab.json'), '{"a":0}');
   await writeFile(join(tokenizer, 'merges.txt'), '');
   await api('generation/assets', { id: 'tokenizer', path: tokenizer, kind: 'tokenizer', family: 'krea2' });
-  await api('generation/config', { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath });
+  await api('settings', { generation: { enabled: true, autoAllow: false, maxIterations: 5, pythonPath: process.execPath } });
   await api('generation/workflows', {
     schemaVersion: 1,
     id: 'rails-image',

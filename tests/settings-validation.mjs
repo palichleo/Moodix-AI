@@ -131,7 +131,6 @@ test('a pending workflow write excludes concurrent settings, model start and wor
     for (const [route, body] of [
       ['settings', { config: initial.config, generation: initial.generation }],
       ['start', {}],
-      ['generation/config', initial.generation],
       ['generation/reset', { id: 'other' }],
       ['files/choose', { kind: 'model' }],
     ]) {

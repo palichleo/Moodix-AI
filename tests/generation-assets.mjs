@@ -89,6 +89,15 @@ test('corrupted registry entries are isolated with an actionable warning', async
       ['encoder'],
     );
     assert.match(assets.warnings[0], /unsafe|invalid|entry/i);
+    // (0.6.891) Said once to who listens (the journal of the server), the registry read again or not.
+    const heard = [];
+    assets.onWarning = message => heard.push(message);
+    assets.said.clear();
+    await writeFile(assets.file, JSON.stringify({ schemaVersion: 1, assets: [saved, { id: '../unsafe' }] }, null, 1));
+    await assets.list();
+    await assets.list();
+    assert.equal(heard.length, 1);
+    assert.match(heard[0], /Skipped invalid asset registry entry/);
   });
 });
 

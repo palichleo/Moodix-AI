@@ -28,20 +28,22 @@ test('new installs save conversations by default, 100 generations a message are 
         body: JSON.stringify(body),
       });
     assert.equal((await post('preferences', { saveHistory: false })).status, 200);
-    assert.equal((await post('generation/config', { ...initial.generation, reviewVideos: 'yes' })).status, 400);
-    assert.equal((await post('generation/config', { ...initial.generation, autoAllowVideos: 'yes' })).status, 400);
-    assert.equal((await post('generation/config', { ...initial.generation, warmEngine: 'yes' })).status, 400);
-    assert.equal((await post('generation/config', { ...initial.generation, smartEnrich: 'yes' })).status, 400);
+    assert.equal((await post('settings', { generation: { ...initial.generation, reviewVideos: 'yes' } })).status, 400);
+    assert.equal((await post('settings', { generation: { ...initial.generation, autoAllowVideos: 'yes' } })).status, 400);
+    assert.equal((await post('settings', { generation: { ...initial.generation, warmEngine: 'yes' } })).status, 400);
+    assert.equal((await post('settings', { generation: { ...initial.generation, smartEnrich: 'yes' } })).status, 400);
     assert.equal(
       (
-        await post('generation/config', {
-          ...initial.generation,
-          maxIterations: 7,
-          reviewVideos: true,
-          reviewImages: true,
-          autoAllowVideos: false,
-          warmEngine: false,
-          smartEnrich: false,
+        await post('settings', {
+          generation: {
+            ...initial.generation,
+            maxIterations: 7,
+            reviewVideos: true,
+            reviewImages: true,
+            autoAllowVideos: false,
+            warmEngine: false,
+            smartEnrich: false,
+          },
         })
       ).status,
       200,
