@@ -20,7 +20,6 @@ import {
   mediaOf,
   monthOf,
   opinionShown,
-  opinionsLit,
   pilesOf,
   rowOf,
   setupLibrary,
@@ -277,8 +276,7 @@ test('a creation is of its media type, or of what its file says; (0.6.625) the f
   assert.deepEqual(filtered(runs, { projects: new Set(['inbox']) }).map(run => run.id), ['b', 'c']);
   assert.deepEqual(filtered(runs, { kinds: new Set(['video', 'audio']) }).map(run => run.id), ['b', 'c']);
   assert.deepEqual(filtered(runs, { projects: new Set(['p1']), kinds: new Set(['video']) }), []);
-  // (0.6.830) AVIS: its three lines lit (null), every take, « Je n'aime pas » too; a format, its takes (a sound has
-  // none).
+  // (0.6.830) AVIS: none chosen (null), every take, « Je n'aime pas » too; a format, its takes (a sound has none).
   const marked = [
     { id: 'liked', outputs: [{ favorite: true, width: 1344, height: 768 }] },
     { id: 'disliked', mediaType: 'video', outputs: [{ favorite: true, opinion: 'dislike', width: 768, height: 1344 }] },
@@ -293,7 +291,7 @@ test('a creation is of its media type, or of what its file says; (0.6.625) the f
   assert.deepEqual(ids({ formats: new Set(['9:16']), opinions: new Set(['dislike']) }), ['disliked']);
 });
 
-test('(0.6.830) AVIS, every combination of its three lines: the three lit show all, else only the marks still lit', () => {
+test('(0.6.896) AVIS, every combination of its three lines: none chosen shows all, else only the takes with a mark chosen', () => {
   // Every take a person can make: no mark, each mark alone, the star with each opinion (one opinion at most).
   const takes = {
     none: {},
@@ -304,30 +302,29 @@ test('(0.6.830) AVIS, every combination of its three lines: the three lit show a
     'star+dislike': { favorite: true, opinion: 'dislike' },
   };
   const runs = Object.entries(takes).map(([id, marks]) => ({ id, outputs: [marks] })),
-    shown = lit => filtered(runs, { opinions: opinionsLit(lit) }).map(run => run.id),
+    shown = chosen => filtered(runs, { opinions: chosen?.length ? new Set(chosen) : null }).map(run => run.id),
     all = Object.keys(takes);
   assert.deepEqual(OPINIONS.map(item => [item.id, item.label]), [
     ['favorite', 'Favoris'],
     ['like', 'J’aime'],
     ['dislike', 'Je n’aime pas'],
   ]);
-  // The three lit: everything, the takes without a mark too.
-  assert.deepEqual(shown(['favorite', 'like', 'dislike']), all);
-  assert.equal(opinionsLit(['favorite', 'like', 'dislike']), null);
-  // « Je n'aime pas » out: only the favorites and the « J'aime »; no take without a mark.
+  // None chosen: everything, the takes without a mark too (his word of 13/12: « par défaut tout désélectionné »).
+  assert.deepEqual([shown(null), shown([])], [all, all]);
+  // The three chosen: every take that has a mark, never one without.
+  assert.deepEqual(shown(['favorite', 'like', 'dislike']), all.slice(1));
+  // Two of them.
   assert.deepEqual(shown(['favorite', 'like']), ['star', 'like', 'star+like', 'star+dislike']);
-  // « J'aime » out; Favoris out.
   assert.deepEqual(shown(['favorite', 'dislike']), ['star', 'dislike', 'star+like', 'star+dislike']);
   assert.deepEqual(shown(['like', 'dislike']), ['like', 'dislike', 'star+like', 'star+dislike']);
   // One alone: its takes only; a favorite that is « J'aime » too is there under either.
   assert.deepEqual(shown(['favorite']), ['star', 'star+like', 'star+dislike']);
   assert.deepEqual(shown(['like']), ['like', 'star+like']);
   assert.deepEqual(shown(['dislike']), ['dislike', 'star+dislike']);
-  // None named, or names that are none of them: the three (the sheet is never emptied by AVIS).
-  assert.deepEqual([shown([]), shown(['autre']), shown(null)], [all, all, all]);
-  // The rule itself: a Set that holds the three is the three.
-  assert.equal(opinionShown(new Set(['favorite', 'like', 'dislike']), []), true);
-  assert.equal(opinionShown(new Set(['favorite']), []), false);
+  // The rule itself.
+  assert.equal(opinionShown(new Set(['favorite', 'like', 'dislike']), []), false);
+  assert.equal(opinionShown(new Set(['favorite']), ['favorite']), true);
+  assert.equal(opinionShown(new Set(), []), true);
   assert.equal(opinionShown(null, []), true);
 });
 
@@ -647,12 +644,12 @@ test('(0.6.625) the panel of filters: TYPE, AVIS, FORMAT, « Tout » at the head
     ['object', 'checkbox', 'false', '3D', '0'],
     ['bobine', 'checkbox', 'false', 'Bobines', '0'],
   ]);
-  // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: its three lines, all lit the
-  // first time, no « Tout ».
+  // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: its three lines, no « Tout »;
+  // (0.6.896) none chosen at first.
   assert.deepEqual(said('opinions'), [
-    ['favorite', 'checkbox', 'true', 'Favoris', '1'],
-    ['like', 'checkbox', 'true', 'J’aime', '0'],
-    ['dislike', 'checkbox', 'true', 'Je n’aime pas', '1'],
+    ['favorite', 'checkbox', 'false', 'Favoris', '1'],
+    ['like', 'checkbox', 'false', 'J’aime', '0'],
+    ['dislike', 'checkbox', 'false', 'Je n’aime pas', '1'],
   ]);
   assert.deepEqual(
     lines(f, 'opinions').map(row => row.children[0].children[0].className),
@@ -721,38 +718,30 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
   choice(f, 'kinds', 'video').onclick();
   choice(f, 'kinds', 'all').onclick();
   assert.deepEqual(ticked(f, 'kinds'), ['all']);
-  // (0.6.830) AVIS, no « Tout »: a line put out, and only the takes of the lines still lit are left (those without a
-  // mark go too); « Tout remettre » is offered.
+  // (0.6.896) AVIS, a filter as the others, without « Tout »: nothing chosen at first, every take; a line chosen, its
+  // takes alone, « Tout remettre » offered.
   assert.equal(choice(f, 'opinions', 'all'), undefined);
-  choice(f, 'opinions', 'dislike').onclick();
-  assert.deepEqual(
-    [ticked(f, 'opinions'), tiles(grid), total(), reset.hidden],
-    [['favorite', 'like'], ['v1'], '1 prise', false],
-  );
-  // Favoris out too: « J'aime » alone, none here. The last one lit stays lit, and says so.
+  assert.deepEqual(ticked(f, 'opinions'), []);
   choice(f, 'opinions', 'favorite').onclick();
-  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), choice(f, 'opinions', 'like').dataset.tip], [
-    ['like'],
-    [],
-    'Un avis reste toujours affiché.',
-  ]);
-  choice(f, 'opinions', 'like').onclick();
-  assert.deepEqual([ticked(f, 'opinions'), tiles(grid)], [['like'], []]);
-  // « Je n'aime pas » lit again beside it: the clip, paler among others; alone, not paler.
+  assert.deepEqual(
+    [ticked(f, 'opinions'), tiles(grid), total(), reset.hidden, choice(f, 'opinions', 'favorite').dataset.tip],
+    [['favorite'], ['v1'], '1 prise', false, 'Favoris'],
+  );
+  // « Je n'aime pas » beside it: its clip too, paler among others; alone, not paler.
   choice(f, 'opinions', 'dislike').onclick();
   const pale = () => card(f, 'n1').marks.has('is-disliked');
-  assert.deepEqual(
-    [ticked(f, 'opinions'), tiles(grid), pale(), choice(f, 'opinions', 'like').dataset.tip],
-    [['like', 'dislike'], ['n1'], true, 'J’aime'],
-  );
-  choice(f, 'opinions', 'like').onclick();
-  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), pale()], [['dislike'], ['n1'], false]);
-  // The three lit again: every take, no « Tout remettre ».
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), pale()], [['favorite', 'dislike'], ['v1', 'n1'], true]);
   choice(f, 'opinions', 'favorite').onclick();
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid), pale()], [['dislike'], ['n1'], false]);
+  // « J'aime » alone: none here.
+  choice(f, 'opinions', 'dislike').onclick();
+  choice(f, 'opinions', 'like').onclick();
+  assert.deepEqual([ticked(f, 'opinions'), tiles(grid)], [['like'], []]);
+  // Let go: every take again, no « Tout remettre ».
   choice(f, 'opinions', 'like').onclick();
   assert.deepEqual(
     [ticked(f, 'opinions'), tiles(grid), reset.hidden, f.library.filter().opinions],
-    [['favorite', 'like', 'dislike'], ['v1', 'v2', 'n1', 's1'], true, null],
+    [[], ['v1', 'v2', 'n1', 's1'], true, null],
   );
   // FORMAT: its takes, never a sound.
   choice(f, 'formats', '16:9').onclick();
@@ -770,17 +759,17 @@ test('(0.6.625) a line alone, then others, « Tout » again; the number at the t
     [tiles(grid), f.$('library-shown').textContent, f.filters.at(-1)],
     [['v1', 'v2', 'n1', 's1'], 'Sans projet, Voyage', { project: 'all' }],
   );
-  // Several sections and words searched: « Tout remettre » puts back every section and the search, (0.6.830) lights
-  // the three lines of AVIS again, then the focus goes to the search.
+  // Several sections and words searched: « Tout remettre » puts back every section and the search, (0.6.896) lets
+  // the lines of AVIS go, then the focus goes to the search.
   choice(f, 'kinds', 'image').onclick();
-  choice(f, 'opinions', 'dislike').onclick();
+  choice(f, 'opinions', 'favorite').onclick();
   f.$('library-search').value = 'plage';
   f.$('library-search').oninput();
   assert.deepEqual([tiles(grid), total(), reset.hidden], [['v1'], '1 prise', false]);
   reset.onclick();
   assert.deepEqual(
     ['kinds', 'opinions', 'formats', 'projects'].map(section => ticked(f, section)),
-    [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']],
+    [['all'], [], ['all'], ['all']],
   );
   assert.deepEqual(
     [f.$('library-search').value, reset.hidden, tiles(grid), total(), f.$('library-shown').hidden],
@@ -899,48 +888,26 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
   );
 });
 
-test('(0.6.830) AVIS is remembered from one opening to the next, the three lit the first time', async () => {
+test('(0.6.896) AVIS is a filter as the others: nothing chosen at an opening, nothing kept for the next', async () => {
   const kept = new Map(),
     storage = {
       getItem: key => kept.get(key) ?? null,
       setItem: (key, value) => kept.set(key, String(value)),
       removeItem: key => kept.delete(key),
     };
+  // (What a version before 0.6.896 kept there is no longer read.)
+  kept.set('moodix.archives.avis', '["favorite","like"]');
   const first = fixture({ runs: PANEL, storage });
   await first.library.show();
-  assert.deepEqual(ticked(first, 'opinions'), ['favorite', 'like', 'dislike']);
-  assert.equal(kept.size, 0);
+  assert.deepEqual([ticked(first, 'opinions'), tiles(first.$('library-grid')).length], [[], 4]);
   choice(first, 'opinions', 'dislike').onclick();
-  assert.deepEqual(JSON.parse(kept.get('moodix.archives.avis')), ['favorite', 'like']);
-  // Another opening of the application: as it was left. Opened on a project from elsewhere, AVIS stays so.
+  assert.deepEqual([ticked(first, 'opinions'), kept.get('moodix.archives.avis')], [['dislike'], '["favorite","like"]']);
   const again = fixture({ runs: PANEL, storage });
-  await again.library.show({ project: 'p1' });
-  assert.deepEqual([ticked(again, 'opinions'), tiles(again.$('library-grid'))], [['favorite', 'like'], ['v1']]);
-  // The three lit again: nothing kept any more (the first time again).
-  choice(again, 'opinions', 'dislike').onclick();
-  assert.equal(kept.has('moodix.archives.avis'), false);
-  // What was kept by something else, or a browser that keeps nothing: the three lit.
-  kept.set('moodix.archives.avis', '{"x":1');
-  const broken = fixture({ runs: PANEL, storage });
-  await broken.library.show();
-  assert.deepEqual(ticked(broken, 'opinions'), ['favorite', 'like', 'dislike']);
-  const refusing = fixture({
-    runs: PANEL,
-    storage: {
-      getItem() {
-        throw new Error('refusé');
-      },
-      setItem() {
-        throw new Error('refusé');
-      },
-    },
-  });
-  await refusing.library.show();
-  choice(refusing, 'opinions', 'like').onclick();
-  assert.deepEqual(ticked(refusing, 'opinions'), ['favorite', 'dislike']);
+  await again.library.show();
+  assert.deepEqual(ticked(again, 'opinions'), []);
 });
 
-test('(0.6.625) a star or an opinion on a tile: the numbers of AVIS at once; (0.6.830) the take stays while its line is lit', async () => {
+test('(0.6.625) a star or an opinion on a tile: the numbers of AVIS at once; (0.6.896) the take stays while its mark is chosen', async () => {
   const runs = structuredClone(PANEL),
     f = fixture({ runs });
   await f.library.show();
@@ -965,11 +932,11 @@ test('(0.6.625) a star or an opinion on a tile: the numbers of AVIS at once; (0.
     ],
     ['1', '1', 'true', 'false'],
   );
-  // « J'aime » put out: the take just marked so goes, with those without a mark.
-  choice(f, 'opinions', 'like').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2', 'n1']);
+  // « Favoris » chosen: the take just starred is among them; its star taken away, it goes.
+  choice(f, 'opinions', 'favorite').onclick();
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'v2']);
   find(card(f, 'v2'), 'library-star').onclick();
-  assert.deepEqual(tiles(f.$('library-grid')), ['v1', 'n1']);
+  assert.deepEqual(tiles(f.$('library-grid')), ['v1']);
 });
 
 test('(0.6.622) a sound: its wave read by the server once its tile is on screen, never its file; a click opens it', async t => {
@@ -2340,13 +2307,13 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   act('Je n’aime pas').onclick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), ['dislike', 'dislike']);
-  // (0.6.830) The three lines of AVIS lit: they stay in the sheet, paler, and in the choice. « Je n'aime pas » off:
-  // out of the sheet, so out of the choice (the take without an opinion with them); lit again, they are back.
+  // (0.6.896) No line of AVIS chosen: they stay in the sheet, paler, and in the choice. « Favoris » chosen (none is
+  // one any more): out of the sheet, so out of the choice; let go, they are back.
   assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [['r1', 'r2', 'r4'], false]);
   assert.deepEqual(['r1', 'r2', 'r4'].map(id => card(f, id).marks.has('is-disliked')), [true, false, true]);
-  choice(f, 'opinions', 'dislike').onclick();
+  choice(f, 'opinions', 'favorite').onclick();
   assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [[], true]);
-  choice(f, 'opinions', 'dislike').onclick();
+  choice(f, 'opinions', 'favorite').onclick();
   assert.deepEqual(tiles(f.$('library-grid')), ['r1', 'r2', 'r4']);
   number('r1').onclick({});
   number('r4').onclick({});

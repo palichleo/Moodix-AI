@@ -3416,8 +3416,8 @@ try {
         });
       })()`,
       seePanel = async () => JSON.parse(await js(panelSeen)),
-      // (0.6.830) AVIS has no « Tout »: its three lines lit.
-      everything = [['all'], ['favorite', 'like', 'dislike'], ['all'], ['all']].join('|');
+      // (0.6.830) AVIS has no « Tout »; (0.6.896) none of its three lines chosen.
+      everything = [['all'], [], ['all'], ['all']].join('|');
     let panelTotal = '';
     await run(
       // (0.6.875, « Scope ») Against the edge of the window, down to its bottom: a line at its right, no margin around.
@@ -3610,9 +3610,9 @@ try {
       },
       { within: 2000 },
     );
-    // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: three lines, all lit the first
-    // time, no « Tout ». The three lit: every take, those without an opinion too. One off: only the takes of the lines
-    // still lit. The last one lit stays lit. Kept by the browser; « Tout remettre » lights the three again.
+    // (0.6.830, « on retire Tout », « il y a favori, j'aime et je n'aime pas ») AVIS: three lines, no « Tout ».
+    // (0.6.896, Léo le 13/12 : « par défaut tout désélectionné ») A filter as the others: none chosen at first, every
+    // take; one or two chosen, only the takes that have one of those marks; « Tout remettre » lets them go.
     const avisSeen = `(() => {
         const section = document.querySelector('#library-sections [data-section="opinions"]'),
           rows = [...section.querySelectorAll('[data-value]')],
@@ -3625,9 +3625,7 @@ try {
           names: rows.map(row => row.querySelector('.library-choice-name')?.textContent).join(' · '),
           counts: [count('favorite'), count('like'), count('dislike')],
           total: document.getElementById('library-total').textContent,
-          kept: localStorage.getItem('moodix.archives.avis'),
           reset: document.getElementById('library-reset').hidden,
-          tip: section.querySelector('[data-value="favorite"]')?.dataset.tip ?? '',
           ids: tiles.map(tile => tile.dataset.id),
           marked: tiles.every(tile => ['star', 'like', 'dislike']
             .some(name => tile.querySelector('.library-' + name)?.getAttribute('aria-pressed') === 'true')),
@@ -3653,7 +3651,7 @@ try {
           .join(' ');
     let avis = null;
     await run(
-      'Archives : AVIS, trois pastilles allumées, plus de « Tout », toutes les prises',
+      'Archives : AVIS, trois pastilles, aucune choisie, plus de « Tout », toutes les prises',
       () => js(`(async () => { ${sheet}.scrollTop = 0; await ${frames}; ${pressThree()} return true; })()`),
       async () => {
         avis = await opinionsKept();
@@ -3661,10 +3659,10 @@ try {
           wanted = [];
         if (seen.counts.join() !== [avis.favorite, avis.like, avis.dislike].join()) return false;
         if (!avis.like || !avis.dislike) return false;
-        if (seen.values !== 'favorite,like,dislike' || seen.lit !== seen.values)
+        if (seen.values !== 'favorite,like,dislike' || seen.lit !== '')
           wanted.push('ses lignes : ' + JSON.stringify(seen));
         if (seen.names !== 'Favoris · J’aime · Je n’aime pas') wanted.push('leurs noms : ' + seen.names);
-        if (seen.total !== panelTotal || seen.kept !== null || !seen.reset)
+        if (seen.total !== panelTotal || !seen.reset)
           wanted.push('tout n’est pas montré : ' + seen.total);
         if (!seen.pale.includes(firsts[2]) || !seen.ids.includes(firsts[2]))
           wanted.push('la prise « Je n’aime pas » : ' + seen.pale.join());
@@ -3674,8 +3672,11 @@ try {
       { within: 4000 },
     );
     await run(
-      'Archives : « Je n’aime pas » éteinte, seulement les favoris et les « J’aime », retenu',
-      () => click(lineOf('opinions', 'dislike')),
+      'Archives : « Favoris » et « J’aime » choisies, seulement leurs prises',
+      async () => {
+        await click(lineOf('opinions', 'favorite'));
+        return click(lineOf('opinions', 'like'));
+      },
       async () => {
         const seen = await seeAvis(),
           wanted = [];
@@ -3684,35 +3685,22 @@ try {
           wanted.push('le nombre en haut : ' + seen.total + ' pour ' + avis.either);
         if (!seen.marked || seen.ids.includes(firsts[2]) || !firsts.slice(0, 2).every(id => seen.ids.includes(id)))
           wanted.push('les prises montrées : ' + seen.ids.length);
-        if (seen.kept !== '["favorite","like"]' || seen.reset)
-          wanted.push('retenu : ' + seen.kept + ', « Tout remettre » ' + seen.reset);
+        if (seen.reset) wanted.push('« Tout remettre » n’est pas proposé');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
       { within: 2000 },
     );
     await run(
-      'Archives : « Favoris » seule, uniquement les favoris ; la dernière pastille allumée ne s’éteint pas',
-      async () => {
-        await click(lineOf('opinions', 'like'));
-        const one = await seeAvis();
-        if (one.lit !== 'favorite' || one.total !== takes(avis.favorite)) return false;
-        return click(lineOf('opinions', 'favorite'));
-      },
+      'Archives : « Favoris » seule, uniquement les favoris',
+      () => click(lineOf('opinions', 'like')),
       async () => {
         const seen = await seeAvis();
-        return (
-          seen.lit === 'favorite' &&
-          seen.total === takes(avis.favorite) &&
-          seen.kept === '["favorite"]' &&
-          seen.tip === 'Un avis reste toujours affiché.' &&
-          seen.ids.includes(firsts[0]) &&
-          !seen.ids.includes(firsts[1])
-        );
+        return seen.lit === 'favorite' && seen.total === takes(avis.favorite) && seen.ids.includes(firsts[0]) && !seen.ids.includes(firsts[1]);
       }, { soon: true },
     );
     await run(
-      'Archives : AVIS gardé en quittant les Archives ; « Tout remettre » rallume les trois',
+      'Archives : AVIS gardé en quittant les Archives ; « Tout remettre » n’en laisse aucun choisi',
       async () => {
         await click('#chat-open');
         await wait(300);
@@ -3723,7 +3711,7 @@ try {
       },
       async () => {
         const seen = await seeAvis();
-        return seen.lit === 'favorite,like,dislike' && seen.total === panelTotal && seen.kept === null && seen.reset;
+        return seen.lit === '' && seen.total === panelTotal && seen.reset;
       },
       { within: 2000 },
     );
@@ -5773,6 +5761,9 @@ try {
     // the room), the rest is bare on the room; nothing is blurred.
     const wanted = {
       field: [[255, 255, 255], 0.04],
+      // (0.6.896) Where one writes: lit a little under the pointer and while the cursor is in it, a fine line around
+      // it then.
+      write: [[255, 255, 255], 0.04],
       key: [[255, 255, 255], 0.07],
       bare: [[0, 0, 0], 0],
     };
@@ -5784,7 +5775,11 @@ try {
       }
       const style = getComputedStyle(element), said = what => found.push(label + ' : ' + what);
       for (const kind of kinds) {
-        if (kind in wanted && !near(style.backgroundColor, ...wanted[kind])) said('fond ' + style.backgroundColor);
+        const lit = kind === 'write' && element.matches(':hover, :focus-within');
+        if (lit && !near(style.backgroundColor, [255, 255, 255], 0.062)) said('fond éclairé ' + style.backgroundColor);
+        if (lit && element.matches(':focus-within') && !/^rgba\\(255, 255, 255, 0\\.2\\) 0px 0px 0px 1px inset$/.test(style.boxShadow))
+          said('filet de la saisie ' + style.boxShadow);
+        if (!lit && kind in wanted && !near(style.backgroundColor, ...wanted[kind])) said('fond ' + style.backgroundColor);
         if (kind === 'flat' && style.backdropFilter !== 'none') said('flou ' + style.backdropFilter);
         // (A take of an answer: a line under it, nothing around.)
         if (kind === 'line' && !/^rgba\\(255, 255, 255, 0\\.075\\) 0px -1px 0px 0px inset$/.test(style.boxShadow))
@@ -5813,7 +5808,7 @@ try {
   };
   const CAPSULE_GLASS = ['La pastille du moteur', '.top-capsule', ['bare', 'flat']];
   async function chatGlass() {
-    const box = ['La saisie', '#chat-form.composer', ['field', 'flat', 'edgeless']];
+    const box = ['La saisie', '#chat-form.composer', ['write', 'flat', 'edgeless']];
     await run(
       'Chat : la conversation en Salle, Lavande et Velours, posée sur la salle (0.6.875)',
       () => js(`document.body.dataset.view === 'chat' && document.querySelector('#messages .message.user') !== null`),
@@ -5888,7 +5883,8 @@ try {
       if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
       const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic),
         places = box(document.querySelector('.top-places')), capsule = box(document.querySelector('.top-capsule')),
-        icon = box(mic.firstElementChild), look = mic.children[1] ? box(mic.children[1]) : null,
+        // (0.6.896) Its word (« Envoyer ») is always in it, hidden at rest: the picture looked at is found by its name.
+        icon = box(mic.firstElementChild), look = mic.querySelector('.conv-look') ? box(mic.querySelector('.conv-look')) : null,
         middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
         style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
       let wrong = '';
@@ -6062,7 +6058,8 @@ try {
             ground = panel.backgroundColor.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+) \\/ 0\\.94\\)$/);
           if (!ground || ground.slice(1).map(part => Math.round(part * 255)).join(' ') !== menu || panel.backdropFilter !== 'none')
             wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
-          if (look('#chat-form.composer').backgroundColor !== 'rgba(255, 255, 255, 0.04)')
+          // (0.6.896) Its input lit a little while the cursor is in it, as in the Chat.
+          if (!['rgba(255, 255, 255, 0.04)', 'rgba(255, 255, 255, 0.063)'].includes(look('#chat-form.composer').backgroundColor))
             wrong.push('saisie : ' + look('#chat-form.composer').backgroundColor);
           send.disabled = false;
           await new Promise(done => setTimeout(done, 300));

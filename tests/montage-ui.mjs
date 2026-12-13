@@ -435,14 +435,16 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // A kind alone: the others leave the grid, the count stays that of the project. (0.6.600) The kinds folded under
   // « Tout ⌄ », which unfolds them.
   const [sort] = f.get('montage-sort');
+  // (0.6.896) Laid over the takes (in an anchor that takes no room), opened and folded in place: they slide.
+  const kinds = () => f.get('montage-filters')[0];
   assert.deepEqual(
-    [sort.textContent, sort.attributes['aria-expanded'], f.get('montage-filters')[0].hidden],
-    ['Tout', 'false', true],
+    [sort.textContent, sort.attributes['aria-expanded'], kinds().dataset.open, kinds().inert, kinds().parent.className],
+    ['Tout', 'false', 'false', true, 'montage-filters-anchor'],
   );
   sort.onclick();
   assert.deepEqual(
-    [f.get('montage-sort')[0].attributes['aria-expanded'], f.get('montage-filters')[0].hidden],
-    ['true', false],
+    [f.get('montage-sort')[0], f.get('montage-sort')[0].attributes['aria-expanded'], kinds().dataset.open, kinds().inert],
+    [sort, 'true', 'true', false],
   );
   f.get('montage-filter')[3].onclick();
   assert.deepEqual([f.said('library-number-text'), f.said('montage-count')], [['4'], ['4']]);
@@ -4825,8 +4827,14 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   // « Prise n », the icon of its kind (no length any more).
   const f = await setup().open();
   const [head] = find(f.get('montage-takes')[0], 'bobine-panel-head');
+  // (0.6.896) The search in the head itself: its loupe, and its field that opens in place, towards the left.
+  const [search, ...others] = find(head, 'bobine-panel-tools')[0].children;
   assert.deepEqual(
-    find(head, 'bobine-panel-tools')[0].children.map(tool => [tool.attributes['aria-label'], tool.title, tool.children[0].className]),
+    [search.className, search.dataset.open, search.children.map(part => part.className), search.children[1].tabIndex],
+    ['montage-search', 'false', ['bobine-panel-tool montage-seek', 'montage-search-words'], -1],
+  );
+  assert.deepEqual(
+    [search.children[0], ...others].map(tool => [tool.attributes['aria-label'], tool.title, tool.children[0].className]),
     [
       ['Chercher une prise', 'Chercher une prise', 'icon-search'],
       ['En liste', 'En liste', 'icon-grid'],
@@ -4890,7 +4898,7 @@ test('(0.6.458) the search of « Prises » finds every word: a number by its sta
   assert.deepEqual(['1', 'prise', 'fusee'].map(words => takeFound({ prompt: 'fusée' }, words)), [false, false, true]);
 });
 
-test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the head, the takes found at each letter, the rest of the page untouched; Échap empties it, then closes it', async () => {
+test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field in the head (0.6.896), the takes found at each letter, the rest of the page untouched; Échap empties it, then closes it', async () => {
   const extra = [
     take(12, 'video', { prompt: 'Une fusée décolle à l’aube', workflowName: 'LTX 2.5', parameters: { frames: 48, fps: 24 } }),
     take(120, 'image', { prompt: 'Astronaut on the Moon' }),
@@ -4905,8 +4913,10 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
     [field.type, field.value, field.placeholder, field.attributes['aria-label'], f.focused(), f.button('Fermer la recherche').attributes['aria-expanded']],
     ['search', '', 'Numéro ou mots du texte', 'Chercher une prise', field, 'true'],
   );
-  // Under the head, over the kinds.
-  assert.deepEqual(f.get('montage-takes')[0].children[0].children.map(part => part.className), ['bobine-panel-head', 'montage-search', 'montage-filters', 'montage-grid']);
+  // (0.6.896) In the head, opened in place: no row of its own under it; the kinds are laid over the takes (their
+  // anchor takes no room).
+  assert.deepEqual(f.get('montage-takes')[0].children[0].children.map(part => part.className), ['bobine-panel-head', 'montage-filters-anchor', 'montage-grid']);
+  assert.deepEqual([f.get('montage-search')[0].dataset.open, field.tabIndex], ['true', 0]);
   const type = words => {
     field.value = words;
     field.oninput();
@@ -4939,14 +4949,14 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field under the h
   assert.deepEqual([again.value, f.said('library-number-text').sort()], ['', ['120', '3']]);
   escape();
   assert.deepEqual(
-    [f.get('montage-search').length, f.focused(), f.button('Chercher une prise').attributes['aria-expanded']],
-    [0, f.button('Chercher une prise'), 'false'],
+    [f.get('montage-search')[0].dataset.open, f.focused(), f.button('Chercher une prise').attributes['aria-expanded']],
+    ['false', f.button('Chercher une prise'), 'false'],
   );
   // The loupe again: an empty field (nothing looked for is kept once it is closed).
   f.button('Chercher une prise').onclick();
   assert.equal(f.get('montage-search-words')[0].value, '');
   f.button('Fermer la recherche').onclick();
-  assert.deepEqual([f.get('montage-search').length, f.focused()], [0, f.button('Chercher une prise')]);
+  assert.deepEqual([f.get('montage-search')[0].dataset.open, f.focused()], ['false', f.button('Chercher une prise')]);
 });
 
 test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, « Prise n », its length and the start of its text; « En grille » brings the grid back, the screen untouched', async () => {
@@ -5006,7 +5016,7 @@ test('(0.6.841) the styles of « Prises »: the tile of the Archives by the same
   // Nothing of the tile of before: its gradient, its foot, « PRISE n » and the sign of its kind.
   assert.doesNotMatch(css, /\.montage-take-(picture|foot|number|kind|length|text)\b|\.montage-wave\b/);
   assert.doesNotMatch(css, /\.montage-take:is\(\[data-kind='video'\], \[data-kind='image'\]\)::after/);
-  assert.match(rule("#bobine-view .montage-filter[aria-pressed='true']"), /border-color: rgba\(238, 232, 222, 0.1\);\n  background: rgba\(238, 232, 222, 0.06\);/);
+  assert.match(rule("#bobine-view .montage-filter[aria-pressed='true']"), /border-color: rgba\(238, 232, 222, 0.1\);\n  background: rgba\(238, 232, 222, 0.08\);/);
   // In a list: a row of 60 px, its picture of 80 × 48, its number, its star, its opinions; nothing laid over another.
   const list = "#atelier #bobine-view .montage-grid[data-layout='list']";
   assert.match(rule(list), /grid-template-columns: minmax\(0, 1fr\);/);

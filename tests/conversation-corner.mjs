@@ -308,7 +308,7 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation in the row of t
   // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
   assert.match(
     css,
-    /\n\.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.conv-dictate:has\(> :nth-child\(2\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
+    /\n\.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.conv-dictate:has\(> :not\(\[hidden\]\) ~ :not\(\[hidden\]\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
   );
   assert.doesNotMatch(css, /\.conv-(dictate|pill)[^{]*svg[^{]*\{[^}]*(translate|transform)/);
   // (Its height, its place and its look are measured in the page: scripts/check-ui.mjs, CORNER.)

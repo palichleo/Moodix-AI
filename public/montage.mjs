@@ -1926,7 +1926,7 @@ export function setupMontage({
       all = runs() ?? [],
       // (0.6.458, Bobine Pro, B01) At the right of its head: the search, then the grid or the list. Its icon says the
       // one shown, its words what a press turns it to, as « Couper le son » does under the screen.
-      seek = button('bobine-panel-tool montage-seek', '', toggleSeek, 'search', sought === null ? 'Chercher une prise' : 'Fermer la recherche'),
+      seek = seekField(),
       shape = button(
         'bobine-panel-tool montage-shape',
         '',
@@ -1945,26 +1945,28 @@ export function setupMontage({
       // (0.6.600, AtelierTri) One button « Tout ⌄ », the kind shown and a chevron: it unfolds the five kinds under the
       // head.
       kind = FILTERS.find(([id]) => id === filter)?.[1] ?? 'Tout',
-      sort = button('bobine-panel-tool montage-sort' + (sorting ? ' is-open' : ''), kind, () => {
-        sorting = !sorting;
-        redrawTakes();
-        live.sortTool?.focus?.({ preventScroll: true });
-      }, 'tries-down'),
+      sort = button('bobine-panel-tool montage-sort' + (sorting ? ' is-open' : ''), kind, () => toggleSort(), 'tries-down'),
       headRow = castPanel ? sideHead(all.length, [seek, shape, sort]) : headOf('Prises', all.length, {
         named: 'montage-label',
         counted: 'montage-count',
         tools: [seek, shape, sort],
       }),
+      // (0.6.896) The five kinds are laid over the takes, which they no longer push down (their anchor takes no room).
+      under = node('div', 'montage-filters-anchor'),
       filters = node('div', 'montage-filters'),
       grid = node('div', 'montage-grid');
-    seek.setAttribute('aria-expanded', String(sought !== null));
     sort.setAttribute('aria-expanded', String(sorting));
     sort.setAttribute('aria-label', 'Type de prise : ' + kind.toLowerCase());
     grid.dataset.layout = layout;
     section.setAttribute('aria-label', 'Prises du projet');
     filters.setAttribute('role', 'group');
     filters.setAttribute('aria-label', 'Type de prise');
-    filters.hidden = !sorting;
+    filters.dataset.open = String(sorting);
+    filters.inert = !sorting;
+    // (Looked at, they stay: their time starts again.)
+    filters.onpointermove = () => sorting && sortSoon();
+    under.append(filters);
+    if (sorting) sortSoon();
     for (const [id, label] of FILTERS) {
       const pill = button('montage-filter', label, () => {
         filter = id;
@@ -1973,12 +1975,12 @@ export function setupMontage({
       pill.setAttribute('aria-pressed', String(filter === id));
       filters.append(pill);
     }
-    Object.assign(live, { grid, seekTool: seek, shapeTool: shape, sortTool: sort });
+    Object.assign(live, { grid, shapeTool: shape, sortTool: sort, filters });
     fillTakes(grid, all);
     // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
     takesSized?.disconnect();
     takesSized?.observe(grid);
-    body.append(headRow, ...(sought === null ? [] : [seekField()]), filters, grid);
+    body.append(headRow, under, grid);
     return section;
   }
   // La Distribution -------------------------------------------------------------------------------------------------
@@ -2213,18 +2215,25 @@ export function setupMontage({
   const Observer = page?.ResizeObserver ?? null,
     takesSized = Observer ? new Observer(() => sizeTakes()) : null;
   /**
-   * (0.6.458, Bobine Pro, B01) The field of « Chercher une prise », under the head: the takes shown follow each
-   * letter, the rest of the page untouched. Échap empties it, then closes it.
+   * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
+   * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field
+   * that opens towards the left, between the loupe and « En grille ou en liste » (moodix.css grows it); it was a row of
+   * its own under the head, which pushed the takes down at once.
    */
   function seekField() {
-    const box = node('label', 'montage-search'),
+    const box = node('span', 'montage-search'),
+      open = sought !== null,
+      loupe = button('bobine-panel-tool montage-seek', '', toggleSeek, 'search', open ? 'Fermer la recherche' : 'Chercher une prise'),
       field = node('input', 'montage-search-words'),
       again = () => live.grid && fillTakes(live.grid, runs() ?? []);
+    box.dataset.open = String(open);
+    loupe.setAttribute('aria-expanded', String(open));
     field.type = 'search';
     field.value = sought ?? '';
     field.placeholder = 'Numéro ou mots du texte';
     field.autocomplete = 'off';
     field.spellcheck = false;
+    field.tabIndex = open ? 0 : -1;
     field.setAttribute('aria-label', 'Chercher une prise');
     field.oninput = () => {
       sought = field.value;
@@ -2238,14 +2247,47 @@ export function setupMontage({
       field.value = sought = '';
       again();
     };
-    box.append(icon('search'), field);
-    live.seek = field;
+    box.append(loupe, field);
+    Object.assign(live, { seek: field, seekTool: loupe, seekBox: box });
     return box;
   }
+  /** The search opened or closed in place (nothing drawn again: it slides); closed, every take is shown again. */
   function toggleSeek() {
-    sought = sought === null ? '' : null;
-    redrawTakes();
-    (sought === null ? live.seekTool : live.seek)?.focus?.({ preventScroll: true });
+    const open = sought === null,
+      { seekBox: box, seekTool: loupe, seek: field } = live;
+    sought = open ? '' : null;
+    if (!box) return redrawTakes();
+    const said = open ? 'Fermer la recherche' : 'Chercher une prise';
+    box.dataset.open = String(open);
+    loupe.title = said;
+    loupe.setAttribute('aria-label', said);
+    loupe.setAttribute('aria-expanded', String(open));
+    field.tabIndex = open ? 0 : -1;
+    if (!open && field.value) {
+      field.value = '';
+      if (live.grid) fillTakes(live.grid, runs() ?? []);
+    }
+    (open ? field : loupe).focus?.({ preventScroll: true });
+  }
+  // (0.6.896, Léo le 13/12) How long the kinds stay over the takes once opened, untouched: they fold by themselves.
+  const SORT_MS = 12000;
+  let sortTimer = null;
+  function sortSoon() {
+    if (sortTimer) timers.clear(sortTimer);
+    sortTimer = timers.set(() => toggleSort(false), SORT_MS);
+  }
+  /** « Tout ⌄ » pressed, or its time over: the kinds come over the takes, or fold (in place: they slide). */
+  function toggleSort(open = !sorting) {
+    sorting = open;
+    if (sortTimer) timers.clear(sortTimer);
+    sortTimer = null;
+    const { filters, sortTool } = live;
+    if (!filters || !sortTool) return redrawTakes();
+    filters.dataset.open = String(open);
+    filters.inert = !open;
+    sortTool.className = 'bobine-panel-tool montage-sort' + (open ? ' is-open' : '');
+    sortTool.setAttribute('aria-expanded', String(open));
+    if (open) sortSoon();
   }
   /** (0.6.458) « Prises » alone drawn again (its search, its grid or its list): the screen goes on as it was. */
   function redrawTakes() {

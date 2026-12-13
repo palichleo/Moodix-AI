@@ -8253,8 +8253,10 @@ function sayAtelierMic() {
     parts.push(micWave);
   } else parts.push(micIcon);
   // (0.6.892) What a click does now, written beside the wave: « Envoyer » (a bubble alone said it).
-  micWord.textContent = writing ? 'Transcription…' : 'Envoyer';
-  if (listening || writing) parts.push(micWord);
+  // (0.6.896) Always there, hidden at rest: it unfolds and folds (moodix.css), it no longer appears at once.
+  if (listening || writing) micWord.textContent = writing ? 'Transcription…' : 'Envoyer';
+  micWord.hidden = !(listening || writing);
+  parts.push(micWord);
   // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
   const picture = lookPicture(pillLook);
   if (picture) parts.push(picture);

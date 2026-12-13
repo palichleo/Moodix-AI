@@ -75,19 +75,15 @@ export const OPINIONS = [
   { id: 'dislike', icon: 'dislike', label: 'Je n’aime pas' },
 ];
 /**
- * (0.6.830, his words of 05/12) The rule of AVIS, here alone. `lit`: the lines lit (a Set), or null when the three
- * are; `marks`: those of a take (facetsOf: 'favorite', 'like' or 'dislike', none for a take without any). The three
- * lit: every take, those without a mark too. As soon as one is out: only the takes that have a mark still lit (a
- * favorite that is « J'aime » too stays while one of the two is lit); those without a mark go.
+ * (0.6.896, Léo le 13/12 : « par défaut tout désélectionné ») The rule of AVIS, here alone: a filter as the others.
+ * `chosen`: the lines chosen (a Set), or null when none is; `marks`: those of a take (facetsOf: 'favorite', 'like' or
+ * 'dislike', none for a take without any). None chosen: every take. As soon as one is: only the takes that have a
+ * mark chosen (a favorite that is « J'aime » too is shown by either). It was the three lit at first, and a line put out
+ * hid the takes without a mark too: one expected to hide a kind and saw almost nothing left.
  */
-export function opinionShown(lit, marks) {
-  if (!lit || OPINIONS.every(item => lit.has(item.id))) return true;
-  return (marks ?? []).some(mark => lit.has(mark));
-}
-/** (0.6.830) The lines of AVIS lit, as kept: null for the three, else those named (one at least, else the three). */
-export function opinionsLit(list) {
-  const lit = new Set((Array.isArray(list) ? list : []).filter(id => OPINIONS.some(item => item.id === id)));
-  return !lit.size || lit.size === OPINIONS.length ? null : lit;
+export function opinionShown(chosen, marks) {
+  if (!chosen?.size) return true;
+  return (marks ?? []).some(mark => chosen.has(mark));
 }
 const SECTIONS = [
   { id: 'kinds', title: 'Type' },
@@ -118,7 +114,6 @@ export const ROW_MIN = 120,
   ROW_MAX = 320,
   ROW_STEP = 8;
 const ZOOM_KEY = 'moodix.archives.zoom',
-  OPINIONS_KEY = 'moodix.archives.avis',
   WHEEL_STEP = 50,
   // The notches of one turn of the wheel: less than this many ms apart, the pointer still.
   WHEEL_HOLD = 1500;
@@ -471,18 +466,12 @@ export function setupLibrary({
       // A browser that keeps nothing: the choice lasts as long as the page.
     }
   };
-  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set). (0.6.830) AVIS:
-  // the lines lit, null for the three, as they were left the last time.
+  // (0.6.625) The filters of the panel: each section « Tout » (null) or what is chosen in it (a Set). (0.6.896) AVIS
+  // as the others: nothing chosen at first, nothing kept from one opening to the next.
   const filter = Object.fromEntries(SECTION_IDS.map(id => [id, null]));
-  try {
-    filter.opinions = opinionsLit(JSON.parse(recall(OPINIONS_KEY) || 'null'));
-  } catch {
-    filter.opinions = null;
-  }
   // (0.6.870) The conversations chosen (null: none), each in a project chosen too; the projects they narrow.
   filter.conversations = null;
   let narrowed = new Set();
-  const keepOpinions = () => remember(OPINIONS_KEY, filter.opinions ? JSON.stringify([...filter.opinions]) : '');
   // (0.6.830) The height of the rows of the sheet, as the cursor left it.
   let row = rowOf(recall(ZOOM_KEY));
   const search = $('library-search');
@@ -617,15 +606,7 @@ export function setupLibrary({
   }
   /** A line clicked: « Tout » puts its section back; another is added or taken (none left: « Tout »). */
   function pickChoice(section, value) {
-    if (section === 'opinions') {
-      // (0.6.830) A line of AVIS put out or lit again; the last one lit stays.
-      const lit = new Set(filter.opinions ?? OPINIONS.map(item => item.id));
-      if (!lit.has(value)) lit.add(value);
-      else if (lit.size > 1) lit.delete(value);
-      else return;
-      filter.opinions = opinionsLit([...lit]);
-      keepOpinions();
-    } else if (value === 'all') filter[section] = null;
+    if (value === 'all') filter[section] = null;
     else {
       const chosen = new Set(filter[section] ?? []);
       if (chosen.has(value)) chosen.delete(value);
@@ -650,7 +631,6 @@ export function setupLibrary({
   reset.onclick = () => {
     for (const id of SECTION_IDS) filter[id] = null;
     dropTalks();
-    keepOpinions();
     search.value = '';
     changed();
     search.focus?.();
@@ -865,16 +845,14 @@ export function setupLibrary({
         KINDS.map(kind => ({ section: 'kinds', ...kind, glyph: kind.icon, count: counts.kinds.get(kind.id) ?? 0 })),
       ),
     ]);
-    // (0.6.830) AVIS: its three lines, lit or not; the only one lit says why a click leaves it so.
+    // (0.6.830) AVIS: its three lines; (0.6.896) none chosen at first, one chosen shows its takes alone.
     put(
       lists.opinions,
       OPINIONS.map(item => {
-        const lit = filter.opinions?.has(item.id) ?? true,
-          kept = choiceOf('opinions', item.id, { glyph: item.icon, label: item.label });
-        markChoice(kept, lit, counts.opinions.get(item.id) ?? 0);
-        if (lit && filter.opinions?.size === 1) kept.button.dataset.tip = 'Un avis reste toujours affiché.';
+        const kept = choiceOf('opinions', item.id, { glyph: item.icon, label: item.label });
+        markChoice(kept, filter.opinions?.has(item.id) ?? false, counts.opinions.get(item.id) ?? 0);
         // (0.6.870) Its drawing and its number alone in the panel: its name under the pointer.
-        else kept.button.dataset.tip = item.label;
+        kept.button.dataset.tip = item.label;
         return kept.button;
       }),
     );
@@ -2458,11 +2436,6 @@ export function setupLibrary({
     /** (0.6.625) Sections set at once, as the panel would (`{ kinds: ['video'], projects: null }`). */
     choose(change) {
       for (const id of SECTION_IDS) if (id in change) filter[id] = change[id]?.length ? new Set(change[id]) : null;
-      // (0.6.830) AVIS: the lines lit (the three, or none named: null), remembered as a click would.
-      if ('opinions' in change) {
-        filter.opinions = opinionsLit(change.opinions);
-        keepOpinions();
-      }
       changed();
     },
     /** (0.6.830) The height of the rows of the sheet, in px; `zoom(px)` sets it as the cursor would. */

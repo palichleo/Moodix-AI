@@ -5350,8 +5350,8 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   --move-time: 0.55s;
   --move-ease: ease;
 }
-html[data-switch] body[data-view='studio'][data-chat='open'] #chat-panel,
-html[data-switch] body[data-view='studio']:not([data-chat='open']) #agent-open {
+html[data-switch] body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel,
+html[data-switch] body:is([data-view='studio'], [data-view='library']):not([data-chat='open']) #agent-open {
   view-transition-name: chat;
 }
 html[data-switch]::view-transition-group(*) {
@@ -10123,12 +10123,6 @@ body[data-view='library'] .library-view {
   justify-content: center;
   gap: 7px;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
-}
-.library-section[data-section='opinions'] .library-choice[aria-checked='false'] {
-  color: #66636b;
-}
-.library-section[data-section='opinions'] .library-choice[aria-checked='false'] .library-choice-count {
-  color: #66636b;
 }
 .library-section[data-section='opinions'] .library-choice-name {
   position: absolute;
@@ -18681,7 +18675,13 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
   margin-left: auto;
+  transition: flex-grow 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+/* (0.6.896) La recherche ouverte : les outils prennent la place libre de la tête, la recherche s'y déplie. */
+#bobine-view .bobine-panel-head:has(.montage-search[data-open='true']) .bobine-panel-tools {
+  flex-grow: 1;
 }
 #bobine-view .montage-takes > .studio-block-body {
   gap: 0;
@@ -18712,58 +18712,98 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
+/* (0.6.896, Léo le 13/12) « Chercher une prise » : dans la tête, sa loupe, et son champ qui s'ouvre vers la gauche
+   entre la loupe et « En grille ou en liste », en un cinquième de seconde. Elle ne pousse plus les prises. */
 #bobine-view .montage-search {
-  flex: none;
+  flex: 0 1 30px;
+  min-width: 30px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 32px;
-  margin: 0 0 10px;
-  padding: 0 10px;
-  background: rgba(12, 12, 11, 0.62);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  height: 30px;
+  overflow: hidden;
+  transition:
+    flex-grow 0.22s cubic-bezier(0.2, 0.7, 0.2, 1),
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
-#bobine-view .montage-search:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.32);
+#bobine-view .montage-search[data-open='true'] {
+  flex-grow: 1;
+  background: var(--scope-field);
 }
-#bobine-view .montage-search > svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
+#bobine-view .montage-search[data-open='true']:focus-within {
+  background: var(--scope-field-lit);
+  box-shadow: inset 0 0 0 1px var(--scope-field-edge);
+}
+#bobine-view .montage-search[data-open='true'] > .montage-seek {
+  background: none;
 }
 #bobine-view .montage-search-words {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   height: 30px;
   min-height: 0;
-  padding: 0;
+  padding: 0 8px 0 0;
   border: 0;
   background: transparent;
   box-shadow: none;
   color: var(--ink);
   font: 400 13px/1 var(--font-ui);
   outline: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+#bobine-view .montage-search[data-open='true'] > .montage-search-words {
+  opacity: 1;
 }
 #bobine-view .montage-search-words::placeholder {
   color: var(--text-4);
 }
-#bobine-view .montage-filters {
+/* (0.6.896, Léo le 13/12) Tout · Images · Vidéos · Sons · 3D : posés par-dessus les prises, qu'ils ne décalent plus,
+   sur un fond qui les laisse deviner ; ils glissent de la tête et s'y replient seuls au bout de douze secondes
+   (montage.mjs, SORT_MS). */
+#bobine-view .montage-filters-anchor {
+  position: relative;
+  z-index: 4;
   flex: none;
-  margin: 0 0 12px;
+  height: 0;
+}
+#bobine-view .montage-filters {
+  position: absolute;
+  top: 0;
+  right: -12px;
+  left: -12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--room-menu) 80%, transparent);
+  box-shadow: inset 0 -1px 0 var(--scope-edge);
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 -8px;
+  transition:
+    opacity 0.16s ease,
+    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0s 0.2s;
+}
+#bobine-view .montage-filters[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  translate: 0 0;
+  transition-delay: 0s;
 }
 #bobine-view .montage-filter {
   height: 26px;
   padding: 0 10px;
   border: 1px solid transparent;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 #bobine-view .montage-filter:hover {
-  color: var(--text-2);
+  color: var(--ink);
 }
 #bobine-view .montage-filter[aria-pressed='true'] {
   border-color: rgba(238, 232, 222, 0.1);
-  background: rgba(238, 232, 222, 0.06);
+  background: rgba(238, 232, 222, 0.08);
   color: var(--ink);
 }
 /* (0.6.841, « il faut vraiment qu'on garde le même format partout ») Les prises du Studio prennent la tuile des
@@ -23923,9 +23963,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 #atelier #bobine-view .montage-sort.is-open svg {
   transform: rotate(180deg);
 }
-#atelier #bobine-view .montage-filters[hidden] {
-  display: none;
-}
 #atelier #bobine-view .montage-take.is-coming .montage-take-flux {
   position: absolute;
   inset: 0;
@@ -24157,7 +24194,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
    au-delà il se coupe par « … » (entier, il passait par-dessus le projet et sous Chat · Studio · Archives). */
 #top .bobine-fil button.montage-pick.glass-select {
   flex: 0 1 auto;
-  min-width: 72px;
+  min-width: 44px;
   max-width: none;
 }
 /* (0.6.600) Une prise à créer à 60 px de haut : son texte sur deux lignes, à gauche de son modèle. */
@@ -24327,7 +24364,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-width: 36px;
   padding: 0;
 }
-.conv-dictate:has(> :nth-child(2)) {
+.conv-dictate:has(> :not([hidden]) ~ :not([hidden])) {
   padding: 0 7px 0 11px;
 }
 .conv-dictate[aria-disabled='true'] {
@@ -24338,10 +24375,30 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: var(--scope-key);
   color: var(--ink);
 }
+/* (0.6.896, Léo le 13/12 : « très rapides, mais animées quand même ») Le mot et la corbeille se déplient quand on
+   commence à dicter, et se replient à la fin, en moins d'un cinquième de seconde. */
 .conv-dictate-word {
+  max-width: 120px;
+  overflow: hidden;
   padding-right: 4px;
   font: 500 13px/1 var(--font-ui);
   white-space: nowrap;
+  transition:
+    max-width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.14s ease,
+    display 0.18s allow-discrete;
+}
+.conv-dictate-word[hidden],
+.conv-dictate-cancel[hidden] {
+  max-width: 0;
+  opacity: 0;
+}
+@starting-style {
+  .conv-dictate-word:not([hidden]),
+  .conv-dictate-cancel:not([hidden]) {
+    max-width: 0;
+    opacity: 0;
+  }
 }
 .conv-dictate-picture {
   width: 22px;
@@ -24388,7 +24445,13 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-dictate-cancel {
   justify-content: center;
   width: 36px;
+  max-width: 36px;
+  overflow: hidden;
   padding: 0;
+  transition:
+    max-width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.14s ease,
+    display 0.18s allow-discrete;
 }
 .conv-tip {
   position: absolute;
@@ -28034,6 +28097,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   --scope-dash-lit: rgba(255, 255, 255, 0.52);
   --scope-take: rgba(255, 255, 255, 0.06);
   --scope-over: rgba(255, 255, 255, 0.13);
+  /* Une zone où l'on écrit, sous la souris ou pendant qu'on y écrit : son fond un rien plus clair, et le filet qui
+     l'entoure quand le curseur y est. */
+  --scope-field-lit: rgba(255, 255, 255, 0.062);
+  --scope-field-edge: rgba(255, 255, 255, 0.2);
   /* Le contour de la seule touche de la barre qui en a un : Moodix AI. */
   --scope-rim: rgba(255, 255, 255, 0.15);
   /* Ce qui doit masquer ce qui passe dessous (la durée sur son trait) : le fond de la salle. */
@@ -28215,7 +28282,7 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
    donc « Studio » est lui-même au milieu, au-dessus de l'écran (le mot du lieu ouvert, plus gras, ne déplace plus
    rien). 52 px de haut : la barre respire. */
 #top.top-bar {
-  gap: 24px;
+  gap: clamp(12px, 1.6vw, 24px);
   height: var(--scope-bar);
   min-height: 0;
   padding: 0 14px;
@@ -28227,8 +28294,9 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
   align-items: stretch;
   gap: 0;
 }
+/* (0.6.896) Plus serrés dans une fenêtre étroite : la place va au fil et à Moodix AI. */
 #top .top-place {
-  width: 104px;
+  width: clamp(84px, 7.2vw, 104px);
   height: var(--scope-bar);
   padding: 0;
 }
@@ -28268,11 +28336,32 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
   max-width: 100%;
   height: var(--scope-bar);
 }
-/* Le Chat : projet / conversation, à la hauteur de la barre, qui se serrent quand la place manque. */
+/* Projet / conversation, à la hauteur de la barre, qui se serrent quand la place manque. (0.6.896, Léo le 13/12) Rien
+   ne sort jamais de sa part de la barre : le nom de la conversation se coupe d'abord (« … »), puis celui de la bobine,
+   puis celui du projet ; annuler et rétablir restent entiers. La bobine se réduisait à rien et ce qu'elle porte
+   débordait sur Chat · Studio · Archives. */
 #top .top-fil-thread {
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 3 auto;
   min-width: 0;
+}
+#top .top-fil .thread-button {
+  flex: 0 1 auto;
+  min-width: 44px;
+}
+/* (0.6.896) Sur des pixels entiers, tout sur un même axe : mesuré dans une capture, les noms et les pictogrammes de la
+   barre (15 px dans 52, 33 px dans 52) tombaient entre deux pixels, à un demi-pixel les uns des autres. Les touches du
+   fil font 32 px, leurs mots une ligne de 16 px ; un pictogramme de hauteur impaire a un pixel de marge dessous, comme
+   dans le lecteur. */
+#top .top-fil :is(.thread-button, button.montage-pick.glass-select) {
+  height: 32px;
+  line-height: 16px;
+}
+#top :is(.conv-pill-icon, .conv-dictate, .conv-dictate-cancel, .bobine-step) > svg {
+  margin-bottom: 1px;
+}
+#top .top-fil .thread-conversation {
+  flex-shrink: 4;
 }
 #top .top-fil .thread {
   flex: 0 1 auto;
@@ -28288,7 +28377,7 @@ body:not([data-view='studio']) #top .bobine-fil {
 }
 #top .top-fil .bobine-fil {
   width: auto;
-  flex: 0 100 auto;
+  flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
 }
@@ -28306,11 +28395,24 @@ body:not([data-view='studio']) #top .bobine-fil {
 /* (0.6.885) Sans trait au repos ; le champ du prompt s'allume quand « Créer », grisé, est cliqué (studio-called) :
    un `!important` éteignait ce signal. */
 #atelier .studio-prompt-field,
-.workspace #chat-form.composer,
+#chat-form.composer,
 .workspace .library-find {
   border-color: transparent;
   background: var(--scope-field);
   box-shadow: none;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+/* (0.6.896, Léo le 13/12) Elle répond : un rien plus claire sous la souris ; quand on y écrit, son fond s'éclaire de
+   même et un filet fin l'entoure. Ni halo ni couleur ; dans le Chat, dans la petite fenêtre, dans le Studio et dans les
+   recherches. */
+:is(#atelier .studio-prompt-field, #chat-form.composer, .workspace .library-find):hover {
+  background: var(--scope-field-lit);
+}
+:is(#atelier .studio-prompt-field, #chat-form.composer, .workspace .library-find):focus-within {
+  background: var(--scope-field-lit);
+  box-shadow: inset 0 0 0 1px var(--scope-field-edge);
 }
 
 /* ═════════ Le Studio : réglages, écran, prises et piste posés sur la salle, des filets entre eux ; seul le cadre de
@@ -28341,22 +28443,40 @@ body:not([data-view='studio']) #top .bobine-fil {
 
 /* Vidéo · Image · Son · 3D : des étiquettes gravées, un trait sous celle qui est choisie. */
 #atelier #studio-view #studio-kinds {
+  container: kinds / inline-size;
   height: 36px;
   padding: 0;
+  gap: 0;
   background: transparent;
   box-shadow: inset 0 -1px 0 var(--scope-edge);
 }
 #atelier #studio-view #studio-kinds .kind-tab {
   height: 36px;
+  gap: 7px;
   background: transparent;
 }
 #atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
   box-shadow: inset 0 -1.5px 0 var(--ivory);
 }
+/* (0.6.896) Son nom sur une ligne de sa propre hauteur (1,5 la posait entre deux pixels, plus bas que son
+   pictogramme) ; l'espace après sa dernière lettre ne le décentre pas. */
 #atelier #studio-view #studio-kinds .kind-tab .kind-tab-name {
-  font: 500 10.5px/1.5 var(--font-ui);
+  margin-right: -0.18em;
+  font: 500 10.5px/12px var(--font-ui);
   letter-spacing: 0.18em;
   text-transform: uppercase;
+}
+/* (0.6.896, Léo le 13/12 : « ce n'est pas responsive ») Dans une colonne où les quatre noms se touchent, seul le
+   type choisi garde le sien ; les autres sont leur pictogramme, leur nom sous la souris. Dans une grande fenêtre, les
+   quatre noms reviennent. */
+@container kinds (width < 372px) {
+  #atelier #studio-view #studio-kinds .kind-tab:not([aria-selected='true']) .kind-tab-name {
+    display: none;
+  }
+  #atelier #studio-view #studio-kinds .kind-tab[aria-selected='true'] {
+    flex: 0 0 auto;
+    padding: 0 16px;
+  }
 }
 
 /* Le pied du prompt : sans boîte dans la boîte ; Créer, l'ivoire plein. */
