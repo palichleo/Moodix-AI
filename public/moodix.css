@@ -23618,43 +23618,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   transform: none;
   pointer-events: none;
 }
-#atelier #studio-view .studio-screen-top > .studio-screen-corner {
-  position: static;
-  flex: none;
-  margin-left: auto;
-}
-#atelier .studio-screen-corner,
-#atelier .montage-screen-corner {
-  position: absolute;
-  z-index: 5;
-  top: 18px;
-  right: 22px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-#atelier :is(.studio-to-reel, .montage-back) {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  border: 0;
-  background: rgba(12, 11, 14, 0.6);
-  color: var(--ink);
-  font: 400 12.5px/1 var(--font-ui);
-  white-space: nowrap;
-}
-#atelier :is(.studio-to-reel, .montage-back) svg {
-  width: 14px;
-  height: 14px;
-}
-#atelier :is(.studio-to-reel, .montage-back):hover {
-  background: rgba(238, 232, 222, 0.12);
-}
-#atelier .montage-back[hidden] {
-  display: none;
-}
 #atelier #studio-view .studio-under {
   position: absolute;
   z-index: 4;
@@ -24030,10 +23993,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ink);
-}
-#atelier #bobine-view .montage-screen-corner {
-  top: 10px;
-  right: 12px;
 }
 
 /* --- En bas, la bobine : la piste Images garde ses 40 px ; Vidéo et Audio se resserrent */
@@ -27506,9 +27465,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   right: 12px;
   left: 12px;
   align-items: flex-start;
-}
-#atelier #studio-view .studio-screen-top > .studio-screen-corner {
-  height: 28px;
 }
 #atelier #studio-view .player-tag,
 #atelier #bobine-view .montage-screen .montage-frame-tag {

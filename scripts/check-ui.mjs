@@ -4585,7 +4585,7 @@ try {
           Boolean(document.querySelector('#studio-view .studio-screen-bar'))`), 3000);
       },
       reel = async () => {
-        await js(`document.querySelector('#studio-view .studio-to-reel')?.click()`);
+        await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
         return until(() => js(`document.getElementById('atelier').dataset.screen === 'reel'`), 3000);
       };
     await send('Fetch.enable', {
@@ -5017,10 +5017,11 @@ try {
       // The empty screen of the Studio: its frame empty, no take on it, nothing said at its top left.
       emptyNow = `(() => { const frame = document.querySelector('#studio-view .studio-frame');
         return Boolean(frame?.classList.contains('is-empty')) && !document.querySelector('#studio-view .studio-frame-result') &&
-          !(document.querySelector('#studio-view .player-tag')?.textContent ?? '').trim() &&
-          Boolean(document.querySelector('#studio-view .studio-to-reel')); })()`,
+          !(document.querySelector('#studio-view .player-tag')?.textContent ?? '').trim(); })()`,
+      // (0.6.895) The screen of the page given back from the bobine: its type clicked again, at the left.
+      toScreen = () => js(`document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.click()`),
       toReel = async () => {
-        await js(`document.querySelector('#studio-view .studio-to-reel')?.click()`);
+        await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
         return until(async () => (await screenNow()) === 'reel', 3000);
       },
       // What an empty screen looks like: its frame, the layer over it, what is in its middle, the scene around it, and
@@ -5101,14 +5102,12 @@ try {
         },
         async () => {
           const found = [];
-          if (!(await toReel())) return none(['« Voir la bobine » ne montre pas la bobine']);
+          if (!(await toReel())) return none(['Origine sur la bobine ne la montre pas à l’écran']);
           await wait(200);
-          const back = await js(`(() => { const back = document.querySelector('#bobine-view .montage-back');
-            return back ? { hidden: back.hidden, words: back.textContent.trim() } : null; })()`);
-          if (!back || back.hidden) found.push('pas de retour en haut à droite de la bobine');
-          else if (back.words !== 'Voir l’image')
-            found.push('le retour dit « ' + back.words + ' » (attendu : « Voir l’image »)');
-          await js(`document.querySelector('#bobine-view .montage-back')?.click()`);
+          // (0.6.895) No button on either screen any more: the type clicked again, at the left, gives the screen back.
+          if (await js(`Boolean(document.querySelector('#bobine-view .montage-back, #studio-view .studio-to-reel, .studio-screen-corner, .montage-screen-corner'))`))
+            found.push('un bouton de passage reste en haut à droite de l’écran');
+          await toScreen();
           if ((await until(async () => (await screenNow()) === 'media', 3000)) === false)
             found.push('le retour ne ramène pas l’écran du Studio');
           else if ((await until(() => js(emptyNow), 1500)) === false)
@@ -5123,11 +5122,11 @@ try {
           await wait(400);
           const studio = await js(LOOK(false)),
             studioShot = await shoot();
-          if (!(await toReel())) return none(['« Voir la bobine » ne montre pas la bobine']);
+          if (!(await toReel())) return none(['Origine sur la bobine ne la montre pas à l’écran']);
           await wait(400);
           const reel = await js(LOOK(true)),
             reelShot = await shoot();
-          await js(`document.querySelector('#bobine-view .montage-back')?.click()`);
+          await toScreen();
           await until(async () => (await screenNow()) === 'media', 3000);
           if (!studio || !reel) return none(['un cadre vide introuvable : ' + JSON.stringify({ studio, reel })]);
           await keep(studioShot, `cadre vide studio ${width}x${height}`);
@@ -6142,7 +6141,7 @@ try {
       'Conversation : une prise cliquée s’ouvre en grand, la petite fenêtre reste par-dessus, à sa place (0.6.841)',
       async () => {
         // (The bobine on the screen first: the take opened in the window must not come there.)
-        await js(`document.querySelector('#studio-view .studio-to-reel')?.click()`);
+        await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
         await until(() => js(`document.getElementById('atelier').dataset.screen === 'reel'`), 3000);
         convBox = await js(CONV_BOX);
         return js(`(() => {
@@ -9526,18 +9525,15 @@ try {
         const explain = ${explained}, back = explain?.querySelector('.studio-explain-back'),
           line = explain?.querySelector('.studio-explain-text'), who = explain?.querySelector('.studio-explain-who'),
           kinds = document.getElementById('studio-kinds'),
-          screen = document.querySelector('#studio-view .studio-frame'),
-          corner = document.querySelector('#studio-view .studio-screen-corner');
-        if (!back || !line || !who || !kinds || !screen || !corner)
-          return ['absent : ' + [!back && 'retour', !line && 'ligne', !who && 'Moodix AI', !screen && 'écran', !corner && 'coin'].filter(Boolean).join(', ')];
+          screen = document.querySelector('#studio-view .studio-frame');
+        if (!back || !line || !who || !kinds || !screen)
+          return ['absent : ' + [!back && 'retour', !line && 'ligne', !who && 'Moodix AI', !screen && 'écran'].filter(Boolean).join(', ')];
         const box = node => node.getBoundingClientRect(), size = node => parseFloat(getComputedStyle(node).fontSize),
-          cut = line.scrollHeight > line.clientHeight + 1, l = box(line), c = box(corner), wrong = [];
+          cut = line.scrollHeight > line.clientHeight + 1, l = box(line), wrong = [];
         if (back.textContent.trim() !== 'Chat' || back.getAttribute('aria-label') !== 'Revenir à la conversation') wrong.push('« ‹ Chat »');
         if (box(back).left < box(kinds).right) wrong.push('« ‹ Chat » sur les types');
         if (Math.abs(size(who) - 10.5) >= 0.05 || getComputedStyle(who).textTransform !== 'uppercase') wrong.push('MOODIX AI en petites capitales');
         if (size(line) !== 15) wrong.push('ses mots en 15 px (lu : ' + size(line) + ')');
-        // (0.6.600) At the top of the screen, never over « Voir la bobine ».
-        if (l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1) wrong.push('sur « Voir la bobine »');
         if (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') !== ${JSON.stringify(summary)} : line.dataset.tip) wrong.push('sa bulle');
         return wrong;
       })()`);

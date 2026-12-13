@@ -339,7 +339,7 @@ test('(0.6.811) the picture of what was looked at follows in every page: in colo
   // The Studio: each click said (the page tells the same one from another), what its screen shows asked each time it
   // changes, and no take said on the screen while the bobine is there.
   assert.match(studio, /function lookAt\(next\) \{\n    regarded = next \? JSON\.parse\(JSON\.stringify\(next\)\) : null;\n    onLooked\(regarded\);\n  \}/);
-  assert.match(studio, /montage\.backChanged\?\.\(\);\n    onScreen\(\);\n  \}/);
+  assert.match(studio, /if \(page\) page\.dataset\.screen = screenOn;\n    onScreen\(\);\n  \}/);
   assert.match(
     studio,
     /showsLook: look =>\n      Boolean\(look\) && \(look\.todo \? bound\?\.id === look\.id : screenOn === 'media' && onStage\(\)\?\.id === look\.id\),/,

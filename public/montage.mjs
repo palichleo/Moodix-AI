@@ -216,9 +216,6 @@ export function setupMontage({
   takeMenu = null,
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `castTake(record, kind)`.
   castTake = null,
-  // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
-  // (« Voir l’image 183 »), or null.
-  backTo: wayBack = () => null,
   // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
   // looked at: `takeActs(record, planId)` gives their column (an element), or null when it has none.
   takeActs = null,
@@ -1742,19 +1739,6 @@ export function setupMontage({
     void asked?.catch?.(() => {});
   }
   /** What the loop, the sound and the full screen say: pressed or not, the words of their tip. */
-  /** (0.6.600) « Voir l’image 183 » at the top right of the screen of the bobine: its words, its icon, or none. */
-  function sayBack() {
-    const back = live.back;
-    if (!back) return;
-    const to = wayBack();
-    back.hidden = !to;
-    if (!to) return;
-    const glyph = { video: 'video', audio: 'wave', object: 'cube' }[to.kind] ?? 'image';
-    if (back.dataset.glyph !== glyph) back.replaceChildren(icon(glyph), node('span', '', to.label));
-    else if (back.lastChild?.textContent !== to.label) back.lastChild.textContent = to.label;
-    back.dataset.glyph = glyph;
-    back.title = to.label;
-  }
   function sayTools() {
     const { loop, mute, full, section } = live.tools ?? {};
     if (!loop) return;
@@ -2535,19 +2519,16 @@ export function setupMontage({
     glow.setAttribute?.('aria-hidden', 'true');
     // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
     frame.append(blank, picture, video, caption, words, end, spare, progress.element, glow);
-    // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left; at the top right of the black frame,
-    // always at the same place, « Voir l’image 183 » (the take looked at last: backTo, the Studio).
-    const tag = node('span', 'montage-frame-tag', 'Bobine'),
-      corner = node('div', 'montage-screen-corner'),
-      back = button('montage-back', '', () => wayBack()?.go?.(), 'image');
-    corner.append(back);
+    // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left. (0.6.895) Nothing at its top right any
+    // more (« Voir l’image 183 »): a type clicked at the left gives the screen of the page back (studio.mjs, leaveBobine).
+    const tag = node('span', 'montage-frame-tag', 'Bobine');
     // (0.6.868, maquette « lecteur V7 ») The same player as under a take looked at: the actions of the take under the
     // head at the right of the media (sayActs), and the fine line of progress at the joint of the screen and its bar,
     // a small mark where two plans meet.
     const acts = node('div', 'studio-bar-acts player-acts'),
       line = playerLine({ node, what: 'la bobine', seek: time => seek(time), home: () => section });
     stage.classList?.add?.('player-stage');
-    stage.append(tag, corner, acts);
+    stage.append(tag, acts);
     // (0.6.841) A take of the Prises carried to the screen and dropped there: shown on it (showTake, what a click on
     // its tile did before: the click opens it in the window of a take now).
     stage.ondragover = event => {
@@ -2622,12 +2603,10 @@ export function setupMontage({
       steps,
       format,
       tools: { loop, mute, full, section },
-      back,
       progress,
       line,
     });
     sayTools();
-    sayBack();
     return section;
   }
   /**
@@ -5497,10 +5476,6 @@ export function setupMontage({
     /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once in the polar picker. */
     setReelShape(format, value) {
       shapeTo(format, value);
-    },
-    /** (0.6.600) The take looked at changed: « Voir l’image 183 » says it, at the top right of the screen. */
-    backChanged() {
-      sayBack();
     },
     /** (0.6.600) A take comes on the screen of the page in its place: the film stops where it is. */
     hush() {

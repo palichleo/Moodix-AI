@@ -1197,8 +1197,6 @@ export function setupStudio({
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
     castTake: (record, kind) => castFromTake(record, kind),
-    // (0.6.600) « Voir l’image 183 » at the top right of the screen of the bobine.
-    backTo: () => bobineBack(),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
     aimed: () => {
@@ -9264,9 +9262,14 @@ export function setupStudio({
     if (locked() || aiWorking) return;
     // (0.6.600, lot 4) Another type: the take of the bobine set here is let go (its type comes back as it was).
     if (bound && id !== bound.kind) dropElement();
-    if (mode === id) return render();
+    if (mode === id) {
+      // (0.6.895) Its type clicked again while the bobine is on the screen: the screen of the page comes back.
+      if (screenOn === 'reel') return leaveBobine();
+      return render();
+    }
     setMode(id);
     release();
+    leaveBobine();
   }
   function setMode(next) {
     // (0.6.254) Another page of the Studio: one try again.
@@ -9285,8 +9288,6 @@ export function setupStudio({
     // lost with a look at Image or Son (it was then shown, and its length sent, as a new video's).
     else if (proposal?.mode === 'video' && proposal.values) extending = proposal.extending ?? null;
     render();
-    // (0.6.874) The way back of the bobine says the page in hand (« Voir la vidéo »).
-    montage.backChanged?.();
   }
   // (0.6.95) What measures the prompt of a proposal once drawn (folded, its arrow only when it is
   // cut), and follows its width; the line of Moodix AI last drawn, let go once its proposal is.
@@ -9912,19 +9913,10 @@ export function setupStudio({
     if (working || !watched) return null;
     return runs.some(item => item.id === watched.id) ? watched : null;
   }
-  /**
-   * (0.6.600) « Voir la bobine », at the top right of the black frame: the bobine on the screen, its lecture under
-   * it. The bobine shows « Voir l’image 183 » there in its turn (bobineBack).
-   */
-  function toReel() {
-    const back = button('studio-to-reel', 'Voir la bobine', () => lookAtBobine(), 'reel');
-    back.title = 'La bobine sur l’écran';
-    return back;
-  }
   /** (0.6.600) The bobine on the screen of the page; what plays on the screen of a take stops. */
   function lookAtBobine() {
-    // (0.6.870) The take left for the bobine: the one the bobine offers to « go back » to. (0.6.874) Null: the screen
-    // was empty, and is given back empty (bobineBack).
+    // (0.6.870) The take left for the bobine: the one a type clicked at the left gives back (leaveBobine). (0.6.874)
+    // Null: the screen was empty, and is given back empty.
     leftFor = screenOn === 'media' ? (onStage()?.id ?? null) : leftFor;
     hushScreen();
     screenOn = 'reel';
@@ -9964,11 +9956,10 @@ export function setupStudio({
       thumb: output.thumbUrl || output.previewUrl || (mediaOf(record) === 'image' ? output.originalUrl : '') || '',
     };
   }
-  /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]), and the way back of the bobine. */
+  /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]). */
   function sayScreen() {
     const page = $('atelier');
     if (page) page.dataset.screen = screenOn;
-    montage.backChanged?.();
     onScreen();
   }
   /** (0.6.600) What plays on the screen of a take, paused: the bobine comes there. */
@@ -9979,23 +9970,26 @@ export function setupStudio({
     element?.viewer?.()?.spin?.(false);
   }
   /**
-   * (0.6.600) What the bobine says at the top right of its screen: the way back to the screen it took the place of,
-   * « Voir l’image 183 »; null while a creation is made (as before).
-   * (0.6.874, his word of 12/12: « ça doit rester sans image si je n'ai pas choisi d'image avant ») Only what was left:
-   * the take that was on the screen, else the screen as it was, empty (« Voir l’image », the page in hand). The
-   * last take of the project came there before (« Voir l’image 3 »), never chosen.
+   * (0.6.895, Léo le 13/12) The screen of the page given back while the bobine is on it, by a type clicked at the left
+   * (Vidéo, Image, Son, 3D): the take that was there when it is of that type, else the screen empty, as it was left
+   * (0.6.874: never the last take of the project, which nobody chose). The bobine comes back by a click on its track.
+   * It was a button at the top right of each screen (« Voir la bobine », « Voir la vidéo 64 »): taken away, a take set
+   * from the bobine stays set (« Après la 64 × ») whichever screen shows.
    */
-  function bobineBack() {
-    if (working) return null;
-    // (A creation of the page made since: the screen shows it now, kept[mode].)
+  function leaveBobine() {
+    if (screenOn !== 'reel') return;
+    // (A take being made: the screen shows it.)
+    if (working) {
+      montage.hush?.();
+      screenOn = 'media';
+      sayScreen();
+      return render();
+    }
     const record =
-        leftFor === undefined ? onStage() : ((leftFor ? runs.find(item => item.id === leftFor) : null) ?? kept[mode] ?? null),
-      take = record?.outputs?.[0]?.take,
-      kind = record ? mediaOf(record) : mode,
-      // (0.6.893, Léo le 13/12 : « il ne revient pas à, il va à ») « Voir la vidéo 64 », no longer « Revenir à… ».
-      words = { video: 'Voir la vidéo', audio: 'Écouter le son', object: 'Voir l’objet' }[kind] ?? 'Voir l’image';
-    if (record && Number.isInteger(take)) return { label: `${words} ${take}`, kind, go: () => watchTake(record) };
-    return { label: words, kind, go: () => backToScreen() };
+      leftFor === undefined ? onStage() : ((leftFor ? runs.find(item => item.id === leftFor) : null) ?? kept[mode] ?? null);
+    // (A sound is made in the mode « sound ».)
+    if (record && ({ audio: 'sound' }[mediaOf(record)] ?? mediaOf(record)) === mode) watchTake(record);
+    else backToScreen();
   }
   /** (0.6.874) The screen of the page as it was left for the bobine, with no take: nothing is put on it. */
   function backToScreen() {
@@ -10628,18 +10622,14 @@ export function setupStudio({
     }
     head.append(step);
     if (explain) head.append(explain.element);
-    // (0.6.600) At the top right of the frame, always at the same place: « Voir la bobine ». (0.6.893) Alone there: the
-    // cube of the maquette of LTX 2.5 is in the window of the camera (cameraBlock).
-    const corner = node('div', 'studio-screen-corner');
-    corner.append(toReel());
-    // (One row at the top of the screen: what Moodix AI understood in the room left at the left of the corner, never
-    // under it.)
+    // (One row at the top of the screen: its tag, then what Moodix AI understood. (0.6.895) Nothing at its right any
+    // more: « Voir la bobine » is gone, the bobine comes on the screen by a click on its track.)
     const top = node('div', 'studio-screen-top');
     // (0.6.868, maquette « lecteur V7 ») « PRISE 65 » at the top left of the player, where the bobine says « BOBINE ·
     // PRISE 65 »: no longer on the picture.
     const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''), staged.tag);
     tag.hidden = !staged.tag;
-    top.append(tag, head, corner);
+    top.append(tag, head);
     preview.append(top, screen);
     maquette.place(screen.querySelector('.studio-frame'));
     // (0.6.600) Under the screen, its bar follows what is looked at: the actions of the take at its left, in icons,
@@ -11381,7 +11371,7 @@ export function setupStudio({
     leaveLook();
     for (const key of Object.keys(kept)) delete kept[key];
     // (0.6.874) Another conversation: its own screen, nothing given back empty; the screen left for the bobine was the
-    // other one's (bobineBack: undefined, the screen of this one as it shows itself).
+    // other one's (leaveBobine: undefined, the screen of this one as it shows itself).
     bare = null;
     leftFor = undefined;
     pinned = null;

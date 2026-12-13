@@ -15777,9 +15777,9 @@ test('(0.6.841) a take to create of the bobine set in the panel: the number of t
 
 /**
  * (0.6.874) The bobine of an empty Studio and its way back: his captures of 12/12. In Image, nothing chosen, the screen
- * empty; « Voir la bobine », then at the top right of the bobine « Voir l’image 3 », the last take of the project
- * (made in another conversation), which a click put on the screen. « Ça doit rester sans image si je n'ai pas choisi
- * d'image avant. »
+ * empty; the bobine on the screen, then the way back put on the screen the last take of the project (made in another
+ * conversation). « Ça doit rester sans image si je n'ai pas choisi d'image avant. » (0.6.895) The way back is a type
+ * clicked at the left: the buttons « Voir la bobine » and « Voir l’image 3 » are gone.
  */
 const emptyReel = {
   schemaVersion: 1, id: 'm1', name: 'Film', format: '2:3', width: 768, height: 1152, fps: 24, plans: [], sounds: [],
@@ -15799,7 +15799,7 @@ const reelRoutes = (stored = emptyReel) =>
               : undefined,
   });
 
-test('(0.6.874) the bobine gives back the screen it was left from, empty when nothing was on it; never a take not chosen', async () => {
+test('(0.6.874) the bobine gives back the screen it was left from, empty when nothing was on it; never a take not chosen; (0.6.895) by a type clicked at the left, no button', async () => {
   const image = { id: 'i', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true },
     video = { id: 'v', name: 'Clip', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
     // The last take of the project, in another conversation: never chosen in this one.
@@ -15810,39 +15810,42 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     const { body, page: view } = studio,
       // (Drawn again when the takes are read again: asked each time.)
       desk = () => studio.studio.bobine().desk();
-    await until(() => desk().find('montage-back').length === 1);
-    const back = () => desk().find('montage-back')[0],
-      said = () => (back().hidden ? null : back().children.at(-1)?.textContent),
-      toReel = () => body.find('studio-to-reel')[0].onclick(),
+    await until(() => desk().find('montage-stage').length === 1);
+    // (The bobine comes on the screen by a click on its track: what that click calls.)
+    const toReel = () => studio.studio.lookAtBobine(),
       empty = () => body.find('studio-frame-result').length === 0 && studio.studio.screenTake() === null;
     studio.mode('image');
     assert.ok(empty(), 'an empty screen in Image');
     toReel();
-    assert.deepEqual([view.atelier.dataset.screen, said(), back().dataset.glyph], ['reel', 'Voir l’image', 'image']);
-    back().onclick();
+    assert.equal(view.atelier.dataset.screen, 'reel');
+    // No button on either screen any more.
+    assert.deepEqual([desk().find('montage-back'), body.find('studio-to-reel'), body.find('studio-screen-corner')], [[], [], []]);
+    // Its type clicked again at the left: the empty screen given back, no take put on it.
+    studio.mode('image');
     assert.equal(view.atelier.dataset.screen, 'media');
     assert.ok(empty(), 'the empty screen given back, no take put on it');
-    // Another page in hand on the bobine: its own words, without a number.
+    // Another type clicked while the bobine is on the screen: its own page, its screen empty.
     toReel();
     studio.mode('video');
-    assert.equal(said(), 'Voir la vidéo');
+    assert.deepEqual([view.atelier.dataset.screen, empty()], ['media', true]);
+    // Image again from the bobine: its screen given back empty.
+    toReel();
     studio.mode('image');
-    assert.equal(said(), 'Voir l’image');
-    back().onclick();
+    assert.deepEqual([view.atelier.dataset.screen, empty()], ['media', true]);
     // A take of this conversation listed meanwhile (the bobine made it, the list was read again): the screen given back
     // empty stays so; it was the last of the page before.
     runs.unshift({ ...elsewhere, id: 'p4', conversationId: 'c1', outputs: [{ take: 4, originalUrl: '/media/p4', thumbUrl: '/thumb/p4' }] });
     await studio.studio.open();
     assert.ok(empty(), 'no take came by itself on the screen given back empty');
-    // A take chosen (carried from the Prises to the screen): the bobine offers to come back to it, and does.
+    // A take chosen (carried from the Prises to the screen): left for the bobine, its type gives it back.
     const carried = priseOf(studio, 'p3');
     carried.ondragstart({ dataTransfer: { setData() {} } });
     desk().find('montage-stage')[0].ondrop({ preventDefault() {} });
     carried.ondragend();
     assert.deepEqual(studio.studio.screenTake(), { take: 3, media: 'image' });
     toReel();
-    assert.equal(said(), 'Voir l’image 3');
-    back().onclick();
+    assert.equal(view.atelier.dataset.screen, 'reel');
+    studio.mode('image');
     assert.deepEqual([view.atelier.dataset.screen, studio.studio.screenTake()], ['media', { take: 3, media: 'image' }]);
   } finally {
     studio.restore();
