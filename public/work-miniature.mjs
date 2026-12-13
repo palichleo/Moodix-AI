@@ -612,7 +612,7 @@ export function setupMiniature({
     shown = visible && Boolean(work) && !alone;
     root.hidden = !visible;
     flux?.visible(shown);
-    if (!visible) return;
+    if (!visible) return sayPlace();
     const inFoot = where !== 'corner';
     root.classList.toggle('is-foot', inFoot);
     if (inFoot && root.parentNode !== where) {
@@ -620,6 +620,21 @@ export function setupMiniature({
       where.prepend?.(root);
     } else if (!inFoot && corner && root.parentNode !== corner) corner.append(root);
     paint();
+    sayPlace();
+  }
+  /**
+   * (0.6.900) Where it stands, said on the body of the page for what scrolls under it (moodix.css): « corner » at the
+   * bottom right, « raised » as its pill over the input of the chat; nothing while it is hidden or in the foot of the
+   * Paramètres. The sheets read it there by `body:has(> .work-mini…)`: whatever was shown or hidden beside it (a
+   * bubble of help) then had the style of the whole page computed again.
+   */
+  function sayPlace() {
+    const body = page?.body;
+    if (!body?.dataset) return;
+    const here = !root.hidden && root.parentNode === body,
+      said = [here && !root.classList.contains('is-foot') ? 'corner' : '', here && root.classList.contains('is-raised') ? 'raised' : ''].filter(Boolean).join(' ');
+    if (said) body.dataset.workMini = said;
+    else delete body.dataset.workMini;
   }
   /** Another name for the conversation (the model named it, the user renamed it). */
   function rename(text) {

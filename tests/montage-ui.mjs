@@ -578,10 +578,16 @@ test('a take is stretched by its edges and moved by dragging it; a change leaves
   f.press(grips()[1], 500);
   f.pointer.move(499);
   assert.equal(plan(0).to, 5);
-  assert.equal(f.root.dataset.held, undefined);
+  assert.equal(f.get('montage-timeline')[0].dataset.held, undefined);
   f.pointer.move(400);
   assert.deepEqual([plan(0).to, places()], [4, [[at(0), wide(4)], [at(4), wide(3)]]]);
-  assert.equal(f.root.dataset.held, 'trim', 'said to the desk while it lasts: one cursor everywhere');
+  // (0.6.904) Said while it lasts, for one cursor everywhere, to the timeline (drawn again meanwhile) and to the screen;
+  // not to the desk nor to the Prises (the style of every take of the project was computed again as each gesture began
+  // and ended).
+  assert.deepEqual(
+    [f.root, ...['montage-timeline', 'montage-screen', 'montage-takes'].map(name => f.get(name)[0])].map(part => part.dataset.held),
+    [undefined, 'trim', 'trim', undefined],
+  );
   // The take in hand is the one chosen; its bar waits for the hand to let go.
   assert.deepEqual([f.ui.state().chosen, f.get('montage-pop').length], [plan(0).id, 0]);
   // Never beyond the take itself, whatever the pointer does; let go, nothing listens any more.
@@ -589,7 +595,8 @@ test('a take is stretched by its edges and moved by dragging it; a change leaves
   assert.equal(plan(0).to, 5);
   f.pointer.move(380);
   f.pointer.up();
-  assert.deepEqual([plan(0).to, f.pointer.held(), f.root.dataset.held, f.get('montage-pop').length], [3.8, 0, undefined, 1]);
+  assert.deepEqual([plan(0).to, f.pointer.held(), f.get('montage-pop').length], [3.8, 0, 1]);
+  assert.deepEqual(['montage-timeline', 'montage-screen'].map(name => f.get(name)[0].dataset.held), [undefined, undefined]);
   // The start of the second take: its edge follows the pointer while it is cut, the take before it
   // stays; let go, it touches the take before it again (it touched it).
   f.press(grips()[2], 380);
@@ -623,7 +630,7 @@ test('a take is stretched by its edges and moved by dragging it; a change leaves
   // (0.6.149) Dragged into the void after the other: there, a hole before it; back over the other, before it.
   f.press(f.plans()[0], 100);
   f.pointer.move(520);
-  assert.deepEqual([plan(0).id, plan(1).id, plan(1).at, f.ui.state().chosen, f.root.dataset.held], [second, first, 4.2, first, 'move']);
+  assert.deepEqual([plan(0).id, plan(1).id, plan(1).at, f.ui.state().chosen, f.get('montage-timeline')[0].dataset.held], [second, first, 4.2, first, 'move']);
   f.pointer.move(60);
   assert.deepEqual([plan(0).id, plan(1).id, plan(1).at], [first, second, 3.8]);
   f.pointer.up();
@@ -1219,7 +1226,7 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
     f.pointer.move(to);
   };
   draw(255, 265);
-  assert.deepEqual([f.ui.state().drawing, f.root.dataset.held], [{ from: 5, to: 5.3 }, 'draw']);
+  assert.deepEqual([f.ui.state().drawing, f.get('montage-timeline')[0].dataset.held], [{ from: 5, to: 5.3 }, 'draw']);
   assert.deepEqual([shade().hidden, shade().dataset.drawn, find(shade(), 'bobine-ghost-length')[0].textContent], [false, 'true', '00.30 s']);
   // (Pulled beyond the take after the hole, it stops at it.)
   f.pointer.move(900);
@@ -1228,7 +1235,7 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   f.pointer.move(265);
   f.pointer.up();
   assert.deepEqual(plans(), [[0, 5, false], [5, 1, true], [6.5, 5, true]]);
-  assert.deepEqual([f.ui.state().drawing, f.root.dataset.held], [null, undefined]);
+  assert.deepEqual([f.ui.state().drawing, f.get('montage-timeline')[0].dataset.held], [null, undefined]);
   // (The click the browser sends after drawing chooses nothing more: the take drawn is chosen.)
   f.lanes()[0].onclick({ clientX: 900, target: f.lanes()[0] });
   assert.equal(f.ui.state().chosen, f.ui.state().montage.plans[1].id);

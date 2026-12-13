@@ -299,8 +299,10 @@ export function setupMontage({
   // from the conversation (`ui.arrange`), no field of the fil any more.
   arrange = null,
   // (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head, a CSS
-  // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen).
-  light = color => page?.document?.documentElement?.style?.setProperty?.('--bobine-light', color),
+  // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen). (0.6.902) Said to the layer that
+  // draws it: said to the root of the page, every element of the page inherited it, and the style of all of them was
+  // computed again at each take that came under the head.
+  light = color => page?.document?.querySelector?.('.room-reel')?.style?.setProperty?.('--bobine-light', color),
   // (0.6.459, Bobine Pro, B01) The film of a take, at the address its output gives (`filmUrl`, server.mjs filmOf): the
   // loudness of its sound, twelve values a second, and the strip of its pictures. `takeFilm(url)` gives { rate, sound,
   // levels, frames, stripUrl }, or throws why not.
@@ -364,6 +366,8 @@ export function setupMontage({
     // the pointer with the length of the film), where the takes were (a start that is cut follows
     // the pointer, the others wait), and the click that ends a drag, which chooses nothing.
     held = null,
+    // (0.6.904) What is being done meanwhile (« move », « trim », « draw »), said to the parts of the desk (hold).
+    gesture = null,
     ghost = null,
     slid = false,
     // (0.6.143) While the end of a video is pulled beyond its take: its continuation, { id, at, seconds }.
@@ -3883,6 +3887,8 @@ export function setupMontage({
     section.setAttribute('aria-label', 'Timeline de la bobine');
     // (It takes the keys when it is pressed: the space bar reads the film.)
     section.tabIndex = -1;
+    // (0.6.904) Drawn again under a gesture: it keeps its cursor (hold).
+    if (gesture) section.dataset.held = gesture;
     live.bar = live.making = live.pop = live.drop = null;
     // (0.6.169) Drawn again under a take carried: where it goes is shown again at the next move.
     landing = '';
@@ -4681,7 +4687,7 @@ export function setupMontage({
    * Follows the pointer pressed on `lane` (0.6.138): `move(far, time, perPixel)` as it goes, `far` how
    * far it went and `time` where it is, both in seconds of the film at the scale the timeline had when
    * it was pressed (`perPixel` seconds a pixel); `done()` once it is let go. `kind`: what is being done
-   * (« move », « trim »), said to the desk while it lasts. A press that does not move (`slack` pixels) is a click:
+   * (« move », « trim »), said to the parts of the desk while it lasts (hold). A press that does not move (`slack` pixels) is a click:
    * nothing is called.
    */
   function follow(event, lane, { move, done = () => {}, slack = 4, kind = 'move' }) {
@@ -4697,10 +4703,11 @@ export function setupMontage({
         held = span();
         // (0.6.154) Its moves: one step of « Annuler ».
         dragging = {};
-        // (Said to the desk: one cursor everywhere while it lasts, moodix.css.)
-        if (kind) root.dataset.held = kind;
+        if (kind) hold(kind);
       }
       moved = true;
+      // (0.6.904) The Prises are told once the pointer is over them (hold).
+      if (kind && parts?.takes?.dataset && parts.takes.dataset.held !== kind && parts.takes.contains?.(now.target)) parts.takes.dataset.held = kind;
       move(far * scale, Math.max(0, (now.clientX - box.left) * scale), scale);
     };
     const heard = [
@@ -4713,7 +4720,7 @@ export function setupMontage({
       for (const [type, listener] of heard) page.removeEventListener(type, listener);
       if (!moved) return;
       held = ghost = dragging = null;
-      delete root.dataset.held;
+      hold(null);
       // The click the browser sends after a drag chooses nothing; without one (let go elsewhere), forgotten at once.
       slid = true;
       timers.set(() => (slid = false), 0);
@@ -4722,6 +4729,22 @@ export function setupMontage({
     }
     for (const [type, listener] of heard) page.addEventListener(type, listener);
     letGo = onUp;
+  }
+  /**
+   * (0.6.904) The gesture under way (« move », « trim », « draw »; null once it is over), said for the one cursor
+   * everywhere while it lasts (moodix.css) to the screen and to the timeline of the desk (drawn again meanwhile, the
+   * timeline says it of itself), and to the Prises only once the pointer is over them (follow). It was said to the
+   * desk for all it holds: the style of every take of the project was computed again as each gesture began and ended
+   * (15 700 elements and 82 ms with 400 takes: the take one draws started late). Not said to the desk at all any
+   * more: an attribute a rule reads with `*` has everything under whatever carries it styled again.
+   */
+  function hold(kind) {
+    gesture = kind;
+    for (const part of [parts?.screen, parts?.timeline, ...(kind ? [] : [parts?.takes])]) {
+      if (!part?.dataset) continue;
+      if (kind) part.dataset.held = kind;
+      else delete part.dataset.held;
+    }
   }
 
   function draw({ reshaped = false } = {}) {
@@ -4801,7 +4824,7 @@ export function setupMontage({
    * reduced), the page not measured for nothing.
    */
   function placesNow() {
-    if (['trim', 'draw'].includes(root?.dataset?.held)) return null;
+    if (['trim', 'draw'].includes(gesture)) return null;
     if (page?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches || page?.document?.documentElement?.dataset?.motion === 'fige') return null;
     const places = new Map();
     for (const [id, elements] of live.pieces ?? [])

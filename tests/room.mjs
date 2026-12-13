@@ -136,7 +136,7 @@ test('the grain stops during a generation, behind a window, out of sight, when a
   assert.ok(
     css.includes(
       ":root[data-motion='fige'] .room-grain,\n:root[data-page-hidden='true'] .room-grain,\n" +
-        ":root[data-generating='true'] .room-grain,\nbody:has(dialog[open]) .room-grain {\n  animation-play-state: paused;\n}",
+        ":root[data-generating='true'] .room-grain,\nbody :where(.room):has(~ dialog[open]) .room-grain {\n  animation-play-state: paused;\n}",
     ),
   );
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n {2}\.room-grain \{\n {4}animation: none;\n {2}\}\n\}/);

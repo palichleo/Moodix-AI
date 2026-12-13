@@ -7846,7 +7846,17 @@ function unsendChat() {
   $('chat-panel').style.removeProperty('--chat-lift');
 }
 state.onChatSent = chatSent;
-
+// (0.6.900) A window open over the page (the Paramètres, a question; not the window of a take), said on the body: the
+// small window of the chat dims behind it (moodix.css). The sheets read it by `body:has(dialog:modal…)`, and whatever
+// changed in the page then had the style of all of it computed again (16 000 elements, 95 ms, with 400 takes).
+if (typeof MutationObserver === 'function') {
+  const dialogs = [...document.querySelectorAll('dialog')],
+    watcher = new MutationObserver(() => {
+      if (dialogs.some(dialog => dialog.id !== 'original-dialog' && dialog.matches(':modal'))) document.body.dataset.behind = 'window';
+      else delete document.body.dataset.behind;
+    });
+  for (const dialog of dialogs) watcher.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+}
 
 $('chat-scrim').onclick = () => void closeChat({ refocus: true });
 $('studio-open').onclick = () => clickStudio();

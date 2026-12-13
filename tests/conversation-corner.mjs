@@ -503,7 +503,7 @@ test('(0.6.841, Léo le 05/12) the small window follows: to the Archives, over t
   assert.match(css, /#original-dialog :focus-visible:where\(:not\(#chat-panel \*\)\) \{/);
   assert.match(media, /own = event\.target\?\.closest\?\.\('\.media-wave, \.object-viewer, #chat-panel'\);/);
   // Behind another window (the settings), it steps back with the page, as before.
-  assert.match(css, /body\[data-chat='open'\]:has\(dialog:modal:not\(#original-dialog\)\) #chat-panel#chat-panel \{\n  filter: blur\(8px\);/);
+  assert.match(css, /body\[data-chat='open'\]\[data-behind='window'\] #chat-panel#chat-panel \{\n  filter: blur\(8px\);/);
   // A take shown in the window of a media is looked at from any page (it was in the Archives alone), on the screen
   // while that window shows it.
   assert.doesNotMatch(app, /onShown: \(record, index\) => \{\n    if \(state\.view !== 'library'\) return;/);

@@ -75,13 +75,13 @@ test('« Scope »: one radius, no blur, one matter taken from the room', async (
   assert.match(css, /body\n {2}\*:not\(\n {4}:is\(\.room, \.room-dither, \.grain-preview, \[class\*='globe'\], \[class\*='orbit'\], \[class\*='-ring'\], \.llm-radio, \.studio-loupe\),/);
   assert.match(css, /body \*:not\(\.room, \.room \*\) \{\n {2}-webkit-backdrop-filter: none !important;\n {2}backdrop-filter: none !important;\n\}/);
   // Behind a window the page dims: a blur or a scale on it would also move what the bar borrows from it.
-  assert.match(css, /:root body:has\(dialog:modal\) :is\(#top, \.workspace\),[^{]*\{\n {2}filter: none !important;\n {2}transform: none !important;\n {2}opacity: 0\.28 !important;\n\}/);
+  assert.match(css, /:root body :is\(#top, \.workspace\):has\(~ dialog:modal\),[^{]*\{\n {2}filter: none !important;\n {2}transform: none !important;\n {2}opacity: 0\.28 !important;\n\}/);
   // The grain never goes on a picture: it is not touched. The lights of the room are only kept on where the page put
   // them out (the bobine on the screen, the Archives: « le fond disparaît, c'est un bug », 12/12), never redrawn.
   assert.doesNotMatch(css, /\.room-(grain|dither)\b[^,{]*\{/);
   assert.match(
     css,
-    /:root:not\(\[data-lighting='irisee'\]\) body\[data-view='studio'\]:has\(#atelier\[data-screen='reel'\]\) :is\(\.room-veil, \.room-glow\),\n:root\[data-lighting='irisee'\] body\[data-view='studio'\]:has\(#atelier\[data-screen='reel'\]\) \.room-iris,\n:root:not\(\[data-lighting='irisee'\]\) body\[data-view='library'\] :is\(\.room-veil, \.room-glow\),\n:root\[data-lighting='irisee'\] body\[data-view='library'\] \.room-iris,\n:root\[data-light='plusieurs'\]:not\(\[data-lighting='irisee'\]\) body\[data-view='library'\] \.room-halos,\n:root body\[data-view='library'\] \.room-vignette \{\n {2}display: block !important;\n\}\n:root body\[data-view='library'\] \.room-archives \{\n {2}display: none !important;\n\}/,
+    /:root:not\(\[data-lighting='irisee'\]\) body\[data-view='studio'\] :where\(\.room\):has\(~ :where\(\.workspace\) > #atelier\[data-screen='reel'\]\) :is\(\.room-veil, \.room-glow\),\n:root\[data-lighting='irisee'\] body\[data-view='studio'\] :where\(\.room\):has\(~ :where\(\.workspace\) > #atelier\[data-screen='reel'\]\) \.room-iris,\n:root:not\(\[data-lighting='irisee'\]\) body\[data-view='library'\] :is\(\.room-veil, \.room-glow\),\n:root\[data-lighting='irisee'\] body\[data-view='library'\] \.room-iris,\n:root\[data-light='plusieurs'\]:not\(\[data-lighting='irisee'\]\) body\[data-view='library'\] \.room-halos,\n:root body\[data-view='library'\] \.room-vignette \{\n {2}display: block !important;\n\}\n:root body\[data-view='library'\] \.room-archives \{\n {2}display: none !important;\n\}/,
   );
 });
 
