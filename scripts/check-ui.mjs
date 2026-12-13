@@ -954,6 +954,8 @@ const chrome = spawn(
 const problems = [];
 let socket,
   step = 'chargement';
+// (0.6.890) The loadings Windows refused for want of room (see `Log.entryAdded`).
+let refused = 0;
 async function finish(code) {
   socket?.close();
   chrome.kill();
@@ -1072,8 +1074,14 @@ try {
       problems.push([step, 'exception', message.params.exceptionDetails.exception?.description?.split('\n')[0] ?? message.params.exceptionDetails.text]);
     else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error')
       problems.push([step, 'console', message.params.args.map(arg => arg.value ?? arg.description).join(' ').slice(0, 300)]);
-    else if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error')
-      problems.push([step, 'chargement', (message.params.entry.text + ' ' + (message.params.entry.url ?? '')).slice(0, 300)]);
+    else if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') {
+      // (0.6.890) « ERR_NO_BUFFER_SPACE »: Windows had no room for one more connection of this browser (several
+      // hundred thumbnails asked at once, a check run just after another). Not an answer of Moodix: counted and said
+      // at the end, never a failure. Every other loading that fails still is one, and a step whose picture is missing
+      // still fails by what it measures.
+      if (/net::ERR_NO_BUFFER_SPACE\b/.test(message.params.entry.text)) refused++;
+      else problems.push([step, 'chargement', (message.params.entry.text + ' ' + (message.params.entry.url ?? '')).slice(0, 300)]);
+    }
     else if (message.method === 'Fetch.requestPaused') void paused(message.params);
   };
   /**
@@ -10803,6 +10811,8 @@ try {
   await startScene();
   await firstLaunchKept();
   console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
+  if (refused)
+    console.log(`  (${refused} chargement${refused > 1 ? 's' : ''} refusé${refused > 1 ? 's' : ''} par Windows faute de place, ERR_NO_BUFFER_SPACE : ignoré${refused > 1 ? 's' : ''}.)`);
   if (PERF) {
     // One line a step for whoever reads the numbers (a file, a chart), then the slow ones in words.
     console.log('FLUIDITE ' + JSON.stringify(costs));
