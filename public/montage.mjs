@@ -299,8 +299,10 @@ export function setupMontage({
   // from the conversation (`ui.arrange`), no field of the fil any more.
   arrange = null,
   // (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head, a CSS
-  // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen).
-  light = color => page?.document?.documentElement?.style?.setProperty?.('--bobine-light', color),
+  // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen). (0.6.902) Said to the layer that
+  // draws it: said to the root of the page, every element of the page inherited it, and the style of all of them was
+  // computed again at each take that came under the head.
+  light = color => page?.document?.querySelector?.('.room-reel')?.style?.setProperty?.('--bobine-light', color),
   // (0.6.459, Bobine Pro, B01) The film of a take, at the address its output gives (`filmUrl`, server.mjs filmOf): the
   // loudness of its sound, twelve values a second, and the strip of its pictures. `takeFilm(url)` gives { rate, sound,
   // levels, frames, stripUrl }, or throws why not.
