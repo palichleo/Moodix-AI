@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GROUPS, licenseSentence, lineOf, linesOf, progressShare, progressText, sizeText, speedOf, versionData } from '../public/models-page.mjs';
+import { licenseSentence, lineOf, linesOf, progressShare, progressText, sizeText, speedOf, versionData } from '../public/models-page.mjs';
 import { preparationBytes } from '../lib/python-environment.mjs';
 
 const GIB = 1024 ** 3;
@@ -10,17 +10,6 @@ const record = (id, more = {}) => ({ id, name: id, pipeline: 'ltx25', mediaType:
 const model = (...workflows) => ({ name: 'LTX 2.5', does: 'Vidéos et prolongations.', group: 'video', order: 1, workflows });
 const offer = (bytes, more = {}) => ({ files: [], bytes, left: bytes, complete: true, ...more });
 const idle = { offers: {}, job: { state: 'idle' } };
-
-// (0.6.555) Five: « Objet 3D » (TRELLIS) after Son.
-test('the page « Modèles » has four groups, in its order (0.6.119)', () => {
-  assert.deepEqual(GROUPS, [
-    ['image', 'Image'],
-    ['video', 'Vidéo'],
-    ['audio', 'Son'],
-    ['object', 'Objet 3D'],
-    ['retouch', 'Retouches'],
-  ]);
-});
 
 test('a line says the version its model uses; what is in its way decides the rest, the first thing first', () => {
   const versions = [

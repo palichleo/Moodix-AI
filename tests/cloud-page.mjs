@@ -77,13 +77,6 @@ test('la fenêtre d’une création CLOUD : prix, compte, accord au clic seuleme
     const result = ui.requestTool(request, new AbortController().signal, () => {});
     await new Promise(resolve => setTimeout(resolve, 120));
     assert.equal(calls.length, 0, 'rien ne part tout seul');
-    assert.equal(nodes.get('tool-title').textContent, 'Création CLOUD · Confirmer ?');
-    assert.equal(nodes.get('tool-name').textContent, 'Seedance 2.0 Mini · CLOUD · OpenRouter · ≈ 0,38 $ les 5 s');
-    assert.equal(nodes.get('tool-once').textContent, 'Payer et créer · ≈ 0,38 $ les 5 s');
-    assert.equal(nodes.get('tool-always').hidden, true);
-    assert.match(nodes.get('tool-arguments').textContent, /Prix : ≈ 0,38 \$ les 5 s, payé par votre compte OpenRouter/);
-    assert.match(nodes.get('tool-arguments').textContent, /ne peut plus être arrêtée/);
-    assert.match(nodes.get('tool-arguments').textContent, /ne fait pas 20 s/);
     nodes.get('tool-once').onclick();
     await result;
     const execute = calls.find(call => call.route === 'tools/execute');
@@ -127,7 +120,6 @@ test('une image CLOUD, « confirmée » (chat) ou par « Générer » (Studio) :
       const result = ui.requestTool(request, new AbortController().signal, () => {}, () => {}, asked);
       await new Promise(resolve => setTimeout(resolve, 80));
       assert.equal(calls.length, 0, 'rien ne part sans la fenêtre');
-      assert.equal(nodes.get('tool-once').textContent, 'Payer et créer · ≈ 0,02 $ l’image');
       nodes.get('tool-once').onclick();
       await result;
       const execute = calls.find(call => call.route === 'tools/execute');

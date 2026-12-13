@@ -547,11 +547,6 @@ export function shownSeconds(seconds) {
   const total = Math.round(whole);
   return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
 }
-/** A time of the film as its clock shows it: « 00:06 ». */
-export function clock(seconds) {
-  const whole = Math.max(0, Math.floor(seconds));
-  return String(Math.floor(whole / 60)).padStart(2, '0') + ':' + String(whole % 60).padStart(2, '0');
-}
 /**
  * « 06.04 », « 1:02.50 »: the instants and lengths of the page, in mono (maquette 70). (0.6.345) Written here,
  * with the bobine, for the server to name a plan by its instants as the page does (lib/montages.mjs `planName`).

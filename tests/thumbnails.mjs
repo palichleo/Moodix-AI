@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Thumbnails } from '../lib/thumbnails.mjs';
 import { createApplication } from '../server.mjs';
 import { Gallery } from '../lib/gallery.mjs';
-import { blank, healThumbnail, keepThumbnail } from '../public/thumbnails.mjs';
+import { blank, healThumbnail, thumbnailOf } from '../public/thumbnails.mjs';
 
 const conversation = 'a1111111-1111-4111-8111-111111111111',
   other = 'b2222222-2222-4222-8222-222222222222',
@@ -222,18 +222,21 @@ test('nothing drawn, or black, is not a picture', () => {
 });
 
 test('no thumbnail is kept from a hidden page, nor from a black frame: the next display tries again', async t => {
-  const where = { conversationId: conversation, runId: 'd4444444-4444-4444-8444-444444444444', index: 0 },
+  const record = { provider: 'native', conversationId: conversation, id: 'd4444444-4444-4444-8444-444444444444', outputs: [{}] },
     frame = light => ({ videoWidth: 640, videoHeight: 360, light });
   const { sent, api } = browser(t, { hidden: true });
-  assert.equal(await keepThumbnail(api, where, frame(180)), null);
-  assert.deepEqual(sent, []);
+  await thumbnailOf(api, record, 0, frame(180));
+  assert.deepEqual([record.outputs[0].thumbUrl, sent], [undefined, []]);
   globalThis.document.visibilityState = 'visible';
-  assert.equal(await keepThumbnail(api, where, frame(0)), null);
-  assert.deepEqual(sent, [], 'a black frame is not sent');
-  assert.equal(await keepThumbnail(api, where, frame(180)), '/media/thumbs/new');
+  await thumbnailOf(api, record, 0, frame(0));
+  assert.deepEqual([record.outputs[0].thumbUrl, sent], [undefined, []], 'a black frame is not sent');
+  await thumbnailOf(api, record, 0, frame(180));
+  assert.equal(record.outputs[0].thumbUrl, '/media/thumbs/new');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1]['X-Replace'], undefined);
-  assert.equal(await keepThumbnail(api, where, frame(180)), null, 'once');
+  // Once from this page: the same output read again without its thumbnail is not sent a second time.
+  await thumbnailOf(api, { ...record, outputs: [{}] }, 0, frame(180));
+  assert.equal(sent.length, 1, 'once');
 });
 
 test('the black thumbnail of a clip is made again from the clip, sent in its place and shown', async t => {
@@ -379,8 +382,9 @@ test('(0.6.598) the colors of a picture are the means of its quarters; a gradien
 
 test('(0.6.598) a thumbnail is sent with its colors (X-Colors)', async t => {
   const { sent, api } = browser(t),
-    where = { conversationId: conversation, runId: 'a8888888-8888-4888-8888-888888888888', index: 0 };
-  assert.equal(await keepThumbnail(api, where, { videoWidth: 640, videoHeight: 360, light: 180 }), '/media/thumbs/new');
+    record = { provider: 'native', conversationId: conversation, id: 'a8888888-8888-4888-8888-888888888888', outputs: [{}] };
+  await thumbnailOf(api, record, 0, { videoWidth: 640, videoHeight: 360, light: 180 });
+  assert.equal(record.outputs[0].thumbUrl, '/media/thumbs/new');
   assert.equal(sent[0][1]['X-Colors'], '#b4b4b4,#b4b4b4,#b4b4b4,#b4b4b4');
 });
 

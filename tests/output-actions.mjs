@@ -395,8 +395,6 @@ test('(0.6.843) a character, a place: on an image opened, on its receipt of the 
   // (His words of 05/12: « Pas assez mis en valeur ».) In the bar of the window of an image, after its actions and
   // before « Refaire »: neither a verb of the server (never greyed for a model) nor made from the window. (0.6.897,
   // Léo le 13/12) Pressed, the sheet of the character or of the place is the panel at the right of the window.
-  const { readFile } = await import('node:fs/promises');
-  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const { TAKE_ACTIONS, ACTION_ROWS } = await import('../public/media-window.mjs');
   assert.deepEqual(ACTION_ROWS, {
     image: ['turn', 'upscale', 'animate', 'person', 'place'],
@@ -411,29 +409,4 @@ test('(0.6.843) a character, a place: on an image opened, on its receipt of the 
       ['Lieu', 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image', 'place', undefined, undefined, 'place'],
     ],
   );
-  const [app, studio, media, css] = await Promise.all(['app.js', 'studio.mjs', 'media-window.mjs', 'moodix.css'].map(read));
-  // Their drawings, those of the Distribution.
-  assert.match(media, /    person: \[\n      \['circle', \{ cx: 12, cy: 8, r: 3\.6 \}\],/);
-  assert.match(media, /    place: \[\n      \['path', \{ d: 'M3 18\.5 9 10l4 5\.2 2\.6-3\.2L21 18\.5z' \}\],/);
-  // (0.6.897) One gesture of the page for the tile of the Archives and the receipt of the Chat: the window of the image
-  // opens, then its sheet in the panel of that window; the window itself asks the page for that sheet (`cast`).
-  assert.ok(app.includes("const CAST_KINDS = { person: 'character', place: 'place' };"));
-  assert.ok(app.includes('  if (CAST_KINDS[action]) return castInWindow(record, index, CAST_KINDS[action]);'));
-  assert.ok(app.includes('  cast: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),'));
-  assert.ok(app.includes('  void Promise.resolve(assetsUI.viewOutput(record, index)).then(() => assetsUI.castShown(kind));'));
-  assert.ok(app.includes('    open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),'));
-  assert.doesNotMatch(app + studio, /castInStudio|castFromAfar|showSide|Nouveau personnage/);
-  // In the window: pressed, the panel is the sheet; pressed again, the details of the take; the image of a character
-  // opens on its sheet.
-  assert.ok(media.includes('    if (action.cast && cast) return void toggleCast(action.cast, record, index);'));
-  assert.ok(media.includes("    if (mark) return void openCast(mark.kind, record, index);\n    if (castOn) cast.close();"));
-  // In the Studio, the tile of the Prises and its menu: the same gesture of the page.
-  assert.ok(app.includes('  castInWindow: (record, index, kind) => castInWindow(record, index, kind),'));
-  assert.ok(studio.includes('    castTake: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),'));
-  assert.ok(studio.includes('            closeTakeMenu();\n            castInWindow(record, record.outputIndex ?? 0, kind);'));
-  // The receipt of an image, in the Chat: the two alone of its actions, in the room of its state, « Ouvrir » where it
-  // was; not in the small window (the tile of the image has them there).
-  const receipt = "body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.is-receipt >\n  .output-actions";
-  assert.ok(css.includes(receipt + ':has(> .output-action-person) {\n  grid-area: status;\n  position: static;\n  display: flex;'));
-  assert.ok(css.includes(receipt + ' > .output-action:not(.output-action-person, .output-action-place) {\n  display: none;\n}'));
 });

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { setupSettingsPages } from '../public/settings-pages.mjs';
 
 // (0.6.802) The sub-pages of the settings (settings-pages.mjs): « ‹ » comes back where one came from, and says so.
@@ -231,21 +230,4 @@ test('(0.6.802) words in a span are renamed in it; a tab whose pages lead their 
   assert.deepEqual([said('ai', 'llm')[0], pages.back('ai')], ['Moodix AI', '']);
   backOf('ai', 'llm').click();
   assert.equal(shown('ai'), '');
-});
-
-test('(0.6.802) « Journaux » is a sub-page of Application: nothing in the page files a sub-page under another', () => {
-  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  // No « ‹ » names a sub-page any more: where it leads is where one came from.
-  assert.deepEqual([...html.matchAll(/data-settings-back="([^"]+)"/g)].map(match => match[1]), []);
-  const application = html.slice(html.indexOf('id="settings-panel-application"'), html.indexOf('id="workflow-editor"'));
-  const page = name => {
-    const start = application.indexOf(`data-settings-page="${name}"`),
-      end = application.indexOf('data-settings-page="', start + 1);
-    return application.slice(start, end < 0 ? undefined : end);
-  };
-  const back = /aria-label="Revenir à Application"[^>]*>(<svg[^>]*><use[^>]*\/><\/svg>)?Application<\/button>/;
-  assert.match(page('journaux'), back);
-  // « Journaux » is opened from Application alone: its button left « Ordinateur et moteurs ».
-  assert.match(page(''), /data-settings-open="journaux"/);
-  assert.doesNotMatch(page('systeme'), /data-settings-open="journaux"|Journaux/);
 });

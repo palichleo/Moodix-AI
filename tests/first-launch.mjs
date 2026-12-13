@@ -45,8 +45,6 @@ test('(0.6.601) removing the selected model never reopens a completed first laun
     assert.equal(dataset.setup, 'open');
     assert.equal(calls.at(-1)[1].resume, setup === 'open');
   }
-  // « Commencer »: the page of every day, even without a model yet.
-  assert.match(app, /onDone: \(\) => \{\r?\n {6}state\.setup = 'done';\r?\n {6}state\.setupOpen = false;/);
 });
 
 // (0.6.591) The first launch, a page of its own (claude_design/premier-lancement): Modèle → Dossier → Installation →

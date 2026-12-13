@@ -249,23 +249,6 @@ test('une durée hors des bornes du défaut choisi : ramenée à la plus proche,
   assert.match(routed.notes.join(' '), /^Durée : 3 s → 5,\d+ s, la plus proche que pi H3 permet\./);
 });
 
-test('le serveur le fait dans le Chat, après le retrait d’une vidéo non nommée, avant le routage', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  const spaced = text => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'));
-  assert.match(
-    server,
-    spaced(
-      'body.inStudio !== true && /"workflow"/.test(calls[0].function.arguments) && ' +
-        'Object.keys((await director.choices.read()).defaults).length ) ' +
-        'calls[0].function.arguments = withChosenDefault( calls[0].function.arguments, calls[0].function.name, ' +
-        'body.messages, await director.state({ wait: false }), );',
-    ),
-  );
-  const stripped = server.search(/withoutUnnamedWorkflow\(\r?\n/),
-    chosen = server.search(/withChosenDefault\(\r?\n/);
-  assert.ok(stripped > 0 && chosen > stripped);
-});
-
 test('(0.6.781) un choix gardé qui est celui de Moodix n’est « choisi par vous » ni au chat ni au Studio', async t => {
   // Retour du 05/12 : pi H3 glissé par défaut d'« Animer une image », puis LTX 2.5 remis ; la bulle disait « choisi
   // par vous ». Le choix écrit avant 0.6.781 (data/model-choices.json) se lit comme celui de Moodix tant qu'il l'est.

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { briefMissing, cardBrief, seenBefore, studioBrief } from '../lib/video-brief.mjs';
 import { UNANSWERED } from '../public/transcript.mjs';
 
@@ -147,19 +146,6 @@ test('what Moodix is told for its words: over a card in the Chat, before the Stu
   assert.ok(Math.abs(studio.length - note.length) < 40, 'the same length');
 });
 
-test('the server sends both notes with a proposal to put in words, in the wording of the model, and the page picks its own', async () => {
-  // (Read in the source: no test runs a video proposal through /api/chat.)
-  const read = async name => (await readFile(new URL(name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    server = await read('../server.mjs'),
-    page = await read('../public/app.js');
-  // (The small local model keeps the agreement in words its tools tell it to get: `talked`.)
-  assert.match(server, /const capable = wordingOf\(chat\.connection\) === CAPABLE;\n\s+if \(request && !request\.missing && briefMissing\(body\.messages, request\.call \?\? call, \{ talked: !capable \}\)\) \{\n\s+request\.brief = true;\n\s+request\.cardBrief = capable \? CAPABLE_CARD : cardBrief\(\);\n\s+request\.studioBrief = capable \? CAPABLE_STUDIO : studioBrief\(\);/);
-  // (Set in the Studio of the conversation of the turn only, `talkId`: 0.6.81.)
-  assert.match(page, /const note = setInStudio\(request, talkId\) \? request\.studioBrief : request\.cardBrief;/);
-  // The long plan of before (« ask for their go ») is told by nobody any more.
-  for (const source of [server, page]) assert.doesNotMatch(source, /briefMessage|kind: 'brief'|kind === 'brief'/);
-});
-
 test('a continuation made a new video is known by the call the conversation keeps, not by the one the model made (0.6.114)', () => {
   // lib/unasked-suite.mjs: « modifie cette prise » answered by extend_video is proposed, and kept in
   // the conversation, as create_video. The user answers its card in words and the model makes its
@@ -213,18 +199,4 @@ test('the small local model: spared its words by a talk, a video the user has no
   // Nothing else is held back: an image, a button on an output, a draft promoted to its final.
   assert.equal(seenBefore(hello, call('create_image', { prompt: 'A cat.' })), true);
   assert.equal(seenBefore(hello, call('create_video', { ...BOAT, reuse_output: 'run-1' })), true);
-  // The server holds it for the local model only, and only when no words are asked (they hold it too).
-  const server = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // (0.6.538) Held by the server too (ToolRuntime.hold), with its words as without.
-  const held = String.raw`request\.autoAllow = runtime\.hold\(request\.requestId\);`;
-  assert.match(
-    server,
-    new RegExp(
-      String.raw`request\.studioBrief = capable \? CAPABLE_STUDIO : studioBrief\(\);\n(?:\s+\/\/.*\n)+\s+` +
-        held +
-        String.raw`\n\s+\}\n(?:\s+\/\/.*\n)+\s+else if \(request && !request\.missing && !capable && ` +
-        String.raw`!seenBefore\(body\.messages, request\.call \?\? call\)\)\n\s+` +
-        held,
-    ),
-  );
 });

@@ -214,8 +214,6 @@ test('which model takes which: a movement for a video of the four families, an a
   assert.deepEqual(['krea2', 'moss', 'qwen_image_edit', 'ltx25', 'toString'].map(family => angleKind(family, 'create_image')), ['angle', 'angle', 'turn', '', '']);
   for (const family of ['krea2', 'moss', 'qwen_image_edit'])
     assert.equal(JSON.parse(await readFile(new URL(`../runner/families/${family}.json`, import.meta.url), 'utf8')).mediaType, 'image', family);
-  // The page is served it.
-  assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera-gesture\.mjs', \['camera-gesture\.mjs',/);
 });
 
 test('an image carried from one model to the other keeps its angle; each ball is kept as what it makes', () => {

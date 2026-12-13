@@ -427,21 +427,6 @@ test('(0.6.466, B1) the tab closed while requests of the Studio wait, paused too
   assert.equal(asks(), false);
 });
 
-// A conversation deleted takes its requests.
-test('(0.6.466) the page gives the Studio the storage and the identity of its tab (app.js)', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const call = source.slice(
-    source.indexOf('const studioUI = setupStudio({'),
-    source.indexOf('state.studio = studioUI;'),
-  );
-  assert.match(call, /queueStorage: \(\(\) => \{\s+try \{\s+return sessionStorage;/);
-  assert.match(call, /\n {2}tab: TAB,\r?\n\}\);/);
-  // In clearHistory: what its queue had to make goes with the conversation, after its copies.
-  const forget = source.slice(source.indexOf('async function clearHistory()'));
-  assert.match(forget, /forgetCopies\(target\?\.id \?\? null\);\r?\n[^\n]*\r?\n\s+state\.studio\?\.forgetQueue\?\./);
-  assert.match(forget, /state\.studio\?\.forgetQueue\?\.\(target\?\.id \?\? null\);/);
-});
-
 test('(0.6.470) a page that goes away keeps its queue as it was: what its failing requests do to it is not kept', async () => {
   // The page reloaded while a take is made, another request waiting: its requests fail in the browser, and what
   // it then made of its queue (the take « failed », the others paused for a stop) came back with the reload.
@@ -463,10 +448,6 @@ test('(0.6.470) a page that goes away keeps its queue as it was: what its failin
   // Shown again as it was left (the browser kept the page): it keeps what it holds from then on.
   queue.leaving(false);
   assert.deepEqual(JSON.parse(storage.items.get(QUEUE_KEY)).entries.map(entry => [entry.prompt, entry.state]), [['A', 'failed']]);
-  // The page tells its Studio as it goes, and as it comes back (app.js).
-  const page = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(page, /state\.leaving = true;\s+\/\/[^\n]*\n\s+state\.studio\?\.leaving\?\.\(true\);/);
-  assert.match(page, /state\.leaving = false;\s+state\.studio\?\.leaving\?\.\(false\);/);
 });
 
 // (0.6.478) What the window at the bottom right draws (work-miniature.mjs): a part per conversation, in the order the

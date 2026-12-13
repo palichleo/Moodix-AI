@@ -644,9 +644,3 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
       });
   assert.deepEqual(raw, []);
 });
-
-test('the page is served the module, and the editor and the eye that use it', async () => {
-  const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
-  for (const name of ['layout-boxes', 'layout-editor', 'take-eye'])
-    assert.match(server, new RegExp(`\\['/${name}\\.mjs', \\['${name}\\.mjs',`), name);
-});

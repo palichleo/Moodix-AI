@@ -847,36 +847,3 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
   await settled();
   assert.equal(calls.length, saves);
 });
-
-test('the page of Ajouter un LLM: three gestures; the page of an account, in Moodix AI', async () => {
-  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
-    page = /<section class="settings-block llm-ways"[\s\S]*?<div class="settings-page llm-account-page"/.exec(html)[0],
-    account = /<div class="settings-page llm-account-page"[\s\S]*?<div class="settings-page llm-address-page"/.exec(
-      html,
-    )[0],
-    ai = html.slice(html.indexOf('id="settings-panel-ai"'), html.indexOf('id="settings-panel-generation"'));
-  // Each gesture is a row that is clicked whole; the folder of the LLMs is an icon beside the file.
-  assert.deepEqual(
-    [...page.matchAll(/<button type="button" id="([\w-]+)" class="llm-way-go"/g)].map(match => match[1]),
-    ['add-llm', 'llm-add-account', 'add-api'],
-  );
-  assert.match(page, /id="llm-home-open" class="llm-edit llm-way-side" aria-label="Ouvrir le dossier des LLM"/);
-  assert.match(page, /id="llm-add-status" class="config-error llm-way-error" role="alert" hidden/);
-  // No title that lists the rows, no row that repeats « Vos LLM », no button at the end of a row.
-  assert.doesNotMatch(page, /<h3>|Vos comptes|class="secondary"/);
-  for (const gone of ['llm-add-mine', 'llm-accounts', '<datalist', 'list="api-models"'])
-    assert.equal(html.includes(gone), false, gone);
-  // (0.6.791) The page of an account is a sub-page of Moodix AI: its « ‹ » named by the page (Ajouter un LLM, or
-  // Moodix AI for the fiche of a LLM of the list), a card the fiches of remote-llm-ui.mjs fill. Not a second form:
-  // no field, no button of its own; and no gesture of Moodix AI leads to another tab.
-  assert.match(account, /^<div class="settings-page llm-account-page" data-settings-page="compte" hidden>/);
-  assert.match(account, /<button type="button" id="account-back" class="settings-back" aria-label="Revenir à /);
-  assert.match(account, /<h2 id="account-title" class="settings-panel-title">/);
-  assert.match(account, /<div id="llm-account-cards" class="settings-card llm-account-cards"><\/div>/);
-  assert.equal([...account.matchAll(/<(input|select|textarea|button)\b/g)].length, 1, 'its « ‹ » alone');
-  assert.ok(ai.includes('data-settings-page="compte"') && ai.includes('data-settings-page="adresse"'));
-  assert.doesNotMatch(ai, /data-settings-go=/);
-  // The page of a server: its « ‹ » is named by the page (where it was opened from), « Ajouter » adds it.
-  assert.match(html, /<button type="button" id="api-back" class="settings-back" aria-label="Revenir à Moodix AI"/);
-  assert.match(html, /<button type="button" id="api-save" class="primary">Ajouter<\/button>/);
-});

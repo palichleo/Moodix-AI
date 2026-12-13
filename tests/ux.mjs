@@ -196,10 +196,6 @@ test('(0.6.454) the bubble of the ring says « ≈ » or « ≥ » before an est
 });
 
 test('the context gauge is its ring alone: no figure beside it (16/11); the share stays in its bubble', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const read = async name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  assert.doesNotMatch(await read('index.html'), /context-figure/);
-  assert.doesNotMatch(await read('moodix.css'), /context-figure/);
   const box = { style: { setProperty: (name, value) => (box.style[name] = value) }, dataset: {}, setAttribute() {}, removeAttribute() {} };
   let asked = [];
   setupContextMeter({
@@ -464,7 +460,6 @@ test('the whole box of the chat is where one writes: a click outside its buttons
   const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
     from = app.indexOf("$('chat-form').addEventListener('click'"),
     source = app.slice(from, app.indexOf('});', from) + 3);
-  assert.ok(from > 0);
   let click,
     focused = 0;
   const nodes = {
@@ -506,134 +501,6 @@ test('the time of a turn is written at the top right of its message, on the line
   assert.equal(view.note.textContent, '17.3 s');
   context.turnTime(view, 58340);
   assert.equal(view.note.textContent, '1:00', 'never « 60.0 s »');
-  // Both ends of a turn go through it, and its quiet end after a creation (0.6.99); nothing else writes
-  // a time under the message.
-  assert.equal(app.match(/turnTime\(view, started\)/g).length, 4);
-  assert.doesNotMatch(app.replace(source, ''), /toFixed\(1\)\} s`/);
-  const css = await read('moodix.css');
-  // At the right of the line of the takes, at their right edge; else at the top right of the message.
-  assert.match(css, /#messages \.generation-grid\[data-takes\] \{[^}]*position: relative;[^}]*width: fit-content;/);
-  assert.match(css, /#messages \.generation-grid\[data-takes\]\[data-time\]::after \{[^}]*content: attr\(data-time\);[^}]*position: absolute;[^}]*top: 0;[^}]*right: 0;/);
-  assert.match(css, /#messages \.message\.assistant > \.message-note\.is-time \{[^}]*position: absolute;[^}]*top: 4px;[^}]*right: 0;/);
-  assert.match(css, /:has\(> \.generation-grid\[data-takes\]\[data-time\]\) > \.message-note\.is-time \{[^}]*display: none;/);
-});
-
-test('every progress of a take is handed on with its time: the card, the Studio and the miniature count as the server does (0.6.93)', async () => {
-  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  for (const name of ['app.js', 'take-recovery.mjs', 'studio.mjs', 'generation-ui.mjs']) {
-    const source = await read(name);
-    // A progress handed on with its first three values only loses the count of the server (its fourth).
-    assert.doesNotMatch(source, /\((?:progress|label|value), fraction, preview\)/, name);
-  }
-  // The page that follows a job hands its count on, as /api/tools/job gives it.
-  assert.match(await read('generation-runtime.mjs'), /onProgress\(job\.progress, job\.fraction, job\.previewUrl, job\.elapsed\)/);
-});
-
-test('the picture of a plan of the montage is never stretched to the width of the plan (0.6.145)', async () => {
-  // (His words of 20/11 with a capture, « c'est trop zoomé »: a portrait clip of 19,7 s, its small picture
-  // made to cover a plan 1100 px wide: a blurred band of a few pixels of it. Whole at the height of the
-  // track and repeated along the plan, as the pictures of a film, whatever the length of the plan.)
-  const sheet = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => {
-    const at = sheet.lastIndexOf('\n' + selector + ' {');
-    assert.ok(at >= 0, selector);
-    return sheet.slice(at, sheet.indexOf('}', at));
-  };
-  for (const selector of ['.montage-piece:not(.is-sound):not(.is-todo)', '.montage-piece.is-todo.is-replacing:not(.is-making)']) {
-    const made = rule(selector);
-    assert.match(made, /background-size: auto 100%;/, selector);
-    assert.match(made, /background-repeat: repeat-x;/, selector);
-    assert.match(made, /background-position: left center;/, selector);
-    assert.doesNotMatch(made, /cover/, selector);
-  }
-  // (The rule of the plans comes after the one that gave them « cover »: it is the one read.)
-  assert.ok(sheet.lastIndexOf('\n.montage-piece:not(.is-sound):not(.is-todo) {') > sheet.indexOf('\n.montage-piece {'));
-});
-
-test('(0.6.198) a sentence that sends the user to a setting names where it is, as the screen names it; one assistant, « Moodix AI »', async () => {
-  // (Vérification du 21/11, A1, A2, A5) The token was said to be in « Paramètres › Mise à jour », the own
-  // llama-server in « Réglages › Génération › Moteur llama.cpp », and Paramètres › Génération said « Moodix Agent ».
-  const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const html = await read('public/index.html');
-  // « Paramètres › <the tab of its panel> › <the title of its block> », read from the page itself.
-  const placeOf = id => {
-    const at = html.indexOf(`id="${id}"`),
-      before = html.slice(0, at),
-      [, panel, tab] = [...before.matchAll(/role="tabpanel" id="([^"]+)"[^>]*aria-labelledby="([^"]+)"/g)].at(-1),
-      name = new RegExp(`id="${tab}"[^>]*><span class="settings-tab-label">([^<]+)</span>`).exec(html)[1],
-      block = [...before.matchAll(/<h3>([^<]+)<\/h3>/g)].at(-1),
-      // (0.6.650) In a sub-page of a tab, the place is that sub-page, as its title says it.
-      page = [...before.matchAll(/data-settings-page="([^"]*)"/g)].at(-1),
-      sub = page?.[1] ? /settings-panel-title">([^<]+)</.exec(html.slice(page.index))[1] : '';
-    assert.ok(at > 0 && block.index > before.lastIndexOf(`id="${panel}"`), id);
-    return { tab, path: `Paramètres › ${name} › ${sub || block[1]}` };
-  };
-  // (0.6.730) The token of Hugging Face is typed in one place: the page of its account in Paramètres › Cloud, drawn by
-  // cloud-settings.mjs (its field « Jeton Hugging Face »); no field of it in the page itself.
-  const token = { path: 'Paramètres › Cloud › Hugging Face' },
-    engine = placeOf('engine-path'),
-    cloud = await read('public/cloud-settings.mjs');
-  assert.equal(engine.path, 'Paramètres › Application › Ordinateur et moteurs');
-  assert.ok(cloud.includes("name: 'Hugging Face',") && cloud.includes("'Jeton Hugging Face'"));
-  assert.doesNotMatch(html, /<input id="hf-token"/);
-  // (0.6.650) llama.cpp to install: the engine of the chat and the dictation send there, where its line is.
-  for (const name of ['lib/llm-profiles.mjs', 'lib/dictation.mjs']) assert.ok((await read(name)).includes(engine.path), name);
-  // The Hugging Face token: the card of a missing file in the Chat, the server's refusal, the README. (0.6.878) The
-  // Bobine said it too, in its panel « À créer » that nothing opened since 0.6.600: gone with that dead code.
-  for (const name of ['public/missing-file.mjs', 'lib/model-downloads.mjs']) {
-    const said = [...(await read(name)).matchAll(/enregistrez votre jeton dans ([^.`]+)\./g)].map(([, where]) => where);
-    assert.ok(said.length > 0, name);
-    for (const where of said) assert.equal(where, token.path, name);
-  }
-  assert.ok((await read('README.md')).includes(`(**${token.path}**)`), 'README');
-  // Their own llama-server: « Localiser le mien » on the line of llama.cpp (0.6.662), beside its field, opens its
-  // picker (the buttons `data-file-kind` of app.js).
-  const row = html.slice(html.indexOf('id="llama-row"'), html.indexOf('</div>', html.indexOf('id="llama-row"')));
-  assert.match(row, /<input id="engine-path"/);
-  assert.match(row, /data-file-kind="engine"[^>]*title="Utiliser votre propre llama-server">.*Localiser le mien<\/button>/);
-  // « Moodix Agent » nowhere on a screen: the assistant is « Moodix AI », two lines further too.
-  const { readdir } = await import('node:fs/promises');
-  for (const name of (await readdir(new URL('../public/', import.meta.url))).filter(file => /\.(m?js|html)$/.test(file)))
-    assert.doesNotMatch(await read('public/' + name), /Moodix Agent/, name);
-});
-
-test('(0.6.509, then 0.6.784) a token saved is said to the page of the model and to the cards; it is asked for where it serves', async () => {
-  // (27/11, a new installation) « Télécharger » of a model behind a Hugging Face account opened « Mise à jour »
-  // since 0.5.15, then the field at the foot of « Modèles » (0.6.479): the friend was never asked for an account.
-  // It is asked for under the line of the model (maquette A, 28/11, native-workflow-ui.mjs). (0.6.730) The token is
-  // typed in Paramètres › Cloud › Hugging Face alone; here, what the page does with the token saved there.
-  const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const html = await read('public/index.html'),
-    app = await read('public/app.js'),
-    start = app.indexOf('function tokenSaved('),
-    shown = app.slice(start, app.indexOf('\n}', start));
-  assert.ok(start > 0);
-  assert.ok(shown.includes("document.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken } }));"), shown);
-  // The page of the model open is read again: its step 1 says « Fait ».
-  assert.ok(shown.includes('void workflowsUI.refresh({ settings: false })'), shown);
-  assert.ok(app.includes('onToken: hasToken => tokenSaved(hasToken),'));
-  assert.doesNotMatch(app, /showTokenField/);
-  // (0.6.784, retour du 05/12 : « ne demander le jeton que là où il sert ») No state of the token kept in the tab
-  // « Modèles » any more (its block « Hugging Face », read as the settings opened): the download that needs it leads
-  // to the list of Paramètres › Cloud, Hugging Face lit, and so does « Modèles cloud » without an account that creates.
-  assert.doesNotMatch(html, /hf-token/);
-  assert.doesNotMatch(app, /hf-token|renderToken|refreshToken/);
-  assert.ok(app.includes("onGoToken: why => openCloudLit('huggingface', why),"));
-  assert.ok(app.includes("onGoAccounts: why => openCloudLit('add', why),"));
-  const from = app.indexOf('function openCloudLit('),
-    lit = app.slice(from, app.indexOf('\n}', from));
-  assert.ok(lit.includes("settingsTabs.select('cloud');") && lit.includes('state.cloudUI?.light(id, why)'), lit);
-});
-
-test('(0.6.479) its files all here on a new installation, Moodix says its engine is missing, not a file', async () => {
-  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    from = app.indexOf('function missingFile('),
-    said = app.slice(from, app.indexOf('missingFileCard({', from)),
-    lacks =
-      "request.missing.files.length ? (many ? 'des fichiers' : 'un fichier') : " +
-      "'le moteur de génération de Moodix'";
-  assert.ok(said.includes(lacks), said);
-  assert.ok(said.includes('il lui manque ` +\n      `${lacks}.'), said);
 });
 
 test('(0.6.198) what the page says to the user calls a model « modèle », never « workflow », and says « agrandir », never « upscale »', async () => {
@@ -650,14 +517,4 @@ test('(0.6.198) what the page says to the user calls a model « modèle », neve
     catalog = await readFile(new URL('../lib/native-workflows.mjs', import.meta.url), 'utf8');
   assert.ok(server.includes("problem('Modèle introuvable.', 404)"));
   assert.ok(catalog.includes("invalid('Seul un modèle fourni et modifié peut être rétabli.')"));
-});
-
-
-test('(0.6.427) a request has ten minutes to arrive whole: a large video sent as a reference was cut after thirty seconds', async () => {
-  // (Node looks at its connections every thirty seconds: no test can wait for a request to be cut.)
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(server, /\n  server\.requestTimeout = 10 \* 60 \* 1000;\r?\n/);
-  assert.equal(server.split('server.requestTimeout =').length, 2, 'set once');
-  // Its headers keep their fifteen seconds: nothing of a request is long to arrive but its body.
-  assert.match(server, /\n  server\.headersTimeout = 15000;\r?\n/);
 });

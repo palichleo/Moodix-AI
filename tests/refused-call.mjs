@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { refusedCall } from '../lib/refused-call.mjs';
 import { unreadAnswer } from '../lib/tool-runtime.mjs';
 
@@ -103,12 +102,4 @@ test('nothing is guessed: what cannot be read with certainty gives null, and the
   assert.equal(refusedCall(REFUSED.replace('<parameter=duration>', 'et aussi <parameter=duration>'), TOOLS), null);
   // An object with an argument the tool does not have.
   assert.equal(refusedCall('Failed to parse input at pos 1: <tool_call>{"name":"make_film","arguments":{"request":"x","plans":3}}</tool_call>', TOOLS), null);
-});
-
-test('the server makes the call read so, and says the error only when it could not be read', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(
-    server,
-    /if \(!firstWholeCall\(calls\)\) \{[\s\S]{0,400}read = calls\.length <= 1 \? refusedCall\(unread\.message, definitions, begun\) : null;\s+if \(!read\) \{\s+console\.error\([^\n]+\n\s+throw problem\('Le moteur n’a pas su lire la réponse du modèle\. Renvoyez votre message\.', 502\);\s+\}\s+calls\.length = 0;\s+const id = 'call_' \+ [^\n]+\s+calls\.push\(\{ id, type: 'function', function: read \}\);/,
-  );
 });

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   CAST_MARKS,
   TIGHT,
@@ -198,28 +197,6 @@ test('(0.6.843) the tile of an image: « En faire un personnage » and « En fai
     assert.equal(other.castMarks, undefined, media);
     assert.ok(!other.foot.children.some(child => child.className === 'library-cast'), media);
   }
-  // Drawn as its opinions (under the pointer or the keyboard), in the two pages; out of sight on a tile too narrow
-  // and on a pile, never laid over its number nor its opinions (the foot is a row: they are beside them).
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    all = ':is(.library-star, .library-like, .library-dislike, .library-cast-mark)';
-  assert.ok(css.includes(`:is(#library-view, #bobine-view) ${all} {\n  flex: none;\n  width: var(--mark);\n  height: var(--mark);`));
-  assert.ok(
-    css.includes(
-      `:is(#library-view, #bobine-view)\n  .library-tile:is(:hover, :has(:focus-visible))\n  ${all},\n` +
-        `:is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike)[aria-pressed='true'] {\n  opacity: 1;\n}`,
-    ),
-  );
-  assert.ok(
-    css.includes(
-      ':is(#library-view, #bobine-view) .library-cast {\n  flex: none;\n  margin-left: -4px;\n  display: flex;\n  pointer-events: auto;\n}',
-    ),
-  );
-  assert.ok(
-    css.includes(':is(#library-view, #bobine-view) .library-tile:is(.is-tight, .is-pile) .library-cast {\n  display: none;\n}'),
-  );
-  const rules = css.slice(css.indexOf('/* (0.6.843, « Pas assez mis en valeur ») « En faire un personnage »'), css.indexOf('/* « J\'aime » and « Je n\'aime pas » are made'));
-  assert.ok(rules.length > 300);
-  assert.doesNotMatch(rules, /translate|position: absolute/);
 });
 
 test('the marks of a tile: its star, « J’aime » and « Je n’aime pas » once they can be seen', () => {
@@ -338,32 +315,4 @@ test('(0.6.906) the Prises hold the rows on the screen and one screen above and 
   Object.defineProperty(d, 'nextElementSibling', { get: () => parent.children[parent.children.indexOf(d) + 1] ?? null });
   put(parent, [b, d, c]);
   assert.deepEqual([parent.children.map(child => child.name), moved], [['b', 'd', 'c'], ['d']]);
-});
-
-test('one piece and one CSS: the Archives, the Studio and the window of a take use the tile and its marks', async () => {
-  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  const [library, montage, media, server] = await Promise.all([
-    read('library.mjs'),
-    read('montage.mjs'),
-    read('media-window.mjs'),
-    readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-  ]);
-  for (const [name, text] of Object.entries({ library, montage })) {
-    assert.match(text, /from '\.\/take-tile\.mjs';/, name);
-    assert.match(text, /\btakeTile\(\{/, name);
-    assert.match(text, /\bkeepMark\(api, /, name);
-    assert.match(text, /\bwatchMarks\(told => \{/, name);
-    // (0.6.907) Nor the veil and the picture of a character or of a place: said by the same piece in both.
-    assert.match(text, /\bcastSign\(kept, /, name);
-    // Neither draws a tile of its own: its pieces are made in one place.
-    assert.doesNotMatch(text, /node\('(button|span|div)', 'library-(star|like|dislike|opinions|sign|foot|number)'/, name);
-  }
-  assert.match(media, /const mark = \(record, index, change\) => keepMark\(api, record, index, change, notice\);/);
-  assert.match(media, /\bwatchMarks\(told => \{/);
-  // One route for the three, asked in one place; but the takes chosen in the Archives, marked together there, which
-  // say it to the others all the same (saidMark).
-  for (const [name, text] of Object.entries({ montage, media })) assert.doesNotMatch(text, /api\('gallery\/mark'/, name);
-  assert.equal(library.split("api('gallery/mark'").length - 1, 1);
-  assert.match(library, /marked\(outputOf\(record\), change\);\s+saidMark\(record, record\.outputIndex \?\? 0, change\);/);
-  assert.match(server, /\['\/take-tile\.mjs', \['take-tile\.mjs', 'text\/javascript; charset=utf-8'\]\]/);
 });

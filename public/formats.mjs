@@ -220,12 +220,6 @@ export function resolutionChoices(format, { limits = {}, family = null, media = 
     return { id: step.id, ...size, off: sizeRefusal(size, limits, name) };
   });
 }
-/** The step whose size for that model is exactly `size`, or null (a size of « ··· », of a take, of a proposal). */
-export function resolutionOf(size, format, options = {}) {
-  if (!size || !format) return null;
-  const same = step => step.width === size.width && step.height === size.height;
-  return resolutionChoices(format, options).find(same)?.id ?? null;
-}
 /** The step a size is near, whatever the model (a draft of 768 × 448: 480p), or null (288 × 512 is none). */
 export function nearestResolution(size, media = 'video') {
   if (!(size?.width > 0 && size?.height > 0)) return null;

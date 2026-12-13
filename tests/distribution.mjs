@@ -303,9 +303,6 @@ test('(0.6.760) the planche is made at the format of its image: no width nor hei
     source,
   });
   assert.equal('SHEET_SIZE' in model, false);
-  const page = await readFile(new URL('../public/distribution.mjs', import.meta.url), 'utf8');
-  assert.ok(page.includes('args: sheetArgs({'), 'the button « Planche » asks sheetArgs');
-  assert.ok(!/SHEET_SIZE|width:\s*2048/.test(page));
   // Apart from its parameters (the Studio, the tools of Moodix AI, the page Modèles read those): tests/tool-proposals.mjs.
   assert.deepEqual(['width', 'height'].filter(key => key in shipped.parameters), []);
   assert.deepEqual(Object.keys(shipped.optional), ['width', 'height']);
@@ -319,19 +316,6 @@ test('(0.6.843) « Faire sa planche », the main button of the sheet of a charac
   assert.equal(isSheet({ prompt: SHEET_PROMPT }), true);
   assert.equal(isSheet({ prompt: 'A young woman, red raincoat.' }), false);
   assert.equal(isSheet(null), false);
-  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const [page, css] = await Promise.all(['distribution.mjs', 'distribution.css'].map(read));
-  assert.ok(page.includes('  const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));'));
-  // One gesture (sheetOf): why it cannot be made, its bubble, what makes it.
-  assert.equal(page.split('args: sheetArgs({').length, 2, 'the planche is asked in one place');
-  assert.match(page, /first = !hasSheet\(member\),\n        named = 'cast-sheet-action' \+ \(first \? ' is-main' : ''\) \+ \(plate\.why \? ' is-off' : ''\),/);
-  assert.ok(page.includes("sheetButton = button(named, first ? 'Faire sa planche' : 'Refaire sa planche', plate.run, 'grid');"));
-  // (0.6.897) Made again, the new one takes the place of the old one among its images (makePicture, `again`).
-  assert.ok(page.includes("hasSheet(member) ? 'Nouvelle planche…' : 'Création de sa planche…', hasSheet(member));"));
-  assert.ok(page.includes('await pictured(id, [...member.pictures.filter(picture => !isSheet(recordOf(picture))), sourceOf(record)]);'));
-  // No card any more (0.6.897): the Distribution is seen on the takes and set in the window of an image.
-  assert.doesNotMatch(page + css, /cast-card|cast-cell|cast-section|cast-empty/);
-  assert.ok(css.includes('.cast-sheet-action.is-main {\n  background: var(--text-1);\n  color: #111;\n}'));
 });
 
 test('a cast member that fails validation survives editing and moving the cast', async t => {

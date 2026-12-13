@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { OUTPUT_FOLDERS, outputFolder } from '../lib/output-names.mjs';
+import { outputFolder } from '../lib/output-names.mjs';
 import { generatedFile, objectPicture } from '../lib/generated-media.mjs';
 import { Gallery } from '../lib/gallery.mjs';
 import { describe as sheetOf, readFileInfo, stamp, stampRecord } from '../lib/media-info.mjs';
@@ -117,7 +117,6 @@ async function outputs(root) {
 }
 
 test('(0.6.527) an object has its folder, « objet », among the folders a take may name', () => {
-  assert.deepEqual(OUTPUT_FOLDERS, { image: 'image', video: 'video', audio: 'son', object: 'objet' });
   assert.equal(outputFolder('objet'), true);
   for (const value of ['objets', 'Objet', 'objet/..', 'object', '3d']) assert.equal(outputFolder(value), false, value);
 });

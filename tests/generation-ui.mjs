@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   HELD_WORDS,
   UNRELEASED,
@@ -645,9 +644,6 @@ test('(0.6.456) heldCause: why a take failed, without what the server added when
   assert.equal(heldCause(`${UNRELEASED} : timeout`), '');
   assert.equal(heldCause('  La mémoire a manqué.  '), 'La mémoire a manqué.');
   assert.deepEqual([heldCause(), heldCause(null), heldCause('')], ['', '', '']);
-  // The words the server adds, as it writes them.
-  const runtime = await readFile(new URL('../lib/tool-runtime.mjs', import.meta.url), 'utf8');
-  assert.ok(runtime.includes(' ' + UNRELEASED + ' : ${error.message}'), 'what lib/tool-runtime.mjs adds');
 });
 
 test('cancelled generations hide the empty preview and its dimensions', async t => {
@@ -730,20 +726,6 @@ test('(0.6.464) a take made, the card alone held after it: its card says so, not
   assert.notEqual(frame.hidden, true, 'the picture stays');
   assert.equal(container.children[0].classList.contains('is-failed'), false, 'not a take that failed');
   assert.equal(caption.children[1].textContent, words);
-  // The page writes no second line under the message for it (public/app.js, both places a take ends).
-  const page = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.equal(page.split('!madeHeld(result.error) ? result.error').length, 3);
-});
-
-test('(0.6.493) an image of Moodix AI made at once, without a card: what its routing says is written under its message', async () => {
-  // (relecture-chat-routage.md, M2: « chien.png n’est pas envoyée à Krea 2. » was never shown.) The page writes it
-  // where a take of the chat ends (public/app.js), in the line of a failure; not for a video or a sound (their card
-  // says it), nor for an image set in the Studio on screen (the Studio shows its notes while it waits for its go).
-  const page = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const [, routed] = /const routed =\s*([^;]+);/.exec(page) ?? [];
-  assert.match(routed ?? '', /result\.record && !result\.failed && !request\.mediaType && \(!viaStudio \|\| away\)/);
-  assert.match(routed, /\(request\.notes \?\? \[\]\)\.join\(' '\)/);
-  assert.match(page, /'Analyse indisponible\.' : routed;/);
 });
 
 test('sequential runs and batch outputs append separate tiles to the same grid without replacing originals', async t => {
@@ -1068,9 +1050,6 @@ test('a creation of the Studio being made is drawn in the conversation as the ot
   } finally {
     globalThis.window = before;
   }
-  // Out of sight, its line rests as under a picture.
-  const sheet = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  assert.match(sheet, /\.generation-frame\.is-paused > \.generation-progress > span,\s*\.generation-frame\.is-paused > \.generation-progress > span::after \{\s*animation-play-state: paused;/);
 });
 
 test('(0.6.263) a take restored out of sight: its Flux rests until it is seen, then its take is asked for', async t => {

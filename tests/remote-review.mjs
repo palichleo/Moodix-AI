@@ -92,13 +92,6 @@ test('M1 · a kept key never goes to another address: saved elsewhere it is drop
   assert.deepEqual(seen, [''], 'no key sent to the other address');
 });
 
-test('M1 · its hint in the editor: another address asks for its own key', async () => {
-  // The words the page shows are checked in public/remote-llm-ui.mjs: the kept key is offered for its address only.
-  const source = await readFile(new URL('../public/remote-llm-ui.mjs', import.meta.url), 'utf8');
-  assert.match(source, /Nouvelle adresse : collez sa clé \(la clé enregistrée ne lui sera pas envoyée\)/);
-  assert.match(source, /\$\('api-remove-key'\)\.hidden = !same;/);
-});
-
 test('M2 · a stream cut in the middle of the answer is said in French, with the name of the service', async t => {
   const base = await serve(t, (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });

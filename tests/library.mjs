@@ -13,7 +13,7 @@ import {
   ROW_MAX,
   ROW_MIN,
   WHEN_MS,
-  filtered,
+  facetsOf,
   justify,
   layoutSheet,
   lengthText,
@@ -272,23 +272,16 @@ test('a creation is of its media type, or of what its file says; (0.6.625) the f
     // Without a project: « Sans projet » (0.6.0).
     { id: 'c', conversationId: 'c3', mediaType: 'audio' },
   ];
-  assert.deepEqual(filtered(runs).map(run => run.id), ['a', 'b', 'c']);
-  assert.deepEqual(filtered(runs, { projects: new Set(['inbox']) }).map(run => run.id), ['b', 'c']);
-  assert.deepEqual(filtered(runs, { kinds: new Set(['video', 'audio']) }).map(run => run.id), ['b', 'c']);
-  assert.deepEqual(filtered(runs, { projects: new Set(['p1']), kinds: new Set(['video']) }), []);
-  // (0.6.830) AVIS: none chosen (null), every take, « Je n'aime pas » too; a format, its takes (a sound has none).
+  // What the panel reads of each: its project and its kind.
+  assert.deepEqual(runs.map(run => [facetsOf(run).projects, facetsOf(run).kinds]), [['p1', 'image'], ['inbox', 'video'], ['inbox', 'audio']]);
+  // (0.6.830) AVIS: the marks of a take, none, one or two; its format (a sound has none).
   const marked = [
     { id: 'liked', outputs: [{ favorite: true, width: 1344, height: 768 }] },
     { id: 'disliked', mediaType: 'video', outputs: [{ favorite: true, opinion: 'dislike', width: 768, height: 1344 }] },
     { id: 'plain', mediaType: 'audio', outputs: [{}] },
   ];
-  const ids = chosen => filtered(marked, chosen).map(run => run.id);
-  assert.deepEqual(ids(), ['liked', 'disliked', 'plain']);
-  assert.deepEqual(ids({ opinions: new Set(['favorite']) }), ['liked', 'disliked']);
-  assert.deepEqual(ids({ opinions: new Set(['dislike']) }), ['disliked']);
-  assert.deepEqual(ids({ opinions: new Set(['favorite', 'dislike']) }), ['liked', 'disliked']);
-  assert.deepEqual(ids({ formats: new Set(['16:9']) }), ['liked']);
-  assert.deepEqual(ids({ formats: new Set(['9:16']), opinions: new Set(['dislike']) }), ['disliked']);
+  assert.deepEqual(marked.map(run => facetsOf(run).opinions), [['favorite'], ['favorite', 'dislike'], []]);
+  assert.deepEqual(marked.map(run => facetsOf(run).formats), ['16:9', '9:16', '']);
 });
 
 test('(0.6.896) AVIS, every combination of its three lines: none chosen shows all, else only the takes with a mark chosen', () => {
@@ -302,7 +295,10 @@ test('(0.6.896) AVIS, every combination of its three lines: none chosen shows al
     'star+dislike': { favorite: true, opinion: 'dislike' },
   };
   const runs = Object.entries(takes).map(([id, marks]) => ({ id, outputs: [marks] })),
-    shown = chosen => filtered(runs, { opinions: chosen?.length ? new Set(chosen) : null }).map(run => run.id),
+    shown = chosen => {
+      const marks = chosen?.length ? new Set(chosen) : null;
+      return runs.filter(run => opinionShown(marks, facetsOf(run).opinions)).map(run => run.id);
+    },
     all = Object.keys(takes);
   assert.deepEqual(OPINIONS.map(item => [item.id, item.label]), [
     ['favorite', 'Favoris'],
@@ -881,11 +877,6 @@ test('(0.6.870) the conversations of a project chosen, (0.6.894) in their window
   runs.splice(1, 2);
   await f.library.refresh();
   assert.deepEqual([above(), 'conversations' in f.library.filter()], [['Voyage', '10 prises'], false]);
-  // The same rule for whoever reads the filters alone.
-  assert.deepEqual(
-    filtered(runs, { projects: new Set(['p1', 'inbox']), conversations: new Set(['t1']) }).map(run => run.id),
-    ['a1', 'z1'],
-  );
 });
 
 test('(0.6.896) AVIS is a filter as the others: nothing chosen at an opening, nothing kept for the next', async () => {
@@ -1563,8 +1554,7 @@ test('a 3D object appears in Tout and in « 3D », with its picture and a 3D bad
       outputs: [output('c1', 'o1', { pictureUrl: picture, thumbUrl: picture })],
     };
   assert.equal(mediaOf(object), 'object');
-  assert.deepEqual(filtered([object], { kinds: new Set(['image']) }), []);
-  assert.deepEqual(filtered([object]), [object]);
+  assert.equal(facetsOf(object).kinds, 'object');
   const f = fixture({ runs: [object, ...RUNS] });
   await f.library.show();
   // (0.6.625) « 3D » in TYPE, with its number.

@@ -58,16 +58,3 @@ test('(0.6.565) a file of the program that does not come: the page loads again o
   blind.fail(module);
   assert.deepEqual([blind.reloads, blind.notice.hidden], [0, false]);
 });
-
-test('(0.6.565) the guard is read before the program, served by the server, and its mark goes once the page has started', async () => {
-  const html = await read('index.html'),
-    app = (await read('app.js')).replace(/\r\n/g, '\n'),
-    server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(html, /<script src="\/boot-guard\.js"><\/script><script type="module" src="\/app\.js">/);
-  assert.match(server, /\['\/boot-guard\.js', \['boot-guard\.js', 'text\/javascript; charset=utf-8'\]\],/);
-  // The page says it is ready once its first screens are read (the window of Moodix keeps its screen of launch until
-  // then), whatever happens: a start that fails, a Studio that cannot be read, six seconds gone.
-  assert.match(app, /function screensReady\(\) \{\n {2}document\.documentElement\.dataset\.ready = 'true';[^}]*sessionStorage\.removeItem\('moodix-boot-retry'\);/);
-  assert.match(app, /\n {2}void firstScreens\(\);\n\} catch \(error\) \{[^}]*\n {2}screensReady\(\);\n\}/);
-  assert.match(app, /await Promise\.race\(\[[\s\S]*?within\(6000\),\n {4}\]\);\n {2}\} catch \{[^}]*\} finally \{\n {4}screensReady\(\);/);
-});

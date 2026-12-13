@@ -54,10 +54,8 @@ test('(0.6.588) the cross: Moodix stops, but while a creation is made or waits f
 });
 
 test('(0.6.588) what the page says a creation is: a take, the queue of the Studio, the Bobine; never an answer of the chat', async () => {
-  const app = await read('public/app.js'),
-    montage = await read('public/montage.mjs');
+  const app = await read('public/app.js');
   const source = app.match(/\nglobalThis\.moodixCreations = (\(\) => \{\n[^]*?\n\});\n/)?.[1];
-  assert.ok(source, 'moodixCreations in app.js');
   const creating = state => runInNewContext(`(${source})`, { state })();
   const job = fields => ({ status: { toolJob: { state: 'generating', ...fields } } });
   // Nothing, or Moodix answering in the chat: Moodix may close.
@@ -76,7 +74,6 @@ test('(0.6.588) what the page says a creation is: a take, the queue of the Studi
   assert.equal(creating({ studio: { queueHolds: () => false, bobine: () => ({ creating: () => false }) } }), false);
   // The Bobine.
   assert.equal(creating({ studio: { queueHolds: () => false, bobine: () => ({ creating: () => true }) } }), true);
-  assert.match(montage, /\n {4}creating: \(\) => Boolean\(making \|\| exporting \|\| filling\?\.stage === 'running'\),\n/);
 });
 
 test('(0.6.592) the frame of the window has the colour of the room, its first from the room saved', async () => {

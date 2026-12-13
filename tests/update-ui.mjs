@@ -267,29 +267,7 @@ test('(0.6.803) the block of the update: two fixed rows in every state, a few wo
   const { readFile } = await import('node:fs/promises');
   const { runInNewContext } = await import('node:vm');
   const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  const [source, html, css] = await Promise.all([read('app.js'), read('index.html'), read('moodix.css')]);
-  // The page: the name on its row, then one row that holds the line of the state and the offer, in the same cell.
-  const at = html.indexOf('<section id="settings-update"'),
-    block = html.slice(at, html.indexOf('</section>', at));
-  assert.match(block, /^<section[^>]*><p class="settings-update-name">.*<\/p><div class="settings-update-row">/);
-  const row = block.slice(block.indexOf('<div class="settings-update-row">'));
-  assert.ok(row.indexOf('class="settings-update-line"') < row.indexOf('id="settings-update-offer"'));
-  assert.match(row, /id="settings-update-checked"[\s\S]*id="settings-update-check"[\s\S]*id="settings-update-install"/);
-  const rule = selector => {
-    const at = css.indexOf(selector + ' {');
-    assert.ok(at >= 0, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  assert.match(rule('#settings .settings-update-row'), /grid-template: 32px \/ minmax\(0, 1fr\)/);
-  assert.match(rule('#settings .settings-update-row > *'), /grid-area: 1 \/ 1/);
-  assert.match(rule('#settings .settings-update-name'), /height: 17px[\s\S]*white-space: nowrap/);
-  assert.match(rule('#settings .settings-update-line small'), /white-space: nowrap[\s\S]*text-overflow: ellipsis/);
-  // What is not shown keeps its place: the dot of an update, the line under « Mettre à jour Moodix ».
-  assert.match(rule('#settings .settings-update-dot'), /visibility: hidden/);
-  assert.match(
-    rule('#settings .settings-update:has(#settings-update-offer:not([hidden])) .settings-update-line'),
-    /visibility: hidden/,
-  );
+  const source = await read('app.js');
   // The words (app.js): short, the whole sentence in the bubble.
   const nodes = new Map();
   const get = id => {

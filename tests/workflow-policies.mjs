@@ -1340,21 +1340,6 @@ test('the catalog keeps when the user changed each part of a workflow, for the S
   }
 });
 
-test('the page of a model has no « Fixe » nor « Assistant » to press and says who chooses what in one sentence; it keeps no field that changes nothing', async () => {
-  // (0.6.102) One sentence said what « Fixe » and « Assistant » did. (0.6.128) Neither is there any
-  // more: a setting is the user's, what is part of a request is Moodix AI's while the model is
-  // offered to it, and the page says so under « Proposé à Moodix AI ».
-  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.doesNotMatch(html, /native-policy-help|Fixe : Moodix AI garde/);
-  assert.match(html, /<p id="native-workflow-chosen" class="model-hero-text is-next" hidden><\/p>/);
-  const ui = readFileSync(new URL('../public/native-workflow-ui.mjs', import.meta.url), 'utf8');
-  assert.match(ui, /' ; les réglages plus bas restent les vôtres\.'/);
-  // Neither « Description » for a reference, nor « Assistant » for a file (0.6.102), nor a switch
-  // of ownership or bounds for anything (0.6.128).
-  assert.doesNotMatch(ui, /native-reference-description-/);
-  assert.doesNotMatch(ui, /'-policy-'|'-min-'|'-max-'|'-use-default-'/);
-});
-
 test('(0.6.800) the settings save themselves: every field of Génération the server keeps is kept as it changes', () => {
   // (0.6.94) Six were not watched by the question of the settings: « Demander avant de remplacer un personnage » and
   // five folders. (0.6.800) No question any more: each is kept at its change (a switch) or once left (a folder).

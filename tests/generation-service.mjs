@@ -888,7 +888,6 @@ test('no NVIDIA card: a family says so with its reason, and again when a creatio
   await client.free({ timeoutMs: 90000, reserve: 1024 ** 3 });
   assert.deepEqual(calls[3], ['release', { timeoutMs: 90000 }]);
   assert.deepEqual([calls[4][1].timeoutMs, calls[4][1].keepAbove > 1024 ** 3], [90000, true]);
-  assert.equal((await readFile(new URL('../lib/tool-runtime.mjs', import.meta.url), 'utf8')).split('timeoutMs: RELEASE_TIMEOUT_MS').length, 6);
   // A film stopped before its end (the engine closed, its 30 minutes over) leaves nothing half-written.
   await mkdir(join(dataDir, 'output'), { recursive: true });
   await writeFile(join(dataDir, 'output', '2026-11-26_10-00-00_bobine_a1b2.tmp.mp4'), 'moitié');

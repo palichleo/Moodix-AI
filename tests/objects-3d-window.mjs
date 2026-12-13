@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAMAGED, START, mountViewer, readGlb, turned, wheeled } from '../public/object-viewer.mjs';
-import { OBJECT_REFUSED, detailWord, isObject, objectPicture } from '../public/objects.mjs';
+import { OBJECT_REFUSED, detailWord, objectPicture } from '../public/objects.mjs';
 import { outputActions } from '../public/output-actions.mjs';
 import {
   trackOf,
@@ -143,7 +143,6 @@ test('a drag turns it, the wheel brings it nearer or further, within limits', ()
 });
 
 test('its words: its kind, its fineness, its picture (never its GLB), why it is greyed', () => {
-  assert.deepEqual([isObject(OBJECT), isObject(PHOTO)], [true, false]);
   assert.deepEqual(['light', 'normal', 'fine', 'max', 'other'].map(detailWord), ['Légère', 'Normale', 'Fine', 'Maximale', '']);
   assert.equal(objectPicture(OBJECT.outputs[0]), '/picture/9');
   assert.equal(objectPicture({ originalUrl: '/media/9.glb' }), '');

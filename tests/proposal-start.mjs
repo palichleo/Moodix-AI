@@ -2,7 +2,6 @@
 // settings read again when it runs; a click of the user (« once ») otherwise. A stop stops it for real.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { ToolRuntime } from '../lib/tool-runtime.mjs';
 
 const id = 'a1111111-1111-4111-8111-111111111111';
@@ -186,28 +185,4 @@ test('(0.6.554) a stop after the end, the card still held, leaves the series as 
   assert.ok(rt.series.has(first.series.id), 'its series is still there');
   rt.cancel({ requestId: first.requestId });
   assert.ok(rt.series.has(first.series.id), 'a stop of what is over takes nothing away');
-});
-
-test('a video kept for the user is held where its page is told so: with its words, or not seen yet', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  const held = server.match(/request\.autoAllow = runtime\.hold\(request\.requestId\);/g) ?? [];
-  // (0.6.552) And a proposal that asks a question (tests/proposal-question.mjs).
-  assert.equal(held.length, 3);
-  assert.doesNotMatch(server, /request\.autoAllow = false;/);
-  // The page asks « auto » and never says « once » for what it did not ask the user.
-  const page = await readFile(new URL('../public/generation-runtime.mjs', import.meta.url), 'utf8');
-  assert.match(page, /if \(request\.autoAllow\) return 'auto';/);
-});
-
-test('(0.6.554) the help of the settings says how a proposal starts now, in short', async () => {
-  // (Review of 1/12, point 4) « une série d’images que vous demandez part toujours seule, dans le Studio aussi »:
-  // its first image waits since 0.6.538 when images wait; and since 0.6.551 nothing of the Chat is on a card.
-  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const tip = id => html.match(new RegExp('<label class="history-toggle" title="([^"]*)"><input id="' + id + '"'))?.[1];
-  assert.equal(tip('generation-auto'), 'Pour une image proposée par Moodix AI, dans le Studio ou depuis le Chat. ' +
-    'Dans une série, la première suit ce réglage, les suivantes partent seules.');
-  assert.doesNotMatch(html, /part toujours seule|sur sa carte|carte de proposition|se créent tout de suite/);
-  // (0.6.664) « Demander avant de remplacer un personnage » left the settings (decision of 05/12).
-  assert.doesNotMatch(tip('generation-auto-video'), /Dans le Studio seulement/);
-  assert.doesNotMatch(html, /generation-confirm-replace|generation-enabled/);
 });

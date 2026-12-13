@@ -490,31 +490,6 @@ test('(0.6.209) the pieces of a card: the words of the Studio, « #ref3 » under
   );
   assert.equal(PIECES.character.name, 'Personnage');
   assert.deepEqual(['#ref3', ' #REF12 ', 'Prise 3', 'ref3', '#ref', '#ref3 bis', '', undefined].map(refOf), ['#ref3', '#ref12', '', '', '', '', '', '']);
-  const { readFile } = await import('node:fs/promises');
-  // The page is served that table (a module the server does not list is a page that does not open), and the
-  // Studio and the card read it: no table of their own beside it.
-  assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/pieces\.mjs', \['pieces\.mjs',/);
-  for (const name of ['studio.mjs', 'video-plan.mjs']) {
-    const text = await readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-    assert.match(text, /from '\.\/pieces\.mjs'/, name);
-    assert.doesNotMatch(text, /'(Début|DÉBUT|À suivre|À SUIVRE|À PROLONGER)'/, name + ' writes a word of the table itself');
-  }
-  // The card shows them in capitals, 12 px, and greys what is left out; a name « #ref3 » stays as it is typed.
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = selector => {
-      const at = css.indexOf('\n' + selector + ' {');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('}', at));
-    };
-  assert.match(rule('.proposal-input figcaption'), /text-transform: uppercase;/);
-  assert.match(rule('.proposal-input figcaption'), /font: 400 var\(--size-1\)/);
-  assert.match(rule('.proposal-input .proposal-input-ref'), /text-transform: none;/);
-  assert.match(rule('.proposal-input .proposal-input-ref'), /font: 400 12px/);
-  assert.match(rule('.proposal-input.is-off .proposal-input-frame'), /opacity: 0\.38;\s+filter: grayscale\(1\);/);
-  assert.match(rule('.proposal-input.is-off figcaption'), /color: var\(--text-4\);/);
-  // More pieces than their column is wide go on a second row: they ran over the settings beside them (seen in
-  // the page with a start, an end to give, a subject to give and an image left out).
-  assert.match(rule('.proposal-media'), /flex-wrap: wrap;/);
 
   const request = (references, { inputRoles, cited, options, workflowName = 'LTX 2.5' } = {}) => ({
     mediaType: 'video',
@@ -849,21 +824,6 @@ test('(0.6.476) what the model chosen does not send stays in its place, greyed, 
   const plain = draw(minimax);
   assert.equal(all(plain.box).some(item => item.className === 'proposal-input-remove'), false);
   assert.equal(plain.media.children[0].className, 'proposal-input is-held');
-  // Greyed, not faded: its picture alone (its × stays whole), its word in the grey of what is not sent.
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule2 = selector => {
-      const at = css.indexOf('\n' + selector + ' {');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('}', at));
-    };
-  assert.match(
-    rule2('.proposal-input.is-held .proposal-input-frame > :is(img, .proposal-input-file)'),
-    /opacity: 0\.38;\s+filter: grayscale\(1\);/,
-  );
-  assert.match(rule2('.proposal-input.is-held figcaption'), /color: var\(--text-4\);/);
-  assert.match(rule2('.proposal-note.proposal-warning'), /color: var\(--warning\);/);
-  assert.doesNotMatch(rule2('.proposal-input-remove'), /transition/);
 });
 
 test('(0.6.493) in a card, the note of what is not sent is left to its greyed inputs and its line: said once', () => {

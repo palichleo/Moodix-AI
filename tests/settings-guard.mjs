@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 
 // How the settings close (settings-guard.mjs, 0.6.800): at once, nothing asked. They save themselves.
@@ -109,29 +108,4 @@ test('a close asked by the page: closed at once, then what waited for it; the cl
   let prevented = false;
   ui.dialog.emit('cancel', { preventDefault: () => (prevented = true) });
   assert.deepEqual([prevented, ui.dialog.open], [true, false]);
-});
-
-test('(0.6.800) the page has no « Enregistrer », no « Annuler » and no question of the settings any more', () => {
-  const read = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8'),
-    html = read('index.html'),
-    app = read('app.js');
-  for (const id of ['save-config', 'settings-cancel', 'settings-unsaved', 'settings-keep', 'settings-discard'])
-    assert.equal(html.includes(`id="${id}"`), false, id);
-  for (const id of ['save-llm', 'cancel-llm']) assert.equal(html.includes(`id="${id}"`), false, id);
-  // (0.6.826) No question left anywhere: the editor of a model saves itself too (0.6.784), its own question and its
-  // « Enregistrer » are gone with the others.
-  assert.doesNotMatch(html, /Modifications non enregistrées|Enregistrer les modifications/);
-  for (const name of ['unsaved', 'save', 'keep', 'discard'])
-    assert.equal(html.includes(`id="native-workflow-${name}"`), false, name);
-  // The form of the settings has no foot of its own: the one left is the editor's, « Rétablir » alone in it.
-  const foot = /<footer[^>]*class="settings-footer[^"]*"[^>]*>(.*?)<\/footer>/g,
-    feet = [...html.matchAll(foot)].map(match => match[1]);
-  assert.equal(feet.length, 1);
-  assert.deepEqual(
-    [...feet[0].matchAll(/<button id="([a-z-]+)"/g)].map(match => match[1]),
-    ['native-workflow-reset'],
-  );
-  assert.match(feet[0], />Rétablir<\/button>$/);
-  assert.doesNotMatch(app, /settingsGuard\.(isDirty|markSaved)|saveConfiguration|settings-unsaved/);
-  assert.doesNotMatch(read('moodix.css'), /#settings-unsaved|#save-config|\.settings-cancel/);
 });

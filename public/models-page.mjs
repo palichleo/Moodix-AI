@@ -11,16 +11,6 @@
  */
 import { licensesOf } from './model-licenses.mjs';
 
-/** The groups of the page, in its order: [key, title]. */
-export const GROUPS = Object.freeze([
-  ['image', 'Image'],
-  ['video', 'Vidéo'],
-  ['audio', 'Son'],
-  // (0.6.555) TRELLIS: an object in 3D from an image.
-  ['object', 'Objet 3D'],
-  ['retouch', 'Retouches'],
-]);
-
 const GIB = 1024 ** 3;
 // (0.6.479) Always with its decimal, as the Studio, the Bobine and the card of the chat write it (« 3,0 Go », decision
 // of 27/11): the same engine was « 3 Go » here and « 3,0 Go » on the button of the Studio.

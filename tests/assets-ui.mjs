@@ -537,11 +537,6 @@ test('(0.6.611) « Vient de »: a small picture each with its number and its rol
   chips[3].onclick();
   await tick();
   assert.equal($('media-take').textContent, 'PRISE 4');
-  // Each part of the panel stays within its width: the pieces go to the line (moodix.css).
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  const body = css.slice(css.indexOf('#original-dialog .media-panel-body {')).replace(/\r/g, '').split('\n');
-  assert.deepEqual(body.slice(1, 4), ['  flex: 1 1 auto;', '  min-height: 0;', '  overflow-x: hidden;']);
-  assert.match(css, /#original-dialog \.media-rows > dd\.media-pieces \{\r?\n  flex-wrap: wrap;/);
   $('original-dialog').close();
 });
 
@@ -1080,25 +1075,6 @@ test('chat details reuse the displayed original blob and persisted original dime
   assert.equal(linesOf($('media-metadata'))['Format'], '1:1 · 1448 × 1448');
   assert.equal(await (await fetch($('original-image').src)).text(), 'Original');
   $('original-dialog').close();
-});
-
-test('(0.6.611) the window: its CSS keeps the scene, the panel and the arrows in place, at their sizes', async () => {
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  const rule = selector => {
-    const at = css.indexOf(selector + ' {');
-    assert.ok(at >= 0, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  assert.match(rule('#original-dialog .media-box'), /grid-template-columns: 64px 6px 720px 20px 360px 6px 64px;/);
-  assert.match(rule('#original-dialog .media-box'), /translate\(-50%, -50%\) scale\(var\(--media-scale, 1\)\);/);
-  assert.match(rule('#original-dialog .media-scene'), /width: 720px;\r?\n  height: 720px;/);
-  assert.match(rule('#original-dialog .media-panel'), /width: 360px;\r?\n  height: 720px;/);
-  assert.match(rule('#original-dialog .media-zone'), /width: 680px;\r?\n  height: 608px;/);
-  // The foot of the panel and the bar of the actions: 64 px each, their line at the same height.
-  assert.match(rule('#original-dialog .media-bar'), /height: 64px;/);
-  assert.match(rule('#original-dialog .media-panel-foot'), /height: 64px;/);
-  // Nothing of the window of before is left in the sheet.
-  assert.doesNotMatch(css, /media-information|media-details-layout|\.media-stage\b|media-take-actions/);
 });
 
 // ------------------------------------------------------------------ (0.6.612) the bar of the actions

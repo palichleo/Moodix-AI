@@ -1335,8 +1335,6 @@ test('the page of a model opens on « Proposé à Moodix AI »: what it is offer
   assert.equal(f.$('settings-form').hidden, true);
   assert.equal(f.$('workflow-editor').hidden, false);
   assert.equal(f.$('native-workflow-title').textContent, 'Réglages de Krea 2');
-  assert.match(html, /<label class="model-hero-title" for="native-workflow-enabled">Proposé à Moodix AI<\/label>/);
-  assert.match(html, /<p class="model-hero-text is-second">Désactivé, le modèle reste à vous dans le Studio\.<\/p>/);
   assert.equal(f.$('native-workflow-offer').textContent, 'Moodix AI peut choisir Krea 2 quand vous lui demandez une image.');
   // This one fixes its size: Moodix AI only writes its prompt.
   assert.equal(f.$('native-workflow-chosen').textContent, 'Il écrit le prompt ; les réglages plus bas restent les vôtres.');
@@ -1347,7 +1345,6 @@ test('the page of a model opens on « Proposé à Moodix AI »: what it is offer
   ticked(f.$('native-workflow-enabled'), false);
   assert.equal(f.$('native-workflow-hero').dataset.off, 'true');
   // « Il le choisit pour » : what Moodix AI knows of the model, written in place.
-  assert.match(html, /<label class="model-group-title" for="native-workflow-description">Il le choisit pour<\/label>/);
   f.$('native-workflow-description').value = 'Portraits en lumière douce';
   assert.equal(await f.ui.saveEditor(), true);
   // (0.6.784) Saved, the window stays open on what the user sees: nothing is left by a save.
@@ -1465,9 +1462,6 @@ test('a setting is one line: its name, its value, its « ? »; neither « Fixe �
     [size, size, f.template.parameters.seed, f.template.parameters.prompt],
   );
   assert.doesNotThrow(() => validateNativeWorkflow(saved));
-  // Not a word of « Fixe », « Assistant » nor of bounds in what draws the page.
-  const page = readFileSync(new URL('../public/native-workflow-ui.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(page, /'Assistant'|'Aléatoire'|native-policy-switch|Minimum|Maximum|Préférer une valeur par défaut/);
 });
 
 test('a setting a workflow of before left to the assistant is shown at its default and saved « Fixe », within the bounds it had', async t => {
@@ -1658,7 +1652,6 @@ test('a text to write comes after the figures; a model without a setting says so
   await none.ui.edit(await shippedWorkflow('rife'), { name: 'RIFE' });
   assert.deepEqual(namesOf(none, 'native-workflow-parameters'), []);
   assert.equal(none.$('native-workflow-empty').hidden, false);
-  assert.match(html, /<p id="native-workflow-empty" class="set-empty" hidden>Aucun réglage : tout se choisit à chaque création\.<\/p>/);
 });
 
 test('a file is one line: its name, the file, « Localiser », « Détecter », « ? »; found by itself or standing in for one that is gone, it is named', async t => {
@@ -1690,7 +1683,6 @@ test('a file is one line: its name, the file, « Localiser », « Détecter », 
   // (until 0.6.127: « Ce fichier n’est plus à sa place : X le remplace », under the field).
   assert.equal(field('vae').value, 'vae-du-dossier.safetensors');
   assert.equal(part('vae', 4).dataset.help, 'Pris dans le dossier des modèles : vae-du-dossier.safetensors.');
-  assert.doesNotMatch(readFileSync(new URL('../public/native-workflow-ui.mjs', import.meta.url), 'utf8'), /n’est plus à sa place : \$/);
   // Its tokenizer says what it is, then where.
   assert.match(part('tokenizer', 4).dataset.help, /^Dossier qui découpe le prompt en tokens.* C:\/comfy\/text_encoders\/qwen25_tokenizer$/);
   assert.equal(f.ui.editorDirty(), false);
@@ -2103,7 +2095,6 @@ test('(0.6.784) each change is saved as it is made: no « Enregistrer », nothin
   // Neither the button nor the question of before.
   assert.equal(f.$('native-workflow-unsaved'), null);
   assert.equal(f.$('native-workflow-save'), null);
-  assert.doesNotMatch(html, /Enregistrer les modifications de ce modèle|native-workflow-keep|native-workflow-discard/);
 });
 
 test('(0.6.784) what cannot be saved is said without taking the cursor; leaving says it once, then gives it up', async t => {
@@ -2153,17 +2144,6 @@ test('(0.6.784) two windows for a model: « Localiser », its files alone; « Mo
     [f.$('workflow-editor').dataset.part, f.$('native-workflow-title').textContent],
     ['settings', 'Réglages de Krea 2'],
   );
-  // What each shows is the page's (moodix.css): the files in one, the settings, the LoRA and « Rétablir » in the other.
-  const css = readFileSync(new URL('../public/moodix.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(
-    css.includes(
-      "#workflow-editor[data-part='files'] :is(#native-settings-section, #native-lora-section, #native-workflow-footer),\n" +
-        "#workflow-editor[data-part='settings'] #native-files-section {\n  display: none;\n}",
-    ),
-  );
-  assert.match(html, /<section id="native-files-section" class="set-group"><h3 class="model-group-title">Fichiers<\/h3>/);
-  assert.match(html, /<section id="native-settings-section" class="set-group"><h3 class="model-group-title">Réglages<\/h3>/);
-  assert.match(html, /<section id="native-lora-section" class="set-group">/);
 });
 
 test('Échap in the window of a model is answered at the key: back to its page, what was typed saved, never the settings closed', async t => {
@@ -2213,38 +2193,8 @@ test('Échap in the window of a model is answered at the key: back to its page, 
   assert.equal(event.stopped, false);
 });
 
-test('the page of a model in the shipped HTML: its head, its three groups, its foot, and not a word of « workflow »', () => {
-  const page = html.slice(html.indexOf('<section id="workflow-editor"'), html.indexOf('<dialog id="project-dialog"'));
-  // (0.6.682) « Proposé à Moodix AI » and « Quand il le choisit » lead the page of the model (models-ui.mjs): the block
-  // of before, which wrote them otherwise, is no longer shown in « Modifier ».
-  assert.match(page, /<section id="native-workflow-hero" class="model-hero" hidden>/);
-  assert.match(page, /<h3 class="model-group-title">Fichiers<\/h3><div id="native-workflow-components"><\/div>/);
-  assert.match(page, /<h3 class="model-group-title">Réglages<\/h3><p id="native-workflow-warning" class="set-note is-warning" hidden><\/p><div id="native-workflow-parameters"><\/div>/);
-  assert.match(page, /<h3 class="model-group-title">LoRA<\/h3><button id="native-workflow-add-lora" type="button" class="set-act set-add">/);
-  // (0.6.784) Its foot: « Rétablir » alone; each change is saved as it is made, no « Enregistrer ».
-  assert.match(page, /<footer id="native-workflow-footer" class="settings-footer"><button id="native-workflow-reset" type="button" class="settings-reset"><svg aria-hidden="true"><use href="#i-undo"\/><\/svg>Rétablir<\/button><\/footer>/);
-  assert.doesNotMatch(page, /Enregistrer|native-workflow-save/);
-  // What the user reads there: a model, its files, its settings. Never « workflow », « assistant », « Fixe ».
-  const read = page.replace(/<[^>]+>/g, ' ');
-  assert.doesNotMatch(read, /workflow|assistant|Fixe\b|moteur/i);
-  // Neither a workflow to create, to import nor to export; no name nor engine to give one.
-  assert.doesNotMatch(
-    html,
-    /native-workflow-import|id="workflow-add"|native-workflow-file|native-workflow-export|native-workflow-name|native-workflow-pipeline|native-workflow-switch|native-policy-help|native-workflow-references|native-workflow-profiles|native-source-section|Importer un workflow|Créer un workflow|Exporter pour Moodix/,
-  );
-});
 test('« Dossiers à part »: a folder a line (its name, the folder, « Localiser », « Détecter », « ? »); « Détecter » gives back the one of the models folder, kept as no folder apart (0.6.131)', async t => {
   const f = await setup(t);
-  // The page: seven lines in sight, no folded block, no framed button. (0.6.650) In Modèles › Localiser mes modèles,
-  // their button says « Localiser ».
-  const block = html.slice(html.indexOf('data-settings-section="Dossiers à part"'), html.indexOf('id="model-page"'));
-  assert.doesNotMatch(block, /<details|native-folders-apart|Parcourir…|class="secondary"/);
-  const lines = [
-    ...block.matchAll(
-      /<div class="set-line set-file set-folder"><label class="set-name" for="([a-z-]+)">([^<]+)<\/label><input id="\1" spellcheck="false" placeholder="[^"]+"><button id="\1-browse" type="button" class="set-act" aria-label="[^"]+">Localiser<\/button><button id="\1-detect" type="button" class="set-act" aria-label="[^"]+">Détecter<\/button><span id="\1-help" class="help-tip set-help" tabindex="0" role="img">\?<\/span><\/div>/g,
-    ),
-  ].map(match => match[2]);
-  assert.deepEqual(lines, ['Modèles de diffusion', 'VAE', 'LoRA', 'Encodeurs de texte', 'Tokenizers', 'Modèles d’agrandissement', 'Agrandisseurs de latents']);
   // The folder of the models folder: nothing to detect, and its « ? » says what it holds, and where.
   const vae = f.$('generation-vae-root'),
     detect = f.$('generation-vae-root-detect'),

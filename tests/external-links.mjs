@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { externalHref, setupExternalLinks } from '../public/external-links.mjs';
@@ -145,14 +145,4 @@ test('POST /api/links/open : une adresse du web seulement, ouverte par le naviga
   // Sans la clé de la page, rien ne s'ouvre.
   assert.equal((await post({ url: licence }, 'faux')).status, 401);
   assert.deepEqual(opened, [licence]);
-});
-
-test('la page est servie avec son module, et tous ses liens passent par lui', async () => {
-  const read = name => readFile(new URL('../' + name, import.meta.url), 'utf8');
-  const [server, app] = await Promise.all([read('server.mjs'), read('public/app.js')]);
-  assert.ok(server.includes("['/external-links.mjs', ['external-links.mjs'"));
-  assert.match(app, /import \{ setupExternalLinks \} from '\.\/external-links\.mjs';/);
-  assert.match(app, /setupExternalLinks\(\{/);
-  // La fenêtre se reconnaît à `data-fenetre`, posé par elle (desktop/src/main.rs), jamais par la page.
-  assert.match(app, /inWindow: \(\) => Boolean\(document\.documentElement\.dataset\.fenetre\)/);
 });

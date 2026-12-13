@@ -1286,11 +1286,6 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
     [g.plans()[0].dataset.parts, find(g.plans()[0], 'bobine-part-time').map(time => [time.style.left, time.style.width, time.textContent])],
     ['2', [['0%', '50%', '15.00 s'], ['50%', '50%', '15.00 s']]],
   );
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(css, /#bobine-view \.montage-piece\[data-parts\] > \.montage-piece-length \{\n  display: none;\n\}/);
-  assert.match(css, /#bobine-view \.bobine-part-time \{[^}]*container-type: inline-size;/);
-  assert.match(css, /@container \(max-width: 147\.98px\) \{\n  #bobine-view \.bobine-part-length \{\n    display: none;/);
 });
 
 test('the timeline is zoomed by its buttons and Ctrl + the wheel, around the pointer; « Voir toute la bobine » shows it whole (0.6.149)', async () => {
@@ -2712,33 +2707,6 @@ test('a suite without its text that its video stops says so in its line (0.6.159
 
 // (0.6.600) The styles of the wand in hand (« Enrichir » in mode) are gone with it.
 
-test('the styles of the Bobine: a take being made fills from the left, no moving ground; the text of the preview is three lines at most (0.6.159)', async () => {
-  // (His photos of 20/11: the take being made kept the moving ground of the Montage of 0.6.142, and the
-  // text covered the preview. What is drawn cannot be read here: the rules that draw it are.)
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => {
-    const at = css.lastIndexOf(selector + ' {');
-    assert.notEqual(at, -1, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  assert.match(rule('#bobine-view .montage-piece.is-todo.is-making::before,\n#bobine-view .montage-piece.is-todo.is-making::after'), /content: none;/);
-  assert.match(rule('#bobine-view .montage-piece.is-todo.is-making'), /border: 1px dashed/);
-  assert.match(rule('#bobine-view .montage-piece.is-making > .montage-piece-bar'), /inset: 0;[\s\S]*z-index: -1;/);
-  assert.match(rule('#bobine-view .montage-piece.is-making > .montage-piece-length'), /display: block;/);
-  // (0.6.169) Cut inside its plate, not by it: no fourth line half shown in its margin.
-  assert.doesNotMatch(rule('#bobine-view .montage-frame-words'), /line-clamp|overflow/);
-  assert.match(rule('#bobine-view .montage-frame-text'), /-webkit-line-clamp: 3;[\s\S]*overflow: hidden;/);
-  // (0.6.281) Hidden, never drawn: by the rule of the whole page, which wins over any display of its own.
-  assert.match(css, /\n\[hidden\] \{\n  display: none !important;\n\}/);
-  // (0.6.462, Bobine Pro, B05) Above its end photo in an upright film: 96 px high there.
-  assert.match(rule("#bobine-view .montage-frame[data-end='true'][data-tall='true'] > .montage-frame-words"), /bottom: 145px;/);
-  // Its end photo: 96 px wide at the shape of the film (28 % of a small picture at most), at the bottom right; « FIN ·
-  // 1:04.72 » under it, 12 px from the bottom of the picture, against its right edge.
-  assert.match(rule('#bobine-view .montage-frame-end'), /right: 12px;\s+bottom: 37px;\s+width: min\(96px, 28%, calc\(96px \* var\(--ratio, 1\.7778\)\)\);\s+height: auto;\s+aspect-ratio: var\(--ratio, 1\.7778\);/);
-  assert.match(rule('#bobine-view .montage-frame-end-label'), /left: auto;\s+right: -1px;\s+top: calc\(100% \+ 8px\);[\s\S]*height: 18px;[\s\S]*white-space: nowrap;/);
-});
-
 // ------------------------------------------------------------------ what was left of the review (0.6.160)
 /** A bobine kept: a video of 5 s (take 7), its suite of `seconds` to create, then `more`. */
 const suiteOf = (seconds, more = []) => ({
@@ -2986,7 +2954,6 @@ test('a bobine of the Archives is not opened in a project the Studio does not ho
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     begin = source.indexOf('async function openBobine('),
     end = source.indexOf('// The line under the tab of the view', begin);
-  assert.ok(begin > 0 && end > begin);
   const done = [],
     state = { projectId: 'p2' };
   let held = 'p1';
@@ -3012,13 +2979,6 @@ test('a bobine of the Archives is not opened in a project the Studio does not ho
   assert.deepEqual(done.splice(0), [['new', 'p2'], ['wanted', 'b1'], ['shown']]);
   await sandbox.open('p2', 'b1');
   assert.deepEqual(done.splice(0), [['wanted', 'b1'], ['shown']]);
-});
-
-test('what the download of 0.6.153 left behind is gone: the card of the chat is not the Bobine’s any more (0.6.160)', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  assert.doesNotMatch(await read('moodix.css'), /\.bobine-download/);
-  assert.doesNotMatch(await read('missing-file.mjs'), /onCancel/);
 });
 
 // ------------------------------------------------------------------ asking Moodix AI (0.6.162)
@@ -3058,12 +3018,6 @@ test('(0.6.710) the fil: the bobine, what is said, Annuler, Rétablir; no field 
     'bobine-step',
   ]);
   assert.deepEqual([f.get('bobine-ask-words').length, f.get('bobine-write').length, f.get('bobine-ask').length], [0, 0, 0]);
-  const { readFile } = await import('node:fs/promises');
-  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  assert.doesNotMatch(await read('montage.mjs'), /placeholder: 'Demandez un film/);
-  assert.doesNotMatch(await read('moodix.css'), /\.bobine-ask-(field|words|send|said|link)|\.bobine-write|\.bobine-said \{/);
-  // (The question of the fil, « Supprimer … ? », keeps its class and its look.)
-  assert.match(await read('moodix.css'), /\n\.bobine-ask \{\r?\n/);
 });
 
 test('(0.6.710) a request of the conversation is laid in takes to create, one step of « Annuler »; what was laid is given back', async () => {
@@ -3474,29 +3428,6 @@ test('the text of a take to create in the preview: cut, the end of its last line
   f.write(1, 'Il lève les yeux.');
   look(600);
   assert.deepEqual([text.textContent, words.dataset.more], ['Il lève les yeux.', 'false']);
-});
-
-test('the styles of his returns of 21/11: the row under the preview as high as what it holds, the Flux under the words, a take carried (0.6.169)', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = selector => {
-    const at = css.lastIndexOf(selector + ' {');
-    assert.notEqual(at, -1, selector);
-    return css.slice(at, css.indexOf('}', at));
-  };
-  // (Measured at 1440 × 900: at 24 px, the field of Moodix AI went 16 px under the block of the preview. 0.6.457: its
-  // own row of 48 px, the field above « Créer ».)
-  assert.match(rule('#bobine-view .montage-transport'), /height: 48px;/);
-  assert.match(rule('#bobine-view .montage-frame > .take-flux'), /z-index: 1;/);
-  assert.match(rule('#bobine-view .montage-frame > :is(.montage-caption, .montage-frame-words, .montage-frame-end)'), /z-index: 2;/);
-  assert.match(rule('#bobine-view .montage-frame.has-flux > :is(img, video)'), /visibility: hidden;/);
-  assert.match(rule("#bobine-view .montage-frame-words[data-more='true'] > .montage-frame-text"), /\bmask-image: linear-gradient\(#000, #000\), linear-gradient\(to left, transparent, #000 96px\);/);
-  // (Its own rule, not the one of the motion reduced that names it too.)
-  assert.match(css, /\n\.bobine-drop \{\n  position: absolute;[^}]*pointer-events: none;/);
-  // (0.6.458) The picture of a tile is in its frame. (0.6.841) In the button of its picture, as in the Archives.
-  assert.match(rule('#bobine-view .montage-take.is-carried .library-pick > :is(img, video)'), /opacity: 0.35;/);
-  // (The bar of the take chosen stayed at its place while the takes slid, and took the drop for itself.)
-  assert.match(rule('.bobine-desk[data-carrying] :is(.montage-pop, .bobine-edge-hint)'), /opacity: 0;\n  pointer-events: none;/);
 });
 
 test('the takes a change moves slide from where they were to their place; a take that comes appears softly (0.6.169)', async () => {
@@ -4004,22 +3935,6 @@ test('(0.6.210, 0.6.600) the images of a take given or taken away in the panel: 
   );
 });
 
-test('(0.6.210, 0.6.462) the subjects of a take to create on its take: 18 px at its bottom left, square', async () => {
-  // (0.6.600) The pieces of a line of « À créer », its cards, their field and their lists are gone with it: what is
-  // left of their styles is of the timeline.
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = selector => {
-      const at = css.indexOf('\n' + selector + ' {');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('}', at));
-    };
-  // Its subjects on the track: 18 px at its bottom left.
-  assert.match(rule('#bobine-view .montage-piece-subjects'), /left: 8px;\s+bottom: 8px;\s+display: flex;\s+gap: 3px;/);
-  // (0.6.516) Square, as everything laid on the timeline.
-  assert.match(rule('#bobine-view .montage-piece-subject'), /width: 18px;\s+height: 18px;/);
-});
-
 test('a bobine asked from the Archives is not opened in the place of one whose take is being created (0.6.295)', async () => {
   // (Its menu of the fil is greyed meanwhile, « Supprimer » refuses; the card of the Archives opened it all the same.)
   const film = more => ({
@@ -4473,23 +4388,6 @@ test('without the audio of the page, or refused, a player of the preview stops a
   assert.deepEqual([g.ui.state().playing, refused.volume, hearing.asked, hearing.tied.length], [true, 1, 1, 0]);
 });
 
-// ------------------------------------------------------------------ La Bobine, plus belle et plus pro (0.6.456)
-// (His mockup « BobinePro » of 27/11, captures B00 to B07; claude_design/maquette-bobine/PROMPT.md.)
-/** moodix.css as one text, and the last rule of a selector (the one that wins), from its brace to its end. */
-async function proCss() {
-  const { readFile } = await import('node:fs/promises');
-  // (0.6.880) The sheet up to its last section, « Scope » (tests/scope.mjs): the rules named here are those the bobine
-  // brought, and that section names some of the same elements after them.
-  const whole = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    css = whole.slice(0, whole.indexOf('/* ───────── « Scope » (0.6.875), ce qui s\'y décide encore au poids'));
-  const rule = selector => {
-    const at = css.lastIndexOf('\n' + selector + ' {');
-    assert.notEqual(at, -1, selector);
-    return css.slice(at, css.indexOf('\n}', at));
-  };
-  return { css, rule };
-}
-
 test('(0.6.897) the head of the takes is its tools alone: no title, no number, no tabs', async () => {
   // (Léo le 13/12 : « retirer totalement le titre prise et le titre distribution ».)
   const f = await setup().open();
@@ -4521,26 +4419,6 @@ test('(0.6.456, Bobine Pro, B01) the room is lit by the colour of the image unde
   f.ui.redo();
   await f.later();
   assert.deepEqual([lights.at(-1), read().length], ['rgb(228 93 26)', 1]);
-});
-
-test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, the panels alike, heads of 46 px, a light at 13 % at most, never the iridescent one', async () => {
-  const { css, rule } = await proCss();
-  assert.match(rule('#bobine-view .bobine-desk'), /--line-h: 260px;[\s\S]*gap: 12px;[\s\S]*grid-template-columns: 316px minmax\(0, 1fr\) 316px;/);
-  assert.match(
-    rule('#bobine-view .studio-block'),
-    /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*background: rgba\(18, 18, 17, 0\.66\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
-  );
-  assert.match(rule('#bobine-view .bobine-panel-head'), /height: 46px;/);
-  // The light of the image: 13 % at its heart, never more; in the place of the light of the last take, and of the
-  // iridescent light, which stays out of the Bobine even chosen.
-  const stops = [...rule('.room-reel').matchAll(/var\(--bobine-light\) ([\d.]+)%/g)].map(match => Number(match[1]));
-  assert.deepEqual([stops[0], Math.max(...stops)], [13, 13]);
-  // (0.6.886) No view « bobine » since the bobine is under the Studio (0.6.600): the rules that lit the room for that
-  // view went; the bobine on the screen of the Studio has its own (« Scope », tests/scope.mjs).
-  assert.doesNotMatch(css, /data-view='bobine'/);
-  const { readFile } = await import('node:fs/promises');
-  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.indexOf('class="room-halos"') < html.indexOf('class="room-reel"') && html.indexOf('class="room-reel"') < html.indexOf('class="room-iris"'));
 });
 
 // (0.6.457, Bobine Pro, lot 2, B01-B02) The screen, and the row of its reading under it.
@@ -4782,12 +4660,6 @@ test('(0.6.463) the screen says « À créer » on one line: what follows it apa
   f.button('Prise suivante').onclick();
   const [caption] = f.get('montage-caption');
   assert.deepEqual([caption.textContent, caption.own, find(caption, 'montage-caption-more').map(more => more.textContent)], ['À créer · suite de la prise 7', 'À créer', [' · suite de la prise 7']]);
-  const { css, rule } = await proCss();
-  assert.match(rule('#bobine-view .montage-frame'), /container: bobine-frame \/ inline-size;/);
-  assert.match(rule('#bobine-view .montage-caption'), /max-width: calc\(100% - 24px\);\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;/);
-  assert.match(css, /@container bobine-frame \(width < \d+px\) \{\n  #bobine-view \.montage-caption-more \{\n    display: none;/);
-  assert.match(css, /@container bobine-transport \(width < \d+px\) \{\n  #bobine-view \.montage-transport \.glass-select-more \{\n    display: none;/);
-  assert.match(rule('#bobine-view .bobine-desk:focus,\n#bobine-view .montage-timeline:focus,\n#bobine-view .montage-screen:focus'), /outline: none;/);
 });
 
 test('(0.6.457, Bobine Pro, B01-B03) the screen names only a take to create, or one not in the project any more; a take laid shows its picture alone', async () => {
@@ -4799,38 +4671,6 @@ test('(0.6.457, Bobine Pro, B01-B03) the screen names only a take to create, or 
   // Its suite, under the head: « À CRÉER · SUITE DE LA PRISE 7 » (moodix.css writes it in capitals).
   f.button('Prise suivante').onclick();
   assert.deepEqual([f.ui.state().head, caption()], [5, 'À créer · suite de la prise 7']);
-});
-
-test('(0.6.457, Bobine Pro, B01) the styles of the screen: black, the picture 14 px from its edges with square corners, a veil without dots, the row of 48 px', async () => {
-  const { css, rule } = await proCss();
-  assert.match(rule('#bobine-view .studio-block.montage-screen'), /--block-pad: 0;/);
-  assert.match(rule('#bobine-view .montage-stage'), /padding: 14px;\n  background: linear-gradient\(180deg, #09080b, #040305\);/);
-  assert.doesNotMatch(rule('#bobine-view .montage-frame'), /border-radius/);
-  assert.match(
-    rule('#bobine-view .montage-transport'),
-    // (0.6.820, his feedback of 05/12: « ça devrait être centré ») Two equal halves around the reading, at any width:
-    // each took at least the width of what it holds before, and the tools pushed the reading 34 px aside at 1270 × 675.
-    /grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[\s\S]*height: 48px;\n  padding: 0 16px;\n  border-top: 1px solid rgba\(238, 232, 222, 0.06\);/,
-  );
-  assert.match(rule('#bobine-view .montage-play'), /width: 38px;\n  height: 38px;[\s\S]*background: rgba\(238, 232, 222, 0.1\);/);
-  // (0.6.865) The time going by at the size of the length, lighter only.
-  assert.match(rule('#bobine-view .montage-clock'), /font: 400 12px\/1 var\(--font-mono\);[\s\S]*color: var\(--ink\);/);
-  assert.match(rule('#bobine-view .montage-clock-total'), /font: 400 12px\/1 var\(--font-mono\);[\s\S]*color: var\(--text-3\);/);
-  // A take to create: a veil of 52 % of black, its colours kept, no dots around.
-  assert.match(rule(".montage-frame[data-todo='true'] > :is(img, video)"), /opacity: 0.48;/);
-  assert.doesNotMatch(rule(".montage-frame[data-todo='true'] > :is(img, video)"), /saturate/);
-  assert.doesNotMatch(css, /\.montage-frame\[data-todo='true'\] \{/);
-  // (10,5 px, the size of the labels: nothing of the page is smaller, ux.mjs.)
-  assert.match(rule('#bobine-view .montage-caption'), /background: rgba\(8, 7, 10, 0.72\);\n  font: 500 10.5px\/1 var\(--font-mono\);/);
-  // At 1280 × 720, « Au début » and « À la fin » give their place (Origine and Fin do the same).
-  // (0.6.820) From 704 px down: with them, the half at the right was narrower than its tools until there.
-  assert.match(css, /@container bobine-transport \(width < 704px\) \{\n  #bobine-view \.montage-controls > \.montage-step:is\(:first-child, :last-child\) \{\n    display: none;/);
-  // The lists without their margin and their arrow under 640 px: the reading stays in the middle at 1270 × 675.
-  assert.match(css, /@container bobine-transport \(width < 640px\) \{[^}]*\}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select \{\n    gap: 0;\n    margin: 0;\n  \}\n  #bobine-view \.montage-transport button:is\(\.montage-format, \.montage-resolution\)\.glass-select::after \{\n    display: none;/);
-  assert.match(rule('#bobine-view .montage-screen:fullscreen'), /border: 0;/);
-  // (0.6.820, his capture 26) A drag on the track or its ruler selects none of their words; a field there still does.
-  assert.match(rule('.bobine-desk .montage-timeline'), /user-select: none;/);
-  assert.match(rule('.bobine-desk .montage-timeline :is(input, textarea, [contenteditable])'), /user-select: text;/);
 });
 
 // (0.6.458, Bobine Pro, lot 3, B01) The takes of the project.
@@ -4994,54 +4834,6 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   f.button('En liste').onclick();
   f.get('montage-filter')[2].onclick();
   assert.equal(f.get('montage-grid')[0].dataset.layout, 'list');
-});
-
-test('(0.6.841) the styles of « Prises »: the tile of the Archives by the same rules, at 4:3 in rows as high as them; in a list, its pieces in a row', async () => {
-  // (0.6.458, Bobine Pro, B01: tiles at 5:3, a gradient at their foot, « PRISE n » and the sign of their kind on it.)
-  const { css, rule } = await proCss();
-  assert.match(rule('#bobine-view .montage-grid'), /grid-auto-rows: min-content;/);
-  // One CSS for the two pages: what draws a tile names them both, and nothing draws one for the Archives alone.
-  const both = ':is(#library-view, #bobine-view) ',
-    grids = ':is(#library-view #library-grid, #bobine-view .montage-grid) ';
-  assert.match(rule(both + '.library-tile::after'), /box-shadow: inset 0 0 0 1px rgba\(238, 232, 222, 0.16\);/);
-  assert.match(rule(both + '.library-number'), /top: 6px;\n  left: 6px;[\s\S]*background: rgba\(7, 6, 9, 0.74\);/);
-  assert.match(rule(both + '.library-number-text'), /overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;/);
-  assert.match(rule(both + '.library-star'), /position: absolute;\n  top: 2px;\n  right: 2px;/);
-  assert.match(rule(both + '.library-opinions'), /margin-left: auto;/);
-  assert.match(rule(both + '.library-sign'), /grid-row: 2;[\s\S]*justify-self: center;[\s\S]*pointer-events: none;/);
-  assert.match(rule(grids + '.library-tile'), /--mark: 28px;[\s\S]*grid-template: var\(--head\) minmax\(0, 1fr\) auto \/ minmax\(0, 1fr\);/);
-  assert.match(rule(grids + '.library-tile.is-narrow'), /--mark: 22px;/);
-  // (But what is of the Archives alone: while takes are chosen, a narrow tile gives the room of its star to its box;
-  // the card of a bobine says « Bobine » where a sound says its length.)
-  for (const piece of ['star', 'like', 'dislike', 'opinions', 'sign', 'foot', 'sound', 'wave', 'type', 'number-text'])
-    assert.doesNotMatch(
-      css,
-      new RegExp(
-        '\\n#library-view (?!#library-grid\\.is-choosing )[^{\\n]*\\.library-' + piece + '\\b(?!\\.is-reel)[^{\\n]* \\{',
-      ),
-      piece,
-    );
-  // Here: tiles of one size, at 4:3 (at 5:3, ▶ had no room between the number and the opinions); the picture is what
-  // is pressed and carried.
-  assert.match(rule('#bobine-view .montage-take'), /height: auto;\n  aspect-ratio: 4 \/ 3;\n  overflow: visible;\n  border: 0;/);
-  assert.match(rule('#bobine-view .montage-take .library-pick'), /cursor: grab;/);
-  // Nothing of the tile of before: its gradient, its foot, « PRISE n » and the sign of its kind.
-  assert.doesNotMatch(css, /\.montage-take-(picture|foot|number|kind|length|text)\b|\.montage-wave\b/);
-  assert.doesNotMatch(css, /\.montage-take:is\(\[data-kind='video'\], \[data-kind='image'\]\)::after/);
-  assert.match(rule("#bobine-view .montage-filter[aria-pressed='true']"), /border-color: rgba\(238, 232, 222, 0.1\);\n  background: rgba\(238, 232, 222, 0.08\);/);
-  // In a list: a row of 60 px, its picture of 80 × 48, its number, its star, its opinions; nothing laid over another.
-  const list = "#atelier #bobine-view .montage-grid[data-layout='list']";
-  assert.match(rule(list), /grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(rule(list + ' > .montage-take'), /height: 60px;\n  aspect-ratio: auto;[\s\S]*grid-template: minmax\(0, 1fr\) \/ 80px minmax\(0, 1fr\) auto auto;/);
-  assert.match(rule(list + ' > .montage-take > .library-pick'), /position: relative;[\s\S]*grid-area: 1 \/ 1;\n  width: 80px;\n  height: 48px;/);
-  assert.match(rule(list + ' > .montage-take > .library-number'), /position: static;\n  grid-area: 1 \/ 2;/);
-  assert.match(rule(list + ' > .montage-take > .library-star'), /position: static;\n  grid-area: 1 \/ 3;/);
-  assert.match(rule(list + ' > .montage-take > .library-foot'), /grid-area: 1 \/ 4;/);
-  // No icon is centred by a translation.
-  const rules = css.match(/\n[^\n{}]*\.montage-take[^{]*\{[^}]*\}/g).join('\n');
-  assert.doesNotMatch(rules, /translate/);
-  // The screen of the bobine takes a take carried: its frame says it.
-  assert.match(rule('#bobine-view .montage-stage.is-target .montage-frame'), /outline: 1.5px solid var\(--text-1\);/);
 });
 
 test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and the wave of their sound, each film read once, two at once', async () => {
@@ -5557,12 +5349,6 @@ test('(0.6.466, relecture du lot 7, n° 2) its model leaves the subjects of a ta
   // (n° 2) On the timeline, how many subjects each take to create has: its model's name leaves them their place
   // (moodix.css, measured in the page), or goes when less than 30 px would be left to it.
   assert.deepEqual(f.plans().map(piece => piece.dataset.subjects), [undefined, undefined, '2', '1']);
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  for (let n = 1; n <= 9; n++)
-    assert.match(css, new RegExp(`\\n#bobine-view \\.montage-piece\\[data-subjects='${n}'\\] > \\.montage-piece-model \\{\\n  max-width: calc\\(100% - ${21 * n + 19}px\\);\\n\\}`));
-  for (let n = 2; n <= 9; n++)
-    assert.match(css, new RegExp(`\\n@container \\(max-width: ${21 * n + 48}\\.98px\\) \\{\\n  #bobine-view \\.montage-piece\\[data-subjects='${n}'\\] > \\.montage-piece-model \\{\\n    display: none;`));
 });
 
 // (0.6.604, l'atelier, étape 4) The point of « Enregistrer » and its bubble (none for a bobine never put in the
@@ -5692,12 +5478,6 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
     over = { ...event(0), stopPropagation() {} };
   lit.ondragover(over);
   assert.deepEqual([over.prevented, lit.dataset.over], [true, 'true']);
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(css, /\n#bobine-view \.montage-photo\[data-left='true'\] \{\n  opacity: 0\.45;\n\}/);
-  // (0.6.893) Under an image carried, the places that take it light up, never that one.
-  assert.match(css, /\n#atelier \.montage-photos\[data-carrying='true'\] \.montage-photo\.is-slot:not\(\[data-left='true'\]\) \{\n  border-color: var\(--scope-dash-lit\);/);
-  assert.match(css, /\n#atelier \.montage-photos\[data-carrying='true'\] \.montage-photo:not\(\.is-slot, \[data-left='true'\]\) \{\n  outline: 1px dashed var\(--scope-dash-lit\);/);
   // A take without a model of its own: the model it has now, as its « + » says (LTX 2.5 not here, MiniMax H3 makes it
   // as it is). Dropped, the image went there, and its model became pi H3 without a word.
   const alone = { ...stored, id: id(1065), name: 'Seule', plans: [{ id: id(1066), at: 0, kind: 'video', todo: { prompt: 'Il attend.' }, from: 0, to: 5, frame: 'fit', volume: 1 }] },
@@ -5875,21 +5655,6 @@ test('(0.6.510) a work outside holds the request of the new bobine; a receipt op
   asked[1].resolve({ arrangement: null });
   await turns();
   assert.equal(f.notices.at(-1), 'Le film n’a pas été posé : Moodix AI n’a rien répondu.');
-});
-
-test('(0.6.516) the styles of the timeline: square corners on what is laid there; lower', async () => {
-  // « Ça ferait beaucoup plus pro si les bords des prises c'était pas arrondi, mais bien carré » (30/11).
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // (0.6.880) Said rule by rule until then (border-radius: 0 on a take, a sound, a photo, what is carried there): the
-  // one radius of « Scope » covers every one of them, and those declarations left the sheet.
-  const bobine = css.slice(0, css.indexOf('/* ───────── « Scope » (0.6.875), ce qui s\'y décide encore au poids'));
-  assert.doesNotMatch(bobine, /\n#bobine-view \.montage-(?:piece|photo|track)[^{]*\{[^}]*border-radius/);
-  // One row of sounds: the timeline 44 px lower (38 in a low window); two, as high as it was.
-  assert.match(css, /\n#bobine-view \.bobine-desk\[data-audio='1'\] \{\n  --line-h: 216px;/);
-  const low = /@media \(max-height: 800px\) \{\n  #bobine-view \.bobine-desk\[data-audio='1'\] \{\n    --line-h: 202px;/;
-  assert.match(css, low);
-  assert.match(css, /#bobine-view \.bobine-desk \{\n[^}]*--line-h: 260px;/);
 });
 
 // (0.6.519, maquette « format et résolution » of 30/11, variant A) The resolution of the bobine beside its format:

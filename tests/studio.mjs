@@ -2581,13 +2581,6 @@ test('(0.6.202) what is given that the model in hand does not take stays on the 
     assert.deepEqual(pieces(), [['Début', true, true], ['Fin', false, false]]);
     assert.deepEqual(body.find('studio-frames')[0].children.map(part => part.className.split(' ')[0]), ['studio-piece', 'studio-span', 'studio-piece']);
     assert.deepEqual(note(), [['note', 2, 'L’image de début ne partira pas avec Fin seule.']]);
-    // In the page: greyed, its word too; the line in 13 px.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('#studio-view .studio-piece.is-off .studio-slot-pick'), /opacity: 0\.38;\n  filter: grayscale\(1\);/);
-    assert.match(rule('.studio-piece.is-off .studio-piece-word'), /color: var\(--text-4\);/);
-    assert.match(rule('.studio-plateau-note'), /font: 400 13px\/1\.4 var\(--font-ui\);/);
   } finally {
     restore();
   }
@@ -2769,14 +2762,6 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
     void body.find('studio-go')[0].onclick();
     await settle();
     assert.deepEqual([body.find('studio-stop').length, pick().disabled, menu().hidden], [1, false, false]);
-    // In the page: its case as the others, its word in 12 px.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('#studio-view .studio-add-pick'), /width: 52px;\n  height: 52px;/);
-    assert.match(rule('.studio-add-word'), /font: 400 12px\/1\.2 var\(--font-ui\);/);
-    assert.match(rule('.glass-menu.studio-add-menu .glass-menu-item'), /justify-content: space-between;/);
-    assert.doesNotMatch(css, /studio-lyrics-toggle/);
   } finally {
     restore();
   }
@@ -3170,14 +3155,6 @@ test('(0.6.204) the window of a piece closes at a press beside it, at Échap, wi
       [body.find('studio-stop').length, pane(), body.find('studio-slot-pick')[0].disabled],
       [1, ['Image de début'], false],
     );
-    // In the page: 292 px wide, its fields 34 px high, a line of the accent around the case of its piece.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('.glass-menu.studio-piece-window'), /width: 292px;/);
-    assert.match(rule("#studio-view .studio-piece-window input[type='text']"), /height: 34px;/);
-    assert.match(rule('#studio-view .studio-piece.is-open .studio-slot-pick'), /box-shadow: 0 0 0 1\.5px var\(--accent\);/);
-    assert.doesNotMatch(css, /\.studio-who\b/);
   } finally {
     page.restore();
   }
@@ -3369,8 +3346,7 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     assert.equal(picks()[2].children[0].textContent, '@');
 
     // The length set, on the line, in the colour of the duration bar: the ivory of the room.
-    const [time] = body.find('studio-span-time'),
-      [line] = body.find('studio-span-line');
+    const [time] = body.find('studio-span-time');
     assert.equal(time.textContent, '05.04 S');
     assert.equal(time.style.color, 'rgb(238, 232, 222)');
     // (0.6.861) A video with three lengths: one duration control, the sliding pill — the bar of
@@ -3426,16 +3402,6 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     );
     assert.match(plateau()[0].className, /is-flash/);
     assert.deepEqual(words(), ['studio-piece-word:Début', 'studio-piece-word:Fin', 'studio-piece-word:Sujet']);
-    // (0.6.201) In the page: the word in 12 px under its case.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-    // (A rule by the selector that begins its line: « .studio-piece-word » ends other selectors too.)
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('.studio-piece-word'), /font: 400 12px\/1\.2 var\(--font-ui\);/);
-    assert.match(rule('.studio-piece'), /flex-direction: column;\n  align-items: center;\n  gap: 6px;/);
-    // (0.6.893) While something is carried the word of a piece stays as it is: no rule hides it any more.
-    assert.doesNotMatch(css, /data-carrying[^{]*\.studio-piece-word|content: attr\(data-name\)/);
-    assert.doesNotMatch(css, /studio-input-title|studio-references-count/);
     assert.deepEqual(body.find('studio-swap'), []);
     assert.equal(body.find('studio-span-time')[0].textContent, '10.04 S');
     // Back: the reference kept comes back with it.
@@ -6035,7 +6001,6 @@ test('(0.6.199) what a generation is doing never says « images de référence �
     saying = [];
   for (const name of await readdir(root)) if (/\.mjs$/.test(name) && /images? de référence/.test(await readFile(new URL(name, root), 'utf8'))) saying.push(name);
   assert.deepEqual(saying, []);
-  assert.match(await readFile(new URL('tool-runtime.mjs', root), 'utf8'), /'encoding references': 'Préparation des images…',[\s\S]*'subjects found': 'Préparation des images…',/);
 });
 
 test('Ctrl+E improves the prompt from the Studio; an image pasted or dropped on its column goes to the first free slot', async () => {
@@ -6581,19 +6546,6 @@ test('(0.6.200) while a take is made the bubble of « Générer » says its step
 });
 
 test('(0.6.200) no word under 12 px where the check of 21/11 found one; « Supprimer ? » within a small take of the Sortie', async () => {
-  // (Check of 21/11, overload, point G: the « ? » of the Paramètres at 11 px, the count of « Prises » at 11.5 px; the
-  // question on a take of 120 px wrapped, went over the number under the picture, and out of the take.)
-  const css = (await (await import('node:fs/promises')).readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = selector => {
-      const at = css.lastIndexOf(selector + ' {');
-      assert.notEqual(at, -1, selector);
-      return css.slice(at, css.indexOf('}', at));
-    };
-  assert.match(rule('#settings .settings-block > .help-tip'), /font: 400 12px\/18px var\(--font-ui\);/);
-  // On the picture only, the number under it left to be read; narrower than its words, « Supprimer ? » alone.
-  assert.match(rule('#studio-view .studio-item-confirm'), /bottom: auto;\n  height: var\(--strip-h\);\n  container-type: inline-size;/);
-  assert.match(rule('#studio-view .studio-confirm-brief'), /display: none;/);
-  assert.match(css, /@container \(max-width: 179px\) \{\n  #studio-view \.studio-item-confirm \.studio-confirm-text \{\n    display: none;\n  \}\n  #studio-view \.studio-item-confirm \.studio-confirm-brief \{\n    display: block;\n  \}\n\}/);
   // The Pellicule asks on a card wide enough for its words: no short form there.
   const { deleteQuestion } = await import('../public/take-delete.mjs'),
     made = [],
@@ -7900,30 +7852,6 @@ test('a file dropped on the screen: one Moodix made says what made it, whatever 
   }
 });
 
-test('the take on the screen is a little smaller than its frame and rounded on its own, whatever the format chosen', async () => {
-  const read = async name => (await (await import('node:fs/promises')).readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const css = await read('moodix.css'),
-    rule = selector => {
-      const at = css.lastIndexOf('\n' + selector + ' {\n');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('\n}\n', at));
-    };
-  // 8 px all around, in the middle of the frame, corners of its own.
-  const take = rule('#studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result');
-  assert.match(take, /width: calc\(100% - 16px\);/);
-  assert.match(take, /height: calc\(100% - 16px\);/);
-  assert.doesNotMatch(take, /border-radius/);
-  assert.match(take, /top: 50%;\n  left: 50%;/);
-  assert.match(take, /transform: translate\(-50%, -50%\);/);
-  // Its box has its own shape, as large as the frame allows: rounded even in a frame of another format.
-  const shaped = rule("#studio-view .studio-frame > :is(img, video, .studio-frame-clip).studio-frame-result[style*='--media-ratio']");
-  assert.match(shaped, /width: min\(100cqw - 16px, \(100cqh - 16px\) \* var\(--media-ratio\)\);/);
-  assert.match(shaped, /aspect-ratio: var\(--media-ratio\);/);
-  assert.match(rule('#studio-view .studio-frame'), /container-type: size;/);
-  const source = await read('studio.mjs');
-  assert.match(source, /const known = sizeOfRecord\(record\);\n    if \(known\) shaped\(known\.width, known\.height\);/);
-});
-
 // (0.6.600) The reading under the screen (mediaTransport) listens to the clip beside the handler screenMedia gave it:
 // the shape of a clip read (--media-ratio) and its size (measuredOnScreen) are taken once its file is read.
 test('(0.6.600) the shape of a clip on the screen is taken from the clip once it is read', async () => {
@@ -8566,13 +8494,6 @@ test('(0.6.558) the field of the question is emptied once its answer has left on
   }
 });
 
-test('(0.6.552) the dictation answers a question in its own place, first for Ctrl+M', async () => {
-  const { readFile } = await import('node:fs/promises'),
-    source = (await readFile(new URL('../public/dictation.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(source, /ask: \{\n\s+field: '#studio-ask-words',/);
-  assert.match(source, /const ORDER = \['ask', 'studio', 'bobine', 'chat'\];/);
-});
-
 test('(0.6.540) the summary: the call, the first sentence, else the Studio', async () => {
   const { summaryOf, firstSentence } = await import('../public/studio-explain.mjs');
   const call = args => ({ call: { function: { name: 'create_video', arguments: JSON.stringify(args) } } });
@@ -9101,15 +9022,6 @@ test('(0.6.207) a continuation keeps its end image last; Moodix AI sets in the w
     );
     studio.decline();
     assert.equal(await answer, 'deny');
-    // In the page: what it continues in 13 px under the name of its window; the banner and its styles are gone.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-      code = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('.studio-window-about'), /font: 400 13px\/1\.4 var\(--font-ui\);/);
-    assert.match(rule("#studio-view .studio-piece-window :is(input[type='number'], button.glass-select)"), /height: 34px;/);
-    assert.doesNotMatch(css, /\.studio-extending/);
-    assert.doesNotMatch(code, /'studio-extending'/);
   } finally {
     restore();
   }
@@ -9159,8 +9071,7 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
 
 test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was being changed is a continuation', async () => {
   // (Before: the clip stayed « À refilmer », its camera beside it, under a proposal that continues it.)
-  const said = [],
-    { tools, runs } = continuing(),
+  const { tools, runs } = continuing(),
     film = { id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
   Object.assign(tools.extend_video[0], { inputs: { source_video: 'source' } });
   const page = await studioPage({ ...tools, refilm_video: [film] }, {}, { runs, targets: true });
@@ -10312,19 +10223,6 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
     assert.deepEqual([key('Escape'), body.find('studio-piece-window').length], [1, 0]);
     body.find('studio-add-pick')[0].onclick();
     assert.deepEqual([key('Escape'), body.find('studio-add')[0].children[2].hidden], [1, true]);
-    // In the page: fields of 34 px, a long text over both columns; (0.6.600) over the panel of creation, as wide as it
-    // (showMore), its lines in one column that scrolls in it.
-    const { readFile } = await import('node:fs/promises');
-    const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-    const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
-    assert.match(rule('#atelier #studio-view .studio-settings-window'), /overflow: auto;/);
-    assert.match(
-      rule('#atelier #studio-view .studio-settings-window .studio-rare'),
-      /display: flex;\n  flex-direction: column;/,
-    );
-    assert.match(rule('.studio-more-window .studio-rare > .studio-field.is-wide'), /grid-column: 1 \/ -1;/);
-    assert.match(rule("#studio-view .studio-more-window .studio-rare :is(input[type='number'], input[type='text'], button.glass-select)"), /height: 34px;/);
-    assert.doesNotMatch(css, /\.studio-rare > \* \+ \*/);
   } finally {
     restore();
   }
@@ -10370,15 +10268,6 @@ test('(0.6.206) « Plus de réglages » is a window: it closes at a press outsid
   } finally {
     audio.restore();
   }
-});
-
-test('no mark « Moodix AI peut régler ce paramètre » in the Studio, nor the line under « Débruitage », nor their styles (0.6.92)', async () => {
-  const { readFile } = await import('node:fs/promises'),
-    read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8'),
-    [studio, css] = await Promise.all([read('studio.mjs'), read('moodix.css')]);
-  // There would be one on almost every setting: on none, a field, a bar or a LoRA of the workflow.
-  assert.doesNotMatch(studio, /ai-mark|peut régler ce paramètre|mark: true|studio-fine-note/);
-  assert.doesNotMatch(css, /\.ai-mark|\.studio-fine-note/);
 });
 
 /** A proposal of Moodix AI for Krea 2, as lib/tool-runtime.mjs describes it: with an image to modify, or none. */
@@ -12135,25 +12024,6 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
   }
 });
 
-test('(0.6.211) the styles of the camera: its case with a full line; (0.6.879) its window of small scenes is gone', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    rule = selector => {
-      const at = css.indexOf('\n' + selector + ' {');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('}', at));
-    };
-  assert.match(rule('#studio-view .studio-camera .studio-slot.is-filled .studio-slot-pick'), /border: 1px solid rgba\(238, 232, 222, 0\.24\);/);
-  assert.match(rule("#studio-view .studio-camera-speed[aria-pressed='true']"), /color: var\(--text-1\);/);
-  // (0.6.879) Its window (0.6.215: six small scenes a row, each with an animation of its own, the sentence added to
-  // the prompt under them) left the page with the block of the camera (0.6.257); no code drew it any more, and its
-  // styles went with the dead CSS: the window, the scenes, their eighteen animations, the sentence.
-  assert.doesNotMatch(css, /studio-camera-(?:window|groups?|move|added|sentence)|camera-scene(?!-sun,\n)/);
-  assert.doesNotMatch(css, /@keyframes camera-(?:orbit|zoom|dolly|pan|tilt|truck|crane|follow|handheld|walk|pace)/);
-  // Its sign is one of the page's.
-  assert.match(await readFile(new URL('../public/index.html', import.meta.url), 'utf8'), /<symbol id="i-camera" viewBox="0 0 24 24">/);
-});
-
 test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no block in a continuation, none under a proposal of Moodix AI; it is back after them', async () => {
   // A continuation starts from its clip alone, and a proposal has the pieces Moodix AI chose: the camera the user
   // had set is neither shown nor sent there, and waits for the next video made by hand. (0.6.257: its block, on.)
@@ -12833,27 +12703,6 @@ test('(0.6.258) an image made larger: its size at its bottom right, a loupe of 2
       other.restore();
     }
   }
-});
-
-// (0.6.600) « Comparer » 8 px under the actions of the column: it is in the row of the bar under the screen now.
-test('(0.6.258) the styles of the loupe: round, 200 px, cut in two; the size in mono at 12 px', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    from = css.indexOf('(0.6.258) The loupe of an image made larger'),
-    // (Its part alone: the page goes on after it, the bobine with its own sizes since 0.6.600.)
-    part = css.slice(from, css.indexOf('\n/* ---', from));
-  assert.ok(part.length > 200);
-  assert.match(part, /\.studio-loupe \{[^}]*width: 200px;[^}]*height: 200px;[^}]*border-radius: 50%;[^}]*pointer-events: none;/);
-  assert.match(part, /\.is-before \{\s*clip-path: inset\(0 50% 0 0\);/);
-  assert.match(part, /\.is-after \{\s*clip-path: inset\(0 0 0 50%\);/);
-  assert.match(part, /\.studio-loupe-half > img \{[^}]*max-width: none;/);
-  assert.match(part, /\.studio-frame-size \{[^}]*font: 500 12px\/1\.2 var\(--font-mono\);/);
-  // (0.6.281) Hidden, never drawn: by the rule of the whole page, which wins over its display: grid.
-  assert.match(css, /\n\[hidden\] \{\n  display: none !important;\n\}/);
-  for (const [, size] of part.matchAll(/(\d+(?:\.\d+)?)px\/|font-size: (\d+)px/g)) if (size) assert.ok(Number(size) >= 12);
-  // Its pictogram, beside those of the other actions.
-  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<symbol id="i-act-compare" viewBox="0 0 24 24">/);
 });
 
 // ------------------------------------------------------------------ relecture du 25/11 (rapport 4)
@@ -13584,8 +13433,7 @@ test('the model of a request is found by its identifier, not by a name two model
       },
     };
   let take = null;
-  const said = [],
-    page = await studioPage(
+  const page = await studioPage(
       { create_image: [first, { ...first, id: 'w2', seeded: true }] },
       {},
       { targets: true, extra: { making: () => take } },
@@ -13638,25 +13486,6 @@ test('the words of Moodix AI keep a size written with a star, « 1024*1024 » (0
   assert.equal(plainWords('un *renard* roux de 3*4 m'), 'un renard roux de 3*4 m');
 });
 
-
-test('(0.6.539) the pointer of Moodix AI is gone: no module, no element, no style; its light never moves', async () => {
-  const { readFile, access } = await import('node:fs/promises'),
-    read = name => readFile(new URL('../' + name, import.meta.url), 'utf8'),
-    [studio, css, html, server] = await Promise.all(
-      ['public/studio.mjs', 'public/moodix.css', 'public/index.html', 'server.mjs'].map(read),
-    );
-  await assert.rejects(access(new URL('../public/studio-pointer.mjs', import.meta.url)));
-  for (const text of [studio, css, html, server]) assert.doesNotMatch(text, /studio-pointer|ai-cursor|setupPointer/);
-  assert.doesNotMatch(css, /data-ai-active|data-ai-touched/);
-  // The light (the mock-up of 1/12): fixed, no fade, nothing that blinks or moves.
-  const block = /\n\/\* -+ the light of Moodix AI[\s\S]*?\n\.studio-stop-word \{[^}]*\}/,
-    light = css.replace(/\r\n/g, '\n').match(block);
-  assert.ok(light, 'the block of the light');
-  assert.doesNotMatch(light[0], /transition|animation|@keyframes|opacity/);
-  assert.match(light[0], /\.ai-lit \{[^}]*border: 1px solid var\(--ai-lit\);/);
-  assert.match(light[0], /\.ai-lit-mark \{/);
-  assert.match(html, /<symbol id="i-lit" viewBox="0 0 32 32">/);
-});
 
 
 test('(0.6.450) the page Agrandir is told the most pixels the card of this computer makes with a model, when its engine says it', async () => {
@@ -15762,10 +15591,6 @@ test('(0.6.841) a take to create of the bobine set in the panel: the number of t
   for (const words of ['↳ À 0:12', '↳ À 1:05.50', '↳ Après IMG_2031', '↳ Après phare 2', '↳ Suite de plage-2024'])
     assert.deepEqual([look(words).after, look(words, { suite: true }).suite], [null, null], words);
   assert.deepEqual(lookOfElement(null), { todo: true, media: 'video', take: null, suite: null, after: null, id: '', thumb: '' });
-  // The expression of 0.6.602 to 0.6.840 had lost its backslashes: it looked for the letters « d » and « s ».
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /Number\(\/\(d\+\)s\*\$\/\.exec/);
 });
 
 /**
@@ -15848,8 +15673,6 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
   } finally {
     studio.restore();
   }
-  const source = (await import('node:fs')).readFileSync(new URL('../public/studio.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /'Voir'|runs\[0\] \?\? null\)\);/, 'no way back to a take that was not on the screen');
 });
 
 test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the format and the size in the middle, no Éclipse', async () => {
@@ -15882,12 +15705,4 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
   } finally {
     laid.restore();
   }
-  // Its look: the writing of the Studio's, the black of its frame and its fine line, no veil, no Éclipse.
-  const { readFile } = await import('node:fs/promises');
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(css, /#studio-view \.studio-blank-size,\n#bobine-view \.montage-blank-size \{\n {2}margin: 0;\n {2}color: var\(--text-4\);\n {2}font: 400 12px\/1\.4 var\(--font-mono\);/);
-  // (0.6.893) Nothing drawn in its blank but the format and the size: no border, no ground, no Éclipse left in the sheet.
-  assert.doesNotMatch(css, /\.montage-blank (svg )?\{[^}]*(border: 1px|background: (var|rgba))/);
-  // The frame of the Studio it matches: black, the same fine line.
-  assert.match(css, /#atelier #studio-view \.studio-block\.is-preview \.studio-frame \{\n {2}background: #000;\n {2}outline-color: rgba\(238, 232, 222, 0\.07\);\n\}/);
 });

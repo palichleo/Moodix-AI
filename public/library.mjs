@@ -210,23 +210,6 @@ const reelFacets = bobine => ({
 /** (0.6.625) Whether `value` passes the section `id` as `chosen` says (null: « Tout »; AVIS: opinionShown). */
 const passes = (id, chosen, value) =>
   id === 'opinions' ? opinionShown(chosen, value) : chosen ? chosen.has(value) : true;
-/**
- * The creations the filters keep: (0.6.625) each section « Tout » (null) or a Set of what is chosen in it. (0.6.870)
- * `conversations`: a project with some of its conversations chosen gives their takes alone; the others, all theirs.
- */
-export function filtered(runs, chosen = {}) {
-  const talks = chosen.conversations?.size ? chosen.conversations : null,
-    narrowed = new Set(
-      talks ? runs.filter(record => talks.has(record.conversationId)).map(record => record.projectId || 'inbox') : [],
-    );
-  return runs.filter(record => {
-    const facets = facetsOf(record);
-    return (
-      SECTION_IDS.every(id => passes(id, chosen[id] ?? null, facets[id])) &&
-      (!narrowed.has(facets.projects) || talks.has(record.conversationId))
-    );
-  });
-}
 
 // (0.6.841) A length as everywhere: written by the tile of a take (take-tile.mjs), said here as before.
 export { lengthText };

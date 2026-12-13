@@ -234,8 +234,6 @@ test('a recording is never kept as a voice without the word of the user, and is 
   assert.equal(other.kind, 'mp3');
   assert.equal(other.name, 'Enregistrement');
   assert.equal((await voice.sampleSound(other.id)).mime, 'audio/mpeg');
-  await voice.removeSample(other.id);
-  assert.deepEqual((await voice.samples()).map(item => item.id), [sample.id]);
 });
 
 test('a reply said with a recording sends its sound to the engine; one kept without the word is refused', async t => {

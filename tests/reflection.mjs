@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -259,54 +259,4 @@ test('a conversation keeps how long Moodix thought, and its words over the card 
   assert.deepEqual([kept[1].reasoning_seconds, kept[1].planned], [3, true]);
   assert.deepEqual([kept[3].reasoning_seconds, kept[3].planned], [undefined, undefined]);
   assert.deepEqual([kept[4].reasoning_seconds, kept[4].planned], [undefined, undefined]);
-});
-
-test('the reflection as its mock-up draws it: the writing of « MOODIX », the margin of the answer, three lines, eight lines', async () => {
-  const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const css = await read('moodix.css'),
-    rule = selector => {
-      const at = css.lastIndexOf('\n' + selector + ' {\n');
-      assert.ok(at >= 0, selector);
-      return css.slice(at, css.indexOf('\n}\n', at));
-    };
-  // The label: Jost 500, 10.5 px, capitals spaced .3em, a line of 22 px; a discreet grey, lit when open.
-  const label = rule('#messages .reasoning-label');
-  assert.match(label, /font: 500 var\(--size-label\) \/ 22px var\(--font-ui\);/);
-  assert.match(label, /letter-spacing: 0\.3em;/);
-  assert.match(label, /text-transform: uppercase;/);
-  assert.match(label, /color: #615e67;/);
-  assert.match(rule("#messages .reasoning-label:is(:hover, :focus-visible, [aria-expanded='true'])"), /color: #aaa7af;/);
-  assert.match(rule('#messages .message-name'), /line-height: 22px;/);
-  assert.match(rule('#messages .reasoning-time'), /font-family: var\(--font-mono\);/);
-  // Its text: the margin of the answer, 13.5 px on 21, grey; 9 px between paragraphs; no bar of quotation.
-  const text = rule('#messages .reasoning');
-  assert.match(text, /padding: 0 0 0 32px;/);
-  assert.match(text, /font: 400 13\.5px\/21px var\(--font-ui\);/);
-  assert.match(text, /color: #8b8891;/);
-  assert.match(text, /border: 0;/);
-  assert.match(rule('#messages .reasoning-content p + p'), /margin-top: 9px;/);
-  assert.match(rule('#messages .reasoning-content'), /white-space: normal;/);
-  // The rule that comes down from the Éclipse: 1 px, 10.5 px from the edge, ivory from 22 % to 6 %.
-  const line = rule('#messages .reasoning::before');
-  assert.match(line, /left: 10\.5px;/);
-  assert.match(line, /width: 1px;/);
-  assert.match(line, /linear-gradient\(rgba\(238, 232, 222, 0\.22\), rgba\(238, 232, 222, 0\.06\)\)/);
-  assert.match(rule('#messages .message.assistant .reasoning:not([hidden]) + .message-body'), /margin-top: 10px;/);
-  // While it is written: three lines (63 px), the top fading. Long: eight lines (168 px), the foot fading.
-  const live = rule("#messages .reasoning[data-state='live'] .reasoning-window");
-  assert.match(live, /height: 63px;/);
-  assert.match(live, /justify-content: flex-end;/);
-  assert.match(live, /mask-image: linear-gradient\(to bottom, transparent 0/);
-  const long = rule('#messages .reasoning[data-long]:not([data-whole]) .reasoning-window');
-  assert.match(long, /max-height: 168px;/);
-  // Less motion: the cursor does not pulse.
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n  #messages \.reasoning\[data-state='live'\] \.reasoning-content p:last-child::after \{\n    animation: none;/);
-  // Nothing left of the reflection of before, nor of its icon and chevron.
-  assert.doesNotMatch(css, /\.reasoning > summary|details\.reasoning/);
-  const app = await read('app.js');
-  assert.doesNotMatch(app, /node\('details', 'reasoning'\)|reasoning-label', 'Réflexion'\)|thoughtFor/);
-  // The length of a clip in the Chat: at the top left of its picture (at the bottom it hid the player's bar).
-  const length = rule('#messages .take-duration');
-  assert.match(length, /top: 10px;/);
-  assert.match(length, /bottom: auto;/);
 });

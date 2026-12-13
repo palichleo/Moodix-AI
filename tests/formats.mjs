@@ -10,7 +10,6 @@ import {
   nearestSize,
   resolutionChoices,
   resolutionIn,
-  resolutionOf,
   sizeFits,
   sizeLabel,
   sizeTag,
@@ -157,9 +156,7 @@ test('(0.6.518) the named resolutions', () => {
   const krea = { limits: grid(4096, 8, 64), family: 'krea2', media: 'image' };
   assert.deepEqual(sizes('1:1', krea), ['1024x1024', '1536x1536', '2048x2048']);
   assert.deepEqual(sizes('16:9', krea), ['1344x768', '1920x1088', '2560x1440']);
-  // The named resolution of a size: exactly, for a model; near, whatever the model (the size a model starts from).
-  assert.equal(resolutionOf({ width: 1280, height: 720 }, at('16:9'), { limits: grid(1280, 16) }), '720p');
-  assert.equal(resolutionOf({ width: 1920, height: 1080 }, at('16:9'), { limits: grid(4096, 8) }), null);
+  // The named resolution a size is near, whatever the model (the size a model starts from).
   assert.equal(nearestResolution({ width: 768, height: 448 }), '480p');
   assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'the draft of LTX 2.5 is below them all');
   assert.equal(nearestResolution({ width: 1024, height: 1024 }, 'image'), '1K');

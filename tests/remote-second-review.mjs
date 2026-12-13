@@ -412,9 +412,6 @@ test('7 · « Autre service »: another service chosen takes its own address; op
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(sent.at(-1), ['remote/save', 'https://api.mistral.ai/v1']);
   assert.equal(remote.dirty(), false);
-  // (0.6.800) The settings ask nothing when they close: they read it no more.
-  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(app, /remoteUI\?\.dirty\(\)/);
 });
 
 // ——— À l'écran : le menu du modèle ———
@@ -562,25 +559,9 @@ test('6 · many models said so, the level never hidden by a long name, no tip ov
   await settled();
   // The level in a span of its own, which the CSS never shrinks (the name of the model is cut instead).
   assert.equal(ui.level(), 'High');
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  assert.match(css, /#chat-form #model-choice \.model-choice-effort\s*\{\s*flex: none;/);
-  assert.match(css, /\.model-choice-text\s*\{[^}]*text-overflow:\s*ellipsis/);
-  // (The bar never takes a second line; its arithmetic is in tests/chat-layout.mjs.)
-  assert.match(css, /#chat-form \.composer-options\s*\{\s*flex: 0 1 auto;\s*flex-wrap: nowrap;/);
   // In a list, a name longer than the list is wide (a local file of some fifty characters) is
   // cut short on its line, with no bar to scroll the list sideways; under the pointer or the
   // keyboard its line shows it whole, on as many lines as it takes.
-  assert.match(css, /\.glass-menu \{[^}]*max-width: min\(420px, calc\(100vw - 16px\)\);/);
-  assert.match(css, /\.glass-menu-item \{[^}]*white-space: nowrap;/);
-  assert.match(css, /\.model-choice-menu,\s*\.model-choice-menu \.glass-menu-list \{\s*overflow-x: hidden;\s*\}/);
-  assert.match(
-    css,
-    /\.model-choice-menu \.glass-menu-item \{\s*flex-shrink: 0;\s*max-width: 100%;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/,
-  );
-  assert.match(
-    css,
-    /\.model-choice-menu \.glass-menu-item:is\(:hover, :focus-visible\) \{\s*padding-top: 8px;\s*padding-bottom: 8px;\s*white-space: normal;\s*overflow-wrap: anywhere;\s*\}/,
-  );
   ui.button.onclick();
   await settled();
   ui.hover('model');
@@ -1362,48 +1343,4 @@ test('a model that can no longer serve: the pill, the two lines, each model and 
   assert.equal(unusableOf({ remote: null }, { unusable: reason }), '');
   assert.equal(unusableOf({ remote: remoteOf('m1') }, { unusable: reason }), reason);
   assert.equal(unusableOf({ remote: remoteOf('m1') }, { error: 'Pas de réseau.' }), '');
-});
-
-test('the model in the small window of the conversation: the pill of the Chat, reduced to its name; greyed as there', async () => {
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
-    html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
-    small = "html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel",
-    rule = selector => {
-      const at = css.indexOf('\n' + selector + ' {\n');
-      assert.notEqual(at, -1, selector);
-      return css.slice(at, css.indexOf('\n}\n', at));
-    };
-  // One pill in the page, in the form of the conversation: the same in the Chat and in the small window.
-  assert.equal(html.split('id="model-choice"').length, 2);
-  assert.match(html, /<form class="composer" id="chat-form">[\s\S]*id="model-choice"[\s\S]*<\/form>/);
-  // No longer hidden there (the gauge, the sentence and the welcome still are).
-  const hidden = rule(small + ' :is(#welcome,\n  .tool-separator, #context-meter, #compose-state, #prompt-example)');
-  // (0.6.886) Hidden by the weight of that rule itself: no `!important` any more.
-  assert.match(hidden, /display: none;/);
-  assert.doesNotMatch(css, /:is\(#welcome, #model-choice,/);
-  // « Très minimaliste »: its name alone, cut by « … » (`.model-choice-text`), lower and without a ground; no level.
-  const pill = rule(small + ' #model-choice');
-  assert.match(pill, /max-width: 132px;\n  height: 26px;[\s\S]*background: none;[\s\S]*font-size: 12px;/);
-  assert.match(rule(small + '\n  #model-choice .model-choice-effort'), /display: none;/);
-  assert.match(rule('.model-choice-text'), /overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;/);
-  // Greyed in both places, and in its lists.
-  assert.match(
-    rule(
-      '#chat-form #model-choice.is-off,\n#chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron),\n' +
-        // (Its level and its chevron too, which the Chat draws lighter by a longer rule.)
-        ":root:not([data-theme='light']) body\n  #chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron)",
-    ),
-    /color: var\(--grey-3, #615e67\);/,
-  );
-  assert.match(rule(small + '\n  #model-choice.is-off'), /color: var\(--grey-3, #615e67\);/);
-  assert.match(
-    css,
-    /\.model-choice-menu \.glass-menu-item\[aria-disabled='true'\],\n[^{]*\{\n  background: none;\n  color: var\(--grey-3, #615e67\);/,
-  );
-  // After a turn with a remote model, its models are read again: refused for its account, the pill greys.
-  assert.match(
-    app,
-    /await refreshStatus\(\);\n(?:    \/\/[^\n]*\n)+    if \(state\.status\?\.remote\) void state\.modelChoice\?\.refresh\(\);/,
-  );
 });

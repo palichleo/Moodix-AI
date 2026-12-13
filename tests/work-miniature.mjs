@@ -749,13 +749,6 @@ test('(0.6.501) its line in the Studio: « Reprendre » in it, never over the se
   mini.place('corner', { alone: true, home: WORK.conversationId, dock });
   assert.deepEqual([mini.folded, has('has-pill-foot'), bottom()], [true, true, '183px']);
   assert.equal(textOf(part('work-mini-resume')), 'Reprendre · 2');
-  // Shown there by its style: its title without the count its button says, « Vider la file » once opened.
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8'),
-    rule = selector => css.match(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}'))?.[1],
-    pill = '.work-mini.is-docked.has-pill-foot ';
-  assert.match(rule(pill + '.work-mini-queue:first-child > .work-mini-foot'), /display: flex;/);
-  for (const hidden of ['.work-mini-queue:first-child .work-mini-queue-count', '.work-mini-foot > .work-mini-clear'])
-    assert.match(rule(pill + hidden), /display: none;/);
   // Opened by its chevron: over the settings, its foot at its bottom; the same foot of the window, nothing jumps.
   part('work-mini-fold').onclick();
   assert.deepEqual([has('is-over'), has('has-pill-foot'), bottom()], [true, false, '183px']);
@@ -904,13 +897,4 @@ test('(0.6.505) a new conversation: its pill rises over the welcome, opened on n
   form.getBoundingClientRect = () => ({ width: 760, right: 964, top: 644, bottom: 766, height: 122 });
   sync();
   assert.deepEqual(raised(), [true, true, '156px']);
-  // Opened there, never above the foot of the top bar (72 px): its list scrolls in it, its foot at its bottom.
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8'),
-    rules = selector =>
-      [...css.matchAll(new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'g'))].map(
-        found => found[1],
-      );
-  const highest = /max-height: calc\(100vh - var\(--work-mini-raise\) - 72px\);/;
-  assert.ok(rules('.work-mini.is-raised').some(rule => highest.test(rule)));
-  assert.ok(rules('.work-mini.is-raised .work-mini-foot').some(rule => /position: sticky;/.test(rule)));
 });

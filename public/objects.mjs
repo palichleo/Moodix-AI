@@ -7,7 +7,7 @@
  * timeline of the Bobine, is never the image of the start, of the end or a subject of a take, is never enlarged or
  * animated, and never joined to a message of the chat as an image. A list that shows only images leaves it out.
  */
-export const isObject = record => record?.mediaType === 'object';
+
 /** Its small mark, where the format of an image is written (« 1:1 ») and the length of a clip. */
 export const OBJECT_MARK = '3D';
 /** Its kind, as « Image », « Vidéo », « Son » are written. */

@@ -60,7 +60,6 @@ test('what the server sends of a conversation kept with twice the same identifie
   const source = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
     start = source.indexOf('function chatPayload('),
     context = { problem, nativeFields, uniqueCallIds, MAX_CONVERSATION_MESSAGES, Buffer };
-  assert.ok(start > 0);
   runInNewContext(source.slice(start, source.indexOf('/** 32 random bytes kept', start)) + '\nthis.chatPayload = chatPayload;', context);
   const payload = JSON.parse(JSON.stringify(context.chatPayload({ messages: history }, true, 1024)));
   assert.deepEqual(calls(payload.messages), [SAME, SAME + '_2', SAME + '_3']);

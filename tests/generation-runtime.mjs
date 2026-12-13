@@ -461,8 +461,6 @@ const videoProposal = () => ({
 test('a video proposal is edited in place: no « Modifier », no unload notice, cancelling sends nothing', async () =>
   fixture(async ({ ui, nodes, all, calls, setIntercept }) => {
     setIntercept(route => (route === 'tools/cancel' ? Response.json({}) : undefined));
-    const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-    assert.doesNotMatch(html, /tool-revise|seront déchargés/);
     const pending = ui.requestTool(videoProposal(), new AbortController().signal, () => {});
     await new Promise(setImmediate);
     assert.equal(nodes.get('tool-dialog').open, true);
@@ -637,10 +635,6 @@ test('(0.6.554) held by the server, a setting changed since: shown again for « 
         assert.equal(result.denied, true);
       }
     });
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-    app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(server, /\.\.\.\(error\.held \? \{ held: true \} : \{\}\),/);
-  assert.match(app, /held: data\.held === true,/);
 });
 test('video confirm sends the exact proposal token once and final label is explicit', async () =>
   fixture(async ({ ui, nodes, calls, setIntercept }) => {

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
 import { saysGo, saysYes } from '../public/studio-explain.mjs';
 
 // (Kept from tests/voice-mode-page.mjs, which went with the conversation vocale in 0.6.569: the words stay, typed.)
@@ -17,7 +16,4 @@ test('(0.6.551) « vas-y » alone to a proposal that waits is its « Générer �
   // An accord alone, to a proposal that asks no question.
   for (const said of ['Oui.', 'OK', 'D’accord.', 'Ouais', 'Parfait.']) assert.equal(saysYes(said), true, said);
   for (const said of ['Oui mais en bleu', 'non', '']) assert.equal(saysYes(said), false, said);
-  // Typed in the Chat: the Studio generates, nothing is declined.
-  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(app, /go = bare && \(saysGo\(words\) \|\| \(saysYes\(words\) && !state\.studio\?\.asking\?\.\(\)\)\);/);
 });

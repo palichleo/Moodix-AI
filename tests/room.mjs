@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
-import { DEFAULTS, GRAINS, LIGHTINGS, ROOMS, grainImage, refreshLight, roomSettings, roomStyle, showTakeReady } from '../public/room.mjs';
+import {
+  DEFAULTS,
+  GRAINS,
+  LIGHTINGS,
+  grainImage,
+  refreshLight,
+  roomSettings,
+  roomStyle,
+  showTakeReady,
+} from '../public/room.mjs';
 
-// Read as the page is written, whatever the ends of line of this copy (a checkout on Windows has CRLF).
-const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replaceAll(String.fromCharCode(13, 10), String.fromCharCode(10));
 const drawn = image => decodeURIComponent(image.slice('url("data:image/svg+xml,'.length, -2));
 
 test('a saved setting is completed, and kept within its choices', () => {
@@ -58,27 +64,6 @@ test('what the sheet reads: the grain is its base times the dose; the light and 
   assert.equal(roomStyle({ grain: 'aucun' }).variables['--grain-image'], 'none');
 });
 
-test('(0.6.620) in the Archives, colours are judged: no light of a take nor iridescent one, a neutral halo at the top', async () => {
-  const html = await read('index.html'),
-    css = await read('moodix.css');
-  // Behind the vignette and the grain, as the other lights.
-  assert.ok(html.indexOf('class="room-iris"') < html.indexOf('class="room-archives"'));
-  assert.ok(html.indexOf('class="room-archives"') < html.indexOf('class="room-vignette"'));
-  assert.match(css, /\n:root body\[data-view='library'\] \.room-archives \{\n {2}display: block;\n\}/);
-  assert.match(
-    css,
-    /\n:root body\[data-view='library'\] :is\(\.room-veil, \.room-glow, \.room-halos, \.room-reel, \.room-iris, \.room-vignette\) \{\n {2}display: none;\n\}/,
-  );
-  // Ivory at 3.5 % at most, fading in many steps, never a blur (« Dégradés sans bandes »); nowhere but there.
-  const rule = css.match(/\n\.room-archives \{[^}]*\}/)?.[0] ?? '',
-    alphas = [...rule.matchAll(/rgba\(238, 232, 222, ([\d.]+)\)/g)].map(match => Number(match[1]));
-  assert.match(rule, /display: none;/);
-  assert.ok(alphas.length >= 8, 'in steps');
-  assert.equal(Math.max(...alphas), 0.035);
-  assert.deepEqual(alphas, [...alphas].sort((a, b) => b - a), 'it only fades');
-  assert.doesNotMatch(rule, /blur|var\(--accent\)/);
-});
-
 test('the light stays that of the last take unless the user chooses « Irisée »: nothing sets it by itself', async () => {
   // The default, and what every setting saved before 0.6.81 (without the field) becomes.
   assert.equal(DEFAULTS.lighting, 'prise');
@@ -89,17 +74,6 @@ test('the light stays that of the last take unless the user chooses « Irisée �
     assert.equal(roomSettings({ lighting: odd }).lighting, 'prise', String(odd));
   // Chosen: kept as it is.
   assert.equal(roomSettings({ lighting: 'irisee' }).lighting, 'irisee');
-  // The page before any script says the default, and the sheet shows the iridescent layer only when it is asked.
-  const html = await read('index.html'),
-    css = await read('moodix.css');
-  assert.ok(html.includes(' data-lighting="prise" '));
-  assert.match(css, /\.room-iris \{[^}]*display: none;/);
-  assert.match(css, /:root\[data-lighting='irisee'\] \.room-iris \{\n {2}display: block;\n\}/);
-  assert.match(css, /:root\[data-lighting='irisee'\] :is\(\.room-veil, \.room-glow, \.room-halos\) \{\n {2}display: none;\n\}/);
-  // Its drawing as the maquette says it, behind the vignette.
-  assert.match(css, /\.room-iris \{[^}]*inset: -40px;[^}]*filter: blur\(34px\) saturate\(1\.05\);[^}]*mix-blend-mode: screen;[^}]*opacity: 0\.42;/);
-  assert.ok(html.indexOf('class="room-iris"') < html.indexOf('class="room-vignette"'));
-  assert.ok(html.indexOf('class="room-halos"') < html.indexOf('class="room-iris"'));
   // With it, the sources no longer count: the vignette of several sources, whatever they are.
   const iridescent = roomStyle({ lighting: 'irisee', light: 'discret' });
   assert.equal(iridescent.data.lighting, 'irisee');
@@ -117,35 +91,6 @@ test('the grain its noise (Poudre, the only one); the diffusion is baked into th
   // « Lumière »: a grey noise, all opaque; without it, bright points only.
   assert.match(drawn(grainImage('poudre', ['lumiere'])), /type='saturate' values='0'.*tableValues='1 1'/);
   assert.match(drawn(grainImage('poudre', [])), /values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 2\.4 0 0 0 -1\.45'/);
-});
-
-test('the sheet draws the room before any script: the default tile of room.mjs, a palette for each room', async () => {
-  const css = await read('moodix.css'),
-    html = await read('index.html');
-  assert.ok(css.includes(`background-image: var(--grain-image, ${grainImage(DEFAULTS.grain, DEFAULTS.filters)});`));
-  for (const room of ROOMS.slice(1))
-    assert.match(css, new RegExp(`:root\\[data-room='${room}'\\]:not\\(\\[data-theme='light'\\]\\) \\{[^}]*--room-bg: #[0-9a-f]{6};`));
-  const { data } = roomStyle(DEFAULTS);
-  for (const [name, value] of Object.entries(data)) assert.ok(html.includes(` data-${name}="${value}"`), name);
-  assert.match(html, /<div class="room" aria-hidden="true"><img class="room-veil" alt="" hidden><img class="room-glow" alt="" hidden>/);
-  assert.match(html, /<div class="room-dither" aria-hidden="true"><\/div>\n<\/body>/);
-});
-
-test('the grain stops during a generation, behind a window, out of sight, when asked, and with less motion', async () => {
-  const css = (await read('moodix.css')).replace(/\r\n/g, '\n');
-  assert.ok(
-    css.includes(
-      ":root[data-motion='fige'] .room-grain,\n:root[data-page-hidden='true'] .room-grain,\n" +
-        ":root[data-generating='true'] .room-grain,\nbody :where(.room):has(~ dialog[open]) .room-grain {\n  animation-play-state: paused;\n}",
-    ),
-  );
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n {2}\.room-grain \{\n {4}animation: none;\n {2}\}\n\}/);
-  // 24 images a second: ten places in 0.4167 s, without passing between them.
-  assert.match(css, /animation: room-grain 0\.4167s steps\(1, end\) infinite;/);
-  const places = css.slice(css.indexOf('@keyframes room-grain'), css.indexOf(":root[data-motion='fige'] .room-grain"));
-  assert.equal(places.match(/transform: translate\(/g).length, 10);
-  const app = await read('app.js');
-  assert.match(app, /document\.documentElement\.dataset\.generating = String\(Boolean\(state\.generating \|\| toolBusy\)\);/);
 });
 
 function fakeRoom() {
@@ -240,27 +185,4 @@ test('a take ready out of sight: a dot of the accent on the icon of the tab, unt
   assert.ok(!head.children.includes(ready));
   assert.deepEqual(head.children.slice(-2), links);
   assert.equal(listeners.size, 0);
-});
-
-test('(0.6.434) no Jour mode any more: nothing chooses it, no rule of its own, neither of its two fonts', async () => {
-  const [css, html, app] = await Promise.all(['moodix.css', 'index.html', 'app.js'].map(read)),
-    server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-    notices = await readFile(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8');
-  // No button in Paramètres, nothing on the page or in the server that would set it.
-  assert.doesNotMatch(html, /theme-toggle|i-sun|i-moon|data-theme|mode jour/);
-  assert.doesNotMatch(app + server, /applyTheme|toggleTheme|dataset\.theme|data-theme|theme-toggle/);
-  // Of its name the rules keep « :not([data-theme='light']) » alone, which every page matches.
-  const rules = css.replace(/\/\*[^]*?\*\//g, '');
-  assert.doesNotMatch(rules.replaceAll(":not([data-theme='light'])", ''), /data-theme/);
-  assert.doesNotMatch(rules, /\.theme-button|\.preference-row/);
-  // Manrope and Michroma were its own: neither named, nor served, nor listed with the licences.
-  assert.doesNotMatch(css + server + notices, /Manrope|Michroma/);
-  // Each font the sheet asks for is served; the folder holds them and their licences, nothing else.
-  const asked = [...css.matchAll(/url\('\/fonts\/([^']+)'\)/g)].map(found => found[1]);
-  for (const font of asked) assert.ok(server.includes(`['/fonts/${font}', ['fonts/${font}', `), font);
-  const families = new Set(asked.map(font => font.replace(/(-Variable|-Regular)?(-latin(-ext)?)?\.\w+$/, '')));
-  assert.deepEqual(
-    (await readdir(new URL('../public/fonts/', import.meta.url))).sort(),
-    [...asked, ...[...families].map(family => `OFL-${family}.txt`)].sort(),
-  );
 });

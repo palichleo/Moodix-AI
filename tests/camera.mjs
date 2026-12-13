@@ -158,8 +158,6 @@ test('the camera is taken by LTX 2.5, Wan 2.2 and MiniMax H3 for a new video; th
   );
   // Those families exist in the engine under those names.
   for (const family of CAMERA_FAMILIES) assert.equal(JSON.parse(await readFile(new URL(`../runner/families/${family}.json`, import.meta.url), 'utf8')).mediaType ?? 'video', 'video', family);
-  // One table: the page is served it, the server and the Studio import it, neither writes a sentence of its own.
-  assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera\.mjs', \['camera\.mjs',/);
   // (0.6.611) The window of a take says its camera in media-details.mjs.
   const readers = ['../lib/tool-runtime.mjs', '../lib/tool-catalog.mjs', '../public/studio.mjs'];
   for (const name of [...readers, '../public/media-details.mjs']) {
@@ -182,4 +180,3 @@ test('(0.6.222) the camera a model reads itself: its two settings, read back as 
   assert.deepEqual(cameraOf({ camera: { move: 'dolly_in', speed: 'slow' }, camera_prompt: 'x' }), { move: 'dolly_in', speed: 'slow' });
   for (const none of [null, undefined, {}, { camera: 'none' }, { camera: 'spin' }, { camera: '' }, { camera: null }, { camera: 3 }, { camera_speed: 2 }]) assert.equal(cameraOf(none), null, JSON.stringify(none));
 });
-

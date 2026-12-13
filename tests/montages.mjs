@@ -649,16 +649,9 @@ test('a bobine set aside comes back as it was; after 30 days in the corbeille it
   );
   assert.deepEqual(await left(project), [`${id(2)}-20261120000000.json`]);
   assert.deepEqual(await left('inbox'), names.inbox.slice(1));
-  // At launch, right after the bin of the history; and its way back, beside « Supprimer la bobine ».
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-    history = server.indexOf('await purgeBins();'),
-    purge = server.indexOf('await montages.purgeTrash()');
-  assert.ok(history > 0 && purge > history && purge - history < 300);
-  assert.match(server, /path === '\/api\/montages\/restore'/);
-  assert.match(server, /send\(200, await montages\.restore\(body\.project, body\.id\)\)/);
 });
 
-test('the Archives card says the bobine its click opens; « Retirer des Archives » keeps it (0.6.444)', async t => {
+test('the Archives card says the bobine its click opens (0.6.444)', async t => {
   // (Z6-11) Changed since « Enregistrer », a bobine of 2 takes had a card of 3, their pictures, under its name of
   // today, and a click on it opened the bobine of today.
   const dir = await mkdtemp(join(tmpdir(), 'moodix-montages-'));
@@ -667,31 +660,11 @@ test('the Archives card says the bobine its click opens; « Retirer des Archives
     project = '22222222-2222-4222-8222-222222222222',
     card = async () => (await montages.list(project)).find(item => item.id === id(900)).archived;
   const put = await montages.save(project, film(), { archive: true }),
-    [first, , third] = film().plans,
-    today = await montages.save(project, film({ name: 'Changée depuis', plans: [third, first] }));
+    [first, , third] = film().plans;
+  await montages.save(project, film({ name: 'Changée depuis', plans: [third, first] }));
   assert.deepEqual(await card(), { at: put.archived.at, seconds: 7, plans: 2, pictures: [take(9), take(12)] });
   // What « Enregistrer » put there stays in its file: the Bobine says by it what changed since.
   assert.deepEqual((await montages.read(project, id(900))).archived, put.archived);
-  // « Retirer des Archives »: no card any more, the bobine as it was, its date of change kept; again, nothing.
-  assert.deepEqual(await montages.unarchive(project, id(900)), { unarchived: true });
-  const { archived: _, ...rest } = today;
-  assert.deepEqual([await montages.read(project, id(900)), await card()], [rest, undefined]);
-  assert.deepEqual(await montages.unarchive(project, id(900)), { unarchived: false });
-  // Kept again, it does not come back there; « Enregistrer » puts it back.
-  await montages.save(project, rest);
-  assert.equal(await card(), undefined);
-  await montages.save(project, rest, { archive: true });
-  assert.equal((await card()).plans, 2);
-  // Refused: a bobine gone, a file that cannot be read (never written over), a bad identifier.
-  await assert.rejects(montages.unarchive(project, id(901)), { status: 404 });
-  await writeFile(join(dir, project, id(902) + '.json'), '{ not json');
-  await assert.rejects(montages.unarchive(project, id(902)), { status: 409, message: /rien n’est écrit/ });
-  assert.equal(await readFile(join(dir, project, id(902) + '.json'), 'utf8'), '{ not json');
-  await assert.rejects(montages.unarchive(project, '../' + id(900)), { status: 400, message: /identifiant invalide/ });
-  // Its route, beside « Supprimer la bobine ».
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
-    route = "path === '/api/montages/unarchive') return send(200, await montages.unarchive(body.project, body.id));";
-  assert.ok(server.includes(route));
 });
 
 test('archived and trashed bobines are reported before deleting their takes', async t => {

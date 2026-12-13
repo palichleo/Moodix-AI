@@ -167,12 +167,6 @@ test('« Dire »: the reply is said by the character, with the voice of its shee
   assert.equal(view.notices.at(-2), 'taken r1');
   // A word that suits a woman as a man.
   assert.equal(view.line.placeholder, 'Une réplique à dire');
-  // The sheet hands it on, and the Studio reads its takes again (as for an image imported).
-  const { readFile } = await import('node:fs/promises');
-  const sheet = await readFile(new URL('../public/distribution.mjs', import.meta.url), 'utf8'),
-    studio = await readFile(new URL('../public/studio.mjs', import.meta.url), 'utf8');
-  assert.match(sheet, /voiceLine\(\{ api, node, notice, member, choose, conversation, project, taken \}\)/);
-  assert.match(studio, /taken: \(\) => refresh\(\)\.catch\(\(\) => \{\}\),/);
 });
 
 test('(0.6.766) « Écouter »: the trial line in the language of the voice of the model', async () => {

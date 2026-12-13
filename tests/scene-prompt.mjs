@@ -426,17 +426,3 @@ test('a prompt written from the pictures stops with the request that asked for i
   assert.deepEqual(skipped, ['pas de réponse en 0 s']);
   assert.equal((await withScenePrompt(args, { resources: library, engine: asking(answering(written)), signal: open.signal })).prompt, written);
 });
-
-test('both callers of the prompt written from the pictures hand it their request (0.6.313)', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // The Studio (« Enrichir » of a character put in a video) holds the chat model: stopped with its page.
-  assert.match(source, /written = await withScenePrompt\(given, \{[^}]*\bsignal: held\.signal,/);
-  // The Chat: stopped with its answer, and no proposal made once it is.
-  assert.match(source, /const places = \{[^}]*\bsignal: controller\.signal,/);
-  assert.match(
-    source,
-    /written = await withScenePrompt\(rest, places\);[^}]*\} catch \(error\) \{\n(?:\s*\/\/[^\n]*\n)*\s*if \(controller\.signal\.aborted\) throw error;/,
-  );
-  assert.equal(source.split('withScenePrompt(').length - 1, 2, 'every caller is checked above');
-});

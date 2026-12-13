@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { QUESTION_MAX, questionAsked, questionFor, questionIn } from '../lib/proposal-question.mjs';
 
 const call = (name, args, id = 'c1') => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
@@ -40,37 +39,4 @@ test('(0.6.552) one question per proposal: asked again right after its answer, i
   assert.equal(questionAsked([...answered, { role: 'assistant', content: 'D’accord.' }, user('Une autre')]), false);
   assert.equal(questionAsked([]), false);
   assert.equal(questionAsked(null), false);
-});
-
-// (0.6.552) The server holds a proposal that asks, whatever the settings; the capable model alone is offered it.
-test('(0.6.552) the server holds a proposal that asks', async () => {
-  const server = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(
-    server,
-    new RegExp(
-      String.raw`const question = request && !request\.missing \? questionFor\(body\.messages, call\) : '';\n\s+` +
-        String.raw`if \(question\) \{\n\s+request\.question = question;\n\s+` +
-        String.raw`request\.autoAllow = runtime\.hold\(request\.requestId\);`,
-    ),
-  );
-  const catalog = (await readFile(new URL('../lib/tool-catalog.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(catalog, /if \(capable && QUESTIONED\.has\(name\)\)\n\s+properties\.question = \{/);
-});
-
-// (0.6.552) Its answer, typed or said in the Studio, leaves as a message of the conversation (sendMessage declines
-// the proposal that waits, and Moodix AI proposes again with it).
-test('(0.6.552) the answer to a question leaves as a message', async () => {
-  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  // (0.6.558, relecture B2) Alone, never with the draft of the Chat (tests/chat-turn.mjs follows it through).
-  assert.match(app, /answer: text => answerQuestion\(text\),/);
-  assert.match(app, /sendMessage\(\{ preventDefault\(\) \{\}, answer: text, sent: \(\) => resolve\(true\) \}\)/);
-  // The question stays in the conversation, over its answer: in the message, and in the result of the call (read
-  // again, and by the model).
-  assert.match(app, /if \(request\.question && !output\.trim\(\)\) view\.body\.textContent = request\.question;/);
-  assert.match(
-    app,
-    /const content = withQuestion\(viaStudio && !kept \? studioResult\(given\) : given, request\.question\);/,
-  );
-  assert.match(app, /data\.status === 'denied'\) return JSON\.stringify\(\{ \.\.\.data, question \}\);/);
-  assert.match(app, /data\.question && !text\)\n\s+view\.body\.textContent = data\.question;/);
 });

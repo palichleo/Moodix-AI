@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   GLOBE,
   GUIDE_LENS,
@@ -262,12 +261,4 @@ test('the simple guide: the picture of the clip stood up in space, seen from the
   assert.equal(guideTransform({ azimuth: 30, elevation: 10, distance: 1 }), 'translateZ(0cqw) rotateX(-10deg) rotateY(-30deg)');
   assert.equal(guideTransform({ azimuth: -12.34, elevation: 0, distance: 2 }), `translateZ(${-GUIDE_LENS}cqw) rotateX(0deg) rotateY(12.3deg)`);
   assert.equal(guideTransform({ azimuth: 0, elevation: 0, distance: 0.5 }), `translateZ(${GUIDE_LENS / 2}cqw) rotateX(0deg) rotateY(0deg)`);
-});
-
-test('the page is served the module of the tool, which reads nothing of the page', async () => {
-  assert.match(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'), /\['\/camera-orbit\.mjs', \['camera-orbit\.mjs',/);
-  // From the Chat and the Archives, the action of a take leads to the Studio, its tool open (public/app.js).
-  assert.match(await readFile(new URL('../public/app.js', import.meta.url), 'utf8'), /if \(action === 'refilm'\)\r?\n\s+return void closeChat\(\)\r?\n\s+\.then\(\(\) => revealStudio\(\)\)\r?\n\s+\.then\(\(\) => studioUI\.refilm\(record\)\);/);
-  const source = await readFile(new URL('../public/camera-orbit.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\bdocument\.|\bwindow\.|globalThis/);
 });

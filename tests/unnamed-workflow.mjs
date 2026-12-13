@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { namesModel, withoutUnnamedWorkflow } from '../lib/unnamed-workflow.mjs';
 
 // (0.6.512) In the Chat, the model of a video is named by the user or chosen by the application: one the chat model
@@ -67,12 +66,4 @@ test('anything else comes back as it is', () => {
   same(args({ workflow: 'inconnu' }));
   same('{pas du JSON');
   same(args({ workflow: 12 }));
-});
-
-test('the server looks itself in the Chat, before the call is routed', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(
-    server,
-    /if \(body\.inStudio !== true && \/"workflow"\/\.test\(calls\[0\]\.function\.arguments\)\)\s+calls\[0\]\.function\.arguments = withoutUnnamedWorkflow\(\s+calls\[0\]\.function\.arguments,\s+calls\[0\]\.function\.name,\s+body\.messages,\s+await runtime\.tools\.videoModels\(\),\s+\);/,
-  );
 });

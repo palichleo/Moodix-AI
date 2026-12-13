@@ -117,7 +117,13 @@ async function upload(api, where, blob, replace, colors = []) {
 }
 
 const hidden = () => globalThis.document?.visibilityState === 'hidden';
-/** What keepThumbnail does, with the colors sent: `{ url, colors }`, or null. */
+/**
+ * Sends a thumbnail made from `media`, unless one was already sent from this page: `{ url, colors }`, or null.
+ * `where` names the output ({ conversationId, runId, index }) or, with `preview`, the cover of
+ * a conversation (the server knows which creation it shows). Never an error: a missing
+ * thumbnail only means the original is shown again. Nothing is made while the page is hidden
+ * (no frame is decoded then), nor from an empty or black picture: the next display tries again.
+ */
 async function keep(api, where, media, options) {
   const id = where.preview ? 'preview/' + where.conversationId : `${where.conversationId}/${where.runId}/${where.index}`;
   if (sent.has(id) || hidden()) return null;
@@ -136,18 +142,7 @@ async function keep(api, where, media, options) {
   return url ? { url, colors: made.colors } : null;
 }
 
-/**
- * Sends a thumbnail made from `media`, unless one is known or was already sent from this page.
- * `where` names the output ({ conversationId, runId, index }) or, with `preview`, the cover of
- * a conversation (the server knows which creation it shows). Never an error: a missing
- * thumbnail only means the original is shown again. Nothing is made while the page is hidden
- * (no frame is decoded then), nor from an empty or black picture: the next display tries again.
- */
-export async function keepThumbnail(api, where, media) {
-  return (await keep(api, where, media))?.url ?? null;
-}
-
-/** The same for an output of a gallery record; its `thumbUrl` is set once the server keeps it. */
+/** A thumbnail for an output of a gallery record that has none; its `thumbUrl` is set once the server keeps it. */
 export async function thumbnailOf(api, record, index, media) {
   const output = record?.outputs?.[index];
   if (!output || output.thumbUrl || record.provider !== 'native') return;

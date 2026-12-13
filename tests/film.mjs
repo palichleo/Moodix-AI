@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { FILM_TOOL, filmRequest, filmToolFor, lastAsked } from '../lib/film-tool.mjs';
 import { nativeFields } from '../lib/native-messages.mjs';
 import { CAPABLE } from '../lib/model-wording.mjs';
@@ -57,8 +55,6 @@ test('the request of a film: the argument of the model, else the last words of t
   assert.equal(net.request, ASKED);
   // (0.6.511) Said to the page (`own`), which says the film in place of the words the model wrote for its clip.
   assert.deepEqual([net.own, made.own], [true, undefined]);
-  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /if \(request\.own \|\| !spokenText\(typeof calling\.content === 'string' \? calling\.content : ''\)\.trim\(\)\) \{\s+calling\.content = FILM_SAID;/);
   // Nothing to hand over: said to the model, which can answer.
   assert.throws(() => filmRequest(call(FILM_TOOL, {}), []), { status: 400 });
   // Never longer than the field of the Bobine takes.
@@ -111,19 +107,6 @@ test('the catalog says the longest clip, and names the tool of the film to a cap
   assert.match(duration(plain).description, /propose its first shot only.*Bobine page/);
   // The note the net reads on a proposal (server.mjs) is the one the catalog writes.
   assert.match(FILM_NOTE, /se monte dans la Bobine/);
-});
-
-test('the server offers the film with the videos, in the Chat and (0.6.710) in the Studio, and hands a clip asked too long over to the Bobine', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(server, /inChat = body\.inStudio !== true;/);
-  assert.match(server, /\}, \{ wording, film: true \}\), \{ available, capable: wording === CAPABLE \}\)\),/);
-  assert.match(server, /if \(made\.some\(item => item\.function\.name === 'create_video'\)\)\s+definitions\.push\(filmToolFor\(/);
-  assert.match(server, /calls\[0\]\.function\.name === FILM_TOOL\) \{[\s\S]{0,400}filmRequest\(call, body\.messages\)/);
-  assert.match(
-    server,
-    /!request\.missing &&\s+call\.function\.name === 'create_video' &&\s+request\.notes\?\.includes\(FILM_NOTE\)\s+\) \{\s+runtime\.cancel\(\{ requestId: request\.requestId \}\);\s+request = filmRequest\(call, body\.messages, \{ own: true \}\);/,
-  );
-  assert.match(server, /\['\/film-card\.mjs', \['film-card\.mjs', 'text\/javascript; charset=utf-8'\]\]/);
 });
 
 // ------------------------------------------------------------------ the card and the receipt
@@ -294,39 +277,6 @@ test('the receipt says where its bobine is at, and opens it again; gone, its but
   assert.deepEqual([said('proposal-status'), reads], [['2 prises créées'], 6]);
 });
 
-test('(0.6.553) the page lays a film at once in the Bobine, without holding the turn; its receipt read again',
-  async () => {
-  const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  // In the turn: its result kept, laid at once (the Bobine on screen only when nothing is taken from the user), its
-  // receipt shown, the turn over.
-  assert.match(
-    app,
-    new RegExp(
-      String.raw`if \(request\.kind === 'film'\) \{[\s\S]{0,900}` +
-        String.raw`content: JSON\.stringify\(filmProposed\(request\.request\)\),` +
-        String.raw`[\s\S]{0,1400}await sendFilm\(kept, talkId, ` +
-        String.raw`\{ show: mayLead\(talkId\) \}\);` +
-        String.raw`[\s\S]{0,120}showFilm\(view, kept, talkId\);\s+scrollToBottom\(\);\s+complete = true;\s+break;`,
-    ),
-  );
-  // Read again: its receipt, laid or not.
-  assert.match(app, /showFilm\(view, result\);/);
-  assert.match(app, /Not laid: its receipt « Film · non posé »[\s\S]{0,120}filmUnplaced\(\{/);
-  assert.doesNotMatch(app, /filmCard/);
-  // Laid: a new bobine named after the conversation; the page goes to the Bobine unless the Bobine is at work, or
-  // the user elsewhere.
-  assert.match(app, /bobine = await reel\.film\(\{ request: data\.request, name: filmName\(talkId\) \}\);/);
-  assert.match(app, /waits = reel\.filmWait\(\)\.kind === 'bobine',/);
-  assert.match(app, /if \(!waits && show\) showBobine\(\);/);
-  // Never in another project than the one a work holds the Studio in.
-  assert.match(app, /if \(held && held !== project\)\s+throw new Error\('Une création est en cours dans un autre projet/);
-  const css = await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8');
-  for (const rule of ['.film-receipt-row {', '.film-receipt-where {']) assert.ok(css.includes(rule), rule);
-  // (0.6.710) No summary over the field of the Bobine: the field is gone, the conversation says it.
-  for (const gone of ['.film-card-ask {', '.film-card-value {', '.film-card-problem {', '.bobine-said {', '.bobine-said-text {'])
-    assert.ok(!css.includes(gone), gone);
-});
-
 test('(0.6.553) the summary of a film over the field of the Bobine: the Chat, else the Bobine, else its plans',
   async () => {
   const { filmSummary } = await import('../public/studio-explain.mjs');
@@ -348,29 +298,4 @@ test('(0.6.553) the summary of a film over the field of the Bobine: the Chat, el
   // Nothing said at all: how many plans it holds.
   assert.equal(filmSummary({ count: 3 }), 'Un film en 3 plans.');
   assert.equal(filmSummary({ count: 1 }), 'Un film en 1 plan.');
-});
-
-test('(0.6.710, Léo le 05/12) a film asked in the small window of the Studio is laid on the bobine open, in a block « Compris »', async () => {
-  const read = name => readFile(new URL('../public/' + name, import.meta.url), 'utf8');
-  const app = (await read('app.js')).replace(/\r\n/g, '\n');
-  // In the turn: its result kept for the model, then laid by the passage of the field of the fil; the turn over.
-  assert.match(
-    app,
-    /history\.push\(kept\);\n[\s\S]{0,300}if \(fromStudio && state\.view === 'studio' && state\.corner\?\.film\) \{\n\s+try \{\n\s+state\.corner\.film\(\{ view, request: request\.request, kept, talkId \}\);[\s\S]{0,160}complete = true;\n\s+break;/,
-  );
-  // The block: the request, « Arrêter » while it writes, no « Lancer directement »; then what was laid.
-  assert.match(app, /words: request,\n\s+auto: \{ hidden: true \},\n\s+onStop: \(\) => reel\.stopArranging\(\),/);
-  assert.match(app, /filmSent\(request, \{ project: state\.projectId \|\| 'inbox', id: bobine\.id, name: bobine\.name \}\)/);
-  assert.match(app, /void reel\n\s+\.arrange\(request, \{/);
-  // Its receipt for the page Chat once its bobine is kept (read before, a new bobine was not there yet: 404).
-  assert.match(app, /if \(outcome\.bobine\) showFilm\(view, kept, talkId\);/);
-  assert.match(app, /outcome\.count > 1 \? 'prises créées' : 'prise créée'/);
-  assert.match(app, /block\.update\(\{ state: 'done', words: filmSummary\(\{ say: outcome\.say, count: outcome\.count \}\) \}\);/);
-  assert.match(app, /state\.corner = \{\n\s+askTakes,\n\s+compris: comprisFor,\n\s+film: filmHere,/);
-  // The pill says it while Moodix AI writes the takes (planche PastilleEtats).
-  assert.match((await read('studio.mjs')).replace(/\r\n/g, '\n'), /arranges\n\s+\? \{ label: arranges\.loading \? 'Le modèle se charge…' : 'Écrit les prises', fraction: null \}/);
-  // In the small window, its receipt gives its place to the block; the page Chat keeps the receipt.
-  const css = (await read('moodix.css')).replace(/\r\n/g, '\n');
-  assert.match(css, /\[data-chat='open'\] #chat-panel#chat-panel\n  \.generation-grid:has\(> \.compris\) > \.film-receipt \{\n  display: none;/);
-  assert.match(css, /\n\.compris-done \{\n  display: none;\n\}/);
 });

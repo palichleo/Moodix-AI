@@ -1040,7 +1040,6 @@ test('« Proposé à Moodix AI » is each version’s own, kept when it is left 
   assert.deepEqual(await told(), [FL2VA, false]);
   // Nothing writes it for a version that does not serve any more: neither the service nor a route.
   assert.equal(service.offerVersion, undefined);
-  assert.ok(!(await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).includes("generation/models/offered'"));
   // Taken back as shipped: what was said of its versions goes with the copy.
   await service.resetWorkflow(minimax.id);
   assert.deepEqual(await kept(), {});

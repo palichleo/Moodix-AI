@@ -655,7 +655,6 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     text = source.replace(/\r\n/g, '\n'),
     helpers = text.slice(text.indexOf('const setInStudio = '), text.indexOf('async function proposeInStudio('));
-  assert.doesNotMatch(text, /proposalCard|proposal-card\.mjs/, 'no card of the Chat any more');
   const settings = { open: false },
     document = { activeElement: null },
     state = { view: 'chat', conversationId: 'c', studio: { accepts: name => name !== 'make_film' } },
@@ -700,16 +699,6 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
   assert.equal(context.planWords(plan), plan);
   for (const wrong of ['', '  ', 'Voici la vidéo de l’éléphant dansant.', 'Here is your video!', 'La vidéo est prête, regardez-la.'])
     assert.match(context.planWords(wrong, true), /^Voici ce que je propose : le Studio montre/);
-  // A take stopped by the user goes; the message says it, once (the take said it again, in English):
-  // in a turn of the chat, in the Studio, for a character, and for an action on a take (0.6.31).
-  assert.equal(text.match(/if \(signal\.aborted\) generation\.withdraw\(\);/g).length, 4);
-  assert.doesNotMatch(text, /if \(signal\.aborted\) generation\.fail\(/);
-  // The image of a character starts at once; the replacement itself as the settings of the Studio say.
-  assert.match(text, /if \(auto\) proposal\.autoAllow = true;/);
-  // (Both in the conversation of their turn, `talkId`, wherever the user is meanwhile: 0.6.81; each
-  // said in the Studio as what it is, 0.6.95.)
-  assert.match(text, /runForTurn\(await action\('create_image', \{ prompt, \.\.\.\(size \?\? \{\}\) \}\), \{ view, signal, auto: true, talkId, purpose: 'character' \}\)/);
-  assert.match(text, /const result = await runForTurn\(proposal, \{ view, signal, talkId, said: words \}\);/);
 });
 
 test('several takes looked at in one call come back as what each is and one picture of them all (0.6.112)', async () => {

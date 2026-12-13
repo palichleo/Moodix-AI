@@ -157,9 +157,7 @@ test('(0.6.601) the scene breathes only when it is longer than expected, until t
 
 test('(0.6.601) the Éclipse of the logo at the end of the descent; whole when the shadow only touches it', async () => {
   const { croissant } = await scene();
-  const html = await read('public/index.html');
   // The crescent of the mark, as the page and the bar draw it.
-  assert.match(html, /<path d="M2\.01 10\.06A15\.2 15\.2 0 1 0 29\.99 10\.06A14 14 0 0 1 2\.01 10\.06Z"/);
   const end = croissant(1).chemin.match(/^M([\d.]+) ([\d.]+)A15\.2 15\.2 0 1 0 ([\d.]+) ([\d.]+)A14 14 0 0 1 ([\d.]+) ([\d.]+)Z$/);
   assert.ok(end, croissant(1).chemin);
   const [x1, y1, x2, y2] = end.slice(1, 5).map(Number);
@@ -224,75 +222,6 @@ test('(0.6.601) usable once the bar, the capsule, the fil and the message box ar
     motsDuVol({ depart: 1764972000123.4567, x0: 640, y0: 351, s0: 104, x1: 23, y1: 20, s1: 18 }),
     'vol 1764972000123.457 640 351 104 23 20 18',
   );
-  // The page, in the same order (app.js): each piece said once, whatever the order of the calls.
-  const app = await read('public/app.js');
-  assert.match(app, /\nconst PIECES = \['barre', 'capsule', 'fil', 'saisie', 'recentes'\];\n/);
-});
-
-test('(0.6.601) the pieces of the home as they are ready, usable before the Studio read ahead', async () => {
-  const app = await read('public/app.js'),
-    css = await read('public/moodix.css'),
-    html = await read('public/index.html');
-  // The mark that tells the window this page takes the scene; an older page has none, and keeps today's ways.
-  assert.match(html, /<meta name="moodix-scene" content="1">/);
-  // The bar and the capsule after the server's answer; the fil and the message box at the end of the start; then the
-  // Studio read ahead, which no longer holds the home.
-  const boot = app.slice(
-    app.indexOf("  const response = await fetch('/api/bootstrap');"),
-    app.indexOf('function screensReady()'),
-  );
-  const order = [
-    "interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);",
-    "piecesReady(...(state.setupOpen ? PIECES : ['barre', 'capsule']));",
-    'await projectUI.refresh()',
-    // (0.6.680) Without the table of the page « Modèles », read when the settings open.
-    'await workflowsUI.refresh({ table: false });',
-    "piecesReady('fil', 'saisie');",
-    'void recentReady();',
-    'void firstScreens();',
-  ].map(line => boot.indexOf(line));
-  assert.ok(order.every((at, index) => at > 0 && (index === 0 || at > order[index - 1])), JSON.stringify(order));
-  // Ready (a failure too): every piece shown.
-  assert.match(app, /function screensReady\(\) \{\n {2}document\.documentElement\.dataset\.ready = 'true';[^}]*piecesReady\(\.\.\.PIECES\);/);
-  // Each comes in 0.5 s and 8 px, ready and shown by the scene, only in the window (data-scene): nothing waits in a
-  // browser. The page of the first launch comes as the message box.
-  assert.match(
-    css,
-    /html\[data-scene\] :is\(\.top-places, \.top-capsule, #thread, \.composer-region, #resume, #first-launch\) \{\n {2}transition:\n {4}opacity 0\.5s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\),\n {4}translate 0\.5s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/,
-  );
-  for (const [piece, selector] of [
-    ['barre', '.top-places'],
-    ['capsule', '.top-capsule'],
-    ['fil', '#thread'],
-    ['saisie', '.composer-region'],
-    ['recentes', '#resume'],
-  ]) {
-    assert.ok(css.includes(`html[data-scene]:not([data-pret~='${piece}']) ${selector}`), piece);
-    assert.ok(css.includes(`html[data-scene]:not([data-montre~='${piece}']) ${selector}`), piece);
-  }
-  assert.ok(css.includes("html[data-scene]:not([data-montre~='saisie']) #first-launch"));
-  assert.match(css, /\n {2}opacity: 0;\n {2}translate: 0 8px;\n {2}pointer-events: none;\n\}/);
-  assert.doesNotMatch(css, /html:not\(\[data-scene\]\)/);
-  // The example of the box held by the scene until « exemple » (0.5 s after the box), at once in a browser; the heavy
-  // drawing of the Studio out of sight once the Éclipse no longer moves.
-  assert.match(app, /held: \(\) => \{\n {4}const root = document\.documentElement;\n {4}return Boolean\(root\.dataset\.scene\) && !\(root\.dataset\.montre \?\? ''\)\.split\(' '\)\.includes\('exemple'\);/);
-  assert.match(app, /attributeFilter: \['data-montre', 'data-scene'\],/);
-  assert.match(app, /const read = studioUI\.prefetch\(\);\n[^\n]*\n[^\n]*\n {8}await sceneStill\(\);\n {8}await read;/);
-  assert.match(app, /still = \(\) => !root\.dataset\.scene \|\| root\.dataset\.scene === 'fin';/);
-  // « Studio » clicked early opens whole once read; another place chosen meanwhile wins.
-  assert.match(app, /\$\('studio-open'\)\.onclick = \(\) => clickStudio\(\);/);
-  assert.match(app, /function clickStudio\(\) \{\n {2}if \(state\.screensRead\) return showStudio\(\);/);
-  for (const opener of ['function showChat() {', 'function showBobine() {', 'function showLibrary({ project } = {}) {'])
-    assert.match(app.slice(app.indexOf(opener), app.indexOf(opener) + 200), /state\.studioAsked = null;/, opener);
-});
-
-test('(0.6.601) the bootstrap no longer waits for the catalog of the models of creation', async () => {
-  const server = await read('server.mjs');
-  const route = server.slice(server.indexOf("if (path === '/api/bootstrap' && req.method === 'GET') {"));
-  const answer = route.slice(0, route.indexOf("if (!path.startsWith('/api/')) throw problem"));
-  assert.doesNotMatch(answer, /snapshot\(\)/);
-  assert.match(answer, /generation: generation\.config,\n {10}runner: generation\.status\(\),/);
-  assert.doesNotMatch(answer, /workflows:/);
 });
 
 /**

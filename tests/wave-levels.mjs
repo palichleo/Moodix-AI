@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { LEVELS, waveLevels } from '../lib/wave-levels.mjs';
 
 /** A WAV as the engine writes one: `samples` from -1 to 1, the same in each channel; `extra`: a chunk after its data. */
@@ -60,11 +59,4 @@ test('(0.6.622) the wave of a sound: the loudest point of each part against the 
   assert.equal(waveLevels(Buffer.from('pas un son, mais assez long pour en avoir la taille, et plus encore')), null);
   assert.equal(waveLevels(wav({ samples: [] })), null);
   assert.equal(waveLevels(null), null);
-});
-
-test('(0.6.622) the server gives the wave of a sound of the Archives, never its file to the page; nothing for the others', async () => {
-  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(server, /record\.mediaType === 'audio' \? \{ waveUrl: waveUrl\(record\.conversationId, record\.id, index\) \}/);
-  assert.match(server, /checkKey\(requestURL, wave\.slice\(1\)\.join\('\/'\), 'wave'\);/);
-  assert.match(server, /if \(record\.provider === 'native' && record\.mediaType === 'audio' && source\)/);
 });

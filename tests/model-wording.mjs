@@ -465,8 +465,6 @@ test('(0.6.730) adaptive, end to end: a default chosen in Modèles is what Moodi
 });
 
 test('the line of the local model is the one the page sends, and only ChatGPT, Claude and OpenRouter get the other wording', async () => {
-  const app = await readFile(fileURLToPath(new URL('../public/app.js', import.meta.url)), 'utf8');
-  assert.ok(app.includes(`'${LOCAL_LINE}'`), 'public/app.js sends LOCAL_LINE');
   assert.equal(wordingOf(null), RAILS);
   for (const preset of ['chatgpt', 'claude', 'openrouter']) assert.equal(wordingOf({ preset }), CAPABLE, preset);
   // Another service may well be a small model on this computer: the rails.
