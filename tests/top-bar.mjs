@@ -40,7 +40,7 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Arch
   assert.match(html, /<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3\.5v7\.5"\/><path d="M6\.6 6\.8a7\.6 7\.6 0 1 0 10\.8 0"\/><\/symbol>/);
   // (0.6.884) The fil in the bar itself, right after the mark, with the bobine's own (its name, undo, redo): until
   // then it was in the window, before the pages, and a fixed position laid it over the bar.
-  assert.match(html, /<header id="top" class="top-bar"><a id="brand-home" class="top-brand"[^]*?<\/a><div id="top-fil" class="top-fil"><div class="top-fil-thread"><nav id="thread" class="thread" aria-label="Projet et conversation">[^]*?<\/nav><\/div><div id="bobine-fil" class="bobine-fil"><\/div><\/div>/);
+  assert.match(html, /<header id="top" class="top-bar"><div id="top-fil" class="top-fil"><a id="brand-home" class="top-brand"[^]*?<\/a><div class="top-fil-thread"><nav id="thread" class="thread" aria-label="Projet et conversation">[^]*?<\/nav><\/div><div id="bobine-fil" class="bobine-fil"><\/div><\/div>/);
   assert.ok(html.indexOf('<nav id="thread"') < html.indexOf('<div class="workspace">'));
   assert.doesNotMatch(html, /bobine-head|bobine-thread|atelier-agent/);
   const css = await read('moodix.css');
@@ -48,18 +48,19 @@ test('the top bar: the Éclipse alone (the accueil), then Chat · Studio · Arch
   // title bar of the window.
   assert.match(css, /\.top-bar \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[^}]*height: 72px;[^}]*padding: 0 36px;/);
   assert.match(css, /\n\.brand-eclipse \{\n {2}display: block;\n {2}width: 18px;\n {2}height: 18px;\n {2}overflow: visible;\n\}/);
-  assert.match(css, /\n\.top-brand \{[^}]*width: 32px;\n {2}height: 30px;\n {2}margin-left: -7px;/);
+  assert.match(css, /\n\.top-brand \{[^}]*width: 32px;\n {2}height: 30px;\n {2}margin: 0 5px 0 -7px;/);
   assert.match(css, /\.top-brand:hover,\n\.top-brand:focus-visible \{\n {2}background: rgba\(238, 232, 222, 0\.07\);\n\}/);
   assert.doesNotMatch(css, /\.top-mark|\.top-name/);
-  // In the window of Moodix (desktop/src/main.rs, `data-fenetre` on <html>), the Éclipse is in its title bar: its
-  // place stays empty here, the places in the middle. The page in its frame: its corners and its line over all.
-  assert.match(css, /\nhtml\[data-fenetre\] \.top-brand \{\n {2}visibility: hidden;\n\}/);
+  // In the window of Moodix (desktop/src/main.rs, `data-fenetre` on <html>), the Éclipse is in its title bar: the
+  // one of the bar takes no room (0.6.892: the places are in the middle by the two equal parts beside them). The page
+  // in its frame: its corners and its line over all.
+  assert.match(css, /\nhtml\[data-fenetre\] \.top-brand \{\n {2}display: none;\n\}/);
   assert.match(
     css,
     /\nhtml\[data-fenetre='cadre'\]::after \{\n {2}content: '';\n {2}position: fixed;\n {2}inset: 0;\n {2}z-index: 2147483647;\n {2}border-radius: 10px;\n {2}box-shadow:\n {4}0 0 0 10px var\(--room-bg\),\n {4}inset 0 0 0 1px rgba\(238, 232, 222, 0\.06\);\n {2}pointer-events: none;\n\}/,
   );
-  // One line under the tab of the view, which glides to the tab chosen (16/11).
-  assert.match(css, /\.top-line \{[^}]*width: 16px;[^}]*height: 1\.5px;[^}]*transition: transform 0\.2s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\);/);
+  // One line under the tab of the view, which glides to the tab chosen (16/11); (0.6.892) at the bottom of the bar.
+  assert.match(css, /\.top-line \{[^}]*bottom: 0;[^}]*width: 64px;[^}]*height: 1\.5px;[^}]*transition: transform 0\.2s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\);/);
   assert.match(html, /<span id="top-line" class="top-line" aria-hidden="true" hidden><\/span>/);
 });
 

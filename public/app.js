@@ -7609,8 +7609,8 @@ function tabLine(kind = state.view) {
   const tab = $(TABS[kind]),
     line = $('top-line');
   if (!tab || !line || !tab.offsetWidth) return;
-  line.style.transform = `translateX(${Math.round(tab.offsetLeft + tab.offsetWidth / 2 - 8)}px)`;
   line.hidden = false;
+  line.style.transform = `translateX(${Math.round(tab.offsetLeft + (tab.offsetWidth - line.offsetWidth) / 2)}px)`;
 }
 globalThis.addEventListener?.('resize', () => tabLine());
 // The view that leaves fades (120 ms), then the one that comes appears (200 ms).
@@ -8045,11 +8045,17 @@ const pill = setupPill({
 });
 const corner = node('div', 'conv-corner'),
   atelierMic = node('button', 'conv-dictate'),
-  atelierTrash = node('button', 'conv-dictate-cancel');
+  atelierTrash = node('button', 'conv-dictate-cancel'),
+  // (0.6.892) What the microphone shows, made once: its wave moves by its bars, never by being drawn again (drawn
+  // again a dozen times a second under the pointer, its bubble never had the time to come).
+  micIcon = icon('mic'),
+  micWave = node('span', 'conv-wave'),
+  micWord = node('span', 'conv-dictate-word');
+for (let at = 0; at < 5; at++) micWave.append(node('i'));
 atelierMic.type = atelierTrash.type = 'button';
 atelierTrash.append(icon('trash'));
-atelierTrash.setAttribute('aria-label', 'Annuler');
-atelierTrash.title = 'Annuler';
+atelierTrash.setAttribute('aria-label', 'Annuler la dictée');
+atelierTrash.title = 'Annuler la dictée';
 atelierTrash.hidden = true;
 corner.append(pill.element, atelierMic, atelierTrash);
 const convWindow = setupConvWindow({
@@ -8121,7 +8127,7 @@ function takesAsked(activity) {
         : { question: askingTakes.question, take: askingTakes.takes?.[0] ?? null },
   };
 }
-/** (0.6.602) A take made: « Prise 184 créée », the four colours of Moodix for a second (moodix.css). */
+/** (0.6.602) A take made: « Prise 184 créée », the pill lit for a second (moodix.css). */
 function madeNow(record) {
   const take = record?.outputs?.[0]?.take;
   done = { text: Number.isInteger(take) ? `Prise ${take} créée` : 'Création faite', at: Date.now() };
@@ -8255,24 +8261,26 @@ function sayAtelierMic() {
     writing = phase === 'writing',
     parts = [];
   if (listening) {
-    const wave = node('span', 'conv-wave');
     const levels = atelier.levels?.() ?? [];
-    for (let at = 0; at < 5; at++) {
-      const bar = node('i');
-      bar.style.height = Math.round(4 + 12 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
-      wave.append(bar);
-    }
-    parts.push(wave);
-  } else parts.push(icon('mic'));
+    for (let at = 0; at < 5; at++)
+      micWave.children[at].style.height = Math.round(4 + 12 * Math.min(1, levels.at(-1 - at) ?? 0)) + 'px';
+    parts.push(micWave);
+  } else parts.push(micIcon);
+  // (0.6.892) What a click does now, written beside the wave: « Envoyer » (a bubble alone said it).
+  micWord.textContent = writing ? 'Transcription…' : 'Envoyer';
+  if (listening || writing) parts.push(micWord);
   // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
   const picture = lookPicture(pillLook);
   if (picture) parts.push(picture);
-  atelierMic.replaceChildren(...parts);
+  if (parts.length !== atelierMic.children.length || parts.some((part, at) => part !== atelierMic.children[at]))
+    atelierMic.replaceChildren(...parts);
   // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
   const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
-    words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter';
+    words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter',
+    tip = writing ? words : listening ? 'Envoyer ce que vous venez de dire à Moodix AI' : 'Dicter à Moodix AI';
   atelierMic.setAttribute('aria-label', words);
-  atelierMic.title = why || words;
+  // (Its bubble: help-tips.mjs takes the title; written only when it changes.)
+  if (atelierMic.dataset.tip !== (why || tip)) atelierMic.title = why || tip;
   atelierMic.setAttribute('aria-disabled', String(Boolean(why) || writing));
   atelierMic.classList.toggle('is-listening', listening);
   atelierTrash.hidden = !(listening || writing);

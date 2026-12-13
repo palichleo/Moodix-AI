@@ -40,11 +40,8 @@ test('« Scope » is the last section of moodix.css, above the layer of everythi
   assert.ok(kept.length <= 24, String(kept.length));
   assert.deepEqual(
     [...new Set(kept)].sort(),
-    ['-webkit-backdrop-filter', 'backdrop-filter', 'background', 'border-radius', 'color', 'display', 'filter', 'opacity', 'outline', 'transform'],
+    ['-webkit-backdrop-filter', 'backdrop-filter', 'border-radius', 'color', 'display', 'filter', 'opacity', 'outline', 'transform'],
   );
-  // (An animation sets the same property on the element, and only an `!important` holds it back: the pill of a
-  // creation done.)
-  assert.match(within, /#top \.conv-pill,\n#top \.conv-dictate \{\n {2}background: transparent !important;\n\}/);
   // (0.6.885) Two that were held back so and are not any more: the case called by « Créer » greyed lights up again
   // (studio-called), and the line from Début to Fin lost the gradient the code was still sizing.
   assert.match(above, /#atelier \.studio-prompt-field,\n\.workspace #chat-form\.composer,\n\.workspace \.library-find \{\n {2}border-color: transparent;\n {2}background: var\(--scope-field\);\n {2}box-shadow: none;\n\}/);
@@ -88,19 +85,19 @@ test('« Scope »: one radius, no blur, one matter taken from the room', async (
   );
 });
 
-test('« Scope »: one bar of 44 px of the matter of the room, no black band nor column', async () => {
+test('« Scope »: one bar of 52 px of the matter of the room, no black band nor column', async () => {
   const css = await scope();
-  assert.match(css, /--scope-bar: 44px;/);
+  assert.match(css, /--scope-bar: 52px;/);
   // No black band, no black column (« ça fait un T », 12/12): the bar is the room, a line under it.
   assert.match(css, /#top\.top-bar \{[^}]*height: var\(--scope-bar\);[^}]*background: transparent;\n {2}box-shadow: inset 0 -1px 0 var\(--scope-edge\);/);
   assert.doesNotMatch(css, /background: var\(--scope-black\)|linear-gradient\(\s*to right/);
-  // In the window of Moodix the mark is in the title bar: nothing of the bar leans on it (the bar broke there).
-  assert.match(css, /#top\.top-bar::before \{\n {2}content: '';\n {2}order: 1;\n {2}flex: 1 1 auto;\n\}/);
-  assert.doesNotMatch(css, /top-brand \{\n {2}margin-right: auto/);
-  // Project / conversation (or bobine), undo and redo: in the bar, never under the three places. (0.6.884) In the
-  // bar for good (#top-fil, in the page itself): no fixed position lays them there any more.
-  assert.match(css, /#top \.top-fil \{\n {2}order: 0;\n {2}flex: none;\n {2}display: flex;[^}]*max-width: calc\(50vw - 190px\);\n {2}height: var\(--scope-bar\);\n {2}margin-left: 9px;\n\}/);
-  assert.match(css, /html\[data-fenetre\] #top \.top-brand \{\n {2}display: none;\n\}\nhtml\[data-fenetre\] #top \.top-fil \{\n {2}margin-left: 2px;\n {2}max-width: calc\(50vw - 150px\);\n\}/);
+  // (0.6.892) Three parts, the two at the edges of the same width (the grid of .top-bar): the places are in the middle
+  // of the window whatever is beside them, and nothing ever goes under them. In the window of Moodix the mark is in
+  // the title bar: the one of the bar takes no room there (the bar broke on it, 12/12).
+  assert.doesNotMatch(css, /#top\.top-bar[^{]*\{[^}]*display: flex/);
+  assert.match(css, /#top \.top-fil \{\n {2}justify-self: start;[^}]*max-width: 100%;\n {2}height: var\(--scope-bar\);\n\}/);
+  assert.match(css, /#top \.top-side \{\n {2}justify-self: end;[^}]*max-width: 100%;\n\}/);
+  assert.match(await read('public/moodix.css'), /\nhtml\[data-fenetre\] \.top-brand \{\n {2}display: none;\n\}/);
   assert.match(css, /body:not\(\[data-view='studio'\]\) #top \.bobine-fil \{\n {2}display: none;\n\}/);
   assert.doesNotMatch(await read('public/moodix.css'), /position: fixed;[^}]*left: 50px|bobine-head|bobine-thread/);
   // Settings, screen, takes and track laid on the room, lines between them.

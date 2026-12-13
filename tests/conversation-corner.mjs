@@ -233,7 +233,9 @@ test('in a message, « [Prise 183] » is its chip, and a dictation is said by it
 test('the pill: its words, its ring, its « ? », its name for screen readers', () => {
   let opened = 0;
   const pill = setupPill({ node: fakeNode, icon: name => fakeNode('svg', 'icon-' + name), onOpen: () => opened++ });
-  const [mark, words, ring, ask] = pill.element.childNodes;
+  const [mark, name, words, ring, ask] = pill.element.childNodes;
+  // (0.6.892) Its name, written: « Moodix AI », before the words of the conversation.
+  assert.equal(name.textContent, 'Moodix AI');
   pill.show({ state: 'rest', text: 'space tiktok1', fraction: null });
   assert.equal(pill.element.id, 'agent-open');
   assert.equal(pill.element.dataset.state, 'rest');
@@ -287,39 +289,28 @@ test('the small window keeps its place and its size, inside the page, never smal
   assert.deepEqual(open.box(), { x: 24, y: 62, width: 420, height: 647 });
 });
 
-test('(0.6.711, planche ConvPastille) the pill and the dictation at the top left of the Studio, in the row of the places', async () => {
+test('(0.6.711, planche ConvPastille) the pill and the dictation in the row of the places, (0.6.892) one key with the model at its right', async () => {
   const { readFile } = await import('node:fs/promises');
   const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const [html, app, css] = await Promise.all([read('index.html'), read('app.js'), read('moodix.css')]);
-  // Its slot in the top bar, between the logo and Chat · Studio · Archives. (0.6.810, Léo le 05/12) The Archives use it
-  // too: the same place, the same size, the same look as in the Studio (it was lower there, 34 px, in their head).
-  assert.match(html, /<\/a><div id="top-fil" class="top-fil">[^]*?<\/div><\/div><div id="top-agent" class="top-agent"><\/div><nav class="top-places"/);
+  // Its slot in the top bar. (0.6.810, Léo le 05/12) The Archives use it too: the same place, the same size, the same
+  // look as in the Studio. (0.6.892) After Chat · Studio · Archives, in the third part of the bar, with the model.
+  assert.match(html, /<\/nav><div class="top-side"><div id="top-agent" class="top-agent"><\/div><div class="top-capsule">/);
   assert.match(app, /function placeCorner\(\) \{\n  const slot = \$\('top-agent'\);\n/);
   // (0.6.841) The head of the Archives, which held it until 0.6.810, is gone from the page and from its styles.
   assert.doesNotMatch(app + html + css, /library-agent|library-head\b/);
-  // Shown in the Studio and in the Archives, never in the Chat; in the window of Moodix (the logo of the page hidden),
-  // at the edge of the blocks. The head of the Archives, which holds nothing any more, takes no room.
-  assert.match(
-    css,
-    /body:not\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-agent,\n\.top-bar > \.top-agent:empty \{\n  display: none;/,
-  );
-  assert.match(
-    css,
-    /html\[data-fenetre\] body:is\(\[data-view='studio'\], \[data-view='library'\]\) \.top-bar > \.top-brand \{\n  display: none;/,
-  );
-  assert.match(css, /html\[data-fenetre\] \.top-bar > \.top-agent \{\n  max-width: calc\(100% \+ 12px\);\n  margin-left: -12px;/);
+  // Shown in the Studio and in the Archives, never in the Chat.
+  assert.match(css, /body:not\(\[data-view='studio'\], \[data-view='library'\]\) \.top-agent,\n\.top-agent:empty \{\n  display: none;/);
   // (0.6.810) No rule gives the pill another size out of the bar: one look, wherever the page is.
   assert.doesNotMatch(css, /\.library-[a-z-]+[^{]*\.conv-(pill|dictate)/);
   // (0.6.810) The microphone alone in the middle of its button (it sat 2 px to the right: 11 px at its left, 7 at its
   // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
   assert.match(
     css,
-    /\.top-agent \.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.top-agent \.conv-dictate:has\(> :nth-child\(2\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
+    /\n\.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.conv-dictate:has\(> :nth-child\(2\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
   );
   assert.doesNotMatch(css, /\.conv-(dictate|pill)[^{]*svg[^{]*\{[^}]*(translate|transform)/);
-  // 36 px high as the capsule at the right, the words in 14 px (the planche).
-  assert.match(css, /\.top-agent :is\(\.conv-pill, \.conv-dictate, \.conv-dictate-cancel\) \{\n  height: 36px;/);
-  assert.match(css, /\.top-agent \.conv-pill \{\n  gap: 10px;\n  min-width: 0;\n  padding: 0 14px 0 11px;\n  font-size: 14px;/);
+  // (Its height, its place and its look are measured in the page: scripts/check-ui.mjs, CORNER.)
   // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
   assert.match(app, /  sayConvTitle\(\);\n  pill\.show\(/);
@@ -370,7 +361,11 @@ test('(0.6.811) the picture of what was looked at follows in every page: in colo
   assert.match(app, /frame\.className = 'conv-look' \+ \(looked\.thumb \? '' : ' conv-dictate-sound'\) \+ \(lookedShown \? '' : ' is-before'\);/);
   assert.match(app, /frame\.title = lookedBubble\(looked, lookedShown\);/);
   assert.match(app, /picture = lookPicture\(inputLook\);\n  mic\.classList\.toggle\('has-look', Boolean\(picture\)\);/);
-  assert.match(app, /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n  atelierMic\.replaceChildren\(\.\.\.parts\);/);
+  // (0.6.892) Drawn again only when what it shows changes: its wave moves by its bars.
+  assert.match(
+    app,
+    /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n  if \(parts\.length !== atelierMic\.children\.length \|\| parts\.some\(\(part, at\) => part !== atelierMic\.children\[at\]\)\)\n    atelierMic\.replaceChildren\(\.\.\.parts\);/,
+  );
   assert.doesNotMatch(app, /--looked/);
   assert.doesNotMatch(css, /--looked|#dictate\.has-look::after/);
   assert.match(css, /\.conv-look \{\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  overflow: hidden;/);

@@ -5858,18 +5858,29 @@ try {
         style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
       let wrong = '';
       // (0.6.875, « Scope ») At the right of the three places, before the model: all that is of Moodix AI in one place.
-      if (a.left < places.right || b.left < a.right || b.right > capsule.left + 0.5)
+      // (0.6.892) The three places of the same width, the one of the middle in the middle of the window (it sat 12 px
+      // at its left: the group was centred, not « Studio »); Moodix AI is one key with an outline, its name written.
+      const tabs = [...document.querySelectorAll('.top-place')].map(box), key = pill.parentElement;
+      if (tabs.length !== 3 || tabs.some(tab => Math.abs(tab.width - tabs[0].width) > 0.5))
+        wrong = 'les trois lieux n’ont pas la même largeur';
+      else if (Math.abs(centre(tabs[1]) - innerWidth / 2) > 0.5)
+        wrong = 'Studio est à ' + (centre(tabs[1]) - innerWidth / 2) + ' px du milieu de la fenêtre';
+      else if (pill.querySelector('.conv-pill-name')?.textContent !== 'Moodix AI' || !pill.querySelector('.conv-pill-name').getClientRects().length)
+        wrong = 'la pastille ne dit pas « Moodix AI »';
+      else if (getComputedStyle(key).boxShadow === 'none' || Math.abs(box(key).left - a.left) > 0.5 || Math.abs(box(key).right - b.right) > 0.5)
+        wrong = 'la conversation et la dictée ne sont pas une seule touche à filet';
+      else if (a.left < places.right || Math.abs(b.left - a.right) > 0.5 || b.right > capsule.left + 0.5)
         wrong = 'la pastille n’est pas à droite des lieux, avant le modèle';
       else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1)
         wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, à côté du modèle';
       else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
         wrong = 'le champ de l’arrangeur est encore dans le fil';
-      else if (Math.round(a.height) !== 36 || Math.round(b.height) !== 36) wrong = 'la pastille ou la dictée ne fait pas 36 px';
+      else if (Math.round(a.height) !== 32 || Math.round(b.height) !== 32) wrong = 'la pastille ou la dictée ne fait pas 32 px';
       else if (!pill.getAttribute('aria-label') || !mic.getAttribute('aria-label')) wrong = 'sans nom';
       else if (Math.abs(middle(icon) - middle(b)) > 0.5) wrong = 'le micro n’est pas au milieu de la hauteur de son bouton';
       else if (!look && Math.abs(centre(icon) - centre(b)) > 0.5)
         wrong = 'le micro seul est à ' + (centre(icon) - centre(b)) + ' px du milieu de son bouton';
-      else if (look && (Math.abs(icon.left - b.left - 12) > 0.5 || Math.abs(b.right - look.right - 8) > 0.5 ||
+      else if (look && (Math.abs(icon.left - b.left - 11) > 0.5 || Math.abs(b.right - look.right - 7) > 0.5 ||
         Math.abs(middle(look) - middle(b)) > 0.5))
         wrong = 'le micro et son image ne sont pas à leur place dans le bouton';
       else if (document.documentElement.scrollHeight > innerHeight + 1) wrong = 'la page défile';
@@ -5920,7 +5931,7 @@ try {
             // The Archives under the bar: their panel of filters where the head was, whole in the page.
             const filters = await js(`(() => { const box = document.getElementById('library-filters').getBoundingClientRect();
               return [box.top, innerHeight - box.bottom].map(Math.round); })()`);
-            // (0.6.875) From the bar of 44 px down to the bottom of the window.
+            // (0.6.875) From the bar (0.6.892: 52 px) down to the bottom of the window.
             if (filters[0] < 40 || filters[0] > 60 || filters[1] < 0)
               wrong.push(`Archives, ${where} : le panneau des filtres à ${filters[0]} px du haut, ${filters[1]} px du bas`);
           }

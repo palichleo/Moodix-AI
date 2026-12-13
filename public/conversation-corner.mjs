@@ -5,7 +5,7 @@
  * model: no token spent for it (canvas « Studio et Bobine réunis », planches ConvPastille, PastilleEtats, Invites).
  */
 
-/** The four colours of Moodix, which pass once through the pill when a creation is done (moodix.css). */
+/** How long the pill says that a creation is done (« Prise 184 créée », lit, with a tick). */
 export const DONE_MS = 1000;
 /** Where the place and the size of the small window are kept (its header moves it, its edges size it). */
 export const WINDOW_KEY = 'moodix.conversation.window';
@@ -153,7 +153,7 @@ export function markTakes(root, node, icon = null) {
 
 /**
  * What the pill says, from the state of the page (no model asked):
- * - `done` (a creation finished less than a second ago): « Prise 184 créée », the four colours and a tick;
+ * - `done` (a creation finished less than a second ago): « Prise 184 créée », lit, and a tick;
  * - `question` (Moodix AI asks): « Une question sur la 184 », lit, « ? »;
  * - `waiting` (a proposal waits for « Valider »): « À valider : une image », lit, « ? »;
  * - `failed` (a creation failed, not seen yet): « La 71 n’a pas pu être créée », in amber;
@@ -188,8 +188,9 @@ export function pillView(input = {}) {
 }
 
 /**
- * The pill (a button, `#agent-open`: what opened the chat over the Studio opens the small window). Its icon, its words
- * (cut by « … » only past its room, whole in its bubble), its ring that fills, its « ? ».
+ * The pill (a button, `#agent-open`: what opened the chat over the Studio opens the small window). Its icon, its name
+ * (0.6.892: « Moodix AI », written, so that it reads as what it is and not as a place of the bar), its words (cut by
+ * « … » only past its room, whole in its bubble), its ring that fills, its « ? ».
  */
 export function setupPill({ node, icon, onOpen }) {
   const element = node('button', 'conv-pill');
@@ -197,13 +198,14 @@ export function setupPill({ node, icon, onOpen }) {
   element.id = 'agent-open';
   element.setAttribute('aria-controls', 'chat-panel');
   const mark = node('span', 'conv-pill-icon'),
+    name = node('span', 'conv-pill-name', 'Moodix AI'),
     words = node('span', 'conv-pill-text'),
     ring = node('span', 'conv-pill-ring'),
     ask = node('span', 'conv-pill-ask', '?');
   ring.setAttribute('aria-hidden', 'true');
   ask.setAttribute('aria-hidden', 'true');
   mark.setAttribute('aria-hidden', 'true');
-  element.append(mark, words, ring, ask);
+  element.append(mark, name, words, ring, ask);
   element.onclick = () => onOpen?.();
   let shown = '';
   function show(view) {
