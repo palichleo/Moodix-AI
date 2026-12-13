@@ -239,7 +239,8 @@ test('the pill: its words, its ring, its « ? », its name for screen readers', 
   pill.show({ state: 'rest', text: 'space tiktok1', fraction: null });
   assert.equal(pill.element.id, 'agent-open');
   assert.equal(pill.element.dataset.state, 'rest');
-  assert.equal(words.textContent, 'space tiktok1');
+  // (0.6.894) At rest the pill says its name alone: the name of the conversation is in the bar, and in its bubble.
+  assert.deepEqual([words.textContent, pill.element.title], ['', 'Conversation : space tiktok1']);
   assert.deepEqual([ring.hidden, ask.hidden], [true, true]);
   assert.equal(pill.element.attributes['aria-label'], 'Conversation : space tiktok1 · ouvrir la conversation');
   pill.show({ state: 'working', text: 'Génération', fraction: 0.5 });

@@ -16,8 +16,8 @@ test('Générer: dark, its triangle and word centred, 46 px, 8 px corners (moodi
     'min-width: 170px;',
     'height: calc(var(--format-button) + 2 * var(--format-inset));',
     'padding: 0 20px;',
-    'border: 1px solid #2e323c;',
-    'background: #1c1f26;',
+    'border: 1px solid #30302f;',
+    'background: #1e1e1d;',
     'color: #ffffff;',
     'font-weight: 800;',
     'font-size: var(--size-4);',
@@ -40,10 +40,10 @@ test('its foot: the gradient of the filet, fixed, over all', () => {
 });
 
 test('hovered or focused, unavailable, and under way', () => {
-  assert.match(rule('#studio-view .studio-go:is(:hover, :focus-visible):enabled'), /background: #252932;[^]*border-color: #3a3f4a;/);
+  assert.match(rule('#studio-view .studio-go:is(:hover, :focus-visible):enabled'), /background: #272726;[^]*border-color: #3d3d3c;/);
   assert.match(rule('#studio-view .studio-go:focus-visible'), /outline: 2px solid var\(--focus\);/);
   const dim = rule("#studio-view .studio-go.is-unavailable,\n#studio-view .studio-go:disabled:not([role='progressbar'])");
-  assert.match(dim, /background: #121318;[^]*border-color: #22252c;[^]*color: var\(--text-4\);/);
+  assert.match(dim, /background: #131312;[^]*border-color: #242423;[^]*color: var\(--text-4\);/);
   assert.match(css, /#studio-view \.studio-go:disabled:not\(\[role='progressbar'\]\)::before \{\n {2}display: none;/);
   // (0.6.186, measured in the page on 21/11) In the group of the Salle obscure its words stayed lit when it
   // was greyed for a model that cannot run here or for a creation made elsewhere: the rule of the group
@@ -55,7 +55,7 @@ test('hovered or focused, unavailable, and under way', () => {
   );
   assert.ok(css.indexOf(held) > css.indexOf('#studio-view .studio-go-group:not(.is-checking) .studio-go {'), 'after the rule of the group');
   // Under way: the bar fills the whole height from the left, under the words; mono 14 px.
-  assert.match(rule('.studio-go-bar'), /top: 0;[^]*bottom: 0;[^]*z-index: 0;[^]*width: calc\(var\(--studio-progress, 0\) \* 100%\);[^]*background: #2c313b;/);
+  assert.match(rule('.studio-go-bar'), /top: 0;[^]*bottom: 0;[^]*z-index: 0;[^]*width: calc\(var\(--studio-progress, 0\) \* 100%\);[^]*background: #2f2f2e;/);
   assert.match(rule("#studio-view .studio-go[role='progressbar'] .studio-go-label"), /font-family: var\(--font-mono\);[^]*font-size: var\(--size-3\);[^]*font-weight: 600;/);
   assert.match(rule("#studio-view .studio-go[role='progressbar'] svg"), /display: none;/);
   assert.match(rule('#studio-view .studio-go:disabled'), /cursor: progress;/);

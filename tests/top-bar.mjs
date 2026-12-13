@@ -128,7 +128,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
     page,
     /<input id="library-search" class="library-find-words" type="search" aria-label="Rechercher dans les Archives : prompt, numéro, modèle, conversation ou bobine" aria-controls="library-grid" placeholder="Prompt, numéro…"/,
   );
-  assert.doesNotMatch(html, /library-thread|library-kinds|thread-shown/);
+  assert.doesNotMatch(html, /library-kinds|thread-shown/);
   assert.doesNotMatch(page, /<select|library-pill|library-projects|library-conversations|library-title/, 'no more pills nor title');
   // The fil is one element, put there by its module: (0.6.148) in the head of the Studio; (0.6.625) never in the
   // Archives any more, whose panel chooses the projects shown.
@@ -200,7 +200,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // Its search stays, its sections scroll under it.
   assert.match(css, /\.library-sections \{[^}]*overflow: hidden auto;/);
   assert.match(css, /\.library-filters-title \{[^}]*font: 400 11px\/1 var\(--font-mono\);[^}]*text-transform: uppercase;/);
-  assert.match(css, /\.library-reset \{[^}]*color: #d0cadd;/);
+  assert.match(css, /\.library-reset \{[^}]*color: #eee8de;/);
   assert.match(css, /\n\.library-section-title \{\n {2}margin: var\(--air\) 0 10px 8px;[^}]*font: 400 10\.5px\/1 var\(--font-mono\);/);
   assert.match(css, /\.library-choice \{[^}]*height: var\(--row\);[^}]*font: 400 13\.5px\/1 var\(--font-ui\);/);
   // (0.6.870) What is chosen is ivory; it has a ground only once its section filters.
@@ -229,9 +229,9 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (0.6.623) No bin on a take any more: it is chosen, then « Supprimer » in the bar of the choice; a take chosen, its
   // label in lilac and a lilac filet of 2 px.
   assert.doesNotMatch(css, /\.library-del\b/);
-  assert.match(css, /#library-view \.library-tile\.is-chosen \.library-number \{\n {2}background: #d0cadd;/);
-  assert.match(css, /#library-view \.library-tile\.is-chosen::after \{\n {2}box-shadow: inset 0 0 0 2px #d0cadd;/);
-  assert.match(css, /\.library-bar \{[^}]*bottom: 28px;[^}]*height: 52px;[^}]*background: #16151a;/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen \.library-number \{\n {2}background: #eee8de;/);
+  assert.match(css, /#library-view \.library-tile\.is-chosen::after \{\n {2}box-shadow: inset 0 0 0 2px #eee8de;/);
+  assert.match(css, /\.library-bar \{[^}]*bottom: 28px;[^}]*height: 52px;[^}]*background: #161615;/);
   // (0.6.830) In the middle of the takes, in the column of the sheet: never on the panel of filters.
   assert.match(css, /#library-view > \.library-bar \{\s*grid-column: 2;\s*left: calc\(50% - 22px\);/);
   // (0.6.830) While takes are chosen, a narrow tile that is no favorite gives the room of its star to its number.
@@ -452,7 +452,7 @@ test('(0.6.454) Moodix AI opened in the Studio before the first message: no pane
     'min-height: 100px;',
     'padding-top: 16px;',
     'border-color: rgba(238, 232, 222, 0.17);',
-    'background: rgba(16, 15, 20, 0.86);',
+    'background: rgba(16, 16, 15, 0.86);',
     'box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);',
   ])
     assert.ok(box.includes(part), part);

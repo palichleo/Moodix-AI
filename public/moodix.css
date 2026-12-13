@@ -2904,25 +2904,25 @@ dialog,
   --fn-settings: #22a060;
   --fn-output: #f6c343;
 
-  --bg: #0b0c0f;
-  --sidebar: #0e0f13;
-  --surface: #13151a;
-  --surface-raised: #1a1d23;
-  --field: #0b0c0f;
-  --input: #0b0c0f;
-  --screen: #08090b;
-  --tint: #1a1d23;
-  --hover: #1c1f26;
-  --chip: #1c1f26;
-  --line: #1e2129;
-  --line-strong: #2a2e37;
-  --field-line: #23262e;
+  --bg: #0c0c0b;
+  --sidebar: #0f0f0e;
+  --surface: #141413;
+  --surface-raised: #1c1c1b;
+  --field: #0c0c0b;
+  --input: #0c0c0b;
+  --screen: #090908;
+  --tint: #1c1c1b;
+  --hover: #1e1e1d;
+  --chip: #1e1e1d;
+  --line: #20201f;
+  --line-strong: #2c2c2b;
+  --field-line: #252524;
   /* Text in four greys (0.5.122): principal, secondaire, discret, désactivé; the names the sheet
      used before (--ink, --soft, --muted) are two of them. */
   --text-1: #eceef2;
-  --text-2: #aeb4bf;
-  --text-3: #6e7480;
-  --text-4: #4a4f59;
+  --text-2: #b3b1ab;
+  --text-3: #73716b;
+  --text-4: #4d4d4c;
   --ink: var(--text-1);
   --soft: var(--text-2);
   --muted: var(--text-2);
@@ -2937,9 +2937,9 @@ dialog,
   --link: #9db4ff;
   --button: #eceef2;
   --button-hover: #ffffff;
-  --on-accent: #0b0c0f;
+  --on-accent: #0c0c0b;
   --selected: #eceef2;
-  --on-selected: #0b0c0f;
+  --on-selected: #0c0c0b;
   --ai: #ffffff;
   --ai-soft: rgba(255, 255, 255, 0.18);
   --shadow: #00000059;
@@ -3026,7 +3026,7 @@ summary:focus-visible {
   display: flex;
   gap: 2px;
   padding: 2px;
-  background: #0f1115;
+  background: #10100f;
 }
 #studio-kinds .kind-tab {
   display: flex;
@@ -3049,12 +3049,12 @@ summary:focus-visible {
   stroke-width: 2;
 }
 #studio-kinds .kind-tab:hover:enabled {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--text-1);
 }
 body[data-view='studio'] #studio-kinds .kind-tab[aria-selected='true'] {
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
 }
 
 /* Moodix AI: the « matrice d'attention » (moodix-design.md 1, Petit logo), four rows of four cells
@@ -3170,13 +3170,13 @@ body[data-view='studio'] #welcome {
 /* ------------------------------------------------------------------ composer */
 #chat-form.composer,
 .composer {
-  border: 1px solid #262a33;
-  background: #15171c;
+  border: 1px solid #282827;
+  background: #161615;
   padding: 10px 10px 8px 14px;
   box-shadow: none;
 }
 .composer:focus-within {
-  border-color: #3a3f4a;
+  border-color: #3d3d3c;
   box-shadow: none;
 }
 .composer textarea {
@@ -3436,8 +3436,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 .studio-input-block {
   padding: 12px;
-  border: 1px solid #262a33;
-  background: #0b0c0f;
+  border: 1px solid #282827;
+  background: #0c0c0b;
   transition: box-shadow 0.45s ease;
 }
 /* Another model: a light line around the blocks for 0.65 s, which fades in 0.45 s (no colour:
@@ -3554,11 +3554,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 18px;
   height: 18px;
 }
-#studio-view .studio-add-pick:is(:hover, :focus-visible):enabled {
-  border-color: #3d6bf5;
-  background-color: rgba(61, 107, 245, 0.08);
-  color: #9db6ff;
-}
 #studio-view .studio-add.is-open .studio-add-pick {
   border-style: solid;
   border-color: transparent;
@@ -3639,7 +3634,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-width: 16px;
   height: 16px;
   padding: 0 3px;
-  background: rgba(11, 12, 15, 0.85);
+  background: rgba(12, 12, 11, 0.85);
   color: var(--text-1);
   font-family: var(--font-mono);
   font-size: var(--size-1);
@@ -3654,20 +3649,22 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 12px;
   height: 12px;
 }
+/* (0.6.894, Léo le 13/12) La croix qui retire le média d'une case : dans le média, à son coin, sur une plaque sombre
+   (elle débordait en haut et à droite, reste du temps où elle était ronde). */
 #studio-view .studio-slot-remove {
   position: absolute;
-  top: -7px;
-  right: -7px;
+  top: 2px;
+  right: 2px;
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   min-height: 0;
   padding: 0;
-  border: 1px solid #2a2e37;
-  background: #0b0c0f;
-  color: var(--text-2);
+  border: 0;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -3723,8 +3720,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   height: 24px;
   min-height: 0;
   padding: 0 8px;
-  border: 1px solid #2a2e37;
-  background: #0b0c0f;
+  border: 1px solid #2c2c2b;
+  background: #0c0c0b;
   color: var(--text-2);
 }
 #studio-view .studio-duration[aria-disabled='false'] {
@@ -3870,7 +3867,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   font: 400 13px/1 var(--font-ui);
 }
 #studio-view .studio-camera-speed[aria-pressed='true'] {
-  background: rgb(42, 46, 55);
+  background: rgb(44, 44, 43);
   color: var(--text-1);
 }
 #studio-view .studio-camera-speed:disabled {
@@ -3934,7 +3931,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   height: 16px;
   border: 1px solid rgba(238, 232, 222, 0.55);
   border-radius: 2px;
-  background: var(--room-menu, #15171c);
+  background: var(--room-menu, #161615);
   color: var(--text-2);
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -3958,7 +3955,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 12px;
   height: 12px;
   margin: -6px 0 0 -6px;
-  border: 2px solid var(--room-menu, #15171c);
+  border: 2px solid var(--room-menu, #161615);
   border-radius: 50%;
   box-sizing: border-box;
   cursor: grab;
@@ -4134,7 +4131,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: linear-gradient(#171a20 0 54%, #0e1014 54%);
+  background: linear-gradient(#191918 0 54%, #0f0f0e 54%);
   container-type: size;
 }
 .studio-guide-lens {
@@ -4169,7 +4166,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 70cqw;
   height: 70cqh;
   overflow: hidden;
-  background: #22252c;
+  background: #242423;
   box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.25);
   backface-visibility: hidden;
 }
@@ -4180,7 +4177,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 /* Its back: what the clip never showed. */
 .studio-guide-card.is-back {
-  background: repeating-linear-gradient(45deg, #1c1f26 0 10px, #171a20 10px 20px);
+  background: repeating-linear-gradient(45deg, #1e1e1d 0 10px, #191918 10px 20px);
   transform: rotateY(180deg);
 }
 .studio-guide-said,
@@ -4221,7 +4218,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   width: 100%;
   padding: 10px;
   background: var(--screen);
-  box-shadow: inset 0 0 0 1px #20232b;
+  box-shadow: inset 0 0 0 1px #222221;
 }
 #studio-view .studio-stage {
   position: relative;
@@ -4328,11 +4325,11 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 }
 .studio-bars span {
   flex: 1;
-  background: #4a4f59;
+  background: #4d4d4c;
   transition: background 0.4s ease;
 }
 .studio-frame.is-busy .studio-bars span {
-  background: #2a2e37;
+  background: #2c2c2b;
 }
 .studio-frame.is-busy .studio-bars span.is-lit {
   background: #eceef2;
@@ -4359,7 +4356,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
 /* The format chosen in dark grey: « Générer » is the only white surface (moodix-design.md 19). */
 #studio-view .studio-format[aria-checked='true'],
 #studio-view .studio-format.is-on {
-  background: #2a2e37;
+  background: #2c2c2b;
   color: var(--text-1);
   font-weight: 600;
 }
@@ -4373,8 +4370,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   z-index: 8;
   width: 272px;
   padding: 6px;
-  background: #15171c;
-  border: 1px solid #262a33;
+  background: #161615;
+  border: 1px solid #282827;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4389,7 +4386,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   font-size: var(--size-2);
 }
 .studio-format-menu button[aria-pressed='true'] {
-  background: #2a2e37;
+  background: #2c2c2b;
   color: var(--text-1);
 }
 /* Générer (moodix-design.md 7 bis 22): dark, the triangle (14 px) and its word centred, exactly as
@@ -4406,8 +4403,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   height: calc(var(--format-button) + 2 * var(--format-inset));
   min-height: 0;
   padding: 0 20px;
-  border: 1px solid #2e323c;
-  background: #1c1f26;
+  border: 1px solid #30302f;
+  background: #1e1e1d;
   background-image: none;
   color: #ffffff;
   font-family: var(--font-ui);
@@ -4427,8 +4424,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
     border-color 0.15s ease;
 }
 #studio-view .studio-go:is(:hover, :focus-visible):enabled {
-  background: #252932;
-  border-color: #3a3f4a;
+  background: #272726;
+  border-color: #3d3d3c;
   filter: none;
 }
 #studio-view .studio-go:focus-visible {
@@ -4443,8 +4440,8 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
    gradient; its tooltip says why. A creation under way is not that: it keeps its ground. */
 #studio-view .studio-go.is-unavailable,
 #studio-view .studio-go:disabled:not([role='progressbar']) {
-  background: #121318;
-  border-color: #22252c;
+  background: #131312;
+  border-color: #242423;
   color: var(--text-4);
 }
 #studio-view .studio-go.is-unavailable {
@@ -4497,7 +4494,7 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   left: 0;
   z-index: 0;
   width: calc(var(--studio-progress, 0) * 100%);
-  background: #2c313b;
+  background: #2f2f2e;
   transition: width 0.2s linear;
   pointer-events: none;
 }
@@ -4545,14 +4542,14 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   min-height: 0;
   padding: 0;
   border: 0;
-  background: rgba(11, 12, 15, 0.82);
+  background: rgba(12, 12, 11, 0.82);
   color: var(--text-1);
   pointer-events: auto;
 }
 #studio-view .studio-frame-over .studio-stop:hover,
 #studio-view .studio-frame-over .studio-stop:focus-visible {
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
 }
 #studio-view .studio-frame-over .studio-stop svg {
   width: 13px;
@@ -4874,7 +4871,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   grid-area: open;
   min-height: 40px;
   padding: 0 12px;
-  border: 1px solid #2a2e37;
+  border: 1px solid #2c2c2b;
   background: transparent;
   color: var(--ink);
   font-weight: 700;
@@ -4924,9 +4921,9 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
    its Éclipse at the corner (the mock-up of 1/12). No fade, nothing blinks: it is there, then gone, when the
    field is touched or the creation made (studio.mjs, lightUp). It took the place of the pointer. */
 :root {
-  --ai-lit: rgba(222, 214, 238, 0.95);
-  --ai-lit-soft: rgba(208, 202, 221, 0.14);
-  --ai-lit-glow: rgba(208, 202, 221, 0.22);
+  --ai-lit: rgba(238, 232, 222, 0.95);
+  --ai-lit-soft: rgba(238, 232, 222, 0.14);
+  --ai-lit-glow: rgba(238, 232, 222, 0.22);
 }
 :where([data-ai-lit]) {
   position: relative;
@@ -4936,7 +4933,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   z-index: 4;
   inset: -3px;
   border: 1px solid var(--ai-lit);
-  background: rgba(208, 202, 221, 0.045);
+  background: rgba(238, 232, 222, 0.045);
   box-shadow:
     0 0 0 4px var(--ai-lit-soft),
     0 0 26px var(--ai-lit-glow);
@@ -4975,7 +4972,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   width: 18px;
   height: 18px;
   border: 1px solid var(--ai-lit);
-  background: #17161c;
+  background: #171716;
   color: var(--ai-lit);
   pointer-events: auto;
 }
@@ -5011,7 +5008,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 }
 /* The ring of the focused message box: visible (3:1 and more), without the glare of white. */
 :root {
-  --focus: #6b7280;
+  --focus: #716f69;
 }
 /* A very narrow window: the chips of the message box go to a second line, the send button stays whole. */
 .composer-tools {
@@ -5107,19 +5104,19 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   flex-direction: column;
 }
 #studio-view .studio-prompt-field textarea {
-  border: 1px solid #262a33;
-  background: #0b0c0f;
+  border: 1px solid #282827;
+  background: #0c0c0b;
   transition:
     border-color 0.25s ease,
     box-shadow 0.4s ease;
 }
 #studio-view .studio-prompt-field textarea:focus {
   outline: none;
-  border-color: #4a4f59;
+  border-color: #4d4d4c;
 }
 /* Its thin bar: the thumb in the grey of the fields. */
 #studio-view .studio-prompt-field textarea::-webkit-scrollbar-thumb {
-  background-color: #2a2e37;
+  background-color: #2c2c2b;
 }
 /* The last line can come up above the fade (60 px under the text). */
 .studio-prompt-field.has-enrich textarea {
@@ -5135,7 +5132,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   bottom: 1px;
   height: 64px;
   z-index: 1;
-  background: linear-gradient(to bottom, rgba(11, 12, 15, 0), #0b0c0f 88%);
+  background: linear-gradient(to bottom, rgba(12, 12, 11, 0), #0c0c0b 88%);
   pointer-events: none;
 }
 .studio-prompt-field .studio-enrich {
@@ -5173,9 +5170,9 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   height: 36px;
   min-height: 0;
   padding: 0;
-  border: 1px solid #2a2e37;
+  border: 1px solid #2c2c2b;
   border-radius: 8px;
-  background: #15171c;
+  background: #161615;
   color: var(--text-1);
   transition:
     background-color 0.15s ease,
@@ -5188,12 +5185,12 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   stroke-width: 2;
 }
 #studio-view .studio-enrich-go:hover:enabled {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--text-1);
 }
 #studio-view .studio-enrich-go:disabled:not(.is-working) {
   opacity: 1;
-  border-color: #1e2129;
+  border-color: #20201f;
   background: transparent;
   color: var(--text-4);
   cursor: default;
@@ -5202,7 +5199,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   opacity: 1;
   border-color: #eceef2;
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
   cursor: progress;
 }
 #studio-view .studio-enrich-go.is-working svg {
@@ -5213,7 +5210,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   box-sizing: border-box;
   width: 16px;
   height: 16px;
-  border: 2px solid #0b0c0f;
+  border: 2px solid #0c0c0b;
   border-right-color: transparent;
   border-radius: 50%;
   animation: enrich-turn 1.8s linear infinite;
@@ -5294,11 +5291,11 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   display: grid;
   place-items: center;
   border: 0;
-  background: rgba(11, 12, 15, 0.82);
+  background: rgba(12, 12, 11, 0.82);
   color: var(--text-1);
 }
 .studio-item .output-action:hover:enabled {
-  background: rgba(11, 12, 15, 0.95);
+  background: rgba(12, 12, 11, 0.95);
   color: #ffffff;
 }
 .studio-item .output-action svg {
@@ -5473,8 +5470,8 @@ html[data-switch='open']::view-transition-old(chat) {
   gap: 10px;
   flex: none;
   padding: 10px 12px;
-  border: 1px solid #262a33;
-  background: #0b0c0f;
+  border: 1px solid #282827;
+  background: #0c0c0b;
 }
 /* Bloc Modèle: the name of the model, its list without a box of its own. */
 #studio-view .studio-model-pick {
@@ -5514,7 +5511,7 @@ html[data-switch='open']::view-transition-old(chat) {
 /* The fine line between Durée and Taille. */
 .studio-set-rule {
   height: 1px;
-  background: #1a1d24;
+  background: #1c1c1b;
 }
 /* One line: its label, its thin bar, its value (in figures). */
 .studio-bar-line,
@@ -5597,7 +5594,7 @@ html[data-switch='open']::view-transition-old(chat) {
   width: 2px;
   height: 8px;
   margin: -4px 0 0 -1px;
-  background: #3a3f4a;
+  background: #3d3d3c;
   pointer-events: none;
 }
 /* Bloc LoRA: « LoRA · n / 3 » and its « + », then a line each: its name, its strength, its
@@ -5628,13 +5625,13 @@ html[data-switch='open']::view-transition-old(chat) {
   min-height: 0;
   margin-left: auto;
   padding: 0;
-  border: 1px solid #262a33;
+  border: 1px solid #282827;
   background: transparent;
   color: var(--soft);
 }
 #studio-view .studio-lora-plus:hover:enabled,
 #studio-view .studio-lora-plus:focus-visible {
-  border-color: #4a4f59;
+  border-color: #4d4d4c;
   color: var(--ink);
 }
 #studio-view .studio-lora-plus svg {
@@ -5733,7 +5730,7 @@ html[data-switch='open']::view-transition-old(chat) {
   color: var(--ink);
 }
 #studio-view .studio-more-pill.is-open {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--ink);
 }
 /* (0.6.206, captures 110 and 111) « Plus de réglages », a window of glass against the column of the Réglages, at
@@ -5814,13 +5811,13 @@ html[data-switch='open']::view-transition-old(chat) {
   height: 30px;
   min-height: 0;
   padding: 0;
-  border: 1px solid #262a33;
+  border: 1px solid #282827;
   background: transparent;
   color: var(--soft);
 }
 #studio-view .studio-dice:hover:enabled,
 #studio-view .studio-dice:focus-visible {
-  border-color: #4a4f59;
+  border-color: #4d4d4c;
   color: var(--ink);
 }
 #studio-view .studio-dice svg {
@@ -5863,8 +5860,8 @@ html[data-switch='open']::view-transition-old(chat) {
   flex-direction: column;
   min-width: 120px;
   padding: 4px;
-  border: 1px solid #262a33;
-  background: rgba(11, 12, 15, 0.95);
+  border: 1px solid #282827;
+  background: rgba(12, 12, 11, 0.95);
 }
 /* « Supprimer #3 ? », on the picture: ✕ to keep it, the light bin to take it away. */
 .studio-item-confirm {
@@ -5876,7 +5873,7 @@ html[data-switch='open']::view-transition-old(chat) {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(11, 12, 15, 0.86);
+  background: rgba(12, 12, 11, 0.86);
 }
 .studio-confirm-text {
   font-size: var(--size-2);
@@ -5901,7 +5898,7 @@ html[data-switch='open']::view-transition-old(chat) {
 }
 #studio-view .studio-confirm-no,
 #library-view .studio-confirm-no {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--text-1);
 }
 #studio-view .studio-confirm-no svg,
@@ -5912,7 +5909,7 @@ html[data-switch='open']::view-transition-old(chat) {
 #studio-view .studio-confirm-yes,
 #library-view .studio-confirm-yes {
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
 }
 #studio-view .studio-confirm-yes svg,
 #library-view .studio-confirm-yes svg {
@@ -6021,12 +6018,12 @@ html[data-switch='open']::view-transition-old(chat) {
 }
 #studio-view .studio-save:hover:enabled,
 #studio-view .studio-save:focus-visible {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--text-1);
 }
 #studio-view .studio-save[data-state='changed'] {
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
 }
 #studio-view .studio-save[data-state='saved'] {
   background: transparent;
@@ -6063,7 +6060,7 @@ html[data-switch='open']::view-transition-old(chat) {
   /* The four colours of the logo in one gradient, each pure at the middle of its old segment
      (4 / 2 / 3 / 1.5): the foot of Générer (moodix-design.md 7 bis 22). */
   --mdx-gradient: linear-gradient(90deg, #3d6bf5 19%, #22a060 47.6%, #f6c343 71.4%, #e8402f 92.9%);
-  --frame: #07080a;
+  --frame: #080807;
 }
 html,
 body {
@@ -6173,7 +6170,7 @@ body[data-view='library'] .chat-panel {
   outline: none;
 }
 #chat-form.composer:focus-within {
-  border-color: #3a3f4a;
+  border-color: #3d3d3c;
   box-shadow: none;
 }
 
@@ -6190,8 +6187,8 @@ body[data-view='library'] .chat-panel {
   transform: translateY(-100%);
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid #262a33;
-  background: #15171c;
+  border: 1px solid #282827;
+  background: #161615;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 .ref-picker-item {
@@ -6205,13 +6202,13 @@ body[data-view='library'] .chat-panel {
 }
 .ref-picker-item:hover,
 .ref-picker-item.is-active {
-  background: #1c1f26;
+  background: #1e1e1d;
 }
 .ref-picker-picture {
   width: 40px;
   height: 40px;
   overflow: hidden;
-  background: #0f1115;
+  background: #10100f;
 }
 .ref-picker-picture img {
   display: block;
@@ -6257,8 +6254,8 @@ body[data-view='library'] .chat-panel {
   gap: 6px;
   width: 220px;
   padding: 6px;
-  border: 1px solid #262a33;
-  background: #15171c;
+  border: 1px solid #282827;
+  background: #161615;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
@@ -7877,7 +7874,7 @@ body:not([data-view='chat']) .resume {
 }
 .resume-item:hover:enabled {
   border-color: rgba(238, 232, 222, 0.18);
-  background: rgba(22, 21, 27, 0.7);
+  background: rgba(22, 22, 21, 0.7);
 }
 .resume-thumb {
   flex: none;
@@ -8315,7 +8312,7 @@ body:not([data-view='chat']) .resume {
   margin: 0;
   padding: 3px;
   border: 0;
-  background: rgba(18, 17, 22, 0.86);
+  background: rgba(18, 18, 17, 0.86);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -8470,7 +8467,7 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  background: rgba(14, 13, 17, 0.62);
+  background: rgba(14, 14, 13, 0.62);
   transform: translate(-50%, -50%);
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -8483,7 +8480,7 @@ body:not([data-view='chat']) .resume {
   border-left: 11px solid var(--text-1);
 }
 .take-play:hover {
-  background: rgba(14, 13, 17, 0.8);
+  background: rgba(14, 14, 13, 0.8);
 }
 /* A tooltip of two lines: the name of an action, its help under it. */
 .help-bubble {
@@ -8718,8 +8715,8 @@ body:not([data-view='chat']) .resume {
   height: 18px;
   min-height: 0;
   padding: 0;
-  border: 1px solid #2a2e37;
-  background: #0b0c0f;
+  border: 1px solid #2c2c2b;
+  background: #0c0c0b;
   color: var(--text-2);
   opacity: 0;
 }
@@ -8983,7 +8980,7 @@ body:not([data-view='chat']) .resume {
   left: 1px;
   z-index: 1;
   height: 64px;
-  background: linear-gradient(to bottom, rgba(11, 12, 15, 0), #0b0c0f 88%);
+  background: linear-gradient(to bottom, rgba(12, 12, 11, 0), #0c0c0b 88%);
   pointer-events: none;
 }
 /* (0.6.559) The box of the prompt is of glass: the band painted over its foot, in the old colour of the field,
@@ -9015,7 +9012,7 @@ body:not([data-view='chat']) .resume {
   margin: 0 0 0 -15px;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  background: rgba(24, 23, 29, 0.86);
+  background: rgba(24, 24, 23, 0.86);
   color: var(--text-1);
 }
 #studio-view .studio-prompt-field .studio-prompt-more:hover {
@@ -9102,7 +9099,7 @@ body:not([data-view='chat']) .resume {
   width: min(460px, 100%);
   padding: 12px 14px;
   border: 1px solid var(--ai-lit);
-  background: rgba(24, 23, 29, 0.92);
+  background: rgba(24, 24, 23, 0.92);
   box-shadow: 0 0 26px var(--ai-lit-glow);
 }
 #studio-view .studio-ask-mark {
@@ -9251,7 +9248,7 @@ body:not([data-view='chat']) .resume {
   min-height: 0;
   padding: 0 12px 0 8px;
   border: 1px solid rgba(238, 232, 222, 0.16);
-  background: rgba(24, 23, 29, 0.86);
+  background: rgba(24, 24, 23, 0.86);
   color: var(--text-2);
   font: 500 13px/1 var(--font-ui);
 }
@@ -9396,7 +9393,7 @@ body:not([data-view='chat']) .resume {
   inset: 0;
   z-index: 1;
   overflow: hidden;
-  background: #0b0c0f;
+  background: #0c0c0b;
   cursor: pointer;
 }
 .maquette-ecran > canvas {
@@ -9740,7 +9737,7 @@ body[data-view='studio'][data-chat='open'] .chat-scrim {
 body[data-view='studio'][data-chat='open'] .chat-panel {
   width: min(700px, calc(100% - 2 * var(--pad)));
   border: 1px solid rgba(238, 232, 222, 0.1);
-  background: rgba(16, 15, 20, 0.84);
+  background: rgba(16, 16, 15, 0.84);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
 /* (0.6.454) Before the first message (agent-studio-maquette.md, A, chosen on 25/11): no panel. It held the box alone,
@@ -9762,7 +9759,7 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) .comp
   min-height: 100px;
   padding-top: 16px;
   border-color: rgba(238, 232, 222, 0.17);
-  background: rgba(16, 15, 20, 0.86);
+  background: rgba(16, 16, 15, 0.86);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
 body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat-form .composer-tools {
@@ -9904,7 +9901,7 @@ body[data-view='library'] .library-view {
   padding: 0 8px;
   display: flex;
   align-items: center;
-  background: rgba(22, 20, 28, 0.72);
+  background: rgba(21, 21, 20, 0.72);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
   color: var(--text-1);
   font: 400 11px/1 var(--font-mono);
@@ -9966,7 +9963,7 @@ body[data-view='library'] .library-view {
   padding: 0 4px;
   border: 0;
   background: none;
-  color: #d0cadd;
+  color: #eee8de;
   font: 400 12.5px/1 var(--font-ui);
 }
 .library-reset:hover {
@@ -10077,7 +10074,7 @@ body[data-view='library'] .library-view {
 :is(.library-section.is-filtered, .library-talks-window) .library-choice[aria-checked='true']:hover {
   background: rgba(238, 232, 222, 0.11);
 }
-:is(.library-choice, .library-chip, .library-reset, .library-talks-more):focus-visible {
+:is(.library-choice, .library-chip, .library-reset):focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
 }
@@ -10144,7 +10141,7 @@ body[data-view='library'] .library-view {
   width: 22px;
   height: 22px;
   margin: 0 -2px;
-  background: #1a191f var(--cover, none) center / cover no-repeat;
+  background: #1a1a19 var(--cover, none) center / cover no-repeat;
   opacity: 0.7;
   transition: opacity 0.15s ease;
 }
@@ -10200,71 +10197,20 @@ body[data-view='library'] .library-view {
 .library-chip.is-empty {
   opacity: 0.45;
 }
-/* (0.6.870) The conversations of a project chosen, under it: a hairline from its picture, their names, their numbers;
-   then three dots for the others. (0.6.871, « c'est trop brusque ») It unfolds and folds, what is under it pushed. */
-.library-talks {
-  scroll-margin-bottom: 16px;
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    grid-template-rows 0.22s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.18s ease,
-    visibility 0s 0.22s;
+/* (0.6.894, Léo le 13/12) The projects and their conversations are chosen in the bar of the top, as the Chat and the
+   Studio name theirs: « Tous les projets / Toutes les conversations », each opening its small window under it. */
+body:not([data-view='library']) #library-thread {
+  display: none;
 }
-.library-talks.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
+#library-talk[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
-@starting-style {
-  .library-talks.is-open {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-}
-.library-talks-lines {
+.library-talks-window.is-projects > .library-choices {
   min-height: 0;
-  margin-left: 17px;
-  padding-left: 10px;
-  overflow: hidden;
-  border-left: 1px solid rgba(238, 232, 222, 0.12);
+  overflow-y: auto;
 }
-@media (prefers-reduced-motion: reduce) {
-  .library-talks {
-    transition: none;
-  }
-}
-.library-section[data-section='projects'] .library-choice.is-talk {
-  height: calc(var(--row) - 2px);
-  font-size: 13px;
-}
-.library-talks-more {
-  width: 100%;
-  height: 24px;
-  min-height: 0;
-  margin: 0 0 8px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0;
-  background: none;
-  color: #8b8891;
-}
-.library-talks-more > i {
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-}
-.library-talks-more:is(:hover, [aria-expanded='true']) {
-  background: rgba(238, 232, 222, 0.04);
-  color: #eee8de;
-}
-/* (0.6.870) The window of all the conversations of a project, at the right of the panel: a search, then each
+/* (0.6.870) The window of all the conversations of a project, (0.6.894) under their name in the bar: a search, then each
    with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
    Small, it slides in from the dots. */
 .library-talks-window {
@@ -10276,7 +10222,7 @@ body[data-view='library'] .library-view {
   display: flex;
   flex-direction: column;
   border: 0;
-  background: #16151a;
+  background: #161615;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 24px 60px rgba(0, 0, 0, 0.55);
@@ -10373,7 +10319,7 @@ body[data-view='library'] .library-view {
   aspect-ratio: auto;
   overflow: hidden;
   border: 0;
-  background: #141318;
+  background: #141413;
   outline: none;
 }
 :is(#library-view, #bobine-view) .library-pick:focus-visible {
@@ -10502,10 +10448,10 @@ body[data-view='library'] .library-view {
   fill: currentColor;
 }
 :is(#library-view, #bobine-view) .library-star[aria-pressed='true'] {
-  color: #d0cadd;
+  color: #eee8de;
 }
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover {
-  color: #100f14;
+  color: #10100f;
 }
 :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark):hover svg {
   background: #e4ded5;
@@ -10702,13 +10648,13 @@ body[data-view='library'] .library-view {
   top: -4px;
   right: 5px;
   left: 5px;
-  background: #38353e;
+  background: #373736;
 }
 #library-view .library-edge.is-far {
   top: -8px;
   right: 10px;
   left: 10px;
-  background: #232129;
+  background: #222221;
 }
 #library-view .library-pile {
   flex: none;
@@ -10731,7 +10677,7 @@ body[data-view='library'] .library-view {
   display: none;
 }
 #library-view .library-pile:hover {
-  background: rgba(40, 38, 46, 0.9);
+  background: rgba(39, 39, 38, 0.9);
 }
 #library-view .library-pile:focus-visible {
   outline: 2px solid #eee8de;
@@ -10805,7 +10751,7 @@ body[data-view='library'] .library-view {
   place-items: center;
   border: 0;
   background: none;
-  color: #171320;
+  color: #151514;
 }
 .library-all:hover {
   background: rgba(238, 232, 222, 0.06);
@@ -10827,7 +10773,7 @@ body[data-view='library'] .library-view {
   box-shadow: inset 0 0 0 1.5px rgba(238, 232, 222, 0.45);
 }
 .library-all:is([aria-checked='true'], [aria-checked='mixed']) .library-all-box {
-  background: #d0cadd;
+  background: #eee8de;
   box-shadow: none;
 }
 .library-all svg {
@@ -10851,7 +10797,7 @@ body[data-view='library'] .library-view {
   cursor: pointer;
 }
 #library-view .library-number:hover {
-  background: rgba(30, 28, 36, 0.86);
+  background: rgba(29, 29, 28, 0.86);
 }
 #library-view .library-number:focus-visible {
   outline: 2px solid #eee8de;
@@ -10886,17 +10832,17 @@ body[data-view='library'] .library-view {
   max-width: calc(100% - 8px);
 }
 #library-view .library-tile.is-chosen .library-number {
-  background: #d0cadd;
+  background: #eee8de;
   box-shadow: none;
-  color: #171320;
+  color: #151514;
 }
 #library-view .library-tile.is-chosen .library-box {
-  background: #171320;
+  background: #151514;
   box-shadow: none;
-  color: #d0cadd;
+  color: #eee8de;
 }
 #library-view .library-tile.is-chosen::after {
-  box-shadow: inset 0 0 0 2px #d0cadd;
+  box-shadow: inset 0 0 0 2px #eee8de;
 }
 /* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes, in opaque glass: how
    many are chosen, the actions each with its icon and its name, a × that lets go of all. Greyed: why under the
@@ -10912,7 +10858,7 @@ body[data-view='library'] .library-view {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #16151a;
+  background: #161615;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 20px 50px rgba(0, 0, 0, 0.6);
@@ -10992,7 +10938,7 @@ body[data-view='library'] .library-view {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #16151a;
+  background: #161615;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 20px 50px rgba(0, 0, 0, 0.6);
@@ -11022,7 +10968,7 @@ body[data-view='library'] .library-view {
   box-sizing: border-box;
   width: min(320px, 100%);
   padding: 12px 14px;
-  background: #131216;
+  background: #131312;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 18px 40px rgba(0, 0, 0, 0.55);
@@ -11276,7 +11222,7 @@ body[data-view='library'] .library-view {
   width: 720px;
   height: 720px;
   overflow: hidden;
-  background: #0f0e12;
+  background: #0f0f0e;
   box-shadow:
     0 0 0 1px rgba(238, 232, 222, 0.09),
     0 30px 80px rgba(0, 0, 0, 0.45);
@@ -11854,7 +11800,7 @@ body[data-view='library'] .library-view {
   padding: 0;
   border: 0;
   background: #eee8de;
-  color: #121116;
+  color: #121211;
 }
 #original-dialog .media-sound-play svg {
   width: 17px;
@@ -11872,7 +11818,7 @@ body[data-view='library'] .library-view {
   width: 360px;
   height: 720px;
   overflow: hidden;
-  background: #0f0e12;
+  background: #0f0f0e;
   box-shadow:
     0 0 0 1px rgba(238, 232, 222, 0.09),
     0 30px 80px rgba(0, 0, 0, 0.45);
@@ -12024,7 +11970,7 @@ body[data-view='library'] .library-view {
   margin: 0;
   padding: 0;
   border: 0;
-  background: #17161b;
+  background: #171716;
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.16),
     0 4px 14px rgba(0, 0, 0, 0.5);
@@ -12341,7 +12287,7 @@ body[data-view='library'] .library-view {
   color: #eee8de;
 }
 #original-dialog #media-favorite[aria-pressed='true'] {
-  color: #d0cadd;
+  color: #eee8de;
 }
 #original-dialog .media-mark svg {
   width: 17px;
@@ -12922,7 +12868,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-crea
   background: var(--accent);
 }
 #settings .history-toggle input[type='checkbox']:checked::after {
-  background: var(--on-accent, #171320);
+  background: var(--on-accent, #151514);
   transform: translateX(16px);
 }
 /* Fields of 38 px, corners of 10; paths and figures in mono. */
@@ -15680,7 +15626,7 @@ body[data-setup='open'] :is(#top, .workspace) {
   padding: 30px 30px 26px;
   overflow: auto;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  background: rgba(22, 20, 26, 0.84);
+  background: rgba(21, 21, 20, 0.84);
   color: var(--text-1);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
@@ -15734,7 +15680,7 @@ body[data-setup='open'] :is(#top, .workspace) {
 }
 .update-steps li.is-current .update-ring {
   border-color: var(--text-1);
-  box-shadow: inset 0 0 0 3px rgba(22, 20, 26, 0.9), inset 0 0 0 8px var(--text-1);
+  box-shadow: inset 0 0 0 3px rgba(21, 21, 20, 0.9), inset 0 0 0 8px var(--text-1);
 }
 .update-steps li.is-done .update-ring {
   border-color: #78c08f;
@@ -15801,7 +15747,7 @@ body[data-setup='open'] :is(#top, .workspace) {
   gap: 10px;
   padding: 10px 16px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  background: rgba(22, 20, 26, 0.72);
+  background: rgba(21, 21, 20, 0.72);
   color: var(--text-2);
   font: 400 13.5px/1 var(--font-ui);
   transform: translateX(-50%);
@@ -15964,7 +15910,7 @@ body[data-setup='open'] :is(#top, .workspace) {
    card in amber); in the chat, in place of Envoyer. */
 #studio-view .studio-frame.is-held {
   outline-color: color-mix(in srgb, var(--alert) 55%, transparent);
-  background: #0e0d11;
+  background: #0e0e0d;
 }
 #studio-view .studio-frame.is-held :is(.studio-frame-label, .studio-readout) {
   display: none;
@@ -16248,7 +16194,7 @@ body[data-setup='open'] :is(#top, .workspace) {
 }
 .update-steps li.is-failed .update-ring {
   border-color: var(--alert);
-  box-shadow: inset 0 0 0 3px rgba(22, 20, 26, 0.9), inset 0 0 0 8px var(--alert);
+  box-shadow: inset 0 0 0 3px rgba(21, 21, 20, 0.9), inset 0 0 0 8px var(--alert);
 }
 /* 54 · The card held: « Libérer le GPU » is the only action; a take that failed waits for it. */
 :root[data-gpu-held='true'] #messages .generation-failure-actions {
@@ -16266,7 +16212,7 @@ body[data-setup='open'] :is(#top, .workspace) {
    stays for what deletes). */
 :root:not([data-theme='light']) .notice {
   border-color: color-mix(in srgb, var(--alert) 40%, transparent);
-  background: color-mix(in srgb, var(--alert) 10%, rgba(22, 20, 26, 0.9));
+  background: color-mix(in srgb, var(--alert) 10%, rgba(21, 21, 20, 0.9));
   color: var(--alert);
 }
 :root:not([data-theme='light']) .message-note.error {
@@ -16377,7 +16323,7 @@ button.glass-select::after {
   margin: 0;
   overflow: auto;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  background: var(--room-menu, #15171c);
+  background: var(--room-menu, #161615);
   color: var(--text-1);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
@@ -17189,7 +17135,7 @@ button.glass-select::after {
   display: block;
   overflow: hidden;
   aspect-ratio: 16 / 9;
-  background: #0e0d11;
+  background: #0e0e0d;
 }
 .work-mini:not(.has-take) .work-mini-frame {
   display: none;
@@ -18165,7 +18111,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   padding: 0 16px;
   border: 1px solid transparent;
   background: #d8d2e2;
-  color: #16151a;
+  color: #161615;
   font: 500 13px/1 var(--font-ui);
   cursor: pointer;
   white-space: nowrap;
@@ -18250,7 +18196,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.18);
   overflow: hidden;
-  background: #0c0b0f center / cover no-repeat;
+  background: #0c0c0b center / cover no-repeat;
   color: var(--ink);
   text-align: left;
 }
@@ -18327,7 +18273,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   background: var(--ink);
 }
 .montage-piece[aria-pressed='true'] > .montage-grip::before {
-  background: #0c0b0f;
+  background: #0c0c0b;
   opacity: 0.75;
 }
 /* Le bureau et la timeline prennent les touches (Espace : lire) sans se cerner d'un trait. */
@@ -18356,7 +18302,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   padding: 0 4px;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: #141318;
+  background: #141413;
   font: 400 11.5px/1.1 var(--font-ui);
   letter-spacing: 0;
 }
@@ -18408,7 +18354,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   width: 48px;
   padding: 0;
   border: 1px solid rgba(238, 232, 222, 0.35);
-  background: #0c0b0f center / cover no-repeat;
+  background: #0c0c0b center / cover no-repeat;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
@@ -18449,7 +18395,7 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   border: 1px dashed rgba(238, 232, 222, 0.42);
   background:
     repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.07) 0 6px, transparent 6px 12px),
-    #0c0b0f;
+    #0c0c0b;
 }
 .montage-piece.is-todo::before {
   content: none;
@@ -18628,7 +18574,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 36px;
   padding: 0 14px;
   border: 1px solid rgba(238, 232, 222, 0.14);
-  background: rgba(20, 19, 24, 0.6);
+  background: rgba(20, 20, 19, 0.6);
   color: var(--ink);
   font: 500 13.5px/1 var(--font-ui);
 }
@@ -18700,7 +18646,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .studio-block {
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.07);
-  background: rgba(18, 17, 22, 0.66);
+  background: rgba(18, 18, 17, 0.66);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
 }
 #bobine-view .studio-block.montage-takes {
@@ -18774,7 +18720,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 32px;
   margin: 0 0 10px;
   padding: 0 10px;
-  background: rgba(12, 11, 15, 0.62);
+  background: rgba(12, 12, 11, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
 }
 #bobine-view .montage-search:focus-within {
@@ -19193,7 +19139,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   color: var(--warning);
 }
 #bobine-view .montage-piece.is-sound > .montage-piece-name {
-  background: #141318;
+  background: #141413;
   font: 400 12px/1.1 var(--font-ui);
   letter-spacing: 0;
   text-transform: none;
@@ -19221,7 +19167,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   gap: 2px;
   padding: 4px;
   border: 1px solid rgba(238, 232, 222, 0.22);
-  background: #16151a;
+  background: #161615;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
   white-space: nowrap;
@@ -19365,7 +19311,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   align-items: center;
   margin-left: -18px;
   padding-left: 18px;
-  background: #131217;
+  background: #131312;
 }
 /* Le vide de la piste Prises : un repère carré suit la souris, avec un « + » (0.6.893 : il avait la largeur de la
    prise de 5 s qu'un clic pose, « beaucoup trop long ») ; tirée, la prise dessinée et sa durée. */
@@ -19971,7 +19917,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* (Zoomée, la colonne reste à gauche, pleine : les prises passent dessous.) */
 #bobine-view .bobine-reel[data-zoomed='true'] :is(.montage-track-name, .bobine-zoom) {
   margin-left: 0;
-  background: #131217;
+  background: #131312;
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track-name {
   padding-left: 16px;
@@ -19980,7 +19926,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding-left: 9px;
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track[data-track='plans'] > .montage-track-name {
-  background: #18171b;
+  background: #181817;
 }
 #bobine-view .montage-lane {
   height: auto;
@@ -20067,7 +20013,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 #bobine-view .montage-piece:not(.is-sound, .is-todo) {
   border-width: 0;
-  background: #0c0b0f 0 0 / auto 62px repeat-x;
+  background: #0c0c0b 0 0 / auto 62px repeat-x;
 }
 #bobine-view .montage-piece:not(.is-sound, .is-todo)::after {
   content: '';
@@ -20093,13 +20039,13 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   flex: none;
   width: 62px;
   height: 62px;
-  background: #0c0b0f center / cover no-repeat;
+  background: #0c0c0b center / cover no-repeat;
 }
 #bobine-view .montage-piece-wave {
   position: absolute;
   inset: auto 0 0;
   height: 22px;
-  background: rgba(12, 11, 15, 0.96);
+  background: rgba(12, 12, 11, 0.96);
   pointer-events: none;
 }
 #bobine-view .montage-piece-wave::before {
@@ -20404,7 +20350,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-piece.is-sound > :is(.montage-piece-name, .montage-piece-length) {
   top: 3px;
   padding: 2px 6px;
-  background: rgba(12, 11, 15, 0.6);
+  background: rgba(12, 12, 11, 0.6);
   color: var(--text-2);
   text-shadow: none;
 }
@@ -20450,12 +20396,12 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   width: 1px;
   height: 12px;
   margin: -6px 0 0 -0.5px;
-  background: rgba(12, 11, 15, 0.7);
+  background: rgba(12, 12, 11, 0.7);
   opacity: 1;
 }
 #bobine-view .montage-pop {
   border-color: rgba(238, 232, 222, 0.1);
-  background: var(--room-menu, #121116);
+  background: var(--room-menu, #121211);
 }
 #bobine-view .montage-pop-button {
   width: 32px;
@@ -21260,7 +21206,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   place-items: center;
   border: 1px solid rgba(238, 232, 222, 0.55);
   border-radius: 2px;
-  background: var(--room-menu, #15171c);
+  background: var(--room-menu, #161615);
   color: var(--text-2);
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -21353,7 +21299,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 12px;
   margin: -6px 0 0 -6px;
   background: var(--text-1);
-  box-shadow: 0 0 0 2px var(--room-menu, #15171c);
+  box-shadow: 0 0 0 2px var(--room-menu, #161615);
 }
 #studio-view .camera-block-effects {
   display: flex;
@@ -21423,7 +21369,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding: 14px 18px 16px;
   overflow: visible;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  background: #121116;
+  background: #121211;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 #studio-view .glass-menu.camera-block-pane > .camera-block-stage {
@@ -22191,15 +22137,15 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #studio-view .dictation-mic.in-studio {
   width: 36px;
   height: 36px;
-  border: 1px solid #2a2e37;
-  background: #15171c;
+  border: 1px solid #2c2c2b;
+  background: #161615;
   color: var(--text-1);
 }
 #studio-view .dictation-mic.in-studio svg {
   stroke-width: 2;
 }
 #studio-view .dictation-mic.in-studio:hover:not([aria-disabled='true'], .is-listening, .is-busy) {
-  background: #1c1f26;
+  background: #1e1e1d;
 }
 /* (0.6.460, Bobine Pro, B06) De la taille de la flèche, 30 px. */
 .dictation-mic.in-bobine {
@@ -22242,7 +22188,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* As the wand greyed beside it. */
 #studio-view .dictation-mic.in-studio[aria-disabled='true'] {
   opacity: 1;
-  border-color: #1e2129;
+  border-color: #20201f;
   background: transparent;
   color: var(--text-4);
 }
@@ -23191,7 +23137,7 @@ body:has(> .work-mini.is-raised:not([hidden])) .messages {
 #atelier #studio-view .studio-block {
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.07);
-  background: rgba(18, 17, 22, 0.66);
+  background: rgba(18, 18, 17, 0.66);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
 }
 body[data-view='studio'][data-chat='open'] #atelier {
@@ -23335,7 +23281,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   padding: 10px 12px 12px;
   border: 1px solid rgba(238, 232, 222, 0.1);
   /* (Opaque, comme tout menu qui s'ouvre par-dessus du texte : reference-maquettes.md.) */
-  background: #121116;
+  background: #121211;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
   scrollbar-width: thin;
 }
@@ -23528,7 +23474,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   padding: 0 16px;
   border: 0;
   background: #eee8de;
-  color: #121116;
+  color: #121211;
   font: 500 14px/1 var(--font-ui);
   box-shadow: none;
 }
@@ -24053,12 +23999,12 @@ body[data-view='studio'][data-chat='open'] #atelier {
   border: 0;
 }
 .studio-take-menu .studio-confirm-no {
-  background: #1c1f26;
+  background: #1e1e1d;
   color: var(--text-1);
 }
 .studio-take-menu .studio-confirm-yes {
   background: #eceef2;
-  color: #0b0c0f;
+  color: #0c0c0b;
 }
 .studio-take-menu :is(.studio-confirm-no, .studio-confirm-yes) svg {
   width: 12px;
@@ -24352,6 +24298,9 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 15px;
   height: 15px;
 }
+.conv-pill-text:empty {
+  display: none;
+}
 .conv-pill-text {
   flex: 0 1000 auto;
   min-width: 0;
@@ -24374,7 +24323,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   place-items: center;
   width: 18px;
   height: 18px;
-  background: #121116;
+  background: #121211;
   color: #eee8de;
   font: 700 12px/1 var(--font-ui);
 }
@@ -24389,14 +24338,14 @@ body[data-view='studio'][data-chat='open'] #atelier {
 /* Seuls l'accord et la question s'allument en clair. */
 .conv-pill:is([data-state='waiting'], [data-state='question']) {
   background: #eee8de;
-  color: #121116;
+  color: #121211;
 }
 .conv-pill:is([data-state='waiting'], [data-state='question'], [data-state='failed']) > .conv-pill-name {
   color: inherit;
 }
 .conv-pill:is([data-state='waiting'], [data-state='question']):hover {
   background: #fff;
-  color: #121116;
+  color: #121211;
 }
 /* Un échec, en ambre, la seule couleur d'alerte. */
 .conv-pill[data-state='failed'] {
@@ -24490,7 +24439,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 300px;
   padding: 12px 14px;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  background: #121116;
+  background: #121211;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
 .conv-tip-text {
@@ -24503,7 +24452,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   padding: 0 14px;
   border: 0;
   background: #eee8de;
-  color: #121116;
+  color: #121211;
   font: 500 13px/1 var(--font-ui);
 }
 /* Une prise nommée dans un message (« Prise 183 »), et une dictée dite par sa tête (« DICTÉE · 0:42 »). */
@@ -24556,7 +24505,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
   display: flex;
   flex-direction: column;
   border: 1px solid rgba(238, 232, 222, 0.12);
-  background: rgba(16, 15, 20, 0.84);
+  background: rgba(16, 16, 15, 0.84);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
   translate: none;
   transition: none;
@@ -24886,7 +24835,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 .compris-auto.is-on .compris-auto-knob::after {
   left: 14px;
-  background: #121116;
+  background: #121211;
 }
 .compris-auto[aria-disabled='true'] {
   cursor: default;
@@ -24911,7 +24860,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   padding: 0 14px;
   border: 0;
   background: #eee8de;
-  color: #121116;
+  color: #121211;
   font: 500 13px/1 var(--font-ui);
   cursor: pointer;
 }
@@ -27187,7 +27136,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   padding: 8px 6px 4px;
   overflow: visible;
   border: 1px solid rgba(238, 232, 222, 0.1);
-  background: var(--room-menu, #15171c);
+  background: var(--room-menu, #161615);
   color: var(--text-1);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   transform-origin: 100% 100%;
@@ -27307,7 +27256,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 .polar-graph .polar-point {
   fill: var(--polar-accent);
-  stroke: var(--room-menu, #15171c);
+  stroke: var(--room-menu, #161615);
   stroke-width: 1.5;
   pointer-events: none;
 }
@@ -27682,7 +27631,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #studio-view .studio-screen:hover .player-acts .output-action,
 #atelier #bobine-view .montage-stage:hover .player-acts .output-action,
 #atelier :is(#studio-view, #bobine-view) .player-acts:focus-within .output-action {
-  background: rgba(14, 13, 17, 0.78);
+  background: rgba(14, 14, 13, 0.78);
 }
 #atelier #studio-view .studio-screen:hover .player-acts .output-action > span,
 #atelier #bobine-view .montage-stage:hover .player-acts .output-action > span,
@@ -27856,9 +27805,24 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     background 0.15s,
     color 0.15s;
 }
-#atelier #studio-view .studio-screen-bar .studio-tool > svg {
+/* (0.6.894, Léo le 13/12 : « on a l'impression que c'est plus bas ») Mesuré dans une capture : l'encre des chiffres
+   (le temps, le format) est centrée un demi-pixel au-dessus du milieu de la barre, celle des pictogrammes un
+   demi-pixel dessous, et ceux-ci tombaient entre deux pixels (15 px dans 30). Un pixel de marge dessous : ils sont sur
+   des pixels entiers et sur l'axe des chiffres. La boucle, dessinée plus grande que les autres, à 13 px ; la
+   silhouette du format a une hauteur impaire (polar-shape.mjs) et la même marge. */
+#atelier #bobine-view .montage-transport :is(.montage-step, .montage-tool, .montage-play) > svg,
+#atelier #studio-view .studio-screen-bar :is(.studio-step, .studio-tool, .studio-play) > svg {
   width: 15px;
   height: 15px;
+  margin-bottom: 1px;
+}
+#atelier #bobine-view .montage-transport .montage-loop > svg,
+#atelier #studio-view .studio-screen-bar .studio-loop > svg {
+  width: 13px;
+  height: 13px;
+}
+#atelier :is(#bobine-view, #studio-view) .polar-face-rect {
+  margin-bottom: 1px;
 }
 #atelier #studio-view .studio-screen-bar .studio-tool:hover:enabled {
   background: rgba(238, 232, 222, 0.08);
@@ -28497,13 +28461,13 @@ body:not([data-view='studio']) #top .bobine-fil {
   outline: 1px dashed var(--scope-dash-lit);
   outline-offset: 3px;
 }
-/* Ce qu'on porte éclaire la piste qui le prend : Vidéo sous une vidéo, Audio sous un son (une image éclaire ses cases
-   de la piste Images). De la colonne des noms jusqu'au bord de la fenêtre, entre deux filets : rien ne touche le bas
-   de l'écran ni ne s'arrête avant la fin de la piste. */
+/* Ce qu'on porte éclaire la piste qui le prend : Vidéo sous une vidéo ou une image (elle s'y pose en plan fixe ; elle
+   éclaire aussi ses cases de la piste Images), Audio sous un son. De la colonne des noms jusqu'au bord de la fenêtre,
+   entre deux filets : rien ne touche le bas de l'écran ni ne s'arrête avant la fin de la piste. */
 #atelier #bobine-view .montage-track {
   position: relative;
 }
-#atelier .bobine-desk[data-carrying='video'] .montage-track[data-track='plans']::after,
+#atelier .bobine-desk:is([data-carrying='video'], [data-carrying='image']) .montage-track[data-track='plans']::after,
 #atelier .bobine-desk[data-carrying='sound'] .montage-track:is([data-track='audio'], [data-track='audio-2'])::after {
   content: '';
   position: absolute;

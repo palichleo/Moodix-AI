@@ -4512,7 +4512,7 @@ test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, th
   assert.match(rule('#bobine-view .bobine-desk'), /--line-h: 260px;[\s\S]*gap: 12px;[\s\S]*grid-template-columns: 316px minmax\(0, 1fr\) 316px;/);
   assert.match(
     rule('#bobine-view .studio-block'),
-    /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*background: rgba\(18, 17, 22, 0\.66\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
+    /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*background: rgba\(18, 18, 17, 0\.66\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
   );
   assert.match(rule('#bobine-view .bobine-panel-head'), /height: 46px;/);
   assert.match(rule('#bobine-view .bobine-panel-name'), /font: 500 10\.5px\/1 var\(--font-ui\);[\s\S]*letter-spacing: 0\.2em;[\s\S]*text-transform: uppercase;[\s\S]*color: var\(--text-2\);/);

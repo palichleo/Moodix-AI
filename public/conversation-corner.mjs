@@ -214,7 +214,9 @@ export function setupPill({ node, icon, onOpen }) {
     shown = key;
     element.dataset.state = view.state;
     mark.replaceChildren(icon(view.state === 'done' ? 'check' : 'bubble'));
-    words.textContent = view.text;
+    // (0.6.894, Léo le 13/12) At rest, its name alone: the name of the conversation is in the bar, between the project
+    // and the bobine (it stays in its bubble and in what a screen reader says). What it does is still written.
+    words.textContent = view.state === 'rest' ? '' : view.text;
     ring.hidden = view.state !== 'working';
     ring.style.setProperty?.('--fill', String(view.fraction ?? 0.25));
     ask.hidden = view.state !== 'waiting' && view.state !== 'question';

@@ -96,13 +96,9 @@ const SECTIONS = [
   { id: 'projects', title: 'Projets' },
 ];
 const SECTION_IDS = SECTIONS.map(section => section.id);
-/**
- * (0.6.870) The conversations shown under a project chosen: (0.6.871, « uniquement les 3 dernières ») the three with the
- * newest takes; the others in their window, opened by three dots.
- */
-const TALKS = 3,
-  // How long they take to unfold (moodix.css, .library-talks), and a little more.
-  UNFOLD_MS = 240;
+// (0.6.894, Léo le 13/12) The sections of the panel: the projects and their conversations are chosen in the bar of the
+// top, where the Chat and the Studio name theirs (« Tous les projets / Toutes les conversations »).
+const PANEL = SECTIONS.filter(section => section.id !== 'projects');
 // (0.6.198) What a take is, as its filter says it (« Vidéos »): « Vidéo », no longer « Clip ».
 const NAMES = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND };
 /**
@@ -537,7 +533,9 @@ export function setupLibrary({
   const lists = {},
     choices = new Map(),
     reset = $('library-reset');
-  for (const { id, title } of SECTIONS) {
+  // (0.6.894) The list of the projects is not in the panel: in the small window of « Tous les projets », in the bar.
+  lists.projects = node('div', 'library-choices');
+  for (const { id, title } of PANEL) {
     const box = node('div', 'library-section'),
       head = node('h3', 'library-section-title', title),
       list = node('div', id === 'formats' ? 'library-chips' : 'library-choices');
@@ -636,14 +634,6 @@ export function setupLibrary({
     }
     if (section === 'projects') dropTalks();
     changed();
-    // (0.6.870) What unfolds under a project low in the panel: in sight.
-    if (section === 'projects' && filter.projects?.has(value)) {
-      const box = branches.get(value)?.box;
-      if (box?.scrollIntoView)
-        setTimeout(() => {
-          if (filter.projects?.has(value)) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        }, UNFOLD_MS);
-    }
   }
   /** (0.6.870) The conversations chosen of a project that is not chosen any more, or that have no take left, let go. */
   function dropTalks() {
@@ -718,61 +708,16 @@ export function setupLibrary({
     markChoice(kept, filter.conversations?.has(id) ?? false, counts.conversations.get(id) ?? 0);
     return kept.button;
   }
-  const branches = new Map();
   /**
-   * What unfolds under a project chosen: its conversations with the newest takes and those chosen, then three dots for
-   * the others. Nothing for a project with a single one: it would show the same takes. (0.6.871) Once made, it stays
-   * under its project, folded: it folds as it unfolded.
-   */
-  function branchOf(project, counts) {
-    const all =
-      filter.projects?.has(project) && talksIn.get(project)?.length > 1 ? talksShown(project, counts) : [];
-    let kept = branches.get(project);
-    if (kept) {
-      kept.box.classList.toggle('is-open', all.length > 0);
-      kept.box.inert = !all.length;
-    }
-    if (!all.length) {
-      // (0.6.873) Folded, its lines are no longer drawn again: none of them keeps saying « chosen » a conversation the
-      // filters let go (« Tout remettre », its project put out).
-      for (const [id, line] of kept?.lines ?? [])
-        if (!filter.conversations?.has(id)) line.button.setAttribute('aria-checked', 'false');
-      return kept ? [kept.box] : [];
-    }
-    if (!kept) {
-      kept = {
-        box: node('div', 'library-talks'),
-        list: node('div', 'library-talks-lines'),
-        lines: new Map(),
-        more: node('button', 'library-talks-more'),
-      };
-      kept.box.classList.toggle('is-open', true);
-      kept.box.setAttribute('role', 'group');
-      kept.box.append(kept.list);
-      kept.more.type = 'button';
-      kept.more.append(node('i'), node('i'), node('i'));
-      kept.more.setAttribute('aria-haspopup', 'dialog');
-      kept.more.onclick = () => (talksOpen?.project === project ? closeTalks() : openTalks(project, kept.more));
-      branches.set(project, kept);
-    }
-    kept.box.setAttribute('aria-label', 'Conversations de ' + projectName(project));
-    const few = all.filter((id, at) => at < TALKS || filter.conversations?.has(id)),
-      left = all.length - few.length,
-      said = left > 1 ? `Voir les ${left} autres` : 'Voir l’autre';
-    kept.more.setAttribute('aria-label', said);
-    kept.more.dataset.tip = said;
-    kept.more.setAttribute('aria-expanded', String(talksOpen?.project === project));
-    put(kept.list, [...few.map(id => talkLine(kept.lines, id, counts)), ...(left ? [kept.more] : [])]);
-    return [kept.box];
-  }
-  /**
-   * The window of all the conversations of a project, at the right of the panel: a search, then each with the date of
-   * its newest take and its number. A click chooses or lets go, the window stays; Échap or a click elsewhere closes it.
+   * The window of all the conversations of a project, (0.6.894) under « Toutes les conversations » in the bar: a search,
+   * then each with the date of its newest take and its number. A click chooses or lets go, the window stays; Échap or a
+   * click elsewhere closes it.
    */
   let talksOpen = null,
     seenCounts = null;
   function openTalks(project, opener) {
     closeTalks();
+    closeProjects();
     const box = node('div', 'library-talks-window'),
       field = node('label', 'library-find'),
       words = node('input', 'library-find-words'),
@@ -795,7 +740,7 @@ export function setupLibrary({
     $('library-view').append(box);
     opener.setAttribute('aria-expanded', 'true');
     paintTalks();
-    openPopup(box, opener, { beside: opener });
+    openPopup(box, opener, { align: 'start' });
     // Its height stays while its search leaves fewer lines.
     if (box.offsetHeight) box.style.height = box.offsetHeight + 'px';
     words.focus?.();
@@ -827,13 +772,82 @@ export function setupLibrary({
     );
     none.hidden = found.length > 0;
   }
+  // (0.6.894) ------------------------------------------------------------- the projects and the conversations, in the bar
+  /**
+   * The window of the projects, under « Tous les projets » in the bar: « Tout », then each project with its picture and
+   * its number, as the panel listed them. A click chooses or lets go, the window stays; Échap or a click elsewhere
+   * closes it.
+   */
+  let projectsOpen = null;
+  function openProjects(opener) {
+    closeTalks();
+    closeProjects();
+    const box = node('div', 'library-talks-window is-projects');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Projets des Archives');
+    box.append(lists.projects);
+    projectsOpen = { opener, box };
+    box.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeProjects({ refocus: true });
+    });
+    $('library-view').append(box);
+    opener.setAttribute('aria-expanded', 'true');
+    openPopup(box, opener, { align: 'start' });
+    globalThis.document?.addEventListener?.('pointerdown', besideProjects, true);
+  }
+  function besideProjects(event) {
+    if (projectsOpen && !projectsOpen.box.contains(event.target) && !projectsOpen.opener.contains(event.target)) closeProjects();
+  }
+  function closeProjects({ refocus = false } = {}) {
+    if (!projectsOpen) return;
+    const { box, opener } = projectsOpen;
+    projectsOpen = null;
+    globalThis.document?.removeEventListener?.('pointerdown', besideProjects, true);
+    closePopup(box);
+    box.remove();
+    opener.setAttribute('aria-expanded', 'false');
+    if (refocus) opener.focus?.();
+  }
+  const threadProject = $('library-project'),
+    threadTalk = $('library-talk'),
+    ONE_PROJECT = 'Choisissez un seul projet : ses conversations se choisissent ensuite.';
+  /** The one project chosen, whose conversations can be chosen; null with none or several. */
+  const oneProject = () => (filter.projects?.size === 1 ? [...filter.projects][0] : null);
+  if (threadProject) threadProject.onclick = () => (projectsOpen ? closeProjects() : openProjects(threadProject));
+  if (threadTalk)
+    threadTalk.onclick = () => {
+      const project = oneProject();
+      // (Greyed, it still answers: why.)
+      if (!project || !talksIn.has(project)) return notice(ONE_PROJECT);
+      if (talksOpen) closeTalks();
+      else openTalks(project, threadTalk);
+    };
+  /** What the bar says of the filters: « Tous les projets », a project, « 3 projets »; the same for its conversations. */
+  function paintThread(order) {
+    if (!threadProject || !threadTalk) return;
+    const chosen = filter.projects ? order.filter(item => filter.projects.has(item.id)) : [],
+      picked = [...(filter.conversations ?? [])],
+      project = !chosen.length ? 'Tous les projets' : chosen.length === 1 ? projectName(chosen[0].id) : chosen.length + ' projets',
+      talk = !picked.length ? 'Toutes les conversations' : picked.length === 1 ? talkName(picked[0]) : picked.length + ' conversations',
+      held = chosen.length === 1 && talksIn.has(chosen[0].id) ? '' : ONE_PROJECT;
+    if ($('library-project-name').textContent !== project) $('library-project-name').textContent = project;
+    if ($('library-talk-name').textContent !== talk) $('library-talk-name').textContent = talk;
+    threadProject.setAttribute('aria-label', 'Projets des Archives : ' + project);
+    threadTalk.setAttribute('aria-label', 'Conversations des Archives : ' + talk);
+    threadTalk.setAttribute('aria-disabled', String(Boolean(held)));
+    if (held) threadTalk.dataset.tip = held;
+    else delete threadTalk.dataset.tip;
+  }
   /** Words without their accents nor their capitals: « foret » finds « Forêt brumeuse ». */
   const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** The panel as the filters and the takes are now: what is chosen, the numbers, the projects and their pictures. */
   function paintPanel(counts, order) {
     seenCounts = counts;
     // (0.6.870) A section at « Tout » is calm; once it filters, what is chosen in it stands out (moodix.css).
-    for (const id of SECTION_IDS) lists[id].parentElement?.classList.toggle('is-filtered', Boolean(filter[id]));
+    for (const { id } of PANEL) lists[id].parentElement?.classList.toggle('is-filtered', Boolean(filter[id]));
     const all = section => {
       const kept = choiceOf(section, 'all');
       markChoice(kept, !filter[section]);
@@ -888,9 +902,10 @@ export function setupLibrary({
           kept.url = url;
           setVar(kept.cover, '--cover', url);
         }
-        return [kept.button, ...branchOf(id, counts)];
+        return [kept.button];
       }),
     ]);
+    paintThread(order);
     paintTalks();
     reset.hidden = !active();
   }
@@ -934,6 +949,7 @@ export function setupLibrary({
    */
   function hush() {
     closeTalks();
+    closeProjects();
   }
   // (0.6.622) The kind of a take as its fiche writes it, in capitals; a sound by what it is.
   const KIND_WORDS = { image: 'IMAGE', video: 'VIDÉO', object: 'OBJET 3D' };

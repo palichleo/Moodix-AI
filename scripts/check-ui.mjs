@@ -3371,8 +3371,19 @@ try {
     // (0.6.625, maquette « Deux projets choisis ») The panel of filters, 20 px from the edges of the page and from its
     // foot, the sheet 32 px at its right; (0.6.870) as wide as the page lets it (216 to 288 px), no card. TYPE: a line
     // alone, then two, then « Tout » again, the number at the top following; the number of « Je n'aime pas » always
-    // there; FORMAT in three rows of chips at most, one without a take paler; « Sans projet » at the head of PROJETS, hatched; « Tout remettre » puts everything back.
+    // there; FORMAT in three rows of chips at most, one without a take paler; « Tout remettre » puts everything back.
+    // (0.6.894, Léo le 13/12) The projects and their conversations are chosen in the bar of the top, « Tous les projets /
+    // Toutes les conversations », each in a small window under its name: « Sans projet » at the head of the projects, hatched.
     const lineOf = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`,
+      projectsShown = `Boolean(document.querySelector('.library-talks-window.is-projects:popover-open'))`,
+      /** A project chosen (or let go) in its window, opened for it and closed after. */
+      pickProject = async value => {
+        if (!(await js(projectsShown))) await click('#library-project');
+        await until(() => js(projectsShown), 2000);
+        const done = await click(`.library-talks-window.is-projects [data-value="${value}"]`);
+        await click('#library-project');
+        return done;
+      },
       panelSeen = `(() => {
         const view = document.getElementById('library-view').getBoundingClientRect(),
           box = document.getElementById('library-filters'),
@@ -3386,14 +3397,13 @@ try {
           )?.textContent ?? null,
           chips = [...document.querySelectorAll('#library-sections [data-section="formats"] .library-chip')],
           empty = chips.find(chip => chip.classList.contains('is-empty')),
-          projects = [...document.querySelectorAll('#library-sections [data-section="projects"] .library-choice')],
-          none = projects[1];
+          project = document.getElementById('library-project-name').textContent;
         return JSON.stringify({
           place: [panel.left - view.left, panel.width, view.bottom - panel.bottom, grid.left - panel.right]
             .map(Math.round),
           width: Math.round(Math.min(288, Math.max(216, 132 + view.width * 0.08))),
           radius: getComputedStyle(box).borderTopLeftRadius,
-          ticked: ['kinds', 'opinions', 'formats', 'projects'].map(ticked),
+          ticked: [...['kinds', 'opinions', 'formats'].map(ticked), project === 'Tous les projets' ? ['all'] : [project]],
           total: document.getElementById('library-total').textContent,
           reset: document.getElementById('library-reset').hidden,
           shown: document.getElementById('library-shown').hidden,
@@ -3403,8 +3413,6 @@ try {
           rows: new Set(chips.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
           chips: chips.map(chip => chip.textContent).join(' '),
           pale: empty ? Number(getComputedStyle(empty).opacity) : null,
-          none: none?.dataset.value,
-          hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
         });
       })()`,
       seePanel = async () => JSON.parse(await js(panelSeen)),
@@ -3427,8 +3435,6 @@ try {
         if (seen.chips !== 'Tout 16:9 9:16 1:1 4:3 3:4 3:2 2:3 21:9' || seen.rows > 3)
           wanted.push('FORMAT : ' + seen.chips + ' sur ' + seen.rows + ' rangées');
         if (!(Math.abs(seen.pale - 0.45) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
-        if (seen.none !== 'inbox' || !/repeating-linear-gradient/.test(seen.hatched))
-          wanted.push('« Sans projet » : ' + JSON.stringify([seen.none, seen.hatched]));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -3466,7 +3472,7 @@ try {
     await run(
       'Archives : « Tout remettre » remet tout (un projet, un format, une recherche)',
       async () => {
-        await click(lineOf('projects', 'inbox'));
+        await pickProject('inbox');
         await click(lineOf('formats', '1:1'));
         await js(`(() => {
           const field = document.getElementById('library-search');
@@ -3520,44 +3526,74 @@ try {
       },
       { within: 6000 },
     );
-    // (0.6.870) The conversations of a project chosen: under it, then all of them in their window, whole in the page,
-    // at the right of the panel; one chosen there narrows the sheet, the window stays; Échap closes it, the focus on
-    // what opened it.
-    let talked = '';
+    // (0.6.870) The conversations of a project chosen, all of them in their window; (0.6.894) under « Toutes les
+    // conversations » in the bar, which waits for one project to be chosen. Whole in the page, under the bar; one chosen
+    // there narrows the sheet, the window stays; Échap closes it, the focus on what opened it.
     await run(
-      'Archives : les conversations d’un projet, leur fenêtre entière dans la page',
+      'Archives : les projets dans la barre, « Sans projet » en tête, hachuré ; les conversations attendent un projet',
       async () => {
-        await click(lineOf('projects', 'inbox'));
-        await wait(300);
-        return click('#library-sections .library-talks-more');
+        await click('#library-project');
+        return until(() => js(projectsShown), 2000);
       },
       async () => {
         const seen = JSON.parse(
           await js(`(() => {
-            const box = document.querySelector('.library-talks-window:popover-open');
-            // (0.6.871) It slides in: measured once it is there.
+            const box = document.querySelector('.library-talks-window.is-projects:popover-open'), talk = document.getElementById('library-talk');
             if (!box || box.getAnimations().length) return 'null';
-            const at = box.getBoundingClientRect(), panel = document.querySelector('.library-talks').getBoundingClientRect();
+            const at = box.getBoundingClientRect(), opener = document.getElementById('library-project').getBoundingClientRect(),
+              lines = [...box.querySelectorAll('.library-choice')], none = lines[1];
             return JSON.stringify({
-              inside: at.left >= panel.right - 1 && at.top >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
-              focus: box.contains(document.activeElement),
-              few: document.querySelectorAll('.library-talks .is-talk').length,
-              all: box.querySelectorAll('.is-talk').length,
-              first: box.querySelector('.is-talk').dataset.value,
-              count: box.querySelector('.library-choice-count').textContent,
+              under: at.top >= opener.bottom - 1 && Math.abs(at.left - opener.left) <= 1 && at.right <= innerWidth && at.bottom <= innerHeight,
+              first: lines[0]?.dataset.value + ':' + lines[0]?.getAttribute('aria-checked'),
+              none: none?.dataset.value,
+              hatched: none ? getComputedStyle(none.querySelector('.library-cover')).backgroundImage : '',
+              names: [document.getElementById('library-project-name').textContent, document.getElementById('library-talk-name').textContent, talk.getAttribute('aria-disabled')].join('|'),
+              panel: document.querySelectorAll('#library-sections [data-section="projects"]').length,
             });
           })()`),
         );
         if (!seen) return false;
-        talked = seen.first;
-        if (!seen.inside || !seen.focus || seen.few !== 3 || seen.all <= 7) {
+        const fine = seen.under && seen.first === 'all:true' && seen.none === 'inbox' && /repeating-linear-gradient/.test(seen.hatched) &&
+          seen.names === 'Tous les projets|Toutes les conversations|true' && seen.panel === 0;
+        if (!fine) problems.push([step, 'état', JSON.stringify(seen)]);
+        await click('#library-project');
+        return fine;
+      },
+      { within: 2000 },
+    );
+    await run(
+      'Archives : les conversations d’un projet, leur fenêtre entière dans la page',
+      async () => {
+        await pickProject('inbox');
+        await wait(300);
+        return click('#library-talk');
+      },
+      async () => {
+        const seen = JSON.parse(
+          await js(`(() => {
+            const box = document.querySelector('.library-talks-window:not(.is-projects):popover-open');
+            // (0.6.871) It slides in: measured once it is there.
+            if (!box || box.getAnimations().length) return 'null';
+            const at = box.getBoundingClientRect(), opener = document.getElementById('library-talk').getBoundingClientRect();
+            return JSON.stringify({
+              inside: at.top >= opener.bottom - 1 && at.left >= 0 && at.right <= innerWidth && at.bottom <= innerHeight,
+              focus: box.contains(document.activeElement),
+              all: box.querySelectorAll('.is-talk').length,
+              count: box.querySelector('.library-choice-count').textContent,
+              project: document.getElementById('library-project-name').textContent,
+            });
+          })()`),
+        );
+        if (!seen) return false;
+        if (!seen.inside || !seen.focus || seen.all <= 7 || seen.project !== 'Sans projet') {
           problems.push([step, 'état', JSON.stringify(seen)]);
           return false;
         }
-        await click('.library-talks-window .is-talk');
+        await click('.library-talks-window:not(.is-projects) .is-talk');
         const total = (await seePanel()).total;
         if (parseInt(total, 10) !== Number(seen.count)) problems.push([step, 'état', total + ' pour ' + seen.count]);
-        return js(`Boolean(document.querySelector('.library-talks-window:popover-open'))`);
+        return js(`Boolean(document.querySelector('.library-talks-window:not(.is-projects):popover-open')) &&
+          document.getElementById('library-talk-name').textContent !== 'Toutes les conversations'`);
       },
       { within: 2000 },
     );
@@ -3565,9 +3601,7 @@ try {
       'Archives : Échap ferme la fenêtre des conversations, « Tout remettre » remet tout',
       async () => {
         await key('Escape', 'Escape', 27);
-        const shut = await js(`!document.querySelector('.library-talks-window')
-          && document.activeElement?.className === 'library-talks-more'
-          && document.querySelector('.library-talks [data-value="${talked}"]')?.getAttribute('aria-checked') === 'true'`);
+        const shut = await js(`!document.querySelector('.library-talks-window') && document.activeElement?.id === 'library-talk'`);
         return shut && click('#library-reset');
       },
       async () => {
@@ -4061,7 +4095,8 @@ try {
       const read = JSON.parse((await js(marks)) || '[]'),
         server = await kept(),
         wanted = [];
-      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(208, 202, 221)']))
+      // (0.6.894) The star lit in ivory: it was the lilac of before, whatever the room.
+      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(238, 232, 222)']))
         wanted.push('étoile et avis à l’écran : ' + read.join(', '));
       if (JSON.stringify(server) !== JSON.stringify([true, 'dislike'])) wanted.push('gardés : ' + server.join(', '));
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -9844,9 +9879,14 @@ try {
     js(`document.querySelector('${line('kinds', 'video')}')?.getAttribute('aria-checked') === 'true'
       && document.querySelector('${line('kinds', 'all')}')?.getAttribute('aria-checked') === 'false'
       && !document.getElementById('library-reset').hidden`), { soon: true });
-  await run('projet dans les Archives', () => click(line('projects', 'inbox')), () =>
+  // (0.6.894) In the bar of the top: « Tous les projets », its small window, « Sans projet » chosen there.
+  await run('projet dans les Archives', async () => {
+    await click('#library-project');
+    await until(() => js(`Boolean(document.querySelector('.library-talks-window.is-projects:popover-open'))`), 2000);
+    return click('.library-talks-window.is-projects [data-value="inbox"]');
+  }, () =>
     js(`document.body.dataset.view === 'library'
-      && document.querySelector('${line('projects', 'inbox')}')?.getAttribute('aria-checked') === 'true'
+      && document.getElementById('library-project-name').textContent === 'Sans projet'
       && document.getElementById('library-shown').textContent === 'Sans projet'`), { soon: true });
   await run('nouveau chat du projet (le logo)', () => click('#brand-home'), () =>
     js(`document.body.dataset.view === 'chat' && !!document.querySelector('#top-fil #thread:not([hidden])')
