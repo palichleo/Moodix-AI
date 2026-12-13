@@ -15840,6 +15840,11 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     assert.equal(view.atelier.dataset.screen, 'reel');
     studio.mode('image');
     assert.deepEqual([view.atelier.dataset.screen, studio.studio.screenTake()], ['media', { take: 3, media: 'image' }]);
+    // (0.6.907, Léo le 13/12 : « des fois j'ai l'image du média alors que je suis plus du tout dans la timeline »)
+    // Another type clicked while that image is on the screen: the screen of a type shows a take of that type, or
+    // nothing; the image stayed on the screen of Vidéo.
+    studio.mode('video');
+    assert.deepEqual([view.atelier.dataset.screen, empty()], ['media', true]);
   } finally {
     studio.restore();
   }

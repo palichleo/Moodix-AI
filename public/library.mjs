@@ -42,6 +42,7 @@ import { FORMATS, nearestFormat } from './formats.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import {
   castOf as tileCast,
+  castSign,
   keepMark,
   lengthText,
   marked,
@@ -445,6 +446,9 @@ export function setupLibrary({
   toBobine = null,
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `cast(record, kind)`.
   cast = null,
+  // (0.6.907) What an image is in the Distribution of its project: `castOf(record)` gives « character », « place »,
+  // « sheet » or ''. Its tile wears it as in the Prises of the Studio; `castChanged()` paints the tiles again.
+  castOf = null,
   // (0.6.598) `thumbnail(api, record, index)`: the thumbnail of a take that has none, made from its file (its address,
   // or null).
   thumbnail = missingThumbnail,
@@ -1024,6 +1028,7 @@ export function setupLibrary({
     // same names, the same marks kept with the take (one opinion at most).
     kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
     card.append(...tileParts(kept));
+    if (castOf) castSign(kept, castOf(record), { node, icon });
     if (ALWAYS_SEEN) opinionsOf(kept);
     // (0.6.623) No bin on the take any more: it is chosen, then « Supprimer » in the bar of the choice.
     // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
@@ -2430,5 +2435,9 @@ export function setupLibrary({
     zoom: next => zoomTo(next),
     /** Leaving the Pellicule: the sound that plays stops. */
     hush,
+    /** (0.6.907) The Distribution of a project changed, or is read: the tiles in the page say whose image they are. */
+    castChanged() {
+      if (castOf) for (const kept of inPage.values()) if (kept.record) castSign(kept, castOf(kept.record), { node, icon });
+    },
   };
 }

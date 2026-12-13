@@ -1407,6 +1407,15 @@ test('photos dragged to their track become takes to create, each against the edg
   f.ui.seek(6);
   f.ui.seekElement(f.todos()[0].id);
   assert.deepEqual([f.ui.state().chosen, f.told.at(-1), f.ui.state().head], [f.todos()[0].id, f.todos()[0].id, 0]);
+  // (0.6.907) The panel lets it go (its ×, another type clicked there): it stays chosen on the track, and the next
+  // drawing of the bobine does not tell it again (« Créer » pressed in Image set the panel back on it, in Vidéo).
+  // Clicked again on the track, it is told again, still chosen.
+  const said = f.told.length;
+  f.ui.releaseElement(f.todos()[0].id);
+  f.get('montage-filter')[0].onclick();
+  assert.deepEqual([f.told.length, f.ui.state().chosen], [said, f.todos()[0].id]);
+  f.plans()[0].onclick();
+  assert.deepEqual([f.told.length, f.told.at(-1), f.ui.state().chosen], [said + 1, f.todos()[0].id, f.todos()[0].id]);
   f.write(0, 'Il lève les yeux.');
   assert.equal(f.ui.toCreate(), 2);
   // Its length by its right edge, within what a clip can be; it has no left edge to pull. (Fifty

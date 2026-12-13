@@ -5359,9 +5359,12 @@ html[data-switch] body:is([data-view='studio'], [data-view='library'])[data-chat
 html[data-switch] body:is([data-view='studio'], [data-view='library']):not([data-chat='open']) #agent-open {
   view-transition-name: chat;
 }
+/* (0.6.907, Léo le 13/12 : « c'est surtout une question d'animation… pas assez rapide ») Trois dixièmes de seconde, et
+   vite au départ : en 0,55 s sur une courbe douce, la petite fenêtre semblait hésiter avant de s'ouvrir. (Le cadre du
+   Studio garde `--move-time` pour changer de format.) */
 html[data-switch]::view-transition-group(*) {
-  animation-duration: var(--move-time);
-  animation-timing-function: var(--move-ease);
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 /* The chat is solid while it moves (the colour of the page): the Studio does not show through
    its lines. */
@@ -18750,8 +18753,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   color: var(--text-4);
 }
 /* (0.6.896, Léo le 13/12) Tout · Images · Vidéos · Sons · 3D : posés par-dessus les prises, qu'ils ne décalent plus,
-   sur un fond qui les laisse deviner ; ils glissent de la tête et s'y replient seuls au bout de douze secondes
-   (montage.mjs, SORT_MS). */
+   sur un fond qui les laisse deviner ; ils se déroulent de la tête et s'y replient seuls au bout de cinq secondes
+   (montage.mjs, SORT_MS). (0.6.907, « il n'y a pas d'animation quand ça se replie tout seul ») Ils se fondaient en
+   0,16 s, ce qui se lisait comme une disparition : la bande s'enroule vers la tête, de bas en haut, en un quart de
+   seconde. */
 #bobine-view .montage-filters-anchor {
   position: relative;
   z-index: 4;
@@ -18771,15 +18776,18 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   opacity: 0;
   visibility: hidden;
   translate: 0 -8px;
+  clip-path: inset(0 0 100% 0);
   transition:
-    opacity 0.16s ease,
-    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0s 0.2s;
+    clip-path 0.26s cubic-bezier(0.3, 0, 0.2, 1),
+    translate 0.26s cubic-bezier(0.3, 0, 0.2, 1),
+    opacity 0.14s ease 0.12s,
+    visibility 0s 0.26s;
 }
 #bobine-view .montage-filters[data-open='true'] {
   opacity: 1;
   visibility: visible;
   translate: 0 0;
+  clip-path: inset(0);
   transition-delay: 0s;
 }
 #bobine-view .montage-filter {
@@ -28741,11 +28749,11 @@ body:not([data-view='studio']) #top .bobine-fil {
 /* ═════════ (0.6.897, Léo le 13/12) La Distribution : sur les prises, et dans la fenêtre d'une image. ═════════ */
 
 /* L'image d'un personnage ou d'un lieu, parmi les prises : un voile, et en son milieu ce qu'elle est (un personnage, un
-   lieu, la planche d'un personnage), comme le cube d'un objet 3D. */
-#bobine-view .library-tile[data-cast] .library-pick > :is(img, video) {
+   lieu, la planche d'un personnage), comme le cube d'un objet 3D. (0.6.907) Dans les Archives comme dans le Studio. */
+:is(#library-view, #bobine-view) .library-tile[data-cast] .library-pick > :is(img, video) {
   opacity: 0.5;
 }
-#bobine-view .library-tile[data-cast]:is(:hover, :focus-within) .library-pick > :is(img, video) {
+:is(#library-view, #bobine-view) .library-tile[data-cast]:is(:hover, :focus-within) .library-pick > :is(img, video) {
   opacity: 0.72;
 }
 /* Un personnage ou un lieu qu'aucune prise ne montre : une tuile à lui, vide, son pictogramme et son nom. */

@@ -24,7 +24,7 @@ import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { castOf as tileCast, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { castOf as tileCast, castSign, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -35,7 +35,7 @@ import { fluxStart, takeFlux } from './take-flux.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
-import { castOf, castSentence, castWith, castWithout, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
+import { castOf, castSentence, castWith, castWithout, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -1976,23 +1976,9 @@ export function setupMontage({
     return section;
   }
   // La Distribution -------------------------------------------------------------------------------------------------
-  /**
-   * (0.6.897, Léo le 13/12) L'image d'un personnage ou d'un lieu, parmi les prises : un voile sur elle et, en son milieu,
-   * le pictogramme de ce qu'elle est (un personnage, un lieu, la planche d'un personnage), comme le cube d'un objet 3D.
-   * Repeinte seule quand la Distribution change (paintCast) : les prises ne sont pas redessinées.
-   */
+  /** (0.6.897) L'image d'un personnage ou d'un lieu, parmi les prises : son voile et son pictogramme (take-tile.mjs). */
   function castMark(kept, record) {
-    const found = castPanel?.memberOfTake?.(record) ?? null,
-      what = !found ? '' : found.role === 'sheet' ? 'sheet' : found.member.kind;
-    if ((kept.card.dataset.cast ?? '') === what) return;
-    kept.castSign?.remove?.();
-    kept.castSign = null;
-    if (!what) return void delete kept.card.dataset.cast;
-    kept.card.dataset.cast = what;
-    kept.castSign = node('span', 'library-sign is-cast');
-    kept.castSign.setAttribute('aria-hidden', 'true');
-    kept.castSign.append(icon(what === 'sheet' ? 'grid' : what === 'place' ? 'place' : 'person'));
-    kept.card.append(kept.castSign);
+    castSign(kept, castWord(castPanel?.memberOfTake?.(record) ?? null), { node, icon });
   }
   function paintCast() {
     for (const kept of live.tiles?.values?.() ?? []) if (kept.record) castMark(kept, kept.record);
@@ -2334,7 +2320,8 @@ export function setupMontage({
     (open ? field : loupe).focus?.({ preventScroll: true });
   }
   // (0.6.896, Léo le 13/12) How long the kinds stay over the takes once opened, untouched: they fold by themselves.
-  const SORT_MS = 12000;
+  // (0.6.907) Five seconds: twelve were « trop long ».
+  const SORT_MS = 5000;
   let sortTimer = null;
   function sortSoon() {
     if (sortTimer) timers.clear(sortTimer);
@@ -4184,7 +4171,9 @@ export function setupMontage({
             if ((event?.detail ?? 1) > 1) return;
             // (0.6.153) With the wand, a take to create with a text is enriched.
             if (wand && todo) return void enrichOne(item.id);
-            chosen = chosen === item.id ? null : item.id;
+            // (0.6.907) The take the panel let go, clicked again: set in the panel again (it stayed chosen).
+            if (released === item.id) released = null;
+            else chosen = chosen === item.id ? null : item.id;
             update();
             if (todo && chosen) reveal(item.id, { line: true });
             // (0.6.600, his rule of 04/12) « Un clic sur une prise (dans les Prises ou sur la bobine) l’ouvre à l’écran
@@ -5002,13 +4991,19 @@ export function setupMontage({
   // there creates it here (createElement). Its draft (the settings of the panel) is kept with it in the bobine
   // (`todo.studio`).
   let told = null,
-    toldSaid = '';
+    toldSaid = '',
+    // (0.6.907, Léo le 13/12 : « ça me remet automatiquement dans vidéo… après la prise à créer ») The take the panel
+    // let go (its ×, another type chosen there): it stays chosen on the track, and is not told again for that. It was,
+    // at the next drawing of the bobine (« Créer » pressed in Image): the panel went back to Vidéo, on that take.
+    released = null;
   /** What the panel is told: the take to create chosen, again when it changed; null once it is gone (made, removed). */
   function tellElement() {
     if (!montage) return;
     const plan = chosen ? itemOf(chosen) : null;
     const ours = plan && (montage.plans.includes(plan) || montage.sounds.includes(plan));
-    if (ours && isTodo(plan) && chosen !== told) told = chosen;
+    // (Another one chosen, or none: the one let go is one like the others again.)
+    if (chosen !== released) released = null;
+    if (ours && isTodo(plan) && chosen !== told && chosen !== released) told = chosen;
     if (!told) return;
     const element = elementOf(told);
     if (!element) {
@@ -5023,8 +5018,13 @@ export function setupMontage({
     toldSaid = said;
     onElement(told);
   }
-  /** (0.6.600) The ✕ of the link in the panel, or another take of its own set there: the panel lets the take go. */
-  function releaseElement() {
+  /**
+   * (0.6.600) The ✕ of the link in the panel, or another take of its own set there: the panel lets the take `id` go.
+   * (Another one set in its place, of another type, is the one told now: it stays told.)
+   */
+  function releaseElement(id) {
+    released = id;
+    if (told !== id) return;
     told = null;
     toldSaid = '';
   }
@@ -5499,7 +5499,7 @@ export function setupMontage({
     },
     editElement: (id, patch) => editElement(id, patch),
     createElement: (id, options) => createElement(id, options),
-    releaseElement: () => releaseElement(),
+    releaseElement: id => releaseElement(id),
     /** (0.6.600) The head of the bobine on a take (set in the panel): the screen shows where it starts from. */
     seekElement(id) {
       const index = montage?.plans.findIndex(plan => plan.id === id) ?? -1;

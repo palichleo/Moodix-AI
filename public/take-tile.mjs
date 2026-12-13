@@ -55,6 +55,23 @@ export function rowsInPage({ count, columns, pitch, top, height }) {
     last = Math.max(first, Math.min(rows, Math.ceil((top + 2 * height) / pitch)));
   return { from: first * columns, to: Math.min(count, last * columns) };
 }
+/**
+ * (0.6.897, Léo le 13/12) The image of a character or of a place among the takes: a veil over it and, in its middle,
+ * what it is (`what`: « character », « place », « sheet » for the sheet of a character; '' for nobody's), as the cube
+ * of an object in 3D. (0.6.907, « il faut vraiment que ça soit homogène ») One piece for the Prises of the Studio and
+ * for the Archives, which did not say it. Painted alone when the Distribution changes: the tile is not drawn again.
+ */
+export function castSign(kept, what, { node, icon }) {
+  if ((kept.card.dataset.cast ?? '') === what) return;
+  kept.castSign?.remove?.();
+  kept.castSign = null;
+  if (!what) return void delete kept.card.dataset.cast;
+  kept.card.dataset.cast = what;
+  kept.castSign = node('span', 'library-sign is-cast');
+  kept.castSign.setAttribute('aria-hidden', 'true');
+  kept.castSign.append(icon(what === 'sheet' ? 'grid' : what === 'place' ? 'place' : 'person'));
+  kept.card.append(kept.castSign);
+}
 /** What a tile says of its kind in its middle: ▶ for a clip, the cube for an object in 3D. */
 export const SIGNS = { video: 'play', object: 'cube' };
 

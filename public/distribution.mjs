@@ -11,7 +11,7 @@
  * membre dont une prise est l'image), `orphans()` (ceux qu'aucune prise ne montre), `fromTake(record, kind)` (« En
  * faire un personnage », « En faire un lieu »), `openSheet(id, …)` et `closeSheet()`.
  */
-import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, isSheet, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, isSheet, memberOfTake as memberOf, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
@@ -74,7 +74,11 @@ export function setupDistribution({
   // (0.6.695) Les membres dont une image est en train d'être faite (id → ce qui se fait) ; (0.6.741) les noms demandés
   // au serveur et pas encore gardés ; la fiche où l'on décrit le membre.
   const making = new Map(),
-    claimed = new Set();
+    claimed = new Set(),
+    // (0.6.907) Ceux qu'on a défaits en pressant de nouveau « Personnage » ou « Lieu » dans la fenêtre de leur image :
+    // gardés tant que la page vit, par image, pour revenir tels quels si l'on presse encore (leaveTake, fromTake).
+    shelved = new Map();
+  const shelfKey = picture => [picture.conversationId, picture.runId, picture.output ?? 0].join('|');
   let describing = null;
 
   const button = (className, text, onclick, glyph, tip = '') => {
@@ -212,25 +216,54 @@ export function setupDistribution({
     if ((members ?? []).length >= CAST_LIMITS.members)
       return void notice(`La distribution d’un projet prend ${CAST_LIMITS.members} personnages et lieux au plus.`);
     if (!isPicture(record)) return void notice('Seule une image peut faire un personnage ou un lieu.');
-    // (0.6.741) Deux images coup sur coup : deux noms libres, pas deux fois le même.
-    const name = freeName(kind);
+    // (0.6.907) Défait un moment plus tôt : le même revient, avec ce qu'on y avait écrit et ses images. Un nom ou un
+    // autre mot pris depuis par un autre membre lui est laissé ; « Personnage 1 », jamais écrit de sa main, ne nomme
+    // pas un lieu.
+    const back = shelved.get(shelfKey(sourceOf(record))),
+      taken = new Set((members ?? []).flatMap(item => [item.name, ...item.aliases].map(folded))),
+      own = back && !taken.has(folded(back.name)) && (back.kind === kind || !new RegExp(`^${KIND_WORDS[back.kind]} \\d+$`).test(back.name)),
+      // (0.6.741) Deux images coup sur coup : deux noms libres, pas deux fois le même.
+      name = own ? back.name : freeName(kind);
     claimed.add(folded(name));
-    const kept = await save({ kind, name, pictures: [sourceOf(record)] }).finally(() => claimed.delete(folded(name)));
+    const kept = await save(
+      back ? { ...back, kind, name, aliases: back.aliases.filter(word => !taken.has(folded(word))) } : { kind, name, pictures: [sourceOf(record)] },
+    ).finally(() => claimed.delete(folded(name)));
     if (!kept) return null;
+    for (const picture of back?.pictures ?? []) shelved.delete(shelfKey(picture));
     redraw();
     changed();
     return kept;
   }
-  /** (0.6.897) Le membre dont `record` est une image, et ce qu'elle est pour lui : sa référence, sa planche, une autre. */
-  function memberOfTake(record) {
-    if (!record) return null;
-    const source = sourceOf(record);
-    for (const member of members ?? []) {
-      const at = member.pictures.findIndex(picture => sameTake(picture, source));
-      if (at >= 0) return { member, role: isSheet(record) ? 'sheet' : at === 0 ? 'reference' : 'picture' };
-    }
-    return null;
+  /**
+   * (0.6.907, Léo le 13/12 : « si tu recliques dessus pour annuler… ça reste en mode personnage ») « Personnage » ou
+   * « Lieu » pressé de nouveau dans la fenêtre d'une image : elle n'est plus celle de personne. Son membre quitte la
+   * Distribution (ses prises gardent leur texte), gardé de côté pour revenir tel quel (fromTake). Vrai une fois défait.
+   */
+  async function leaveTake(record) {
+    const found = memberOfTake(record);
+    if (!found) return false;
+    const { id } = found.member;
+    await flush(id);
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...kept } = draftOf(id) ?? found.member;
+    await remove(found.member);
+    if ((members ?? []).some(item => item.id === id)) return false;
+    for (const picture of kept.pictures) shelved.set(shelfKey(picture), kept);
+    return true;
   }
+  /** (0.6.907) L'autre bouton pressé : le personnage devient un lieu, ou le lieu un personnage ; sa fiche suit. */
+  async function turnTake(record, kind) {
+    const found = memberOfTake(record);
+    if (!found) return null;
+    const { id } = found.member;
+    if (draftOf(id)?.kind !== kind && edit(id, { kind })) {
+      await flush(id);
+      redraw();
+      if (sheet?.id === id) drawSheet(draftOf(id));
+    }
+    return draftOf(id);
+  }
+  /** (0.6.897) Le membre dont `record` est une image, et ce qu'elle est pour lui : sa référence, sa planche, une autre. */
+  const memberOfTake = record => memberOf(members, record);
   /** (0.6.897) Les membres qu'aucune prise du projet ne montre (sans image, ou la leur partie) : une tuile à eux. */
   const orphans = () => (members ?? []).filter(member => !member.pictures.some(picture => recordOf(picture)));
   /** Une image ajoutée aux images d'un membre (une prise glissée sur sa fiche, ou choisie). */
@@ -432,7 +465,7 @@ export function setupDistribution({
       }
       void remove(member);
     }, 'trash', 'Retirer de la distribution');
-    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', sheet.host ? 'Revenir aux détails de la prise' : 'Fermer');
+    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', 'Fermer');
     top.append(kinds, trash, close);
 
     const main = node('div', 'cast-sheet-main'),
@@ -513,7 +546,9 @@ export function setupDistribution({
       error = node('p', 'cast-sheet-error', errors.get(member.id) ?? '');
     error.setAttribute('role', 'alert');
     error.hidden = !errors.has(member.id);
-    pane.replaceChildren(top, main, ...(describing === member.id ? [describeBox(member)] : []), strip, ...(actions ? [actions] : []), foot, error);
+    // (0.6.907) Dans la fenêtre de son image, « Personnage » et « Lieu » de sa barre font ce que cette tête faisait :
+    // pressé, il l'est ; l'autre pressé, il change de genre ; pressé de nouveau, il ne l'est plus (media-window.mjs).
+    pane.replaceChildren(...(sheet.host ? [] : [top]), main, ...(describing === member.id ? [describeBox(member)] : []), strip, ...(actions ? [actions] : []), foot, error);
     if (describing === member.id && focus === 'describe') pane.querySelector('.cast-describe-words')?.focus?.();
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
     if (focus === 'name') {
@@ -846,6 +881,8 @@ export function setupDistribution({
     orphans,
     redraw,
     fromTake,
+    leaveTake,
+    turnTake,
     openSheet,
     closeSheet,
     /** Le membre dont la fiche est ouverte (son id), ou null. */

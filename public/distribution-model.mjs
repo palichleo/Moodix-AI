@@ -158,6 +158,21 @@ export const pictureOf = member => member?.pictures?.[0] ?? null;
 export const sameTake = (a, b) =>
   Boolean(a && b) && a.conversationId === b.conversationId && a.runId === b.runId && (a.output ?? 0) === (b.output ?? 0);
 /**
+ * (0.6.897) Le membre de `members` dont la prise `record` est une image, et ce qu'elle est pour lui : sa référence
+ * (la première), sa planche, une autre ; null quand elle n'est à personne.
+ */
+export function memberOfTake(members, record) {
+  if (!record) return null;
+  const source = { conversationId: record.conversationId, runId: record.id, output: record.outputIndex ?? 0 };
+  for (const member of members ?? []) {
+    const at = member.pictures.findIndex(picture => sameTake(picture, source));
+    if (at >= 0) return { member, role: isSheet(record) ? 'sheet' : at === 0 ? 'reference' : 'picture' };
+  }
+  return null;
+}
+/** (0.6.907) Ce que la tuile d'une telle image en dit : « character », « place », « sheet » (une planche) ; '' sinon. */
+export const castWord = found => (!found ? '' : found.role === 'sheet' ? 'sheet' : found.member.kind);
+/**
  * La phrase ajoutée au prompt pour ceux d'une prise qui ont une ligne « Toujours » : « Mia: young lighthouse keeper…
  * Léon: … » (le nom, deux points, la ligne telle qu'elle est écrite, un point à la fin). '' quand il n'y a rien.
  * Montrée telle quelle par la page (« Ajouté au prompt : ») et ajoutée telle quelle par le serveur : ce qui est montré

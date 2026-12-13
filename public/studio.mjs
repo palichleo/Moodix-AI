@@ -556,6 +556,8 @@ export function setupStudio({
   viewOutput,
   // (0.6.897) « En faire un personnage », « En faire un lieu » of an image: its window opens on the sheet of the new one.
   castInWindow,
+  // (0.6.907) The Distribution of the project in hand changed: the Archives paint the tiles of its images again.
+  onCast = () => {},
   waitForModel,
   blocked,
   onChange,
@@ -1137,6 +1139,7 @@ export function setupStudio({
     uses: () => montage.castUses(),
     changed: () => {
       montage.castChanged();
+      onCast();
       if (bound && !bound.sound) render();
     },
     // (0.6.695, « Amener la bobine ») Une image créée par le chemin normal d'une création (sa prise rangée aux
@@ -5009,6 +5012,10 @@ export function setupStudio({
       // Nothing made in this mode yet (etats-maquette.md, 55). (0.6.253, generer-maquette.md, A00) No sentence of
       // help any more, nor the Éclipse: the format and the size of what will be made, in mono, in the middle
       // (sayBlank). A sound keeps its bars.
+      // (0.6.907, Léo le 13/12 : « je peux cliquer sur play, j'ai le son du média… alors que je suis plus du tout dans
+      // la timeline ») The take the screen kept from the drawing before is let go with it: its player stayed in hand,
+      // and the reading under the empty screen read it, unseen.
+      forgetMedia();
       const blank = node('div', 'studio-blank');
       blankLines = { size: node('p', 'studio-blank-size') };
       blankLines.size.setAttribute('aria-hidden', 'true');
@@ -5111,14 +5118,20 @@ export function setupStudio({
     if (animatedStart()) return null;
     return onScreen.external && !onScreen.resource ? null : onScreen;
   }
+  /** What the screen showed is let go: its player stops, (0.6.555) an object lets its viewer go (its WebGL context). */
+  function forgetMedia() {
+    const element = shownMedia?.element;
+    shownMedia = null;
+    element?.querySelector?.('audio, video')?.pause?.();
+    element?.letGo?.();
+  }
   /** The creation on the screen: the image (a click shows it whole), the clip to play, or the sound. */
   function result(record) {
     const output = record.outputs[0],
       media = mediaOf(record),
       key = record.id + '|' + (output.originalUrl || '');
     if (shownMedia?.key === key) return shownMedia.element;
-    // (0.6.555) The object shown before lets its viewer go (its WebGL context with it).
-    shownMedia?.element?.letGo?.();
+    forgetMedia();
     const element = screenMedia(record, output, media);
     shownMedia = { key, element };
     return element;
@@ -9240,6 +9253,10 @@ export function setupStudio({
     if (locked() || aiWorking) return;
     // (0.6.600, lot 4) Another type: the take of the bobine set here is let go (its type comes back as it was).
     if (bound && id !== bound.kind) dropElement();
+    // (0.6.907, Léo le 13/12 : « des fois j'ai l'image du média alors que je suis plus du tout dans la timeline ») The
+    // screen of a type shows a take of that type, or nothing: a take of another type looked at there (one of the
+    // bobine clicked) leaves it with the type clicked.
+    if (watched && mediaOf(watched) !== id) watched = null;
     if (mode === id) {
       // (0.6.895) Its type clicked again while the bobine is on the screen: the screen of the page comes back.
       if (screenOn === 'reel') return leaveBobine();
@@ -9467,8 +9484,8 @@ export function setupStudio({
     if (!bound) return;
     clearTimeout(syncTimer);
     syncElement();
+    montage.releaseElement(bound.id);
     bound = null;
-    montage.releaseElement();
     if (freeDraft) {
       drafts[freeDraft.kind ?? 'video'] = freeDraft.draft;
       ({ mode, extending, refilmId, finishing, animated } = freeDraft);
@@ -9481,9 +9498,9 @@ export function setupStudio({
     if (!bound) return;
     syncElement();
     const continued = extending?.bobineTodo ? null : extending;
+    montage.releaseElement(bound.id);
     bound = null;
     freeDraft = null;
-    montage.releaseElement();
     extending = continued;
     failure = '';
     render();
@@ -9965,8 +9982,7 @@ export function setupStudio({
     }
     const record =
       leftFor === undefined ? onStage() : ((leftFor ? runs.find(item => item.id === leftFor) : null) ?? kept[mode] ?? null);
-    // (A sound is made in the mode « sound ».)
-    if (record && ({ audio: 'sound' }[mediaOf(record)] ?? mediaOf(record)) === mode) watchTake(record);
+    if (record && mediaOf(record) === mode) watchTake(record);
     else backToScreen();
   }
   /** (0.6.874) The screen of the page as it was left for the bobine, with no take: nothing is put on it. */
@@ -12155,6 +12171,10 @@ export function setupStudio({
     castMark: record => castMark(record),
     castSheet: (record, kind, hooks) => castSheet(record, kind, hooks),
     castClose: () => distribution.closeSheet(),
+    // (0.6.907) « Personnage » or « Lieu » pressed again there: the image is nobody's any more; the other one pressed:
+    // the character becomes a place, or the place a character.
+    castLeave: record => distribution.leaveTake(record),
+    castTurn: (record, kind) => distribution.turnTake(record, kind),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

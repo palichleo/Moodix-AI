@@ -247,6 +247,31 @@ test('(relecture F2) « Retirer » needs two clicks apart: a double click does n
   assert.deepEqual((await read()).map(member => member.name), ['Mia']);
 });
 
+test('(0.6.907) in the window of its image: pressed again, a member leaves the Distribution and comes back as it was; the other one pressed, it changes kind', async t => {
+  const { ui, document, read } = await castPage(t, { members: [{ name: 'Léon' }] }),
+    image = { id: id(41), conversationId: C, mediaType: 'image', outputs: [{}] },
+    host = new Element(document, 'div', 'media-cast');
+  document.body.append(host);
+  let closed = 0;
+  // « Personnage » pressed: made of the image, its sheet in the panel of the window, without a head of its own (its
+  // kinds, « Retirer » and × are the two buttons of the window).
+  const made = await ui.fromTake(image, 'character');
+  ui.openSheet(made.id, { host, closed: () => closed++ });
+  assert.deepEqual([made.name, ui.memberOfTake(image).role, host.querySelector('.cast-sheet-top')], ['Personnage 1', 'reference', null]);
+  // Its name written, then « Lieu » pressed: the same one, a place.
+  const name = host.querySelector('.cast-field-input');
+  name.value = 'Mia';
+  name.oninput();
+  assert.equal((await ui.turnTake(image, 'place')).kind, 'place');
+  assert.deepEqual((await read()).map(member => [member.name, member.kind]).sort(), [['Léon', 'character'], ['Mia', 'place']]);
+  // « Lieu » pressed again: the image is nobody's, its sheet closed, the others untouched.
+  assert.equal(await ui.leaveTake(image), true);
+  assert.deepEqual([(await read()).map(member => member.name), ui.memberOfTake(image), closed], [['Léon'], null, 1]);
+  // Pressed once more: the same one comes back, with the name written for it.
+  const back = await ui.fromTake(image, 'character');
+  assert.deepEqual([back.name, back.kind, (await read()).length], ['Mia', 'character', 2]);
+});
+
 test('(relecture F4) the sheet stays inside the window when what it shows grows after it is placed', async t => {
   const { ui, anchor, document, observers, read } = await castPage(t, { members: [{ name: 'Mia' }] });
   ui.openSheet((await read())[0].id, { anchor });

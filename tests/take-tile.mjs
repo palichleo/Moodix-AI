@@ -353,6 +353,8 @@ test('one piece and one CSS: the Archives, the Studio and the window of a take u
     assert.match(text, /\btakeTile\(\{/, name);
     assert.match(text, /\bkeepMark\(api, /, name);
     assert.match(text, /\bwatchMarks\(told => \{/, name);
+    // (0.6.907) Nor the veil and the picture of a character or of a place: said by the same piece in both.
+    assert.match(text, /\bcastSign\(kept, /, name);
     // Neither draws a tile of its own: its pieces are made in one place.
     assert.doesNotMatch(text, /node\('(button|span|div)', 'library-(star|like|dislike|opinions|sign|foot|number)'/, name);
   }

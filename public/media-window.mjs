@@ -1890,9 +1890,20 @@ export function setupMediaWindow({
     castOn = member ? member.kind : null;
     paintCast();
   }
-  function toggleCast(kind, record, index) {
-    if (castOn) return void cast.close();
-    void openCast(kind, record, index);
+  /**
+   * (0.6.907, Léo le 13/12 : « si tu recliques dessus pour annuler… ça reste en mode personnage ») Pressed, the image
+   * is a character (or a place) and the panel shows its sheet. Pressed again, it is nobody's any more: its tile loses
+   * its veil, the panel shows the take (what was written of it is kept aside, and comes back if it is pressed once
+   * more). The other one pressed: the character becomes a place, the place a character.
+   */
+  async function toggleCast(kind, record, index) {
+    if (!castOn) return void openCast(kind, record, index);
+    const version = viewVersion;
+    if (castOn === kind) return void (await cast.leave(record, index));
+    const member = await cast.turn(record, index, kind);
+    if (version !== viewVersion || !dialog.open || !member) return;
+    castOn = member.kind;
+    paintCast();
   }
   /**
    * A take shown: the image of a character or of a place opens on its sheet; another take, on its details. The same

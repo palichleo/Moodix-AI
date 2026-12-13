@@ -66,6 +66,7 @@ import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
+import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
@@ -865,10 +866,13 @@ function saveBeforeLeaving() {
   return persistConversation();
 }
 
-async function loadConversation(id) {
+async function loadConversation(id, { behind = false } = {}) {
+  // (0.6.907, Léo le 13/12 : « il faut pas que ça nous change… dans les archives ») `behind`: asked from the window of
+  // a take, for what is done there: the page behind it stays where it is, the Archives too.
+  const leave = behind ? () => {} : leaveLibrary;
   // Any conversation opens while a work goes on (0.6.81): the one it goes on in is set aside, alive.
   if (!state.projectWorking && !state.preparing && !state.loadingHistory && id === state.conversationId) {
-    leaveLibrary();
+    leave();
     projectUI.render();
     // Chosen in the fil while it is open (0.6.103): its last lines, and the line of a message that waits
     // in the box drawn again, seen. It did nothing a user could see: « my conversation is gone ».
@@ -903,7 +907,7 @@ async function loadConversation(id) {
     if (!setNow) keepDraft();
     if (returning) {
       takeBackAside(returning);
-      leaveLibrary();
+      leave();
       // Drawn again for the Chat, as the one shown is (0.6.335): drawn last while the Archives were the view
       // (takeBackAside, its title), the screen stayed on them, the line of the tabs under « Chat ».
       projectUI.render();
@@ -933,7 +937,7 @@ async function loadConversation(id) {
     state.messages = messages;
     state.projectId = record.projectId || 'inbox';
     // Chat and Studio are two views of the same conversation: the one on screen stays.
-    leaveLibrary();
+    leave();
     state.archiveSnapshot = { messages: record.messages, incomplete: record.incomplete };
     state.historyDirty = false;
     state.images = draft.images;
@@ -6420,6 +6424,8 @@ const assetsUI = setupAssets({
     mark: (record, index) => studioUI.castMark(indexed(record, index)),
     open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),
     close: () => studioUI.castClose(),
+    leave: (record, index) => studioUI.castLeave(indexed(record, index)),
+    turn: (record, index, kind) => studioUI.castTurn(indexed(record, index), kind),
   },
 });
 // The library: every creation; a click shows it whole, its conversation opens it.
@@ -6453,7 +6459,31 @@ const libraryUI = setupLibrary({
   toBobine: records => void bobineFromArchives(records),
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image.
   cast: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),
+  castOf: record => castOfTake(record),
 });
+/**
+ * (0.6.907, Léo le 13/12 : « dans archives, t'as oublié de mettre le fait que ça soit un personnage ») What an image is
+ * in the Distribution of its project, for its tile of the Archives, which show every project: the Distribution of each
+ * is read once from the server (the Studio holds only that of the project in hand), again once it changed there
+ * (onCast) and each time the Archives open. '' until it is read; the tiles are painted again then. Kept in
+ * `state.castRead`, by project.
+ */
+function castOfTake(record) {
+  const project = (state.historyItems || []).find(item => item.id === record.conversationId)?.projectId || 'inbox',
+    castRead = (state.castRead ??= new Map());
+  let read = castRead.get(project);
+  if (!read) {
+    castRead.set(project, (read = { members: null }));
+    void api(`distribution/${encodeURIComponent(project)}`)
+      .then(answer => answer.json())
+      .then(
+        answer => (read.members = Array.isArray(answer?.members) ? answer.members : []),
+        () => (read.members = []),
+      )
+      .then(() => castRead.get(project) === read && libraryUI.castChanged());
+  }
+  return castWord(memberOfTake(read.members, record));
+}
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
   node,
@@ -6562,7 +6592,7 @@ async function castSheet(record, kind, hooks) {
   const item = (state.historyItems || []).find(entry => entry.id === record.conversationId),
     elsewhere = item && record.conversationId !== state.conversationId && (item.projectId || 'inbox') !== (state.projectId || 'inbox');
   if (elsewhere) {
-    await loadConversation(record.conversationId);
+    await loadConversation(record.conversationId, { behind: true });
     if (state.conversationId !== record.conversationId) return null;
   }
   return studioUI.castSheet(record, kind, hooks);
@@ -6703,6 +6733,11 @@ const studioUI = setupStudio({
   node,
   icon,
   notice,
+  // (0.6.907) The Distribution of the project in hand changed: read again for the tiles of the Archives.
+  onCast: () => {
+    state.castRead?.delete(state.projectId || 'inbox');
+    libraryUI.castChanged();
+  },
   dictation: state.dictation,
   assets: assetsUI,
   viewOutput: (record, index) => assetsUI.viewOutput(record, index),
@@ -7558,6 +7593,8 @@ function showLibrary({ project } = {}) {
         // (hostChat): it was folded on the way. From the Chat, there is none.
         if (!['studio', 'library'].includes(state.view)) delete document.body.dataset.chat;
         state.view = 'library';
+        // (0.6.907) Whose image each take is: read again as its tiles are drawn (castOfTake).
+        state.castRead?.clear();
         state.libraryProject = project ?? state.libraryProject ?? 'all';
         projectUI.render();
         // (0.6.620) Nothing is clicked in the Archives as one arrives (the take looked at in the Studio is no longer on
