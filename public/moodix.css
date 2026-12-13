@@ -19131,7 +19131,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   gap: 0;
   padding: 8px 0 0;
 }
-.bobine-desk[data-held] {
+/* (0.6.904) A gesture under way (montage.mjs, hold) is said to the parts of the desk the pointer is over, no longer
+   to the desk for all it holds: the style of every take of the project was computed again as each gesture began and
+   ended (15 700 elements and 82 ms with 400 takes). */
+.bobine-desk > [data-held] {
   user-select: none;
 }
 /* (0.6.820, Léo le 05/12, capture 26) Le repère tiré dans la règle sélectionnait ses chiffres (« 0:20 », « 0:30 » en
@@ -19145,10 +19148,12 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   -webkit-user-select: text;
   user-select: text;
 }
-.bobine-desk[data-held='move'] * {
+.bobine-desk > [data-held='move'],
+.bobine-desk > [data-held='move'] * {
   cursor: grabbing !important;
 }
-.bobine-desk[data-held='trim'] * {
+.bobine-desk > [data-held='trim'],
+.bobine-desk > [data-held='trim'] * {
   cursor: ew-resize !important;
 }
 /* Ce qui est sur la piste Prises (captures 70, 74, 87) : « PRISE n » en haut à gauche, la durée en bas à
@@ -19425,7 +19430,8 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
     animation: none;
   }
 }
-.bobine-desk[data-held='draw'] * {
+.bobine-desk > [data-held='draw'],
+.bobine-desk > [data-held='draw'] * {
   cursor: crosshair !important;
 }
 
