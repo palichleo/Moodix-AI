@@ -24,7 +24,7 @@ import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { castOf as tileCast, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { castOf as tileCast, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -1945,6 +1945,10 @@ export function setupMontage({
     sort.setAttribute('aria-expanded', String(sorting));
     sort.setAttribute('aria-label', 'Type de prise : ' + kind.toLowerCase());
     grid.dataset.layout = layout;
+    // (0.6.906) Only its rows on the screen are in the page (pageTakes): the others are drawn as it scrolls to them.
+    // A new grid is not measured yet.
+    live.room = null;
+    grid.addEventListener?.('scroll', pageTakes, { passive: true });
     section.setAttribute('aria-label', 'Prises du projet');
     filters.setAttribute('role', 'group');
     filters.setAttribute('aria-label', 'Type de prise');
@@ -1965,6 +1969,7 @@ export function setupMontage({
     Object.assign(live, { grid, shapeTool: shape, sortTool: sort, filters });
     fillTakes(grid, all);
     // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
+    // (0.6.906) And its rows measured: those the page holds follow (measureTakes).
     takesSized?.disconnect();
     takesSized?.observe(grid);
     body.append(headRow, under, grid);
@@ -2151,17 +2156,95 @@ export function setupMontage({
       words = (sought ?? '').trim(),
       // (0.6.600) The take being made, first, with its name already (« PRISE 184 ») and the picture of the Flux.
       coming = comingTake() ?? null;
-    // (0.6.841) The tiles shown, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
+    // (0.6.841) The tiles in the page, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
     live.tiles = new Map();
     // (0.6.897) Before them, the characters and the places no take shows (left without an image): a tile each.
     live.orphans = orphanKey();
-    const lone = filter === 'all' && !words ? (castPanel?.orphans?.() ?? []).map(orphanTile) : [];
-    grid.replaceChildren(...(coming && !words ? [comingTile(coming)] : []), ...lone, ...shown.map(tileOf));
+    const lone = filter === 'all' && !words ? (castPanel?.orphans?.() ?? []) : [];
+    // (0.6.906) What the grid shows, in its order, each with what draws its tile; `drawn`: those in the page, by their
+    // place in that order (pageTakes).
+    live.sheet = {
+      items: [
+        ...(coming && !words ? [{ draw: () => comingTile(coming) }] : []),
+        ...lone.map(member => ({ draw: () => orphanTile(member) })),
+        ...shown.map(record => ({ id: record.id, draw: () => tileOf(record) })),
+      ],
+      drawn: new Map(),
+      none:
+        shown.length || coming
+          ? null
+          : node('p', 'montage-none', !all.length ? 'Aucune prise dans ce projet.' : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
+      // The room of the rows that are not in the page, above and under those that are.
+      above: node('div', 'montage-grid-room'),
+      under: node('div', 'montage-grid-room'),
+    };
+    pageTakes();
+  }
+  // (0.6.906) How many tiles are drawn while the grid is not measured (it is not in the page yet).
+  const FIRST_TAKES = 24;
+  /**
+   * (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The tiles of the rows on the screen, and of one screen above and
+   * under them, are in the page; the others are not drawn, their room kept empty (two thousand takes made two thousand
+   * tiles: the Studio opened in a second, « En liste » took 750 ms). Called as the grid scrolls, is filled, is
+   * measured. The tile that has the keys and the one the hand carries are never taken out: out of their rows, they
+   * take no room (moodix.css, `is-away`).
+   */
+  function pageTakes() {
+    const { grid, sheet, room } = live;
+    if (!grid || !sheet) return;
+    const { items, drawn, above, under } = sheet,
+      { from, to } = room
+        ? rowsInPage({ count: items.length, columns: room.columns, pitch: room.pitch, top: grid.scrollTop || 0, height: grid.clientHeight || 0 })
+        : { from: 0, to: Math.min(items.length, FIRST_TAKES) },
+      active = page?.document?.activeElement;
+    for (const [at, tile] of [...drawn]) {
+      if (at >= from && at < to) continue;
+      if ((active && tile.contains?.(active)) || tile.classList?.contains?.('is-carried')) {
+        tile.classList.add('is-away');
+        continue;
+      }
+      drawn.delete(at);
+      if (items[at].id) live.tiles.delete(items[at].id);
+    }
+    for (let at = from; at < to; at++) {
+      if (!drawn.has(at)) drawn.set(at, items[at].draw());
+      drawn.get(at).classList?.remove?.('is-away');
+    }
+    // (In their order, those kept out of their rows too: a tile that stays is never moved, it would lose the keys.)
+    const tiles = [...drawn].sort(([one], [other]) => one - other).map(([, tile]) => tile);
+    // (A gap of the grid follows each room: taken off its height.)
+    const pad = (element, count) => {
+      if (!room || count <= 0) return [];
+      element.style.height = Math.max(0, count * room.pitch - room.gap) + 'px';
+      return [element];
+    };
+    put(grid, [
+      ...pad(above, room ? from / room.columns : 0),
+      ...tiles,
+      ...pad(under, room ? Math.ceil(items.length / room.columns) - Math.ceil(to / room.columns) : 0),
+      ...(sheet.none ? [sheet.none] : []),
+    ]);
+    if (!room && to > from && (grid.isConnected ?? false)) return measureTakes();
     sizeTakes();
-    if (!shown.length && !coming)
-      grid.append(
-        node('p', 'montage-none', !all.length ? 'Aucune prise dans ce projet.' : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
-      );
+  }
+  /**
+   * (0.6.906) The rows of the grid as the page lays them: how many tiles each holds, how far one is from the next, the
+   * size of a tile (they all have the same). Read from the first tile in the page, once the grid is there and at each
+   * change of its width.
+   */
+  function measureTakes() {
+    const { grid, sheet } = live,
+      first = sheet && [...sheet.drawn.values()].find(tile => !tile.classList?.contains?.('is-away')),
+      box = first?.getBoundingClientRect?.();
+    if (!(box?.height > 0)) return sizeTakes();
+    const style = page?.getComputedStyle?.(grid),
+      gap = Number.parseFloat(style?.rowGap) || 0,
+      columns = style?.gridTemplateColumns?.split(' ').filter(track => track.endsWith('px')).length || 1,
+      room = { columns, gap, pitch: box.height + gap, width: box.width, height: box.height },
+      was = live.room;
+    if (was && was.columns === columns && was.pitch === room.pitch && was.width === room.width) return sizeTakes();
+    live.room = room;
+    pageTakes();
   }
   /**
    * (0.6.600) The take being made in the Prises: its number and the Flux the screen shows (its picture so far when it
@@ -2186,16 +2269,15 @@ export function setupMontage({
    * or a low one, as in the Archives. They all have the size of the first in the grid; in a list, each is a row.
    */
   function sizeTakes() {
-    const tiles = [...(live.tiles?.values() ?? [])],
-      box = layout === 'grid' ? tiles[0]?.card.getBoundingClientRect?.() : null;
-    for (const kept of tiles) {
+    const box = layout === 'grid' ? live.room : null;
+    for (const kept of live.tiles?.values() ?? []) {
       if (layout !== 'grid') sizeTile(kept, NARROW, SHORT);
       else if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
       if (kept.media === 'audio') kept.card.classList.toggle('is-small', layout !== 'grid' || box?.width < SMALL);
     }
   }
   const Observer = page?.ResizeObserver ?? null,
-    takesSized = Observer ? new Observer(() => sizeTakes()) : null;
+    takesSized = Observer ? new Observer(() => measureTakes()) : null;
   /**
    * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
    * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field

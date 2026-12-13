@@ -48,6 +48,7 @@ import {
   opinionsOf as tileOpinions,
   paintMarks as paintTile,
   paintWave as paintBars,
+  put,
   saidMark,
   sameTake,
   sizeTile,
@@ -1434,20 +1435,6 @@ export function setupLibrary({
   const px = value => Math.round(value * 100) / 100 + 'px';
   // Where a tile is in its row, and its size (moodix.css, `#library-grid .library-tile`).
   const TILE = ['--tile-x', '--tile-y', '--tile-w', '--tile-h'];
-  /**
-   * `parent` holds `elements`, in their order: those already there stay in it (one taken out and put back loses
-   * its focus and its pointer, its picture may be drawn again: the sheet would blink as it scrolls).
-   */
-  function put(parent, elements) {
-    if (!parent.insertBefore || !('firstElementChild' in parent)) return parent.replaceChildren(...elements);
-    const wanted = new Set(elements);
-    for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
-    let next = parent.firstElementChild;
-    for (const element of elements) {
-      if (element === next) next = next.nextElementSibling;
-      else parent.insertBefore(element, next);
-    }
-  }
   /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
   function place(kept, cell, line) {
     const at = [cell.x, line.top, cell.w, line.height].map(px);

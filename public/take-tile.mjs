@@ -29,6 +29,32 @@ export const SMALL = 140;
  */
 export const TIGHT = 120;
 export const TIGHT_NARROW = 96;
+/**
+ * `parent` holds `elements`, in their order: those already there stay in it (one taken out and put back loses
+ * its focus and its pointer, its picture may be drawn again: the sheet would blink as it scrolls).
+ */
+export function put(parent, elements) {
+  if (!parent.insertBefore || !('firstElementChild' in parent)) return parent.replaceChildren(...elements);
+  const wanted = new Set(elements);
+  for (const child of [...parent.children]) if (!wanted.has(child)) child.remove();
+  let next = parent.firstElementChild;
+  for (const element of elements) {
+    if (element === next) next = next.nextElementSibling;
+    else parent.insertBefore(element, next);
+  }
+}
+/**
+ * (0.6.906) Which of `count` tiles of one size, laid `columns` to a row every `pitch` pixels, a page that shows
+ * `height` pixels from `top` holds: the rows on the screen and one screen more above and under them (what the next
+ * turn of the wheel shows is there already, and the tile the Tab key goes to). { from, to }, `to` not held.
+ */
+export function rowsInPage({ count, columns, pitch, top, height }) {
+  if (!(pitch > 0) || !(columns > 0)) return { from: 0, to: 0 };
+  const rows = Math.ceil(count / columns),
+    first = Math.max(0, Math.min(rows, Math.floor((top - height) / pitch))),
+    last = Math.max(first, Math.min(rows, Math.ceil((top + 2 * height) / pitch)));
+  return { from: first * columns, to: Math.min(count, last * columns) };
+}
 /** What a tile says of its kind in its middle: ▶ for a clip, the cube for an object in 3D. */
 export const SIGNS = { video: 'play', object: 'cube' };
 

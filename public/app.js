@@ -65,6 +65,7 @@ import { setupGlassSelects } from './glass-menu.mjs';
 import { reflection, thoughtTime } from './reflection.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
+import { put } from './take-tile.mjs';
 import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, remakeOutputCopy, withoutCopies } from './session-copies.mjs';
 
@@ -7695,7 +7696,8 @@ function switchView(kind, apply) {
   }
   const animate =
       typeof document.startViewTransition === 'function' &&
-      state.view === 'studio' &&
+      // (0.6.906) Over the Archives as over the Studio: the small window opens over both, and only the Studio moved.
+      ['studio', 'library'].includes(state.view) &&
       document.visibilityState === 'visible' &&
       !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (!animate) {
@@ -8282,8 +8284,10 @@ function sayAtelierMic() {
   // (0.6.811) In colours while it is on the screen, under a grey veil once it no longer is; its own bubble.
   const picture = lookPicture(pillLook);
   if (picture) parts.push(picture);
-  if (parts.length !== atelierMic.children.length || parts.some((part, at) => part !== atelierMic.children[at]))
-    atelierMic.replaceChildren(...parts);
+  // (0.6.906) What leaves is taken away and what comes is put in its place, the rest untouched (`put`): put again
+  // with the others, the word « Envoyer » was a new element for the browser, and vanished at once at the end of a
+  // dictation instead of folding (moodix.css).
+  put(atelierMic, parts);
   // (Greyed with why when it cannot start: no model of the dictation, another dictation under way.)
   const why = !atelier ? 'La dictée n’est pas disponible ici.' : listening || writing ? '' : (atelier.why?.() ?? ''),
     words = writing ? 'Transcription…' : listening ? 'Envoyer' : 'Dicter',

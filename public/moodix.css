@@ -24363,6 +24363,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   gap: 9px;
   min-width: 36px;
   padding: 0;
+  transition: padding 0.18s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .conv-dictate:has(> :not([hidden]) ~ :not([hidden])) {
   padding: 0 7px 0 11px;
@@ -24376,25 +24377,42 @@ body[data-view='studio'][data-chat='open'] #atelier {
   color: var(--ink);
 }
 /* (0.6.896, Léo le 13/12 : « très rapides, mais animées quand même ») Le mot et la corbeille se déplient quand on
-   commence à dicter, et se replient à la fin, en moins d'un cinquième de seconde. */
+   commence à dicter, et se replient à la fin, en moins d'un cinquième de seconde. (0.6.906) Le mot va de rien à sa
+   largeur (`interpolate-size`), et non à 120 px au plus : « Envoyer » en fait 49, il était là en deux images. Replié,
+   il reprend aussi l'écart qui le sépare du micro, qui reste au milieu de sa touche. */
+.conv-corner {
+  interpolate-size: allow-keywords;
+}
 .conv-dictate-word {
-  max-width: 120px;
+  width: auto;
   overflow: hidden;
   padding-right: 4px;
   font: 500 13px/1 var(--font-ui);
   white-space: nowrap;
   transition:
-    max-width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    width 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    margin-left 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    padding-right 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
     opacity 0.14s ease,
     display 0.18s allow-discrete;
 }
-.conv-dictate-word[hidden],
+.conv-dictate-word[hidden] {
+  width: 0;
+  margin-left: -9px;
+  padding-right: 0;
+  opacity: 0;
+}
 .conv-dictate-cancel[hidden] {
   max-width: 0;
   opacity: 0;
 }
 @starting-style {
-  .conv-dictate-word:not([hidden]),
+  .conv-dictate-word:not([hidden]) {
+    width: 0;
+    margin-left: -9px;
+    padding-right: 0;
+    opacity: 0;
+  }
   .conv-dictate-cancel:not([hidden]) {
     max-width: 0;
     opacity: 0;
@@ -28846,4 +28864,35 @@ body:not([data-view='studio']) #top .bobine-fil {
   font: 500 var(--size-label)/1 var(--font-ui);
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------ (0.6.906) Les Prises : les rangées à l'écran seules */
+/* Seules les rangées à l'écran (et un écran de plus au-dessus et au-dessous) sont dans la page (montage.mjs,
+   pageTakes) : la place des autres est tenue par deux vides, qui prennent toute la largeur de la grille. Une tuile
+   gardée hors de ses rangées (elle a le clavier, ou la main l'emporte) ne prend aucune place. Une tuile sans prise (un
+   personnage sans image) a la hauteur d'une ligne quand les prises sont en liste : toutes les rangées ont une même
+   hauteur, celle que la page mesure. */
+#bobine-view .montage-grid {
+  position: relative;
+  overflow-anchor: none;
+}
+#bobine-view .montage-grid-room {
+  grid-column: 1 / -1;
+}
+#atelier #bobine-view .montage-grid > .is-away {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-cast-orphan {
+  flex-direction: row;
+  justify-content: flex-start;
+  height: 60px;
+  aspect-ratio: auto;
+  padding: 0 6px;
 }

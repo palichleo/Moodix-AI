@@ -3801,6 +3801,62 @@ try {
       { within: 3000 },
     );
     await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+    // (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The Prises of the Studio with the takes of the planche: only the
+    // rows near the screen are in the page, the room of the others kept (the block scrolls as far as before); scrolled
+    // to their middle, the takes there are drawn, two to a row, from the top of the block to its foot.
+    // The planche is in « Sans projet »: put in hand for this step, the project of the steps before back after it.
+    let takesSeen = '';
+    const TILE = `document.querySelector('#bobine-view .montage-grid > .montage-take')`,
+      inHand = () => js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
+      project = async name => {
+        if ((await inHand()) === name) return true;
+        await click('#thread-project');
+        await until(() => js(`Boolean(document.querySelector('.thread-menu .thread-choice'))`), 2000);
+        await js(`[...document.querySelectorAll('.thread-menu .thread-choice')].find(choice => choice.textContent.trim().startsWith(${JSON.stringify(name)}))?.click()`);
+        if (!(await until(async () => (await inHand()) === name, 4000))) return false;
+        // (A project chosen may open its Chat. Just opened, the block has no size yet: until a tile has one.)
+        if (!(await js(`document.body.dataset.view === 'studio'`))) await click('#studio-open');
+        return until(() => js(`${TILE}?.getBoundingClientRect().width > 0`), 4000);
+      };
+    await click('#studio-open');
+    await until(() => js(`document.body.dataset.view === 'studio'`), 3000);
+    const before = await inHand();
+    await run(
+      'Prises du Studio : des centaines de prises, seules les rangées proches dans la page',
+      async () => {
+        return project('Sans projet');
+      },
+      async () => {
+        // (The block is drawn again once the takes of the project are read, at its top: scrolled to its middle as often
+        // as it takes, then looked at two pictures later.)
+        const found = await js(`(async () => {
+          const grid = document.querySelector('#bobine-view .montage-grid'), view = grid.getBoundingClientRect();
+          if (grid.scrollTop < grid.clientHeight) {
+            grid.scrollTop = Math.round((grid.scrollHeight - grid.clientHeight) / 2);
+            await ${frames};
+          }
+          if (!grid.isConnected) return 'redessiné';
+          const tiles = [...grid.querySelectorAll(':scope > .montage-take')],
+            seen = tiles.map(tile => tile.getBoundingClientRect()).filter(box => box.bottom > view.top + 1 && box.top < view.bottom - 1),
+            rows = new Map();
+          for (const box of seen) rows.set(Math.round(box.top), (rows.get(Math.round(box.top)) ?? 0) + 1);
+          const ok = grid.scrollHeight > grid.clientHeight * 10 && grid.scrollTop > grid.clientHeight * 4
+            && tiles.length < 80 && seen.length >= 6 && [...rows.values()].every(count => count === 2)
+            // (A gap of 8 px between two rows may be what stands at an edge of the block.)
+            && Math.min(...seen.map(box => box.top)) <= view.top + 10 && Math.max(...seen.map(box => box.bottom)) >= view.bottom - 10;
+          return ok || JSON.stringify({ haut: Math.round(grid.scrollTop), tout: grid.scrollHeight, vu: grid.clientHeight, tuiles: tiles.length, visibles: seen.length, rangs: [...rows.values()].join(' ') });
+        })()`);
+        takesSeen = found;
+        return found === true;
+      },
+      { within: 5000 },
+    );
+    // (What it found, said once when it does not hold.)
+    if (takesSeen !== true) problems.push([step, 'état', 'les Prises : ' + takesSeen]);
+    // The page as the steps after expect it: the project it had, in the Archives.
+    await project(before);
+    await click('#library-open');
+    await until(() => js(`document.body.dataset.view === 'library'`), 3000);
   }
   /**
    * (0.6.900) How many elements the browser styles again while `action` goes: its own count (UpdateLayoutTree), read

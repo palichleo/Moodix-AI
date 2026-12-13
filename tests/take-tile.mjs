@@ -12,6 +12,8 @@ import {
   opinionsOf,
   paintMarks,
   paintWave,
+  put,
+  rowsInPage,
   sameTake,
   sizeTile,
   soundOf,
@@ -304,6 +306,38 @@ test('a mark is kept by one route and said to every place that shows the take; r
   stops.forEach(stop => stop());
   await keepMark(api, studio, 0, { favorite: false });
   assert.deepEqual([heard.length, studio.outputs[0], archives.outputs[0]], [6, { take: 7 }, { take: 7, favorite: true }]);
+});
+
+test('(0.6.906) the Prises hold the rows on the screen and one screen above and under them; a tile that stays is not moved', () => {
+  const rows = more => rowsInPage({ count: 2000, columns: 2, pitch: 106, height: 630, top: 0, ...more });
+  // At the top: the screen and one more under it, in whole rows; in the middle, one above too.
+  assert.deepEqual([rows(), rows({ top: 53000 })], [{ from: 0, to: 24 }, { from: 988, to: 1024 }]);
+  // At the foot and past it, never more than there is; a last row of one tile; a grid not measured yet, nothing.
+  assert.deepEqual(rows({ top: 1e9 }), { from: 2000, to: 2000 });
+  assert.deepEqual(rowsInPage({ count: 5, columns: 2, pitch: 100, top: 0, height: 1000 }), { from: 0, to: 5 });
+  assert.deepEqual(rowsInPage({ count: 5, columns: 2, pitch: 0, top: 0, height: 0 }), { from: 0, to: 0 });
+  // What is put in the grid: those that stay are neither taken out nor put back (they would lose the keys).
+  const moved = [],
+    parent = {
+      children: ['a', 'b', 'c'].map(name => ({ name })),
+      get firstElementChild() {
+        return this.children[0] ?? null;
+      },
+      insertBefore(element, before) {
+        moved.push(element.name);
+        this.children = this.children.filter(child => child !== element);
+        this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, element);
+      },
+    };
+  for (const child of parent.children) {
+    Object.defineProperty(child, 'nextElementSibling', { get: () => parent.children[parent.children.indexOf(child) + 1] ?? null });
+    child.remove = () => (parent.children = parent.children.filter(one => one !== child));
+  }
+  const [, b, c] = parent.children,
+    d = { name: 'd' };
+  Object.defineProperty(d, 'nextElementSibling', { get: () => parent.children[parent.children.indexOf(d) + 1] ?? null });
+  put(parent, [b, d, c]);
+  assert.deepEqual([parent.children.map(child => child.name), moved], [['b', 'd', 'c'], ['d']]);
 });
 
 test('one piece and one CSS: the Archives, the Studio and the window of a take use the tile and its marks', async () => {

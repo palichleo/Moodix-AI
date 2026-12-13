@@ -308,8 +308,10 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation in the row of t
   // right, the room of a picture that was not there); with its picture, as before. Centred by the layout.
   assert.match(
     css,
-    /\n\.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n\}\n\.conv-dictate:has\(> :not\(\[hidden\]\) ~ :not\(\[hidden\]\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
+    /\n\.conv-dictate \{\n  justify-content: center;\n  gap: 9px;\n  min-width: 36px;\n  padding: 0;\n  transition: padding 0\.18s cubic-bezier\(0\.2, 0\.7, 0\.2, 1\);\n\}\n\.conv-dictate:has\(> :not\(\[hidden\]\) ~ :not\(\[hidden\]\)\) \{\n  padding: 0 7px 0 11px;\n\}/,
   );
+  // (0.6.906) Its word folds to nothing with the gap that follows the microphone, which so stays in the middle.
+  assert.match(css, /\n\.conv-dictate-word\[hidden\] \{\n  width: 0;\n  margin-left: -9px;\n  padding-right: 0;\n  opacity: 0;\n\}/);
   assert.doesNotMatch(css, /\.conv-(dictate|pill)[^{]*svg[^{]*\{[^}]*(translate|transform)/);
   // (Its height, its place and its look are measured in the page: scripts/check-ui.mjs, CORNER.)
   // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
@@ -357,11 +359,10 @@ test('(0.6.811) the picture of what was looked at follows in every page: in colo
   assert.match(app, /frame\.className = 'conv-look' \+ \(looked\.thumb \? '' : ' conv-dictate-sound'\) \+ \(lookedShown \? '' : ' is-before'\);/);
   assert.match(app, /frame\.title = lookedBubble\(looked, lookedShown\);/);
   assert.match(app, /picture = lookPicture\(inputLook\);\n  mic\.classList\.toggle\('has-look', Boolean\(picture\)\);/);
-  // (0.6.892) Drawn again only when what it shows changes: its wave moves by its bars.
-  assert.match(
-    app,
-    /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n  if \(parts\.length !== atelierMic\.children\.length \|\| parts\.some\(\(part, at\) => part !== atelierMic\.children\[at\]\)\)\n    atelierMic\.replaceChildren\(\.\.\.parts\);/,
-  );
+  // (0.6.892) Drawn again only when what it shows changes: its wave moves by its bars. (0.6.906) And what stays is
+  // never put again: its word folds at the end of a dictation, it did not when it was taken out and put back.
+  assert.match(app, /const picture = lookPicture\(pillLook\);\n  if \(picture\) parts\.push\(picture\);\n(  \/\/ [^\n]*\n)+  put\(atelierMic, parts\);/);
+  assert.doesNotMatch(app, /atelierMic\.replaceChildren/);
   assert.doesNotMatch(app, /--looked/);
   assert.doesNotMatch(css, /--looked|#dictate\.has-look::after/);
   assert.match(css, /\.conv-look \{\n  flex: none;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  overflow: hidden;/);
