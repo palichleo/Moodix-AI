@@ -554,6 +554,8 @@ export function setupStudio({
   notice,
   assets,
   viewOutput,
+  // (0.6.897) « En faire un personnage », « En faire un lieu » of an image: its window opens on the sheet of the new one.
+  castInWindow,
   waitForModel,
   blocked,
   onChange,
@@ -1116,8 +1118,8 @@ export function setupStudio({
   // server offers them), and the longest it makes.
   const bobineModels = () => info?.video ?? [],
     bobineModel = (verb, family = 'ltx25') => bobineModels().find(model => model.family === family)?.[verb] ?? null;
-  // (0.6.690) La Distribution du projet (public/distribution.mjs) : ses personnages et ses lieux, dans l'onglet à côté
-  // des Prises de la bobine. Lue pour le projet montré dès que la bobine la demande.
+  // (0.6.690) La Distribution du projet (public/distribution.mjs) : ses personnages et ses lieux. Lue pour le projet
+  // montré dès que la bobine la demande. (0.6.897) Elle se voit sur les prises et se règle dans la fenêtre d'une image.
   const distribution = setupDistribution({
     api,
     node,
@@ -1130,7 +1132,7 @@ export function setupStudio({
     // comme une image importée.
     taken: () => refresh().catch(() => {}),
     runs: () => runs,
-    // Une prise des Prises glissée sur une carte ou une section.
+    // Une prise des Prises glissée sur les images d'une fiche.
     carriedTake: () => carried,
     uses: () => montage.castUses(),
     changed: () => {
@@ -1171,7 +1173,8 @@ export function setupStudio({
     return distribution.members();
   }
   const montage = setupMontage({
-    // (0.6.690) La Distribution : ses membres, que les prises à créer suivent, et son panneau.
+    // (0.6.690) La Distribution : ses membres, que les prises à créer suivent ; (0.6.897) ce qu'une prise est pour elle
+    // (l'image d'un personnage, d'un lieu), ceux qu'aucune prise ne montre, et leur fiche posée contre leur tuile.
     cast: () => castMembers(),
     castPanel: distribution,
     composer: () => composerTool(),
@@ -1196,7 +1199,9 @@ export function setupStudio({
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
-    castTake: (record, kind) => castFromTake(record, kind),
+    // (0.6.897, Léo le 13/12) The gesture of the page, the same from the Archives and the Chat: the window of the image
+    // opens, the sheet of the new one in its panel at the right (it was the Distribution beside the Prises, gone).
+    castTake: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
     aimed: () => {
@@ -1709,8 +1714,6 @@ export function setupStudio({
     }
     // The whole tile takes a drop: a file from the computer, or the image of another slot.
     tile.ondragover = event => {
-      // (0.6.690) Une carte de la Distribution : pour la prise de la bobine, pas pour cette case (castDrops).
-      if (distribution.carried()) return;
       event.preventDefault();
       if (dragged) event.dataTransfer.dropEffect = 'move';
       else if (carried) event.dataTransfer.dropEffect = 'copy';
@@ -1724,7 +1727,6 @@ export function setupStudio({
       tile.style.removeProperty?.('--carried');
     };
     tile.ondrop = event => {
-      if (distribution.carried()) return;
       event.preventDefault();
       event.stopPropagation();
       tile.classList.remove('is-target');
@@ -3173,28 +3175,6 @@ export function setupStudio({
     if (why) go.setAttribute('aria-disabled', 'true');
     return go;
   }
-  /** Une carte de la Distribution glissée sur les sujets : posée à la main sur la prise de la bobine réglée. */
-  function castDrops(row) {
-    if (!bound || bound.sound) return;
-    row.ondragover = event => {
-      if (!distribution.carried()) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-      row.classList.add('is-cast-target');
-    };
-    row.ondragleave = event => {
-      if (event.relatedTarget && row.contains(event.relatedTarget)) return;
-      row.classList.remove('is-cast-target');
-    };
-    row.ondrop = event => {
-      const member = distribution.carried();
-      row.classList.remove('is-cast-target');
-      if (!member || !bound) return;
-      event.preventDefault();
-      event.stopPropagation();
-      montage.castInto(bound.id, member.id);
-    };
-  }
   /** « Ajouté au prompt : » et la phrase des lignes « Toujours » de la prise de la bobine réglée ; null sans elle. */
   function castNote() {
     const said = bound && !bound.sound ? bound.element.castSentence : '';
@@ -3267,7 +3247,6 @@ export function setupStudio({
       if (member) piece.classList?.add?.('is-cast');
       row.append(piece);
     });
-    castDrops(row);
     if (shown.length < most)
       row.append(
         slot(workflow, 'reference', shown.length, {
@@ -3420,13 +3399,6 @@ export function setupStudio({
     // Réglages.
     const draft = drafts[mode],
       own = kindsOf(workflow);
-    // (0.6.843, « Pas assez mis en valeur ») Under a rule, « Nouveau personnage » and « Nouveau lieu »: the
-    // Distribution of the project, the sheet of the new one open.
-    const cast = [
-      null,
-      { name: 'Nouveau personnage', run: () => castFromTake(null, 'character') },
-      { name: 'Nouveau lieu', run: () => castFromTake(null, 'place') },
-    ];
     return ADD_CHOICES.map(({ name, kinds }) => {
       const pieces = own.filter(piece => kinds.includes(piece.kind));
       // (A continuation goes on from its own clip: no other video, as one dropped is refused.)
@@ -3438,7 +3410,7 @@ export function setupStudio({
         if (free !== undefined) return { name, run: () => openPicker(piece.role, free, piece.media) };
       }
       return { name, off: cloudStudio.cloudAddOff(workflow, name) || NOT_HERE };
-    }).concat(cast);
+    });
   }
   /**
    * (0.6.203, captures 93 and 94) « Ajouter », the last piece of the plateau: a case with its « + », which opens
@@ -8358,16 +8330,11 @@ export function setupStudio({
    */
   let takePopup = null;
   /**
-   * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image (its tile, its
-   * menu), « Nouveau personnage », « Nouveau lieu » of « + » (no `record`): the Distribution beside the Prises, the
-   * sheet of the new one open (distribution.fromTake).
+   * (0.6.897) The sheet of the character or of the place an image is (one made of it, of `kind`, when it is none yet),
+   * drawn in the panel of the window of that image (`hooks.host`): the takes and the Distribution of its project read
+   * first. Resolves with the member, null when it could not be.
    */
-  function castFromTake(record, kind) {
-    montage.showSide('cast');
-    void distribution.fromTake(record, kind);
-  }
-  /** (0.6.843) The same, asked from the window of an image, the Archives or the Chat: the takes read first. */
-  async function castFromAfar(record, kind) {
+  async function castSheet(record, kind, hooks) {
     try {
       if (!info) await load();
       if (runsStale || runsFor !== where()) await refresh();
@@ -8375,7 +8342,18 @@ export function setupStudio({
       // Its takes unread, the gesture is made all the same.
     }
     if (project()) distribution.projectChanged();
-    castFromTake(record, kind);
+    if (distribution.members() === null) await distribution.load();
+    const known = Boolean(distribution.memberOfTake(record)),
+      member = await distribution.fromTake(record, kind);
+    if (!member) return null;
+    // (A new one: its name chosen, ready to be typed.)
+    distribution.openSheet(member.id, { ...hooks, focus: known ? '' : 'name' });
+    return member;
+  }
+  /** (0.6.897) Whose image a take is: { kind, name, role } (its reference, its sheet, another of its images), or null. */
+  function castMark(record) {
+    const found = distribution.memberOfTake(record);
+    return found ? { kind: found.member.kind, name: found.member.name, role: found.role } : null;
   }
   function takeMenu(record, anchor, focus = anchor) {
     closeTakeMenu();
@@ -8399,7 +8377,7 @@ export function setupStudio({
         ]) {
           const entry = button('glass-menu-item studio-take-cast', label, () => {
             closeTakeMenu();
-            castFromTake(record, kind);
+            castInWindow(record, record.outputIndex ?? 0, kind);
           });
           entry.setAttribute('role', 'menuitem');
           entry.dataset.tip = 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image';
@@ -12172,9 +12150,11 @@ export function setupStudio({
     // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
     // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
     turn: record => actFromAfar(record, 'reangle'),
-    // (0.6.843) « En faire un personnage », « En faire un lieu » of an image, asked from its window, the Archives or
-    // the Chat.
-    cast: (record, kind) => castFromAfar(record, kind),
+    // (0.6.897) The Distribution in the window of an image: whose image a take is, the sheet of that character or
+    // place drawn in the panel of the window, and that sheet let go.
+    castMark: record => castMark(record),
+    castSheet: (record, kind, hooks) => castSheet(record, kind, hooks),
+    castClose: () => distribution.closeSheet(),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

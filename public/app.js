@@ -6408,11 +6408,17 @@ const assetsUI = setupAssets({
     act: (record, index, id) => {
       $('original-dialog').close();
       if (id === 'turn') turnInStudio(record, index);
-      else if (CAST_KINDS[id]) castInStudio(record, index, CAST_KINDS[id]);
       else actOnTake(record, index, id);
     },
     held: kind => windowMakeHeld(kind),
     make: (kind, record, index, options) => makeFromWindow(kind, record, index, options),
+  },
+  // (0.6.897, Léo le 13/12) The Distribution in the window of an image: whose image a take is, and the sheet of that
+  // character or place in the panel of the window (studio.mjs, castSheet).
+  cast: {
+    mark: (record, index) => studioUI.castMark(indexed(record, index)),
+    open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),
+    close: () => studioUI.castClose(),
   },
 });
 // The library: every creation; a click shows it whole, its conversation opens it.
@@ -6445,7 +6451,7 @@ const libraryUI = setupLibrary({
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
   toBobine: records => void bobineFromArchives(records),
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image.
-  cast: (record, kind) => castInStudio(record, record.outputIndex ?? 0, kind),
+  cast: (record, kind) => castInWindow(record, record.outputIndex ?? 0, kind),
 });
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
@@ -6468,7 +6474,7 @@ $('original-dialog').addEventListener('close', () => {
  * « Changer la caméra » does (the take in hand, its button waits there); the others as before (runOutputAction).
  */
 function actOnOutput(record, index, action) {
-  if (CAST_KINDS[action]) return castInStudio(record, index, CAST_KINDS[action]);
+  if (CAST_KINDS[action]) return castInWindow(record, index, CAST_KINDS[action]);
   if (action !== 'upscale' && action !== 'interpolate') return runOutputAction(record, index, action);
   // (0.6.260) The Studio making a take: said where the button was pressed, and the page stays (it went to the
   // Studio, where nothing happened and nothing said why).
@@ -6537,23 +6543,28 @@ function turnInStudio(record, index) {
 }
 /** (0.6.843) What « Personnage » and « Lieu » of an image make of it in the Distribution of its project. */
 const CAST_KINDS = { person: 'character', place: 'place' };
+/** A take as its output `index` (the second image of a creation is a take of its own). */
+const indexed = (record, index) => (index > 0 && record.outputIndex !== index ? { ...record, outputIndex: index } : record);
 /**
  * (0.6.843, « Pas assez mis en valeur ») « En faire un personnage », « En faire un lieu » of an image, asked from its
- * window, its tile of the Archives or its card of the Chat: in the Studio of its conversation (opened first, as for
- * « Changer la caméra »), the Distribution of its project beside the Prises, the sheet of the new one open
- * (studioUI.cast).
+ * tile of the Studio or of the Archives, or its card of the Chat. (0.6.897, Léo le 13/12) Its window opens, the sheet
+ * of the character or of the place in its panel at the right; it was the Studio, the Distribution beside the Prises.
  */
-function castInStudio(record, index, kind) {
-  if (index > 0 && record.outputIndex !== index) record = { ...record, outputIndex: index };
-  const go = () =>
-    closeChat()
-      .then(() => revealStudio())
-      .then(() => studioUI.cast(record, kind));
-  if (!record.conversationId || record.conversationId === state.conversationId) return void go();
-  requestSettingsClose(async () => {
+function castInWindow(record, index, kind) {
+  void Promise.resolve(assetsUI.viewOutput(record, index)).then(() => assetsUI.castShown(kind));
+}
+/**
+ * (0.6.897) The sheet of the character or of the place an image is, for the window of that image. The Distribution is
+ * that of the project in hand: the conversation of a take of another project is opened first, behind the window.
+ */
+async function castSheet(record, kind, hooks) {
+  const item = (state.historyItems || []).find(entry => entry.id === record.conversationId),
+    elsewhere = item && record.conversationId !== state.conversationId && (item.projectId || 'inbox') !== (state.projectId || 'inbox');
+  if (elsewhere) {
     await loadConversation(record.conversationId);
-    if (state.conversationId === record.conversationId) await go();
-  });
+    if (state.conversationId !== record.conversationId) return null;
+  }
+  return studioUI.castSheet(record, kind, hooks);
 }
 /** (0.6.612) Whether the chat model sees images: its projector of vision, or its connection (remote-llm-ui.mjs). */
 const seesImages = () =>
@@ -6694,6 +6705,7 @@ const studioUI = setupStudio({
   dictation: state.dictation,
   assets: assetsUI,
   viewOutput: (record, index) => assetsUI.viewOutput(record, index),
+  castInWindow: (record, index, kind) => castInWindow(record, index, kind),
   waitForModel: (...args) => waitForModel(...args),
   // A chat answer in progress keeps the model: the Studio waits for it.
   gpuBlocked: () => Boolean(state.status.toolJob?.blocked),

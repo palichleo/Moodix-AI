@@ -213,8 +213,9 @@ async function castPage(t, { members = [], timers } = {}) {
     ...(timers ? { timers } : {}),
   });
   await ui.load();
-  const panel = ui.body();
-  document.body.append(panel);
+  // (0.6.897) No panel any more: a sheet out of the window of an image is laid against what opens it (a tile).
+  const anchor = new Element(document, 'button', 'montage-cast-orphan');
+  document.body.append(anchor);
   const settle = async () => {
     // (The server writes its file: a moment, then what follows it.)
     for (let n = 0; n < 8; n++) await new Promise(resolve => setTimeout(resolve, 15));
@@ -225,26 +226,15 @@ async function castPage(t, { members = [], timers } = {}) {
     for (let n = 0; n < 200 && (await read()).length !== count; n++)
       await new Promise(resolve => setTimeout(resolve, 15));
   };
-  return { ui, server, panel, page, document, notices, observers, settle, read, written };
+  return { ui, server, anchor, page, document, notices, observers, settle, read, written };
 }
-
-test('(relecture F1) a double click on « + » of the Personnages makes one character, without a refusal', async t => {
-  const { panel, notices, settle, read, written } = await castPage(t, { members: [{ name: 'Mia' }] });
-  const add = panel.querySelector('.cast-section .cast-add');
-  add.click();
-  add.click();
-  await written(2);
-  await settle();
-  assert.deepEqual(notices, []);
-  assert.deepEqual((await read()).map(member => member.name), ['Mia', 'Personnage 1']);
-});
 
 test('(relecture F2) « Retirer » needs two clicks apart: a double click does not take a member out', async t => {
   const waiting = [];
   const timers = { set: work => (waiting.push(work), waiting.length), clear: () => {} };
   const members = [{ name: 'Mia' }, { name: 'Léon' }],
-    { ui, panel, document, settle, read, written } = await castPage(t, { members, timers });
-  ui.openSheet((await read())[1].id);
+    { ui, anchor, document, settle, read, written } = await castPage(t, { members, timers });
+  ui.openSheet((await read())[1].id, { anchor });
   const trash = () => document.body.querySelector('.cast-sheet .cast-sheet-remove');
   trash().click();
   trash().click();
@@ -255,26 +245,11 @@ test('(relecture F2) « Retirer » needs two clicks apart: a double click does n
   trash().click();
   await written(1);
   assert.deepEqual((await read()).map(member => member.name), ['Mia']);
-  assert.ok(panel);
-});
-
-test('(relecture F3) a sheet opened by « + » and closed empty by Échap gives the focus back to « + »', async t => {
-  const { panel, document, settle, read } = await castPage(t, { members: [{ name: 'Mia' }] });
-  panel.querySelector('.cast-section .cast-add').click();
-  await settle();
-  assert.ok(document.body.querySelector('.cast-sheet'), 'its sheet is open');
-  const close = document.body.querySelectorAll('.cast-sheet .cast-sheet-tool').find(item => item.title === 'Fermer');
-  close.click();
-  await settle();
-  assert.deepEqual((await read()).map(member => member.name), ['Mia'], 'the empty character is not kept');
-  const focused = document.activeElement;
-  assert.ok(focused?.isConnected, 'the focus is on the page');
-  assert.ok(focused.classList.contains('cast-add'), 'on « + » of its section');
 });
 
 test('(relecture F4) the sheet stays inside the window when what it shows grows after it is placed', async t => {
-  const { ui, document, observers, read } = await castPage(t, { members: [{ name: 'Mia' }] });
-  ui.openSheet((await read())[0].id);
+  const { ui, anchor, document, observers, read } = await castPage(t, { members: [{ name: 'Mia' }] });
+  ui.openSheet((await read())[0].id, { anchor });
   const pane = document.body.querySelector('.cast-sheet');
   pane.box = { width: 330, height: 400 };
   // (Its voice read a moment later: « Télécharger », its line taller.)

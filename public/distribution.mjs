@@ -1,11 +1,15 @@
 /**
- * (0.6.690) Le panneau « Distribution » de la colonne de droite du Studio, à côté de « Prises » (maquette du 05/12,
- * D1, D2, D4, D5) : les personnages et les lieux du projet, en cartes ; la fiche d'une carte ; le choix d'une image
- * parmi les prises du projet. Les données sont celles du serveur (lib/distribution.mjs), leur forme et ce qu'une prise
+ * (0.6.690) La Distribution d'un projet : ses personnages et ses lieux, la fiche de chacun, le choix d'une image parmi
+ * les prises du projet. Les données sont celles du serveur (lib/distribution.mjs), leur forme et ce qu'une prise
  * contient sont dans public/distribution-model.mjs.
  *
- * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `count()`, `carried()` (la carte
- * qu'on glisse), `body()` (le panneau), `fromTake(record, kind)` (« En faire un personnage », « En faire un lieu »).
+ * (0.6.897, Léo le 13/12) Plus d'onglet ni de cartes : un membre se voit sur la tuile de son image, parmi les prises
+ * (un voile et un pictogramme, montage.mjs), et sa fiche est le panneau de droite de la fenêtre de cette image
+ * (media-window.mjs), ouverte par « Personnage » ou « Lieu ».
+ *
+ * Ce que le reste de la page en lit : `members()` (null tant qu'ils ne sont pas lus), `memberOfTake(record)` (le
+ * membre dont une prise est l'image), `orphans()` (ceux qu'aucune prise ne montre), `fromTake(record, kind)` (« En
+ * faire un personnage », « En faire un lieu »), `openSheet(id, …)` et `closeSheet()`.
  */
 import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, isSheet, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
@@ -16,10 +20,6 @@ const isPicture = record => Boolean(record) && (record.mediaType ?? 'image') ===
 const SAVE_DELAY = 600;
 // (0.6.741) Le temps d'un double clic : « Retirer ? » n'est confirmé qu'au-delà.
 const CONFIRM_DELAY = 400;
-const SECTIONS = [
-  ['character', 'Personnages', 'Ajouter un personnage'],
-  ['place', 'Lieux', 'Ajouter un lieu'],
-];
 
 export function setupDistribution({
   api,
@@ -61,8 +61,8 @@ export function setupDistribution({
   let members = null,
     readFor = null,
     reading = null,
-    carried = null,
-    // La fiche ouverte : { id, anchor, window, focus } ; le choix d'une image : { menu, anchor, done }.
+    // La fiche ouverte : { id, pane, host, anchor, show, shown, closed } (openSheet) ; le choix d'une image :
+    // { menu, anchor, done }.
     sheet = null,
     chooser = null,
     // Les changements d'une fiche, gardés un moment après le dernier ; les erreurs du serveur, par membre.
@@ -70,18 +70,12 @@ export function setupDistribution({
     // moment où il le sera. Deux enregistrements qui se croisent ne perdent rien : le plus récent part toujours.)
     local = new Map(),
     saving = new Map(),
-    errors = new Map(),
-    // Le panneau tel que dessiné la dernière fois : redessiné en place quand la Distribution change.
-    shown = null;
-  // (0.6.695) Les membres dont une image est en train d'être faite (id → ce qui se fait) ; ceux créés vides par
-  // « Personnage » ou « Lieu » (id → leur premier nom), retirés si la fiche se ferme sans qu'on y ait rien mis ; la
-  // fiche où l'on décrit le membre.
+    errors = new Map();
+  // (0.6.695) Les membres dont une image est en train d'être faite (id → ce qui se fait) ; (0.6.741) les noms demandés
+  // au serveur et pas encore gardés ; la fiche où l'on décrit le membre.
   const making = new Map(),
-    fresh = new Map(),
-    // (0.6.741) Les noms demandés au serveur et pas encore gardés ; un membre sans image en train d'être ajouté.
     claimed = new Set();
-  let describing = null,
-    adding = false;
+  let describing = null;
 
   const button = (className, text, onclick, glyph, tip = '') => {
     const control = node('button', className);
@@ -207,38 +201,39 @@ export function setupDistribution({
     }
   }
   /**
-   * Un personnage ou un lieu fait d'une prise du projet (le menu d'une prise, une prise glissée, le « + » d'une
-   * section) ; sans prise, sans image. Sa fiche s'ouvre, son nom choisi pour être tapé.
+   * Un personnage ou un lieu fait d'une image du projet (« En faire un personnage » sur sa tuile, « Personnage » ou
+   * « Lieu » dans sa fenêtre) : gardé tout de suite et rendu, sa fiche est le panneau de la fenêtre de l'image. Une image
+   * qui est déjà celle d'un membre rend ce membre. (0.6.897) Toujours d'une image : plus de membre créé vide.
    */
   async function fromTake(record, kind = 'character') {
-    // (0.6.741, relecture) Un double clic sur « + » : un seul membre (le second clic demandait le même
-    // « Personnage 1 », refusé par le serveur, et le disait).
-    if (!record && adding) return;
-    if (!record) adding = true;
-    try {
-      await made(record, kind);
-    } finally {
-      if (!record) adding = false;
-    }
-  }
-  async function made(record, kind) {
     if (members === null) await load();
+    const known = memberOfTake(record);
+    if (known) return known.member;
     if ((members ?? []).length >= CAST_LIMITS.members)
       return void notice(`La distribution d’un projet prend ${CAST_LIMITS.members} personnages et lieux au plus.`);
-    if (record && !isPicture(record)) return void notice('Seule une image peut faire un personnage ou un lieu.');
-    // (0.6.741) Deux images glissées coup sur coup : deux noms libres, pas deux fois le même.
+    if (!isPicture(record)) return void notice('Seule une image peut faire un personnage ou un lieu.');
+    // (0.6.741) Deux images coup sur coup : deux noms libres, pas deux fois le même.
     const name = freeName(kind);
     claimed.add(folded(name));
-    const kept = await save({ kind, name, ...(record ? { pictures: [sourceOf(record)] } : {}) }).finally(() =>
-      claimed.delete(folded(name)),
-    );
-    if (!kept) return;
-    if (!record) fresh.set(kept.id, kept.name);
+    const kept = await save({ kind, name, pictures: [sourceOf(record)] }).finally(() => claimed.delete(folded(name)));
+    if (!kept) return null;
     redraw();
     changed();
-    page?.requestAnimationFrame?.(() => openSheet(kept.id, { focus: 'name' })) ?? openSheet(kept.id, { focus: 'name' });
+    return kept;
   }
-  /** Une image ajoutée aux images d'un membre (une prise glissée sur sa carte, sur sa fiche, ou choisie). */
+  /** (0.6.897) Le membre dont `record` est une image, et ce qu'elle est pour lui : sa référence, sa planche, une autre. */
+  function memberOfTake(record) {
+    if (!record) return null;
+    const source = sourceOf(record);
+    for (const member of members ?? []) {
+      const at = member.pictures.findIndex(picture => sameTake(picture, source));
+      if (at >= 0) return { member, role: isSheet(record) ? 'sheet' : at === 0 ? 'reference' : 'picture' };
+    }
+    return null;
+  }
+  /** (0.6.897) Les membres qu'aucune prise du projet ne montre (sans image, ou la leur partie) : une tuile à eux. */
+  const orphans = () => (members ?? []).filter(member => !member.pictures.some(picture => recordOf(picture)));
+  /** Une image ajoutée aux images d'un membre (une prise glissée sur sa fiche, ou choisie). */
   async function withPicture(given, record) {
     const member = draftOf(given?.id);
     if (!member) return;
@@ -258,22 +253,11 @@ export function setupDistribution({
     return kept;
   }
 
-  // Le panneau -------------------------------------------------------------------------------------------------------
-  /** Le panneau de la colonne : Personnages puis Lieux, ou la phrase d'une Distribution vide. Redessiné en place. */
-  function body() {
-    if (members === null && !reading) void load();
-    const box = node('div', 'cast-body');
-    box.setAttribute('role', 'region');
-    box.setAttribute('aria-label', 'Personnages et lieux du projet');
-    fill(box);
-    shown = box;
-    return box;
-  }
+  // (0.6.897) Plus de panneau : la Distribution se lit sur les prises (un voile et un pictogramme sur l'image d'un
+  // membre, montage.mjs) et se règle dans la fenêtre de cette image.
+  /** La Distribution a changé : la fiche ouverte suit (les Prises sont redessinées par `changed`). */
   function redraw() {
     if (sheet) refreshSheet();
-    if (!shown?.isConnected) return;
-    fill(shown);
-    if (sheet) placeSheet();
   }
   /**
    * (0.6.695) « Ses prises » et les actions de la fiche ouverte refaites d'après le membre et la bobine d'aujourd'hui (un
@@ -290,42 +274,6 @@ export function setupDistribution({
     if (had && actions) had.replaceWith(actions);
     else if (had) had.remove();
     else if (actions) pane.querySelector('.cast-sheet-uses')?.before?.(actions);
-  }
-  function fill(box) {
-    box.replaceChildren();
-    if (members === null) return void box.append(node('p', 'cast-none', 'Lecture de la distribution…'));
-    if (!members.length) return void box.append(emptyBox());
-    const counts = uses();
-    for (const [kind, title, add] of SECTIONS) {
-      const section = node('section', 'cast-section'),
-        head = node('div', 'cast-section-head'),
-        grid = node('div', 'cast-grid' + (kind === 'place' ? ' is-places' : '')),
-        own = members.filter(member => member.kind === kind);
-      section.dataset.kind = kind;
-      head.append(node('h3', 'cast-section-name', title), button('cast-add', '', () => void fromTake(null, kind), 'plus', add + ' : sa fiche s’ouvre'));
-      for (const member of own) grid.append(cardOf(member, counts.get(member.id) ?? 0));
-      if (!own.length) grid.append(node('p', 'cast-none', kind === 'place' ? 'Aucun lieu.' : 'Aucun personnage.'));
-      section.append(head, grid);
-      takesDrops(section, record => fromTake(record, kind));
-      box.append(section);
-    }
-  }
-  /** (D5) Une Distribution vide : une phrase dans un cadre en pointillés, où une image se glisse. */
-  function emptyBox() {
-    const box = node('div', 'cast-empty'),
-      said = node('p', 'cast-empty-words'),
-      row = node('div', 'cast-empty-actions');
-    said.append(
-      node('b', '', 'Glissez une image ici'),
-      node('span', '', ' pour en faire un personnage ou un lieu, ou faites un clic droit sur une prise. Son nom, écrit dans le texte d’une prise à créer, y joint son image.'),
-    );
-    row.append(
-      button('cast-empty-add', 'Personnage', () => void fromTake(null, 'character'), 'plus', 'Un personnage : sa fiche s’ouvre, son image vient d’une prise, de l’ordinateur ou d’une description'),
-      button('cast-empty-add', 'Lieu', () => void fromTake(null, 'place'), 'plus', 'Un lieu : sa fiche s’ouvre, son image vient d’une prise, de l’ordinateur ou d’une description'),
-    );
-    box.append(icon('person'), said, row);
-    takesDrops(box, record => fromTake(record, 'character'));
-    return box;
   }
   /** Une prise des Prises glissée sur `target` : `take(record)`, une image seulement. */
   function takesDrops(target, take) {
@@ -349,71 +297,35 @@ export function setupDistribution({
       void take(record);
     };
   }
-  /** (D1) La carte d'un membre : son image, son nom, en coin le nombre de prises de la bobine où il figure. */
-  function cardOf(member, count) {
-    const cell = node('span', 'cast-cell'),
-      card = node('button', 'cast-card' + (sheet?.id === member.id ? ' is-open' : '')),
-      kind = KIND_WORDS[member.kind].toLowerCase();
-    card.type = 'button';
-    card.dataset.id = member.id;
-    card.append(pictureEl(referenceOf(member), 'cast-card-picture'), node('span', 'cast-card-name', member.name));
-    if (count) card.append(node('span', 'cast-card-count', String(count)));
-    const said = `${member.name}, ${kind}` + (count ? `, dans ${count} prise${count > 1 ? 's' : ''} de la bobine` : '');
-    card.setAttribute('aria-label', said);
-    card.title = `${member.name} : cliquez pour ouvrir sa fiche, glissez-le sur une prise à créer`;
-    card.setAttribute('aria-haspopup', 'dialog');
-    card.setAttribute('aria-expanded', String(sheet?.id === member.id));
-    card.onclick = () => (sheet?.id === member.id ? closeSheet({ refocus: true }) : openSheet(member.id));
-    card.draggable = true;
-    card.ondragstart = event => {
-      carried = member;
-      event.dataTransfer?.setData?.('text/plain', member.name);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
-      card.classList?.add?.('is-carried');
-      page?.document?.documentElement?.classList?.add?.('is-carrying-cast');
-    };
-    card.ondragend = () => {
-      carried = null;
-      card.classList?.remove?.('is-carried');
-      page?.document?.documentElement?.classList?.remove?.('is-carrying-cast');
-    };
-    // Une prise glissée sur la carte : une image de plus pour lui.
-    takesDrops(card, record => withPicture(member, record));
-    cell.append(card);
-    // (0.6.843, « Pas assez mis en valeur ») Un personnage sans planche : « Planche » sur sa carte, le geste de sa
-    // fiche ; grisé avec sa raison quand elle ne peut pas être faite.
-    if (member.kind !== 'place' && !hasSheet(member)) {
-      const plate = sheetOf(member),
-        make = button('cast-card-sheet' + (plate.why ? ' is-off' : ''), 'Planche', plate.run, 'grid');
-      make.title = plate.tip;
-      if (plate.why) make.setAttribute('aria-disabled', 'true');
-      cell.append(make);
-    }
-    return cell;
-  }
 
   // La fiche ---------------------------------------------------------------------------------------------------------
-  const cardEl = id => shown?.querySelector?.(`.cast-card[data-id="${id}"]`) ?? null;
   /**
-   * (D2) La fiche d'un membre : une fenêtre de verre à gauche de sa carte. Son image de référence, Nom, Toujours,
-   * Autres mots, ses autres images (celle cerclée est la référence), le nombre de prises où il est ; Retirer et Fermer.
+   * (D2) La fiche d'un membre : Nom, Toujours, Autres mots, sa voix, ses images (celle cerclée est la référence), sa
+   * planche, les prises où il figure ; Retirer et Fermer. (0.6.897, Léo le 13/12) Elle est le panneau de droite de la
+   * fenêtre de son image (`host`, media-window.mjs) : à gauche l'image en grand, à droite ses réglages. `show(record)`
+   * y montre une autre de ses images, `shown()` dit celle qui y est, `closed()` rend le panneau à la prise. Sans
+   * `host` (un membre resté sans image) : une fenêtre posée contre `anchor`.
    */
-  function openSheet(id, { focus = '' } = {}) {
+  function openSheet(id, { focus = '', host = null, anchor = null, show = null, shown = null, closed = null } = {}) {
     const member = (members ?? []).find(item => item.id === id);
-    if (!member) return;
+    if (!member) return false;
     closeSheet();
     closeChooser();
-    const pane = node('div', 'cast-sheet');
-    pane.setAttribute('role', 'dialog');
+    const pane = node('div', 'cast-sheet' + (host ? ' is-hosted' : ''));
+    pane.setAttribute('role', host ? 'group' : 'dialog');
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
-    sheet = { id, pane };
-    // (Dans la page d'abord : un champ hors de la page ne prend pas la main.)
-    (shown?.ownerDocument?.body ?? page?.document?.body)?.append(pane);
+    sheet = { id, pane, host, anchor, show, shown, closed };
+    // (Dans la page et montrée d'abord : un champ hors de la page, ou caché, ne prend pas la main.)
+    if (host) {
+      host.hidden = false;
+      host.replaceChildren(pane);
+    } else (anchor?.ownerDocument?.body ?? page?.document?.body)?.append(pane);
     drawSheet(member, focus);
+    if (host) return true;
     placeSheet();
     page?.addEventListener?.('pointerdown', outside, true);
     page?.addEventListener?.('keydown', keys, true);
-    // (0.6.695) La fenêtre redimensionnée : la fiche reste contre sa carte.
+    // (0.6.695) La fenêtre redimensionnée : la fiche reste contre ce qui l'a ouverte.
     page?.addEventListener?.('resize', placeSheet);
     // (0.6.741, relecture) Et quand elle grandit après avoir été placée (sa ligne « Voix » lue un moment plus tard,
     // « La décrire », une erreur) : en 675 px de haut, son bas sortait de la fenêtre.
@@ -421,28 +333,18 @@ export function setupDistribution({
       sheet.watch = new page.ResizeObserver(() => placeSheet());
       sheet.watch.observe(pane);
     }
-    redrawCards();
+    return true;
   }
   function placeSheet() {
-    if (!sheet) return;
-    const anchor = cardEl(sheet.id) ?? shown;
-    if (anchor?.isConnected) openPopup(sheet.pane, anchor, { beside: anchor, view: page });
+    if (!sheet || sheet.host) return;
+    if (sheet.anchor?.isConnected) openPopup(sheet.pane, sheet.anchor, { beside: sheet.anchor, view: page });
   }
   function closeSheet({ refocus = false } = {}) {
     if (!sheet) return;
-    const { id, pane } = sheet;
+    const { id, pane, host, anchor, closed } = sheet;
     sheet.watch?.disconnect?.();
-    // (0.6.695) Un membre créé vide, laissé tel quel (ni image, ni ligne, ni autre nom, pas d'image en train d'être faite) :
-    // il n'est pas gardé.
-    const left = draftOf(id),
-      unused = fresh.has(id) && left && !making.has(id) && !left.pictures.length && !left.always && !left.aliases.length && left.name === fresh.get(id);
     if (describing === id) describing = null;
-    if (unused) {
-      fresh.delete(id);
-      local.delete(id);
-      if (saving.has(id)) timers.clear(saving.get(id));
-      saving.delete(id);
-    } else if (saving.has(id)) void flush(id);
+    if (saving.has(id)) void flush(id);
     // (Un nom refusé, déjà pris : la Distribution est relue telle que le serveur la garde.)
     else if (errors.delete(id)) {
       local.delete(id);
@@ -451,51 +353,35 @@ export function setupDistribution({
     }
     sheet = null;
     closeChooser();
-    closePopup(pane);
+    if (!host) closePopup(pane);
     pane.remove?.();
     page?.removeEventListener?.('pointerdown', outside, true);
     page?.removeEventListener?.('keydown', keys, true);
     page?.removeEventListener?.('resize', placeSheet);
-    redrawCards();
-    // (0.6.741, relecture) Sa carte n'existe plus : le focus revient au « + » de sa section (il restait sur la page).
-    if (unused) return void remove(left).then(() => refocus && focusAdd(left.kind));
-    if (refocus) cardEl(id)?.focus?.();
+    closed?.();
+    if (refocus) anchor?.focus?.();
   }
-  /** Le « + » d'où vient un membre de ce genre : celui de sa section, ou celui de la Distribution vide. */
-  function focusAdd(kind) {
-    const add =
-      shown?.querySelector?.(`.cast-section[data-kind="${kind}"] .cast-add`) ??
-      shown?.querySelectorAll?.('.cast-empty-add')?.[kind === 'place' ? 1 : 0];
-    add?.focus?.();
-  }
+  // (Posée contre une tuile seulement : dans la fenêtre d'une image, c'est la fenêtre qui se ferme.)
   const outside = event => {
-    if (!sheet) return;
+    if (!sheet || sheet.host) return;
     const target = event.target;
-    if (sheet.pane.contains?.(target) || chooser?.menu?.contains?.(target) || cardEl(sheet.id)?.contains?.(target)) return;
+    if (sheet.pane.contains?.(target) || chooser?.menu?.contains?.(target) || sheet.anchor?.contains?.(target)) return;
     closeSheet();
   };
   const keys = event => {
-    if (event.key !== 'Escape' || !sheet) return;
+    if (event.key !== 'Escape' || !sheet || sheet.host) return;
     if (chooser) return;
     event.preventDefault?.();
     event.stopPropagation?.();
     closeSheet({ refocus: true });
   };
-  /** Les cartes disent laquelle a sa fiche ouverte, sans être redessinées. */
-  function redrawCards() {
-    for (const card of shown?.querySelectorAll?.('.cast-card') ?? []) {
-      const open = card.dataset.id === sheet?.id;
-      card.classList.toggle('is-open', open);
-      card.setAttribute('aria-expanded', String(open));
-    }
-  }
   /** Le membre tel que la fiche le montre : celui qui attend d'être gardé, sinon celui du serveur. */
   const draftOf = id => local.get(id) ?? (members ?? []).find(item => item.id === id);
   function edit(id, change) {
     const member = draftOf(id);
     if (!member) return null;
     const next = { ...member, ...change };
-    // Montré tout de suite (sa carte, son nom), gardé un moment plus tard.
+    // Montré tout de suite, gardé un moment plus tard.
     local.set(id, next);
     members = members.map(item => (item.id === id ? next : item));
     saveSoon(id);
@@ -546,7 +432,7 @@ export function setupDistribution({
       }
       void remove(member);
     }, 'trash', 'Retirer de la distribution');
-    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', 'Fermer');
+    const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', sheet.host ? 'Revenir aux détails de la prise' : 'Fermer');
     top.append(kinds, trash, close);
 
     const main = node('div', 'cast-sheet-main'),
@@ -558,12 +444,7 @@ export function setupDistribution({
         return box;
       };
     const name = Object.assign(node('input', 'cast-field-input'), { value: member.name, maxLength: CAST_LIMITS.name, spellcheck: false, autocomplete: 'off' });
-    name.oninput = () => {
-      const next = edit(member.id, { name: name.value });
-      if (!next) return;
-      const card = cardEl(member.id)?.querySelector?.('.cast-card-name');
-      if (card) card.textContent = name.value;
-    };
+    name.oninput = () => void edit(member.id, { name: name.value });
     name.onblur = () => void flush(member.id).then(() => redraw());
     const always = Object.assign(node('textarea', 'cast-field-input cast-field-always'), { value: member.always, maxLength: CAST_LIMITS.always, rows: 3 });
     always.placeholder = member.kind === 'place' ? 'white lighthouse on black rocks, stormy sea' : 'young woman, long brown hair, red raincoat';
@@ -591,19 +472,30 @@ export function setupDistribution({
       const choose = voice => edit(member.id, { voice }) && void flush(member.id);
       fields.append(voiceLine({ api, node, notice, member, choose, conversation, project, taken }));
     }
-    // (0.6.695) Sans image : à sa place, les trois chemins qui lui en donnent une.
-    const big = referenceOf(member) ? pictureEl(referenceOf(member), 'cast-sheet-picture') : waysOf(member);
-    main.append(big, fields);
+    // (0.6.695) Sans image : à sa place, les trois chemins qui lui en donnent une. (0.6.897) Dans la fenêtre de son
+    // image, celle-ci est en grand à gauche : pas une seconde fois ici.
+    const big = !referenceOf(member) ? waysOf(member) : sheet.host ? null : pictureEl(referenceOf(member), 'cast-sheet-picture');
+    main.append(...(big ? [big] : []), fields);
 
     const strip = node('div', 'cast-sheet-strip');
     strip.setAttribute('aria-label', 'Ses images');
+    // (0.6.897) Dans la fenêtre d'une image : un clic montre cette image en grand (sa photo de départ, sa planche : l'une
+    // à côté de l'autre ici, l'une ou l'autre à gauche) ; celle qui y est se voit, « Prendre pour référence » est dans
+    // ses actions. Posée contre une tuile : un clic en fait la référence, comme avant.
+    const seen = sheet.host ? sheet.shown?.() : null,
+      seenAt = seen ? member.pictures.findIndex(picture => sameTake(picture, sourceOf(seen))) : -1;
     member.pictures.forEach((picture, at) => {
-      const item = node('span', 'cast-sheet-thumb' + (at === 0 ? ' is-reference' : '')),
+      const record = recordOf(picture),
+        plate = isSheet(record),
+        what = plate ? 'Sa planche' : at === 0 ? 'Image de référence : celle que reçoivent les prises' : 'Une autre de ses images',
+        item = node('span', 'cast-sheet-thumb' + (at === 0 ? ' is-reference' : '') + (at === seenAt ? ' is-shown' : '') + (plate ? ' is-sheet' : '')),
         pick = button('cast-sheet-thumb-pick', '', async () => {
+          if (sheet?.host) return void (at !== seenAt && record && sheet.show?.(record));
           if (at === 0) return;
           await pictured(member.id, [picture, ...member.pictures.filter((_, index) => index !== at)]);
-        }, '', at === 0 ? 'Image de référence : celle que reçoivent les prises' : 'En faire l’image de référence');
+        }, '', sheet.host ? (at === seenAt ? what : what + ' : la voir en grand') : at === 0 ? what : 'En faire l’image de référence');
       pick.append(pictureEl(picture));
+      if (plate) pick.append(node('span', 'cast-sheet-thumb-mark', 'Planche'));
       const drop = button('cast-sheet-thumb-remove', '', async () => {
         await pictured(member.id, member.pictures.filter((_, index) => index !== at));
       }, 'close', 'Retirer cette image');
@@ -709,7 +601,7 @@ export function setupDistribution({
     input.click();
   }
   /** Une image faite par le Studio (décrite, ou sa planche) : ajoutée à ses images, sans remplacer sa référence. */
-  async function makePicture(id, wanted, word) {
+  async function makePicture(id, wanted, word, again = false) {
     if (!create) return void notice('La création d’images n’est pas disponible ici.');
     const held = busyWith();
     if (held) return void notice(held);
@@ -723,19 +615,22 @@ export function setupDistribution({
       if (error?.message) notice(error.message);
     }
     making.delete(id);
-    fresh.delete(id);
-    if (record && draftOf(id)) await withPicture({ id }, record);
+    // (0.6.897) « Refaire sa planche » : la nouvelle prend la place de l'ancienne parmi ses images (l'ancienne reste une
+    // prise du projet).
+    const member = record ? draftOf(id) : null;
+    if (member && again) await pictured(id, [...member.pictures.filter(picture => !isSheet(recordOf(picture))), sourceOf(record)]);
+    else if (member) await withPicture({ id }, record);
     else if (sheet?.id === id) drawSheet(draftOf(id));
     redraw();
   }
   /**
    * Sous ses images : « Planche » pour un personnage (quatre vues en pied par Qwen-Image-Edit, grisé avec sa raison),
-   * « Dans la prise réglée » quand une prise à créer est réglée à gauche (l'équivalent au clic de glisser sa carte).
+   * « Dans la prise réglée » quand une prise à créer est réglée à gauche.
    */
   /** (0.6.843) Un personnage a sa planche : une de ses images est une prise du projet faite par « Planche ». */
   const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));
   /**
-   * (0.6.843) La planche d'un personnage, pour sa fiche et pour sa carte : pourquoi elle ne peut pas être faite
+   * (0.6.843) La planche d'un personnage, pour sa fiche : pourquoi elle ne peut pas être faite
    * maintenant (`why`, '' sinon), ce que dit sa bulle (`tip`) et son geste (`run`).
    */
   function sheetOf(member) {
@@ -761,7 +656,7 @@ export function setupDistribution({
             tool: tool.id,
             source: inputOf(recordOf(reference)),
           }),
-        }, 'Création de sa planche…');
+        }, hasSheet(member) ? 'Nouvelle planche…' : 'Création de sa planche…', hasSheet(member));
       },
     };
   }
@@ -774,10 +669,20 @@ export function setupDistribution({
       const plate = sheetOf(member),
         first = !hasSheet(member),
         named = 'cast-sheet-action' + (first ? ' is-main' : '') + (plate.why ? ' is-off' : ''),
-        sheetButton = button(named, first ? 'Faire sa planche' : 'Planche', plate.run, 'grid');
+        sheetButton = button(named, first ? 'Faire sa planche' : 'Refaire sa planche', plate.run, 'grid');
       sheetButton.title = plate.tip;
       if (plate.why) sheetButton.setAttribute('aria-disabled', 'true');
       row.append(sheetButton);
+    }
+    // (0.6.897) L'image montrée en grand dans la fenêtre, quand elle n'est pas sa référence : « Prendre pour référence ».
+    const shownNow = sheet?.host ? sheet.shown?.() : null,
+      shownAt = shownNow ? member.pictures.findIndex(picture => sameTake(picture, sourceOf(shownNow))) : -1;
+    if (shownAt > 0 && !isSheet(shownNow)) {
+      const lead = button('cast-sheet-action', 'Prendre pour référence', () =>
+        void pictured(member.id, [member.pictures[shownAt], ...member.pictures.filter((_, index) => index !== shownAt)]),
+      );
+      lead.title = 'En faire son image de référence : celle que reçoivent les prises où il figure';
+      row.append(lead);
     }
     if (here) {
       const inside = plans(member.id).some(plan => plan.id === here),
@@ -786,7 +691,7 @@ export function setupDistribution({
           castInto(here, member.id);
           if (sheet?.id === member.id) drawSheet(draftOf(member.id));
         }, 'plus');
-      put.title = inside ? `${member.name} est déjà dans la prise réglée à gauche` : `Le mettre dans la prise réglée à gauche (comme glisser sa carte sur elle)`;
+      put.title = inside ? `${member.name} est déjà dans la prise réglée à gauche` : `Le mettre dans la prise réglée à gauche`;
       if (inside) put.setAttribute('aria-disabled', 'true');
       row.append(put);
     }
@@ -848,7 +753,8 @@ export function setupDistribution({
         button('cast-chooser-blank', 'Une image de l’ordinateur…', () => pickFile(more), 'folder'),
         button('cast-chooser-blank', 'La décrire…', () => describe(more), 'wand'),
       );
-    (page?.document?.body ?? shown?.ownerDocument?.body)?.append(menu);
+    // (0.6.897) Dans la fenêtre d'une image (une fenêtre modale : ce qui est hors d'elle ne répond pas) : dans celle-ci.
+    (anchor?.closest?.('dialog') ?? page?.document?.body)?.append(menu);
     chooser = { menu, anchor };
     openPopup(menu, anchor, { view: page, align: 'end' });
     page?.addEventListener?.('pointerdown', chooserOutside, true);
@@ -936,14 +842,14 @@ export function setupDistribution({
     load,
     projectChanged,
     members: () => members,
-    count: () => members?.length ?? 0,
-    carried: () => carried,
-    body,
-    tools: () => [],
+    memberOfTake,
+    orphans,
     redraw,
     fromTake,
     openSheet,
     closeSheet,
+    /** Le membre dont la fiche est ouverte (son id), ou null. */
+    sheetOf: () => sheet?.id ?? null,
     /** Ce qui reste à garder l'est maintenant (la page quittée, un autre projet). */
     flush: () => Promise.all([...local.keys()].map(flush)),
   };

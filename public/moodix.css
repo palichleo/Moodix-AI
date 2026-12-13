@@ -17936,18 +17936,12 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   }
 }
 
-.montage-label,
 .montage-track-name {
   font: 500 10.5px/1 var(--font-ui);
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--muted);
   white-space: nowrap;
-}
-.montage-count {
-  /* (0.6.200, check of 21/11, overload, point G) Never under 12 px: it was 11.5. */
-  font: 400 12px/1 var(--font-ui);
-  color: var(--muted);
 }
 .montage-filters {
   display: flex;
@@ -18655,21 +18649,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   gap: 10px;
   height: 46px;
   padding: 0 4px;
-}
-#bobine-view .bobine-panel-name {
-  margin: 0;
-  font: 500 10.5px/1 var(--font-ui);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-/* (0.6.457) 10,5 px, comme les étiquettes (la règle du 16/11 : rien sous 12 px, sauf elles, espacées, en capitales). */
-#bobine-view .bobine-panel-count {
-  font: 400 10.5px/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-4);
 }
 #bobine-view .bobine-panel-tools {
   display: flex;
@@ -28718,4 +28697,132 @@ body:not([data-view='studio']) #top .bobine-fil {
 .workspace #library-view .library-when {
   background: var(--scope-ground);
   box-shadow: none;
+}
+
+/* ═════════ (0.6.897, Léo le 13/12) La Distribution : sur les prises, et dans la fenêtre d'une image. ═════════ */
+
+/* L'image d'un personnage ou d'un lieu, parmi les prises : un voile, et en son milieu ce qu'elle est (un personnage, un
+   lieu, la planche d'un personnage), comme le cube d'un objet 3D. */
+#bobine-view .library-tile[data-cast] .library-pick > :is(img, video) {
+  opacity: 0.5;
+}
+#bobine-view .library-tile[data-cast]:is(:hover, :focus-within) .library-pick > :is(img, video) {
+  opacity: 0.72;
+}
+/* Un personnage ou un lieu qu'aucune prise ne montre : une tuile à lui, vide, son pictogramme et son nom. */
+#bobine-view .montage-cast-orphan {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  padding: 8px;
+  border: 1px dashed var(--scope-dash);
+  background: var(--scope-field);
+  color: var(--text-2);
+  font: 400 12.5px/1.2 var(--font-ui);
+  cursor: pointer;
+}
+#bobine-view .montage-cast-orphan:is(:hover, :focus-visible, [aria-expanded='true']) {
+  border-color: var(--scope-dash-lit);
+  background: var(--scope-take);
+  color: var(--ivory);
+}
+#bobine-view .montage-cast-orphan svg {
+  width: 18px;
+  height: 18px;
+}
+#bobine-view .montage-cast-orphan span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* « Personnage » ou « Lieu » pressé, dans la barre d'une image : la touche pleine, ses réglages sont à droite. */
+#original-dialog .media-action[aria-pressed='true'] {
+  background: var(--ivory);
+  color: #11110f;
+}
+#original-dialog .media-action[aria-pressed='true']:not(.is-off):not(.is-making):hover {
+  background: #fff;
+  color: #11110f;
+}
+
+/* La fiche, panneau de droite de la fenêtre : elle en prend la largeur, sans boîte dans la boîte ; elle défile seule. */
+#original-dialog .media-cast {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 22px 18px;
+}
+#original-dialog .media-cast[hidden] {
+  display: none;
+}
+.cast-sheet.is-hosted {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  gap: 16px;
+  background: transparent;
+  box-shadow: none;
+}
+.cast-sheet.is-hosted .cast-sheet-main {
+  display: block;
+}
+.cast-sheet.is-hosted .cast-sheet-fields {
+  gap: 12px;
+}
+.cast-sheet.is-hosted .cast-field-input {
+  background: var(--scope-field);
+  box-shadow: none;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.cast-sheet.is-hosted .cast-field-input:hover {
+  background: var(--scope-field-lit);
+}
+.cast-sheet.is-hosted .cast-field-input:focus {
+  background: var(--scope-field-lit);
+  box-shadow: inset 0 0 0 1px var(--scope-field-edge);
+}
+.cast-sheet.is-hosted .cast-field-always {
+  min-height: 84px;
+}
+/* Ses images : la photo de départ et la planche côte à côte, celle que la fenêtre montre en grand entourée de blanc. */
+.cast-sheet.is-hosted .cast-sheet-strip {
+  gap: 8px;
+  padding: 0;
+}
+.cast-sheet.is-hosted :is(.cast-sheet-thumb-pick, .cast-sheet-more) {
+  width: 72px;
+  height: 72px;
+}
+.cast-sheet.is-hosted .cast-sheet-thumb.is-reference .cast-sheet-thumb-pick {
+  box-shadow: none;
+  cursor: pointer;
+}
+.cast-sheet.is-hosted .cast-sheet-thumb.is-shown .cast-sheet-thumb-pick {
+  box-shadow: 0 0 0 1.5px #fff;
+  cursor: default;
+}
+.cast-sheet-thumb-pick {
+  position: relative;
+}
+.cast-sheet-thumb-mark {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 3px 0;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 500 var(--size-label)/1 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }

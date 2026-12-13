@@ -334,8 +334,6 @@ export function setupMontage({
     sought = null,
     // (0.6.600, AtelierTri) « Tout ⌄ » unfolds Tout · Images · Vidéos · Sons · 3D under the head of the Prises.
     sorting = false,
-    // (0.6.690) La colonne de droite : « Prises » ('takes') ou « Distribution » ('cast'). Gardé tant que la page vit.
-    side = 'takes',
     // (0.6.600, lot 5) The model of sound last chosen for a sound to create: the next one is made with it.
     lastSound = null,
     // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
@@ -796,20 +794,6 @@ export function setupMontage({
       body = node('div', 'studio-block-body');
     section.append(body);
     return { section, body };
-  };
-  /**
-   * (0.6.456, Bobine Pro, B01) The head of « Prises » and of « À créer », the same: its name in small capitals, its
-   * count in mono beside it, its tools at the right (moodix.css, 46 px high). « À créer » had a title in Gloock.
-   */
-  const headOf = (name, count, { named, counted, tools = [] }) => {
-    const row = node('div', 'bobine-panel-head');
-    row.append(node('span', 'bobine-panel-name ' + named, name), node('span', 'bobine-panel-count ' + counted, String(count)));
-    if (tools.length) {
-      const box = node('span', 'bobine-panel-tools');
-      box.append(...tools);
-      row.append(box);
-    }
-    return row;
   };
   /**
    * (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head of the
@@ -1920,8 +1904,6 @@ export function setupMontage({
 
   // The blocks -------------------------------------------------------------------------------------
   function takes() {
-    // (0.6.690) L'onglet « Distribution » : les personnages et les lieux du projet (public/distribution.mjs).
-    if (side === 'cast' && castPanel) return castBlock();
     const { section, body } = block('is-settings', 'montage-takes'),
       all = runs() ?? [],
       // (0.6.458, Bobine Pro, B01) At the right of its head: the search, then the grid or the list. Its icon says the
@@ -1946,15 +1928,16 @@ export function setupMontage({
       // head.
       kind = FILTERS.find(([id]) => id === filter)?.[1] ?? 'Tout',
       sort = button('bobine-panel-tool montage-sort' + (sorting ? ' is-open' : ''), kind, () => toggleSort(), 'tries-down'),
-      headRow = castPanel ? sideHead(all.length, [seek, shape, sort]) : headOf('Prises', all.length, {
-        named: 'montage-label',
-        counted: 'montage-count',
-        tools: [seek, shape, sort],
-      }),
+      // (0.6.897, Léo le 13/12 : « retirer totalement le titre prise et le titre distribution ») Its head is its tools
+      // alone: no title, no number, no tabs (the Distribution is seen on the takes themselves, castMark).
+      headRow = node('div', 'bobine-panel-head'),
+      tools = node('span', 'bobine-panel-tools'),
       // (0.6.896) The five kinds are laid over the takes, which they no longer push down (their anchor takes no room).
       under = node('div', 'montage-filters-anchor'),
       filters = node('div', 'montage-filters'),
       grid = node('div', 'montage-grid');
+    tools.append(seek, shape, sort);
+    headRow.append(tools);
     sort.setAttribute('aria-expanded', String(sorting));
     sort.setAttribute('aria-label', 'Type de prise : ' + kind.toLowerCase());
     grid.dataset.layout = layout;
@@ -1985,46 +1968,38 @@ export function setupMontage({
   }
   // La Distribution -------------------------------------------------------------------------------------------------
   /**
-   * (0.6.690, maquette « Distribution », D1) La tête de la colonne de droite quand le projet a une Distribution : deux
-   * onglets, « Prises 6 » et « Distribution 4 », celui qui est montré en clair ; les outils de celui-ci à droite.
+   * (0.6.897, Léo le 13/12) L'image d'un personnage ou d'un lieu, parmi les prises : un voile sur elle et, en son milieu,
+   * le pictogramme de ce qu'elle est (un personnage, un lieu, la planche d'un personnage), comme le cube d'un objet 3D.
+   * Repeinte seule quand la Distribution change (paintCast) : les prises ne sont pas redessinées.
    */
-  function sideHead(count, tools) {
-    const row = node('div', 'bobine-panel-head bobine-side-head'),
-      tabs = node('span', 'bobine-side-tabs');
-    tabs.setAttribute('role', 'tablist');
-    const tab = (which, name, number, named, counted) => {
-      const control = node('button', 'bobine-side-tab' + (side === which ? ' is-on' : ''));
-      control.type = 'button';
-      control.setAttribute('role', 'tab');
-      control.setAttribute('aria-selected', String(side === which));
-      control.dataset.side = which;
-      const said = node('span', 'bobine-panel-count ' + counted, String(number));
-      control.append(node('span', 'bobine-panel-name ' + named, name), said);
-      // (0.6.750) Le nombre de « Distribution » : réécrit seul quand elle change (castChanged).
-      if (which === 'cast') live.castCount = said;
-      control.onclick = () => {
-        if (side === which) return;
-        side = which;
-        redrawTakes();
-        root?.querySelector?.(`.bobine-side-tab[data-side="${which}"]`)?.focus?.({ preventScroll: true });
-      };
-      return control;
-    };
-    tabs.append(tab('takes', 'Prises', count, 'montage-label', 'montage-count'), tab('cast', 'Distribution', castPanel.count(), 'bobine-cast-label', 'bobine-cast-count'));
-    row.append(tabs);
-    if (tools.length) {
-      const box = node('span', 'bobine-panel-tools');
-      box.append(...tools);
-      row.append(box);
-    }
-    return row;
+  function castMark(kept, record) {
+    const found = castPanel?.memberOfTake?.(record) ?? null,
+      what = !found ? '' : found.role === 'sheet' ? 'sheet' : found.member.kind;
+    if ((kept.card.dataset.cast ?? '') === what) return;
+    kept.castSign?.remove?.();
+    kept.castSign = null;
+    if (!what) return void delete kept.card.dataset.cast;
+    kept.card.dataset.cast = what;
+    kept.castSign = node('span', 'library-sign is-cast');
+    kept.castSign.setAttribute('aria-hidden', 'true');
+    kept.castSign.append(icon(what === 'sheet' ? 'grid' : what === 'place' ? 'place' : 'person'));
+    kept.card.append(kept.castSign);
   }
-  /** (0.6.690) La colonne « Distribution » : sa tête, puis les Personnages et les Lieux (public/distribution.mjs). */
-  function castBlock() {
-    const { section, body } = block('is-settings', 'montage-takes bobine-cast');
-    section.setAttribute('aria-label', 'Distribution du projet');
-    body.append(sideHead((runs() ?? []).length, castPanel.tools?.() ?? []), castPanel.body());
-    return section;
+  function paintCast() {
+    for (const kept of live.tiles?.values?.() ?? []) if (kept.record) castMark(kept, kept.record);
+  }
+  /** Ceux que le panneau montre sans prise à eux (sans image, ou la leur partie), en un mot : pour savoir s'il a changé. */
+  const orphanKey = () => (castPanel?.orphans?.() ?? []).map(member => member.id + member.kind + member.name).join('|');
+  /** Un personnage ou un lieu qu'aucune prise ne montre : une tuile à lui, sa fiche posée contre elle. */
+  function orphanTile(member) {
+    const place = member.kind === 'place',
+      tile = button('montage-cast-orphan', member.name, () =>
+        castPanel.sheetOf() === member.id ? castPanel.closeSheet() : castPanel.openSheet(member.id, { anchor: tile }),
+      place ? 'place' : 'person');
+    tile.dataset.cast = member.kind;
+    tile.title = `${member.name} : ${place ? 'un lieu' : 'un personnage'} sans image dans ce projet. Sa fiche lui en donne une.`;
+    tile.setAttribute('aria-haspopup', 'dialog');
+    return tile;
   }
   /** (0.6.690) La bobine dont les prises à créer suivent la Distribution (rien tant qu'elle n'est pas lue). */
   const recast = next => recastMontage(next, castMembers());
@@ -2174,7 +2149,10 @@ export function setupMontage({
       coming = comingTake() ?? null;
     // (0.6.841) The tiles shown, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
     live.tiles = new Map();
-    grid.replaceChildren(...(coming && !words ? [comingTile(coming)] : []), ...shown.map(tileOf));
+    // (0.6.897) Before them, the characters and the places no take shows (left without an image): a tile each.
+    live.orphans = orphanKey();
+    const lone = filter === 'all' && !words ? (castPanel?.orphans?.() ?? []).map(orphanTile) : [];
+    grid.replaceChildren(...(coming && !words ? [comingTile(coming)] : []), ...lone, ...shown.map(tileOf));
     sizeTakes();
     if (!shown.length && !coming)
       grid.append(
@@ -2328,7 +2306,9 @@ export function setupMontage({
       { card: tile, pick } = kept;
     tile.dataset.kind = track;
     tile.dataset.id = record.id;
+    kept.record = record;
     live.tiles?.set(record.id, kept);
+    castMark(kept, record);
     // (Its click does what is expected of it, « on s'attend à ce qu'il s'ouvre en grand »: only the rest is said.) The
     // name of a sound, cut on its tile, whole here.
     const whole = sounds ? `${name} · ${soundOf(record).name}` : name;
@@ -4208,23 +4188,6 @@ export function setupMontage({
               });
               piece.append(faces);
             }
-            // (0.6.690) Un personnage ou un lieu de la Distribution glissé sur elle : il y est, posé à la main.
-            piece.ondragover = event => {
-              if (!castPanel?.carried?.()) return;
-              event.preventDefault?.();
-              event.stopPropagation?.();
-              if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
-              piece.classList?.add?.('is-cast-target');
-            };
-            piece.ondragleave = () => piece.classList?.remove?.('is-cast-target');
-            piece.ondrop = event => {
-              const member = castPanel?.carried?.();
-              if (!member) return;
-              event.preventDefault?.();
-              event.stopPropagation?.();
-              piece.classList?.remove?.('is-cast-target');
-              castInto(item.id, member.id);
-            };
             // (0.6.152, capture 74) Made in parts: where each part after the first begins, a suite.
             const { count, seconds: each } = partsOf(item, limits(item));
             for (let part = 1; part < count; part++) {
@@ -4914,8 +4877,8 @@ export function setupMontage({
     show({ sync: false });
     fitBar();
     tellElement();
-    // (0.6.690) Le nombre de prises de chaque carte de la Distribution suit la bobine.
-    if (side === 'cast') castPanel?.redraw?.();
+    // (0.6.690) « Ses prises », dans la fiche ouverte d'un personnage ou d'un lieu, suit la bobine.
+    castPanel?.redraw?.();
   }
   /**
    * The focus put back on what replaces `was` in `part` (the same take, the same control), else on the
@@ -5404,13 +5367,12 @@ export function setupMontage({
       if (!root || !montage) return;
       const next = recast(montage);
       if (next !== montage && !refusal()) settle(next);
-      if (side === 'cast') redrawTakes();
-      // (0.6.750) Les Prises ne suivent la Distribution que par le nombre de son onglet : lui seul est réécrit. Elles
-      // étaient refaites entières à sa lecture (1 350 prises : 11 300 nœuds remplacés à l'identique) ; mesuré le
-      // 05/12, le Studio ouvert après les Paramètres : 2,99 s → 2,37 s, médianes de 8 mesures alternées.
-      else if (parts?.takes && live.castCount && parts.takes.contains?.(live.castCount))
-        live.castCount.textContent = String(castPanel.count());
-      else if (parts?.takes) redrawTakes();
+      // (0.6.750) Les Prises ne sont pas refaites entières à la lecture de la Distribution (1 350 prises : 11 300 nœuds
+      // remplacés à l'identique ; mesuré le 05/12, le Studio ouvert après les Paramètres : 2,99 s → 2,37 s). (0.6.897)
+      // Leurs marques seules sont repeintes ; elles ne sont redessinées que si ceux qui n'ont pas de prise ont changé.
+      if (!parts?.takes) return;
+      if (live.orphans !== orphanKey()) redrawTakes();
+      else paintCast();
     },
     /** (0.6.690) Combien de prises de la bobine contiennent chaque membre : Map id → nombre. */
     castUses: () => castUses(),
@@ -5429,12 +5391,6 @@ export function setupMontage({
         if (!found.some(item => item.id === member)) return [];
         return [{ id: plan.id, todo: isTodo(plan), label: isTodo(plan) ? `Plan ${index + 1}, à créer` : takeLabel(plan.source, '') || `Plan ${index + 1}` }];
       });
-    },
-    /** (0.6.690) La colonne de droite sur « Distribution » ('cast') ou « Prises » ('takes'). */
-    showSide(which) {
-      if (side === which || (which === 'cast' && !castPanel)) return;
-      side = which;
-      redrawTakes();
     },
     editElement: (id, patch) => editElement(id, patch),
     createElement: (id, options) => createElement(id, options),

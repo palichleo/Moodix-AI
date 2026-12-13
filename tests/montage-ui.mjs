@@ -447,7 +447,8 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
     [sort, 'true', 'true', false],
   );
   f.get('montage-filter')[3].onclick();
-  assert.deepEqual([f.said('library-number-text'), f.said('montage-count')], [['4'], ['4']]);
+  // (0.6.897) No title nor number in its head any more: its tools alone.
+  assert.deepEqual([f.said('library-number-text'), f.get('montage-takes')[0].children[0].children[0].children.map(part => part.className)], [['4'], ['bobine-panel-tools']]);
   // (0.6.194) « Images » second, as in the Archives.
   f.get('montage-filter')[1].onclick();
   assert.deepEqual(f.said('library-number-text'), ['3']);
@@ -4473,20 +4474,17 @@ async function proCss() {
   return { css, rule };
 }
 
-test('(0.6.456, Bobine Pro, B01) « Prises » and « À créer » have the same head: their name, their count beside it; no title in Gloock', async () => {
-  // (0.6.600) No « À créer » any more: the head of « Prises » alone.
+test('(0.6.897) the head of the takes is its tools alone: no title, no number, no tabs', async () => {
+  // (Léo le 13/12 : « retirer totalement le titre prise et le titre distribution ».)
   const f = await setup().open();
   const heads = f.get('bobine-panel-head');
+  assert.deepEqual(heads.map(head => head.children.map(part => part.className)), [['bobine-panel-tools']]);
   assert.deepEqual(
-    heads.map(head => [find(head, 'bobine-panel-name')[0].textContent, find(head, 'bobine-panel-count')[0].textContent]),
-    [['Prises', '4']],
+    heads[0].children[0].children.map(tool => tool.className.split(' ').at(-1)),
+    ['montage-search', 'montage-shape', 'montage-sort'],
   );
   assert.equal(under(f.root).some(item => item.tagName === 'H2'), false);
-  // A bobine with a suite to create: (0.6.600) the takes of the project counted, the suite not among them.
-  const g = await setup({ stored: [suiteOf(6)], extra: [made(7, 120)] }).open();
-  await settle();
-  await settle();
-  assert.deepEqual([g.said('bobine-panel-count'), g.todos().length], [['5'], 1]);
+  assert.deepEqual([f.get('bobine-side-tab'), f.get('bobine-panel-name'), f.get('bobine-panel-count')], [[], [], []]);
 });
 
 test('(0.6.456, Bobine Pro, B01) the room is lit by the colour of the image under the head, read once from its small picture; nothing under it, no light', async () => {
@@ -4517,8 +4515,6 @@ test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, th
     /border: 1px solid rgba\(238, 232, 222, 0\.07\);[\s\S]*background: rgba\(18, 18, 17, 0\.66\);[\s\S]*box-shadow: 0 18px 44px rgba\(0, 0, 0, 0\.28\);/,
   );
   assert.match(rule('#bobine-view .bobine-panel-head'), /height: 46px;/);
-  assert.match(rule('#bobine-view .bobine-panel-name'), /font: 500 10\.5px\/1 var\(--font-ui\);[\s\S]*letter-spacing: 0\.2em;[\s\S]*text-transform: uppercase;[\s\S]*color: var\(--text-2\);/);
-  assert.match(rule('#bobine-view .bobine-panel-count'), /var\(--font-mono\)[\s\S]*color: var\(--text-4\);/);
   // The light of the image: 13 % at its heart, never more; in the place of the light of the last take, and of the
   // iridescent light, which stays out of the Bobine even chosen.
   const stops = [...rule('.room-reel').matchAll(/var\(--bobine-light\) ([\d.]+)%/g)].map(match => Number(match[1]));
@@ -6088,22 +6084,41 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
 // (0.6.750) Mesuré le 05/12 : la Distribution lue à l'ouverture du Studio refaisait toutes les Prises (1 350 prises,
 // 11 300 nœuds remplacés à l'identique) pour changer le nombre de son onglet ; le Studio ouvert après les
 // Paramètres passait de 2,37 s à 2,99 s. Elles restent ; ce nombre seul change.
-test('the Distribution read beside the Prises leaves them as they are, only its number (0.6.750)', async () => {
+test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) their marks alone are painted again', async () => {
+  // A character whose image is the first take of the project, a place no take shows.
   let members = null;
-  const panel = { count: () => members?.length ?? 0, body: () => new Fake('div', 'cast-body'), tools: () => [] };
+  const mara = { id: id(901), kind: 'character', name: 'Mara', aliases: [], always: '', pictures: [{ runId: null }] },
+    phare = { id: id(902), kind: 'place', name: 'Le phare', aliases: [], always: '', pictures: [] },
+    panel = {
+      memberOfTake: record => (members?.includes(mara) && record.id === mara.pictures[0].runId ? { member: mara, role: 'reference' } : null),
+      orphans: () => (members ?? []).filter(member => !member.pictures.length),
+      sheetOf: () => null,
+      openSheet: () => {},
+      closeSheet: () => {},
+      redraw: () => {},
+    };
   const f = await setup({ castPanel: panel, cast: () => members }).open();
-  const before = f.get('montage-takes')[0];
+  const before = f.get('montage-takes')[0],
+    tiles = () => f.get('montage-take'),
+    first = tiles()[0];
+  mara.pictures[0].runId = first.dataset.id;
   assert.ok(before, 'the Prises are shown');
-  assert.deepEqual(f.said('bobine-cast-count'), ['0']);
-  members = [
-    { id: id(901), kind: 'character', name: 'Mara', aliases: [], always: '', pictures: [] },
-    { id: id(902), kind: 'place', name: 'Le phare', aliases: [], always: '', pictures: [] },
-  ];
+  assert.deepEqual([tiles().map(tile => tile.dataset.cast ?? ''), f.get('montage-cast-orphan')], [['', '', '', ''], []]);
+  // Read with a character alone: the same Prises, the same tiles, its image marked (a veil and its picture).
+  members = [mara];
   f.ui.castChanged();
-  assert.equal(f.get('montage-takes')[0], before, 'the same Prises, not made again');
-  assert.deepEqual(f.said('bobine-cast-count'), ['2']);
-  // Its tab chosen: the Distribution is drawn in their place, as before, with its number.
-  f.get('bobine-side-tab').find(tab => tab.dataset.side === 'cast').onclick();
-  assert.equal(f.get('cast-body').length, 1, 'the panel of the Distribution is shown');
-  assert.deepEqual(f.said('bobine-cast-count'), ['2']);
+  assert.deepEqual([f.get('montage-takes')[0], tiles()[0]], [before, first], 'the same Prises, not made again');
+  assert.deepEqual(tiles().map(tile => tile.dataset.cast ?? ''), ['character', '', '', '']);
+  assert.deepEqual(first.children.at(-1).className, 'library-sign is-cast');
+  // A place no take shows: a tile of its own before the takes (the Prises are drawn again for it).
+  members = [mara, phare];
+  f.ui.castChanged();
+  assert.deepEqual(
+    [f.get('montage-cast-orphan').map(tile => [tile.textContent, tile.dataset.cast]), tiles().map(tile => tile.dataset.cast ?? '')],
+    [[['Le phare', 'place']], ['character', '', '', '']],
+  );
+  // No more a character: its mark goes.
+  members = [phare];
+  f.ui.castChanged();
+  assert.deepEqual(tiles().map(tile => tile.dataset.cast ?? ''), ['', '', '', '']);
 });

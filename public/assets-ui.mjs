@@ -22,6 +22,8 @@ export function setupAssets({
   actions = null,
   // (0.6.811) A take shown in the window (media-window.mjs, `onShown`).
   onShown = () => {},
+  // (0.6.897) The Distribution, whose sheet is the panel of the window (media-window.mjs, `cast`).
+  cast = null,
 }) {
   let items = [],
     working = 0,
@@ -88,7 +90,7 @@ export function setupAssets({
   // (0.6.611) The window of a take, wherever a take is opened.
   // (0.6.613) Its references by their id: « #ref3 » in « Vient de ».
   const resourceOf = id => items.find(item => item.id === id) ?? null;
-  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown });
+  const mediaWindow = setupMediaWindow({ api, node, icon, notice, state, describe, actions, resourceOf, onShown, cast });
   sync();
   ready = true;
   return {
@@ -100,6 +102,8 @@ export function setupAssets({
     viewOutput: (record, index, blob, around) => mediaWindow.view(record, index, blob, around),
     /** The take its window shows, or null. */
     shownTake: () => mediaWindow.shown(),
+    /** (0.6.897) The image its window shows made a character or a place: its sheet in the panel of the window. */
+    castShown: kind => mediaWindow.cast(kind),
     /** (0.6.841) Its window closed, when it is open. */
     closeWindow: () => mediaWindow.close(),
     /** Waits for the references being kept. */

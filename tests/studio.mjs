@@ -2655,15 +2655,13 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
     );
     assert.deepEqual([add().children[1].textContent, add().children[1].attributes['aria-hidden']], ['Ajouter', 'true']);
     assert.deepEqual([menu().hidden, menu().attributes.role, menu().attributes['aria-label']], [true, 'menu', 'Ajouter']);
-    // The four, greyed: MOSS Image takes none of them (capture 100). (0.6.843, « Pas assez mis en valeur ») Under a
-    // rule, « Nouveau personnage » and « Nouveau lieu », whatever the model: the Distribution of the project.
-    const CAST = ['—', [false, 'Nouveau personnage', ''], [false, 'Nouveau lieu', '']];
+    // The four, greyed: MOSS Image takes none of them (capture 100). (0.6.897) Nothing under them: « Nouveau
+    // personnage » and « Nouveau lieu » are gone, a character is made from an image.
     assert.deepEqual(list(), [
       none('Image de début'),
       none('Image de fin'),
       none('Référence'),
       none('Vidéo d’entrée'),
-      ...CAST,
     ]);
     const [greyed] = menu().children;
     assert.deepEqual(
@@ -2702,7 +2700,6 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       none('Image de fin'),
       none('Référence'),
       none('Vidéo d’entrée'),
-      ...CAST,
     ]);
     pick().onclick();
     choose('Image de début');
@@ -2724,7 +2721,6 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       [false, 'Image de fin', ''],
       [false, 'Référence', ''],
       none('Vidéo d’entrée'),
-      ...CAST,
     ]);
     // « Image de fin » opens the files for the end; « Référence », for the next subject free, until the three are
     // given.
@@ -2748,7 +2744,6 @@ test('(0.6.203) « Ajouter », the last piece of the plateau: its four choices, 
       none('Image de fin'),
       none('Référence'),
       [false, 'Vidéo d’entrée', ''],
-      ...CAST,
     ]);
     choose('Vidéo d’entrée');
     assert.equal(picker.accept, 'video/mp4,video/webm');
@@ -2863,7 +2858,8 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       [true, 'Référence'],
       [true, 'Vidéo d’entrée'],
     ]);
-    assert.deepEqual(list().slice(4).map(line => (line === '—' ? line : line[1])), ['—', 'Nouveau personnage', 'Nouveau lieu']);
+    // (0.6.897) No « Nouveau personnage » nor « Nouveau lieu » under them: a character is made from an image.
+    assert.deepEqual(list().slice(4), []);
     assert.deepEqual([piece(), layers()], [undefined, []]);
     // Chosen (B20): its piece, its count, its window open; the empty frame says what to do, ready to be drawn in.
     putBoxes();
@@ -3214,9 +3210,7 @@ const continuedChoices = page =>
   page.body
     .find('studio-add')[0]
     .children[2].children.filter(item => item.className !== 'glass-menu-rule')
-    .map(item => [item.children[0].textContent, /is-off/.test(item.className)])
-    // (0.6.843) Without « Nouveau personnage » and « Nouveau lieu », the same whatever the model (tested above).
-    .slice(0, 4);
+    .map(item => [item.children[0].textContent, /is-off/.test(item.className)]);
 test('(0.6.203) « Ajouter » in a continuation for what its model takes besides its clip; under a proposal of Moodix AI it is greyed, the images are its own', async () => {
   const { tools, runs } = continuing();
   tools.extend_video[0].roles = { ...tools.extend_video[0].roles, end_image: { count: 1, media: ['image'] } };
@@ -6596,7 +6590,6 @@ test('(0.6.200) no word under 12 px where the check of 21/11 found one; « Suppr
       return css.slice(at, css.indexOf('}', at));
     };
   assert.match(rule('#settings .settings-block > .help-tip'), /font: 400 12px\/18px var\(--font-ui\);/);
-  assert.match(rule('.montage-count'), /font: 400 12px\/1 var\(--font-ui\);/);
   // On the picture only, the number under it left to be read; narrower than its words, « Supprimer ? » alone.
   assert.match(rule('#studio-view .studio-item-confirm'), /bottom: auto;\n  height: var\(--strip-h\);\n  container-type: inline-size;/);
   assert.match(rule('#studio-view .studio-confirm-brief'), /display: none;/);

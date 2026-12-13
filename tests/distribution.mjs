@@ -311,7 +311,7 @@ test('(0.6.760) the planche is made at the format of its image: no width nor hei
   assert.deepEqual(Object.keys(shipped.optional), ['width', 'height']);
 });
 
-test('(0.6.843) « Faire sa planche », the main button of the sheet of a character without one; « Planche » on its card', async () => {
+test('(0.6.843) « Faire sa planche », the main button of the sheet of a character without one; (0.6.897) « Refaire sa planche » once it has one', async () => {
   // (His words of 05/12: « Pas assez mis en valeur ».) A character has its planche once one of its images is a take
   // made by « Planche » (its text starts as a planche does).
   const { isSheet, sheetPrompt, SHEET_PROMPT } = await import('../public/distribution-model.mjs');
@@ -322,21 +322,16 @@ test('(0.6.843) « Faire sa planche », the main button of the sheet of a charac
   const read = async name => (await readFile(new URL('../public/' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const [page, css] = await Promise.all(['distribution.mjs', 'distribution.css'].map(read));
   assert.ok(page.includes('  const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));'));
-  // One gesture for the sheet and the card (sheetOf): why it cannot be made, its bubble, what makes it.
+  // One gesture (sheetOf): why it cannot be made, its bubble, what makes it.
   assert.equal(page.split('args: sheetArgs({').length, 2, 'the planche is asked in one place');
   assert.match(page, /first = !hasSheet\(member\),\n        named = 'cast-sheet-action' \+ \(first \? ' is-main' : ''\) \+ \(plate\.why \? ' is-off' : ''\),/);
-  assert.ok(page.includes("sheetButton = button(named, first ? 'Faire sa planche' : 'Planche', plate.run, 'grid');"));
-  // On the card of a character without a planche, never of a place; greyed with its reason.
-  assert.match(
-    page,
-    /if \(member\.kind !== 'place' && !hasSheet\(member\)\) \{\n      const plate = sheetOf\(member\),\n        make = button\('cast-card-sheet' \+ \(plate\.why \? ' is-off' : ''\), 'Planche', plate\.run, 'grid'\);\n      make\.title = plate\.tip;\n      if \(plate\.why\) make\.setAttribute\('aria-disabled', 'true'\);/,
-  );
-  // A button beside the button of the card (never one in the other), in its case.
-  assert.ok(page.includes("    const cell = node('span', 'cast-cell'),"));
-  assert.ok(css.includes('#bobine-view .cast-cell {\n  position: relative;\n  display: block;\n  min-width: 0;\n}'));
+  assert.ok(page.includes("sheetButton = button(named, first ? 'Faire sa planche' : 'Refaire sa planche', plate.run, 'grid');"));
+  // (0.6.897) Made again, the new one takes the place of the old one among its images (makePicture, `again`).
+  assert.ok(page.includes("hasSheet(member) ? 'Nouvelle planche…' : 'Création de sa planche…', hasSheet(member));"));
+  assert.ok(page.includes('await pictured(id, [...member.pictures.filter(picture => !isSheet(recordOf(picture))), sourceOf(record)]);'));
+  // No card any more (0.6.897): the Distribution is seen on the takes and set in the window of an image.
+  assert.doesNotMatch(page + css, /cast-card|cast-cell|cast-section|cast-empty/);
   assert.ok(css.includes('.cast-sheet-action.is-main {\n  background: var(--text-1);\n  color: #111;\n}'));
-  const rules = css.slice(css.indexOf('#bobine-view .cast-card-sheet {'), css.indexOf('#bobine-view .cast-card-picture {'));
-  assert.ok(rules.includes('max-width: calc(100% - 10px);') && !/translate/.test(rules));
 });
 
 test('a cast member that fails validation survives editing and moving the cast', async t => {

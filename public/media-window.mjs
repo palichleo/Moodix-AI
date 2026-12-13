@@ -221,17 +221,21 @@ export const TAKE_ACTIONS = {
     busy: 'Animation en cours',
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
-  // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project: its sheet opens in the Studio.
+  // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project. (0.6.897, Léo le 13/12) Its
+  // sheet is the panel at the right of this window: pressed, the settings of the character or of the place in the
+  // place of the details of the take; pressed again, the details back (what was set is kept).
   person: {
     name: 'Personnage',
     tip:
       'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
     glyph: 'person',
+    cast: 'character',
   },
   place: {
     name: 'Lieu',
     tip: 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
     glyph: 'place',
+    cast: 'place',
   },
   remake: {
     name: 'Refaire',
@@ -269,6 +273,11 @@ export function setupMediaWindow({
   // (0.6.811) A take shown here (opened, or reached by ‹ ›): `onShown(record, index)`. In the Archives it is the one
   // the user looks at (app.js); ‹ › left it the first one opened.
   onShown = () => {},
+  // (0.6.897) The Distribution of the project of a take, whose sheet is the panel of this window: `mark(record, index)`
+  // says whose image it is ({ kind, name, role }, null for none); `open(record, index, kind, hooks)` makes it a
+  // character or a place (or finds the one it is) and draws its sheet in `hooks.host`, resolving with the member (null
+  // when it could not); `close()` lets the sheet go. Without it, « Personnage » and « Lieu » do what `actions.act` does.
+  cast = null,
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -561,6 +570,11 @@ export function setupMediaWindow({
   });
   dialog.addEventListener('close', clean);
   dialog.addEventListener('close', forget);
+  // (0.6.897) The sheet of a character goes with the window (what was typed in it is kept first).
+  dialog.addEventListener('close', () => {
+    castKey = '';
+    if (castOn) cast?.close();
+  });
   dialog.addEventListener('keydown', event => {
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
@@ -987,6 +1001,7 @@ export function setupMediaWindow({
     lines(record, index, known);
     lineage(record, index, version);
     marks(record, index);
+    syncCast(record, index);
     moreState();
     fitPrompt();
     globalThis.requestAnimationFrame?.(() => version === viewVersion && fitPrompt());
@@ -1749,6 +1764,7 @@ export function setupMediaWindow({
     }
     bar.append(actionButton('remake', record, index, media));
     paintActions();
+    paintCast();
     void availability().then(() => version === viewVersion && paintActions());
     bar.onpointerenter = () => void availability().then(() => version === viewVersion && paintActions());
   }
@@ -1829,8 +1845,66 @@ export function setupMediaWindow({
     if (action.verb && !verbs) await availability();
     const why = whyNot(id, record, index, media);
     if (why) return void notice(why);
+    if (action.cast && cast) return void toggleCast(action.cast, record, index);
     if (!action.made) return void actions?.act?.(record, index, id);
     await make(id, record, index);
+  }
+  // (0.6.897) ------------------------------------------------------------ the sheet of a character or of a place
+  // The panel at the right shows the details of the take, or the sheet of the character or of the place the image is
+  // (`castOn`: its kind). Its host is made once, before the body of the panel.
+  let castOn = null,
+    castHost = null,
+    castKey = '';
+  function paintCast() {
+    const body = $('media-panel-body');
+    if (castHost) castHost.hidden = !castOn;
+    body.hidden = Boolean(castOn);
+    $('media-panel').classList?.toggle('is-cast', Boolean(castOn));
+    for (const { id, button } of actionButtons) {
+      const kind = TAKE_ACTIONS[id].cast;
+      if (kind) button.setAttribute('aria-pressed', String(castOn === kind));
+    }
+  }
+  async function openCast(kind, record, index) {
+    const version = viewVersion;
+    if (!castHost) {
+      castHost = node('div', 'media-cast');
+      castHost.hidden = true;
+      $('media-panel-body').before(castHost);
+    }
+    const member = await cast.open(record, index, kind, {
+      host: castHost,
+      // Another of its images (its sheet, its first photo), shown here in its turn.
+      show: other => view(other, other.outputIndex ?? 0, undefined, around),
+      shown: () => shown?.record ?? null,
+      closed: () => {
+        castOn = null;
+        paintCast();
+      },
+    });
+    // (Another take shown meanwhile: its own sheet, or none; the window closed: none.)
+    if (version !== viewVersion || !dialog.open) {
+      if (!dialog.open) cast.close();
+      return void paintCast();
+    }
+    castOn = member ? member.kind : null;
+    paintCast();
+  }
+  function toggleCast(kind, record, index) {
+    if (castOn) return void cast.close();
+    void openCast(kind, record, index);
+  }
+  /**
+   * A take shown: the image of a character or of a place opens on its sheet; another take, on its details. The same
+   * take drawn again (its details read, its marks changed) keeps what was chosen for it: its sheet with the name in
+   * hand, or its details when « Personnage » was pressed again.
+   */
+  function syncCast(record, index) {
+    if (!cast || castKey === takeKey(record, index)) return;
+    castKey = takeKey(record, index);
+    const mark = cast.mark(record, index);
+    if (mark) return void openCast(mark.kind, record, index);
+    if (castOn) cast.close();
   }
   /**
    * Animer or Refaire, made at once (claude_design/fenetre-media-plan.md, § 4 and § 5), the window open: its button
@@ -1900,6 +1974,8 @@ export function setupMediaWindow({
     view,
     /** The take shown, or null: { record, index, media }. */
     shown: () => (dialog.open ? shown : null),
+    /** (0.6.897) The take shown made a character or a place (« En faire un personnage » on its tile): its sheet opens. */
+    cast: kind => void (cast && dialog.open && shown && !castOn && openCast(kind, shown.record, shown.index)),
     close: () => dialog.open && dialog.close(),
   };
 }
