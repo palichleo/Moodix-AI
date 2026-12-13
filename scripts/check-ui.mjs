@@ -1022,8 +1022,13 @@ try {
   };
   // Whether the page was asked again and has not said itself loaded yet: the one that leaves is not the one to ask.
   let loading = false;
+  // (0.6.900) What the browser traces while a step asks it to (styledBy): its events, and what ends their reading.
+  let traced = null,
+    tracedOver = null;
   socket.onmessage = event => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Tracing.dataCollected') return void traced?.push(...message.params.value);
+    if (message.method === 'Tracing.tracingComplete') return void tracedOver?.();
     // (0.6.877) The requests under way (wait, below): a request that left, one that ended. Not what stays open by
     // nature (a stream of events), nor what the page asks itself (fetch): the browser never says « ended » of an
     // answer nobody reads (api('studio/release') and others leave theirs), so the page counts those (RESTING).
@@ -3803,6 +3808,63 @@ try {
       { within: 3000 },
     );
     await run('Échap (prise de la planche)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
+  }
+  /**
+   * (0.6.900) How many elements the browser styles again while `action` goes: its own count (UpdateLayoutTree), read
+   * in a trace of it.
+   */
+  async function styledBy(action) {
+    traced = [];
+    const over = new Promise(resolve => (tracedOver = resolve));
+    await send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+    await action();
+    await send('Tracing.end');
+    await over;
+    const count = traced.reduce((sum, event) => sum + (event.name === 'UpdateLayoutTree' ? (event.args?.elementCount ?? 0) : 0), 0);
+    traced = tracedOver = null;
+    return count;
+  }
+  /**
+   * (0.6.900, « l'interface laguait énormément quand on avait beaucoup de prises ») A small change of the page has a
+   * handful of elements styled again, never all of them. A `:has()` on the body or on the page (`.workspace`) followed
+   * by something it holds did the latter: an element shown or hidden anywhere, a text written, and the style of every
+   * element was computed again (16 000 of them with 400 takes in the Studio, 95 ms each time: the take drawn on the
+   * track of the Bobine followed the hand at ten images a second). Eighteen such changes, where the page holds its
+   * windows and its bubble, where it holds its views and in the sheet of the Archives: together they style fewer
+   * elements than a quarter of the page (all of it eighteen times, before).
+   */
+  async function styleReach() {
+    let elements = 0,
+      styled = 0;
+    await run(
+      'Style : un élément montré, caché ou écrit ne fait pas recalculer toute la page',
+      async () => {
+        elements = await js(`document.getElementsByTagName('*').length`);
+        styled = await styledBy(() =>
+          js(`(() => {
+            const flush = () => document.body.offsetWidth;
+            flush();
+            for (const host of [document.body, document.querySelector('.workspace'), document.querySelector('#library-view > .library-creations')]) {
+              const probe = document.createElement('span');
+              host.append(probe);
+              flush();
+              for (const change of [() => (probe.hidden = true), () => (probe.hidden = false), () => (probe.textContent = 'x'), () => (probe.textContent = '')]) {
+                change();
+                flush();
+              }
+              probe.remove();
+              flush();
+            }
+            window.__restingForget?.();
+          })()`),
+        );
+      },
+      () => {
+        if (elements > 2000 && styled > 0 && styled < elements / 4) return true;
+        problems.push([step, 'état', `${styled} éléments restylés par dix-huit petits changements, dans une page de ${elements}`]);
+        return false;
+      },
+    );
   }
   /**
    * (0.6.610) The panel of a take with many pieces: a take made from a start image, an end image and five subjects,
@@ -10836,6 +10898,8 @@ try {
   // (The Archives after it: a take opened there is what the small window would look at.)
   // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
   await archivesSheet();
+  // (0.6.900) With those takes in the page: a small change of it never has the whole page styled again.
+  await styleReach();
   // (0.6.610) The panel of a take with many pieces and a long name of LoRA: nothing past its side.
   await mediaPieces();
   // (0.6.614) The window of a take with every kind of take, its keys, the bars of conversations of 1, 24 and 25 takes.

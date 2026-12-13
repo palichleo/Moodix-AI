@@ -978,10 +978,15 @@ fieldset {
   font-size: 34px;
   letter-spacing: -1.1px;
 }
-.workspace:has(#messages:empty) .chat-area {
+/* (0.6.900) The empty conversation is read by its panel (`#chat-panel`, looking two levels down), no longer by the
+   page (`.workspace:has(#messages:empty) …`): a `:has()` on the page or on the body, followed by something they
+   hold, had the style of every element of the page computed again each time one of them was shown, hidden, written
+   or put in (16 000 elements and 95 ms with 400 takes in the Studio; scripts/check-ui.mjs, styleReach, holds it).
+   `:where()` weighs nothing: each rule keeps the weight it had. */
+.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .chat-area {
   display: none;
 }
-.workspace:has(#messages:empty) .composer-region {
+.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
   flex-shrink: 1;
   max-height: 100%;
   overflow: auto;
@@ -3264,7 +3269,7 @@ body[data-view='studio'][data-chat='open'][data-chat-sent] .chat-panel {
     transition: none;
   }
 }
-body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty)) .chat-area {
+body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .chat-area {
   display: block;
   flex: 0 1 auto;
   min-height: 0;
@@ -6793,10 +6798,12 @@ html:not([data-theme='light']) {
     transform: translate(-58px, -9px);
   }
 }
+/* (0.6.900) A window open is read by the room, the bar and the page, which stand before it in the body (`~`), each
+   for itself: read by the body for what it holds, it had the style of the whole page computed again at each change. */
 :root[data-motion='fige'] .room-grain,
 :root[data-page-hidden='true'] .room-grain,
 :root[data-generating='true'] .room-grain,
-body:has(dialog[open]) .room-grain {
+body :where(.room):has(~ dialog[open]) .room-grain {
   animation-play-state: paused;
 }
 :root[data-grain='aucun'] .room-grain {
@@ -7397,7 +7404,7 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
     opacity 0.24s ease,
     transform 0.24s ease;
 }
-:root:not([data-theme='light']) body:has(dialog:modal) :is(#top, .workspace) {
+:root:not([data-theme='light']) body :is(#top, .workspace):has(~ dialog:modal) {
   filter: blur(8px);
   opacity: 0.55;
   transform: scale(0.985);
@@ -7450,14 +7457,14 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
 /* L'accueil (capture 01) : au milieu de la page, le fil centré au-dessus du titre « Racontez-moi
    votre idée. », la zone de saisie en verre, trois raccourcis ; « Reprendre » au pied de la page.
    La page est une colonne centrée : le fil et le chat, sans rien déplacer. */
-body[data-view='chat'] .workspace:has(#messages:empty) {
+body[data-view='chat'] .workspace:has(> :where(#chat-panel) > :where(#chat-area) > #messages:empty) {
   justify-content: center;
 }
 /* (0.6.595, maquette « Accueil · grande icône ») Le fil juste au-dessus de la zone, aligné sur son bord gauche. */
-body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
+body[data-view='chat'] .workspace > .chat-panel:has(> :where(#chat-area) > #messages:empty) {
   flex: 0 1 auto;
 }
-.workspace:has(#messages:empty) .composer-region {
+.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
   position: relative;
   box-sizing: border-box;
   width: min(760px, calc(100% - 40px));
@@ -7468,7 +7475,7 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   overflow: visible;
 }
 /* The share of the context is the conversation's: none on the welcome. */
-.workspace:has(#messages:empty) .context-meter {
+.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .context-meter {
   display: none;
 }
 #welcome.welcome {
@@ -7516,7 +7523,7 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
 }
 /* (0.6.595) Two lines on the welcome: the examples written over it take two, and the box keeps its size when they
    stop. */
-.workspace:has(#messages:empty) #chat-form #prompt {
+.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form #prompt {
   min-height: 52px;
 }
 /* The examples of the welcome (prompt-examples.mjs): a layer over the box, never words in it; the pointer goes
@@ -7561,7 +7568,7 @@ body[data-view='chat'] .workspace:has(#messages:empty) > .chat-panel {
   transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .prompt-icon[hidden],
-.workspace:not(:has(#messages:empty)) .prompt-icon,
+.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .prompt-icon,
 body:not([data-view='chat']) .prompt-icon {
   display: none;
 }
@@ -7842,7 +7849,7 @@ body:not([data-view='chat']) .prompt-icon {
   justify-content: center;
   pointer-events: none;
 }
-.workspace:not(:has(#messages:empty)) > .resume,
+.workspace > .resume:not(:has(~ :where(#chat-panel) > :where(#chat-area) > #messages:empty)),
 body:not([data-view='chat']) .resume {
   display: none;
 }
@@ -8023,17 +8030,17 @@ body:not([data-view='chat']) .resume {
 }
 /* The box of the conversation: the share of the context is its bottom edge, its figure under the
    pointer at its right. */
-.workspace:not(:has(#messages:empty)) .composer-region {
+.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .composer-region {
   box-sizing: border-box;
   width: min(760px, calc(100% - 40px));
   margin: 0 auto;
   padding: 0 0 22px;
 }
-.workspace:not(:has(#messages:empty)) #chat-form.composer {
+.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) #chat-form.composer {
   min-height: 100px;
   padding-top: 16px;
 }
-.workspace:not(:has(#messages:empty)) #chat-form .composer-tools {
+.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) #chat-form .composer-tools {
   margin-top: 10px;
 }
 /* (0.6.454) The share of the context: a ring in the bar of the box, at the left of the dictation, the same in the Chat
@@ -9744,7 +9751,7 @@ body[data-view='studio'][data-chat='open'] .chat-panel {
    whose glass was seen in its own, over an empty band (the room of the context, the margin of the welcome). The box is
    the window, in the middle, as large as in a conversation, so that the panel is born around it without it changing;
    the glass and the shadow of the panel are its own. */
-body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) > .chat-panel {
+body[data-view='studio'][data-chat='open'] .workspace > .chat-panel:has(> :where(#chat-area) > #messages:empty) {
   /* The middle of the box (122 px high) on the middle. */
   --chat-foot: calc(50% - 61px);
   padding-top: 0;
@@ -9752,17 +9759,17 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) > .ch
   background: transparent;
   box-shadow: none;
 }
-body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) .composer-region {
+body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
   padding-bottom: 0;
 }
-:root:not([data-theme='light']) body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat-form.composer {
+:root:not([data-theme='light']) body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form.composer {
   min-height: 100px;
   padding-top: 16px;
   border-color: rgba(238, 232, 222, 0.17);
   background: rgba(16, 16, 15, 0.86);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
 }
-body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat-form .composer-tools {
+body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form .composer-tools {
   margin-top: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -12345,7 +12352,7 @@ body[data-view='library'] #library-view {
 }
 /* (Merged with 0.6.478) However tall the window at the bottom right is with the queue of the Studio (work-miniature.mjs
    says its height), and 56 px more: its last row comes out from under it (280 px fixed, as 224 + 56, hid it). */
-body:has(> .work-mini:not([hidden]):not(.is-foot)) #library-view > .library-creations {
+body[data-work-mini~='corner'] #library-view > .library-creations {
   padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
 }
 /* (0.6.830) The bar of the choice in the middle of the takes (the column of the sheet less the 44 px at its right),
@@ -17340,7 +17347,7 @@ button.glass-select::after {
 }
 /* The Pellicule scrolls under it: its last row can come out from under it. (0.6.478) However tall it is with its
    list (work-miniature.mjs says its height), and 56 px more, as before (224 + 56). */
-body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
+body[data-work-mini~='corner'] .library-view {
   padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
 }
 
@@ -22872,7 +22879,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   border-top: 1px solid rgba(238, 232, 222, 0.08);
   background: var(--surface);
 }
-body:has(> .work-mini.is-raised:not([hidden])) .messages {
+body[data-work-mini~='raised'] .messages {
   padding-bottom: 80px;
 }
 /* (0.6.478) The step under way in the middle of the head of the screen, never over Image · Vidéo · Son (at 1168 × 788
@@ -23185,10 +23192,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
   opacity: 0.55;
   transform: scale(0.985);
 }
-:root body[data-view='studio']:has(#atelier[data-screen='reel']) .room-reel {
+:root body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) .room-reel {
   display: block;
 }
-:root body[data-view='studio']:has(#atelier[data-screen='reel']) :is(.room-veil, .room-glow, .room-iris) {
+:root body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) :is(.room-veil, .room-glow, .room-iris) {
   display: none;
 }
 
@@ -24533,7 +24540,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
   transition: none;
 }
 /* (0.6.841) Derrière une autre fenêtre (les Paramètres, une question), elle recule avec la page, comme avant. */
-:root:not([data-theme='light']) body[data-chat='open']:has(dialog:modal:not(#original-dialog)) #chat-panel#chat-panel {
+:root:not([data-theme='light']) body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
   filter: blur(8px);
   opacity: 0.55;
 }
@@ -28156,8 +28163,8 @@ body *:not(.room, .room *) {
 /* Derrière une fenêtre (les Paramètres, un média, une question), la page s'éteint : elle ne se floute plus et ne
    recule plus. (Un flou ou une échelle sur la page déplacerait
    aussi ce que la barre lui emprunte : projet / conversation.) */
-:root body:has(dialog:modal) :is(#top, .workspace),
-:root body[data-chat='open']:has(dialog:modal:not(#original-dialog)) #chat-panel#chat-panel {
+:root body :is(#top, .workspace):has(~ dialog:modal),
+:root body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
   filter: none !important;
   transform: none !important;
   opacity: 0.28 !important;
@@ -28175,8 +28182,8 @@ body *:not(.room, .room *) {
    Archives aussi. Elle s'y éteignait, et la page, qui n'a plus de panneaux, se retrouvait sur un fond nu (son mot du
    12/12 : « le fond disparaît, c'est un bug »). Sous la bobine, la lueur du plan sous la tête de lecture (.room-reel)
    s'y ajoute ; le halo neutre des Archives (.room-archives) n'a plus lieu d'être. ───────── */
-:root:not([data-lighting='irisee']) body[data-view='studio']:has(#atelier[data-screen='reel']) :is(.room-veil, .room-glow),
-:root[data-lighting='irisee'] body[data-view='studio']:has(#atelier[data-screen='reel']) .room-iris,
+:root:not([data-lighting='irisee']) body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) :is(.room-veil, .room-glow),
+:root[data-lighting='irisee'] body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) .room-iris,
 :root:not([data-lighting='irisee']) body[data-view='library'] :is(.room-veil, .room-glow),
 :root[data-lighting='irisee'] body[data-view='library'] .room-iris,
 :root[data-light='plusieurs']:not([data-lighting='irisee']) body[data-view='library'] .room-halos,

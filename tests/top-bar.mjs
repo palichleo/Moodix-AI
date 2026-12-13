@@ -173,7 +173,7 @@ test('(0.6.625) the Archives: a page of its own, the panel of filters at its lef
   // (Merged with 0.6.478) Under the window at the bottom right, however tall it is with the queue of the Studio, and
   // 56 px more (280 px fixed, as 224 + 56, left the last row under a window that lists the queue).
   const sheet = css.match(
-    /body:has\(> \.work-mini:not\(\[hidden\]\):not\(\.is-foot\)\) #library-view > \.library-creations \{\n {2}(.*);/,
+    /body\[data-work-mini~='corner'\] #library-view > \.library-creations \{\n {2}(.*);/,
   );
   assert.equal(sheet?.[1], 'padding-bottom: calc(var(--work-mini-height, 224px) + 56px)');
   // (0.6.567) As before the 0.6.566, which he took back: a space between the takes, rounded, their line at rest.
@@ -379,8 +379,8 @@ test('the welcome: no logo, no title (0.6.562); a box of glass, which says « É
   // (0.6.595) Nothing left of the shortcuts under the box, nor of the label they put in it.
   assert.doesNotMatch(css, /\.suggestions|suggestion-rule|\.prompt-label/);
   // (The fil was just above the box until « Scope » put it in the bar; its rule there went with its move, 0.6.884.)
-  assert.doesNotMatch(css, /workspace:has\(#messages:empty\) > \.thread/);
-  assert.match(css, /\.workspace:has\(#messages:empty\) \.composer-region \{[^}]*padding: 0 0 96px;[^}]*overflow: visible;/);
+  assert.doesNotMatch(css, /\.workspace > \.thread/);
+  assert.match(css, /\.workspace :where\(#chat-panel\):has\(> :where\(#chat-area\) > #messages:empty\) \.composer-region \{[^}]*padding: 0 0 96px;[^}]*overflow: visible;/);
   // The icon folds in 0,45 s, still when less motion is asked.
   assert.match(css, /\.prompt-icon \{[^}]*height: 96px;[^}]*transition: height 0\.45s cubic-bezier\(0\.2, 0\.8, 0\.2, 1\);/);
   assert.match(css, /\.prompt-icon\.is-folded \{\n {2}height: 0;\n\}/);
@@ -425,7 +425,7 @@ test('(0.6.454) the share of the context is a ring at the left of the dictation,
   assert.match(css, /\n\.context-meter\[data-warning='near'\] \.context-ring-fill,\n\.context-meter\[data-warning='full'\] \.context-ring-fill \{\n {2}stroke: var\(--alert\);/);
   assert.match(css, /--alert: #e7b76a;/);
   // None before the first message; none while something runs: « 42 % » in its place, at the left of Interrompre.
-  assert.match(css, /\n\.workspace:has\(#messages:empty\) \.context-meter \{\n {2}display: none;/);
+  assert.match(css, /\n\.workspace :where\(#chat-panel\):has\(> :where\(#chat-area\) > #messages:empty\) \.context-meter \{\n {2}display: none;/);
   assert.match(css, /\n#chat-form \.send-tools:has\(> #cancel:not\(\[hidden\]\)\) > \.context-meter \{\n {2}display: none;/);
   // Its bubble: the tokens in mono under the share, the warning in amber (help-tips.mjs).
   assert.match(rule('.help-line.is-mono'), /font: 400 12px\/1\.6 var\(--font-mono\);/);
@@ -436,12 +436,15 @@ test('(0.6.454) Moodix AI opened in the Studio before the first message: no pane
   // agent-studio-maquette.md, A (25/11): the panel of 700 px held the box alone, its glass in the glass of the panel, over
   // an empty band. The box takes the glass and the shadow of the panel, at the size it has in a conversation.
   const css = await read('moodix.css');
-  const at = "body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty)";
+  // (0.6.900) What reads the empty conversation is its panel, no longer the whole page (see the sheet).
+  const page = "body[data-view='studio'][data-chat='open'] .workspace",
+    empty = ':has(> :where(#chat-area) > #messages:empty)',
+    at = page + ' :where(#chat-panel)' + empty;
   const rule = selector => {
     const start = css.indexOf('\n' + selector + ' {');
     return start < 0 ? '' : css.slice(start, css.indexOf('}', start));
   };
-  const panel = rule(at + ' > .chat-panel'),
+  const panel = rule(page + ' > .chat-panel' + empty),
     box = rule(":root:not([data-theme='light']) " + at + ' #chat-form.composer');
   for (const part of ['padding-top: 0;', 'border-color: transparent;', 'background: transparent;', 'box-shadow: none;'])
     assert.ok(panel.includes(part), part);
@@ -458,8 +461,8 @@ test('(0.6.454) Moodix AI opened in the Studio before the first message: no pane
     assert.ok(box.includes(part), part);
   assert.match(rule(at + ' #chat-form .composer-tools'), /margin-top: 10px;/);
   // The same box in a conversation: as high, its tools as far.
-  assert.match(css, /\.workspace:not\(:has\(#messages:empty\)\) #chat-form\.composer \{\n {2}min-height: 100px;\n {2}padding-top: 16px;/);
-  assert.match(css, /\.workspace:not\(:has\(#messages:empty\)\) #chat-form \.composer-tools \{\n {2}margin-top: 10px;/);
+  assert.match(css, /\.workspace :where\(#chat-panel\):not\(:has\(> :where\(#chat-area\) > #messages:empty\)\) #chat-form\.composer \{\n {2}min-height: 100px;\n {2}padding-top: 16px;/);
+  assert.match(css, /\.workspace :where\(#chat-panel\):not\(:has\(> :where\(#chat-area\) > #messages:empty\)\) #chat-form \.composer-tools \{\n {2}margin-top: 10px;/);
 });
 
 test('the logo opens the accueil, a new conversation in the project in hand, from any view (16/11)', async () => {
