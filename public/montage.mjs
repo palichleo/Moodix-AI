@@ -217,7 +217,7 @@ export function setupMontage({
   // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image: `castTake(record, kind)`.
   castTake = null,
   // (0.6.600) The way back to a take at the top right of the screen of the bobine: `backTo()` gives { label, kind, go }
-  // (« Revenir à l’image 183 »), or null.
+  // (« Voir l’image 183 »), or null.
   backTo: wayBack = () => null,
   // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
   // looked at: `takeActs(record, planId)` gives their column (an element), or null when it has none.
@@ -1553,9 +1553,11 @@ export function setupMontage({
     };
     put(frame.dataset, 'todo', String(todo));
     put(frame.dataset, 'busy', String(busy));
-    put(frame.dataset, 'hole', String(hole));
-    // (0.6.874) Nothing laid: the empty screen of the Studio, its format and its size in the middle.
-    const empty = !montage.plans.length,
+    // (0.6.874) Nothing laid: the empty screen of the Studio, its format and its size in the middle. (0.6.893, his
+    // word of 13/12: « il faut que ça soit tout le temps le même ») And whenever there is no picture under the head: a
+    // hole (it was a black square), a take to create that starts from nothing (it was a dark square with the Éclipse);
+    // « À créer » is said at the top of the frame.
+    const empty = !url,
       sized = empty ? `${montage.format} · ${montage.width} × ${montage.height}` : '';
     put(frame.dataset, 'empty', String(empty));
     if (media.blankSize && media.blankSize.textContent !== sized) media.blankSize.textContent = sized;
@@ -1563,7 +1565,7 @@ export function setupMontage({
     if (!busy) lightFrom((seen?.source && pictureOf(recordOf(seen.source))) || null);
     // (0.6.875) And its own frame, by the same take; nothing under a take being made (its own picture comes).
     lightScreen(!busy && seen?.source ? recordOf(seen.source) : null);
-    blank.hidden = Boolean(url) || hole;
+    blank.hidden = !empty;
     // (0.6.200) « En cours » without its figure: the button of « Créer » says how far it is. (0.6.457, B02-B03) A take
     // laid shows its picture alone, its number is on the timeline; one that is not in the project any more says so.
     const said = !at
@@ -1740,7 +1742,7 @@ export function setupMontage({
     void asked?.catch?.(() => {});
   }
   /** What the loop, the sound and the full screen say: pressed or not, the words of their tip. */
-  /** (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine: its words, its icon, or none. */
+  /** (0.6.600) « Voir l’image 183 » at the top right of the screen of the bobine: its words, its icon, or none. */
   function sayBack() {
     const back = live.back;
     if (!back) return;
@@ -1811,6 +1813,8 @@ export function setupMontage({
       live.status.textContent = status;
       live.status.dataset.problem = String(/impossible|Non gardée|Non enregistrée|illisible/.test(status));
     }
+    // (0.6.893) Its first take laid, or its last one taken away: its name comes into the fil, or leaves it.
+    if (filRoot && live.filNone !== undefined && live.filNone !== noBobine()) return fil();
     sayFil();
     sayGo();
   }
@@ -1825,10 +1829,18 @@ export function setupMontage({
     said.append(...(mark ? [mark] : []), node('span', 'montage-track-word', name));
     return said;
   }
+  /** (0.6.893) No bobine yet: nothing laid, none kept in the project, nothing asked of it. */
+  const noBobine = () => !stored && !asking && !montage.plans.length && !montage.sounds.length && !list.some(item => item.id !== montage.id);
   function fil() {
     if (!filRoot) return;
-    const parts = [node('span', 'thread-slash bobine-slash', '/')];
-    if (asking?.kind === 'rename') {
+    // (0.6.893, Léo le 13/12 : « s'il n'y a pas de bobine, il n'y a rien ») After the project and the conversation, the
+    // bobine; none yet (nothing laid, none kept in the project): no name, only Annuler and Rétablir.
+    const none = noBobine(),
+      parts = none ? [] : [node('span', 'thread-slash bobine-slash', '/')];
+    live.filNone = none;
+    if (none) {
+      // (Its name comes with its first take.)
+    } else if (asking?.kind === 'rename') {
       const name = node('input', 'bobine-name');
       Object.assign(name, { type: 'text', value: montage.name, maxLength: MONTAGE_LIMITS.name });
       name.setAttribute('aria-label', 'Nom de la bobine');
@@ -2507,12 +2519,11 @@ export function setupMontage({
     frame.style.setProperty?.('--reel-ratio', String(montage.width / montage.height));
     // (0.6.159) An upright film: the text of a take to create goes above its end photo, not beside it.
     frame.dataset.tall = String(montage.height > montage.width);
-    // (An empty bobine: its frame and the Éclipse, no words; capture 71.) (0.6.874, his word of 12/12: « au début, c'est
-    // un carré noir, et après, c'est un carré avec le logo Moodix au milieu ») The empty screen of the Studio: black, the
-    // format and the size of the film in the middle, « 2:3 · 896 × 1344 » (show). The Éclipse stays under a take to
-    // create that has no picture yet.
+    // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
+    // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
+    // (show). (0.6.893) No Éclipse any more, under a take to create either.
     const blankSize = node('p', 'montage-blank-size');
-    blank.append(icon('eclipse'), blankSize);
+    blank.append(blankSize);
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
@@ -2525,7 +2536,7 @@ export function setupMontage({
     // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
     frame.append(blank, picture, video, caption, words, end, spare, progress.element, glow);
     // (0.6.600, PlanVideo) « BOBINE · PRISE 65 » on the picture at its top left; at the top right of the black frame,
-    // always at the same place, « Revenir à l’image 183 » (the take looked at last: backTo, the Studio).
+    // always at the same place, « Voir l’image 183 » (the take looked at last: backTo, the Studio).
     const tag = node('span', 'montage-frame-tag', 'Bobine'),
       corner = node('div', 'montage-screen-corner'),
       back = button('montage-back', '', () => wayBack()?.go?.(), 'image');
@@ -2573,7 +2584,8 @@ export function setupMontage({
     // (0.6.162) What is asked to Moodix AI was between the time and the format. (0.6.456, Bobine Pro, B01) It is above
     // « Créer » now (createPanel): with panels of 316 px, the preview is 576 px wide at 1280 × 720, and its field went
     // on two lines there.
-    times.append(time, whole);
+    // (0.6.893) The loop and the sound after the time, at the left: the right keeps the format and the full screen.
+    times.append(time, whole, loop, mute);
     // (0.6.463) A button of the row pressed with the mouse gives the keys back to the preview: a button keeps the space
     // bar, Origine and Fin (root.onkeydown), and the space bar pressed it again (« Prise suivante » went on, « Boucle »
     // was let go, « Plein écran » left it) while Origine and Fin did nothing, at 1280 × 720 the only way to the start
@@ -2588,7 +2600,7 @@ export function setupMontage({
     controls.append(steps[0], steps[1], playButton, steps[2], steps[3]);
     // (0.6.867) The two lists stay, unseen (their value and their `change` are still the truth); the picker shows them.
     format.hidden = resolution.hidden = true;
-    tools.append(loop, mute, format, resolution, pickerOf().element, full);
+    tools.append(format, resolution, pickerOf().element, full);
     reelPicker.update(reelModel());
     transport.append(times, controls, tools);
     stage.append(frame);
@@ -4494,7 +4506,9 @@ export function setupMontage({
    * around them (withTodoDrawn). Gives what a click there does: whether it laid one.
    */
   function drawable(lane, timeAt) {
-    const usual = TODO_LIMITS.usual,
+    // The side of its mark under the pointer: the height of a take of the track (moodix.css).
+    const GHOST_SIDE = 'var(--bobine-take-height, 60px)',
+      usual = TODO_LIMITS.usual,
       shade = node('span', 'bobine-ghost'),
       length = node('span', 'bobine-ghost-length', ''),
       empty = !montage.plans.length;
@@ -4503,8 +4517,10 @@ export function setupMontage({
     const show = (from, seconds, drawn = false) => {
       shade.hidden = false;
       shade.dataset.drawn = String(drawn);
-      shade.style.left = percent(from);
-      shade.style.width = `calc(${percent(seconds)} - ${GAP}px)`;
+      // (0.6.893) Under the pointer, a square mark in the middle of where a click lays its take of 5 s (it was as wide
+      // as that take: « beaucoup trop long »); pulled, the take drawn, as long as it is.
+      shade.style.left = drawn ? percent(from) : `max(${percent(from)}, calc(${percent(from + seconds / 2)} - ${GHOST_SIDE} / 2))`;
+      shade.style.width = drawn ? `calc(${percent(seconds)} - ${GAP}px)` : GHOST_SIDE;
       length.textContent = drawn ? mono(seconds) + ' s' : '';
     };
     // (0.6.695) Plus de fantôme au repos sur une bobine vide : le bouton « Premier plan » (addPlan) est à sa place.
@@ -5482,7 +5498,7 @@ export function setupMontage({
     setReelShape(format, value) {
       shapeTo(format, value);
     },
-    /** (0.6.600) The take looked at changed: « Revenir à l’image 183 » says it, at the top right of the screen. */
+    /** (0.6.600) The take looked at changed: « Voir l’image 183 » says it, at the top right of the screen. */
     backChanged() {
       sayBack();
     },

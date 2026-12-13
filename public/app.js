@@ -8074,17 +8074,6 @@ function placeCorner() {
   const slot = $('top-agent');
   if (slot && corner.parentNode !== slot) slot.replaceChildren(corner);
 }
-/**
- * The name of the conversation at the head of the small window. (0.6.812) Whole in its bubble: a narrow window cuts
- * it by « … ».
- */
-function sayConvTitle() {
-  const name = $('conversation-title')?.textContent || 'Nouvelle conversation';
-  $('conv-title-text').textContent = name;
-  if (name === state.convTitleSaid) return;
-  state.convTitleSaid = name;
-  $('conv-title').title = 'Changer de conversation · ' + name;
-}
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
@@ -8095,8 +8084,6 @@ function sayPill() {
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
   if (state.view === 'chat') return;
   placeCorner();
-  // (0.6.711) The head of the small window says the same name as the pill, at once.
-  sayConvTitle();
   pill.show(
     pillView({
       title: $('conversation-title')?.textContent || '',
@@ -8247,7 +8234,6 @@ function sayInput() {
   mic.classList.toggle('has-look', Boolean(picture));
   if (!picture) inputLook.remove();
   else if (picture.parentNode !== mic) mic.append(picture);
-  sayConvTitle();
 }
 /**
  * (0.6.602) The dictation of the atelier: one button, the microphone and the picture of what is looked at (the
@@ -8347,8 +8333,8 @@ function showAtelierTip() {
   corner.append(bubble);
 }
 sayAtelierMic();
-// The head of the small window: its name (the menu of the conversations), « Ouvrir dans Chat », « Réduire ».
-$('conv-title').onclick = () => projectUI.openConversations?.($('conv-title'));
+// The head of the small window: « Ouvrir dans Chat », « Réduire »; (0.6.893) the name of the conversation is in the
+// bar, its head is all for moving it.
 // (0.6.841) « Ouvrir dans Chat » over the window of a media: that window closes first, the Chat is the page.
 $('conv-to-chat').onclick = () => {
   assetsUI.closeWindow();

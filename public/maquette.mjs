@@ -18,8 +18,8 @@
  */
 
 export const MAQUETTE_SAID = {
-  image: 'L’image',
-  view: 'La maquette grise : le mouvement de la caméra',
+  image: 'Revoir l’image',
+  view: 'Voir la maquette grise : le mouvement de la caméra',
   noStart: 'Il faut une image de début : Moodix en tire la maquette.',
   model: name => `${name} ne suit pas une maquette : LTX 2.5 le fait.`,
   other: 'La maquette part de l’image de début d’une nouvelle vidéo.',
@@ -435,61 +435,50 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
     return { source: ctx.start.source, ball: ctx.ball, conversationId: ctx.conversationId ?? '' };
   }
 
-  // The icons and the frame drawn last: set again in place by a gesture on the ball, the scene come, the camera
+  // The cube and the frame drawn last: set again in place by a gesture on the ball, the scene come, the camera
   // switched (refresh), never by drawing the Studio again (the drag and the focus on the ball would be lost).
   let tabs = null,
     shownFrame = null;
-  /** The two icons of the head of the screen: the image | the maquette, greyed with why in its bubble. */
+  /**
+   * The cube of the maquette: pressed, the screen shows the maquette, the movement of the camera played on it; pressed
+   * again, the image. Greyed with why in its bubble. (0.6.893, Léo le 13/12) One button in the window of the camera, whose
+   * movement it shows (studio.mjs, cameraBlock): it was two icons at the top right of the screen, the image | the maquette.
+   */
   function views(ctx = context()) {
     const now = state(ctx);
     if (now.reason === 'off') {
       tabs = null;
       return null;
     }
-    const group = node('div', 'maquette-vue'),
-      image = node('button', 'maquette-vue-tab'),
-      cube = node('button', 'maquette-vue-tab'),
+    const cube = node('button', 'maquette-vue-tab'),
       bar = node('div', 'generation-progress maquette-vue-bar');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Vue de l’écran');
     bar.setAttribute('aria-hidden', 'true');
     bar.append(node('span'));
-    for (const [tab, which] of [
-      [image, 'image'],
-      [cube, 'maquette'],
-    ]) {
-      tab.type = 'button';
-      tab.onclick = () => {
-        if (tab.getAttribute('aria-disabled') === 'true') return;
-        view = which;
-        if (which === 'maquette') wantPlay = true;
-        else stop();
-        refresh();
-      };
-    }
-    image.append(icon('image'));
+    cube.type = 'button';
+    cube.onclick = () => {
+      if (cube.getAttribute('aria-disabled') === 'true') return;
+      view = view === 'maquette' ? 'image' : 'maquette';
+      if (view === 'maquette') wantPlay = true;
+      else stop();
+      refresh();
+    };
     // (The cube of the mock-up, i-cube among the icons of index.html.)
     cube.append(icon('cube'), bar);
     cube.dataset.maquette = 'cube';
-    group.append(image, cube);
-    tabs = { group, image, cube, bar };
+    tabs = { cube, bar };
     paintTabs(now, ctx);
-    return group;
+    return cube;
   }
   function paintTabs(now, ctx) {
     if (!tabs) return;
     const off = Boolean(now.reason) || now.preparing,
-      shown = off ? 'image' : view;
-    for (const [tab, which, tip] of [
-      [tabs.image, 'image', MAQUETTE_SAID.image],
-      [tabs.cube, 'maquette', now.preparing ? MAQUETTE_SAID.preparing : now.reason || MAQUETTE_SAID.view],
-    ]) {
-      tab.dataset.tip = tip;
-      tab.setAttribute('aria-label', tip);
-      tab.setAttribute('aria-pressed', String(shown === which));
-      if (ctx.busy || (which === 'maquette' && off)) tab.setAttribute('aria-disabled', 'true');
-      else tab.removeAttribute('aria-disabled');
-    }
+      shown = !off && view === 'maquette',
+      tip = now.preparing ? MAQUETTE_SAID.preparing : now.reason || (shown ? MAQUETTE_SAID.image : MAQUETTE_SAID.view);
+    tabs.cube.dataset.tip = tip;
+    tabs.cube.setAttribute('aria-label', tip);
+    tabs.cube.setAttribute('aria-pressed', String(shown));
+    if (ctx.busy || off) tabs.cube.setAttribute('aria-disabled', 'true');
+    else tabs.cube.removeAttribute('aria-disabled');
     tabs.bar.hidden = !now.preparing;
   }
 

@@ -3367,10 +3367,9 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     // (0.6.201) Which subject it is of how many, in the tooltip of the empty case: « n/3 » is gone from the block.
     assert.equal(picks()[2].title, 'Sujet 1 sur 3 : personnage, objet ou décor · glisser, coller ou cliquer');
     assert.deepEqual(body.find('studio-references-count'), []);
-    // (0.6.187) What each case is named for the hand that carries a take over it: its short name; « Changer »
-    // once it holds something (« Remplacer » was cut in 12 px, longer than its case).
-    // (0.6.190) « Sujet 1 », no longer « Réf. 1 ».
-    assert.deepEqual(slots().map(tile => tile.dataset.name), ['Début', 'Fin', 'Sujet 1']);
+    // (0.6.893) What each case takes, for the hand that carries a take over it: it lights up, its word does not change
+    // (it was named « DÉBUT », « CHANGER » in capitals in the place of its word).
+    assert.deepEqual(slots().map(tile => [tile.dataset.media, tile.dataset.name]), [['image', undefined], ['image', undefined], ['image', undefined]]);
     // Empty, the start and the end show their pictos, a reference « @ ».
     assert.equal(picks()[0].children[0].tag, 'svg');
     assert.equal(picks()[2].children[0].textContent, '@');
@@ -3393,7 +3392,6 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     assert.equal(slots()[0].find('studio-slot-badge').length, 1);
     assert.equal(picks()[0].attributes['aria-label'], 'Image de début · #ref1 · a.png');
     assert.equal(picks()[0].title, 'Image de début · glissez-la vers un autre emplacement pour changer son rôle');
-    assert.deepEqual(slots().map(tile => tile.dataset.name).slice(0, 2), ['Changer', 'Fin']);
     assert.deepEqual(body.find('studio-swap'), []);
     assert.deepEqual(shown(), ['/preview/a.png', '', '']);
 
@@ -3409,7 +3407,7 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     assert.match(picks()[2].attributes['aria-label'], /^Sujet 1 · /);
     // (0.6.190) « glissez-le » : the subject, no longer « la » of « la référence ».
     assert.equal(picks()[2].title, 'Sujet 1 · glissez-le vers un autre emplacement pour changer son rôle');
-    assert.deepEqual([picks()[4].attributes['aria-label'], slots()[4].dataset.name], ['Ajouter le sujet 3', 'Sujet 3']);
+    assert.equal(picks()[4].attributes['aria-label'], 'Ajouter le sujet 3');
     assert.equal(slots().length, 5, 'start, end, two references and one empty slot');
     // @1 taken back: the next one becomes @1, no hole.
     body.find('studio-references')[0].find('studio-slot-remove')[0].onclick();
@@ -3434,18 +3432,15 @@ test('the plateau (0.6.201): one block without a title, a word under each piece,
     );
     assert.match(plateau()[0].className, /is-flash/);
     assert.deepEqual(words(), ['studio-piece-word:Début', 'studio-piece-word:Fin', 'studio-piece-word:Sujet']);
-    // (0.6.201) In the page: the word in 12 px under its case; while a take is carried over the cases that take
-    // it, the name of each case (« CHANGER », « FIN ») stands in the place of its word, never two words under one.
+    // (0.6.201) In the page: the word in 12 px under its case.
     const { readFile } = await import('node:fs/promises');
     const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
     // (A rule by the selector that begins its line: « .studio-piece-word » ends other selectors too.)
     const rule = selector => css.slice(css.lastIndexOf('\n' + selector + ' {'), css.indexOf('}', css.lastIndexOf('\n' + selector + ' {')));
     assert.match(rule('.studio-piece-word'), /font: 400 12px\/1\.2 var\(--font-ui\);/);
     assert.match(rule('.studio-piece'), /flex-direction: column;\n  align-items: center;\n  gap: 6px;/);
-    assert.match(
-      rule("#studio-view .studio-desk[data-carrying='video'] .studio-piece:has(> .studio-slot[data-media='video']:not(.is-blocked)) .studio-piece-word"),
-      /visibility: hidden;/,
-    );
+    // (0.6.893) While something is carried the word of a piece stays as it is: no rule hides it any more.
+    assert.doesNotMatch(css, /data-carrying[^{]*\.studio-piece-word|content: attr\(data-name\)/);
     assert.doesNotMatch(css, /studio-input-title|studio-references-count/);
     assert.deepEqual(body.find('studio-swap'), []);
     assert.equal(body.find('studio-span-time')[0].textContent, '10.04 S');
@@ -8335,7 +8330,7 @@ test('(0.6.558) « vas-y » said before the proposal is set waits for it, never 
   }
 });
 
-test('(0.6.558) the cube of the maquette under a proposal of Moodix AI: greyed, why in its bubble', async () => {
+test('(0.6.558) no cube of the maquette under a proposal of Moodix AI (0.6.893: it is in the window of the camera, which a proposal does not show), nothing asked for its scene', async () => {
   // (Relecture B6) Lit under a proposal of LTX 2.5: its scene was made, but « Générer » makes the video without it.
   const { MAQUETTE_SAID } = await import('../public/maquette.mjs');
   const recorded = await recordedProposal(),
@@ -8345,12 +8340,12 @@ test('(0.6.558) the cube of the maquette under a proposal of Moodix AI: greyed, 
   try {
     const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await until(setAndWaiting(page));
-    const cube = () => page.body.find('maquette-vue-tab').find(tab => tab.dataset.maquette === 'cube');
-    assert.deepEqual([cube().dataset.tip, cube().attributes['aria-disabled']], [MAQUETTE_SAID.proposed, 'true']);
+    const cube = () => page.body.find('maquette-vue-tab')[0];
+    assert.equal(cube(), undefined);
     assert.equal(page.asked.some(([route]) => route === 'studio/scene'), false);
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.notEqual(cube().dataset.tip, MAQUETTE_SAID.proposed);
+    assert.notEqual(cube()?.dataset.tip, MAQUETTE_SAID.proposed);
   } finally {
     page.restore();
   }
@@ -12117,11 +12112,13 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       'Caméra',
       'true',
     ]);
-    // Its name above the ball, whole (cut in the line of the block), then the ball, « Début » and « Fin ».
+    // Its name above the ball, whole (cut in the line of the block), then the ball, « Début » and « Fin ». (0.6.893) The
+    // cube of the maquette of LTX 2.5 last, drawn at the top right of the window (it was on the screen).
     assert.deepEqual(shown.pane.children.map(part => part.className.split(' ').at(-1)), [
       'camera-block-pane-name',
       'camera-block-stage',
       'camera-block-ends',
+      'maquette-vue-tab',
     ]);
     assert.equal(shown.pane.children[0].textContent, 'Panoramique gauche');
     // The ball of the window is the one of the block: a gesture there names it in the block and above itself.
@@ -15780,7 +15777,7 @@ test('(0.6.841) a take to create of the bobine set in the panel: the number of t
 
 /**
  * (0.6.874) The bobine of an empty Studio and its way back: his captures of 12/12. In Image, nothing chosen, the screen
- * empty; « Revenir à la bobine », then at the top right of the bobine « Voir l’image 3 », the last take of the project
+ * empty; « Voir la bobine », then at the top right of the bobine « Voir l’image 3 », the last take of the project
  * (made in another conversation), which a click put on the screen. « Ça doit rester sans image si je n'ai pas choisi
  * d'image avant. »
  */
@@ -15821,16 +15818,16 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     studio.mode('image');
     assert.ok(empty(), 'an empty screen in Image');
     toReel();
-    assert.deepEqual([view.atelier.dataset.screen, said(), back().dataset.glyph], ['reel', 'Revenir à l’image', 'image']);
+    assert.deepEqual([view.atelier.dataset.screen, said(), back().dataset.glyph], ['reel', 'Voir l’image', 'image']);
     back().onclick();
     assert.equal(view.atelier.dataset.screen, 'media');
     assert.ok(empty(), 'the empty screen given back, no take put on it');
     // Another page in hand on the bobine: its own words, without a number.
     toReel();
     studio.mode('video');
-    assert.equal(said(), 'Revenir à la vidéo');
+    assert.equal(said(), 'Voir la vidéo');
     studio.mode('image');
-    assert.equal(said(), 'Revenir à l’image');
+    assert.equal(said(), 'Voir l’image');
     back().onclick();
     // A take of this conversation listed meanwhile (the bobine made it, the list was read again): the screen given back
     // empty stays so; it was the last of the page before.
@@ -15844,7 +15841,7 @@ test('(0.6.874) the bobine gives back the screen it was left from, empty when no
     carried.ondragend();
     assert.deepEqual(studio.studio.screenTake(), { take: 3, media: 'image' });
     toReel();
-    assert.equal(said(), 'Revenir à l’image 3');
+    assert.equal(said(), 'Voir l’image 3');
     back().onclick();
     assert.deepEqual([view.atelier.dataset.screen, studio.studio.screenTake()], ['media', { take: 3, media: 'image' }]);
   } finally {
@@ -15871,7 +15868,7 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
   } finally {
     studio.restore();
   }
-  // A take laid: nothing said in the middle (the Éclipse stays under a take to create without its picture).
+  // (0.6.893) A take to create that starts from nothing: the same empty frame, its format and its size in the middle.
   const laid = await studioPage(
     { create_image: [image] },
     reelRoutes({ ...emptyReel, plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Il lève les yeux.' }, from: 0, to: 5, frame: 'fit', volume: 1 }] }),
@@ -15880,7 +15877,7 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
   try {
     const desk = laid.studio.bobine().desk();
     await until(() => desk.find('montage-piece').length === 1);
-    assert.deepEqual([desk.find('montage-frame')[0].dataset.empty, desk.find('montage-blank-size')[0].textContent], ['false', '']);
+    assert.deepEqual([desk.find('montage-frame')[0].dataset.empty, desk.find('montage-blank-size')[0].textContent], ['true', '2:3 · 768 × 1152']);
   } finally {
     laid.restore();
   }
@@ -15888,9 +15885,8 @@ test('(0.6.874) the empty bobine has the empty frame of the Studio: black, the f
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   assert.match(css, /#studio-view \.studio-blank-size,\n#bobine-view \.montage-blank-size \{\n {2}margin: 0;\n {2}color: var\(--text-4\);\n {2}font: 400 12px\/1\.4 var\(--font-mono\);/);
-  assert.match(css, /#atelier #bobine-view \.montage-stage:not\(\.is-target\) > \.montage-frame\[data-empty='true'\] \{\n {2}outline: 1px solid rgba\(238, 232, 222, 0\.07\);\n {2}outline-offset: -1px;\n\}/);
-  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank \{\n {2}border: 0;\n {2}background: none;\n\}/);
-  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank > svg,\n#bobine-view \.montage-blank-size:empty \{\n {2}display: none;\n\}/);
+  // (0.6.893) Nothing drawn in its blank but the format and the size: no border, no ground, no Éclipse left in the sheet.
+  assert.doesNotMatch(css, /\.montage-blank (svg )?\{[^}]*(border: 1px|background: (var|rgba))/);
   // The frame of the Studio it matches: black, the same fine line.
   assert.match(css, /#atelier #studio-view \.studio-block\.is-preview \.studio-frame \{\n {2}background: #000;\n {2}outline-color: rgba\(238, 232, 222, 0\.07\);\n\}/);
 });

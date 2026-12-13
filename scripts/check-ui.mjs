@@ -522,7 +522,8 @@ const STUDIO_LAYOUT = `(async () => {
           const all = [...holder.querySelectorAll('*'), ...cameraBlock().querySelectorAll('*')],
             small = item => parseFloat(getComputedStyle(item).fontSize) < 12,
             tiny = all.filter(item => !item.childElementCount && item.textContent.trim() && small(item)),
-            moving = all.filter(item => getComputedStyle(item).animationName !== 'none'),
+            // (What is not drawn does not move: the bar of the cube of the maquette, shown only while it is prepared.)
+            moving = all.filter(item => item.checkVisibility() && getComputedStyle(item).animationName !== 'none'),
             classes = list => [...new Set(list.map(item => item.className))].join(', ');
           if (tiny.length) say('texte de la Caméra sous 12 px (' + classes(tiny) + ')');
           if (moving.length) say('la boule de la Caméra bouge toute seule (' + classes(moving) + ')');
@@ -4613,7 +4614,8 @@ try {
         const off = box(play).left + box(play).width / 2 - (box(block).left + box(block).width / 2);
         if (Math.abs(off) > 1) found.push('la lecture à ' + off.toFixed(1) + ' px du milieu de l’écran');
       }
-      const parts = [...bar.querySelectorAll('button, .montage-times, .studio-times')].filter(shown)
+      // (0.6.893) The time, then the loop and the sound, at the left: the time is read by its last words.
+      const parts = [...bar.querySelectorAll('button, .montage-clock-total, .player-clock-total')].filter(shown)
         .map(part => [named(part), box(part), part]).sort((a, b) => a[1].left - b[1].left);
       for (let at = 1; at < parts.length; at++)
         if (parts[at][1].left < parts[at - 1][1].right - 0.5)
@@ -4911,7 +4913,7 @@ try {
   }
   /**
    * (0.6.874, his captures of 12/12) The Studio empty in Image, an empty bobine in 2:3, and the last take of the project
-   * in another conversation. « Revenir à la bobine », then the way back of the bobine: the empty screen again, « Revenir
+   * in another conversation. « Voir la bobine », then the way back of the bobine: the empty screen again, « Revenir
    * à l’image » without a number (it said « Voir l’image 3 » and put that take there, never chosen). And the two empty
    * screens alike: the same black, the same fine line, the same scene around, the format and the size in the middle
    * in the same writing; no Éclipse. With MOODIX_CHECK_SHOTS=<folder>, a picture of each, at his size and on a large
@@ -5004,8 +5006,7 @@ try {
         }
         const stage = box(frame.parentElement), rect = item => [item.left, item.top, item.right, item.bottom];
         return {
-          frame: [style(frame).backgroundColor, style(frame).outlineStyle, style(frame).outlineWidth, style(frame).outlineColor,
-            style(frame).outlineOffset, style(frame).borderRadius].join(' | '),
+          frame: [style(frame).backgroundColor, style(frame).outlineStyle, style(frame).outlineWidth, style(frame).borderRadius].join(' | '),
           layer: [style(layer).backgroundColor, style(layer).borderTopWidth].join(' | '),
           // (0.6.875) The four marks at the middle of its sides and the faint glow of the empty frame: on the fill of
           // the frame of the Studio, on the blank of the bobine, the very same.
@@ -5065,13 +5066,13 @@ try {
         },
         async () => {
           const found = [];
-          if (!(await toReel())) return none(['« Revenir à la bobine » ne montre pas la bobine']);
+          if (!(await toReel())) return none(['« Voir la bobine » ne montre pas la bobine']);
           await wait(200);
           const back = await js(`(() => { const back = document.querySelector('#bobine-view .montage-back');
             return back ? { hidden: back.hidden, words: back.textContent.trim() } : null; })()`);
           if (!back || back.hidden) found.push('pas de retour en haut à droite de la bobine');
-          else if (back.words !== 'Revenir à l’image')
-            found.push('le retour dit « ' + back.words + ' » (attendu : « Revenir à l’image »)');
+          else if (back.words !== 'Voir l’image')
+            found.push('le retour dit « ' + back.words + ' » (attendu : « Voir l’image »)');
           await js(`document.querySelector('#bobine-view .montage-back')?.click()`);
           if ((await until(async () => (await screenNow()) === 'media', 3000)) === false)
             found.push('le retour ne ramène pas l’écran du Studio');
@@ -5087,7 +5088,7 @@ try {
           await wait(400);
           const studio = await js(LOOK(false)),
             studioShot = await shoot();
-          if (!(await toReel())) return none(['« Revenir à la bobine » ne montre pas la bobine']);
+          if (!(await toReel())) return none(['« Voir la bobine » ne montre pas la bobine']);
           await wait(400);
           const reel = await js(LOOK(true)),
             reelShot = await shoot();
@@ -5952,9 +5953,10 @@ try {
       const box = panel.getBoundingClientRect();
       if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) return 'hors de la fenêtre';
       if (box.width < 319 || box.height < 299) return 'trop petite';
-      const names = ['conv-title', 'conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
+      // (0.6.893) Its head no longer says the name of the conversation (it is in the bar): its grip, then its two keys.
+      const names = ['conv-to-chat', 'conv-fold'].map(id => document.getElementById(id)?.getAttribute('aria-label') ||
         document.getElementById(id)?.textContent.trim());
-      if (names.join('|') !== document.getElementById('conv-title-text').textContent + '|Ouvrir dans Chat|Réduire') return 'en-tête : ' + names.join(', ');
+      if (names.join('|') !== 'Ouvrir dans Chat|Réduire' || document.getElementById('conv-title')) return 'en-tête : ' + names.join(', ');
       // (0.6.842, Léo le 05/12 : « très minimaliste ») Le modèle dans la fenêtre : la pastille du Chat, réduite à son
       // nom (26 px de haut, sans sa réflexion), entre « + » et la dictée, sans rien toucher ; son nom entier dans sa
       // bulle.
@@ -6019,12 +6021,14 @@ try {
         const said = await js(`(async () => {
           const look = selector => getComputedStyle(document.querySelector(selector)), wrong = [],
             panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled,
-            // (0.6.875) Opaque, the colour of a menu of the room in hand, nothing blurred under it.
+            // (0.6.875) The colour of a menu of the room in hand, nothing blurred under it. (0.6.893, Léo le 13/12) At
+            // 94 %: what is behind it is barely guessed; its input of the matter of every field of the page.
             hex = getComputedStyle(document.documentElement).getPropertyValue('--room-menu').trim().slice(1),
-            menu = 'rgb(' + [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ') + ')';
-          if (panel.backgroundColor !== menu || panel.backdropFilter !== 'none')
+            menu = [0, 2, 4].map(at => parseInt(hex.slice(at, at + 2), 16)).join(' '),
+            ground = panel.backgroundColor.match(/^color\\(srgb ([\\d.]+) ([\\d.]+) ([\\d.]+) \\/ 0\\.94\\)$/);
+          if (!ground || ground.slice(1).map(part => Math.round(part * 255)).join(' ') !== menu || panel.backdropFilter !== 'none')
             wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
-          if (look('#chat-form.composer').backgroundColor !== 'rgba(11, 10, 14, 0.7)')
+          if (look('#chat-form.composer').backgroundColor !== 'rgba(255, 255, 255, 0.04)')
             wrong.push('saisie : ' + look('#chat-form.composer').backgroundColor);
           send.disabled = false;
           await new Promise(done => setTimeout(done, 300));
@@ -6268,7 +6272,7 @@ try {
         return Boolean(hit && (element === hit || element.contains(hit) || hit.contains(element)));
       };
       const strip = Boolean(document.querySelector('#chat-form .dictation-strip'));
-      for (const id of ['conv-title', 'conv-to-chat', 'conv-fold', 'attach', 'dictate', 'prompt'])
+      for (const id of ['conv-to-chat', 'conv-fold', 'attach', 'dictate', 'prompt'])
         if (reach(id) === false) found.push('#' + id + ' hors de portée');
         else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
       if (reach('send') !== true && reach('cancel') !== true && !strip) found.push('ni Envoyer ni Interrompre à portée');
@@ -6302,7 +6306,7 @@ try {
             svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
           const messages = document.getElementById('messages'), area = document.querySelector('#chat-panel .chat-area'), prompt = document.getElementById('prompt'),
             picture = document.querySelector('#top-agent .conv-look img')?.src || '', by = id => document.getElementById(id),
-            was = { title: by('conversation-title').textContent, head: by('conv-title-text').textContent, prompt: prompt.value },
+            was = { title: by('conversation-title').textContent, prompt: prompt.value },
             SHOWN = ['send', 'cancel', 'composer-recover'];
           // (The page hides and shows those again at each state of the engine, by their attribute: shown here by their
           // own style, which it leaves alone. No sheet written in the page: its content policy refuses them.)
@@ -6407,12 +6411,12 @@ try {
               'la dictée écrit': () => strip(true),
               'pendant la réponse': () => { strip(null); shown({ send: 'none', cancel: 'grid' }); },
               '« Libérer le GPU »': () => shown({ 'composer-recover': 'inline-flex' }),
-              // (Written where the page reads it: the head and its bubble say it at the next word of the pill.)
+              // (Written where the page reads it: the pill says it at its next word.)
               'un long nom de conversation': () => { shown();
-                for (const id of ['conversation-title', 'conv-title-text']) by(id).textContent = 'Un phare dans la nuit, la mer agitée et la brume au ras de l’eau';
+                by('conversation-title').textContent = 'Un phare dans la nuit, la mer agitée et la brume au ras de l’eau';
                 prompt.dispatchEvent(new Event('input', { bubbles: true })); },
             },
-            restore: () => { clear(); strip(null); write(was.prompt); by('conversation-title').textContent = was.title; by('conv-title-text').textContent = was.head;
+            restore: () => { clear(); strip(null); write(was.prompt); by('conversation-title').textContent = was.title;
               shown(); delete window.__held; },
           };
           return Object.keys(window.__held.states);
@@ -6446,12 +6450,6 @@ try {
         for (const name of names) {
           const stands = await js(`window.__held.states[${JSON.stringify(name)}]()`);
           await wait(120);
-          // (0.6.812) The name of the conversation, cut by « … » in a narrow head, is whole in its bubble.
-          if (name === 'un long nom de conversation') {
-            const tip = `(document.getElementById('conv-title').dataset.tip || document.getElementById('conv-title').title)`;
-            if (!(await until(() => js(`${tip} === 'Changer de conversation · ' + document.getElementById('conv-title-text').textContent`), 4000)))
-              wrong.push('la bulle du nom de la conversation dit « ' + (await js(tip)) + ' »');
-          }
           for (const [where, width, height] of sizes) {
             await windowTo(width, height);
             await wait(100);
@@ -9503,8 +9501,8 @@ try {
         if (box(back).left < box(kinds).right) wrong.push('« ‹ Chat » sur les types');
         if (Math.abs(size(who) - 10.5) >= 0.05 || getComputedStyle(who).textTransform !== 'uppercase') wrong.push('MOODIX AI en petites capitales');
         if (size(line) !== 15) wrong.push('ses mots en 15 px (lu : ' + size(line) + ')');
-        // (0.6.600) At the top of the screen, never over « Revenir à la bobine ».
-        if (l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1) wrong.push('sur « Revenir à la bobine »');
+        // (0.6.600) At the top of the screen, never over « Voir la bobine ».
+        if (l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1) wrong.push('sur « Voir la bobine »');
         if (cut ? line.dataset.tip?.replace(/\\u00a0/g, ' ') !== ${JSON.stringify(summary)} : line.dataset.tip) wrong.push('sa bulle');
         return wrong;
       })()`);

@@ -396,16 +396,6 @@ const leaf = name =>
 const twoFigures = value => (Math.round(Number(value) * 100) / 100).toFixed(2).padStart(5, '0');
 // A length as everywhere: « 05.17 S » (16/11: no small « s » in the settings any more).
 const seconds = value => twoFigures(value) + ' S';
-// The name a slot shows while something that it takes is carried (studio-maquette.md, « Glisser »).
-// (0.6.190) « Sujet 2 », no longer « Réf. 2 ».
-const SHORT = {
-  start_image: WORDS.start_image,
-  end_image: WORDS.end_image,
-  reference: WORDS.reference,
-  source: 'Image',
-  source_video: 'Vidéo',
-  dialogue: 'Réplique',
-};
 // (0.6.201) The word under a piece of the plateau (capture 93), by its role: what it is for, in a word or two.
 // The video a character is put in says « À suivre », its character « Personnage » (capture 97). (0.6.209)
 // `WORDS` is the table of public/pieces.mjs: the card of the Chat and the line of the Bobine read it too.
@@ -1207,7 +1197,7 @@ export function setupStudio({
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     // (0.6.843) « En faire un personnage », « En faire un lieu » on the tile of an image of the Prises.
     castTake: (record, kind) => castFromTake(record, kind),
-    // (0.6.600) « Revenir à l’image 183 » at the top right of the screen of the bobine.
+    // (0.6.600) « Voir l’image 183 » at the top right of the screen of the bobine.
     backTo: () => bobineBack(),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
@@ -1554,8 +1544,8 @@ export function setupStudio({
     // A creation of the Sortie dragged to a slot: it becomes that input.
     carried = null;
   /**
-   * While something is carried, the slots that take it light up and say their name (moodix.css;
-   * studio-maquette.md, « Glisser ») : `media`, what is carried, or null once it is dropped.
+   * While something is carried, the slots that take it light up (moodix.css; studio-maquette.md, « Glisser ») :
+   * `media`, what is carried, or null once it is dropped.
    */
   function carrying(media) {
     const desk = globalThis.document?.querySelector?.('#studio-view .studio-desk');
@@ -1676,15 +1666,9 @@ export function setupStudio({
       pick.setAttribute('aria-haspopup', 'dialog');
       pick.setAttribute('aria-expanded', String(opened));
     }
-    // Named for the hand that carries something here (moodix.css): « FIN », « SUJET 2 », « CHANGER ».
-    // (0.6.187) « Changer », no longer « Remplacer »: in 12 px, as every word that names a piece now, the
-    // longer word went past its case of 52 px, cut by the column under « Fin » (« REMPLACEI ») and over
-    // the name of the case beside a reference (measured in the page on 21/11).
-    // (0.6.202) A piece the model does not take has no name for that hand: it lights up for nothing carried.
-    if (!off) {
-      tile.dataset.media = media;
-      tile.dataset.name = value ? 'Changer' : (SHORT[role] ?? label) + (role === 'reference' ? ' ' + (index + 1) : '');
-    }
+    // What it takes, for the hand that carries something here: it lights up (moodix.css). (0.6.202) A piece the model
+    // does not take lights up for nothing carried.
+    if (!off) tile.dataset.media = media;
     // (0.6.190) « Sujet 1 · glissez-le » (le sujet); the image or the video of the other cases, « glissez-la ».
     pick.title = off || refused || (value ? label + (role === 'reference' ? ' · glissez-le' : ' · glissez-la') + ' vers un autre emplacement pour changer son rôle' : tip);
     pick.setAttribute('aria-label', off ? off : value ? label + ' · ' + value.name : refused ? label + ' · ' + refused : add);
@@ -1792,8 +1776,8 @@ export function setupStudio({
       remove.title = 'Retirer';
       tile.append(remove);
     }
-    // (0.6.201) Its word under it, for the eye: its button says its whole name aloud. While something it takes
-    // is carried, the name of its case (`data-name`, « CHANGER ») stands in its place (moodix.css).
+    // (0.6.201) Its word under it, for the eye: its button says its whole name aloud. (0.6.893) It stays as it is while
+    // something is carried: the case lights up, its word does not change.
     const piece = node('div', 'studio-piece' + (value ? '' : ' is-empty') + (off ? ' is-off' : '') + (opened ? ' is-open' : '')),
       said = node('span', 'studio-piece-word', word);
     said.setAttribute('aria-hidden', 'true');
@@ -2797,7 +2781,12 @@ export function setupStudio({
         pane.hidden = true;
         // Its name above the ball, whole (cut in the line of the block), as version 2 drew it.
         cameraParts.paneName = node('span', 'camera-block-pane-name');
-        pane.append(cameraParts.paneName, stage.row, stage.ends);
+        // (0.6.893, Léo le 13/12) The maquette of LTX 2.5 shows the movement of the camera: its cube here, at the top
+        // right of the window of the ball (it was at the top right of the screen). None where no maquette is made
+        // (maquette.mjs, views).
+        // (Last in the window: Tab goes from the small ball to the gauge, as before, and reaches it after « Fin ».)
+        const cube = maquette.views();
+        pane.append(cameraParts.paneName, stage.row, stage.ends, ...(cube ? [cube] : []));
         pane.onkeydown = event => {
           if (event.key !== 'Escape') return;
           event.preventDefault();
@@ -4903,7 +4892,7 @@ export function setupStudio({
     // (0.6.555) No ratio (an object): the whole room of the stage.
     // (0.6.868, maquette « lecteur V7 ») The room of the player: its stage less its margins and the column of the
     // actions at its right (playerRoom, as the bobine's); room at its top only when the frame would go under « PRISE 65 »
-    // or « Revenir à la bobine ».
+    // or « Voir la bobine ».
     const whole = room(frame),
       laid = whole !== FRAME ? playerRoom(whole, ratio) : null,
       size = laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole;
@@ -9296,7 +9285,7 @@ export function setupStudio({
     // lost with a look at Image or Son (it was then shown, and its length sent, as a new video's).
     else if (proposal?.mode === 'video' && proposal.values) extending = proposal.extending ?? null;
     render();
-    // (0.6.874) The way back of the bobine says the page in hand (« Revenir à la vidéo »).
+    // (0.6.874) The way back of the bobine says the page in hand (« Voir la vidéo »).
     montage.backChanged?.();
   }
   // (0.6.95) What measures the prompt of a proposal once drawn (folded, its arrow only when it is
@@ -9924,11 +9913,11 @@ export function setupStudio({
     return runs.some(item => item.id === watched.id) ? watched : null;
   }
   /**
-   * (0.6.600) « Revenir à la bobine », at the top right of the black frame: the bobine on the screen, its lecture under
-   * it. The bobine shows « Revenir à l’image 183 » there in its turn (bobineBack).
+   * (0.6.600) « Voir la bobine », at the top right of the black frame: the bobine on the screen, its lecture under
+   * it. The bobine shows « Voir l’image 183 » there in its turn (bobineBack).
    */
   function toReel() {
-    const back = button('studio-to-reel', 'Revenir à la bobine', () => lookAtBobine(), 'reel');
+    const back = button('studio-to-reel', 'Voir la bobine', () => lookAtBobine(), 'reel');
     back.title = 'La bobine sur l’écran';
     return back;
   }
@@ -9991,9 +9980,9 @@ export function setupStudio({
   }
   /**
    * (0.6.600) What the bobine says at the top right of its screen: the way back to the screen it took the place of,
-   * « Revenir à l’image 183 »; null while a creation is made (as before).
+   * « Voir l’image 183 »; null while a creation is made (as before).
    * (0.6.874, his word of 12/12: « ça doit rester sans image si je n'ai pas choisi d'image avant ») Only what was left:
-   * the take that was on the screen, else the screen as it was, empty (« Revenir à l’image », the page in hand). The
+   * the take that was on the screen, else the screen as it was, empty (« Voir l’image », the page in hand). The
    * last take of the project came there before (« Voir l’image 3 »), never chosen.
    */
   function bobineBack() {
@@ -10003,9 +9992,10 @@ export function setupStudio({
         leftFor === undefined ? onStage() : ((leftFor ? runs.find(item => item.id === leftFor) : null) ?? kept[mode] ?? null),
       take = record?.outputs?.[0]?.take,
       kind = record ? mediaOf(record) : mode,
-      words = { video: 'à la vidéo', audio: 'au son', object: 'à l’objet' }[kind] ?? 'à l’image';
-    if (record && Number.isInteger(take)) return { label: `Revenir ${words} ${take}`, kind, go: () => watchTake(record) };
-    return { label: `Revenir ${words}`, kind, go: () => backToScreen() };
+      // (0.6.893, Léo le 13/12 : « il ne revient pas à, il va à ») « Voir la vidéo 64 », no longer « Revenir à… ».
+      words = { video: 'Voir la vidéo', audio: 'Écouter le son', object: 'Voir l’objet' }[kind] ?? 'Voir l’image';
+    if (record && Number.isInteger(take)) return { label: `${words} ${take}`, kind, go: () => watchTake(record) };
+    return { label: words, kind, go: () => backToScreen() };
   }
   /** (0.6.874) The screen of the page as it was left for the bobine, with no take: nothing is put on it. */
   function backToScreen() {
@@ -10030,8 +10020,8 @@ export function setupStudio({
   }
   /**
    * (0.6.868, maquette « lecteur V7 ») The same bar under a clip, a sound, an image and the bobine: the time at the left;
-   * « Au début », « Reculer », the reading, « Avancer », « À la fin » in the middle; the loop and the sound at the right
-   * (`tools`, put before the format); over it the fine line of progress (`line`). With nothing to read (an image, an
+   * « Au début », « Reculer », the reading, « Avancer », « À la fin » in the middle; (0.6.893) the loop and the sound
+   * after the time, at the left; over it the fine line of progress (`line`). With nothing to read (an image, an
    * empty screen, a take being made) they stay where they are, greyed: the player keeps its shape.
    */
   function mediaTransport() {
@@ -10104,10 +10094,10 @@ export function setupStudio({
     say();
     const middle = node('div', 'studio-transport-keys');
     for (const control of controls) toScreen(control);
-    time.append(clock, whole);
+    // (0.6.893) The loop and the sound after the time, at the left: the right keeps the format and the full screen.
+    time.append(clock, whole, loop, quiet);
     middle.append(first, back, play, ahead, end);
     box.append(time, middle);
-    box.tools = [loop, quiet];
     box.line = progress.element;
     return box;
   }
@@ -10141,7 +10131,7 @@ export function setupStudio({
    * resolution of what the panel will make, then the full screen. Greyed where they mean nothing (a sound, an object, a
    * continuation that keeps those of its clip), why in their bubble.
    */
-  function screenTools(workflow, before = []) {
+  function screenTools(workflow) {
     const box = node('div', 'studio-tools'),
       full = toScreen(button('studio-tool studio-full', '', () => toggleScreenFull(), 'fullscreen'));
     full.setAttribute('aria-label', 'Plein écran');
@@ -10158,10 +10148,10 @@ export function setupStudio({
       shapePicker.update(model);
       aiTarget(shapePicker.face, 'ratio');
       aimed.push([shapePicker.face, 'size']);
-      box.append(...before, ...lists, shapePicker.element, full);
+      box.append(...lists, shapePicker.element, full);
     } else {
       shapePicker.close();
-      box.append(...before, ...lists, full);
+      box.append(...lists, full);
     }
     return box;
   }
@@ -10638,11 +10628,9 @@ export function setupStudio({
     }
     head.append(step);
     if (explain) head.append(explain.element);
-    // (0.6.600) At the top right of the black frame, always at the same place: « Revenir à la bobine ». (0.6.548) The
-    // image | the maquette of LTX 2.5 at its left, in Vidéo (public/maquette.mjs).
-    const corner = node('div', 'studio-screen-corner'),
-      views = maquette.views();
-    if (views) corner.append(views);
+    // (0.6.600) At the top right of the frame, always at the same place: « Voir la bobine ». (0.6.893) Alone there: the
+    // cube of the maquette of LTX 2.5 is in the window of the camera (cameraBlock).
+    const corner = node('div', 'studio-screen-corner');
     corner.append(toReel());
     // (One row at the top of the screen: what Moodix AI understood in the room left at the left of the corner, never
     // under it.)
@@ -10687,7 +10675,7 @@ export function setupStudio({
     }
     const transport = mediaTransport();
     screen.append(acts);
-    bar.append(transport, screenTools(workflow, transport.tools));
+    bar.append(transport, screenTools(workflow));
     // (0.6.466) A take of the Studio itself being made (or the moment to the next one of its queue): « Créer ensuite »
     // over the bar that fills, the form free. Requests paused in this conversation: « Reprendre · n ».
     // (0.6.600, lot 4) A take of the bobine set here never goes into the queue of the Studio (it would be made outside

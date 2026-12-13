@@ -700,7 +700,6 @@ export function setupProjectNavigation({
     const name = projectLabel(currentProject());
     $('thread-project-name').textContent = name;
     $('thread-project').setAttribute('aria-label', 'Projet : ' + name);
-    $('thread').dataset.scope = '';
     $('thread-conversation').setAttribute('aria-label', 'Conversation : ' + $('conversation-title').textContent);
     $('chat-open')?.setAttribute('aria-current', state.view === 'chat' ? 'page' : 'false');
     $('studio-open').setAttribute('aria-current', state.view === 'studio' ? 'page' : 'false');
@@ -708,10 +707,8 @@ export function setupProjectNavigation({
     // (0.6.600) The Studio and the Bobine are one page, « Studio » (#atelier): the creation at the left, the screen,
     // the takes at the right, the bobine under them.
     $('atelier').hidden = state.view !== 'studio';
-    // (0.6.148) In the Studio (the Bobine before 0.6.600), the project heads the page: « test / Le renard en hiver ».
-    // (0.6.625) Not in the Archives: their panel of filters chooses the projects shown.
-    const bobine = state.view === 'studio';
-    if (bobine) $('thread').dataset.scope = 'bobine';
+    // (0.6.893, Léo le 13/12) In the Studio as in the Chat: the project, then the conversation; the bobine comes after
+    // them (montage.mjs, fil). (0.6.625) Not in the Archives: their panel of filters chooses the projects shown.
     $('thread').hidden = !['chat', 'studio'].includes(state.view || 'chat');
     document.body.dataset.view = state.view || 'chat';
     sync();
@@ -737,10 +734,5 @@ export function setupProjectNavigation({
     state.projects = result.projects;
     render();
   }
-  /** (0.6.602) The menu of the conversations under `anchor` (the name in the head of the small window), or closed. */
-  function openConversations(anchor) {
-    if (menu && opener === anchor) return closeMenus();
-    open(conversationMenu(), anchor);
-  }
-  return { render, refresh, sync, renderResume, openConversations };
+  return { render, refresh, sync, renderResume };
 }

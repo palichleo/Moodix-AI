@@ -310,7 +310,8 @@ test('(0.6.558) the preview of the maquette gives its memory back when its view 
   const frame = fake();
   maquette.views();
   maquette.place(frame);
-  const cube = () => maquette.views().children.find(tab => tab.dataset.maquette === 'cube');
+  // (0.6.893) One button: pressed, the maquette; pressed again, the image.
+  const cube = () => maquette.views();
   cube().onclick();
   await tick();
   assert.equal(worlds.length, 1, 'drawn once');
@@ -326,7 +327,7 @@ test('(0.6.558) the preview of the maquette gives its memory back when its view 
   await tick();
   assert.equal(worlds.length, 2);
   // The image chosen: given back too.
-  maquette.views().children.find(tab => tab.dataset.maquette !== 'cube').onclick();
+  cube().onclick();
   maquette.place(frame);
   assert.equal(worlds[1].disposed, 1);
 });

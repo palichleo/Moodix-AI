@@ -3614,18 +3614,6 @@ body[data-view='studio'][data-chat='open'] .workspace:not(:has(#messages:empty))
   font-weight: 600;
   line-height: 1;
 }
-#studio-view .studio-slot:not(.is-blocked) .studio-slot-pick:hover:enabled,
-#studio-view .studio-slot:not(.is-blocked) .studio-slot-pick:focus-visible,
-#studio-view .studio-slot.is-target .studio-slot-pick {
-  border-color: #3d6bf5;
-  background-color: rgba(61, 107, 245, 0.08);
-  color: #9db6ff;
-}
-#studio-view .studio-slot.is-filled:not(.is-blocked) .studio-slot-pick:hover:enabled,
-#studio-view .studio-slot.is-filled .studio-slot-pick:focus-visible,
-#studio-view .studio-slot.is-filled.is-target .studio-slot-pick {
-  box-shadow: inset 0 0 0 1.5px #3d6bf5;
-}
 .studio-slot-pick img {
   width: 100%;
   height: 100%;
@@ -6377,13 +6365,14 @@ button.message-cited-item:focus-visible {
   z-index: 1000;
   max-width: min(320px, calc(100vw - 16px));
   padding: 5px 9px;
-  border: 1px solid #262a33;
-  background: #1c1f26;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  /* (0.6.893) De la matière des menus de la salle, un filet autour, une graisse normale : elle était bleu nuit, en gras. */
+  border: 1px solid var(--scope-rim);
+  background: var(--room-menu);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   color: var(--text-1);
   font-family: var(--font-ui);
   font-size: var(--size-1);
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.4;
   letter-spacing: 0;
   text-transform: none;
@@ -6391,7 +6380,6 @@ button.message-cited-item:focus-visible {
 }
 .help-bubble[data-kind='help'] {
   padding: 9px 11px;
-  font-weight: 500;
   line-height: 1.55;
 }
 /* One ring for the keyboard's focus, everywhere: 2 px of --focus (it was white on the modes of
@@ -9068,10 +9056,8 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-slot.is-filled .studio-slot-pick {
   border: 0;
 }
-/* While something is carried: the slots that take it light up (studio-maquette.md, « Glisser »). */
+/* The case under the hand that carries something grows a little (its light: « Scope », at the end of the sheet). */
 #studio-view .studio-slot.is-target .studio-slot-pick {
-  border: 1px solid var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
   transform: scale(1.06);
 }
 
@@ -9354,29 +9340,17 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-screen-head .kind-tab[aria-selected='true'] .kind-tab-name {
   display: inline;
 }
-/* (0.6.548) The image | the maquette (public/maquette.mjs; the mock-up A of 1/12, outil/maquette.css): at the right
-   of the head of the screen, as Image · Vidéo · Son. The head keeps their room: the summary never runs under them.
-   The maquette over the frame when it is the view: « MAQUETTE » in the place of « DÉBUT », a line at its foot. */
-#studio-view .studio-screen-head:has(> .maquette-vue) {
-  padding-right: 92px;
-}
-#studio-view .studio-screen-head > .maquette-vue {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: rgba(0, 0, 0, 0.26);
-  transform: translateY(-50%);
-}
+/* (0.6.548) The maquette of LTX 2.5 (public/maquette.mjs): over the frame when it is the view, « MAQUETTE » in the place
+   of « DÉBUT », a line at its foot. (0.6.893) Its cube is at the top right of the window of the camera's ball. */
 .maquette-vue-tab {
-  position: relative;
+  position: absolute;
+  top: 8px;
+  right: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -9798,38 +9772,6 @@ body[data-view='studio'][data-chat='open'] .workspace:has(#messages:empty) #chat
   #studio-view {
     transition: none;
   }
-}
-/* Carried (capture 25): each slot that takes it lights up and says its name, in accent dots on an
-   accent ground of 7 %; a filled one says « REMPLACER »; the one under the hand grows a little and
-   draws its edge whole (.is-target). Those that do not take it stay off; nothing else. */
-#studio-view .studio-desk[data-carrying='image'] .studio-slot[data-media='image']:not(.is-blocked) .studio-slot-pick,
-#studio-view .studio-desk[data-carrying='video'] .studio-slot[data-media='video']:not(.is-blocked) .studio-slot-pick {
-  border: 1px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-#studio-view .studio-desk[data-carrying='image'] .studio-slot[data-media='image']:not(.is-blocked)::after,
-#studio-view .studio-desk[data-carrying='video'] .studio-slot[data-media='video']:not(.is-blocked)::after {
-  content: attr(data-name);
-  position: absolute;
-  top: calc(100% + 5px);
-  /* (0.6.187) Centred under its case: in 12 px a name is as wide as the case or a little more (« CHANGER »),
-     and from the left it ran into the name of the case beside it. */
-  left: 50%;
-  transform: translateX(-50%);
-  color: var(--accent);
-  /* (21/11) A word that names a piece: 12 px, not a label of 10,5 px. */
-  font: 400 var(--size-1)/1 var(--font-mono);
-  /* (0.6.190) 0.05em, no longer 0.1em: « SUJET 2 » and « CHANGER », seven signs, were 58,8 px under cases of
-     52 px set 8 px apart, and read as one word (« CHANGERSUJET 2 »). 54,6 px now: 5 px between two names. */
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-}
-/* (0.6.201) That name stands in the place of the word of its piece, never two words under a case. */
-#studio-view .studio-desk[data-carrying='image'] .studio-piece:has(> .studio-slot[data-media='image']:not(.is-blocked)) .studio-piece-word,
-#studio-view .studio-desk[data-carrying='video'] .studio-piece:has(> .studio-slot[data-media='video']:not(.is-blocked)) .studio-piece-word {
-  visibility: hidden;
 }
 #studio-view .studio-slot-pick {
   transition:
@@ -18153,8 +18095,6 @@ body:has(> .work-mini:not([hidden]):not(.is-foot)) .library-view {
   gap: 8px;
   padding: 12px;
   text-align: center;
-  border: 1px solid var(--line);
-  background: var(--surface);
 }
 .montage-caption {
   position: absolute;
@@ -18624,9 +18564,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   display: none;
 }
 /* Le fil : le projet (le même bouton que dans le Chat, déplacé ici), puis « / bobine ⌄ ». */
-.thread[data-scope='bobine'] :is(.thread-slash, .thread-conversation) {
-  display: none;
-}
 .bobine-fil {
   flex: 1 1 auto;
   min-width: 0;
@@ -19145,15 +19082,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   border: 0;
   background: #040305;
 }
-#bobine-view .montage-blank {
-  border: 1px solid rgba(238, 232, 222, 0.08);
-  background: rgba(12, 11, 15, 0.9);
-  color: rgba(238, 232, 222, 0.3);
-}
-#bobine-view .montage-blank svg {
-  width: 44px;
-  height: 44px;
-}
 /* (Capture 83) Une prise à créer, sous la tête : d'où elle part, voilé ; son texte, et sa photo de fin. (0.6.457,
    Bobine Pro) Plus de pointillés autour : un voile de 52 % de noir, ses couleurs gardées. */
 .montage-frame[data-todo='true'] > :is(img, video) {
@@ -19439,8 +19367,8 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding-left: 18px;
   background: #131217;
 }
-/* Le vide de la piste Prises (captures 71, 75, 76) : une prise fantôme de 5 s suit la souris, avec un
-   « + » ; tirée, la prise dessinée et sa durée. */
+/* Le vide de la piste Prises : un repère carré suit la souris, avec un « + » (0.6.893 : il avait la largeur de la
+   prise de 5 s qu'un clic pose, « beaucoup trop long ») ; tirée, la prise dessinée et sa durée. */
 .bobine-ghost {
   position: absolute;
   top: 0;
@@ -19456,9 +19384,11 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 .bobine-ghost-plus {
   font: 300 18px/1 var(--font-ui);
 }
+/* (0.6.893) Tirée : son tour plein, tout blanc, quelle que soit la salle. */
 .bobine-ghost[data-drawn='true'] {
-  border-color: rgba(208, 202, 221, 0.72);
-  background: rgba(208, 202, 221, 0.07);
+  border: 1px solid #fff;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
 }
 .bobine-ghost[data-drawn='true'] > .bobine-ghost-plus {
   display: none;
@@ -19496,10 +19426,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 .bobine-desk[data-held='draw'] * {
   cursor: crosshair !important;
-}
-/* Un trou de la bobine : noir dans l'aperçu, comme dans le film. */
-#bobine-view .montage-frame[data-hole='true'] {
-  background: #000;
 }
 
 /* (0.6.460, Bobine Pro, B01) À côté de ses instants, en mono comme eux. */
@@ -19553,18 +19479,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-photo.is-slot::after {
   border-left-style: dashed;
 }
-.montage-photos[data-carrying='true'] .montage-photo.is-slot {
-  border-color: rgba(208, 202, 221, 0.8);
-  color: rgba(208, 202, 221, 0.9);
-}
-.montage-photos[data-carrying='true'] .montage-photo:not(.is-slot) {
-  outline: 1px dashed rgba(208, 202, 221, 0.8);
-  outline-offset: 3px;
-}
-.montage-photo[data-over='true'] {
-  border-style: solid;
-  background-color: rgba(208, 202, 221, 0.18);
-}
 .montage-photo.is-slot[data-over='true'] > .montage-photo-side {
   display: block;
   bottom: auto;
@@ -19589,16 +19503,16 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   cursor: pointer;
 }
 .bobine-desk[data-wand='true'] .montage-piece[data-enrichable='true'] {
-  outline: 1px solid rgba(208, 202, 221, 0.3);
+  outline: 1px solid rgba(255, 255, 255, 0.3);
   outline-offset: 2px;
   transition: outline-color 0.3s ease-out, background-color 0.3s ease-out;
 }
 .bobine-desk[data-wand='true'] .montage-piece[data-enrichable='true'][data-linked='true'] {
-  outline-color: rgba(208, 202, 221, 0.65);
-  background-color: rgba(208, 202, 221, 0.1);
+  outline-color: rgba(255, 255, 255, 0.65);
+  background-color: rgba(255, 255, 255, 0.1);
 }
 .montage-piece[data-lit='true'] {
-  box-shadow: 0 0 0 1px rgba(208, 202, 221, 0.9), 0 0 18px rgba(208, 202, 221, 0.35);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 18px rgba(255, 255, 255, 0.3);
   transition: box-shadow 0.4s ease-out;
 }
 .montage-piece[data-enriching='true'] {
@@ -19610,9 +19524,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 .bobine-desk:not([data-wand='true']) .montage-piece[data-linked='true'] {
   outline: 1px solid rgba(238, 232, 222, 0.7);
   outline-offset: 1px;
-}
-.montage-photo[data-linked='true'] {
-  border-color: rgba(208, 202, 221, 0.9);
 }
 
 /* ------------------------------------------------------------------ La Bobine, lot 5 (0.6.154) */
@@ -19922,16 +19833,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   outline: 1.5px solid var(--text-1);
   outline-offset: 6px;
 }
-#bobine-view .montage-lane {
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease;
-}
-.bobine-desk:is([data-carrying='video'], [data-carrying='image']) .montage-track[data-track='plans'] > .montage-lane,
-.bobine-desk[data-carrying='sound'] .montage-track:is([data-track='audio'], [data-track='audio-2']) > .montage-lane {
-  background-color: rgba(238, 232, 222, 0.025);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-}
 /* (0.6.173) La même courbe que les glissements de montage.mjs (SLIDING) : au plus vite d'emblée, puis de plus
    en plus lentement. Celle d'avant faisait plus d'un tiers du trajet à la première image : un saut. */
 .bobine-desk[data-carrying] .montage-track[data-track='plans'] .montage-piece,
@@ -19992,7 +19893,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 @media (prefers-reduced-motion: reduce) {
   #bobine-view .montage-take .library-pick > :is(img, video),
-  #bobine-view .montage-lane,
   .bobine-desk[data-carrying] .montage-track[data-track='plans'] .montage-piece,
   .bobine-desk[data-carrying] .montage-photos > .montage-photo,
   .bobine-drop {
@@ -20599,14 +20499,9 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-photo[data-missing='true'] {
   border-style: dashed;
 }
+/* (0.6.893) L'image de la prise sous le pointeur : son tour en blanc (il virait au lilas), plein. */
 #bobine-view .montage-photo[data-linked='true'] {
-  border-color: rgba(208, 202, 221, 0.9);
-}
-#bobine-view .montage-photos[data-carrying='true'] .montage-photo.is-slot {
-  border-color: rgba(208, 202, 221, 0.8);
-}
-#bobine-view .montage-photo[data-over='true'] {
-  border-style: solid;
+  border: 1px solid rgba(255, 255, 255, 0.9);
 }
 #bobine-view .montage-photo::after {
   height: 9px;
@@ -20628,13 +20523,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    refusée avec ces mots. Une image déjà posée là, gardée mais pas envoyée, aussi. */
 #bobine-view .montage-photo[data-left='true'] {
   opacity: 0.45;
-}
-#bobine-view .montage-photos[data-carrying='true'] .montage-photo.is-slot[data-left='true'] {
-  border-color: rgba(238, 232, 222, 0.3);
-  color: rgba(238, 232, 222, 0.42);
-}
-.montage-photos[data-carrying='true'] .montage-photo[data-left='true']:not(.is-slot) {
-  outline: none;
 }
 
 /* Une fenêtre basse (1280 × 720, 240 px de timeline) : la règle 26 px (25 dans le panneau), Images 32, Prises 92,
@@ -23725,7 +23613,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   margin: 0;
 }
 
-/* --- L'écran : l'étiquette sur l'image, « Revenir à la bobine » en haut à droite, sa barre dessous */
+/* --- L'écran : l'étiquette sur l'image, « Voir la bobine » en haut à droite, sa barre dessous */
 #atelier #studio-view .studio-block.is-preview {
   align-items: stretch;
 }
@@ -24052,25 +23940,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
     display: none;
   }
 }
-#atelier #studio-view .studio-tools .studio-full {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-}
-#atelier #studio-view .studio-tools .studio-full svg {
-  width: 15px;
-  height: 15px;
-}
-#atelier #studio-view .studio-tools .studio-full:hover:not(:disabled) {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--ink);
-}
 /* La position d'un clip ou d'un son, au pied du cadre : un trait fin qu'on glisse. */
 #atelier #studio-view .studio-seek {
   position: absolute;
@@ -24379,16 +24248,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   flex: 0 1 auto;
   flex-wrap: wrap;
 }
-/* (0.6.600) L'image | la maquette de LTX 2.5, côte à côte à gauche de « Revenir à la bobine ». */
-#atelier #studio-view .studio-screen-corner .maquette-vue {
-  position: static;
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 2px;
-  margin: 0;
-  inset: auto;
-}
 /* (0.6.600) Le nom de la bobine prend la place qu'il lui faut. (0.6.885) Jusqu'à celle que la barre lui laisse :
    au-delà il se coupe par « … » (entier, il passait par-dessus le projet et sous Chat · Studio · Archives). */
 #top .bobine-fil button.montage-pick.glass-select {
@@ -24479,7 +24338,7 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: var(--scope-key);
   color: var(--ink);
 }
-:is(.conv-pill, .conv-dictate, .conv-dictate-cancel, .conv-tip-ok, .conv-title, .conv-tool):focus-visible {
+:is(.conv-pill, .conv-dictate, .conv-dictate-cancel, .conv-tip-ok, .conv-tool):focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
@@ -24735,33 +24594,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   width: 14px;
   height: 14px;
 }
-.conv-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  max-width: calc(100% - 100px);
-  height: 30px;
-  min-height: 0;
+/* (0.6.893) L'en-tête ne porte plus le nom de la conversation (il est dans la barre, entre le projet et la bobine) :
+   toute sa largeur sert à déplacer la fenêtre ; ses deux touches à droite. */
+.conv-grip {
   margin-right: auto;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: 500 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.conv-title > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.conv-title svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--text-2);
-  rotate: 90deg;
 }
 .conv-tool {
   display: grid;
@@ -24779,7 +24615,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   width: 14px;
   height: 14px;
 }
-:is(.conv-title, .conv-tool):hover {
+.conv-tool:hover {
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
@@ -24895,8 +24731,8 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 0;
   margin: 0;
   padding: 10px 10px 8px 14px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  background: rgba(11, 10, 14, 0.7);
+  border: 0;
+  background: var(--scope-field);
   box-shadow: none;
 }
 /* ---------------------------------------------------------------- (0.6.603) l'atelier, étape 3 : les blocs « Compris » */
@@ -27953,10 +27789,15 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   border-top: 0;
   column-gap: 12px;
 }
+/* (0.6.893, Léo le 13/12 : « un peu trop d'informations à droite ») Le temps, puis la boucle et le son, à gauche ; la
+   lecture au milieu ; à droite le format et le plein écran. Toutes les touches du lecteur ont la même taille, 30 px,
+   et leurs pictogrammes aussi (celui du plein écran était plus grand que les autres, celui du format plus encore). */
 #atelier #studio-view .studio-times,
 #atelier #bobine-view .montage-times {
   grid-area: 1 / 1;
   justify-self: start;
+  display: flex;
+  align-items: center;
   min-width: 0;
   font: 400 12px / 1 var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -27971,7 +27812,9 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 }
 #atelier #studio-view .player-clock-total,
 #atelier #bobine-view .montage-clock-total {
+  margin-right: 14px;
   color: var(--text-3);
+  white-space: pre;
 }
 #atelier #studio-view .studio-transport-keys,
 #atelier #bobine-view .montage-controls {
@@ -27997,10 +27840,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #bobine-view .montage-tools > .polar-shape {
   margin: 0 2px;
 }
-#atelier #bobine-view .montage-transport .montage-tools > .montage-tool,
-#atelier #studio-view .studio-tools > .studio-tool {
+#atelier #bobine-view .montage-transport .montage-tool,
+#atelier #studio-view .studio-screen-bar .studio-tool {
   flex: none;
-  width: 28px;
+  width: 30px;
   height: 30px;
   display: grid;
   place-items: center;
@@ -28013,16 +27856,16 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     background 0.15s,
     color 0.15s;
 }
-#atelier #studio-view .studio-tools > .studio-tool > svg {
+#atelier #studio-view .studio-screen-bar .studio-tool > svg {
   width: 15px;
   height: 15px;
 }
-#atelier #studio-view .studio-tools > .studio-tool:hover:enabled {
+#atelier #studio-view .studio-screen-bar .studio-tool:hover:enabled {
   background: rgba(238, 232, 222, 0.08);
   color: var(--text-1);
 }
 /* Rien à lire (une image, un écran vide, une prise en cours) : la lecture reste à sa place, grisée. */
-#atelier #studio-view .studio-transport.is-still > .studio-times,
+#atelier #studio-view .studio-transport.is-still > .studio-times > span,
 #atelier #studio-view :is(.studio-step, .studio-play, .studio-loop, .studio-quiet):disabled {
   opacity: 0.32;
   cursor: default;
@@ -28030,8 +27873,8 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #atelier #studio-view .studio-play:disabled {
   background: rgba(238, 232, 222, 0.05);
 }
-#atelier #studio-view .studio-tools > :is(.studio-loop, .studio-quiet)[aria-pressed='true']:enabled,
-#atelier #bobine-view .montage-tools > :is(.montage-loop, .montage-mute)[aria-pressed='true'] {
+#atelier #studio-view .studio-screen-bar :is(.studio-loop, .studio-quiet)[aria-pressed='true']:enabled,
+#atelier #bobine-view .montage-transport :is(.montage-loop, .montage-mute)[aria-pressed='true'] {
   color: var(--text-1);
   background: rgba(238, 232, 222, 0.1);
 }
@@ -28045,7 +27888,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   #atelier #studio-view .studio-tools {
     gap: 0;
   }
-  #atelier #studio-view .studio-tools > .studio-tool {
+  #atelier #studio-view .studio-screen-bar .studio-tool {
     width: 26px;
   }
   #atelier #studio-view .studio-tools .polar-face {
@@ -28064,7 +27907,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   #atelier #bobine-view .montage-tools {
     gap: 0;
   }
-  #atelier #bobine-view .montage-transport .montage-tools > .montage-tool {
+  #atelier #bobine-view .montage-transport .montage-tool {
     width: 26px;
   }
   #atelier #bobine-view .montage-tools .polar-face {
@@ -28106,23 +27949,6 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 /* (La taille d'une image agrandie, à 10 px du coin de l'image, qui remplit son cadre maintenant.) */
 #atelier #studio-view .studio-frame > .studio-frame-size {
   --shown-width: min(100cqw, 100cqh * var(--media-ratio, 1));
-}
-/* (0.6.874, son mot du 12/12 : « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au milieu.
-   Pourquoi faire ? ») La bobine vide a le cadre vide du Studio : noir, le même trait très fin, le format et la taille du
-   film au milieu dans la même écriture (plus haut, .studio-blank-size). L'Éclipse ne reste que sous une prise à créer
-   qui n'a pas encore d'image. */
-/* (Pas pendant qu'une prise y est glissée : le trait de la cible, plus haut.) */
-#atelier #bobine-view .montage-stage:not(.is-target) > .montage-frame[data-empty='true'] {
-  outline: 1px solid rgba(238, 232, 222, 0.07);
-  outline-offset: -1px;
-}
-#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank {
-  border: 0;
-  background: none;
-}
-#atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank > svg,
-#bobine-view .montage-blank-size:empty {
-  display: none;
 }
 
 /* ----------------------------------------------------------- Paramètres › Application, retouches de Léo du 12/12 */
@@ -28282,6 +28108,12 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   --scope-edge: rgba(255, 255, 255, 0.075);
   --scope-field: rgba(255, 255, 255, 0.04);
   --scope-key: rgba(255, 255, 255, 0.07);
+  /* Une case à remplir : un tour en pointillés, discret ; plus clair sous la souris, et quand ce qu'on porte peut y
+     aller. Ce qui prend ce qu'on porte s'allume en blanc, jamais d'une couleur ; sous la main, davantage. */
+  --scope-dash: rgba(255, 255, 255, 0.2);
+  --scope-dash-lit: rgba(255, 255, 255, 0.52);
+  --scope-take: rgba(255, 255, 255, 0.06);
+  --scope-over: rgba(255, 255, 255, 0.13);
   /* Le contour de la seule touche de la barre qui en a un : Moodix AI. */
   --scope-rim: rgba(255, 255, 255, 0.15);
   /* Ce qui doit masquer ce qui passe dessous (la durée sur son trait) : le fond de la salle. */
@@ -28448,9 +28280,12 @@ body *:not(.room, .room *) {
 #settings,
 #original-dialog .media-scene,
 #original-dialog .media-panel,
-.workspace #library-bar,
-body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel {
+.workspace #library-bar {
   background: var(--room-menu);
+}
+/* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. */
+body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel {
+  background: color-mix(in srgb, var(--room-menu) 94%, transparent);
 }
 
 /* ───────── La barre : de la matière de la salle, comme la barre de titre de la fenêtre au-dessus d'elle ; un filet
@@ -28528,11 +28363,6 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
 /* Le Studio : le projet seul (la bobine a son nom à côté), puis la bobine, annuler et rétablir. (0.6.885) Quand la
    place manque, c'est le nom de la bobine qui se coupe d'abord, bien avant celui du projet ; annuler et rétablir
    restent entiers. */
-#top .top-fil .thread[data-scope='bobine'] {
-  height: 33px;
-  margin-left: -9px;
-  gap: 2px;
-}
 body:not([data-view='studio']) #top .bobine-fil {
   display: none;
 }
@@ -28628,14 +28458,63 @@ body:not([data-view='studio']) #top .bobine-fil {
   background: var(--ivory);
 }
 
-/* Les cases à remplir : une touche pleine, plus de pointillés (les pointillés font « gabarit »). */
+/* Les cases à remplir (Début, Fin, Sujet, « + », une image sur la piste) : un tour en pointillés, discret (Léo le
+   13/12). Sous la souris, le tour s'éclaircit et la case s'allume, en blanc, jamais d'une couleur. Quand on porte une
+   prise, les cases qui la prennent s'allument de la même façon et leurs mots ne changent pas ; celle qui est sous la
+   main s'allume davantage, son tour plein. Une case que son modèle ne prend pas reste éteinte. */
 #atelier .studio-slot-pick,
-#atelier .studio-add-pick {
-  border: 0;
+#atelier .studio-add-pick,
+#atelier .montage-photo.is-slot {
+  border: 1px dashed var(--scope-dash);
   background: var(--scope-field);
 }
-#atelier .bobine-add-plan,
-#atelier .montage-photo.is-slot {
+#atelier .studio-slot.is-filled .studio-slot-pick {
+  border: 0;
+}
+#atelier .studio-slot:not(.is-blocked) .studio-slot-pick:is(:hover, :focus-visible):enabled,
+#atelier .studio-add-pick:is(:hover, :focus-visible):enabled,
+#atelier .studio-add.is-open .studio-add-pick,
+#atelier .studio-desk[data-carrying='image'] .studio-slot[data-media='image']:not(.is-blocked) .studio-slot-pick,
+#atelier .studio-desk[data-carrying='video'] .studio-slot[data-media='video']:not(.is-blocked) .studio-slot-pick,
+#atelier .studio-desk[data-carrying='audio'] .studio-slot[data-media='audio']:not(.is-blocked) .studio-slot-pick,
+#atelier .montage-photos[data-carrying='true'] .montage-photo.is-slot:not([data-left='true']) {
+  border-color: var(--scope-dash-lit);
+  background: var(--scope-take);
+  color: var(--ivory);
+}
+#atelier .studio-slot.is-target .studio-slot-pick,
+#atelier .montage-photo[data-over='true'] {
+  border: 1px solid #fff;
+  background-color: var(--scope-over);
+  color: #fff;
+}
+#atelier .studio-slot.is-filled:not(.is-blocked) .studio-slot-pick:is(:hover, :focus-visible):enabled,
+#atelier .studio-slot.is-filled.is-target .studio-slot-pick {
+  box-shadow: inset 0 0 0 1.5px #fff;
+}
+/* Une image déjà posée sur la piste peut être remplacée par celle qu'on porte : entourée du même pointillé. */
+#atelier .montage-photos[data-carrying='true'] .montage-photo:not(.is-slot, [data-left='true']) {
+  outline: 1px dashed var(--scope-dash-lit);
+  outline-offset: 3px;
+}
+/* Ce qu'on porte éclaire la piste qui le prend : Vidéo sous une vidéo, Audio sous un son (une image éclaire ses cases
+   de la piste Images). De la colonne des noms jusqu'au bord de la fenêtre, entre deux filets : rien ne touche le bas
+   de l'écran ni ne s'arrête avant la fin de la piste. */
+#atelier #bobine-view .montage-track {
+  position: relative;
+}
+#atelier .bobine-desk[data-carrying='video'] .montage-track[data-track='plans']::after,
+#atelier .bobine-desk[data-carrying='sound'] .montage-track:is([data-track='audio'], [data-track='audio-2'])::after {
+  content: '';
+  position: absolute;
+  inset: 2px 0 2px 135px;
+  background: var(--scope-take);
+  box-shadow:
+    inset 0 1px 0 var(--scope-dash-lit),
+    inset 0 -1px 0 var(--scope-dash-lit);
+  pointer-events: none;
+}
+#atelier .bobine-add-plan {
   border: 0;
   background: var(--scope-key);
 }
@@ -28689,8 +28568,9 @@ body:not([data-view='studio']) #top .bobine-fil {
 }
 
 /* Vide, il n'est pas un aplat : quatre repères de cadrage au milieu de ses bords, comme dans un viseur, et une lueur
-   très légère en son milieu. (Pas dans ses coins : « PRISE 65 » et « Revenir à la bobine » s'y posent.) Le même pour
-   l'écran du Studio et pour la bobine vide. */
+   très légère en son milieu. (Pas dans ses coins : « PRISE 65 » et « Voir la bobine » s'y posent.) Le même pour
+   l'écran du Studio et pour celui de la bobine dès qu'il n'a pas d'image à montrer : bobine vide, trou entre deux
+   prises, prise à créer qui part de rien (0.6.893 : un carré noir, et un carré sombre avec l'Éclipse). */
 #atelier #studio-view .studio-frame.is-empty > .studio-frame-fill,
 #atelier #bobine-view .montage-frame[data-empty='true'] > .montage-blank {
   --mark: rgba(255, 255, 255, 0.34);
@@ -28700,11 +28580,6 @@ body:not([data-view='studio']) #top .bobine-fil {
     linear-gradient(var(--mark), var(--mark)) left 12px center / 12px 1px no-repeat,
     linear-gradient(var(--mark), var(--mark)) right 12px center / 12px 1px no-repeat,
     radial-gradient(ellipse 62% 56% at 50% 50%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02) 45%, transparent 72%);
-}
-
-/* Un trou de la bobine reste noir, comme dans le film. */
-#atelier #bobine-view .montage-frame[data-hole='true'] {
-  background: #000;
 }
 
 /* L'écran et sa barre : plus de pastille autour du format, la lecture sans trait. */

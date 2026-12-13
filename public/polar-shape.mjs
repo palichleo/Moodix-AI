@@ -146,7 +146,8 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     const pick = chosen(),
       format = model?.formats?.find(item => item.id === pick?.format),
       text = drag ? (pick.size?.fixed ? pick.size.label : sizeLabel(pick.size)) : (model?.sizeText ?? sizeLabel(model?.size)),
-      shape = markSize(format?.ratio ?? model?.ratio);
+      // (0.6.893) In a box of 14 × 11: the size of the other pictures of the bar (it was 18 × 14, larger than them).
+      shape = markSize(format?.ratio ?? model?.ratio, 14, 11);
     rect.style.width = shape.width.toFixed(1) + 'px';
     rect.style.height = shape.height.toFixed(1) + 'px';
     ratio.textContent = pick?.format ?? '';

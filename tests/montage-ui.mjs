@@ -382,12 +382,12 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // (0.6.516) One track « Audio » (« Piste audio 1 » and « 2 » before): the desk says one row, the timeline is lower.
   // (0.6.600) « Vidéo » for the takes (« Prises » before), the column at the right of the page being « Prises ».
   assert.deepEqual([f.said('montage-track-name'), f.root.dataset.audio], [['Images', 'Vidéo', 'Audio'], '1']);
-  // The preview of an empty bobine: its frame and the Éclipse, no words. (0.6.874, his word of 12/12) The empty screen of
-  // the Studio: the format and the size of the film in the middle, the Éclipse unseen (moodix.css, data-empty).
+  // The preview of an empty bobine. (0.6.874, his word of 12/12) The empty screen of the Studio: the format and the size
+  // of the film in the middle; (0.6.893) no Éclipse any more.
   const [blank] = f.get('montage-blank');
   assert.deepEqual(
     [blank.hidden, blank.children.map(child => child.className), blank.textContent, f.get('montage-frame')[0].dataset.empty],
-    [false, ['icon-eclipse', 'montage-blank-size'], '16:9 · 1344 × 768', 'true'],
+    [false, ['montage-blank-size'], '16:9 · 1344 × 768', 'true'],
   );
   // The format under the preview, said with its size. (0.6.463) Its size apart, that a narrow row leaves out.
   // (0.6.519) Its face the format alone, its size in its line; the resolution in a list of its own beside it.
@@ -414,11 +414,18 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   // The fil: the bobine, what it can do (no « Supprimer » for one not kept), « Exporter ».
   // (0.6.604, l'atelier, étape 4) No « Exporter » nor « Enregistrer » any more: the bobine is put in the Archives as it
   // is kept, its files made again by the server.
-  assert.deepEqual(f.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
-    ['Sans titre', f.ui.state().montage.id, true],
-    ['+ Nouvelle bobine', 'new', false],
-    ['Renommer la bobine', 'rename', false],
-  ]);
+  // (0.6.893, Léo le 13/12 : « s'il n'y a pas de bobine, il n'y a rien ») Nothing laid, none kept in the project: no
+  // name in the fil yet, Annuler and Rétablir alone. It comes with the first take (another page, below).
+  assert.deepEqual([f.get('montage-pick'), f.get('bobine-slash'), f.get('bobine-step').length], [[], [], 2]);
+  {
+    const g = await setup().open();
+    g.get('montage-take')[0].ondblclick();
+    assert.deepEqual(g.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
+      ['Sans titre', g.ui.state().montage.id, true],
+      ['+ Nouvelle bobine', 'new', false],
+      ['Renommer la bobine', 'rename', false],
+    ]);
+  }
   assert.deepEqual([f.get('montage-export').length, f.get('bobine-save').length], [0, 0]);
   assert.equal(f.get('montage-play')[0].disabled, true);
   // « À créer », always there: nothing in it, its button says « Créer » and waits. (0.6.600) Nothing to create, and no
@@ -1008,10 +1015,10 @@ test('a take dragged to the timeline is laid where it is dropped; a sound on the
   carry(1);
   f.lanes()[0].ondrop(event(1990));
   assert.deepEqual([f.names(), starts()], [['Prise 3', 'Prise 1', 'Prise 2', 'Prise 2'], [0, 3, 8, 19.9]]);
-  // In that hole the ghost of 5 s goes where the pointer is, never over the take after it (thirty
-  // seconds shown now: 19 s is at 1267 pixels; the hole goes from 11 to 19,9 s).
+  // In that hole the take of 5 s a click lays goes where the pointer is, never over the take after it (thirty seconds
+  // shown now: 19 s is at 1267 pixels; the hole goes from 11 to 19,9 s). (0.6.893) Its mark is a square in its middle.
   f.lanes()[0].onpointermove({ clientX: 1270, target: f.lanes()[0] });
-  assert.equal(f.get('bobine-ghost')[0].style.left, pc(14.9, 30));
+  assert.equal(f.get('bobine-ghost')[0].style.left, `max(${pc(14.9, 30)}, calc(${pc(17.4, 30)} - var(--bobine-take-height, 60px) / 2))`);
   // A few pixels from the end of a take, against it.
   // (Thirty seconds shown now: 11 s is at 733 pixels.)
   carry(2);
@@ -1182,9 +1189,13 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   lane.onpointermove({ clientX: 300, target: f.plans()[0] });
   assert.equal(shade().hidden, true);
   lane.onpointermove({ clientX: 800, target: lane });
-  assert.deepEqual([shade().hidden, shade().style.left, shade().style.width], [false, '55%', 'calc(50% - 2px)']);
+  // (0.6.893) A square mark in the middle of the 5 s a click lays there (55 % to 105 %: 80 %), no longer as wide as them.
+  assert.deepEqual(
+    [shade().hidden, shade().style.left, shade().style.width],
+    [false, 'max(55%, calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
+  );
   lane.onpointermove({ clientX: 600, target: lane });
-  assert.equal(shade().style.left, '50%');
+  assert.equal(shade().style.left, 'max(50%, calc(75% - var(--bobine-take-height, 60px) / 2))');
   lane.onpointerleave();
   assert.equal(shade().hidden, true);
   // A click lays it there (0.6.169, his words of 21/11: « Je ne veux plus de double click pour ajouter une
@@ -1313,11 +1324,11 @@ test('the timeline is zoomed by its buttons and Ctrl + the wheel, around the poi
   assert.equal(reel().scrollLeft, 300);
 });
 
-test('a hole of the bobine is black in the preview; the empty bobine shows its Éclipse (0.6.149)', async () => {
+test('(0.6.893) a hole of the bobine shows the empty frame of the Studio, as the empty bobine does (it was a black square)', async () => {
   const f = await setup().open();
   const [frame] = f.get('montage-frame'),
     [blank, picture, video] = frame.children;
-  assert.deepEqual([frame.dataset.hole, blank.hidden], ['false', false]);
+  assert.deepEqual([frame.dataset.empty, blank.hidden], ['true', false]);
   f.get('montage-take')[1].ondblclick();
   // The clip of three seconds dragged to two seconds in: a hole before it.
   f.press(f.plans()[0], 100);
@@ -1325,9 +1336,9 @@ test('a hole of the bobine is black in the preview; the empty bobine shows its �
   f.pointer.up();
   assert.deepEqual([f.ui.state().montage.plans[0].at, f.said('montage-clock-total')], [2, [' / 05.00']]);
   f.ui.seek(1);
-  assert.deepEqual([frame.dataset.hole, blank.hidden, picture.hidden, video.hidden, frame.children[3].textContent], ['true', true, true, true, '']);
+  assert.deepEqual([frame.dataset.empty, blank.hidden, blank.textContent, picture.hidden, video.hidden, frame.children[3].textContent], ['true', false, '16:9 · 1344 × 768', true, true, '']);
   f.ui.seek(2.5);
-  assert.deepEqual([frame.dataset.hole, video.hidden, video.currentTime], ['false', false, 0.5]);
+  assert.deepEqual([frame.dataset.empty, blank.hidden, video.hidden, video.currentTime], ['false', true, false, 0.5]);
 });
 
 test('photos dragged to their track become takes to create, each against the edge of its take, listed in « À créer » (0.6.142, 0.6.149)', async () => {
@@ -3603,7 +3614,7 @@ test('in a hole of the bobine, the clip after it is loaded beforehand too (0.6.1
   assert.deepEqual(held(), [['/media/7', false], ['/media/8', true]]);
   // In the hole before B: B waits in the player not shown, at its start.
   look(6);
-  assert.deepEqual([frame.dataset.hole, held()], ['true', [['/media/2', true], ['/media/7', true]]]);
+  assert.deepEqual([frame.dataset.empty, held()], ['true', [['/media/2', true], ['/media/7', true]]]);
   assert.equal(players.find(player => player.src === '/media/2').currentTime, 0);
 });
 
@@ -4519,7 +4530,7 @@ test('(0.6.456, Bobine Pro, B01) the styles of the page: 316 px on each side, th
 });
 
 // (0.6.457, Bobine Pro, lot 2, B01-B02) The screen, and the row of its reading under it.
-test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, five buttons in the middle, the loop, the sound, the format, the full screen', async () => {
+test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, the loop and the sound, five buttons in the middle, the format, the full screen', async () => {
   const empty = await setup().open();
   // Nothing on the bobine: nothing to go to.
   assert.deepEqual(find(empty.get('montage-transport')[0], 'montage-step').map(step => step.disabled), [true, true, true, true]);
@@ -4527,12 +4538,11 @@ test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, five button
   for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
   const transport = f.get('montage-transport')[0],
     words = group => find(transport, group)[0].children.map(child => child.attributes['aria-label'] ?? child.className.split(' ')[0]);
-  assert.deepEqual(find(transport, 'montage-times')[0].children.map(child => child.className), ['montage-clock', 'montage-clock-total']);
+  // (0.6.893) The loop and the sound after the time, at the left: the right keeps the format and the full screen.
+  assert.deepEqual(find(transport, 'montage-times')[0].children.map(child => child.className), ['montage-clock', 'montage-clock-total', 'montage-tool montage-loop', 'montage-tool montage-mute']);
   assert.deepEqual(words('montage-controls'), ['Au début (Origine)', 'Prise précédente', 'Lire la bobine', 'Prise suivante', 'À la fin (Fin)']);
   // (0.6.519) Its resolution beside its format. (0.6.867) Both lists unseen, the polar picker shows them.
   assert.deepEqual(words('montage-tools'), [
-    'Boucle',
-    'Couper le son',
     'Format de la bobine',
     'Résolution de la bobine',
     'polar-shape',
@@ -5663,8 +5673,9 @@ test('(0.6.475, défauts de la Bobine, n° 5) on the track Images, a place its m
   const { readFile } = await import('node:fs/promises');
   const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   assert.match(css, /\n#bobine-view \.montage-photo\[data-left='true'\] \{\n  opacity: 0\.45;\n\}/);
-  assert.match(css, /\n#bobine-view \.montage-photos\[data-carrying='true'\] \.montage-photo\.is-slot\[data-left='true'\] \{\n  border-color: rgba\(238, 232, 222, 0\.3\);/);
-  assert.match(css, /\n\.montage-photos\[data-carrying='true'\] \.montage-photo\[data-left='true'\]:not\(\.is-slot\) \{\n  outline: none;\n\}/);
+  // (0.6.893) Under an image carried, the places that take it light up, never that one.
+  assert.match(css, /\n#atelier \.montage-photos\[data-carrying='true'\] \.montage-photo\.is-slot:not\(\[data-left='true'\]\) \{\n  border-color: var\(--scope-dash-lit\);/);
+  assert.match(css, /\n#atelier \.montage-photos\[data-carrying='true'\] \.montage-photo:not\(\.is-slot, \[data-left='true'\]\) \{\n  outline: 1px dashed var\(--scope-dash-lit\);/);
   // A take without a model of its own: the model it has now, as its « + » says (LTX 2.5 not here, MiniMax H3 makes it
   // as it is). Dropped, the image went there, and its model became pi H3 without a word.
   const alone = { ...stored, id: id(1065), name: 'Seule', plans: [{ id: id(1066), at: 0, kind: 'video', todo: { prompt: 'Il attend.' }, from: 0, to: 5, frame: 'fit', volume: 1 }] },

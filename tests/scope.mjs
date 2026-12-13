@@ -124,7 +124,7 @@ test('the frame of the screen is the scene of the window of a take, lit by the t
     /#atelier #studio-view \.studio-stage:not\(\.is-target\) \.studio-frame:not\(\.is-audio\),\n#atelier \.montage-stage:not\(\.is-target\) > \.montage-frame \{\n {2}outline: 0 !important;\n\}/,
   );
   // Empty, four marks at the middle of its sides and a faint glow, the same for the Studio and the empty bobine; never
-  // in its corners, where « PRISE 65 » and « Revenir à la bobine » are laid.
+  // in its corners, where « PRISE 65 » and « Voir la bobine » are laid.
   assert.match(
     css,
     /#atelier #studio-view \.studio-frame\.is-empty > \.studio-frame-fill,\n#atelier #bobine-view \.montage-frame\[data-empty='true'\] > \.montage-blank \{\n {2}--mark: rgba\(255, 255, 255, 0\.34\);\n {2}background:\n {4}linear-gradient\(var\(--mark\), var\(--mark\)\) center top 12px \/ 1px 12px no-repeat,/,
@@ -132,8 +132,8 @@ test('the frame of the screen is the scene of the window of a take, lit by the t
   assert.doesNotMatch(css, /(left|right) 1[0-9]px (top|bottom) 1[0-9]px/);
   assert.match(css, /#bobine-view \.montage-frame \{\n {2}isolation: isolate;\n\}\n#bobine-view \.montage-frame-light \{\n {2}z-index: -1;\n\}/);
   assert.match(css, /#studio-view \.studio-frame-light,\n#bobine-view \.montage-frame-light \{\n {2}position: absolute;\n {2}top: -15%;\n {2}left: -15%;\n {2}width: 130%;\n {2}height: 130%;/);
-  // A hole of the bobine stays black, as in the film.
-  assert.match(css, /#atelier #bobine-view \.montage-frame\[data-hole='true'\] \{\n {2}background: #000;\n\}/);
+  // (0.6.893) No black square any more, in a hole of the bobine either: the empty frame whenever there is no picture.
+  assert.doesNotMatch(await read('public/moodix.css'), /data-hole/);
 });
 
 test('the frame of the bobine is lit by the plan under the head (0.6.875)', async () => {

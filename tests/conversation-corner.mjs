@@ -313,13 +313,8 @@ test('(0.6.711, planche ConvPastille) the pill and the dictation in the row of t
   // (Its height, its place and its look are measured in the page: scripts/check-ui.mjs, CORNER.)
   // The small window 8 px under the pill; its head says the name the pill says; the Chat has its own words again.
   assert.match(app, /convWindow\.place\(Math\.round\(\(\$\('agent-open'\)\?\.getBoundingClientRect\?\.\(\)\.bottom \?\? 54\) \+ 8\)\);/);
-  assert.match(app, /  sayConvTitle\(\);\n  pill\.show\(/);
-  // (0.6.812) That name whole in the bubble of the head: a narrow window cuts it by « … ».
-  assert.match(
-    app,
-    /function sayConvTitle\(\) \{\n  const name = \$\('conversation-title'\)\?\.textContent \|\| 'Nouvelle conversation';\n  \$\('conv-title-text'\)\.textContent = name;\n/,
-  );
-  assert.match(app, /\$\('conv-title'\)\.title = 'Changer de conversation · ' \+ name;/);
+  // (0.6.893) The head of the small window no longer says the name of the conversation (it is in the bar): no code for it.
+  assert.doesNotMatch(app + html, /conv-title|sayConvTitle/);
   assert.match(app, /if \(document\.body\?\.dataset\?\.chat !== 'open' && windowWords && \$\('prompt'\)\?\.placeholder === windowWords\) sayInput\(\);/);
 });
 

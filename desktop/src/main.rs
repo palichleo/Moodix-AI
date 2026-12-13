@@ -870,9 +870,22 @@ fn main() {
             let start = format!("window.moodixFondDepart = '{}';\nwindow.moodixDepart = {options};", css(fond));
             // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
             let scene = format!("{SCENE}\n;window.moodixScene?.dansLaPage({options});");
+            // (0.6.893, Léo le 13/12 : « un petit peu trop petite dans l'écran ») À l'ouverture, la fenêtre prend la plus
+            // grande part de l'écran, au milieu : 78 % de sa largeur, 81,5 % de sa hauteur (1498 × 880 sur 1920 × 1080).
+            // Jamais sous 1280 × 720, sa taille d'avant, qui reste celle d'un écran qu'on ne sait pas lire.
+            let (wide, tall) = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .map(|monitor| {
+                    let screen = monitor.size().to_logical::<f64>(monitor.scale_factor());
+                    ((screen.width * 0.78).round().max(1280.0), (screen.height * 0.815).round().max(720.0))
+                })
+                .unwrap_or((1280.0, 720.0));
             let window = WindowBuilder::new(app, "main")
                 .title("Moodix")
-                .inner_size(1280.0, 720.0)
+                .inner_size(wide, tall)
+                .center()
                 .min_inner_size(1168.0, 720.0)
                 .decorations(false)
                 .shadow(true)
