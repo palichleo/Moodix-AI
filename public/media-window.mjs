@@ -3,18 +3,21 @@
  * claude_design, canvas « Moodix — la fenêtre d'un média » (planches Image, Plus de détails, Image 16:9, Vidéo 9:16,
  * Objet 3D, Son, 86 prises, F4) and claude_design/fenetre-media-plan.md.
  *
- * Nothing moves from one take to the next: the scene (720 × 720) and the panel (360 × 720) keep their size and their
- * place whatever the format, the arrows stand in two columns of 64 px. The whole is 1 240 × 720, made smaller in the
- * same proportions when the page is smaller (`--media-scale`). The scene is lit by the take itself (media-light.mjs);
- * the take at its format in a zone of 680 × 608, nothing written on it; at the top, the bars of the takes of its
- * conversation, as stories, the newest at the left; at the foot, the bar of its actions. The panel: where it was made
- * and « PRISE n », its prompt folded at seven lines, its essential, what it was made from, « Plus de détails », and
- * at its foot Télécharger. ‹ › and the arrows of the keyboard go through the takes of its conversation, then to the
- * conversation beside it. Échap or a click beside it closes it.
+ * The panel: where it was made and « PRISE n », its prompt folded at seven lines, its essential, what it was made
+ * from, « Plus de détails », and at its foot Télécharger. Échap or a click beside it closes it.
  *
  * (0.6.911, « voir une prise », étape 1) It opens under the bar of Moodix and is no longer a modal dialog: a modal one
  * made everything else inert, the Moodix AI of the bar too. The page and the rest of the bar are made inert and dimmed
  * by app.js (takeOpened) while it is open.
+ *
+ * (0.6.912, étape 2, claude_design/maquette-voir-une-prise) The scene (take-scene.mjs): the take in a box of 1180 × 720
+ * whatever its format, lit by itself (media-light.mjs, cardLightPixels); the takes before and after it at an angle on
+ * each side; a click on one of them, the wheel (one take a gesture) or ← → turn the scene to it, across the
+ * conversations of its project, the newest take at the left; at the end of the thread, an empty grey card, and the take
+ * of the middle bumps. What is heavy (the original, a clip, an object) is on the card of the middle only; the takes
+ * beside it are read ahead. The light of the room follows the take shown (room.mjs). Until the next steps, the bars of
+ * its conversation stand above the box, the bar of its actions under it, and the panel is hidden: Infos (the button of
+ * the card) or the key I opens it, the box going 230 px to the left, the takes beside it gone.
  *
  * (0.6.612) The bar of its actions (planches Image, Vidéo, Animer): each its icon and its name, its phrase under the
  * pointer, Refaire at the right; Animer and Refaire are made from the window itself, which stays open: the button
@@ -28,33 +31,23 @@ import { mountViewer } from './object-viewer.mjs';
 import { objectPicture } from './objects.mjs';
 import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
-import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
+import { CARD_LIGHT, cardLightPixels, channelsOf, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, sameTake, watchMarks } from './take-tile.mjs';
+import { BOX, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
+import { prepareTakeLight, showTakeLight } from './room.mjs';
 
-/** The size of the window at its full size: 64 + 6 + 720 + 20 + 360 + 6 + 64, and 720 high. */
-export const WINDOW = { width: 1240, height: 720 };
-/** Below this, the window is not made smaller: it scrolls. */
-const LEAST_SCALE = 0.6;
-/** The scale of the window in a page of `width` × `height`: 16 px around it at least. */
-export const windowScale = (width, height) =>
-  Math.max(LEAST_SCALE, Math.min(1, (width - 32) / WINDOW.width, (height - 32) / WINDOW.height));
-/** The zone of the take in the scene, and its place in it. */
-const ZONE = { width: 680, height: 608 };
-/** The take at its format in the zone, centred: { width, height } in whole pixels. */
-export function fitted(ratio) {
-  if (!(ratio > 0)) return { ...ZONE };
-  return ratio >= ZONE.width / ZONE.height
-    ? { width: ZONE.width, height: Math.round(ZONE.width / ratio) }
-    : { width: Math.round(ZONE.height * ratio), height: ZONE.height };
-}
+/** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
+const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
+/** (0.6.912) The wave of a sound in its box (the maquette): 84 px from each side, from 200 to 540. */
+const WAVE_BOX = Object.freeze({ x: 84, y: 200, width: BOX.width - 168, height: 340 });
 /** Up to this many takes, the bars share the whole width; beyond, each keeps 28 px and the row slides. */
 export const SHARED_BARS = 24;
 const BAR = 28,
   BAR_GAP = 4,
   PITCH = BAR + BAR_GAP,
-  ROW = ZONE.width;
+  ROW = 680;
 /**
  * (0.6.611) Where the row of the bars stands when they keep 28 px (`count` takes, the one shown at `at`): the take
  * shown in the middle of the row, the row never leaving an empty end (planche « 86 prises »). In pixels, 0 or less.
@@ -316,16 +309,255 @@ export function setupMediaWindow({
     // (0.6.613) The image shown at 100 % (zoomAt): { width, height, frameWidth, frameHeight, x, y }, or null.
     zoom = null;
   const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
-  // ------------------------------------------------------------------ its size
-  /** The window made smaller in the same proportions when the page is smaller (plan § 2), under the bar (0.6.911). */
-  function scale() {
-    const width = dialog.clientWidth || WINDOW.width + 32,
-      height = dialog.clientHeight || WINDOW.height + 32;
-    $('media-box')?.style?.setProperty?.('--media-scale', windowScale(width, height).toFixed(4));
+  // ------------------------------------------------------------------ its places (0.6.912)
+  /**
+   * Where the box, the fil above it and the bar under it are in the window (take-scene.mjs, windowLayout), said to the
+   * sheet by variables of #media-box; the scene at its scale; the box gone left while the panel is open.
+   */
+  let panelOpen = false,
+    placed = null;
+  function layout() {
+    const width = dialog.clientWidth || 1912,
+      height = dialog.clientHeight || 968,
+      seen = windowLayout(width, height),
+      style = $('media-box')?.style;
+    placed = seen;
+    if (!style?.setProperty) return;
+    const px = value => value + 'px';
+    style.setProperty('--scene-scale', seen.scale.toFixed(4));
+    style.setProperty('--box-left', px(seen.box.left));
+    style.setProperty('--box-top', px(seen.box.top));
+    style.setProperty('--box-width', px(seen.box.width));
+    style.setProperty('--box-height', px(seen.box.height));
+    style.setProperty('--fil-top', px(seen.fil.top));
+    style.setProperty('--bar-top', px(seen.bar.top));
+    shift();
+  }
+  /** The box, its scene and the bar under it, 230 px to the left while the panel is open (in the scale of the scene). */
+  function shift() {
+    const style = $('media-box')?.style;
+    style?.setProperty?.('--box-shift', panelOpen ? -SHIFT + 'px' : '0px');
+    style?.setProperty?.('--rail-shift', panelOpen ? (-SHIFT / (placed?.scale || 1)).toFixed(2) + 'px' : '0px');
   }
   globalThis.addEventListener?.('resize', () => {
-    if (dialog.open) scale();
+    if (!dialog.open) return;
+    // (A new size is no turn: the scene, gone to the left under the panel, goes to its new place at once.)
+    const box = $('media-box');
+    box.classList?.add('is-sizing');
+    layout();
+    void box.offsetWidth;
+    box.classList?.remove('is-sizing');
   });
+  // ------------------------------------------------------------------ the panel (0.6.912: hidden, until it is asked)
+  /** The panel open or closed: Infos (the button of the card) or the key I; no take beside the box while it is open. */
+  function togglePanel(on = !panelOpen) {
+    panelOpen = on;
+    const panel = $('media-panel');
+    panel.classList?.toggle('is-open', on);
+    panel.inert = !on;
+    scene.panel(on);
+    shift();
+  }
+  // ------------------------------------------------------------------ the scene (0.6.912)
+  const calm = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    scene = setupScene({
+      rail: $('media-rail'),
+      node,
+      onGo: by => step(by),
+      onInfos: () => togglePanel(),
+      motion: () => !calm(),
+    });
+  /** The pictures of the takes, decoded, as their cards and their lights use them (a thumbnail, small): key → Promise. */
+  const pictures = new Map();
+  function pictureOf(entry) {
+    if (pictures.has(entry.key)) return pictures.get(entry.key);
+    const url = stillOf(entry, { light: true });
+    const read =
+      url && typeof Image === 'function'
+        ? (() => {
+            const picture = Object.assign(new Image(), { decoding: 'async', src: url });
+            return picture.decode().then(
+              () => picture,
+              () => null,
+            );
+          })()
+        : Promise.resolve(null);
+    pictures.set(entry.key, read);
+    if (pictures.size > 24) pictures.delete(pictures.keys().next().value);
+    return read;
+  }
+  /**
+   * What a card shows of a take before (or without) its original: an image, its original once read here, else its
+   * thumbnail; a clip, its thumbnail; an object, its picture; a sound, nothing. `light`: what its light is made from
+   * (never the original: a thumbnail is enough, and lighter).
+   */
+  function stillOf({ record, index, key }, { light = false } = {}) {
+    const media = mediaOf(record),
+      output = record.outputs?.[index] ?? {};
+    if (media === 'audio') return '';
+    if (media === 'object') return objectPicture(output) || '';
+    if (media === 'video') return output.thumbUrl || output.analysisDataUrl || '';
+    const kept = light ? null : originals.get(key);
+    return kept?.url || output.thumbUrl || output.analysisDataUrl || output.originalUrl || '';
+  }
+  /** The format of a take as its record says it (width / height), 0 when unknown. */
+  function ratioOf({ record, index }) {
+    const output = record.outputs?.[index] ?? {},
+      width = output.width ?? record.parameters?.width,
+      height = output.height ?? record.parameters?.height;
+    return width > 0 && height > 0 ? width / height : 0;
+  }
+  /** Lays the still of a card at its place in the box: a picture at its format, an object as the maquette has it. */
+  function layStill(still, media, ratio) {
+    const box = media === 'object' ? OBJECT_BOX : boxFit(ratio);
+    still.style.left = box.x + 'px';
+    still.style.top = box.y + 'px';
+    still.style.width = box.width + 'px';
+    still.style.height = box.height + 'px';
+  }
+  /** A take drawn in a card of the scene: its picture, its light (made while nothing moves), its glow, its wave. */
+  function fillCard(parts, entry) {
+    const media = mediaOf(entry.record),
+      still = stillOf(entry);
+    parts.card.dataset.media = media;
+    parts.card.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
+    parts.hit.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
+    parts.hit.title = barName(entry);
+    layStill(parts.still, media, ratioOf(entry));
+    parts.still.onload = () => {
+      if (parts.key === entry.key && media !== 'object' && !ratioOf(entry) && parts.still.naturalWidth)
+        layStill(parts.still, media, parts.still.naturalWidth / parts.still.naturalHeight);
+    };
+    if (still) parts.still.src = still;
+    parts.still.hidden = !still;
+    glowOf(parts, media);
+    waveOf(parts, entry, media);
+    lightOf(parts, entry, media);
+  }
+  /** (Sound, object) A little white behind it: the glow of the maquette, a picture made once (no gradient of CSS). */
+  function glowOf(parts, media) {
+    let glow = parts.card.querySelector?.('.take-card-glow');
+    if (media === 'audio' || media === 'object') {
+      if (!glow) {
+        glow = node('span', 'take-card-glow');
+        parts.media.before(glow);
+      }
+      glow.style?.setProperty?.('--glow-mask', glowMask());
+    } else glow?.remove?.();
+  }
+  /** The wave of a sound in its card (one path, the bars of its loudness once read; even bars until then). */
+  const waves = new Map();
+  function waveOf(parts, entry, media) {
+    let wave = parts.card.querySelector?.('.take-card-wave');
+    if (media !== 'audio') return void wave?.remove?.();
+    if (!wave) {
+      wave = svgOf('svg', { class: 'take-card-wave', viewBox: `0 0 ${WAVE_BOX.width} ${WAVE_BOX.height}`, 'aria-hidden': 'true' });
+      wave.append(svgOf('path', {}));
+      parts.media.prepend(wave);
+    }
+    const draw = levels => {
+      if (parts.key !== entry.key) return;
+      const count = 150,
+        gap = 3,
+        width = (WAVE_BOX.width - gap * (count - 1)) / count;
+      let d = '';
+      for (let at = 0; at < count; at++) {
+        const level = levels ? levels[Math.floor((at * levels.length) / count)] : 0.3 + 0.2 * Math.abs(Math.sin(at * 0.7));
+        const height = Math.max(0.06, Math.min(1, level)) * WAVE_BOX.height,
+          x = at * (width + gap),
+          y = (WAVE_BOX.height - height) / 2;
+        d += `M${x.toFixed(1)} ${y.toFixed(1)}h${width.toFixed(2)}v${height.toFixed(1)}h-${width.toFixed(2)}z`;
+      }
+      wave.firstChild?.setAttribute?.('d', d);
+    };
+    draw(null);
+    if (!waves.has(entry.key)) waves.set(entry.key, levelsOf(entry.record.outputs?.[entry.index] ?? {}, 150));
+    void waves.get(entry.key).then(levels => levels && draw(levels));
+  }
+  /** The light of a card: made once per take, from its thumbnail, while nothing moves (requestIdleCallback). */
+  const cardLights = new Map();
+  function lightOf(parts, entry, media) {
+    let canvas = parts.light.querySelector?.('canvas');
+    if (media === 'audio' || media === 'object') return void canvas?.remove?.();
+    if (!canvas) {
+      canvas = node('canvas', 'take-card-canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      parts.light.append(canvas);
+    }
+    const paint = pixels => parts.key === entry.key && paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
+    if (cardLights.has(entry.key)) return void paint(cardLights.get(entry.key));
+    paint(null);
+    idle(() => void cardLightOf(entry).then(paint));
+  }
+  async function cardLightOf(entry) {
+    if (cardLights.has(entry.key)) return cardLights.get(entry.key);
+    const picture = await pictureOf(entry),
+      channels = channelsOf(
+        { picture, colors: entry.record.outputs?.[entry.index]?.colors },
+        { width: CARD_LIGHT.width, height: CARD_LIGHT.height },
+      ),
+      pixels = channels ? cardLightPixels(channels) : null;
+    cardLights.set(entry.key, pixels);
+    if (cardLights.size > 24) cardLights.delete(cardLights.keys().next().value);
+    return pixels;
+  }
+  /** After what the page does now: when it is idle (at most 0.4 s later). */
+  const idle = work =>
+    globalThis.requestIdleCallback ? requestIdleCallback(() => work(), { timeout: 400 }) : globalThis.setTimeout?.(work, 60);
+  /**
+   * The cards of the scene for the take shown: the takes up to two steps before and after it, the end of the thread
+   * an empty card; `by`: the direction of the turn (the takes come from that side), 0 for none. The heavy part of the
+   * take (its frame, its clip, its object, its wave) goes to the card of the middle.
+   */
+  function layScene(by = 0, { instant = false } = {}) {
+    const slots = {};
+    for (const side of [-1, 1])
+      for (let far = 1; far <= 2; far++) {
+        const found = entryAt(side * far);
+        if (!found) {
+          slots[side * far] = { empty: true };
+          break;
+        }
+        slots[side * far] = { key: found.entry.key, fill: parts => fillCard(parts, found.entry) };
+      }
+    if (shown) {
+      const entry = entryOf(shown.record, shown.index);
+      slots[0] = { key: entry.key, fill: parts => fillCard(parts, entry) };
+    }
+    const here = scene.lay(slots, { by, instant });
+    if (here && $('media-zone').parentNode !== here.media) here.media.append($('media-zone'));
+  }
+  /** (Sound, object) The glow of ivory: white, its alpha exp(−3·r²)·(1−r²)² dithered by one level, made once. */
+  let glowUrl = '';
+  function glowMask() {
+    if (glowUrl) return glowUrl;
+    const canvas = node('canvas'),
+      side = 512,
+      context = canvas.getContext?.('2d');
+    if (!context) return '';
+    canvas.width = canvas.height = side;
+    const data = context.createImageData(side, side);
+    for (let y = 0; y < side; y++)
+      for (let x = 0; x < side; x++) {
+        const dx = (x + 0.5) / (side / 2) - 1,
+          dy = (y + 0.5) / (side / 2) - 1,
+          r2 = dx * dx + dy * dy,
+          alpha = r2 >= 1 ? 0 : Math.exp(-3 * r2) * (1 - r2) ** 2,
+          at = (y * side + x) * 4;
+        data.data[at] = data.data[at + 1] = data.data[at + 2] = 255;
+        data.data[at + 3] = Math.max(0, Math.min(255, Math.round(alpha * 255 + Math.random() + Math.random() - 1)));
+      }
+    context.putImageData(data, 0, 0);
+    glowUrl = `url("${canvas.toDataURL('image/png')}")`;
+    return glowUrl;
+  }
+  /** An element of SVG with its attributes; a mark of the page where none is drawn. */
+  function svgOf(tag, attributes) {
+    if (!document.createElementNS) return node('span', attributes.class ?? '');
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
+    return element;
+  }
   // ------------------------------------------------------------------ the originals (0.6.598)
   /**
    * The originals of the takes opened, the last ones (‹ › back to one: not read again), each with its picture decoded
@@ -342,17 +574,22 @@ export function setupMediaWindow({
       URL.revokeObjectURL(gone.url);
     }
   }
-  /** The lights of the scene already made (their pixels), by take. */
-  const lights = new Map();
+  /**
+   * The window closed: its originals let go, its listings forgotten (read again next time), its scene emptied, the
+   * panel closed, the light of the room back to the newest take. (The lights, the thumbnails and the waves made stay:
+   * small, and the window opens again at once on them.)
+   */
   function forget() {
+    scene.clear();
     for (const kept of originals.values()) URL.revokeObjectURL(kept.url);
     originals.clear();
-    lights.clear();
     projects = new Map();
     loose = new Map();
     bars = null;
     given = givenRing = null;
     $('media-bars-row')?.replaceChildren();
+    togglePanel(false);
+    showTakeLight(null);
   }
   // ------------------------------------------------------------------ the data of its conversation and its project
   /** The project of a take: as its listing says, else where the page says it was made. */
@@ -497,65 +734,64 @@ export function setupMediaWindow({
     if (!frame) return void nav?.classList?.remove('is-still');
     frame(() => frame(() => nav?.classList?.remove('is-still')));
   }
-  // ------------------------------------------------------------------ the arrows
+  // ------------------------------------------------------------------ the thread of the takes (0.6.912)
   /**
-   * ‹ and › (planche F4): a fine chevron in a column of 64 px, the whole column pressed. With the newest take at the
-   * left, › goes to the older ones; at the end of a conversation, to the next one (or the one before), its name under
-   * the chevron. At the very end of everything, the column says nothing and does nothing (no arrow).
+   * The take `k` steps from the one shown (k from -2 to 2): in its conversation, the newest at the left, then in the
+   * conversations beside it in its project (to the newest take of an older one at the right, to the oldest of a newer
+   * one at the left), as ‹ › went. The take being made is not one to go to yet. { entry, conversation }, or null beyond
+   * the end of the thread.
    */
-  function arrows() {
-    for (const [id, by] of [
-      ['media-prev', -1],
-      ['media-next', 1],
-    ]) {
-      const button = $(id),
-        target = targetOf(by),
-        note = $(id + '-note');
-      const said = !target
-        ? ''
-        : target.conversation
-          ? by > 0
-            ? 'Conversation suivante'
-            : 'Conversation précédente'
-          : by > 0
-            ? 'Prise suivante'
-            : 'Prise précédente';
-      const named = target?.conversation ? `${said} : ${target.name}` : said;
-      button.setAttribute('aria-label', named || 'Aucune autre prise');
-      button.title = named;
-      button.setAttribute('aria-disabled', String(!target));
-      button.classList?.toggle('is-none', !target);
-      button.tabIndex = target ? 0 : -1;
-      if (note) {
-        note.replaceChildren();
-        if (target?.conversation) note.append(node('span', '', said), node('span', 'media-step-name', target.name));
+  function entryAt(k) {
+    if (!bars || bars.at < 0) return null;
+    const by = Math.sign(k),
+      order = bars.order ?? [];
+    let conversation = bars.id,
+      takes = bars.takes,
+      at = bars.at,
+      left = Math.abs(k);
+    while (left > 0) {
+      at += by;
+      while (takes[at]?.making) at += by;
+      if (at >= 0 && at < takes.length) {
+        left--;
+        continue;
       }
+      const where = order.indexOf(conversation),
+        other = where >= 0 ? order[where + by] : undefined;
+      if (!other || !bars.runs) return null;
+      conversation = other;
+      takes = takesOf(bars.runs, other);
+      if (!takes.length) return null;
+      at = by > 0 ? -1 : takes.length;
     }
+    return takes[at] ? { entry: takes[at], conversation } : null;
   }
-  /** Where ‹ (-1) or › (1) leads: { entry } in the conversation, { entry, conversation, name } beyond it; null. */
-  function targetOf(by) {
-    if (!bars) return null;
-    let to = bars.at + by;
-    // (0.6.612) The take being made is not one to go to yet.
-    while (bars.takes[to]?.making) to += by;
-    const next = bars.takes[to];
-    if (next) return { entry: next };
-    const order = bars.order ?? [],
-      at = order.indexOf(bars.id),
-      other = at >= 0 ? order[at + by] : undefined;
-    if (!other || !bars.runs) return null;
-    const takes = takesOf(bars.runs, other);
-    if (!takes.length) return null;
-    // Going on: to the newest take of an older conversation, to the oldest of a newer one.
-    return { entry: by > 0 ? takes[0] : takes.at(-1), conversation: other, name: titleOf(other) };
-  }
-  const titleOf = id => describe({ conversationId: id })?.title || 'Nouvelle conversation';
+  /** A turn of the scene to the take `by` steps away (a card at the side, the wheel, ← →); at the end, the bump. */
   function step(by) {
-    const target = targetOf(by);
-    if (target) show(target.entry);
+    const target = entryAt(by);
+    if (target) show(target.entry, undefined, { by });
+    else scene.bump(by);
   }
-  $('media-prev').onclick = () => step(-1);
-  $('media-next').onclick = () => step(1);
+  // The wheel: up, the next take (at the right); down, the one before; one take a gesture (its turns added up to 40,
+  // then nothing for 260 ms). Not on the panel, nor on an image at 100 % (it moves it), nor on an object (it brings
+  // it nearer: their own wheel).
+  let wheeled = 0,
+    wheelHeld = 0;
+  dialog.addEventListener?.(
+    'wheel',
+    event => {
+      if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer')) return;
+      event.preventDefault?.();
+      const now = globalThis.performance?.now?.() ?? Date.now();
+      wheeled += event.deltaY || 0;
+      if (now < wheelHeld || Math.abs(wheeled) < 40) return;
+      const by = wheeled < 0 ? 1 : -1;
+      wheeled = 0;
+      wheelHeld = now + 260;
+      step(by);
+    },
+    { passive: false },
+  );
   // ------------------------------------------------------------------ closing
   dismissSettingsOnOutsideClick(dialog, undefined, {
     empty: target => target === dialog || target === $('media-box'),
@@ -592,6 +828,10 @@ export function setupMediaWindow({
     } else if (event.key === 'ArrowRight') {
       event.preventDefault();
       step(1);
+    } else if (event.key === 'i' || event.key === 'I') {
+      // (0.6.912) The panel, as Infos does.
+      event.preventDefault();
+      togglePanel();
     }
   });
   // ------------------------------------------------------------------ cleaning between two takes
@@ -618,9 +858,8 @@ export function setupMediaWindow({
     image.classList?.remove('is-coming');
     image.hidden = true;
     const frame = $('media-frame');
-    frame.classList?.remove('has-still', 'is-tinted', 'is-video', 'is-object', 'is-image');
-    for (const name of ['--media-still', '--tint-1', '--tint-2', '--tint-3', '--tint-4'])
-      frame.style?.removeProperty?.(name);
+    frame.classList?.remove('is-tinted', 'is-video', 'is-object', 'is-image');
+    for (const name of ['--tint-1', '--tint-2', '--tint-3', '--tint-4']) frame.style?.removeProperty?.(name);
     if (comparison) {
       comparison.dispose();
       comparison = null;
@@ -638,61 +877,38 @@ export function setupMediaWindow({
     $('media-take-actions').classList?.remove('is-sound');
     sound = null;
   }
-  // ------------------------------------------------------------------ the scene: its light
-  /** The light of the scene for `entry` (record, index): the take itself, a picture of it, or the glow of a sound. */
-  async function light(record, index, version) {
-    const key = takeKey(record, index),
-      canvas = $('media-light');
-    if (!canvas) return;
-    if (lights.has(key)) return void paintLight(canvas, lights.get(key));
-    const pixels = await lightFor(record, index).catch(() => null);
-    // (Nothing to light it with: the ground of the scene alone.)
-    if (version === viewVersion) paintLight(canvas, pixels);
-  }
-  async function lightFor(record, index) {
-    const key = takeKey(record, index);
-    if (lights.has(key)) return lights.get(key);
-    const media = mediaOf(record),
-      output = record.outputs?.[index] ?? {},
-      own = media === 'image' ? output.originalUrl : '',
-      url = media === 'audio' ? '' : output.thumbUrl || objectPicture(output) || own;
-    let picture = null;
-    if (url && typeof Image === 'function') {
-      picture = Object.assign(new Image(), { decoding: 'async', src: url });
-      try {
-        await picture.decode();
-      } catch {
-        picture = null;
-      }
-    }
-    const channels = media === 'audio' ? null : channelsOf({ picture, colors: output.colors });
-    // Nothing to read of a picture or a clip (no thumbnail yet, no colours): the ground of the room, no light.
-    if (!channels && media !== 'audio') return null;
-    const pixels = lightPixels(channels, { side: LIGHT_SIDE });
-    lights.set(key, pixels);
-    if (lights.size > 24) lights.delete(lights.keys().next().value);
-    return pixels;
-  }
-  // ------------------------------------------------------------------ the scene: the take at its format
-  /** The frame of the take at its format in the zone (moodix.css: centred, its filet and its shadow). */
+  // ------------------------------------------------------------------ the take at its format, in its card
+  /**
+   * The frame of the take shown, in its box (take-scene.mjs, boxFit): at its format with 28 px around it; an object
+   * where the maquette lays it. (0.6.912) Its thumbnail is the picture of its card, under the frame.
+   */
   function frameAt(width, height, media) {
     const frame = $('media-frame'),
-      size = media === 'object' ? { ...ZONE } : fitted(width > 0 && height > 0 ? width / height : 1);
-    frame.style?.setProperty?.('--frame-width', size.width + 'px');
-    frame.style?.setProperty?.('--frame-height', size.height + 'px');
-    return size;
+      box = media === 'object' ? OBJECT_BOX : boxFit(width > 0 && height > 0 ? width / height : 0);
+    for (const [name, value] of [
+      ['--frame-left', box.x],
+      ['--frame-top', box.y],
+      ['--frame-width', box.width],
+      ['--frame-height', box.height],
+    ])
+      frame.style?.setProperty?.(name, value + 'px');
+    // (Its card, if it has its picture, lays it at the same place: the same take, read further.)
+    const here = scene.here();
+    if (here?.key === shown?.key && media !== 'object') layStill(here.still, media, width > 0 && height > 0 ? width / height : 0);
+    return box;
   }
-  /** What the frame shows while the original comes: its thumbnail, else the gradient of its colours (0.6.598). */
-  function paintStill(still, colors, media) {
+  /** (0.6.598) A take without any picture yet: the frame in the gradient of its colours until the original comes. */
+  function paintTint(colors) {
     const frame = $('media-frame');
-    frame.classList?.toggle('is-video', media === 'video');
-    if (still) {
-      frame.style?.setProperty?.('--media-still', `url("${String(still).replace(/["\\\n]/g, encodeURIComponent)}")`);
-      frame.classList?.add('has-still');
-      return;
-    }
     frame.classList?.add('is-tinted');
     for (const [at, color] of (tintOf(colors) ?? []).entries()) frame.style?.setProperty?.('--tint-' + (at + 1), color);
+  }
+  /** The light of the card of a take made again (from the first picture of its clip): drawn on its card now. */
+  function relight(key, pixels) {
+    cardLights.set(key, pixels);
+    const parts = scene.here(),
+      canvas = parts?.key === key ? parts.light.querySelector?.('canvas') : null;
+    if (canvas) paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
   }
   function download(url, name) {
     $('media-download').onclick = () => {
@@ -962,9 +1178,10 @@ export function setupMediaWindow({
   });
   /**
    * Shows `entry` ({ record, index }): the scene, the panel, the bars; the takes beside it read ahead. `blob`: its
-   * original, already read by whoever opens it.
+   * original, already read by whoever opens it. (0.6.912) `by`: the turn that brings it (-1 from the left, 1 from the
+   * right, 0 at once).
    */
-  function show(entry, blob) {
+  function show(entry, blob, { by = 0 } = {}) {
     const { record, index } = entry;
     clean();
     const version = viewVersion,
@@ -974,14 +1191,15 @@ export function setupMediaWindow({
     viewController = new AbortController();
     shown = { record, index, key: entry.key, media };
     onShown(record, index);
-    if (!dialog.open) {
+    const opening = !dialog.open;
+    if (opening) {
       // (0.6.911) Not modal: under the bar of Moodix, whose Moodix AI stays in reach (app.js, takeOpened).
       dialog.show();
-      scale();
-      // The take itself in hand, not its player: ‹ › and the arrows go to the next one.
+      layout();
+      // The take itself in hand, not its player: the arrows go to the next one.
       dialog.focus?.();
     }
-    $('media-stage').dataset.media = media;
+    $('media-box').dataset.media = media;
     $('media-error').textContent = '';
     // The panel: where it was made, its number, its prompt, its lines, what it was made from.
     head(record, output);
@@ -1004,23 +1222,38 @@ export function setupMediaWindow({
     globalThis.requestAnimationFrame?.(() => version === viewVersion && fitPrompt());
     // The bars of its conversation: as the page knows them now, then as the server lists them.
     barsFor(record, index);
-    // The scene: its light, its take, its actions.
-    void light(record, index, version);
+    // (0.6.912) The scene: the take and those beside it, turned to it; the light of the room; its actions.
+    layScene(opening ? 0 : by, { instant: opening });
+    roomLight(entry);
     actionBar(record, index, media, version);
-    // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.)
-    if (media === 'object') return showObject(record, output, version);
-    if (media === 'image') return showImage(record, index, output, known, version, blob);
-    if (media === 'audio') showSound(record, output, known, version);
+    // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.) Asked
+    // first, before the takes beside it are read ahead.
+    let done = Promise.resolve();
+    if (media === 'object') done = showObject(record, output, version);
+    else if (media === 'image') done = showImage(record, index, output, known, version, blob);
+    else if (media === 'audio') showSound(record, output, known, version);
     else showVideo(record, output, known, version);
-    return Promise.resolve();
+    ahead();
+    return done;
   }
-  /** The bars and the arrows for the take shown: those of the page at once, those of the server once read. */
+  /** The bars for the take shown: those of the page at once, those of the server once read. */
   function barsFor(record, index) {
     const key = takeKey(record, index);
     if (bars?.id === record.conversationId && bars.takes.some(entry => entry.key === key)) {
       bars.at = bars.takes.findIndex(entry => entry.key === key);
       drawBars();
-      arrows();
+      return;
+    }
+    // (In another conversation of the same project: its listing is the one read, and the order of its conversations.)
+    const project = projectOf(record),
+      near = bars?.project === project ? bars : null,
+      known = near?.runs ? takesOf(near.runs, record.conversationId) : [];
+    if (known.some(entry => entry.key === key)) {
+      bars = { ...near, id: record.conversationId, takes: known, drawn: new Map(), shared: null };
+      bars.at = known.findIndex(entry => entry.key === key);
+      $('media-bars-row')?.replaceChildren();
+      still();
+      drawBars();
       return;
     }
     // Until the server answers: the takes of this conversation among those shown by whoever opened the window.
@@ -1042,6 +1275,7 @@ export function setupMediaWindow({
     const same = bars?.id === record.conversationId;
     bars = {
       id: record.conversationId,
+      project,
       takes: first,
       at: first.findIndex(entry => entry.key === key),
       drawn: same ? bars.drawn : new Map(),
@@ -1055,10 +1289,12 @@ export function setupMediaWindow({
       still();
     }
     drawBars();
-    arrows();
     relist(record);
   }
-  /** The bars of the conversation of `record` as the server lists them (read once while the window is open). */
+  /**
+   * The bars of the conversation of `record` as the server lists them (read once while the window is open); the
+   * cards of the scene that were not known yet (the takes of the conversations beside it, the end of the thread).
+   */
   function relist(record) {
     const asked = bars;
     void neighbourhood(record).then(({ runs, takes, order }) => {
@@ -1071,22 +1307,39 @@ export function setupMediaWindow({
       // (As the server lists them: the row at its place, not sliding from the one the page knew.)
       still();
       drawBars();
-      arrows();
+      layScene();
       ahead();
     });
   }
-  /** The takes beside the one shown, read ahead: their light, their thumbnail, the original of an image. */
+  /**
+   * The takes beside the one shown, read ahead while nothing moves: the original of an image beside it (decoded), the
+   * pictures of those up to two steps away and their lights, the light of the room for those beside it.
+   */
   function ahead() {
-    for (const by of [-1, 1]) {
-      const target = targetOf(by);
+    for (const k of [-1, 1, -2, 2]) {
+      const target = entryAt(k);
       if (!target) continue;
-      const { record, index } = target.entry,
+      const { entry } = target,
+        { record, index } = entry,
         output = record.outputs?.[index] ?? {};
-      void lightFor(record, index).catch(() => {});
-      if (mediaOf(record) === 'image' && output.source) void original(record, index).catch(() => {});
-      else if (output.thumbUrl && typeof Image === 'function')
-        Object.assign(new Image(), { decoding: 'async', src: output.thumbUrl });
+      if (Math.abs(k) === 1 && mediaOf(record) === 'image' && output.source)
+        void original(record, index).catch(() => {});
+      idle(() => {
+        void pictureOf(entry).then(picture => {
+          void cardLightOf(entry);
+          if (Math.abs(k) === 1 && picture) idle(() => prepareTakeLight(entry.key, picture));
+        });
+      });
     }
+  }
+  /** (0.6.912) The light of the room, the one of the take shown: at once when made ahead, else once made. */
+  function roomLight(entry) {
+    if (prepareTakeLight(entry.key, null)) return showTakeLight(entry.key);
+    void pictureOf(entry).then(picture =>
+      idle(() => {
+        if (shown?.key === entry.key && dialog.open) showTakeLight(entry.key, picture);
+      }),
+    );
   }
   /** The original of an image, read once and decoded apart (`priority` for the one shown). */
   async function original(record, index, { blob = null, priority = 'low', signal } = {}) {
@@ -1118,7 +1371,8 @@ export function setupMediaWindow({
     const frame = $('media-frame');
     frame.classList?.add('is-image');
     frameAt(known.width, known.height, 'image');
-    paintStill(output.analysisDataUrl || output.thumbUrl, output.colors, 'image');
+    // (0.6.912) Its thumbnail is the picture of its card, under the frame; without one, the gradient of its colours.
+    if (!stillOf(shown)) paintTint(output.colors);
     // The same before/after comparison as in the chat, at the size of the take.
     const source = comparedSource(record);
     if (source) {
@@ -1159,6 +1413,9 @@ export function setupMediaWindow({
       if (picture) sized(picture.naturalWidth, picture.naturalHeight);
       void img.offsetWidth;
       img.classList?.remove('is-coming');
+      // (0.6.912) Its card shows the original too, decoded: turned away, it does not go back to its thumbnail.
+      const here = scene.here();
+      if (here?.key === shown?.key) here.still.src = kept.url;
     } catch (error) {
       if (version !== viewVersion) return;
       $('media-error').textContent = 'Original indisponible : ' + error.message;
@@ -1178,7 +1435,7 @@ export function setupMediaWindow({
     video.preload = 'metadata';
     video.src = output.originalUrl || '';
     if (poster) video.poster = poster;
-    else paintStill('', output.colors, 'video');
+    else paintTint(output.colors);
     video.onloadedmetadata = () => {
       if (version !== viewVersion) return;
       frameAt(video.videoWidth, video.videoHeight, 'video');
@@ -1194,13 +1451,10 @@ export function setupMediaWindow({
     };
     // (0.6.614) A clip without a thumbnail yet: the scene lit by its own first picture, once the browser has it.
     video.onloadeddata = () => {
-      const key = takeKey(record, shown?.index ?? 0);
-      if (version !== viewVersion || lights.has(key)) return;
-      const channels = channelsOf({ picture: video });
-      if (!channels) return;
-      const pixels = lightPixels(channels, { side: LIGHT_SIDE });
-      lights.set(key, pixels);
-      paintLight($('media-light'), pixels);
+      const key = shown?.key;
+      if (version !== viewVersion || cardLights.get(key)) return;
+      const channels = channelsOf({ picture: video }, { width: CARD_LIGHT.width, height: CARD_LIGHT.height });
+      if (channels) relight(key, cardLightPixels(channels));
     };
     player.attach(video, { length: known.seconds });
     download(output.originalUrl, output.source.filename);
@@ -1223,7 +1477,7 @@ export function setupMediaWindow({
       head = node('span', 'media-wave-head');
     head.setAttribute('aria-hidden', 'true');
     bars.setAttribute('aria-hidden', 'true');
-    const count = 120,
+    const count = 150,
       spans = Array.from({ length: count }, () => node('span', 'media-wave-bar'));
     bars.append(...spans);
     wave.append(bars, head);
@@ -1232,7 +1486,9 @@ export function setupMediaWindow({
     wave.setAttribute('aria-label', 'Position dans le son');
     sound = { audio, spans, head, wave, total: known.seconds || 0, version };
     paintWave(null);
-    void levelsOf(output, count).then(levels => {
+    // (0.6.912) Read once, as the card of the scene reads it (its wave beside the box).
+    if (!waves.has(shown.key)) waves.set(shown.key, levelsOf(output, count));
+    void waves.get(shown.key).then(levels => {
       if (version === viewVersion) paintWave(levels);
     });
     audio.onloadedmetadata = () => {
@@ -1830,7 +2086,11 @@ export function setupMediaWindow({
     if (action.verb && !verbs) await availability();
     const why = whyNot(id, record, index, media);
     if (why) return void notice(why);
-    if (action.cast && cast) return void toggleCast(action.cast, record, index);
+    // (0.6.912) Its sheet is in the panel: made a character or a place, the panel opens on it.
+    if (action.cast && cast) {
+      if (castOn !== action.cast) togglePanel(true);
+      return void toggleCast(action.cast, record, index);
+    }
     if (!action.made) return void actions?.act?.(record, index, id);
     await make(id, record, index);
   }
@@ -1932,10 +2192,7 @@ export function setupMediaWindow({
       paintActions();
       if (dialog.open && bars) {
         if (made && bars.id === done.conversationId && shown) relist(shown.record);
-        else {
-          drawBars();
-          arrows();
-        }
+        else drawBars();
       }
       // (0.6.613) « A donné » too: the take made in the place of the one being made, once listed.
       if (dialog.open && given && made) {
@@ -1955,7 +2212,6 @@ export function setupMediaWindow({
     paintGiven();
     if (!dialog.open || !bars) return;
     drawBars();
-    arrows();
   }
   // ------------------------------------------------------------------ opening
   /**
@@ -1971,7 +2227,11 @@ export function setupMediaWindow({
     /** The take shown, or null: { record, index, media }. */
     shown: () => (dialog.open ? shown : null),
     /** (0.6.897) The take shown made a character or a place (« En faire un personnage » on its tile): its sheet opens. */
-    cast: kind => void (cast && dialog.open && shown && !castOn && openCast(kind, shown.record, shown.index)),
+    cast: kind => {
+      if (!cast || !dialog.open || !shown || castOn) return;
+      togglePanel(true);
+      void openCast(kind, shown.record, shown.index);
+    },
     close: () => dialog.open && dialog.close(),
   };
 }

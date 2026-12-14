@@ -6544,6 +6544,14 @@ html:not([data-theme='light']) {
   mix-blend-mode: screen;
   filter: brightness(var(--light-strength, 1));
 }
+/* (0.6.912) La lumière de la prise que montre la fenêtre d'une prise vient en fondu (0,5 s) par la seconde paire. */
+.room-veil,
+.room-glow {
+  transition: opacity 0.5s ease;
+}
+:is(.room-veil, .room-glow).is-off {
+  opacity: 0;
+}
 /* Plusieurs sources : un halo couleur de l'accent en haut à gauche, un halo ivoire en bas à droite,
    le faisceau du haut ; des courbes douces en plusieurs paliers, sans flou. */
 .room-halos {
@@ -11008,10 +11016,7 @@ body:not([data-view='library']) #library-thread {
 }
 
 /* ------------------------------------------------------------------ the window of a take (0.6.611) */
-/* La fenêtre d'un média (claude_design, canvas « Moodix — la fenêtre d'un média ») : une scène de 720 × 720 et un
-   panneau de 360 × 720, opaques, de la même matière, 20 px entre eux ; ‹ › dans deux colonnes de 64 px qui font toute
-   la hauteur. Rien ne bouge d'une prise à l'autre. Le tout (1 240 × 720) est réduit dans les mêmes proportions quand la
-   page est plus petite (--media-scale, media-window.mjs). Pas de bouton fermer.
+/* La fenêtre d'une prise. Pas de bouton fermer.
    (0.6.911, « voir une prise », étape 1) Sous la barre de Moodix, qui reste à sa place, et plus modale : la barre et
    ce qui en descend (la bulle de la dictée) restent au-dessus d'elle (z-index de la barre : 8), la page dessous (elle
    fait une couche à part tant qu'une prise est ouverte), la petite fenêtre du chat et les bulles au-dessus. */
@@ -11039,117 +11044,262 @@ body:not([data-view='library']) #library-thread {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
+/* (0.6.912, « voir une prise », étape 2) La scène (take-scene.mjs, claude_design/maquette-voir-une-prise) : la prise dans
+   une boîte de 1180 × 720 quel que soit son format, ses voisines de biais de chaque côté sous un voile ; perspective de
+   1400 px depuis le milieu de la boîte. La boîte, le fil au-dessus et la barre dessous sont placés par media-window.mjs
+   (--box-*, --fil-top, --bar-top) ; la scène est à l'échelle de la boîte (--scene-scale), les textes non. Le panneau
+   ouvert, la boîte et la barre vont de 230 px à gauche (--box-shift ; --rail-shift dans l'échelle de la scène). */
 #original-dialog .media-box {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  grid-template-columns: 64px 6px 720px 20px 360px 6px 64px;
-  width: 1240px;
-  height: 720px;
-  transform: translate(-50%, -50%) scale(var(--media-scale, 1));
+  inset: 0;
+  pointer-events: none;
 }
-/* ‹ › (planche F4) : un chevron fin de 30 px, sans boîte ni fond, toute la colonne se clique ; ivoire au survol. Au
-   bout d'une conversation, « Conversation suivante » et son nom sous le chevron. Au bout de tout, rien. */
-#original-dialog .media-step {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 64px;
+#original-dialog .media-scene {
+  position: absolute;
+  top: calc(var(--box-top, 152px) + var(--box-height, 720px) / 2 - 360px);
+  left: calc(50% - 590px);
+  width: 1180px;
   height: 720px;
+  perspective: 1400px;
+  perspective-origin: 590px 360px;
+  transform: scale(var(--scene-scale, 1));
+}
+#original-dialog .media-rail {
+  position: absolute;
+  inset: 0;
+  transform: translateX(var(--rail-shift, 0px));
+  transform-style: preserve-3d;
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Une nouvelle taille de fenêtre n'est pas un virage : la scène y va tout de suite (media-window.mjs). */
+#original-dialog .media-box.is-sizing :is(.media-rail, .media-bar) {
+  transition: none;
+}
+/* Moins d'animations : un simple fondu d'une prise à l'autre. */
+#original-dialog .media-rail.is-fading {
+  animation: take-fade 0.2s ease-out;
+}
+@keyframes take-fade {
+  from {
+    opacity: 0.25;
+  }
+}
+/* Une carte : fond #10100f, liseré ivoire à 9 % par-dessus ce qu'elle porte, ombre ; 0,42 s sur
+   cubic-bezier(.16,1,.3,1), son opacité en 0,3 s. Posée sans mouvement : .is-still ; la butée : 0,15 s. */
+.take-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #10100f;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  backface-visibility: hidden;
+  transition:
+    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.3s ease;
+  will-change: transform;
+}
+.take-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.09);
+  pointer-events: none;
+}
+.take-card.is-bumping {
+  transition-duration: 0.15s, 0.3s;
+  transition-timing-function: ease-out, ease;
+}
+.take-card.is-still,
+.take-card.is-still :is(.take-card-light, .take-card-media, .take-card-veil) {
+  transition: none;
+}
+/* Sa lumière (media-light.mjs, cardLightPixels) : 130 × 84 texels sur la boîte et 60 px autour, agrandis par le
+   navigateur ; elle glisse de 30 px contre le virage, la prise de 46 px. */
+.take-card-light,
+.take-card-media {
+  position: absolute;
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.take-card-light {
+  inset: -60px;
+}
+.take-card-media {
+  inset: 0;
+}
+.take-card-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.take-card-still {
+  position: absolute;
+  display: block;
+  max-width: none;
+  border-radius: 2px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.12),
+    0 18px 50px rgba(0, 0, 0, 0.55);
+}
+/* Un objet 3D : son image comme la maquette la pose (560 × 560, tournée de 8°), sans cadre. */
+.take-card[data-media='object'] .take-card-still {
+  border-radius: 0;
+  object-fit: contain;
+  box-shadow: none;
+  transform: rotate(-8deg);
+}
+/* Le son et la 3D : un peu de blanc derrière, une lueur ivoire à 17 % (une image tramée faite une fois, en masque :
+   --glow-mask, media-window.mjs ; jamais un dégradé). */
+.take-card-glow {
+  position: absolute;
+  background: rgba(238, 232, 222, 0.17);
+  -webkit-mask-image: var(--glow-mask);
+  mask-image: var(--glow-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+}
+.take-card[data-media='audio'] .take-card-glow {
+  top: 35px;
+  left: -5px;
+  width: 1190px;
+  height: 622px;
+}
+.take-card[data-media='object'] .take-card-glow {
+  top: 15px;
+  left: 56px;
+  width: 1068px;
+  height: 618px;
+}
+/* L'onde d'un son sur sa carte (150 barres d'un seul tracé) ; au milieu, celle qu'on écoute la remplace. */
+.take-card-wave {
+  position: absolute;
+  top: 200px;
+  left: 84px;
+  width: 1012px;
+  height: 340px;
+  fill: rgba(238, 232, 222, 0.42);
+}
+.take-card.is-here[data-media='audio'] .take-card-wave,
+.take-card.is-here[data-media='object'] .take-card-still {
+  visibility: hidden;
+}
+/* Le voile des voisines : du côté extérieur à 90 %, du côté de la boîte à 32 % (posé par take-scene.mjs) ; plus clair
+   au survol (55 %). */
+.take-card-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  transition: opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+.take-card.is-here .take-card-veil {
+  opacity: 0;
+}
+.take-card.is-side:hover .take-card-veil {
+  opacity: 0.55;
+}
+/* Ce qui se presse : une voisine entière (elle vient devant) ; la carte du milieu, son média. Une carte cachée, au
+   fond ou au bout du fil ne reçoit rien. */
+.take-card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
-  color: #85818b;
   cursor: pointer;
-  transition: color 0.15s ease;
+  pointer-events: none;
 }
-#original-dialog .media-step.is-prev {
-  grid-column: 1;
+.take-card.is-side .take-card-hit {
+  pointer-events: auto;
 }
-#original-dialog .media-step.is-next {
-  grid-column: 7;
+.take-card-hit:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: -3px;
 }
-#original-dialog .media-step:not(.is-none):hover {
-  color: #eee8de;
+#original-dialog .take-card.is-here .media-zone {
+  pointer-events: auto;
 }
-#original-dialog .media-step > svg {
+/* Le bout du fil : une carte vide grise, sans image ni texte, qu'on ne presse pas. */
+.take-card.is-empty {
+  background: #262624;
+}
+.take-card.is-empty::after {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+}
+/* Infos, en haut à droite de la carte du milieu : une icône seule (30 × 30), ivoire quand le panneau est ouvert ;
+   elle s'éteint en 0,12 s quand la prise part et revient 0,14 s après son arrivée. */
+.take-card-infos {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
   width: 30px;
   height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: rgba(14, 14, 13, 0.72);
+  color: #ece6dd;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.take-card.is-here .take-card-infos {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.22s ease 0.14s;
+}
+.take-card-infos:hover {
+  background: rgba(30, 30, 29, 0.9);
+}
+.take-card-infos[aria-pressed='true'] {
+  background: #ece6dd;
+  color: #141413;
+}
+.take-card-infos:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.take-card-glyph {
+  width: 17px;
+  height: 17px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.2;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-#original-dialog .media-step.is-none {
-  cursor: default;
-}
-#original-dialog .media-step.is-none > svg {
-  visibility: hidden;
-}
-#original-dialog .media-step-note {
-  position: absolute;
-  top: calc(50% + 26px);
-  right: -24px;
-  left: -24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  color: #85818b;
-  font: 400 11.5px/1.35 var(--font-ui);
-  text-align: center;
-  pointer-events: none;
-}
-#original-dialog .media-step-name {
-  display: -webkit-box;
-  max-width: 100%;
-  overflow: hidden;
-  color: #aaa7af;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-/* La scène : éclairée par la prise elle-même (media-light.mjs, une image opaque faite une fois, tramée), le tramage
-   de la salle par-dessus la lumière ; les barres de la conversation en haut, la prise à son format dans sa zone, la
-   barre des actions en bas. */
-#original-dialog .media-scene {
-  position: relative;
-  grid-column: 3;
-  width: 720px;
-  height: 720px;
-  overflow: hidden;
-  background: #0f0f0e;
-  box-shadow:
-    0 0 0 1px rgba(238, 232, 222, 0.09),
-    0 30px 80px rgba(0, 0, 0, 0.45);
-  isolation: isolate;
-}
-#original-dialog .media-light {
-  position: absolute;
-  top: -108px;
-  left: -108px;
-  width: 936px;
-  height: 936px;
-  pointer-events: none;
-}
-#original-dialog .media-dither {
-  position: absolute;
-  inset: 0;
-  background: url('/assets/tramage-64.png') repeat;
-  opacity: 0.018;
-  pointer-events: none;
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog .media-rail,
+  .take-card,
+  .take-card :is(.take-card-light, .take-card-media, .take-card-veil) {
+    transition: none;
+  }
 }
 /* Les barres, comme des stories : 3 px, une zone de 18 px, 4 px entre elles ; la plus récente à gauche. Avant la prise
    montrée : ivoire à 62 % ; elle : ivoire ; après : 38 % ; au survol : 80 %. Au-delà de 24, chacune garde 28 px et la
    rangée glisse (0,35 s), ses bords s'effacent vers le fond. */
 #original-dialog .media-bars {
   position: absolute;
-  top: 5px;
-  left: 20px;
-  z-index: 2;
+  top: calc(var(--fil-top, 32px) + 11px);
+  left: calc(50% - 340px);
   width: 680px;
   height: 18px;
+  pointer-events: auto;
 }
 #original-dialog .media-bars-row {
   display: flex;
@@ -11224,7 +11374,7 @@ body:not([data-view='library']) #library-thread {
   animation-play-state: paused;
 }
 #original-dialog .media-bars.is-sliding {
-  top: 2px;
+  top: calc(var(--fil-top, 32px) + 8px);
   overflow: hidden;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
   mask-image: linear-gradient(to right, transparent, #000 14%, #000 86%, transparent);
@@ -11244,23 +11394,21 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-bars.is-still .media-bars-row {
   transition: none;
 }
-/* La prise à son format, centrée dans sa zone de 680 × 608, son filet (ivoire à 16 %, coins de 8) et son ombre. */
+/* (0.6.912) Ce qui est lourd, sur la carte du milieu (media-window.mjs) : la prise à son format dans sa boîte, à 28 px
+   des bords (--frame-*), son filet ivoire à 12 % et son ombre ; un objet, là où la maquette le pose, sans cadre. */
 #original-dialog .media-zone {
   position: absolute;
-  top: 28px;
-  left: 20px;
-  z-index: 1;
-  width: 680px;
-  height: 608px;
+  inset: 0;
 }
 #original-dialog .media-frame {
   position: absolute;
-  top: calc((608px - var(--frame-height, 608px)) / 2);
-  left: calc((680px - var(--frame-width, 680px)) / 2);
-  width: var(--frame-width, 680px);
-  height: var(--frame-height, 608px);
+  top: var(--frame-top, 28px);
+  left: var(--frame-left, 28px);
+  width: var(--frame-width, 1124px);
+  height: var(--frame-height, 664px);
   overflow: hidden;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  border-radius: 2px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
   isolation: isolate;
 }
 #original-dialog .media-frame::after {
@@ -11268,16 +11416,21 @@ body:not([data-view='library']) #library-thread {
   position: absolute;
   inset: 0;
   z-index: 6;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
   pointer-events: none;
 }
 #original-dialog .media-frame.is-video {
   background: #000;
 }
 #original-dialog .media-frame.is-object {
-  background: #171619;
+  border-radius: 0;
+  box-shadow: none;
 }
-#original-dialog .media-scene[data-media='audio'] .media-frame {
+#original-dialog .media-frame.is-object::after {
+  display: none;
+}
+#original-dialog .media-box[data-media='audio'] .media-frame {
   display: none;
 }
 #original-dialog #original-frame {
@@ -11300,8 +11453,8 @@ body:not([data-view='library']) #library-thread {
 #original-dialog #original-video.is-audio {
   display: none;
 }
-/* (0.6.598) Sa miniature tout de suite, l'original par-dessus une fois décodé, en un dixième de seconde ; sans
-   miniature, le dégradé de ses couleurs. */
+/* (0.6.598) Sa miniature tout de suite (0.6.912 : l'image de sa carte, dessous), l'original par-dessus une fois
+   décodé, en un dixième de seconde ; sans miniature, le dégradé de ses couleurs. */
 #original-dialog .media-frame {
   --tint-1: #2c2826;
   --tint-2: #272321;
@@ -11313,9 +11466,6 @@ body:not([data-view='library']) #library-thread {
   --tint-2: #202328;
   --tint-3: #191b1f;
   --tint-4: #15171a;
-}
-#original-dialog .media-frame.has-still {
-  background: center / cover no-repeat var(--media-still, none), rgba(0, 0, 0, 0.35);
 }
 #original-dialog .media-frame.is-tinted {
   background: linear-gradient(to right, var(--tint-3), var(--tint-4));
@@ -11553,7 +11703,10 @@ body:not([data-view='library']) #library-thread {
    curseur : un clic ou un glissé y va, ← → une seconde. */
 #original-dialog .media-wave {
   position: absolute;
-  inset: 0;
+  top: 200px;
+  left: 84px;
+  width: 1012px;
+  height: 340px;
   cursor: pointer;
 }
 #original-dialog .media-wave:focus-visible {
@@ -11561,48 +11714,44 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog .media-wave-bars {
   position: absolute;
-  top: 204px;
-  right: 20px;
-  left: 20px;
+  inset: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 200px;
+  gap: 3px;
 }
 #original-dialog .media-wave-bar {
-  flex: none;
-  width: 3px;
+  flex: 1 1 0;
   height: var(--level, 18%);
-  background: rgba(238, 232, 222, 0.26);
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.42);
 }
 #original-dialog .media-wave-bar.is-played {
   background: #eee8de;
 }
 #original-dialog .media-wave-head {
   position: absolute;
-  top: 192px;
-  left: calc(20px + (100% - 40px) * var(--played, 0));
-  width: 1.5px;
-  height: 224px;
+  top: -20px;
+  left: calc(100% * var(--played, 0));
+  width: 2px;
+  height: 380px;
+  border-radius: 1px;
   background: #eee8de;
   pointer-events: none;
 }
-/* La barre des actions, sous la prise : 64 px, un fond sombre léger, un trait au-dessus ; son trait à la même hauteur
-   que celui du pied du panneau. */
+/* La barre des actions (0.6.912 : sous la boîte, à 16 px, de sa largeur ; elle la suit quand le panneau s'ouvre). */
 #original-dialog .media-bar {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 3;
+  top: var(--bar-top, 888px);
+  left: var(--box-left, 366px);
   display: flex;
   align-items: center;
   gap: 6px;
   box-sizing: border-box;
-  height: 64px;
-  padding: 0 14px;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-  background: rgba(12, 11, 14, 0.35);
+  width: var(--box-width, 1180px);
+  height: 40px;
+  translate: var(--box-shift, 0px) 0;
+  transition: translate 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
 }
 #original-dialog .media-bar.is-sound {
   display: grid;
@@ -11705,20 +11854,45 @@ body:not([data-view='library']) #library-thread {
   fill: currentColor;
   stroke: none;
 }
-/* Le panneau : 360 × 720, le même fond et le même liseré que la scène, opaque. En haut, la conversation et « PRISE n »
-   dans un cartouche creusé (plus sombre que le panneau : une information ; plus clair : ça se clique). */
+/* Le panneau : en haut, la conversation et « PRISE n » dans un cartouche creusé (plus sombre que le panneau : une
+   information ; plus clair : ça se clique). (0.6.912) Caché ; ouvert (Infos, la touche I), 440 px à 20 px de la boîte
+   partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en fondu (0,28 s). Son dessin, à l'étape 5. */
 #original-dialog .media-panel {
+  position: absolute;
+  top: var(--box-top, 152px);
+  left: calc(var(--box-left, 366px) + var(--box-width, 1180px) + 20px - 230px);
   display: flex;
-  grid-column: 5;
   flex-direction: column;
   box-sizing: border-box;
-  width: 360px;
-  height: 720px;
+  width: 440px;
+  height: var(--box-height, 720px);
   overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  translate: 36px 0;
+  transition:
+    translate 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.22s ease,
+    visibility 0s linear 0.28s;
+  pointer-events: auto;
   background: #0f0f0e;
   box-shadow:
     0 0 0 1px rgba(238, 232, 222, 0.09),
     0 30px 80px rgba(0, 0, 0, 0.45);
+}
+#original-dialog .media-panel.is-open {
+  visibility: visible;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    translate 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.22s ease,
+    visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog :is(.media-panel, .media-panel.is-open, .media-bar) {
+    transition: none;
+  }
 }
 #original-dialog .media-panel-head {
   display: flex;
@@ -28232,7 +28406,6 @@ body *:not(.room, .room *) {
 /* ───────── Menus et fenêtres : opaques, de la couleur de menu de la salle (plus de verre, plus de violet en dur). ───────── */
 .glass-menu,
 #settings,
-#original-dialog .media-scene,
 #original-dialog .media-panel,
 .workspace #library-bar {
   background: var(--room-menu);

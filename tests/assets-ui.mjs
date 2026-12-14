@@ -8,12 +8,10 @@ import {
   barsOffset,
   childrenOf,
   conversationsOf,
-  fitted,
   givenWord,
   roleWord,
   takeKey,
   takesOf,
-  windowScale,
 } from '../public/media-window.mjs';
 class Element {
   constructor(tag = 'div', className = '', text = '') {
@@ -29,6 +27,7 @@ class Element {
       disabled: false,
       hidden: false,
       listeners: {},
+      offsetWidth: 0,
     });
     // (0.6.598) Its classes and its variables, as the page sets them (the stage of a take while its original comes).
     const marks = (this.marks = new Set()),
@@ -116,6 +115,19 @@ const said = item =>
       : item.className === 'media-lines'
         ? item.children.map(line => line.textContent).join('\n')
         : item.textContent;
+/**
+ * (0.6.912) The cards of the scene of the window, by their place (-2 … 2): the take each one shows (the name its button
+ * says), « vide » at the end of the thread.
+ */
+const cardsOf = $ =>
+  Object.fromEntries(
+    $('media-rail')
+      .children.filter(card => !card.hidden && card.dataset.place !== undefined)
+      .map(card => [card.dataset.place, card.marks.has('is-empty') ? 'vide' : partOf(card, 'take-card-hit').title]),
+  );
+const partOf = (card, name) =>
+  card.children.flatMap(child => [child, ...child.children]).find(child => child.className === name);
+const hereOf = $ => $('media-rail').children.find(card => card.marks.has('is-here'));
 /** The lines of a list of the panel, by their name. */
 const linesOf = list => {
   const texts = list.children.map(said);
@@ -221,21 +233,6 @@ test('no panel: a file is kept as a reference of the project it comes from', asy
 });
 
 // ------------------------------------------------------------------ (0.6.611) the window of a take
-test('(0.6.611) the window keeps its size: 1 240 × 720, made smaller in the same proportions', () => {
-  // The four sizes of the page it must hold in (plan § 2), and a large one.
-  assert.equal(windowScale(1440, 900), 1);
-  assert.equal(windowScale(1912, 948), 1);
-  assert.equal(windowScale(1280, 720).toFixed(3), '0.956');
-  assert.equal(windowScale(1168, 788).toFixed(3), '0.916');
-  // Never smaller than 0,6: the window scrolls then.
-  assert.equal(windowScale(500, 300), 0.6);
-  // The take at its format in the zone of 680 × 608, centred: a square, 16:9, 9:16.
-  assert.deepEqual(fitted(1), { width: 608, height: 608 });
-  assert.deepEqual(fitted(16 / 9), { width: 680, height: 383 });
-  assert.deepEqual(fitted(9 / 16), { width: 342, height: 608 });
-  assert.deepEqual(fitted(0), { width: 680, height: 608 });
-});
-
 test('(0.6.611) the bars of a conversation: the newest at the left; beyond 24, a row of 28 px that slides', () => {
   const run = (id, at, takes) => ({
     id,
@@ -343,7 +340,7 @@ test('(0.6.611) an image: where it was made, « PRISE n » in its cartouche, its
   assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
 
-test('(0.6.611) the bars of its conversation; ‹ › and ← → go through it, then to the next one', async t => {
+test('(0.6.611) the bars of its conversation; (0.6.912) the scene: ← → and a card at the side go through it, then to the next one', async t => {
   const run = (conversationId, id, minute, take) => ({
     id,
     conversationId,
@@ -387,35 +384,38 @@ test('(0.6.611) the bars of its conversation; ‹ › and ← → go through it,
     ],
   );
   assert.equal(bars()[1].attributes['aria-current'], 'true');
-  assert.deepEqual(
-    [$('media-prev').attributes['aria-label'], $('media-next').attributes['aria-label']],
-    ['Prise précédente', 'Prise suivante'],
-  );
-  // ›: to the older take; at the end of the conversation, › says the next one and its name, under its chevron.
+  // The scene: the take and those beside it, up to two steps, across the conversations of the project (the newest
+  // at the left, the older ones at the right); beyond the newest take of all, the end of the thread.
+  assert.deepEqual(cardsOf($), { '-2': 'vide', '-1': 'Prise 9', 0: 'Prise 8', 1: 'Prise 7', 2: 'Prise 5' });
+  // →: to the older take; past the end of the conversation, to the newest take of the next one, its bars its own.
   press('ArrowRight');
   await tick();
   assert.deepEqual([shown(), lit()], ['PRISE 7', 2]);
-  assert.equal($('media-next').attributes['aria-label'], 'Conversation suivante : Une forêt');
-  assert.deepEqual($('media-next-note').children.map(item => item.textContent), ['Conversation suivante', 'Une forêt']);
-  // Past it: the newest take of the next conversation, the bars its own.
-  $('media-next').onclick();
+  press('ArrowRight');
   await tick();
   assert.equal(shown(), 'PRISE 5');
   assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 5', 'Prise 4']);
-  assert.equal($('media-prev').attributes['aria-label'], 'Conversation précédente : Des phares');
-  // The last of all: › says and does nothing, its column still there (a click on it never closes the window).
+  // The last of all: at its right, an empty card; → does nothing more but bump (a click on the card never closes the
+  // window, nor goes anywhere).
   press('ArrowRight');
   await tick();
   assert.equal(shown(), 'PRISE 4');
-  assert.deepEqual(
-    [$('media-next').attributes['aria-disabled'], $('media-next').marks.has('is-none'), $('media-next').tabIndex],
-    ['true', true, -1],
-  );
-  $('media-next').onclick();
+  assert.deepEqual(cardsOf($), { '-2': 'Prise 7', '-1': 'Prise 5', 0: 'Prise 4', 1: 'vide' });
+  press('ArrowRight');
+  await tick();
   assert.equal(shown(), 'PRISE 4');
+  const empty = $('media-rail').children.find(card => card.marks.has('is-empty'));
+  assert.equal(partOf(empty, 'take-card-hit').disabled, true);
   for (const name of ['pointerdown', 'click'])
-    dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: $('media-next'), detail: 1 }));
+    dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: empty, detail: 1 }));
   assert.equal(dialog.open, true);
+  // The card at the left pressed: it comes to the front.
+  const left = $('media-rail').children.find(card => card.dataset.place === '-1');
+  partOf(left, 'take-card-hit').onclick();
+  await tick();
+  assert.equal(shown(), 'PRISE 5');
+  press('ArrowRight');
+  await tick();
   // ‹ back across the conversations: the oldest take of the newer one.
   press('ArrowLeft');
   press('ArrowLeft');
@@ -618,9 +618,12 @@ test('(0.6.611) a clip: its length, its player over it, the full screen too, at 
     [more['Temps de génération'], more['Version'], more['Images par seconde'], more['Son']],
     ['2 min 05 s', 'Vidéo finale', '24', 'Gardé'],
   );
-  // At its format in the zone, its player over it, the ▶ of its bar and the full screen too.
+  // At its format in its box (0.6.912: 28 px around it), its player over it, the ▶ of its bar and the full screen too.
   const size = $('media-frame').style;
-  assert.deepEqual([size['--frame-width'], size['--frame-height']], ['345px', '608px']);
+  assert.deepEqual(
+    [size['--frame-left'], size['--frame-top'], size['--frame-width'], size['--frame-height']],
+    ['402px', '28px', '376px', '664px'],
+  );
   const player = $('take-player');
   assert.equal(player.hidden, false);
   const bar = player.children[1];
@@ -658,13 +661,13 @@ test('(0.6.611) a sound: its wave on the scene is a slider, its time and its ▶
   await ui.viewOutput(sound, 0);
   assert.deepEqual(Object.keys(linesOf($('media-metadata'))), ['Modèle', 'Durée', 'Date']);
   assert.equal(linesOf($('media-metadata'))['Durée'], '10.00 S');
-  assert.equal($('media-stage').dataset.media, 'audio');
+  assert.equal($('media-box').dataset.media, 'audio');
   const wave = $('media-wave');
   assert.deepEqual(
     [wave.hidden, wave.attributes.role, wave.attributes['aria-label']],
     [false, 'slider', 'Position dans le son'],
   );
-  assert.equal(wave.children[0].children.length, 120);
+  assert.equal(wave.children[0].children.length, 150);
   // In the bar: the time at the left, the round ▶ in the middle.
   const bar = $('media-take-actions');
   assert.equal(bar.marks.has('is-sound'), true);
@@ -970,8 +973,9 @@ test('(0.6.598) a take opened: its thumbnail at once, its original once decoded;
     image = $('original-image');
   const opening = ui.viewOutput(list[0], 0, undefined, { list: () => list, at: () => 0 });
   await tick();
-  // At once, its thumbnail in its frame; its original asked first, not shown before it is decoded.
-  assert.deepEqual([frame.style['--media-still'], frame.marks.has('has-still')], ['url("/media/thumbs/a")', true]);
+  // At once, its thumbnail (0.6.912: the picture of its card, under the frame); its original asked first, not shown
+  // before it is decoded.
+  assert.equal(partOf(hereOf($), 'take-card-still').src, '/media/thumbs/a');
   assert.deepEqual(asked[0], ['gallery/c/a/0', 'high']);
   assert.deepEqual([image.hidden, image.src], [true, undefined]);
   await flush();
@@ -979,30 +983,33 @@ test('(0.6.598) a take opened: its thumbnail at once, its original once decoded;
   const first = image.src;
   assert.match(first, /^blob:/);
   assert.deepEqual([image.hidden, image.marks.has('is-coming'), $('media-download').disabled], [false, false, false]);
+  // Its card shows the original too, once decoded: turned away, it keeps it.
+  assert.equal(partOf(hereOf($), 'take-card-still').src, first);
   assert.equal(linesOf($('media-metadata'))['Format'], '4:3 · 1024 × 768');
-  // The take beside it, read ahead: its original (asked after the one shown, low), its thumbnail.
+  // The take beside it, read ahead: its original (asked after the one shown, low); its thumbnail on its card.
   assert.ok(asked.some(([route, priority]) => route === 'gallery/c/b/0' && priority === 'low'), JSON.stringify(asked));
-  assert.ok(images.some(item => item.src === '/media/thumbs/b'));
-  // ›: its thumbnail at once, its original already there (not asked again).
-  const before = asked.length;
-  $('media-next').onclick();
+  const beside = $('media-rail').children.find(card => card.dataset.place === '1');
+  assert.equal(partOf(beside, 'take-card-still').src, '/media/thumbs/b');
+  // →: the original of the next one already there (not asked again), on its card once decoded.
+  const before = asked.length,
+    dialog = $('original-dialog'),
+    press = key => dialog.listeners.keydown.forEach(fn => fn({ key, target: dialog, preventDefault() {} }));
+  press('ArrowRight');
   await tick();
-  assert.equal(frame.style['--media-still'], 'url("/media/thumbs/b")');
   await flush();
+  assert.match(partOf(hereOf($), 'take-card-still').src, /^blob:/);
   assert.match(image.src, /^blob:/);
   assert.equal(asked.filter(([route]) => route === 'gallery/c/b/0').length, 1);
-  // ‹: the original of the first, kept, not read again.
-  $('media-prev').onclick();
+  // ←: the original of the first, kept, not read again.
+  press('ArrowLeft');
   await flush();
   assert.deepEqual([image.src, asked.filter(([route]) => route === 'gallery/c/a/0').length], [first, 1]);
   assert.ok(asked.length >= before);
-  // A take without a thumbnail: the gradient of its colors while it comes.
+  // A take without a thumbnail, opened anew (nothing of it read ahead): the gradient of its colors while it comes.
+  $('original-dialog').close();
   const opened = ui.viewOutput(list[2], 0, undefined, { list: () => list, at: () => 2 });
   await tick();
-  assert.deepEqual(
-    [frame.marks.has('is-tinted'), frame.marks.has('has-still'), frame.style['--media-still']],
-    [true, false, undefined],
-  );
+  assert.deepEqual([frame.marks.has('is-tinted'), partOf(hereOf($), 'take-card-still').hidden], [true, true]);
   assert.deepEqual([1, 2, 3, 4].map(at => frame.style['--tint-' + at]), ['#101010', '#202020', '#303030', '#404040']);
   await flush();
   await opened;
@@ -1255,7 +1262,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the bars
   assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise en cours', 'Prise 9', 'Prise 8']);
   assert.equal(bars()[0].marks.has('is-making'), true);
   assert.equal(bars()[1].marks.has('is-shown'), true);
-  assert.equal($('media-prev').attributes['aria-label'], 'Aucune autre prise');
+  assert.equal(cardsOf($)['-1'], 'vide');
   bars()[0].onclick();
   assert.equal(notices.at(-1), 'Cette prise est en cours.');
   animate.onclick();
@@ -1578,15 +1585,14 @@ test('(0.6.614) a clip without a thumbnail lights the scene with its own first p
     clearRect: () => painted.push(null),
   };
   globalThis.document.createElement = () => ({ getContext: () => context });
-  $('media-light').getContext = () => context;
   const clip = native('clip', {
     mediaType: 'video',
     outputs: [{ source: { filename: 'c.mp4' }, originalUrl: '/c.mp4', take: 5 }],
   });
   await ui.viewOutput(clip, 0);
   await tick();
-  // Nothing to light it with yet: the ground of the scene alone.
-  assert.equal(painted.at(-1), null);
+  // (0.6.912) The light of its card: nothing to light it with yet.
+  partOf(hereOf($), 'take-card-canvas').getContext = () => context;
   const video = $('original-video');
   Object.assign(video, { videoWidth: 54, videoHeight: 96 });
   video.onloadeddata();

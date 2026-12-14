@@ -3790,10 +3790,10 @@ try {
               .find(item => item.querySelector('img.is-shown'));
             if (!pick) return 'null';
             pick.click();
-            const stage = document.getElementById('media-frame');
+            const still = document.querySelector('.take-card.is-here .take-card-still');
             return JSON.stringify({
-              still: stage.classList.contains('has-still'),
-              url: stage.style.getPropertyValue('--media-still'),
+              still: Boolean(still && !still.hidden),
+              url: still?.getAttribute('src') ?? '',
               hidden: document.getElementById('original-image').hidden,
             });
           })()`),
@@ -4117,7 +4117,8 @@ try {
         modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
       });
     })()`;
-    // Where the scene, the panel, the arrows, the bar under the take and the foot of the panel are on the screen.
+    // Where the box (the card of the middle), the panel, the bar under the box and the foot of the panel are on the
+    // screen (0.6.912).
     const geometry = `(() => {
       const at = selector => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
@@ -4125,8 +4126,9 @@ try {
           height: box.height } : null;
       };
       return JSON.stringify({
-        scene: at('#media-stage'), panel: at('#media-panel'), prev: at('#media-prev'), next: at('#media-next'),
-        bar: at('#media-take-actions'), foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
+        scene: at('.take-card.is-here'), panel: at('#media-panel'), bar: at('#media-take-actions'),
+        foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
+        sides: document.querySelectorAll('.take-card.is-side').length,
         bars: document.querySelectorAll('#media-bars-row .media-bars-take').length,
         // (0.6.612) The buttons of the bar of the actions: where each is, its name.
         actions: [...document.querySelectorAll('#media-take-actions .media-action')].map(button => {
@@ -4140,34 +4142,36 @@ try {
           document.documentElement.scrollHeight > innerHeight + 1,
       });
     })()`;
-    /** What is wrong in the places read by `geometry` for a page of `width` × `height` (plan § 2). */
-    // (0.6.911) The window under the bar of 52 px, which stays: its room is the page without the bar.
+    /**
+     * What is wrong in the places read by `geometry` for a page of `width` × `height`, the panel open (0.6.912,
+     * take-scene.mjs): the box of 1180 × 720 at the scale the room under the bar of 52 px leaves it (the fil, the bar
+     * and the opinion around it; the panel of 440 px beside it), gone 230 px to the left; the panel at 20 px of it, of
+     * its height; the bar under it, of its width; no take beside it.
+     */
     const misplaced = (read, width, height) => {
-      const scale = Math.max(0.6, Math.min(1, (width - 32) / 1240, (height - 52 - 32) / 720)),
+      const scale = Math.max(0.35, Math.min(1, (height - 52 - 248) / 720, (width - 492) / 1180)),
         near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
         wanted = [];
       if (!read.scene || !read.panel) return ['pas de fenêtre'];
-      if (!near(read.scene.width, 720 * scale) || !near(read.scene.height, 720 * scale))
-        wanted.push(`la scène mesure ${read.scene.width} × ${read.scene.height}`);
-      if (!near(read.panel.width, 360 * scale) || !near(read.panel.height, 720 * scale))
-        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}`);
-      if (!near(read.panel.left - read.scene.right, 20 * scale)) wanted.push('pas 20 px entre la scène et le panneau');
-      if (!near(read.prev.width, 64 * scale) || !near(read.prev.height, 720 * scale)) wanted.push('la colonne de ‹');
-      if (!near(read.next.left - read.panel.right, 6 * scale) || !near(read.scene.left - read.prev.right, 6 * scale))
-        wanted.push('les flèches ne sont pas à leur place');
-      if (!near(read.bar.top, read.foot.top))
-        wanted.push(`le trait des actions (${read.bar.top}) et celui du pied (${read.foot.top})`);
-      // (0.6.612) Each action in the bar, 36 px high; Refaire the last one, against its right edge (14 px).
+      if (!near(read.scene.width, 1180 * scale) || !near(read.scene.height, 720 * scale))
+        wanted.push(`la boîte mesure ${read.scene.width} × ${read.scene.height}`);
+      if (!near(read.scene.left, (width - 1180 * scale) / 2 - 230)) wanted.push('la boîte n’est pas allée à gauche');
+      if (!near(read.panel.width, 440) || !near(read.panel.height, read.scene.height) || !near(read.panel.top, read.scene.top))
+        wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}, pas la hauteur de la boîte`);
+      if (!near(read.panel.left - read.scene.right, 20)) wanted.push('pas 20 px entre la boîte et le panneau');
+      if (!near(read.bar.top, read.scene.bottom + 16) || !near(read.bar.left, read.scene.left) || !near(read.bar.width, read.scene.width))
+        wanted.push(`la barre des actions n’est pas sous la boîte : ${JSON.stringify(read.bar)}`);
+      if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
+      // (0.6.612) Each action in the bar, 36 px high; Refaire the last one, at its right edge.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
           wanted.push(`« ${action.name} » sort de la barre des actions`);
-        if (!near(action.height, 36 * scale)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
+        if (!near(action.height, 36)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
       }
       const again = read.actions?.at(-1);
       if (!again?.again || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas la dernière action');
-      else if (!near(read.bar.right - again.right, 14 * scale))
-        wanted.push('« Refaire » n’est pas contre le bord droit');
-      const boxes = { scène: read.scene, panneau: read.panel, '‹': read.prev, '›': read.next };
+      else if (!near(read.bar.right, again.right)) wanted.push('« Refaire » n’est pas contre le bord droit');
+      const boxes = { boîte: read.scene, panneau: read.panel, barre: read.bar };
       for (const [name, box] of Object.entries(boxes))
         if (box.left < -0.5 || box.top < 52 - 0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
           wanted.push(name + ' sort de la page ou passe sous la barre');
@@ -4186,9 +4190,15 @@ try {
         await js(`document.querySelector('#library-view > .library-creations').scrollTop = 0`);
         const tile = `#library-grid .library-tile[data-id="${shown}"] .library-pick`;
         if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 3000))) return false;
-        return click(tile);
+        if (!(await click(tile))) return false;
+        // (0.6.912) The panel hidden at first; Infos, the button of the card, opens it.
+        if (!(await until(() => js(`document.getElementById('media-panel').inert === true`), 3000))) return false;
+        return tap('.take-card.is-here .take-card-infos');
       },
-      dialog('original-dialog'),
+      () =>
+        js(`document.getElementById('original-dialog').open && document.getElementById('media-panel').classList.contains('is-open') &&
+          !document.getElementById('media-panel').inert &&
+          document.querySelector('.take-card.is-here .take-card-infos').getAttribute('aria-pressed') === 'true'`),
       { within: 3000 },
     );
     // (0.6.612) The bar under it: each action its icon and its name, Refaire at the right; this take, made before the
@@ -4258,7 +4268,7 @@ try {
       const after = JSON.parse(await js(geometry)),
         wanted = [];
       if (after.take === first.take) wanted.push('→ n’a pas changé de prise : ' + after.take);
-      for (const part of ['scene', 'panel', 'prev', 'next', 'zone', 'bar', 'foot'])
+      for (const part of ['scene', 'panel', 'zone', 'bar', 'foot'])
         if (JSON.stringify(after[part]) !== JSON.stringify(first[part])) wanted.push(part + ' a bougé');
       if (after.bars !== 8) wanted.push(after.bars + ' barres pour 8 prises');
       if (after.shown !== after.take.replace('PRISE', 'Prise')) wanted.push('la barre allumée : ' + after.shown);
@@ -4379,14 +4389,15 @@ try {
     await writeFile(join(data, 'output', 'image', 'verification-carre.png'), Buffer.from(pictures.square, 'base64'));
     await writeFile(join(data, 'output', 'image', 'verification-large.png'), Buffer.from(pictures.wide, 'base64'));
     await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
-    // The newest first. `frame`: the size of the take in its zone of 680 × 608 at 1440 × 900; `actions`: its bar.
+    // The newest first. `frame`: the size of the take in its box of 1180 × 720 (0.6.912, boxFit; an object: 560 × 560),
+    // at the scale of the window at 1440 × 900; `actions`: its bar.
     const image = ['Changer la caméra', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire'];
     const kinds = [
       {
         name: 'image carrée',
         size: [256, 256],
         output: file('verification-carre.png', 'image'),
-        frame: [608, 608],
+        frame: [664, 664],
         actions: image,
         prompt: true,
       },
@@ -4395,17 +4406,17 @@ try {
         name: 'image 16:9',
         size: [320, 180],
         output: file('verification-large.png', 'image'),
-        frame: [680, 383],
+        frame: [1124, 632],
         actions: image,
         prompt: true,
       },
       ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
         ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
-            output: file('verification-tall.webm', 'video'), frame: [342, 608],
+            output: file('verification-tall.webm', 'video'), frame: [374, 664],
             actions: ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
         : []),
       ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
-        ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [680, 608],
+        ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [560, 560],
             actions: ['Refaire'], prompt: false }]
         : []),
       {
@@ -4415,7 +4426,7 @@ try {
         actions: ['Refaire'],
         prompt: true,
       },
-      { name: 'sans prompt', size: [320, 180], output: file('verification-large.png', 'image'), frame: [680, 383],
+      { name: 'sans prompt', size: [320, 180], output: file('verification-large.png', 'image'), frame: [1124, 632],
         actions: image, prompt: false, pipeline: 'seedvr2', from: wide },
     ];
     for (const [n, kind] of kinds.entries()) {
@@ -4497,32 +4508,38 @@ try {
       if (!(await until(() => js(`Boolean(document.querySelector(${JSON.stringify(tile)}))`), 4000))) return false;
       return click(tile);
     };
-    // Where each part of the window is, the take in its zone, its bar, the prompt, the page, the light of the scene.
+    // Where each part of the window is, the take in its box, its bar, the prompt, the page, the light of its card (a
+    // sound and an object: their glow of ivory), once the card has stopped moving (0.6.912).
     const reading = `(() => {
       const at = selector => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
         return box ? [box.left, box.top, box.width, box.height].map(value => Math.round(value * 10) / 10) : null;
       };
-      const canvas = document.getElementById('media-light'),
-        pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data,
-        side = canvas.width;
+      const here = document.querySelector('.take-card.is-here'),
+        canvas = here?.querySelector('.take-card-canvas'),
+        glow = here?.querySelector('.take-card-glow');
       let longest = 0, lit = 0;
-      for (let y = Math.round(side * 0.3); y < side * 0.7; y += 6) {
-        let run = 1;
-        for (let x = 1; x < side; x++) {
-          const here = (y * side + x) * 4, before = here - 4;
-          const same = pixels[here] === pixels[before] && pixels[here + 1] === pixels[before + 1] &&
-            pixels[here + 2] === pixels[before + 2];
-          run = same ? run + 1 : 1;
-          longest = Math.max(longest, run);
+      if (canvas?.width) {
+        const width = canvas.width, height = canvas.height,
+          pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+        for (let y = Math.round(height * 0.3); y < height * 0.7; y += 4) {
+          let run = 1;
+          for (let x = 1; x < width; x++) {
+            const at = (y * width + x) * 4, before = at - 4;
+            const same = pixels[at] === pixels[before] && pixels[at + 1] === pixels[before + 1] &&
+              pixels[at + 2] === pixels[before + 2];
+            run = same ? run + 1 : 1;
+            longest = Math.max(longest, run);
+          }
         }
+        for (let at = 0; at < pixels.length; at += 4)
+          if (pixels[at] + pixels[at + 1] + pixels[at + 2] > 45) lit++;
       }
-      for (let here = 0; here < pixels.length; here += 4)
-        if (pixels[here] + pixels[here + 1] + pixels[here + 2] > 45) lit++;
       const body = document.getElementById('media-panel-body'), page = document.documentElement;
       return JSON.stringify({
-        places: ['#media-stage', '#media-panel', '#media-prev', '#media-next', '#media-zone', '#media-take-actions',
-          '#media-panel .media-panel-foot'].map(at),
+        settled: Boolean(here) && here.getAnimations({ subtree: true }).every(motion => motion.playState !== 'running'),
+        glow: Boolean(glow) && getComputedStyle(glow).maskImage.startsWith('url('),
+        places: ['.take-card.is-here', '#media-panel', '#media-zone', '#media-take-actions', '#media-bars'].map(at),
         frame: at('#media-frame'),
         take: document.getElementById('media-take').textContent,
         actions: [...document.querySelectorAll('#media-take-actions .media-action-name')].map(name => name.textContent),
@@ -4553,8 +4570,9 @@ try {
                   js(reading).then(seen => {
                     const now = JSON.parse(seen),
                       // (A clip without a thumbnail is lit once the browser has its first picture: not waited for.)
-                      lit = kind.mediaType === 'video' || now.lit > 30;
-                    return now.take === 'PRISE ' + kind.take && lit ? seen : false;
+                      lit =
+                        kind.mediaType === 'video' || (['audio', 'object'].includes(kind.mediaType) ? now.glow : now.lit > 30);
+                    return now.take === 'PRISE ' + kind.take && lit && now.settled ? seen : false;
                   }),
                 4000,
               )) || (await js(reading)),
@@ -4563,9 +4581,11 @@ try {
           if (read.take !== 'PRISE ' + kind.take) wanted.push('la prise montrée : ' + read.take);
           if (JSON.stringify(read.places) !== JSON.stringify(first.places))
             wanted.push('la fenêtre a bougé : ' + JSON.stringify([first.places, read.places]));
-          const off = (value, wanted) => Math.abs(value - wanted) > 1.5;
-          if (kind.frame && (off(read.frame[2], kind.frame[0]) || off(read.frame[3], kind.frame[1])))
-            wanted.push(`la prise mesure ${read.frame[2]} × ${read.frame[3]}, pas ${kind.frame.join(' × ')}`);
+          // (The scale of the box at 1440 × 900: the window and the panel of 440 px in its width.)
+          const off = (value, wanted) => Math.abs(value - wanted) > 1.5,
+            scale = Math.min(1, (900 - 52 - 248) / 720, (1440 - 492) / 1180);
+          if (kind.frame && (off(read.frame[2], kind.frame[0] * scale) || off(read.frame[3], kind.frame[1] * scale)))
+            wanted.push(`la prise mesure ${read.frame[2]} × ${read.frame[3]}, pas ${kind.frame.map(side => Math.round(side * scale)).join(' × ')}`);
           if (read.actions.join(' · ') !== kind.actions.join(' · '))
             wanted.push('les actions : ' + read.actions.join(' · '));
           if (read.prompt !== kind.prompt)
@@ -4575,7 +4595,8 @@ try {
           if (read.scrolls) wanted.push('la page défile');
           if (read.lit > 30 && read.longest >= 12)
             wanted.push(`une bande dans la lumière : ${read.longest} texels de la même couleur`);
-          if (read.lit <= 30 && kind.mediaType !== 'video') wanted.push('la scène n’est pas éclairée');
+          if (['audio', 'object'].includes(kind.mediaType) ? !read.glow : read.lit <= 30 && kind.mediaType !== 'video')
+            wanted.push('la carte n’est pas éclairée');
           for (const what of wanted) problems.push([step, 'état', what]);
           return wanted.length === 0;
         },
@@ -4584,7 +4605,9 @@ try {
     // bar in reach while a take is open, never the page behind.
     await run('Fenêtre d’une prise : Tab atteint tout', async () => {
       await js(`document.getElementById('original-dialog').focus()`);
-      return true;
+      // (0.6.912) The panel open first, by its key: what is in it is reached by the keys then.
+      await press('i', 'KeyI', 73);
+      return until(() => js(`!document.getElementById('media-panel').inert`), 1500);
     }, async () => {
       const seen = new Set();
       let outside = false;
@@ -4601,7 +4624,7 @@ try {
       }
       const wanted = [];
       for (const name of ['media-bars-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
-        'media-like', 'media-dislike', 'media-prev', 'agent-open'])
+        'media-like', 'media-dislike', 'take-card-infos', 'agent-open'])
         if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
       if (outside) wanted.push('le focus sort de la fenêtre et de Moodix AI');
       for (const what of wanted) problems.push([step, 'état', what]);

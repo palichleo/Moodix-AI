@@ -8,6 +8,7 @@ import {
   refreshLight,
   roomSettings,
   roomStyle,
+  showTakeLight,
   showTakeReady,
 } from '../public/room.mjs';
 
@@ -93,10 +94,21 @@ test('the grain its noise (Poudre, the only one); the diffusion is baked into th
   assert.match(drawn(grainImage('poudre', [])), /values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 2\.4 0 0 0 -1\.45'/);
 });
 
+/** The room of the page: its two pairs of images of the light (the second one, off). */
 function fakeRoom() {
-  const element = () => ({ src: '', hidden: true });
-  const parts = { '.room-veil': element(), '.room-glow': element() };
-  return { parts, root: { querySelector: selector => parts[selector] ?? null } };
+  const element = off => {
+    const marks = new Set(off ? ['is-off'] : []);
+    return {
+      src: '',
+      hidden: true,
+      marks,
+      classList: { toggle: (name, on) => (on ? marks.add(name) : marks.delete(name)) },
+      decode: async () => {},
+    };
+  };
+  const pairs = { '.room-veil': [element(), element(true)], '.room-glow': [element(), element(true)] };
+  const parts = { '.room-veil': pairs['.room-veil'][0], '.room-glow': pairs['.room-glow'][0] };
+  return { parts, pairs, root: { querySelectorAll: selector => pairs[selector] ?? [] } };
 }
 
 test('the light of the room: the newest take with a picture, made once and kept; the newest take of all said', async () => {
@@ -123,6 +135,27 @@ test('the light of the room: the newest take with a picture, made once and kept;
   assert.equal(await refreshLight(api, { root, storage }), null);
   assert.equal(parts['.room-veil'].hidden, true);
   assert.equal(await refreshLight(async () => Promise.reject(new Error('hors ligne')), { root, storage }), undefined);
+});
+
+test('(0.6.912) the light of the take the window shows comes in a fade, the newest take back once it closes', async () => {
+  const runs = [{ id: 'image', mediaType: 'image', outputs: [{ thumbUrl: '/media/thumbs/a' }] }];
+  const api = async () => ({ json: async () => ({ runs }) });
+  const storage = { getItem: () => JSON.stringify({ id: 'image', veil: 'voile', glow: 'lueur' }), setItem() {} };
+  const { pairs, root } = fakeRoom();
+  await refreshLight(api, { root, storage });
+  const seen = () => pairs['.room-glow'].map(image => (image.marks.has('is-off') ? '' : image.src));
+  assert.deepEqual(seen(), ['lueur', '']);
+  // A take without a picture (a sound): its light, none, comes by the second pair, the first one goes.
+  showTakeLight('son', null, { root });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual([seen(), pairs['.room-glow'][1].hidden], [['', ''], true]);
+  // While the window is open, the newest take does not take the room back.
+  await refreshLight(api, { root, storage });
+  assert.deepEqual(seen(), ['', '']);
+  // Closed: the newest take, in a fade, by the first pair again.
+  showTakeLight(null, null, { root });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(seen(), ['lueur', '']);
 });
 
 test('the room reads the surviving picture when the first file of its batch disappears', async t => {

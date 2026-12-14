@@ -184,15 +184,48 @@ export function lightImages(image, doc = document) {
 }
 
 const LIGHT = 'moodix.lumiere';
-let shown = null;
-
-function show(light, root) {
-  const veil = root.querySelector?.('.room-veil'),
-    glow = root.querySelector?.('.room-glow');
-  if (!veil || !glow) return;
-  veil.src = light?.veil || '';
-  glow.src = light?.glow || '';
-  veil.hidden = glow.hidden = !light;
+// The light of the newest take shown (its id), and its images; (0.6.912) the take the window of a take shows, whose
+// light is in the place of that one while it is open (`held`: its key).
+let shown = null,
+  newestLight = null,
+  held = null;
+/**
+ * (0.6.912) The two pairs of images of the light (index.html): the one in front, and the one the next light comes in by,
+ * in a fade of 0.5 s (moodix.css), once its images are decoded. Without a fade, the light at once in the one in front.
+ */
+let front = 0;
+function pairsOf(root) {
+  const veils = [...(root.querySelectorAll?.('.room-veil') ?? [])],
+    glows = [...(root.querySelectorAll?.('.room-glow') ?? [])];
+  return veils.map((veil, at) => ({ veil, glow: glows[at] })).filter(pair => pair.glow);
+}
+function put(pair, light) {
+  pair.veil.src = light?.veil || '';
+  pair.glow.src = light?.glow || '';
+  pair.veil.hidden = pair.glow.hidden = !light;
+}
+const lit = (pair, on) => {
+  for (const image of [pair.veil, pair.glow]) image.classList?.toggle('is-off', !on);
+};
+function show(light, root, { fade = false } = {}) {
+  const pairs = pairsOf(root);
+  if (!pairs.length) return;
+  if (!fade || pairs.length < 2) {
+    put(pairs[front], light);
+    lit(pairs[front], true);
+    for (const [at, pair] of pairs.entries()) if (at !== front) lit(pair, false);
+    return;
+  }
+  const going = pairs[front];
+  front = (front + 1) % pairs.length;
+  const coming = pairs[front];
+  put(coming, light);
+  void Promise.all([coming.veil, coming.glow].map(image => image.decode?.()?.catch?.(() => {}))).then(() => {
+    // (Another light came meanwhile: that one fades in.)
+    if (pairsOf(root)[front]?.veil !== coming.veil) return;
+    lit(coming, true);
+    lit(going, false);
+  });
 }
 
 /**
@@ -219,8 +252,8 @@ export async function refreshLight(api, { root = document, storage = globalThis.
     break;
   }
   if (!output) {
-    shown = null;
-    show(null, root);
+    shown = newestLight = null;
+    if (!held) show(null, root);
     return newest;
   }
   if (shown === lightId) return newest;
@@ -247,8 +280,42 @@ export async function refreshLight(api, { root = document, storage = globalThis.
     }
   }
   shown = lightId;
-  show(kept, root);
+  newestLight = kept;
+  if (!held) show(kept, root);
   return newest;
+}
+
+/**
+ * (0.6.912, « voir une prise ») The light of the room follows the take the window of a take shows, in a fade of 0.5 s:
+ * `key` the take, `picture` a picture of it (its thumbnail, decoded, of this origin) to make its light from the first
+ * time (made once, kept while the page is open), null for a take without one (a sound: no light). `key` null: the
+ * window closed, the light of the newest take comes back.
+ */
+const takeLights = new Map();
+export function showTakeLight(key, picture = null, { root = globalThis.document } = {}) {
+  if (!root) return;
+  if (!key) {
+    if (!held) return;
+    held = null;
+    return void show(newestLight, root, { fade: true });
+  }
+  if (held === key) return;
+  held = key;
+  show(prepareTakeLight(key, picture, root.ownerDocument ?? root), root, { fade: true });
+}
+/** The light of a take made ahead, while nothing moves (the takes beside the one shown); null without a picture. */
+export function prepareTakeLight(key, picture, doc = globalThis.document) {
+  if (takeLights.has(key)) return takeLights.get(key);
+  if (!picture || !doc?.createElement) return null;
+  let light = null;
+  try {
+    light = lightImages(picture, doc);
+  } catch {
+    // A picture that cannot be read: no light for it.
+  }
+  takeLights.set(key, light);
+  if (takeLights.size > 24) takeLights.delete(takeLights.keys().next().value);
+  return light;
 }
 
 // La tuile du favicon (logo/favicon-16.svg) : le croissant seul sur sa tuile sombre.
