@@ -11138,6 +11138,27 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
   } finally {
     studio.restore();
   }
+  // (0.6.909, Léo le 13/12 : « quand on clique sur cette image-là, que ça nous mette dans l'onglet image… et que si on
+  // génère à partir de ça, ça génère l'image ») The empty place « Fin » of the take to create, clicked on the track:
+  // the panel in Image, its link at the left of the model; « Créer » makes an image as the Studio makes one, laid in
+  // that place of the bobine, and the link goes.
+  const still = { id: 'i7', conversationId: 'c1', mediaType: 'image', workflowId: 'i', workflowName: 'Image', prompt: 'La mer.', parameters: {}, outputs: [{ take: 7, originalUrl: '/media/i7', thumbUrl: '/thumb/i7' }] };
+  studio = await page({ record: still });
+  try {
+    const { body, desk, kept, actions, go } = studio;
+    desk.find('is-slot')[0].onclick();
+    assert.deepEqual([body.dataset.mode, body.find('studio-reel-link-go')[0].children[0].textContent], ['image', '↳ Image de fin · début de la bobine']);
+    studio.prompt().value = 'La mer.';
+    studio.prompt().oninput();
+    await go().onclick();
+    await until(() => kept.some(montage => montage.plans[0].photos?.end));
+    assert.deepEqual(
+      [kept.at(-1).plans[0].photos, actions().at(-1).name, body.dataset.mode, body.find('studio-reel-link').length],
+      [{ start: { conversationId: 'c0', runId: 'p1', output: 0 }, end: { conversationId: 'c1', runId: 'i7', output: 0 } }, 'create_image', 'image', 0],
+    );
+  } finally {
+    studio.restore();
+  }
   // Refused by the engine: said (0.6.600) under the prompt of the panel, where the take stays set, « Échec » on its
   // track, in amber; it can be tried again.
   studio = await page({ record: null, error: 'Mémoire vidéo insuffisante.' });

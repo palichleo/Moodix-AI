@@ -197,12 +197,15 @@ function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith =
     heard = new Map(),
     // (0.6.600) The takes to create the panel of creation of the Studio was told of, in turn (null once it is gone).
     told = [],
+    slotsAsked = [],
     // (0.6.169) `win`: what a page has besides (its images of the screen, what the Flux draws with).
     page = { document: shown, addEventListener: (type, listener) => heard.set(type, listener), removeEventListener: type => heard.delete(type), ...win };
   shown.activeElement = null;
   const ui = setupMontage({
     page,
     onElement: element => told.push(element),
+    // (0.6.909) The empty places of an image clicked on the track, in turn.
+    onPhoto: slot => slotsAsked.push(slot),
     ...(create ? { create } : {}),
     ...(castTake ? { castTake } : {}),
     ...(busyWith ? { busyWith } : {}),
@@ -328,6 +331,7 @@ function setup({ castTake = null, stored = [], fail = {}, extra = [], busyWith =
     models: () => f.said('montage-piece-model'),
     // The takes to create the panel was told of (onElement), in turn.
     told,
+    slotsAsked,
     pick: value => Object.assign(f.get('montage-pick')[0], { value }).onchange(),
   };
   f.open = async () => {
@@ -1025,10 +1029,14 @@ test('a take dragged to the timeline is laid where it is dropped; a sound on the
   carry(1);
   f.lanes()[0].ondrop(event(1990));
   assert.deepEqual([f.names(), starts()], [['Prise 3', 'Prise 1', 'Prise 2', 'Prise 2'], [0, 3, 8, 19.9]]);
-  // In that hole the take of 5 s a click lays goes where the pointer is, never over the take after it (thirty seconds
-  // shown now: 19 s is at 1267 pixels; the hole goes from 11 to 19,9 s). (0.6.893) Its mark is a square in its middle.
+  // In that hole (thirty seconds shown now: 19 s is at 1267 pixels; it goes from 11 to 19,9 s) the mark is a square
+  // (0.6.893), (0.6.909) under the pointer and whole inside the hole: never over the take after it.
   f.lanes()[0].onpointermove({ clientX: 1270, target: f.lanes()[0] });
-  assert.equal(f.get('bobine-ghost')[0].style.left, `max(${pc(14.9, 30)}, calc(${pc(17.4, 30)} - var(--bobine-take-height, 60px) / 2))`);
+  assert.equal(
+    f.get('bobine-ghost')[0].style.left,
+    `clamp(${pc(11, 30)}, calc(${pc(19.05, 30)} - var(--bobine-take-height, 60px) / 2), calc(${pc(19.9, 30)} - var(--bobine-take-height, 60px) - 2px))`,
+  );
+  assert.equal(f.get('bobine-ghost')[0].style.width, `min(var(--bobine-take-height, 60px), calc(${pc(19.9 - 11, 30)} - 2px))`);
   // A few pixels from the end of a take, against it.
   // (Thirty seconds shown now: 11 s is at 733 pixels.)
   carry(2);
@@ -1199,13 +1207,14 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   lane.onpointermove({ clientX: 300, target: f.plans()[0] });
   assert.equal(shade().hidden, true);
   lane.onpointermove({ clientX: 800, target: lane });
-  // (0.6.893) A square mark in the middle of the 5 s a click lays there (55 % to 105 %: 80 %), no longer as wide as them.
+  // (0.6.893) A square mark, no longer as wide as the 5 s a click lays there; (0.6.909) its middle is the pointer
+  // (80 %), never before the end of the video (50 %): it stood at the middle of those 5 s, 75 % for a pointer at 60 %.
   assert.deepEqual(
     [shade().hidden, shade().style.left, shade().style.width],
-    [false, 'max(55%, calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
+    [false, 'max(50%, calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
   );
   lane.onpointermove({ clientX: 600, target: lane });
-  assert.equal(shade().style.left, 'max(50%, calc(75% - var(--bobine-take-height, 60px) / 2))');
+  assert.equal(shade().style.left, 'max(50%, calc(60% - var(--bobine-take-height, 60px) / 2))');
   lane.onpointerleave();
   assert.equal(shade().hidden, true);
   // A click lays it there (0.6.169, his words of 21/11: « Je ne veux plus de double click pour ajouter une
@@ -1372,6 +1381,20 @@ test('photos dragged to their track become takes to create, each against the edg
   assert.deepEqual(laid(f).map(pin => [pin.style.backgroundImage, pin.textContent]), [['url("/thumb/3")', 'Début'], ['url("/thumb/5")', 'Fin'], ['url("/thumb/6")', 'Fin']]);
   // (0.6.152) Its empty place beside them: the start of the second.
   assert.deepEqual(find(f.root, 'is-slot').map(slot => slot.attributes['aria-label']), ['Image de début, prise de 05.00 à 07.00 : glissez une image ici']);
+  // (0.6.909) Clicked, that place asks for its image in the panel of creation (onPhoto): its take chosen on the track,
+  // not set in Vidéo; its words for the link there; the image made is laid in it, and it is a place no more.
+  {
+    const second = f.ui.state().montage.plans[1].id,
+      said = f.told.length;
+    find(f.root, 'is-slot')[0].onclick();
+    assert.deepEqual([f.slotsAsked, f.ui.state().chosen, f.told.length], [[{ id: second, side: 'start' }], second, said]);
+    assert.deepEqual([f.ui.photoSlot(second, 'start'), f.ui.photoSlot(second, 'end')], ['Image de début · après la prise à créer', null]);
+    assert.equal(f.ui.layPhoto(second, 'start', take(1, 'video')), 'Seule une image se pose en début ou en fin de prise.');
+    assert.equal(f.ui.layPhoto(second, 'start', take(3, 'image')), '');
+    assert.deepEqual([f.ui.state().montage.plans[1].photos.start, f.ui.photoSlot(second, 'start')], [source(3), null]);
+    f.ui.undo();
+    assert.equal(f.ui.photoSlot(second, 'start'), 'Image de début · après la prise à créer');
+  }
   // (0.6.604, l'atelier, étape 4) No menu of « Exporter » any more, which said there that no film is made while a take
   // is to create (0.6.154, capture 91): the files of the bobine are made by themselves.
   // « À créer »: a line for each, in the order of the bobine. (0.6.149) The second does not go on from

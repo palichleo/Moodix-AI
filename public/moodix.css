@@ -18662,19 +18662,19 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   align-items: center;
   gap: 10px;
   height: 46px;
-  padding: 0 4px;
+  padding: 0 4px 0 0;
 }
+/* (0.6.909, Léo le 13/12 : « ça décale tous les icônes à droite… pendant l'animation », « pas aligné avec le début à
+   gauche de la prise ») Les outils tiennent toute la tête, serrés à droite : la recherche s'y déplie vers la gauche
+   sans que rien d'autre ne bouge (la boîte des outils grandissait en même temps qu'elle, et ce qu'elle ne prenait
+   pas encore de la place libre passait à droite des pictogrammes) ; ouverte, son bord gauche est celui des prises. */
 #bobine-view .bobine-panel-tools {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
   min-width: 0;
-  margin-left: auto;
-  transition: flex-grow 0.22s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-/* (0.6.896) La recherche ouverte : les outils prennent la place libre de la tête, la recherche s'y déplie. */
-#bobine-view .bobine-panel-head:has(.montage-search[data-open='true']) .bobine-panel-tools {
-  flex-grow: 1;
 }
 #bobine-view .montage-takes > .studio-block-body {
   gap: 0;
@@ -19564,19 +19564,31 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
    prises, « BOBINE » en haut à gauche, son nom en bas à gauche, sa durée et ses prises en bas à droite. */
 /* (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated above and under (4 px), three of its
    pictures between, 3 px apart and 6 px from its ends, and at its foot « ▤ its name · its length » in mono. */
+/* (0.6.909, Léo le 13/12 : « les prises de la bobine sont moins hautes que les autres prises… ça se voit ») Ses images
+   ont la hauteur des prises d'à côté, d'un bord à l'autre de sa tuile : les perforations passent par-dessus, sur une
+   bande sombre qui les laisse deviner (elles étaient dans une marge de 10 px, au-dessus et au-dessous des images). */
 #library-view .library-tile.is-bobine .library-pick {
-  padding: 10px 6px;
+  padding: 0;
   background-color: #060508;
-  background-image:
-    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 6px, transparent 6px 13px),
-    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.2) 0 6px, transparent 6px 13px);
-  background-position:
-    6px 3px,
-    6px calc(100% - 3px);
-  background-size:
-    calc(100% - 12px) 4px,
-    calc(100% - 12px) 4px;
-  background-repeat: no-repeat;
+}
+#library-view .library-tile.is-bobine .library-pick::before,
+#library-view .library-tile.is-bobine .library-pick::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  height: 10px;
+  background:
+    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 6px, transparent 6px 13px) 6px 3px / calc(100% - 12px) 4px no-repeat,
+    rgba(6, 5, 8, 0.55);
+  pointer-events: none;
+}
+#library-view .library-tile.is-bobine .library-pick::before {
+  top: 0;
+}
+#library-view .library-tile.is-bobine .library-pick::after {
+  bottom: 0;
 }
 .library-reel {
   display: flex;
@@ -19594,9 +19606,9 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 #library-view .library-type.is-reel {
   position: absolute;
-  right: 6px;
+  right: 0;
   bottom: 10px;
-  left: 6px;
+  left: 0;
   z-index: 1;
   box-sizing: border-box;
   width: auto;

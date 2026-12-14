@@ -3887,6 +3887,40 @@ try {
     );
     // (What it found, said once when it does not hold.)
     if (takesSeen !== true) problems.push([step, 'état', 'les Prises : ' + takesSeen]);
+    // (0.6.909, Léo le 13/12 : « ça décale tous les icônes à droite… pendant l'animation », « pas aligné avec le début
+    // à gauche de la prise ») « Chercher une prise » opens towards the left: at each picture of its opening the two
+    // tools at its right are where they were, the takes too; open, its left edge is that of the takes.
+    // (The step before ends as soon as its takes are drawn, the page still settling: looked at once the top of the takes
+    // has not moved for ten pictures.)
+    let seekSeen = '';
+    await run(
+      'Prises du Studio : la recherche s’ouvre sans rien décaler, son bord gauche est celui des prises (0.6.909)',
+      async () => {
+        seekSeen = await js(`new Promise(async done => {
+          const edge = (at, side) => Math.round(document.querySelector('#bobine-view ' + at).getBoundingClientRect()[side] * 10) / 10,
+            now = () => [edge('.montage-shape', 'left'), edge('.montage-sort', 'left'), edge('.montage-grid', 'top')].join('/');
+          for (let same = 0, last = now(), since = performance.now(); same < 10 && performance.now() - since < 3000; ) {
+            await new Promise(requestAnimationFrame);
+            same = now() === last ? same + 1 : 0;
+            last = now();
+          }
+          const before = now(), seen = new Set(), began = performance.now();
+          document.querySelector('#bobine-view .montage-seek').click();
+          (function next() {
+            seen.add(now());
+            if (performance.now() - began < 400) return requestAnimationFrame(next);
+            const wide = document.querySelector('#bobine-view .montage-search').getBoundingClientRect(), tile = document.querySelector('#bobine-view .montage-grid > .montage-take').getBoundingClientRect();
+            done(seen.size === 1 && seen.has(before) && wide.width > 120 && Math.abs(wide.left - tile.left) <= 0.5 ? '' :
+              'avant ' + before + ', pendant ' + [...seen].join(' ; ') + ', recherche à ' + Math.round(wide.left * 10) / 10 + ' sur ' + Math.round(wide.width) + ' px, prises à ' + Math.round(tile.left * 10) / 10);
+          })();
+        })`);
+        // (Closed again, as the steps after expect the head.)
+        await click('#bobine-view .montage-seek');
+        return true;
+      },
+      () => seekSeen === '',
+    );
+    if (seekSeen) problems.push([step, 'état', 'la recherche : ' + seekSeen]);
     // The page as the steps after expect it: the project it had, in the Archives.
     await project(before);
     await click('#library-open');

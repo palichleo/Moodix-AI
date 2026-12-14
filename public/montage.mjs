@@ -230,6 +230,9 @@ export function setupMontage({
   // (0.6.600, lot 4) The take to create chosen on the timeline, for the panel of creation of the page: `onElement(id)`,
   // again when it changed, `onElement(null)` once it is gone.
   onElement = () => {},
+  // (0.6.909) An empty place of an image (start, end) of a take to create, clicked on the track: `onPhoto({ id, side })`.
+  // Its image is asked in the panel of creation, in Image, and laid there once made (photoSlot, layPhoto).
+  onPhoto = () => {},
   // (0.6.600) A take of the Prises carried (or let go: null), for the cases of the panel of creation (the Studio's).
   carryInto = null,
   // (0.6.169) What the hand carries from « Prises », as in the Studio: `dragImage(tile, dataTransfer,
@@ -4032,7 +4035,13 @@ export function setupMontage({
             picture = pictureOf(record),
             pin = button('montage-photo is-' + side + (empty ? ' is-slot' : ''), '', () => {
               chosen = plan.id;
+              // (0.6.909, Léo le 13/12 : « quand on clique sur cette image-là, que ça nous mette dans l'onglet image »)
+              // An empty place its model takes: its image is asked in Image (onPhoto), its take chosen on the track
+              // without being set in Vidéo (as one the panel let go).
+              const asks = empty && !off;
+              if (asks) released = plan.id;
               update();
+              if (asks) onPhoto({ id: plan.id, side });
             }),
             // (0.6.475) Its model does not take it (MiniMax H3: neither, Wan 2.2: no end): its place stays, greyed,
             // why in its bubble in the words of its card (its « + » for an empty place; its piece for an image laid
@@ -4575,14 +4584,30 @@ export function setupMontage({
       empty = !montage.plans.length;
     shade.append(node('span', 'bobine-ghost-plus', '+'), length);
     shade.title = 'Cliquez pour poser une prise à créer de 5 s ; tirez pour la dessiner plus longue ou plus courte';
-    const show = (from, seconds, drawn = false) => {
+    // Pulled: the take drawn, as long as it is.
+    const show = (from, seconds) => {
       shade.hidden = false;
-      shade.dataset.drawn = String(drawn);
-      // (0.6.893) Under the pointer, a square mark in the middle of where a click lays its take of 5 s (it was as wide
-      // as that take: « beaucoup trop long »); pulled, the take drawn, as long as it is.
-      shade.style.left = drawn ? percent(from) : `max(${percent(from)}, calc(${percent(from + seconds / 2)} - ${GHOST_SIDE} / 2))`;
-      shade.style.width = drawn ? `calc(${percent(seconds)} - ${GAP}px)` : GHOST_SIDE;
-      length.textContent = drawn ? mono(seconds) + ' s' : '';
+      shade.dataset.drawn = 'true';
+      shade.style.left = percent(from);
+      shade.style.width = `calc(${percent(seconds)} - ${GAP}px)`;
+      length.textContent = mono(seconds) + ' s';
+    };
+    /**
+     * (0.6.893) Under the pointer, a square mark (it was as wide as the take of 5 s a click lays: « beaucoup trop
+     * long »). (0.6.909, Léo le 13/12 : « là où on met la souris, ça affiche pas le carré… tout le temps à droite,
+     * tout le temps à la même distance ») Its middle is the pointer, kept whole inside its hole: it stood at the middle
+     * of that take of 5 s, so two and a half seconds from the edge of the hole wherever the pointer was near it, and
+     * over the next take in a hole shorter than that.
+     */
+    const mark = (time, hole) => {
+      shade.hidden = false;
+      shade.dataset.drawn = 'false';
+      const least = percent(hole.from),
+        under = `calc(${percent(time)} - ${GHOST_SIDE} / 2)`,
+        closed = Number.isFinite(hole.to);
+      shade.style.left = closed ? `clamp(${least}, ${under}, calc(${percent(hole.to)} - ${GHOST_SIDE} - ${GAP}px))` : `max(${least}, ${under})`;
+      shade.style.width = closed ? `min(${GHOST_SIDE}, calc(${percent(hole.to - hole.from)} - ${GAP}px))` : GHOST_SIDE;
+      length.textContent = '';
     };
     // (0.6.695) Plus de fantôme au repos sur une bobine vide : le bouton « Premier plan » (addPlan) est à sa place.
     const hide = () => (shade.hidden = true);
@@ -4595,16 +4620,17 @@ export function setupMontage({
       return Math.round(from * 10) / 10;
     };
     const inVoid = target => target === lane || shade.contains?.(target);
-    if (drawing) show(drawing.from, drawing.to - drawing.from, true);
+    if (drawing) show(drawing.from, drawing.to - drawing.from);
     else hide();
     shade.dataset.breathing = String(empty);
     lane.append(shade);
     Object.assign(live, { shade, lane });
     lane.onpointermove = event => {
       if (held || drawing || busy()) return;
-      const from = inVoid(event.target) ? ghostAt(timeAt(event, lane)) : null;
-      if (from === null) hide();
-      else show(from, usual);
+      const time = timeAt(event, lane),
+        hole = inVoid(event.target) ? holeAt(montage, time) : null;
+      if (hole) mark(time, hole);
+      else hide();
     };
     lane.onpointerleave = () => {
       if (!drawing) hide();
@@ -4629,7 +4655,7 @@ export function setupMontage({
             else from = to - TODO_LIMITS.longest;
           }
           drawing = { from: Math.round(from * 100) / 100, to: Math.round(to * 100) / 100 };
-          show(drawing.from, drawing.to - drawing.from, true);
+          show(drawing.from, drawing.to - drawing.from);
         },
         done: () => {
           const wanted = drawing;
@@ -5500,6 +5526,25 @@ export function setupMontage({
     editElement: (id, patch) => editElement(id, patch),
     createElement: (id, options) => createElement(id, options),
     releaseElement: id => releaseElement(id),
+    /**
+     * (0.6.909) The empty place `side` (« start », « end ») of the take to create `id`: its words for the link of the
+     * panel (« Image de début · après la 64 »), null when it is no such place any more (filled, its take made or gone,
+     * a suite for its start, a model that does not take it).
+     */
+    photoSlot(id, side) {
+      const plan = id ? itemOf(id) : null;
+      if (!plan || !isTodo(plan) || !montage.plans.includes(plan) || plan.photos?.[side]) return null;
+      if ((side === 'start' && plan.todo.suite) || untaken(plan, side)) return null;
+      const where = String(elementOf(id)?.words ?? '').replace(/^↳\s*/, '');
+      return (side === 'start' ? 'Image de début' : 'Image de fin') + (where ? ' · ' + where.charAt(0).toLowerCase() + where.slice(1) : '');
+    },
+    /** (0.6.909) The image made for that place, laid there (one step of « Annuler »): '' or why it could not be. */
+    layPhoto(id, side, record) {
+      const laid = withPhotoIn(montage, record, id, side);
+      if (laid.reason) return laid.reason;
+      change(laid.montage, { select: id });
+      return '';
+    },
     /** (0.6.600) The head of the bobine on a take (set in the panel): the screen shows where it starts from. */
     seekElement(id) {
       const index = montage?.plans.findIndex(plan => plan.id === id) ?? -1;

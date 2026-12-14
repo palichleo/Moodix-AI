@@ -1217,6 +1217,8 @@ export function setupStudio({
     coming: () => comingTake(),
     // (0.6.600, lot 4) A take to create chosen on the timeline: set in the panel of creation.
     onElement: id => bindElement(id),
+    // (0.6.909) An empty place of an image of a take to create clicked on the track: asked in Image.
+    onPhoto: slot => bindSlot(slot),
     // (0.6.600) A take of the Prises carried: the cases of the panel light up and take it (carried, carrying).
     carryInto: record => {
       carried = record;
@@ -6539,6 +6541,9 @@ export function setupStudio({
     let wanted;
     try {
       wanted = onTake ?? again?.wanted ?? (entry ? entryWanted(entry) : request());
+      // (0.6.909) Asked for a place of the track: said with the request (it may wait in the queue), laid once made.
+      const slot = !onTake && !again && !entry && mode === 'image' && !wanted.finish ? slotNow() : null;
+      if (slot) wanted = { ...wanted, slot: { id: slot.id, side: slot.side } };
       // (0.6.466) A request of the queue at a try after its first one (found again after a reload, held by the card
       // between two tries): a seed of its own, as the next try of a series has.
       if (entry?.later) wanted = anotherTry(wanted);
@@ -6828,6 +6833,7 @@ export function setupStudio({
           // (0.6.142) In the Studio of before the conversations, a take of the bobine leaves the screen of the mode as it was.
           if (record && !onTake?.montage) {
             kept[asked] = record;
+            if (wanted.slot) laySlot(wanted.slot, record);
             // (0.6.539) A creation made: what Moodix AI had set is lit no more (stopped, it stayed lit).
             if (lit?.mode === asked) lit = null;
             // (0.6.256) Agrandie or interpolée: on the screen, its page left (as a continuation is once made).
@@ -9251,6 +9257,8 @@ export function setupStudio({
   }
   function chooseMode(id) {
     if (locked() || aiWorking) return;
+    // (0.6.909) Another type than Image: the place of the track asked there is let go.
+    if (id !== 'image') slotFor = null;
     // (0.6.600, lot 4) Another type: the take of the bobine set here is let go (its type comes back as it was).
     if (bound && id !== bound.kind) dropElement();
     // (0.6.907, Léo le 13/12 : « des fois j'ai l'image du média alors que je suis plus du tout dans la timeline ») The
@@ -9298,6 +9306,10 @@ export function setupStudio({
   // creates it
   // there (createElement). Its length is its length on the track.
   let bound = null,
+    // (0.6.909, Léo le 13/12) The empty place of an image of a take to create, clicked on the track: { id, side }. The
+    // panel is in Image, its link at the left of the line of the model (« ↳ Image de début · après la 64 »), and the
+    // image made there is laid in that place (laySlot). Its × makes it an image of its own.
+    slotFor = null,
     freeDraft = null,
     // « 1 / n »: every take to create of the bobine, or this one alone (his choice 8).
     boundAll = false,
@@ -9427,6 +9439,7 @@ export function setupStudio({
   function bindElement(id) {
     const element = id ? montage.element(id) : null;
     if (!element) return void (bound && letElementGo());
+    slotFor = null;
     if (bound?.id === id) {
       bound.element = element;
       failure = element.failed || '';
@@ -9472,6 +9485,53 @@ export function setupStudio({
     lookAtBobine();
     lookAt(lookOfElement(element));
     render();
+  }
+  /** (0.6.909) The place asked here, while it is still one (the bobine says so): { id, side, words }, or null. */
+  function slotNow() {
+    const words = slotFor ? montage.photoSlot(slotFor.id, slotFor.side) : null;
+    if (!words) return (slotFor = null);
+    return { ...slotFor, words };
+  }
+  /**
+   * (0.6.909) An empty place of an image clicked on the track: the panel in Image (as its type clicked: the take of the
+   * bobine set here let go, the screen of creation back), at the format of the bobine, its link beside the model.
+   */
+  function bindSlot({ id, side }) {
+    if (locked() || aiWorking || proposal || checking || !montage.photoSlot(id, side)) return;
+    chooseMode('image');
+    if (mode !== 'image') return;
+    slotFor = { id, side };
+    const format = montage.reelShape()?.format,
+      workflow = current();
+    if (format && workflow && drafts.image.format !== format) return chooseFormat(workflow, format);
+    render();
+  }
+  /** (0.6.909) The link of that place, as the link of a take of the bobine: its words show the bobine, its × frees it. */
+  function slotLink() {
+    const slot = mode === 'image' ? slotNow() : null;
+    if (!slot) return null;
+    const box = node('span', 'studio-reel-link'),
+      go = button('studio-reel-link-go', '↳ ' + slot.words, () => {
+        montage.seekElement(slot.id);
+        lookAtBobine();
+      }),
+      free = button('studio-reel-link-free', '', () => {
+        slotFor = null;
+        render();
+      }, 'close');
+    go.title = 'La bobine sur l’écran, à cette prise';
+    free.setAttribute('aria-label', 'Détacher : créer une image libre');
+    free.title = 'Détacher : créer une image libre';
+    free.disabled = locked();
+    box.append(go, free);
+    return box;
+  }
+  /** (0.6.909) The image made for a place of the track, laid there while it is still empty (the first of several). */
+  function laySlot(slot, record) {
+    if (!montage.photoSlot(slot.id, slot.side)) return;
+    const why = montage.layPhoto(slot.id, slot.side, record);
+    if (why) notice(why);
+    if (slotFor?.id === slot.id && slotFor.side === slot.side) slotFor = null;
   }
   /** (0.6.600) The panel lets the take of the bobine go: it is as it was before it (freeDraft); drawn again. */
   function letElementGo() {
@@ -9697,7 +9757,7 @@ export function setupStudio({
   function modelLine(workflow, list, windowed) {
     const line = node('div', 'studio-create-line'),
       left = node('div', 'studio-create-left'),
-      link = reelLink();
+      link = reelLink() ?? slotLink();
     if (link) left.append(link);
     if (windowed.length) {
       const named = 'Réglages de ' + workflow.name,
