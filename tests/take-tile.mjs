@@ -81,7 +81,8 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     [clip.number.attributes['aria-pressed'], clip.shade.attributes['aria-hidden'], clip.kind.attributes['aria-hidden']],
     ['false', 'true', 'true'],
   );
-  assert.deepEqual([clip.kind.hidden, shape(clip.kind)], [false, ['span', 'library-kind', ['icon-pl-video']]]);
+  assert.deepEqual([clip.kind.hidden, shape(clip.kind)], [false, ['span', 'library-kind', ['icon-pl-video', 'icon-pl-video']]]);
+  // (0.6.929) Drawn twice: the first, dark and 1 px lower, its shadow (moodix.css).
   // A take of the Prises of the Studio: the same pieces; its number a label (no take is chosen there), the classes of
   // its place after its own.
   const prise = takeTile({ node, icon, media: 'object', named: 'montage-take is-refused' });
@@ -95,7 +96,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
       ['div', 'library-foot', ['library-marks']],
     ],
   );
-  assert.deepEqual(prise.kind.children.map(child => child.className), ['icon-pl-3d']);
+  assert.deepEqual(prise.kind.children.map(child => child.className), ['icon-pl-3d', 'icon-pl-3d']);
   // An image: its number alone.
   const image = takeTile({ node, icon, media: 'image' });
   assert.deepEqual(tileParts(image).map(part => part.className), [
@@ -147,10 +148,10 @@ test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its s
   const counted = name => (drawn.push(name), icon(name));
   castKind(kept, 'character', { icon: counted });
   castKind(kept, 'character', { icon: counted });
-  assert.deepEqual([kept.card.dataset.cast, kept.kind.hidden, kept.kind.children.map(child => child.className)], ['character', false, ['icon-pl-perso']]);
+  assert.deepEqual([kept.card.dataset.cast, kept.kind.hidden, kept.kind.children.map(child => child.className)], ['character', false, ['icon-pl-perso', 'icon-pl-perso']]);
   castKind(kept, 'sheet', { icon: counted });
   castKind(kept, 'place', { icon: counted });
-  assert.deepEqual([kept.card.dataset.cast, kept.kind.children.map(child => child.className), drawn], ['place', ['icon-pl-lieu'], ['pl-perso', 'pl-lieu']]);
+  assert.deepEqual([kept.card.dataset.cast, kept.kind.children.map(child => child.className), drawn], ['place', ['icon-pl-lieu', 'icon-pl-lieu'], ['pl-perso', 'pl-perso', 'pl-lieu', 'pl-lieu']]);
   castKind(kept, '', { icon: counted });
   assert.deepEqual(['cast' in kept.card.dataset, kept.kind.hidden, kept.kind.children], [false, true, []]);
 });

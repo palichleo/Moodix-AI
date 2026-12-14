@@ -1520,7 +1520,7 @@ try {
   // its full pictogram before its number, its size, where it stands (8 px from the left of the tile, 6 px before the
   // number, in its middle); kept from a screen reader; and what its tile still writes at its foot.
   const kindsSeen = selector => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(selector)})].map(tile => {
-    const drawing = tile.querySelector('.library-number .library-kind svg'), box = tile.getBoundingClientRect(),
+    const drawing = tile.querySelector('.library-number .library-kind svg:last-child'), box = tile.getBoundingClientRect(),
       own = drawing?.getBoundingClientRect(), words = tile.querySelector('.library-number-text')?.getBoundingClientRect();
     if (!own?.width || !words) return { kind: '' };
     const tenth = value => Math.round(value * 10) / 10;

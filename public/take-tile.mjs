@@ -71,7 +71,8 @@ function paintKind(kept, icon) {
   if (kept.kind.dataset.drawing === drawing) return;
   kept.kind.dataset.drawing = drawing;
   kept.kind.hidden = !drawing;
-  kept.kind.replaceChildren(...(drawing ? [icon(drawing)] : []));
+  // (0.6.929) Twice: the first, dark and 1 px lower, is its shadow (moodix.css: no filter on hundreds of tiles).
+  kept.kind.replaceChildren(...(drawing ? [icon(drawing), icon(drawing)] : []));
 }
 /**
  * (0.6.897, Léo le 13/12) The image of a character or of a place among the takes says what it is (`what`:

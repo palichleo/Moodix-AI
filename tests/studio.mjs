@@ -15236,7 +15236,7 @@ test('(0.6.527) an object in the Prises: its picture, never its GLB; the icon of
     assert.deepEqual([shown.tag, shown.src], ['img', '/objet.png']);
     // (0.6.841) Its number alone, (0.6.923) the full pictogram of an object in 3D before it, as in the Archives.
     assert.deepEqual(numberOf(tile), '4');
-    assert.deepEqual(tile.find('library-kind')[0].children.map(item => item.glyph), ['pl-3d']);
+    assert.deepEqual(tile.find('library-kind')[0].children.map(item => item.glyph), ['pl-3d', 'pl-3d']);
     // Neither « Animer » nor « Prolonger » in its menu. « Ouvrir » opens its window.
     const menu = takeMenuOf(page, 'o');
     assert.deepEqual(menu.words(), ['Ouvrir', 'Supprimer']);

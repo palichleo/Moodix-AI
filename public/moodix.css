@@ -10253,6 +10253,7 @@ body:not([data-view='library']) #library-thread {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 :is(#library-view, #bobine-view) .library-kind {
+  position: relative;
   flex: none;
   margin-right: 6px;
   display: flex;
@@ -10261,13 +10262,30 @@ body:not([data-view='library']) #library-thread {
   display: none;
 }
 :is(#library-view, #bobine-view) .library-kind svg {
+  position: relative;
   width: 13px;
   height: 13px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+/* (0.6.929) Its shadow: the same pictogram under it, dark, 1 px lower. A drop-shadow (a filter on each of the hundreds of
+   tiles of the sheet) made it scroll less smoothly: 585 pictures in 4 s instead of 690, rows of 120 px. */
+:is(#library-view, #bobine-view) .library-kind svg:first-child {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  color: rgba(0, 0, 0, 0.55);
 }
 /* (0.6.923) The shadows of a tile, over its picture and under what is written on it, without bands (several stops): in
    its top left corner, always, an ellipse of 130 × 78 for its number; at its foot, 62 px for its label (a sound, a
-   bobine, a pile). */
+   bobine, a pile). (0.6.929) The stops of the shadow of a corner are those of the number and of Infos of a take opened
+   (`.take-card-number`, `.take-card-infos`): one list. */
+:root {
+  --corner-shade:
+    rgba(6, 6, 5, 0.58),
+    rgba(6, 6, 5, 0.36) 30%,
+    rgba(6, 6, 5, 0.14) 60%,
+    rgba(6, 6, 5, 0.03) 82%,
+    transparent;
+}
 :is(#library-view, #bobine-view) .library-shade {
   position: absolute;
   inset: 0;
@@ -10284,15 +10302,7 @@ body:not([data-view='library']) #library-thread {
 :is(#library-view, #bobine-view) .library-shade::before {
   top: 0;
   bottom: 0;
-  background: radial-gradient(
-      ellipse 100% 100% at 0 0,
-      rgba(6, 6, 5, 0.58),
-      rgba(6, 6, 5, 0.36) 30%,
-      rgba(6, 6, 5, 0.14) 60%,
-      rgba(6, 6, 5, 0.03) 82%,
-      transparent
-    )
-    0 0 / 130px 78px no-repeat;
+  background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade)) 0 0 / 130px 78px no-repeat;
 }
 :is(#library-view, #bobine-view) .library-shade::after {
   bottom: 0;
@@ -11292,14 +11302,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   z-index: -1;
   width: 180px;
   height: 120px;
-  background: radial-gradient(
-      ellipse 100% 100% at 100% 0,
-      rgba(6, 6, 5, 0.58),
-      rgba(6, 6, 5, 0.36) 30%,
-      rgba(6, 6, 5, 0.14) 60%,
-      rgba(6, 6, 5, 0.03) 82%,
-      transparent
-    );
+  background: radial-gradient(ellipse 100% 100% at 100% 0, var(--corner-shade));
   pointer-events: none;
 }
 .take-card-infos .take-card-glyph {
@@ -11364,14 +11367,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   z-index: -1;
   width: 280px;
   height: 140px;
-  background: radial-gradient(
-      ellipse 100% 100% at 0 0,
-      rgba(6, 6, 5, 0.58),
-      rgba(6, 6, 5, 0.36) 30%,
-      rgba(6, 6, 5, 0.14) 60%,
-      rgba(6, 6, 5, 0.03) 82%,
-      transparent
-    );
+  background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade));
   pointer-events: none;
 }
 /* (0.6.917, « voir une prise », étape 7) L'autre image d'un personnage, en petit dans le coin bas droit de sa carte (sa

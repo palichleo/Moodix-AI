@@ -409,7 +409,7 @@ test('every project: each creation with its project and its conversation; a clic
   const play = find(clip, 'library-kind');
   assert.deepEqual(
     [play.children.map(part => part.className), play.attributes['aria-hidden'], play.parent.className],
-    [['icon-pl-video'], 'true', 'library-number'],
+    [['icon-pl-video', 'icon-pl-video'], 'true', 'library-number'],
   );
   assert.equal(walk(clip).some(item => /\d\d\.\d\d S/.test(item.textContent ?? '')), false);
   assert.equal(find(clip, 'library-type'), undefined);
@@ -1605,7 +1605,7 @@ test('a 3D object appears in Tout and in « 3D », with its picture and a 3D bad
   const sign = find(tile, 'library-kind');
   assert.deepEqual(
     [sign.children.map(part => part.className), sign.attributes['aria-hidden'], sign.textContent],
-    [['icon-pl-3d'], 'true', ''],
+    [['icon-pl-3d', 'icon-pl-3d'], 'true', ''],
   );
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['o1', 0]]);

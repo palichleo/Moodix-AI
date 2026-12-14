@@ -2210,6 +2210,8 @@ export function setupMontage({
       under: node('div', 'montage-grid-room'),
     };
     pageTakes();
+    // (0.6.929) The bar of the choice says what is left of it (a search or a kind left some takes out).
+    paintChoice();
   }
   // (0.6.906) How many tiles are drawn while the grid is not measured (it is not in the page yet).
   const FIRST_TAKES = 24;

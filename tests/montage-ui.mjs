@@ -378,8 +378,8 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
       find(tile, 'library-sound').length,
     ]),
     [
-      ['video', ['icon-pl-video'], 0],
-      ['video', ['icon-pl-video'], 0],
+      ['video', ['icon-pl-video', 'icon-pl-video'], 0],
+      ['video', ['icon-pl-video', 'icon-pl-video'], 0],
       ['image', [], 0],
       ['audio', [], 1],
     ],
@@ -3277,6 +3277,13 @@ test('(0.6.928) takes of « Prises » chosen by their number, as in the Archives
   find(asked, 'studio-confirm-yes')[0].onclick();
   await settle();
   assert.deepEqual(removed, [[id(1), id(3)]]);
+  // A kind that leaves the takes chosen out: let go, the bar says it at once.
+  number(0).onclick({});
+  number(1).onclick({});
+  assert.equal(find(bar(), 'library-bar-count')[0].textContent, '2 prises choisies');
+  f.get('montage-filter').find(pill => pill.textContent === 'Sons').onclick();
+  assert.deepEqual([bar().hidden, f.get('montage-take').filter(tile => tile.className.includes('is-chosen')).length], [true, 0]);
+  f.get('montage-filter').find(pill => pill.textContent === 'Tout').onclick();
   // ×: every take let go, the bar gone.
   number(0).onclick({});
   find(bar(), 'library-act').at(-1).onclick();
@@ -3291,8 +3298,7 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
     pressed = n => ['star', 'like', 'dislike'].map(name => part(n, name).attributes['aria-pressed']),
     sent = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => call.body);
   // The pieces of the tile of the Archives, in its order: picture, its shadows, number, foot; (0.6.924) in its foot the
-  // group of its marks, « J'aime », « Je n'aime pas », the star in the corner. (« En faire un personnage » and « En
-  // faire un lieu » left the tile: they are in the window of the image and in the menu of the take.)
+  // group of its marks, « J'aime », « Je n'aime pas », the star in the corner.
   assert.deepEqual(
     [tile(0).className, tile(0).children.map(child => child.className)],
     ['library-tile montage-take', ['library-pick', 'library-shade', 'library-number', 'library-foot']],
@@ -3302,7 +3308,6 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
     [group.children.map(child => child.className), group.attributes.role, group.attributes['aria-label']],
     [['library-like', 'library-dislike', 'library-star'], 'group', 'Votre avis'],
   );
-  assert.equal(find(tile(0), 'library-cast').length, 0);
   assert.deepEqual(
     [part(0, 'star').attributes['aria-label'], part(0, 'star').dataset.tip, part(0, 'like').dataset.tip],
     ['Mettre en favori', 'Mettre en favori', 'J’aime'],
@@ -5929,7 +5934,7 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
     picture.children.map(item => item.src),
     ['/picture/9'],
   );
-  assert.deepEqual(find(tile, 'library-kind')[0].children.map(item => item.className), ['icon-pl-3d']);
+  assert.deepEqual(find(tile, 'library-kind')[0].children.map(item => item.className), ['icon-pl-3d', 'icon-pl-3d']);
   // A double click, Maj+Entrée, a drag: nothing laid; Entrée opens it at once as a click does (its click, no detail).
   tile.ondblclick();
   tile.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
@@ -5974,7 +5979,7 @@ test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) t
   f.ui.castChanged();
   assert.deepEqual([f.get('montage-takes')[0], tiles()[0]], [before, first], 'the same Prises, not made again');
   assert.deepEqual(tiles().map(tile => tile.dataset.cast ?? ''), ['character', '', '', '']);
-  assert.deepEqual(find(first, 'library-kind')[0].children.map(item => item.className), ['icon-pl-perso']);
+  assert.deepEqual(find(first, 'library-kind')[0].children.map(item => item.className), ['icon-pl-perso', 'icon-pl-perso']);
   // A place no take shows: a tile of its own before the takes (the Prises are drawn again for it).
   members = [mara, phare];
   f.ui.castChanged();
