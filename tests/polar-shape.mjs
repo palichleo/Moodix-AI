@@ -30,10 +30,11 @@ test('(0.6.931, « l’éventail réparé ») the distance of a size does not de
     const scales = FORMATS.map(format => JSON.stringify(fanLayout(modelOf(spec, format.id)).scale));
     assert.equal(new Set(scales).size, 1, spec.name);
   }
-  // Krea 2: from 640 × 480 to 2048 × 2048, the smallest at the inner radius, the largest at the outer one.
+  // Krea 2: from 640 × 480 to 2048 × 2048, the smallest at the inner radius, the largest at the outer one (0.6.935: 42
+  // and 180, the drawing a fifth smaller).
   const layout = fanLayout(modelOf(KREA, '16:9'));
   assert.deepEqual(layout.scale, { min: (640 * 480) / 1e6, max: (2048 * 2048) / 1e6 });
-  assert.deepEqual([radiusOf({ width: 640, height: 480 }, layout.scale), radiusOf({ width: 2048, height: 2048 }, layout.scale)], [50, 222]);
+  assert.deepEqual([radiusOf({ width: 640, height: 480 }, layout.scale), radiusOf({ width: 2048, height: 2048 }, layout.scale)], [42, 180]);
   // 21:9 has fewer sizes than 3:2: its trace stops sooner (what « fewer points » was).
   const trace = id => radiusOf(layout.sizes[id].at(-1), layout.scale) - radiusOf(layout.sizes[id][0], layout.scale);
   assert.ok(layout.sizes['21:9'].length < layout.sizes['3:2'].length);
@@ -50,12 +51,12 @@ test('(0.6.931) the scale counts the sizes the model refuses, never a size out o
   const take = { width: 3840, height: 2160, off: '', outside: true },
     kept = fanLayout(modelOf(WAN, '16:9', take));
   assert.deepEqual(kept.scale, wan.scale);
-  assert.equal(radiusOf(take, kept.scale), 222);
+  assert.equal(radiusOf(take, kept.scale), 180);
   // CLOUD: one resolution, no scale, its point in the middle.
   const fixed = { fixed: true, label: '720p' },
     cloud = fanLayout({ formats: FORMATS.map(item => ({ id: item.id, ratio: item.ratio, off: '' })), format: '16:9', sizes: () => [fixed] });
   assert.equal(cloud.scale, null);
-  assert.equal(radiusOf(fixed, cloud.scale), 136);
+  assert.equal(radiusOf(fixed, cloud.scale), 111);
 });
 
 test('(0.6.931) the bubble of a size says its pixels and its millions of pixels, nothing else', () => {

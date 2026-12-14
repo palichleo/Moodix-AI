@@ -614,28 +614,6 @@ export function setupMontage({
         else shapeTo(format, `${size.width}x${size.height}`);
       },
       onFormat: format => formatTo(format),
-      // (0.6.933) The frame to come, on the screen: as large as its stage allows at its ratio (moodix.css, the frame
-      // of the bobine: min(100cqw, 100cqh × its ratio)); the ratio of the size, or for a format alone of the size
-      // formatTo would take.
-      screen: () => {
-        const frame = media?.frame,
-          stage = frame?.closest?.('.montage-stage');
-        if (!montage || !frame?.isConnected || !stage) return null;
-        return {
-          frame,
-          sizeFor: ({ format, size }) => {
-            const taken = size?.width > 0 ? size : montageSizeIn(montage, format, sizeRefused),
-              ratio = taken?.width > 0 && taken?.height > 0 ? taken.width / taken.height : 0,
-              look = globalThis.getComputedStyle?.(stage),
-              room = side => parseFloat(look?.[side]) || 0,
-              width = Math.min(
-                stage.clientWidth - room('paddingLeft') - room('paddingRight'),
-                (stage.clientHeight - room('paddingTop') - room('paddingBottom')) * ratio,
-              );
-            return ratio > 0 ? { width, height: width / ratio } : null;
-          },
-        };
-      },
     }));
   /** (0.6.867) What the polar picker of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
   function reelModel() {
@@ -1130,11 +1108,10 @@ export function setupMontage({
     say();
   }
   /**
-   * A change made by hand: shown at once, kept a moment later. `sliding`: a text being written in « À
-   * créer », not drawn again under the hand; `still`: a bar being slid on the timeline, nothing is drawn
-   * again (what it shows is said by the bar itself), until it is let go.
+   * A change made by hand: shown at once, kept a moment later. `still`: a bar being slid on the timeline, nothing is
+   * drawn again (what it shows is said by the bar itself), until it is let go.
    */
-  function change(next, { select, sliding = false, still = false, group = dragging } = {}) {
+  function change(next, { select, still = false, group = dragging } = {}) {
     if (next === montage) return;
     const why = refusal();
     if (why) return void notice(why);
@@ -1142,7 +1119,7 @@ export function setupMontage({
     next = firstShape(next);
     remember(montage, group);
     // (0.6.461) A take to create laid by this change is made with the model last chosen.
-    settle(stamped(next), { select, sliding, still });
+    settle(stamped(next), { select, still });
   }
   /** Why the bobine cannot be changed now ('' when it can). */
   function refusal() {
@@ -1210,7 +1187,7 @@ export function setupMontage({
     return true;
   }
   /** A change shown at once, kept a moment later. */
-  function settle(next, { select, sliding = false, still = false } = {}) {
+  function settle(next, { select, still = false } = {}) {
     // (0.6.690) Chaque prise à créer suit sa Distribution : les images de ceux que son texte nomme dans ses sujets.
     next = recast(next);
     // Another shape of film: the preview takes it. Anything else leaves the preview and the takes as they are.
@@ -1230,7 +1207,7 @@ export function setupMontage({
     // picker open in its bar stays open (a screen made again had neither: a new frame, a panel taken off the page).
     if (reshaped) draw({ reshaped: true });
     else if (still) sayGo();
-    else update({ panel: !sliding });
+    else update();
   }
   function lay(record, where = {}) {
     const id = newId(),
@@ -1322,7 +1299,7 @@ export function setupMontage({
    */
   function refused(reason) {
     notice(reason);
-    update({ panel: false });
+    update();
   }
   async function exportFilm() {
     if (exporting || !montage.plans.length || todoPlans(montage).length || busy()) return;
@@ -2016,7 +1993,7 @@ export function setupMontage({
       event.stopPropagation?.();
       letGoTakes();
     });
-    fillTakes(grid, all);
+    fillTakes(all);
     // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
     // (0.6.906) And its rows measured: those the page holds follow (measureTakes).
     takesSized?.disconnect();
@@ -2198,7 +2175,7 @@ export function setupMontage({
     };
   }
   /** (0.6.458) What « Prises » shows: the takes of its filter that the search finds, in a grid or in a list. */
-  function fillTakes(grid, all) {
+  function fillTakes(all) {
     const shown = all.filter(record => (filter === 'all' || (record.mediaType || 'image') === filter) && takeFound(record, sought ?? '')),
       words = (sought ?? '').trim(),
       shownIds = new Set(shown.map(record => record.id));
@@ -2347,7 +2324,7 @@ export function setupMontage({
       open = sought !== null,
       loupe = button('bobine-panel-tool montage-seek', '', toggleSeek, 'search', open ? 'Fermer la recherche' : 'Chercher une prise'),
       field = node('input', 'montage-search-words'),
-      again = () => live.grid && fillTakes(live.grid, runs() ?? []);
+      again = () => live.grid && fillTakes(runs() ?? []);
     box.dataset.open = String(open);
     loupe.setAttribute('aria-expanded', String(open));
     field.type = 'search';
@@ -2387,7 +2364,7 @@ export function setupMontage({
     field.tabIndex = open ? 0 : -1;
     if (!open && field.value) {
       field.value = '';
-      if (live.grid) fillTakes(live.grid, runs() ?? []);
+      if (live.grid) fillTakes(runs() ?? []);
     }
     (open ? field : loupe).focus?.({ preventScroll: true });
   }
@@ -2482,7 +2459,7 @@ export function setupMontage({
       first.onloadeddata = () =>
         void Promise.resolve(thumbnail(api, record, 0, first))
           .then(() => {
-            if (pictureOf(record) && montage?.plans.some(plan => plan.source?.runId === record.id)) update({ panel: false });
+            if (pictureOf(record) && montage?.plans.some(plan => plan.source?.runId === record.id)) update();
           })
           .catch(() => {});
       pick.append(first);
@@ -2571,7 +2548,7 @@ export function setupMontage({
       tile.classList.add('is-carried');
       if (root) root.dataset.carrying = sounds ? 'sound' : track;
       // (0.6.152) A photo carried lights up the places where it can go: the timeline is drawn with them.
-      if (track === 'image') update({ panel: false });
+      if (track === 'image') update();
     };
     tile.ondragend = () => {
       const was = carried;
@@ -2580,7 +2557,7 @@ export function setupMontage({
       tile.classList.remove('is-carried');
       if (root) delete root.dataset.carrying;
       uncarry();
-      if (was && track === 'image') update({ panel: false });
+      if (was && track === 'image') update();
     };
     return tile;
   }
@@ -3623,7 +3600,7 @@ export function setupMontage({
     timers.set(() => {
       if (lit !== id) return;
       lit = null;
-      update({ panel: !inPanel() });
+      update();
     }, 1200);
   }
 
@@ -4962,7 +4939,7 @@ export function setupMontage({
       time = box?.width ? ((x - box.left) / box.width) * span() : head;
     zoom = next;
     if (zoom === 1) scrolled = 0;
-    update({ panel: false });
+    update();
     const after = live.lane?.getBoundingClientRect?.();
     if (zoom > 1 && after?.width && live.reel) live.reel.scrollLeft = scrolled = Math.max(0, (live.reel.scrollLeft ?? 0) + after.left + (time / span()) * after.width - x);
   }
@@ -5161,7 +5138,7 @@ export function setupMontage({
       });
     }
   }
-  function update({ panel = true } = {}) {
+  function update() {
     if (!root || !montage) return;
     if (!parts || !root.replaceChild) return draw();
     const focused = page?.document?.activeElement,
@@ -5391,10 +5368,10 @@ export function setupMontage({
     // kept with the take, as the panel is written in; its text, its length, its model and its images are.
     if (!Object.keys(simple).length && !pictures) {
       if (refusal()) return false;
-      settle(next, { sliding: true });
+      settle(next);
       return true;
     }
-    change(next, { sliding: true, group: 'panel:' + id });
+    change(next, { group: 'panel:' + id });
     return true;
   }
   /**
@@ -5833,7 +5810,7 @@ export function setupMontage({
     },
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
-      if (live.grid?.isConnected) fillTakes(live.grid, runs() ?? []);
+      if (live.grid?.isConnected) fillTakes(runs() ?? []);
     },
     leave() {
       // (0.6.350) The timeline pressed is let go with the page (left by a key, or a view the application

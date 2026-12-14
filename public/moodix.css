@@ -27646,7 +27646,9 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   color: var(--text-1);
   font: 400 12px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  /* (L'espace entre les lettres, que les largeurs du rapport et de la taille comptent, plus bas.) */
+  --track: 0.04em;
+  letter-spacing: var(--track);
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -27682,6 +27684,19 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   margin-left: 3px;
   opacity: 0.8;
 }
+/* (0.6.935, Léo le 15/12 : « faut que ce soit tout le temps la même taille ») Le rapport et la taille ont chacun la
+   largeur du plus long qu'ils disent (« 21:9 », « 1920 × 1088 », en chiffres de même largeur) : le bouton ne change pas
+   d'une taille ou d'un format à l'autre, et le panneau, centré sur lui, reste où il est. Une barre étroite change ces
+   largeurs avec elle, les mêmes d'une taille à l'autre. */
+.polar-face-ratio {
+  flex: none;
+  width: calc(4 * (1ch + var(--track)));
+}
+/* (Une largeur, pas une base : le bouton prend sa largeur de celles de ses enfants, non de leur base. Elle se resserre
+   encore en dernier recours, avec sa bulle.) */
+.polar-face-size {
+  width: calc(11 * (1ch + var(--track)));
+}
 #atelier #studio-view .studio-tools .polar-face {
   flex: none;
 }
@@ -27709,19 +27724,18 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
    150. Sous 780 px de barre, la silhouette dit le format, le rapport passe dans sa bulle, et la taille exacte reste
    entière, « 1920 × 1088 » compris.) */
 /* (0.6.868 : la même règle sous une prise et sous la bobine, à la fin de cette feuille, « le lecteur ».) */
-/* Le panneau : le seul graphique, sur le fond opaque des menus, sans titre ni pied. (0.6.932, maquette « l'éventail
-   réparé ») 360 px : le dessin à l'échelle 1 (332) et 14 px autour, le liseré compris ; centré au-dessus de son bouton
-   (polar-shape.mjs, openPopup), il grandit depuis lui. Son rayon est le rayon unique de Moodix (2 px, Scope : la
-   maquette disait 3). */
+/* Le panneau : le seul graphique, sans titre ni pied ; centré au-dessus de son bouton (polar-shape.mjs, openPopup),
+   il grandit depuis lui. Son rayon est le rayon unique de Moodix (2 px, Scope : la maquette disait 3). (0.6.935, Léo le
+   15/12 : « beaucoup trop gros ») 270 px : le dessin à l'échelle 1 (244) et 13 px autour, le liseré compris. Son fond
+   est celui de la petite fenêtre de la conversation, la même règle (Scope, « Menus et fenêtres »). */
 .polar-panel[popover],
 .polar-panel {
   box-sizing: border-box;
-  width: 360px;
+  width: 270px;
   margin: 0;
-  padding: 13px;
+  padding: 12px;
   overflow: visible;
   border: 1px solid rgba(236, 230, 221, 0.1);
-  background: var(--room-menu, #161615);
   color: var(--text-1);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
   transform-origin: 50% 100%;
@@ -27764,10 +27778,11 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 .polar-graph:focus-visible {
   box-shadow: 0 0 0 1px rgba(236, 230, 221, 0.5);
 }
-/* (0.6.931, maquette « l'éventail réparé » du 14/12) Le dessin : des traits d'ivoire à peine visibles (les rayons, la
-   ligne de base, les cercles des repères), le trait de chaque format plus net, celui du format choisi presque blanc ; les
-   tailles en points pleins, une taille refusée en rond vide ; les nombres en mono gris. Un appui n'importe où choisit la
-   taille la plus proche. */
+/* (0.6.931, maquette « l'éventail réparé » du 14/12) Le dessin : des traits d'ivoire légers (les rayons, la ligne de
+   base, les cercles des repères), le trait de chaque format plus net, celui du format choisi presque blanc ; les tailles
+   en points pleins, une taille refusée en rond vide. Un appui n'importe où choisit la taille la plus proche. (0.6.935, Léo
+   le 15/12 : « moins grisé que maintenant ») Tout plus blanc : les traits deux fois plus présents, les textes en ivoire,
+   les silhouettes à 70 %. */
 .polar-graph {
   cursor: pointer;
 }
@@ -27778,72 +27793,66 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   vector-effect: non-scaling-stroke;
 }
 .polar-graph :is(.polar-base, .polar-ray) {
-  stroke-opacity: 0.07;
+  stroke-opacity: 0.16;
 }
 .polar-graph .polar-ring {
-  stroke-opacity: 0.08;
+  stroke-opacity: 0.16;
 }
 .polar-graph .polar-trace {
-  stroke-opacity: 0.22;
+  stroke-opacity: 0.4;
 }
 .polar-graph .polar-trace.is-on {
-  stroke-opacity: 0.6;
+  stroke-opacity: 0.9;
   stroke-width: 1.25;
 }
 /* Le cercle des équivalents : au rayon de la taille choisie, il passe par celles des autres formats qui la valent. */
 .polar-graph .polar-equal {
-  stroke-opacity: 0.3;
+  stroke-opacity: 0.45;
   stroke-dasharray: 2 4;
 }
 .polar-graph .polar-dot {
   stroke: none;
   fill: #ece6dd;
-  fill-opacity: 0.42;
+  fill-opacity: 0.6;
 }
 .polar-graph .polar-dot.is-own {
-  fill-opacity: 0.72;
+  fill-opacity: 0.85;
 }
 .polar-graph .polar-dot.is-equal {
-  fill-opacity: 0.85;
+  fill-opacity: 1;
 }
 .polar-graph .polar-dot.is-off {
   fill: none;
   stroke: #ece6dd;
-  stroke-opacity: 0.4;
+  stroke-opacity: 0.6;
   stroke-width: 1;
 }
 .polar-graph :is(.polar-ring-text, .polar-unit, .polar-mark-text) {
-  fill: #8a8781;
+  fill: #ece6dd;
   stroke: none;
   font: 400 var(--size-graph) var(--font-mono);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-/* Les silhouettes des formats : des boutons ; gris au repos, plus clairs au survol, ivoire une fois choisies. */
+/* Les silhouettes des formats : des boutons ; à 70 % au repos, ivoire au survol et une fois choisies. */
 .polar-graph .polar-mark-hit {
   fill: transparent;
   stroke: none;
 }
 .polar-graph .polar-mark-shape {
   fill: none;
-  stroke: #8a8781;
+  stroke: rgba(236, 230, 221, 0.7);
   stroke-width: 1.25;
   transition:
     stroke 120ms ease,
     fill 120ms ease;
 }
 .polar-graph .polar-mark:not(.is-off, .is-on):hover .polar-mark-shape {
-  stroke: #cfcac2;
-}
-.polar-graph .polar-mark:not(.is-off, .is-on):hover .polar-mark-text {
-  fill: #cfcac2;
+  stroke: #ece6dd;
 }
 .polar-graph .polar-mark.is-on .polar-mark-shape {
   stroke: #ece6dd;
   fill: rgba(236, 230, 221, 0.14);
-}
-.polar-graph .polar-mark.is-on .polar-mark-text {
-  fill: #ece6dd;
 }
 .polar-graph .polar-mark.is-off {
   opacity: 0.35;
@@ -27852,7 +27861,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 .polar-graph .polar-halo {
   stroke: none;
   fill: #ece6dd;
-  fill-opacity: 0.1;
+  fill-opacity: 0.14;
   pointer-events: none;
 }
 .polar-graph .polar-point {
@@ -27878,25 +27887,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   transform: translate(-50%, calc(-100% - 11px));
   pointer-events: none;
 }
-/* (0.6.933, capture 02) Le cadre à venir, sur l'écran, quand la souris s'arrête sur un autre format : un pointillé
-   d'1 px (4 4), ivoire à 28 %, rayon 2, sans fond, sans texte, sans ombre ; il vient en 120 ms après 80 ms de survol
-   et repart en 120 ms (polar-shape.mjs). Posé dans la page, au-dessus de l'écran. */
-.polar-ghost {
-  position: fixed;
-  z-index: 20;
-  overflow: visible;
-  fill: none;
-  stroke: rgba(236, 230, 221, 0.28);
-  stroke-width: 1;
-  stroke-dasharray: 4 4;
-  stroke-linecap: butt;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-.polar-ghost.is-shown {
-  opacity: 1;
-}
 
 /* (0.6.867, maquette « Polar V2 », point 7) Le cadre de l'écran se déploie vers son nouveau format : sa largeur et sa
    hauteur ensemble (studio.mjs, reshape), 320 ms, la courbe de la maquette. Celui de la Bobine, sa largeur et son
@@ -27916,8 +27906,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   #studio-view .studio-frame,
   #studio-view .studio-frame-over,
   .montage-frame,
-  .polar-face-rect,
-  .polar-ghost {
+  .polar-face-rect {
     transition: none;
   }
   .polar-panel.is-entering,
@@ -28485,7 +28474,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   #atelier #studio-view .studio-tools .polar-face {
     gap: 4px;
     padding: 0 4px;
-    letter-spacing: 0;
+    --track: 0em;
   }
   #atelier #studio-view .studio-tools .polar-face-ratio {
     display: none;
@@ -28504,7 +28493,7 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   #atelier #bobine-view .montage-tools .polar-face {
     gap: 4px;
     padding: 0 4px;
-    letter-spacing: 0;
+    --track: 0em;
   }
   #atelier #bobine-view .montage-tools .polar-face-ratio {
     display: none;
@@ -28866,8 +28855,10 @@ body *:not(.room, .room *) {
 #settings {
   background: var(--room-menu);
 }
-/* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. */
-body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel {
+/* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. (0.6.935, Léo le
+   15/12 : « exactement la même règle ») Le panneau du format et de la résolution aussi. */
+body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel,
+.polar-panel {
   background: color-mix(in srgb, var(--room-menu) 94%, transparent);
 }
 

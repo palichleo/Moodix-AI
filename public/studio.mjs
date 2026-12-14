@@ -766,13 +766,6 @@ export function setupStudio({
     closePopup,
     onPick: (format, size, how) => pickShape(format, size, how),
     onFormat: format => pickShapeFormat(format),
-    // (0.6.933) The frame to come, on the screen: the frame of the Studio takes the ratio of its format (formShape).
-    screen: () => {
-      const frame = globalThis.document?.querySelector?.('#studio-view .studio-frame');
-      return frame
-        ? { frame, sizeFor: ({ format }) => frameFor(frame, FORMATS.find(item => item.id === format)?.ratio ?? 1).size }
-        : null;
-    },
   });
   // (0.6.175) What is said where a creation waits for the end of another one of this conversation.
   const BUSY_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
@@ -2716,7 +2709,7 @@ export function setupStudio({
    * does not: greyed, why, its × to take it away (as the other pieces kept, KEPT). None in a continuation, for a clip
    * filmed again, nor under a proposal of Moodix AI (its pieces are its own).
    */
-  function cameraBlock(workflow, { kept = false, row = false } = {}) {
+  function cameraBlock(workflow, { kept = false } = {}) {
     cameraParts = null;
     if (mode === 'sound' || answering() || (mode === 'video' && extending) || (!workflow.camera && !kept)) return null;
     const draft = drafts[mode],
@@ -3593,7 +3586,7 @@ export function setupStudio({
     if (boxNote) plateau?.append(boxNote);
     // (0.6.204) The plateau alone: « Qui est qui » left the column for the windows of its two pieces.
     // (0.6.257, K00) Under it, the block « Caméra » of a model that takes one; greyed when it is kept from one.
-    const blocks = [plateau, cameraBlock(workflow, { kept: off.some(piece => piece.role === 'camera'), row: off.length > 0 })].filter(Boolean);
+    const blocks = [plateau, cameraBlock(workflow, { kept: off.some(piece => piece.role === 'camera') })].filter(Boolean);
     if (!blocks.length) return null;
     // Another model: a light line around them for a moment, which fades (nothing blinks). Drawn
     // again meanwhile, they keep it until the moment is over.
@@ -4086,7 +4079,7 @@ export function setupStudio({
    * (0.6.518) Why a continuation shows its format and its resolution greyed, with what they are: « Une suite garde le
    * format et la taille de sa vidéo : 16:9 · 720p · 1344 × 768. » (maquette « format et résolution », capture 4a).
    */
-  function keptShape(workflow) {
+  function keptShape() {
     const clip = clipSize(),
       known = clip.width > 0 && clip.height > 0,
       parts = known ? [nearestFormat(clip.width, clip.height)?.id, sizeLabel(clip)] : [];
@@ -4104,7 +4097,7 @@ export function setupStudio({
   function resolutionLine(workflow, { clip = null } = {}) {
     const draft = drafts[mode],
       kind = workflow.media ?? mode,
-      held = clip ? keptShape(workflow) : '',
+      held = clip ? keptShape() : '',
       sizeText = clip ? (clip.width > 0 && clip.height > 0 ? sizeKey(clip) : '') : draft.size,
       [width, height] = /^\d+x\d+$/.test(sizeText ?? '') ? sizeText.split('x').map(Number) : [],
       formatId = clip ? (width ? nearestFormat(width, height)?.id : null) : draft.format,
@@ -4875,25 +4868,15 @@ export function setupStudio({
     // (0.6.870) To its edges, however large the window is.
     return width > 40 && height > 40 ? { width, height } : FRAME;
   }
-  /**
-   * The size of the frame for `ratio` in its stage, and whether it keeps room at its top: what reshape gives it, and
-   * (0.6.933) the frame to come the polar picker shows.
-   */
-  function frameFor(frame, ratio) {
+  function reshape(frame, { ratio }, over = null) {
     // (0.6.555) No ratio (an object): the whole room of the stage.
     // (0.6.868, maquette « lecteur V7 ») The room of the player: its stage less its margins and the column of the
     // actions at its right (playerRoom, as the bobine's); room at its top only when the frame would go under « PRISE 65 »
     // or « Voir la bobine ».
     const whole = room(frame),
-      laid = whole !== FRAME ? playerRoom(whole, ratio) : null;
-    return {
-      size: laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole,
-      top: Boolean(laid?.top),
-    };
-  }
-  function reshape(frame, { ratio }, over = null) {
-    const { size, top } = frameFor(frame, ratio);
-    if (frame.parentElement?.dataset) frame.parentElement.dataset.top = String(top);
+      laid = whole !== FRAME ? playerRoom(whole, ratio) : null,
+      size = laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole;
+    if (frame.parentElement?.dataset) frame.parentElement.dataset.top = String(Boolean(laid?.top));
     for (const element of [frame, over].filter(Boolean)) {
       element.style.width = size.width + 'px';
       element.style.height = size.height + 'px';
@@ -5167,7 +5150,7 @@ export function setupStudio({
    * pointer (object-viewer.mjs), as its window shows it. A browser without WebGL 2, a file it cannot read: the picture
    * stays, why in its bubble.
    */
-  function screenObject(record, output) {
+  function screenObject(output) {
     const element = node('div', 'studio-frame-result studio-frame-object'),
       still = objectPicture(output),
       controller = new AbortController();
@@ -5211,7 +5194,7 @@ export function setupStudio({
   }
   /** The element that shows a creation on the screen: its picture, its clip to play, or its sound. */
   function screenMedia(record, output, media) {
-    if (media === 'object') return screenObject(record, output);
+    if (media === 'object') return screenObject(output);
     if (media === 'audio') {
       // (0.6.600, EcranBarres) Its reading under the screen (mediaTransport), its position at the foot of the frame: no
       // player of the browser any more.
@@ -10324,7 +10307,7 @@ export function setupStudio({
     const finish = finishOn();
     if (finish) return 'Elle garde le format et la taille de sa prise.';
     if (refilming()) return 'Elle garde le format de sa vidéo : sa taille se choisit dans les réglages.';
-    if (extending) return keptShape(workflow);
+    if (extending) return keptShape();
     if (workflow?.cloud) return cloudStudio.cloudShapeHeld(workflow);
     if (!workflow?.limits) return `${workflow?.name ?? 'Ce modèle'} garde le format et la taille de l’image donnée.`;
     return '';
@@ -10647,7 +10630,7 @@ export function setupStudio({
     // The screen: the take under way, the take looked at, else the last of the page; the way back to the bobine at its
     // top right; under it, its bar.
     const staged = stage(),
-      { screen, over } = staged,
+      { screen } = staged,
       head = node('div', 'studio-screen-head'),
       heldGpu = gpuBlocked() && !working,
       freed = !heldGpu && !working && Date.now() < freedUntil,

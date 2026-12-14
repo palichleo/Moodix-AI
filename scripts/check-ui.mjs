@@ -10097,6 +10097,7 @@ try {
           field.value = '';
           field.dispatchEvent(new Event('input', { bubbles: true }));
         }
+        window.__faceWidths = [];
         for (const format of ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9']) {
           // (0.6.600) The format in the bar under the screen, « 16:9 ⌄ ».
           const menu = document.querySelector('#studio-view .studio-bar-format');
@@ -10107,6 +10108,7 @@ try {
           menu.value = format;
           menu.dispatchEvent(new Event('change', { bubbles: true }));
           await pause(700);
+          window.__faceWidths.push(document.querySelector('#studio-view .studio-tools .polar-face')?.getBoundingClientRect().width);
           const frame = document.querySelector('#studio-view .studio-frame.is-empty');
           if (!frame) {
             wrong.push(format + ' sans écran vide');
@@ -10137,10 +10139,13 @@ try {
     async () => {
       const wrong = await js(`window.__blankWrong`);
       if (wrong.length) problems.push([step, 'débord', wrong.join(', ')]);
-      // (0.6.931 to 0.6.933, « l’éventail réparé ») The polar picker, in 21:9 now, opened by a click: 360 px, centred
-      // over its button, 8 px above; its circles of reference and the trace of each format; resting on another format,
-      // the frame to come on the screen; a size pressed, the graph has the focus with no ring; Échap closes it all.
-      const found = [];
+      // (0.6.931 to 0.6.935, « l’éventail réparé ») The polar picker, in 21:9 now, opened by a click: 270 px, centred
+      // over its button, 8 px above; its circles of reference and the trace of each format; another size pressed, the
+      // graph has the focus with no ring, and the button keeps its width; Échap closes it. (0.6.935) The button has kept
+      // one width through the eight formats too.
+      const found = [],
+        widths = await js(`window.__faceWidths`);
+      if (new Set(widths).size !== 1) found.push('le bouton du format change de largeur : ' + widths.join(', '));
       const point = selector =>
         js(`JSON.stringify((r => r && r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null)(document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect()))`).then(JSON.parse),
         mouseAt = async (at, pressed) => {
@@ -10155,30 +10160,26 @@ try {
               graph = panel?.querySelector('.polar-graph'), f = face?.getBoundingClientRect(), p = panel?.getBoundingClientRect();
             return { open: Boolean(panel && !panel.hidden), width: p?.width, centre: p && (p.left + p.right - f.left - f.right) / 2, gap: p && f.top - p.bottom,
               rings: graph?.querySelectorAll('.polar-ring').length ?? 0, traces: graph?.querySelectorAll('.polar-trace').length ?? 0,
-              focus: document.activeElement === graph, ring: Boolean(graph?.matches(':focus-visible')),
-              ghost: [...document.querySelectorAll('.polar-ghost')].some(item => item.classList.contains('is-shown')) };
+              focus: document.activeElement === graph, ring: Boolean(graph?.matches(':focus-visible')), face: f?.width };
           })())`).then(JSON.parse);
       const face = await point('#studio-view .studio-tools .polar-face');
       if (face) {
         await mouseAt(face, true);
         await wait(300);
         let seen = await picker();
-        if (!seen.open || seen.width !== 360 || Math.abs(seen.centre) > 1 || Math.abs(seen.gap - 8) > 1)
+        if (!seen.open || seen.width !== 270 || Math.abs(seen.centre) > 1 || Math.abs(seen.gap - 8) > 1)
           found.push('le sélecteur ouvert : ' + JSON.stringify(seen) + (seen.open ? '' : ' (bouton ' + ((await js(`document.querySelector('#studio-view .studio-tools .polar-face')?.disabled`)) ? 'grisé' : 'libre') + ')'));
         if (seen.rings < 3 || seen.traces !== 8) found.push('le sélecteur sans son échelle : ' + JSON.stringify(seen));
-        const other = await point('#studio-view .polar-mark[data-format="16:9"] .polar-mark-shape');
-        if (other) await mouseAt(other);
-        await pause(300);
-        if (!(await picker()).ghost) found.push('le cadre à venir ne se montre pas sur l’écran');
-        const own = await point('#studio-view .polar-dot.is-own');
+        const before = seen.face,
+          own = await point('#studio-view .polar-dot.is-own');
         if (own) await mouseAt(own, true);
         await wait(300);
         seen = await picker();
         if (!seen.focus || seen.ring) found.push('une taille cliquée : ' + (seen.focus ? 'un contour de focus' : 'le graphique sans le focus'));
+        if (seen.face !== before) found.push('une autre taille : le bouton passe de ' + before + ' à ' + seen.face + ' px');
         await key('Escape', 'Escape', 27);
         await wait(300);
-        seen = await picker();
-        if (seen.open || seen.ghost) found.push('Échap laisse ' + (seen.open ? 'le sélecteur ouvert' : 'le cadre à venir'));
+        if ((await picker()).open) found.push('Échap laisse le sélecteur ouvert');
       } else found.push('pas de bouton du format');
       for (const what of found) problems.push([step, 'état', what]);
       return wrong.length === 0 && found.length === 0;
