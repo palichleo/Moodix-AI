@@ -907,8 +907,12 @@ fn main() {
                 size,
             )?;
             // La page de Moodix ne commande rien de la fenêtre : elle lui parle par son titre (WATCH).
+            // (0.6.922) La vue attend le serveur sur la page vide du navigateur, dans la couleur de la salle
+            // (background_color) : la page de Moodix prend sa place dans l'historique au lieu de s'y ajouter. Une page
+            // à nous (dist/vide.html) restait derrière elle : le bouton Retour de la souris (ou Alt+←) y revenait, un
+            // écran vide, et Avancer rechargeait Moodix.
             let page = window.add_child(
-                WebviewBuilder::new("page", WebviewUrl::App("vide.html".into()))
+                WebviewBuilder::new("page", WebviewUrl::External("about:blank".parse().expect("adresse")))
                     // (0.6.572) Sans cela, sous Windows, Tauri prend pour lui tout ce qu'on dépose dans la vue et la
                     // page ne reçoit rien : aucune prise ne se glissait de la Sortie vers une case, aucun fichier
                     // ne se déposait (constaté le 2/12 sur la page Objet 3D). La page garde son glisser-déposer.
