@@ -614,6 +614,28 @@ export function setupMontage({
         else shapeTo(format, `${size.width}x${size.height}`);
       },
       onFormat: format => formatTo(format),
+      // (0.6.933) The frame to come, on the screen: as large as its stage allows at its ratio (moodix.css, the frame
+      // of the bobine: min(100cqw, 100cqh × its ratio)); the ratio of the size, or for a format alone of the size
+      // formatTo would take.
+      screen: () => {
+        const frame = media?.frame,
+          stage = frame?.closest?.('.montage-stage');
+        if (!montage || !frame?.isConnected || !stage) return null;
+        return {
+          frame,
+          sizeFor: ({ format, size }) => {
+            const taken = size?.width > 0 ? size : montageSizeIn(montage, format, sizeRefused),
+              ratio = taken?.width > 0 && taken?.height > 0 ? taken.width / taken.height : 0,
+              look = globalThis.getComputedStyle?.(stage),
+              room = side => parseFloat(look?.[side]) || 0,
+              width = Math.min(
+                stage.clientWidth - room('paddingLeft') - room('paddingRight'),
+                (stage.clientHeight - room('paddingTop') - room('paddingBottom')) * ratio,
+              );
+            return ratio > 0 ? { width, height: width / ratio } : null;
+          },
+        };
+      },
     }));
   /** (0.6.867) What the polar picker of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
   function reelModel() {

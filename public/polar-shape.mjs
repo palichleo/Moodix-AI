@@ -34,6 +34,9 @@ const VIEW = { width: 332, height: 300 },
   EQUAL = 0.12,
   // How near the pointer is to a size for its bubble (units).
   REACH = 13,
+  // How long the pointer rests on another format before the screen shows the frame to come (ms): swept across the
+  // drawing, it shows nothing.
+  SETTLE = 80,
   // The bar that closes the trace of a format, across it (units).
   BAR = 7;
 const mpx = size => (size.width * size.height) / 1e6;
@@ -113,8 +116,10 @@ export function markSize(ratio, width = 18, height = 14) {
  * `model`: { formats: [{ id, ratio, off }], format, size, sizeText, sizes(id), held, tip, label }.
  * `onPick(format, size, { live })`: a size chosen (`live` while the point is being dragged: the host may follow, the
  * same one comes again at the end without it); `onFormat(format)`: a format alone, its surface kept by the host.
+ * `screen()`: the frame of the screen under it and the size it would take for a format (`sizeFor({ format, size })`,
+ * `size` null for a format alone), or null: the frame to come is shown on it while the pointer rests on another format.
  */
-export function createShapePicker({ node, doc = globalThis.document, view = globalThis, onPick, onFormat, openPopup, closePopup }) {
+export function createShapePicker({ node, doc = globalThis.document, view = globalThis, onPick, onFormat, openPopup, closePopup, screen = () => null }) {
   const wrap = node('div', 'polar-shape'),
     face = node('button', 'polar-face'),
     mark = node('span', 'polar-face-mark'),
@@ -293,12 +298,76 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
       ray = layout.rays.find(item => item.id === pick?.format);
     return ray && pick.size ? { size: pick.size, at: at(ray.angle, radiusOf(pick.size, layout.scale)) } : null;
   }
-  /** Under a pointer that holds nothing: the bubble of the size it is near (13 units), none on a silhouette. */
+  // ------------------------------------------------------------------ the frame to come, on the screen
+  // (0.6.933, maquette « l'éventail réparé », capture 02) The pointer resting on a silhouette or on a size of another
+  // format: the screen shows the shape of the frame it would take, a dashed line and nothing else, as discreet as can be.
+  // The frame itself moves only at the click. Drawn in the page (fixed, over the screen: out of what clips it).
+  let ghost = null,
+    ghostFrame = null,
+    wanted = null,
+    settling = null;
+  const keyOf = target => (target ? target.format + '|' + (target.size ? target.size.width + 'x' + target.size.height : '') : '');
+  /** What the screen should foresee (`{ format, size }`, or null): taken once the pointer has rested on it. */
+  function foresee(target) {
+    if (keyOf(target) === keyOf(wanted)) return;
+    wanted = target;
+    view.clearTimeout?.(settling);
+    settling = view.setTimeout?.(() => {
+      settling = null;
+      drawGhost(wanted);
+    }, SETTLE);
+  }
+  /** Nothing foreseen, now (a drag, a click, the panel closed). */
+  function unforesee() {
+    view.clearTimeout?.(settling);
+    settling = null;
+    wanted = null;
+    drawGhost(null);
+  }
+  function drawGhost(target) {
+    const place = target ? screen?.() : null,
+      size = place?.frame?.isConnected ? place.sizeFor(target) : null;
+    if (!(size?.width > 0 && size?.height > 0) || typeof doc?.createElementNS !== 'function') {
+      ghost?.classList.remove('is-shown');
+      return;
+    }
+    if (!ghost) {
+      ghost = make('svg', { class: 'polar-ghost', 'aria-hidden': 'true' });
+      ghostFrame = make('rect', { x: 0.5, y: 0.5, rx: 2 }, ghost);
+    }
+    if (!ghost.isConnected) doc.body.append(ghost);
+    const box = place.frame.getBoundingClientRect(),
+      width = Math.round(size.width),
+      height = Math.round(size.height);
+    Object.assign(ghost.style, {
+      left: Math.round(box.left + box.width / 2 - width / 2) + 'px',
+      top: Math.round(box.top + box.height / 2 - height / 2) + 'px',
+      width: width + 'px',
+      height: height + 'px',
+    });
+    ghostFrame.setAttribute('width', String(Math.max(0, width - 1)));
+    ghostFrame.setAttribute('height', String(Math.max(0, height - 1)));
+    // (Laid out once at 0 before it is lit: it fades in the first time too.)
+    void ghost.getBoundingClientRect();
+    ghost.classList.add('is-shown');
+  }
+  /**
+   * Under a pointer that holds nothing: the bubble of the size it is near (13 units), none on a silhouette; the frame
+   * to come for a silhouette or a size of another format that can be chosen.
+   */
   function hover(event) {
     if (drag || !model || event.buttons) return;
-    if (event.target?.closest?.('.polar-mark')) return tell(null);
-    const near = nearest(pointOf(event), { free: false });
-    tell(near && near.distance <= REACH ? near : null);
+    const mark = event.target?.closest?.('.polar-mark');
+    if (mark) {
+      tell(null);
+      const id = mark.getAttribute('data-format'),
+        format = model.formats.find(item => item.id === id);
+      return foresee(format && !format.off && id !== model.format ? { format: id, size: null } : null);
+    }
+    const near = nearest(pointOf(event), { free: false }),
+      item = near && near.distance <= REACH ? near : null;
+    tell(item);
+    foresee(item?.free && item.format !== model.format ? { format: item.format, size: item.size.fixed ? null : item.size } : null);
   }
   function follow(event) {
     if (!drag) return;
@@ -338,6 +407,8 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     // (0.6.930) The graph takes the focus, for its keys after the click, but shows no ring for it: a press is no key
     // (after the keyboard, the browser lit the ring of a focus given by a script).
     svg.focus?.({ preventScroll: true, focusVisible: false });
+    // (0.6.933) While the point is dragged, the frame itself follows: no dashed line.
+    unforesee();
     drag = { chosen: { format: model.format, size: model.size } };
     view.addEventListener?.('pointermove', follow);
     view.addEventListener?.('pointerup', release);
@@ -349,6 +420,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     const id = event.target?.closest?.('.polar-mark')?.getAttribute('data-format');
     if (!id || id === model.format || model.formats.find(item => item.id === id)?.off) return;
     tell(null);
+    unforesee();
     onFormat?.(id);
   }
   /** The keys of the graph: ← → the size beside in the format (not the refused ones), ↑ ↓ the format, Début, Fin. */
@@ -378,6 +450,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     event.preventDefault();
     event.stopPropagation?.();
     tell(null);
+    unforesee();
     if (format) onFormat?.(format);
     else if (size && !same(size, model.size)) onPick?.(model.format, size, { live: false });
   }
@@ -387,7 +460,11 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     svg.setAttribute('aria-roledescription', 'sélecteur de format et de résolution');
     svg.addEventListener('pointerdown', grab);
     svg.addEventListener('pointermove', hover);
-    svg.addEventListener('pointerleave', () => !drag && tell(null));
+    svg.addEventListener('pointerleave', () => {
+      if (drag) return;
+      tell(null);
+      foresee(null);
+    });
     svg.addEventListener('click', choose);
     svg.addEventListener('keydown', keys);
     panel.append(svg, bubble);
@@ -420,6 +497,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     open = false;
     if (drag) release({ type: 'pointercancel' });
     tell(null);
+    unforesee();
     closePopup?.(panel);
     panel.hidden = true;
     paintFace();

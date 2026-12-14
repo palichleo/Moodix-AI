@@ -27878,6 +27878,25 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   transform: translate(-50%, calc(-100% - 11px));
   pointer-events: none;
 }
+/* (0.6.933, capture 02) Le cadre à venir, sur l'écran, quand la souris s'arrête sur un autre format : un pointillé
+   d'1 px (4 4), ivoire à 28 %, rayon 2, sans fond, sans texte, sans ombre ; il vient en 120 ms après 80 ms de survol
+   et repart en 120 ms (polar-shape.mjs). Posé dans la page, au-dessus de l'écran. */
+.polar-ghost {
+  position: fixed;
+  z-index: 20;
+  overflow: visible;
+  fill: none;
+  stroke: rgba(236, 230, 221, 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  stroke-linecap: butt;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.polar-ghost.is-shown {
+  opacity: 1;
+}
 
 /* (0.6.867, maquette « Polar V2 », point 7) Le cadre de l'écran se déploie vers son nouveau format : sa largeur et sa
    hauteur ensemble (studio.mjs, reshape), 320 ms, la courbe de la maquette. Celui de la Bobine, sa largeur et son
@@ -27897,7 +27916,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   #studio-view .studio-frame,
   #studio-view .studio-frame-over,
   .montage-frame,
-  .polar-face-rect {
+  .polar-face-rect,
+  .polar-ghost {
     transition: none;
   }
   .polar-panel.is-entering,

@@ -766,6 +766,13 @@ export function setupStudio({
     closePopup,
     onPick: (format, size, how) => pickShape(format, size, how),
     onFormat: format => pickShapeFormat(format),
+    // (0.6.933) The frame to come, on the screen: the frame of the Studio takes the ratio of its format (formShape).
+    screen: () => {
+      const frame = globalThis.document?.querySelector?.('#studio-view .studio-frame');
+      return frame
+        ? { frame, sizeFor: ({ format }) => frameFor(frame, FORMATS.find(item => item.id === format)?.ratio ?? 1).size }
+        : null;
+    },
   });
   // (0.6.175) What is said where a creation waits for the end of another one of this conversation.
   const BUSY_HERE = 'Génération en cours dans cette conversation : attendez sa fin.';
@@ -4868,15 +4875,25 @@ export function setupStudio({
     // (0.6.870) To its edges, however large the window is.
     return width > 40 && height > 40 ? { width, height } : FRAME;
   }
-  function reshape(frame, { ratio }, over = null) {
+  /**
+   * The size of the frame for `ratio` in its stage, and whether it keeps room at its top: what reshape gives it, and
+   * (0.6.933) the frame to come the polar picker shows.
+   */
+  function frameFor(frame, ratio) {
     // (0.6.555) No ratio (an object): the whole room of the stage.
     // (0.6.868, maquette « lecteur V7 ») The room of the player: its stage less its margins and the column of the
     // actions at its right (playerRoom, as the bobine's); room at its top only when the frame would go under « PRISE 65 »
     // or « Voir la bobine ».
     const whole = room(frame),
-      laid = whole !== FRAME ? playerRoom(whole, ratio) : null,
-      size = laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole;
-    if (frame.parentElement?.dataset) frame.parentElement.dataset.top = String(Boolean(laid?.top));
+      laid = whole !== FRAME ? playerRoom(whole, ratio) : null;
+    return {
+      size: laid ? { width: laid.width, height: laid.height } : ratio > 0 ? frameSize(ratio, whole) : whole,
+      top: Boolean(laid?.top),
+    };
+  }
+  function reshape(frame, { ratio }, over = null) {
+    const { size, top } = frameFor(frame, ratio);
+    if (frame.parentElement?.dataset) frame.parentElement.dataset.top = String(top);
     for (const element of [frame, over].filter(Boolean)) {
       element.style.width = size.width + 'px';
       element.style.height = size.height + 'px';
