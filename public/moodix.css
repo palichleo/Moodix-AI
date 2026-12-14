@@ -5852,8 +5852,9 @@ html[data-switch='open']::view-transition-old(chat) {
   display: flex;
   gap: 8px;
 }
-#library-view .studio-confirm-no,
-#library-view .studio-confirm-yes {
+/* (0.6.928) In the question of the bar of the choice too, in the Studio as in the Archives. */
+:is(#library-view, .library-bar) .studio-confirm-no,
+:is(#library-view, .library-bar) .studio-confirm-yes {
   display: grid;
   place-items: center;
   width: 34px;
@@ -5862,19 +5863,19 @@ html[data-switch='open']::view-transition-old(chat) {
   padding: 0;
   border: 0;
 }
-#library-view .studio-confirm-no {
+:is(#library-view, .library-bar) .studio-confirm-no {
   background: #1e1e1d;
   color: var(--text-1);
 }
-#library-view .studio-confirm-no svg {
+:is(#library-view, .library-bar) .studio-confirm-no svg {
   width: 12px;
   height: 12px;
 }
-#library-view .studio-confirm-yes {
-  background: #eceef2;
+:is(#library-view, .library-bar) .studio-confirm-yes {
+  background: #ece6dd;
   color: #0c0c0b;
 }
-#library-view .studio-confirm-yes svg {
+:is(#library-view, .library-bar) .studio-confirm-yes svg {
   width: 13px;
   height: 13px;
 }
@@ -10669,7 +10670,8 @@ body:not([data-view='library']) #library-thread {
 .library-all[aria-checked='mixed'] .library-all-dash {
   display: block;
 }
-#library-view .library-number {
+/* (0.6.928, Léo le 14/12) The same in the Prises of the Studio: a take is chosen there by its number too. */
+:is(#library-view, #bobine-view) .library-number {
   --trait-x: 2px;
   --trait-y: 1px;
   min-height: 0;
@@ -10677,7 +10679,7 @@ body:not([data-view='library']) #library-thread {
   border: 0;
   cursor: pointer;
 }
-#library-view .library-number:focus-visible {
+:is(#library-view, #bobine-view) .library-number:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
@@ -10685,7 +10687,7 @@ body:not([data-view='library']) #library-thread {
    or the keyboard its case comes before it (its width from 0 to 11 px, 6 px from the number, in 0.22 s) and the short
    ivory line is drawn under it; as soon as one take is chosen, every number shows its case, empty; a take chosen, its
    case ticked, the line under its number, an ivory filet of 2 px inside the tile, over its picture. */
-#library-view .library-box {
+:is(#library-view, #bobine-view) .library-box {
   flex: none;
   display: flex;
   width: 0;
@@ -10697,31 +10699,35 @@ body:not([data-view='library']) #library-thread {
     margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.15s ease;
 }
-#library-view .library-number:is(:hover, :focus-visible) .library-box,
-#library-grid.is-choosing .library-box {
+:is(#library-view, #bobine-view) .library-number:is(:hover, :focus-visible) .library-box,
+:is(#library-grid, #bobine-view .montage-grid).is-choosing .library-box {
   width: 11px;
   margin-right: 6px;
   opacity: 1;
 }
-#library-view .library-box svg {
+:is(#library-view, #bobine-view) .library-box svg {
   flex: none;
   width: 11px;
   height: 11px;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
 }
-#library-view .library-box svg:last-child,
-#library-view .library-tile.is-chosen .library-box svg:first-child {
+:is(#library-view, #bobine-view) .library-box svg:last-child,
+:is(#library-view, #bobine-view) .library-tile.is-chosen .library-box svg:first-child {
   display: none;
 }
-#library-view .library-tile.is-chosen .library-box svg:last-child {
+:is(#library-view, #bobine-view) .library-tile.is-chosen .library-box svg:last-child {
   display: block;
 }
-#library-view .library-tile.is-chosen::after {
+:is(#library-view, #bobine-view) .library-tile.is-chosen::after {
   box-shadow: inset 0 0 0 2px #ece6dd;
 }
-/* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes, in opaque glass: how
-   many are chosen, the actions each with its icon and its name, a × that lets go of all. Greyed: why under the
-   pointer. */
+/* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes: how many are chosen,
+   the actions each with its icon and its name, a × that lets go of all. Greyed: why under the pointer. (0.6.928, Léo le
+   14/12 : « un petit grain […] des petites couleurs blanches, exactement comme le menu quand on clique sur info […]
+   une prise audio ») The glass of the panel Infos of a sound (#original-dialog .media-panel): 22,22,21 at 90 % (over
+   the takes), an ivory filet at 10 %, and under its words its light (`.choice-light`, take-choice.mjs):
+   two glows of ivory and the grain of the room. The same in the Prises of the Studio (`.is-studio`, at the foot of the
+   window); its question of « Supprimer » too. */
 .library-bar {
   position: absolute;
   bottom: 28px;
@@ -10733,12 +10739,42 @@ body:not([data-view='library']) #library-thread {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #161615;
+  isolation: isolate;
+  background: rgba(22, 22, 21, 0.9);
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 20px 50px rgba(0, 0, 0, 0.6);
   white-space: nowrap;
   translate: -50% 0;
+}
+.library-bar.is-studio {
+  position: fixed;
+  z-index: 30;
+  pointer-events: auto;
+}
+body:not([data-view='studio']) > .library-bar.is-studio {
+  display: none;
+}
+.choice-light {
+  --panel-tint: rgba(238, 232, 222, 0.3);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.choice-glow.is-left {
+  top: -150%;
+  left: -6%;
+  width: 56%;
+  height: 400%;
+}
+.choice-glow.is-right {
+  right: -8%;
+  bottom: -190%;
+  width: 46%;
+  height: 360%;
+  opacity: 0.7;
 }
 .library-bar[hidden] {
   display: none;
@@ -10813,7 +10849,8 @@ body:not([data-view='library']) #library-thread {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #161615;
+  isolation: isolate;
+  background: rgba(22, 22, 21, 0.9);
   box-shadow:
     inset 0 0 0 1px rgba(238, 232, 222, 0.1),
     0 20px 50px rgba(0, 0, 0, 0.6);
@@ -11989,7 +12026,8 @@ body:not([data-view='library']) #library-thread {
 }
 :is(
     #original-dialog :is(.media-word, .media-mark, .take-card-infos),
-    #library-view :is(.library-pile, .library-number),
+    #library-view .library-pile,
+    :is(#library-view, #bobine-view) .library-number,
     :is(#library-view, #bobine-view) .library-marks > button
   )::after {
   content: '';
@@ -12007,8 +12045,9 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-edge:focus-visible .media-word::after,
 #original-dialog .media-mark:is(:hover, [aria-pressed='true'])::after,
 #original-dialog .take-card-infos:is(:hover, [aria-pressed='true'])::after,
-#library-view :is(.library-pile, .library-number):is(:hover, :focus-visible)::after,
-#library-view .library-tile.is-chosen .library-number::after,
+#library-view .library-pile:is(:hover, :focus-visible)::after,
+:is(#library-view, #bobine-view) button.library-number:is(:hover, :focus-visible)::after,
+:is(#library-view, #bobine-view) .library-tile.is-chosen .library-number::after,
 :is(#library-view, #bobine-view) .library-marks > button:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
@@ -12019,10 +12058,11 @@ body:not([data-view='library']) #library-thread {
 @media (prefers-reduced-motion: reduce) {
   :is(
       #original-dialog :is(.media-word, .media-mark, .take-card-infos),
-      #library-view :is(.library-pile, .library-number),
+      #library-view .library-pile,
+      :is(#library-view, #bobine-view) .library-number,
       :is(#library-view, #bobine-view) .library-marks > button
     )::after,
-  #library-view .library-box {
+  :is(#library-view, #bobine-view) .library-box {
     transition: none;
   }
 }
@@ -12211,7 +12251,8 @@ body:not([data-view='library']) #library-thread {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#original-dialog .media-panel-glow {
+#original-dialog .media-panel-glow,
+.choice-glow {
   position: absolute;
   z-index: -1;
   background-color: var(--panel-tint, rgba(238, 232, 222, 0));
@@ -12238,6 +12279,7 @@ body:not([data-view='library']) #library-thread {
 /* (0.6.919, son retour du 14/12) Le grain, moitié moins fort (il était « comme une bombe de peinture »), le même sur le
    fond de la carte (.take-card-light::after) : la tuile de la pièce, à la moitié de son opacité. */
 #original-dialog .media-panel-grain,
+.choice-grain,
 .take-card-light::after {
   position: absolute;
   inset: -8px;
@@ -19328,10 +19370,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-take .library-pick > :is(img, video) {
   transition: opacity 160ms ease;
 }
-/* Son numéro est une étiquette (on ne choisit pas de prises ici) : un clic dessus ouvre la prise, comme son image. */
-#bobine-view .montage-take .library-number {
-  cursor: pointer;
-}
 #bobine-view .montage-take-blank {
   position: absolute;
   inset: 0;
@@ -19378,6 +19416,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take:hover > .library-pick::after {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.42);
 }
+/* (0.6.928) A take chosen (its number, as in the Archives): the ivory filet of 2 px on its picture. */
+#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take.is-chosen > .library-pick::after {
+  box-shadow: inset 0 0 0 2px #ece6dd;
+}
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-number {
   position: static;
   grid-area: 1 / 2;
@@ -19404,8 +19446,12 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 48px;
   padding: 8px 10px;
 }
+/* (0.6.928, « faut que ça soit pareil ») A sound says its kind as on its tile, by its label (its pictogram, its length),
+   beside its marks. */
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take .library-type {
-  display: none;
+  align-self: center;
+  max-width: none;
+  margin: 0 6px 0 0;
 }
 #bobine-view .montage-none {
   font: 400 12px/1.4 var(--font-ui);
@@ -28770,8 +28816,7 @@ body *:not(.room, .room *) {
 
 /* ───────── Menus et fenêtres : opaques, de la couleur de menu de la salle (plus de verre, plus de violet en dur). ───────── */
 .glass-menu,
-#settings,
-.workspace #library-bar {
+#settings {
   background: var(--room-menu);
 }
 /* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. */

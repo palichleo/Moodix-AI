@@ -15,6 +15,35 @@
  * the canvas is enlarged by the browser, smoothly, and the tiling of blue noise of the room goes over it (moodix.css).
  */
 
+/**
+ * (Sound, object) The glow of ivory of the window of a take: white, its alpha exp(−3·r²)·(1−r²)² dithered by one
+ * level, made once, as the url of a mask for CSS (--glow-mask). (0.6.928) The glass of the choice of takes has it too
+ * (take-choice.mjs). '' without a canvas.
+ */
+let glowUrl = '';
+export function glowMask(node) {
+  if (glowUrl) return glowUrl;
+  const canvas = node('canvas'),
+    side = 512,
+    context = canvas.getContext?.('2d');
+  if (!context?.createImageData) return '';
+  canvas.width = canvas.height = side;
+  const data = context.createImageData(side, side);
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      const dx = (x + 0.5) / (side / 2) - 1,
+        dy = (y + 0.5) / (side / 2) - 1,
+        r2 = dx * dx + dy * dy,
+        alpha = r2 >= 1 ? 0 : Math.exp(-3 * r2) * (1 - r2) ** 2,
+        at = (y * side + x) * 4;
+      data.data[at] = data.data[at + 1] = data.data[at + 2] = 255;
+      data.data[at + 3] = Math.max(0, Math.min(255, Math.round(alpha * 255 + Math.random() + Math.random() - 1)));
+    }
+  context.putImageData(data, 0, 0);
+  glowUrl = `url("${canvas.toDataURL('image/png')}")`;
+  return glowUrl;
+}
+
 /** Texels of the side of the light: the square of 130 % of the scene (936 px), about 7.8 px each. */
 export const LIGHT_SIDE = 120;
 const SCENE = 720,

@@ -6433,6 +6433,9 @@ const libraryUI = setupLibrary({
   notice,
   // (0.6.154) A bobine of the Archives: opened again in the Bobine.
   openBobine: ({ project, id }) => void openBobine(project, id),
+  // (0.6.928, Léo le 14/12) A right click on a take: the menu of the Studio, its actions in the Studio of its
+  // conversation (inStudioOf).
+  takeMenu: (record, anchor, focus, hooks) => studioUI.takeMenu(record, anchor, focus, { ...hooks, act: run => inStudioOf(record, run) }),
   // (0.6.623) « Mettre dans une bobine »: the takes chosen at the end of the bobine of their project.
   toBobine: records => void bobineFromArchives(records),
   castOf: record => castOfTake(record),
@@ -6538,12 +6541,20 @@ function actInStudio(record, action) {
  */
 function turnInStudio(record, index) {
   if (index > 0 && record.outputIndex !== index) record = { ...record, outputIndex: index };
+  inStudioOf(record, () => studioUI.turn(record));
+}
+/**
+ * `run` in the Studio of the conversation of `record`, on screen: its conversation opened first when it is another
+ * one, refused with why while the Studio makes a take. (0.6.928) Also the actions of the menu of a take asked from the
+ * Archives (a right click there).
+ */
+function inStudioOf(record, run) {
   const busy = studioUI.finishBlocked?.();
   if (busy) return void notice(busy);
   const go = () =>
     closeChat()
       .then(() => revealStudio())
-      .then(() => studioUI.turn(record));
+      .then(() => run());
   if (!record.conversationId || record.conversationId === state.conversationId) return void go();
   requestSettingsClose(async () => {
     await loadConversation(record.conversationId);

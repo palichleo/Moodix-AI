@@ -2112,6 +2112,25 @@ test('the menu of a take of the Prises: the actions of the Sortie; (0.6.920) « 
     // (0.6.690, maquette « Distribution », D4) En tête : « En faire un personnage », « En faire un lieu ».
     assert.deepEqual(words.words(), ['En faire un personnage', 'En faire un lieu', 'Animer', 'Changer d’angle', 'Modifier', 'Ouvrir', 'Supprimer']);
     assert.equal(words.entry('Changer d’angle').attributes['aria-disabled'], 'true');
+    // (0.6.928, Léo le 14/12) The same menu from the Archives (a right click there, app.js): an action of the Studio runs
+    // through `act` (the Studio of the conversation of the take brought on screen first); « Ouvrir » opens it at once;
+    // « Supprimer » tells `gone` once the take went.
+    const ran = [],
+      went = [],
+      hooks = { act: run => (ran.push('act'), run()), gone: record => went.push(record.id) },
+      entryOf = word => globalThis.document.body.find('studio-take-menu').at(-1).find('glass-menu-item').find(entry => entry.children[0]?.textContent === word),
+      anchor = priseOf(page, 'p1');
+    mode('image');
+    page.studio.takeMenu(runs.find(run => run.id === 'p1'), anchor, anchor, hooks);
+    entryOf('Animer').onclick();
+    assert.deepEqual([ran, start()], [['act'], '/p1.png']);
+    page.studio.takeMenu(runs.find(run => run.id === 'p1'), anchor, anchor, hooks);
+    entryOf('Ouvrir').onclick();
+    assert.deepEqual([ran, opened.at(-1)], [['act'], 'p1']);
+    page.studio.takeMenu(runs.find(run => run.id === 'p1'), anchor, anchor, hooks);
+    entryOf('Supprimer').onclick();
+    for (let n = 0; n < 20 && !went.length; n++) await settle();
+    assert.deepEqual([ran, went], [['act'], ['p1']]);
   } finally {
     restore();
   }

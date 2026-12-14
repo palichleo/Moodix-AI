@@ -1204,6 +1204,9 @@ export function setupStudio({
     openTake: record => viewOutput(record, record.outputIndex ?? 0),
     takeMenu: (record, anchor, focus) => takeMenu(record, anchor, focus),
     castMenu: (member, anchor) => castMenu(member, anchor),
+    // (0.6.928) « Supprimer » of the takes chosen in the Prises: the Studio's deletion, as for the Archives.
+    removeAll: records => removeAll(records),
+    deleteHeld: () => (working ? 'Attendez la fin de la génération en cours pour supprimer.' : ''),
     // (0.6.820, his feedback of 05/12: « ça devrait nous ramener sur la bobine ») The time of the bobine aimed at (its
     // ruler, its marker, the void of a track, Origine, Fin, the space bar): the bobine back on the screen, at once.
     aimed: () => {
@@ -8370,7 +8373,14 @@ export function setupStudio({
     const found = distribution.memberOfTake(record);
     return found ? { kind: found.member.kind, name: found.member.name, role: found.role } : null;
   }
-  function takeMenu(record, anchor, focus = anchor) {
+  /**
+   * The menu of a take of the Prises (a right click, the menu key, a long press): « En faire un personnage » and « En
+   * faire un lieu » of an image, the actions of the Studio, « Ouvrir », « Supprimer ». (0.6.928, Léo le 14/12 : « il
+   * faut que ce soit homogène ») The same menu from the Archives (app.js): `act(run)` runs an action of the Studio where
+   * it belongs (the Studio of the conversation of the take, brought on screen first); `gone(record)` is told once
+   * « Supprimer » took it away.
+   */
+  function takeMenu(record, anchor, focus = anchor, { act = run => run(), gone = () => {} } = {}) {
     const take = record.outputs?.[0]?.take,
       entries = [];
     // (0.6.690, maquette « Distribution », D4) Une image : « En faire un personnage », « En faire un lieu », en tête.
@@ -8386,7 +8396,14 @@ export function setupStudio({
           run: () => castInWindow(record, record.outputIndex ?? 0, kind),
         });
     // (0.6.841) Its tile is no button any more: the focus goes back to the button of its picture (`focus`).
-    glassMenu(anchor, focus, 'Actions · ' + (Number.isInteger(take) ? 'Prise ' + take : 'Création'), [...entries, ...actionsOf(record)]);
+    const actions = actionsOf(record).map(entry =>
+      entry.id === 'delete'
+        ? { ...entry, run: () => void remove(record).then(went => went && gone(record)) }
+        : entry.id === 'details'
+          ? entry
+          : { ...entry, run: () => act(entry.run) },
+    );
+    glassMenu(anchor, focus, 'Actions · ' + (Number.isInteger(take) ? 'Prise ' + take : 'Création'), [...entries, ...actions]);
   }
   /**
    * (0.6.920, son retour du 14/12) The menu of a character or of a place without an image in the project (its tile in the
@@ -12368,6 +12385,8 @@ export function setupStudio({
     remove,
     /** (0.6.623) Several takes at once (the choice of the Archives): those that went. */
     removeAll,
+    /** (0.6.928) The menu of a take of the Prises, against `anchor`: a right click on a take of the Archives opens it. */
+    takeMenu: (record, anchor, focus, hooks) => takeMenu(record, anchor, focus, hooks),
     /** (0.6.148) The Bobine, a page of its own (public/montage.mjs): its takes are made by the Studio. */
     bobine: () => montage,
     /** (0.6.148) A take of the bobine is being made: the bobine shows it, no miniature is needed. */

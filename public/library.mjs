@@ -32,6 +32,7 @@
  * several chosen narrow it to them; (0.6.871) three dots under them open them all, with a search, beside the panel.
  */
 import { deleteQuestion } from './take-delete.mjs';
+import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
 import { healThumbnail, missingThumbnail, pictureLook, sendColors, tintOf } from './thumbnails.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
@@ -438,6 +439,9 @@ export function setupLibrary({
   // (0.6.623) `toBobine(records)`: takes chosen, at the end of the bobine of their project (« Mettre dans une
   // bobine »).
   toBobine = null,
+  // (0.6.928, Léo le 14/12 : « il faut que ce soit homogène ») The menu of a take, as in the Prises of the Studio, at a
+  // right click on its tile: `takeMenu(record, tile, pick, { gone })`, `gone(record)` once « Supprimer » took it away.
+  takeMenu = null,
   // (0.6.907) What an image is in the Distribution of its project: `castOf(record)` gives « character », « place »,
   // « sheet » or ''. Its tile wears it as in the Prises of the Studio; `castChanged()` paints the tiles again.
   castOf = null,
@@ -478,7 +482,7 @@ export function setupLibrary({
   let row = rowOf(recall(ZOOM_KEY));
   const search = $('library-search');
   search.oninput = () => {
-    unaskAll();
+    choice.unask();
     paintGrid();
   };
   search.onkeydown = event => {
@@ -1070,6 +1074,14 @@ export function setupLibrary({
     });
     card.addEventListener?.('focusin', () => opinionsOf(kept));
     card.addEventListener?.('pointerleave', () => unhover(kept));
+    // (0.6.928) A right click, or the menu key: the menu of the take of the Studio (its actions, « Ouvrir »,
+    // « Supprimer »), not the browser's.
+    card.oncontextmenu = event => {
+      if (!takeMenu) return;
+      event.preventDefault?.();
+      hideFiche();
+      takeMenu(kept.record, card, pick, { gone: () => void refresh() });
+    };
     pick.addEventListener?.('focus', () => pick.matches?.(':focus-visible') && hover(kept));
     pick.addEventListener?.('blur', () => unhover(kept));
     owners.set(card, kept);
@@ -2034,117 +2046,49 @@ export function setupLibrary({
   });
 
   // (0.6.623) ---------------------------------------------------------------- the bar of the choice
-  // At the foot of the page, in its middle, in opaque glass: « 4 prises choisies », Télécharger · Mettre dans une
-  // bobine · Favoris · Je n’aime pas · Supprimer, each its icon and its name, then a × that lets go of all. What
-  // cannot be done is greyed, why under the pointer.
-  const bar = $('library-bar'),
-    barCount = node('span', 'library-bar-count'),
-    acts = {};
-  {
-    const act = (id, glyph, words, run) => {
-      const button = node('button', 'library-act');
-      button.type = 'button';
-      button.append(icon(glyph), node('span', '', words));
-      button.onclick = () => {
-        if (button.getAttribute('aria-disabled') === 'true') return void notice(button.dataset.tip || words);
-        run();
-      };
-      return (acts[id] = button);
-    };
-    const rule = () => {
-      const line = node('span', 'library-bar-rule');
-      line.setAttribute('aria-hidden', 'true');
-      return line;
-    };
-    const close = node('button', 'library-act is-close');
-    close.type = 'button';
-    close.append(icon('close'));
-    close.setAttribute('aria-label', 'Tout désélectionner');
-    close.dataset.tip = 'Tout désélectionner (Échap)';
-    close.onclick = () => letGo();
-    bar.setAttribute('role', 'toolbar');
-    bar.setAttribute('aria-label', 'Prises choisies');
-    barCount.setAttribute('role', 'status');
-    bar.append(
-      barCount,
-      rule(),
-      act('download', 'download', 'Télécharger', () => void download(chosenRecords())),
-      act('bobine', 'reel', 'Mettre dans une bobine', () => void toBobine?.(chosenRecords())),
-      act('favorite', 'star', 'Favoris', () => void markAll('favorite')),
-      act('dislike', 'dislike', 'Je n’aime pas', () => void markAll('dislike')),
-      act('remove', 'trash', 'Supprimer', () => askRemove()),
-      rule(),
-      close,
-    );
-    bar.hidden = true;
-  }
-  /** Greyed with why (a reason under the pointer, still reached by the keys), or not. */
-  function held(button, why) {
-    button.setAttribute('aria-disabled', String(Boolean(why)));
-    if (why) button.dataset.tip = why;
-    else delete button.dataset.tip;
-  }
+  // At the foot of the page, in its middle: « 4 prises choisies », its acts, a × that lets go of all; what cannot be
+  // done is greyed, why under the pointer. (0.6.928) One piece with the Prises of the Studio (take-choice.mjs).
+  const choice = choiceBar({
+    node,
+    icon,
+    notice,
+    element: $('library-bar'),
+    letGo: () => letGo(),
+    run: id => {
+      const records = chosenRecords();
+      if (id === 'download') return void downloadTakes(records, { api, node, notice, outputOf });
+      if (id === 'bobine') return void toBobine?.(records);
+      if (id === 'remove') return askRemove();
+      void markAll(id);
+    },
+  });
   function paintBar() {
     const records = chosenRecords();
-    bar.hidden = !records.length;
-    if (!records.length) return unaskAll();
-    barCount.textContent = records.length + (records.length > 1 ? ' prises choisies' : ' prise choisie');
-    const files = records.some(record => outputOf(record).originalUrl);
-    held(acts.download, files ? '' : 'Ces prises n’ont pas leur fichier ici.');
+    if (!records.length) return choice.paint(0);
     const places = new Set(records.map(record => record.projectId || 'inbox'));
-    held(
-      acts.bobine,
-      !toBobine
-        ? 'Les bobines ne sont pas disponibles ici.'
-        : places.size > 1
-          ? 'Choisissez des prises d’un seul projet.'
-          : records.every(record => mediaOf(record) === 'object')
-            ? 'Un objet 3D ne va pas sur une bobine.'
-            : '',
-    );
-    acts.favorite.setAttribute('aria-pressed', String(records.every(record => outputOf(record).favorite === true)));
-    acts.dislike.setAttribute('aria-pressed', String(records.every(record => outputOf(record).opinion === 'dislike')));
-    held(acts.remove, busy() || '');
+    choice.paint(records.length, {
+      why: {
+        download: records.some(record => outputOf(record).originalUrl) ? '' : 'Ces prises n’ont pas leur fichier ici.',
+        bobine: !toBobine
+          ? 'Les bobines ne sont pas disponibles ici.'
+          : places.size > 1
+            ? 'Choisissez des prises d’un seul projet.'
+            : records.every(record => mediaOf(record) === 'object')
+              ? 'Un objet 3D ne va pas sur une bobine.'
+              : '',
+        remove: busy() || '',
+      },
+      pressed: choicePressed(records.map(outputOf)),
+    });
   }
   /**
-   * « Télécharger »: one take, its file; several, one ZIP of their files made by the server (POST /api/takes/zip), with
-   * the browser's own download in both cases.
-   */
-  async function download(records) {
-    const files = records.filter(record => outputOf(record).originalUrl);
-    if (!files.length) return;
-    try {
-      if (files.length === 1) {
-        const output = outputOf(files[0]);
-        return save(output.originalUrl, output.source?.filename ?? '');
-      }
-      const asked = files.map(record => ({
-          conversationId: record.conversationId,
-          id: record.id,
-          index: record.outputIndex ?? 0,
-        })),
-        { url, name } = await (await api('takes/zip', { takes: asked })).json();
-      save(url, name);
-    } catch (error) {
-      notice(error.message);
-    }
-  }
-  function save(url, name) {
-    const link = node('a');
-    link.href = url;
-    link.download = name;
-    link.click?.();
-  }
-  /**
-   * « Favoris » and « Je n'aime pas » on the takes chosen: set on all of them, or taken from all of them when they all
-   * have it already; kept with each take as the star of a tile is. A refusal is said, the sheet read again.
+   * « Favoris », (0.6.928) « J'aime » and « Je n'aime pas » on the takes chosen: set on all of them, or taken from all
+   * of them when they all have it already (choiceChange); kept with each take as the marks of a tile are. A refusal
+   * is said, the sheet read again.
    */
   async function markAll(kind) {
     const records = chosenRecords(),
-      all = records.every(record =>
-        kind === 'favorite' ? outputOf(record).favorite === true : outputOf(record).opinion === 'dislike',
-      ),
-      change = kind === 'favorite' ? { favorite: !all } : { opinion: all ? null : 'dislike' };
+      change = choiceChange(records.map(outputOf), kind);
     // (0.6.841) Said to the other places that show these takes (the Prises of the Studio); drawn here once for all.
     own = true;
     for (const record of records) {
@@ -2171,37 +2115,30 @@ export function setupLibrary({
     }
   }
   /** « Supprimer »: asked above the bar first, how many takes go, the bobines that use them; ✕ or Échap keep them. */
-  let askingAll = null;
   function askRemove() {
     const records = chosenRecords(),
       why = busy();
     if (!records.length) return;
     if (why) return void notice(why);
-    unaskAll();
-    const montages = [...new Set(records.flatMap(record => outputOf(record).montages ?? []))],
-      question = deleteQuestion({
+    const montages = [...new Set(records.flatMap(record => outputOf(record).montages ?? []))];
+    choice.ask(
+      deleteQuestion({
         node,
         icon,
         record: { outputs: records.map(record => outputOf(record)), montages },
         media: mediaOf(records[0]),
         many: records.length > 1,
         onKeep: () => {
-          unaskAll();
-          acts.remove.focus?.();
+          choice.unask();
+          choice.acts.remove.focus?.();
         },
         onDelete: () => void eraseAll(records),
-      });
-    askingAll = question;
-    bar.append(question);
-    question.querySelector?.('.studio-confirm-no')?.focus?.();
-  }
-  function unaskAll() {
-    askingAll?.remove?.();
-    askingAll = null;
+      }),
+    );
   }
   /** The takes chosen leave their conversations (the Studio's own deletion); the take after them has the focus. */
   async function eraseAll(records) {
-    unaskAll();
+    choice.unask();
     const keys = shownKeys(),
       at = Math.min(...records.map(record => keys.indexOf(keyOf(record))).filter(index => index >= 0));
     const gone = removeAll ? await removeAll(records) : await removeEach(records);
@@ -2391,7 +2328,7 @@ export function setupLibrary({
    * on takes that come back.
    */
   function changed() {
-    unaskAll();
+    choice.unask();
     const box = scroller();
     if (box) box.scrollTop = 0;
     render({ keep: false });
@@ -2443,7 +2380,7 @@ export function setupLibrary({
   return {
     /** Reopen the current selection, or start a fresh view of an explicitly requested project. */
     async show({ project } = {}) {
-      unaskAll();
+      choice.unask();
       if (project !== undefined) {
         // (0.6.830) AVIS stays as it was left: it is remembered, the other sections are not.
         for (const id of SECTION_IDS) if (id !== 'opinions') filter[id] = null;

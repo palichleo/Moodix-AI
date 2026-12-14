@@ -33,7 +33,7 @@ import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { markdownToHtml } from './markdown.mjs';
-import { CARD_LIGHT, cardLightPixels, channelsOf, lightTint, paintLight } from './media-light.mjs';
+import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, lightTint, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
@@ -381,7 +381,7 @@ export function setupMediaWindow({
   function panelTint(entry, media) {
     const panel = $('media-panel'),
       put = tint => panel.style?.setProperty?.('--panel-tint', tint);
-    panel.style?.setProperty?.('--glow-mask', glowMask());
+    panel.style?.setProperty?.('--glow-mask', glowMask(node));
     if (media === 'audio' || media === 'object') return put(IVORY_GLOW);
     if (cardLights.get(entry.key)) return put(lightTint(cardLights.get(entry.key)));
     put('rgba(238, 232, 222, 0)');
@@ -527,7 +527,7 @@ export function setupMediaWindow({
         glow = node('span', 'take-card-glow');
         parts.media.before(glow);
       }
-      glow.style?.setProperty?.('--glow-mask', glowMask());
+      glow.style?.setProperty?.('--glow-mask', glowMask(node));
     } else glow?.remove?.();
   }
   /** The wave of a sound in its card (one path, the bars of its loudness once read; even bars until then). */
@@ -611,30 +611,6 @@ export function setupMediaWindow({
     }
     const here = scene.lay(slots, { by, instant, zoom });
     if (here && $('media-zone').parentNode !== here.media) here.media.append($('media-zone'));
-  }
-  /** (Sound, object) The glow of ivory: white, its alpha exp(−3·r²)·(1−r²)² dithered by one level, made once. */
-  let glowUrl = '';
-  function glowMask() {
-    if (glowUrl) return glowUrl;
-    const canvas = node('canvas'),
-      side = 512,
-      context = canvas.getContext?.('2d');
-    if (!context) return '';
-    canvas.width = canvas.height = side;
-    const data = context.createImageData(side, side);
-    for (let y = 0; y < side; y++)
-      for (let x = 0; x < side; x++) {
-        const dx = (x + 0.5) / (side / 2) - 1,
-          dy = (y + 0.5) / (side / 2) - 1,
-          r2 = dx * dx + dy * dy,
-          alpha = r2 >= 1 ? 0 : Math.exp(-3 * r2) * (1 - r2) ** 2,
-          at = (y * side + x) * 4;
-        data.data[at] = data.data[at + 1] = data.data[at + 2] = 255;
-        data.data[at + 3] = Math.max(0, Math.min(255, Math.round(alpha * 255 + Math.random() + Math.random() - 1)));
-      }
-    context.putImageData(data, 0, 0);
-    glowUrl = `url("${canvas.toDataURL('image/png')}")`;
-    return glowUrl;
   }
   /** An element of SVG with its attributes; a mark of the page where none is drawn. */
   function svgOf(tag, attributes) {

@@ -2241,7 +2241,38 @@ test('(0.6.623) choosing takes: their number, Ctrl + clic, Maj + clic, the box a
   assert.equal(grid.children.some(item => item.className === 'library-fiche'), false);
 });
 
-test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Favoris, Je n’aime pas, Supprimer, ×', async () => {
+test('(0.6.928) a right click on a take: the menu of the take of the Studio, the sheet read again once it is deleted', async () => {
+  // (Léo le 14/12 : « dans Archive, quand on clique droit sur quelque chose, ça nous propose juste un truc de base […]
+  // Il faut que ce soit homogène ».)
+  const asked = [],
+    read = [];
+  const f = fixture({
+    api: async route => (route.startsWith('library') && read.push(route), Response.json({ runs: RUNS })),
+    takeMenu: (record, tile, pick, hooks) => asked.push([record.id, tile.className, pick.className, hooks]),
+  });
+  await f.library.show();
+  const tile = card(f, 'r1');
+  let prevented = 0;
+  tile.oncontextmenu({ preventDefault: () => prevented++ });
+  assert.deepEqual(
+    asked.map(([id, tile, pick]) => [id, tile, pick]),
+    [['r1', tile.className, 'library-pick']],
+  );
+  assert.equal(prevented, 1);
+  // « Supprimer » there: the sheet read again.
+  const before = read.length;
+  asked[0][3].gone();
+  for (let n = 0; n < 20 && read.length === before; n++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(read.length > before, 'read again');
+  // Without the menu of the Studio (another page): the browser's own.
+  const bare = fixture({ runs: RUNS });
+  await bare.library.show();
+  let left = 0;
+  card(bare, 'r1').oncontextmenu({ preventDefault: () => left++ });
+  assert.equal(left, 0);
+});
+
+test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Favoris, (0.6.928) J’aime, Je n’aime pas, Supprimer, ×', async () => {
   const list = [
       { ...RUNS[0], provider: 'native', outputs: [output('c1', 'r1', { take: 12, montages: ['Le pêcheur'] })] },
       { ...RUNS[1], provider: 'native', outputs: [output('c2', 'r2', { take: 3 })] },
@@ -2279,15 +2310,17 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
     act = name => bar.children.find(item => item.className?.startsWith('library-act') && item.children[1]?.textContent === name),
     tip = name => [act(name).attributes['aria-disabled'], act(name).dataset.tip];
   number('r1').onclick({});
-  // Its words, each action with its icon and its name, then × that lets all go.
+  // Its words, each action with its icon and its name, then × that lets all go; (0.6.928) under them, its light (the
+  // glass of the panel Infos of a sound: take-choice.mjs).
   assert.deepEqual(
-    bar.children.map(item => item.className === 'library-act is-close' ? item.attributes['aria-label'] : item.children[1]?.textContent ?? item.textContent),
-    ['1 prise choisie', '', 'Télécharger', 'Mettre dans une bobine', 'Favoris', 'Je n’aime pas', 'Supprimer', '', 'Tout désélectionner'],
+    bar.children.map(item => item.className === 'library-act is-close' ? item.attributes['aria-label'] : item.className === 'choice-light' ? 'lumière' : item.children[1]?.textContent ?? item.textContent),
+    ['lumière', '1 prise choisie', '', 'Télécharger', 'Mettre dans une bobine', 'Favoris', 'J’aime', 'Je n’aime pas', 'Supprimer', '', 'Tout désélectionner'],
   );
+  assert.deepEqual(bar.children[0].children.map(item => item.className), ['choice-glow is-left', 'choice-glow is-right', 'choice-grain']);
   assert.deepEqual([bar.attributes.role, bar.attributes['aria-label']], ['toolbar', 'Prises choisies']);
   assert.deepEqual(
-    ['download', 'reel', 'star', 'dislike', 'trash'].map((name, at) => act(['Télécharger', 'Mettre dans une bobine', 'Favoris', 'Je n’aime pas', 'Supprimer'][at]).children[0].className),
-    ['icon-download', 'icon-reel', 'icon-star', 'icon-dislike', 'icon-trash'],
+    ['Télécharger', 'Mettre dans une bobine', 'Favoris', 'J’aime', 'Je n’aime pas', 'Supprimer'].map(name => act(name).children[0].className),
+    ['icon-download', 'icon-reel', 'icon-star', 'icon-like', 'icon-dislike', 'icon-trash'],
   );
   // One take: its file, downloaded by the browser.
   act('Télécharger').onclick();
@@ -2324,9 +2357,17 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   act('Favoris').onclick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(act('Favoris').attributes['aria-pressed'], 'false');
+  // (0.6.928) « J'aime » as « Je n'aime pas »: one opinion at most, on all of them.
+  act('J’aime').onclick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.deepEqual(
+    [calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), act('J’aime').attributes['aria-pressed']],
+    [['like', 'like'], 'true'],
+  );
   act('Je n’aime pas').onclick();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.deepEqual(calls.filter(call => call[0] === 'gallery/mark').slice(-2).map(call => call[1].opinion), ['dislike', 'dislike']);
+  assert.deepEqual([act('J’aime'), act('Je n’aime pas')].map(button => button.attributes['aria-pressed']), ['false', 'true']);
   // (0.6.896) No line of AVIS chosen: they stay in the sheet, paler, and in the choice. « Favoris » chosen (none is
   // one any more): out of the sheet, so out of the choice; let go, they are back.
   assert.deepEqual([tiles(f.$('library-grid')), bar.hidden], [['r1', 'r2', 'r4'], false]);
@@ -2341,7 +2382,8 @@ test('(0.6.623) the bar of the choice: Télécharger, Mettre dans une bobine, Fa
   act('Supprimer').onclick();
   const asked = () => bar.children.find(item => item.className === 'studio-item-confirm');
   assert.deepEqual(
-    asked().children.slice(0, 2).map(item => item.textContent),
+    // (0.6.928) Its words over the light of the glass of the bar.
+    asked().children.slice(1, 3).map(item => item.textContent),
     ['Supprimer ces 2 prises ?', 'Dans la bobine « Le pêcheur »'],
   );
   find(asked(), 'studio-confirm-no').onclick();

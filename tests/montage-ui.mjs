@@ -122,7 +122,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
+function setup({ removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -224,6 +224,9 @@ function setup({ stored = [], fail = {}, extra = [], busyWith = null, followed =
     ...(arrange ? { arrange } : {}),
     ...(dragImage ? { dragImage } : {}),
     ...(light ? { light } : {}),
+    // (0.6.928) The Studio's deletion of the takes chosen, and why it cannot be done now.
+    ...(removeAll ? { removeAll } : {}),
+    ...(deleteHeld ? { deleteHeld } : {}),
     // (0.6.459) What reads the film of a take: none by default (the takes of the tests have no address of a film).
     ...(takeFilm ? { takeFilm } : {}),
     // (0.6.464) What reads the models that make videos again (the tools of the Studio).
@@ -3208,11 +3211,76 @@ test('a click on a take of « Prises » opens it once the time of a double click
   tile().ondragend();
   await f.later();
   assert.deepEqual(opened(), [id(1), id(1)]);
-  // Its number opens it as its picture does; nothing of this showed it on the screen of the page.
+  // (0.6.928, Léo le 14/12) Its number chooses it, as in the Archives: nothing opened, nothing on the screen of the
+  // page; while one is chosen, a click on a picture lets it go (or chooses it) instead of opening it.
   find(tile(), 'library-number')[0].onclick({ detail: 0 });
-  assert.deepEqual([opened().length, onScreen()], [3, 0]);
+  assert.deepEqual([opened().length, onScreen(), tile().className.includes('is-chosen')], [2, 0, true]);
+  picture().onclick({ detail: 1 });
+  await f.later();
+  assert.deepEqual([opened().length, tile().className.includes('is-chosen')], [2, false]);
   // Its picture and the tile are both carried: the picture is a button of its own in it.
   assert.deepEqual([tile().draggable, picture().draggable], [true, true]);
+});
+
+test('(0.6.928) takes of « Prises » chosen by their number, as in the Archives: the same bar at the foot of the page', async () => {
+  // (Léo le 14/12 : « quand on clique sur un numéro de prise, ça agisse exactement comme dans Archive […] Ça doit proposer,
+  // télécharger, mettre dans une bobine, favoris, j'aime, je n'aime pas et supprimer ».)
+  const removed = [];
+  let held = '';
+  const f = await setup({
+    removeAll: async records => (removed.push(records.map(record => record.id)), records),
+    deleteHeld: () => held,
+  }).open();
+  const tiles = () => f.get('montage-take'),
+    number = n => find(tiles()[n], 'library-number')[0],
+    bar = () => f.get('library-bar')[0],
+    act = words => find(bar(), 'library-act').find(button => button.children[1]?.textContent === words),
+    marks = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => [call.body.id, call.body.favorite ?? call.body.opinion]);
+  // Its number a button, its case before it (moodix.css shows it under the pointer, the keyboard, or a choice).
+  assert.deepEqual(
+    [number(0).tagName, number(0).attributes['aria-label'], find(number(0), 'library-box')[0].children.map(item => item.className)],
+    ['BUTTON', 'Choisir la prise 1', ['icon-case', 'icon-case-on']],
+  );
+  assert.deepEqual([bar().className, bar().hidden], ['library-bar is-studio', true]);
+  number(0).onclick({});
+  assert.deepEqual(
+    [bar().hidden, find(bar(), 'library-bar-count')[0].textContent, f.get('montage-grid')[0].className.includes('is-choosing')],
+    [false, '1 prise choisie', true],
+  );
+  assert.deepEqual(
+    find(bar(), 'library-act').map(button => button.children[1]?.textContent ?? button.attributes['aria-label']),
+    ['Télécharger', 'Mettre dans une bobine', 'Favoris', 'J’aime', 'Je n’aime pas', 'Supprimer', 'Tout désélectionner'],
+  );
+  // Maj + clic: every take from the last chosen, in the order of the Prises; Ctrl + clic on a picture: one more or one less.
+  number(2).onclick({ shiftKey: true });
+  assert.deepEqual(tiles().map(tile => tile.className.includes('is-chosen')), [true, true, true, false]);
+  find(tiles()[1], 'library-pick')[0].onclick({ ctrlKey: true, detail: 1 });
+  assert.deepEqual(tiles().map(tile => tile.className.includes('is-chosen')), [true, false, true, false]);
+  // Favoris, then J'aime: on all of them, kept with each take as on its tile.
+  act('Favoris').onclick();
+  act('J’aime').onclick();
+  await settle();
+  assert.deepEqual(marks(), [[id(1), true], [id(3), true], [id(1), 'like'], [id(3), 'like']]);
+  assert.deepEqual([act('Favoris'), act('J’aime'), act('Je n’aime pas')].map(button => button.attributes['aria-pressed']), ['true', 'true', 'false']);
+  // Supprimer: greyed while a take is made, why under the pointer; else asked above the bar first.
+  held = 'Attendez la fin de la génération en cours pour supprimer.';
+  number(0).onclick({});
+  number(0).onclick({});
+  assert.deepEqual([act('Supprimer').attributes['aria-disabled'], act('Supprimer').dataset.tip], ['true', held]);
+  held = '';
+  number(0).onclick({});
+  number(0).onclick({});
+  act('Supprimer').onclick();
+  const asked = find(bar(), 'studio-item-confirm')[0];
+  assert.ok(asked, 'asked above the bar');
+  assert.equal(asked.children[0].className, 'choice-light');
+  find(asked, 'studio-confirm-yes')[0].onclick();
+  await settle();
+  assert.deepEqual(removed, [[id(1), id(3)]]);
+  // ×: every take let go, the bar gone.
+  number(0).onclick({});
+  find(bar(), 'library-act').at(-1).onclick();
+  assert.deepEqual([bar().hidden, tiles().some(tile => tile.className.includes('is-chosen'))], [true, false]);
 });
 
 test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by the same route, heard from elsewhere', async () => {
@@ -4724,18 +4792,18 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
       [['library-pick', 'library-shade', 'library-number', 'library-sound', 'library-foot'], []],
     ],
   );
-  // Its number alone, as there (« 1 », not « Prise 1 »): whole in its bubble when a narrow tile cuts it.
+  // Its number alone, as there (« 1 », not « Prise 1 »): (0.6.928) a button that chooses the take, as in the Archives,
+  // what it does in its bubble.
   assert.deepEqual(
     tiles.map(tile => [find(tile, 'library-number-text')[0].textContent, find(tile, 'library-number')[0].dataset.tip]),
     [
-      ['1', 'Prise 1'],
-      ['2', 'Prise 2'],
-      ['3', 'Prise 3'],
-      ['4', 'Prise 4'],
+      ['1', 'Choisir la prise 1'],
+      ['2', 'Choisir la prise 2'],
+      ['3', 'Choisir la prise 3'],
+      ['4', 'Choisir la prise 4'],
     ],
   );
-  // Its number is a label here (no take is chosen by it, as in the Archives): no box to tick.
-  assert.deepEqual([find(tiles[0], 'library-number')[0].tagName, f.get('library-box').length], ['SPAN', 0]);
+  assert.deepEqual([find(tiles[0], 'library-number')[0].tagName, f.get('library-box').length], ['BUTTON', 4]);
   const [sound] = find(tiles[3], 'library-sound');
   assert.deepEqual(
     [sound.children.map(child => child.className), find(sound, 'library-wave')[0].children.length],

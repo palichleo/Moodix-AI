@@ -1996,6 +1996,39 @@ try {
     const sortie = `#bobine-view .montage-take[data-kind="object"]`;
     await run('Studio : un objet 3D dans les Prises, son image et son pictogramme', () => click('#studio-open'), () =>
       js(small(sortie, '.library-number .library-kind use[href="#i-pl-3d"]')), { within: 5000 });
+    // (0.6.928, Léo le 14/12 : « quand on clique sur un numéro de prise, ça agisse exactement comme dans Archive ») A take
+    // of the Prises chosen by its number: the bar of the Archives at the foot of the page, over the timeline, the same
+    // acts; × lets it go.
+    await run(
+      'Studio : une prise choisie par son numéro, la barre des Archives au pied de la page',
+      async () => {
+        // (The Studio on screen: its bar is shown there only.)
+        if (!(await js(`document.body.dataset.view === 'studio'`))) await click('#studio-open');
+        if (!(await until(() => js(`document.body.dataset.view === 'studio'`), 4000))) return false;
+        return js(`(() => { const n = document.querySelector('#bobine-view .montage-take:not(.is-coming) .library-number'); n?.click(); return Boolean(n); })()`);
+      },
+      async () => {
+        const seen = JSON.parse(
+          await js(`JSON.stringify((() => {
+            const bar = document.querySelector('.library-bar.is-studio');
+            if (!bar || bar.hidden) return null;
+            const r = bar.getBoundingClientRect();
+            return { count: bar.querySelector('.library-bar-count').textContent, chosen: document.querySelectorAll('#bobine-view .montage-take.is-chosen').length,
+              acts: [...bar.querySelectorAll('.library-act')].map(b => b.textContent || b.getAttribute('aria-label')).join(' · '),
+              top: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.library-bar') === bar };
+          })())`),
+        );
+        if (!seen) return false;
+        const wanted = [];
+        if (seen.count !== '1 prise choisie' || seen.chosen !== 1 || !seen.top ||
+          seen.acts !== 'Télécharger · Mettre dans une bobine · Favoris · J’aime · Je n’aime pas · Supprimer · Tout désélectionner')
+          wanted.push('la barre : ' + JSON.stringify(seen));
+        await js(`document.querySelector('.library-bar.is-studio .library-act.is-close')?.click()`);
+        for (const what of wanted) problems.push([step, 'état', what]);
+        return wanted.length === 0;
+      },
+      { within: 3000 },
+    );
     // (0.6.843, Léo le 05/12 : « Pas assez mis en valeur ») A character, a place, the planche where they are looked
     // for. (0.6.924) From the window of an image of the Prises: « Personnage » in its bar (it left the tile).
     // (0.6.897, Léo le 13/12) No tab « Distribution » any more, no card: pressed, the window of the image opens, the
@@ -2735,6 +2768,35 @@ try {
       },
       { within: 3000 },
     );
+    // (0.6.928, Léo le 14/12 : « il faut que ce soit homogène ») A right click on a take of the Archives: the menu of its
+    // take in the Studio (its actions, « Ouvrir », « Supprimer »), against its tile, not the browser's; Échap closes it.
+    await run(
+      'Archives : un clic droit sur une prise ouvre le menu de la prise du Studio',
+      async () => {
+        const at = JSON.parse(
+          await js(`(() => { const box = ${starOf}.getBoundingClientRect(); return JSON.stringify({ x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) }); })()`),
+        );
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased'])
+          await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'right', clickCount: 1 });
+        return true;
+      },
+      async () => {
+        const seen = await js(`(() => {
+          const menu = [...document.querySelectorAll('.studio-take-menu')].find(item => item.getClientRects().length && !item.hidden);
+          return menu ? [...menu.querySelectorAll('.glass-menu-item')].map(item => item.children[0]?.textContent ?? item.textContent).join(' · ') : '';
+        })()`);
+        if (!seen) return false;
+        if (!/Ouvrir · Supprimer$/.test(seen)) problems.push([step, 'état', 'le menu : ' + seen]);
+        await press('Escape', 'Escape', 27);
+        // (The pointer off the tile, the focus the menu gave back to it let go: the steps after it look at its marks at
+        // rest.)
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+        await js(`document.activeElement?.blur?.()`);
+        await wait(300);
+        return /Ouvrir · Supprimer$/.test(seen);
+      },
+      { within: 3000 },
+    );
     await run(
       'Archives : l’étoile retirée',
       () => js(`(() => { ${starOf}.querySelector('.library-star').click(); return true; })()`),
@@ -3320,7 +3382,8 @@ try {
           wanted.push('le choix : ' + JSON.stringify(seen));
         if (seen.count !== '1 prise choisie' || !seen.shown || !seen.centred || !seen.inside)
           wanted.push('la barre : ' + JSON.stringify(seen));
-        const names = 'Télécharger · Mettre dans une bobine · Favoris · Je n’aime pas · Supprimer · ' +
+        // (0.6.928) « J'aime » with « Je n'aime pas » (his list of 14/12).
+        const names = 'Télécharger · Mettre dans une bobine · Favoris · J’aime · Je n’aime pas · Supprimer · ' +
           'Tout désélectionner';
         if (seen.names.join(' · ') !== names)
           wanted.push('ses actions : ' + seen.names.join(' · '));

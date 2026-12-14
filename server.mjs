@@ -176,6 +176,8 @@ const staticFiles = new Map([
   ['/take-remake.mjs', ['take-remake.mjs', 'text/javascript; charset=utf-8']],
   // (0.6.841) The tile of a take, the same in the Archives and in the Prises of the Studio, and its marks.
   ['/take-tile.mjs', ['take-tile.mjs', 'text/javascript; charset=utf-8']],
+  // (0.6.928) The bar of the takes chosen, the same in the Archives and in the Prises of the Studio.
+  ['/take-choice.mjs', ['take-choice.mjs', 'text/javascript; charset=utf-8']],
   ['/take-scene.mjs', ['take-scene.mjs', 'text/javascript; charset=utf-8']],
   ['/resource-preparation.mjs', ['resource-preparation.mjs', 'text/javascript; charset=utf-8']],
   ['/copy.mjs', ['copy.mjs', 'text/javascript; charset=utf-8']],

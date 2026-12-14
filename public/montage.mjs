@@ -25,6 +25,8 @@ import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './m
 import { thumbnailOf } from './thumbnails.mjs';
 import { COLUMN, FLAT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castKind, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
+import { deleteQuestion } from './take-delete.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -216,6 +218,10 @@ export function setupMontage({
   takeMenu = null,
   // (0.6.920) The menu of a character or of a place without an image, against its tile: `castMenu(member, tile)`.
   castMenu = null,
+  // (0.6.928) « Supprimer » of the takes chosen: `removeAll(records)` (the Studio's deletion, which resolves with those
+  // that went); `deleteHeld()`: why nothing can be deleted now ('' when it can).
+  removeAll = null,
+  deleteHeld = () => '',
   // (0.6.868, maquette « lecteur V7 ») The actions of the take under the head, at the right of the media as under a take
   // looked at: `takeActs(record, planId)` gives their column (an element), or null when it has none.
   takeActs = null,
@@ -1982,12 +1988,25 @@ export function setupMontage({
       filters.append(pill);
     }
     Object.assign(live, { grid, shapeTool: shape, sortTool: sort, filters });
+    // (0.6.928) Échap while the Prises have the focus lets go of the takes chosen, as in the Archives.
+    grid.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape' || !choosing()) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      letGoTakes();
+    });
     fillTakes(grid, all);
     // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
     // (0.6.906) And its rows measured: those the page holds follow (measureTakes).
     takesSized?.disconnect();
     takesSized?.observe(grid);
     body.append(headRow, under, grid);
+    // (0.6.928) The bar of the takes chosen, at the foot of the window (moodix.css, `.library-bar.is-studio`, shown in the
+    // Studio only): in the body of the page, never in this panel, whose layers are its own (isolation: the timeline went
+    // over it), nor in the desk, which keeps only its own blocks, nor under an ancestor that holds what is fixed.
+    const host = page?.document?.body ?? section;
+    if (choice.bar.parentNode !== host) host.append(choice.bar);
+    paintChoice();
     return section;
   }
   // La Distribution -------------------------------------------------------------------------------------------------
@@ -2161,6 +2180,11 @@ export function setupMontage({
   function fillTakes(grid, all) {
     const shown = all.filter(record => (filter === 'all' || (record.mediaType || 'image') === filter) && takeFound(record, sought ?? '')),
       words = (sought ?? '').trim(),
+      shownIds = new Set(shown.map(record => record.id));
+    // (0.6.928) The takes chosen no longer shown (another kind, a search, a take gone) are let go: never acted on unseen.
+    live.shown = shown;
+    for (const id of [...chosenIds]) if (!shownIds.has(id)) chosenIds.delete(id);
+    const
       // (0.6.600) The take being made, first, with its name already (« PRISE 184 ») and the picture of the Flux.
       coming = comingTake() ?? null;
     // (0.6.841) The tiles in the page, by their take: a mark given elsewhere is drawn on its tile (watchMarks).
@@ -2399,6 +2423,8 @@ export function setupMontage({
         icon,
         media: sounds ? 'audio' : track,
         sound: sounds ? soundOf(record) : null,
+        // (0.6.928, Léo le 14/12) Chosen by its number, as in the Archives (its case, the bar at the foot of the page).
+        chooses: true,
         named: 'montage-take' + (refused ? ' is-refused' : ''),
       }),
       { card: tile, pick } = kept;
@@ -2416,7 +2442,8 @@ export function setupMontage({
     // Its number alone, as in the Archives; cut by « … » on a narrow tile, whole in its bubble.
     kept.numberText.textContent = Number.isInteger(output.take) ? String(output.take) : '';
     kept.number.hidden = !Number.isInteger(output.take);
-    kept.number.dataset.tip = name;
+    kept.number.dataset.tip = 'Choisir la ' + name.toLowerCase();
+    kept.number.setAttribute('aria-label', kept.number.dataset.tip);
     if (refused) pick.title = `${name}. ${refused}`;
     const small = pictureOf(record);
     if (sounds) {
@@ -2450,13 +2477,24 @@ export function setupMontage({
       given: marks().opinion,
       press: (opinion, event) => press(event, { opinion: marks().opinion === opinion ? null : opinion }),
     });
-    for (const button of [kept.star, kept.like, kept.dislike])
+    for (const button of [kept.star, kept.like, kept.dislike, kept.number])
       button.ondblclick = event => event?.stopPropagation?.();
     paintMarks(kept, marks());
+    paintChosen(kept);
     tile.append(...tileParts(kept));
     // (0.6.169, his words of 21/11) « Le double click doit le mettre dans la timeline. » The click waits the time of a
     // double click: the second one lays it, the take not opened. (0.6.841) The click opens it in the window of a take.
-    pick.onclick = kept.number.onclick = event => {
+    // (0.6.928, Léo le 14/12 : « quand on clique sur un numéro de prise, ça agisse exactement comme dans Archive ») Its
+    // number chooses it or lets it go (Maj + clic: every take from the last chosen); Ctrl + clic on its picture too, and a
+    // simple click while takes are chosen.
+    kept.number.onclick = event => {
+      event?.stopPropagation?.();
+      if (event?.shiftKey) stretchTake(record);
+      else toggleTake(record);
+    };
+    pick.onclick = event => {
+      if (event?.shiftKey) return void stretchTake(record);
+      if (event?.ctrlKey || event?.metaKey || choosing()) return void toggleTake(record);
       if ((event?.detail ?? 1) > 1) return;
       if (opening) timers.clear(opening);
       // (Entrée, or the space bar: at once.)
@@ -2523,6 +2561,109 @@ export function setupMontage({
     };
     return tile;
   }
+  // (0.6.928, Léo le 14/12) ------------------------------------------------------- the choice of several takes
+  // As in the Archives (library.mjs): a take chosen by its number, by Ctrl + clic on its picture, by Maj + clic (every
+  // take between the last chosen and this one, in the order of the Prises); as soon as one is, every number shows its
+  // case and a simple click on a take chooses it or lets it go instead of opening it; the bar at the foot of the page
+  // (take-choice.mjs, the same as the Archives) acts on those chosen; Échap in the Prises lets go of all.
+  const chosenIds = new Set();
+  let anchorTake = null;
+  const choosing = () => chosenIds.size > 0;
+  /** The takes chosen, in the order of the Prises. */
+  const chosenTakes = () => (live.shown ?? []).filter(record => chosenIds.has(record.id));
+  const takeOutput = record => record.outputs?.[record.outputIndex ?? 0] ?? record.outputs?.[0] ?? {};
+  function setChosen(ids, on) {
+    for (const id of ids) {
+      if (on) chosenIds.add(id);
+      else chosenIds.delete(id);
+    }
+    if (!chosenIds.size) anchorTake = null;
+    paintChoice();
+  }
+  function toggleTake(record) {
+    const on = !chosenIds.has(record.id);
+    if (on) anchorTake = record.id;
+    setChosen([record.id], on);
+  }
+  function stretchTake(record) {
+    const ids = (live.shown ?? []).map(item => item.id),
+      from = ids.indexOf(anchorTake),
+      to = ids.indexOf(record.id);
+    if (from < 0 || to < 0) return toggleTake(record);
+    anchorTake = record.id;
+    setChosen(ids.slice(Math.min(from, to), Math.max(from, to) + 1), true);
+  }
+  const letGoTakes = () => setChosen([...chosenIds], false);
+  function paintChosen(kept) {
+    const on = chosenIds.has(kept.record?.id);
+    kept.card.classList.toggle('is-chosen', on);
+    kept.number.setAttribute('aria-pressed', String(on));
+  }
+  const choice = choiceBar({
+    node,
+    icon,
+    notice,
+    letGo: () => letGoTakes(),
+    run: id => {
+      const records = chosenTakes();
+      if (id === 'download') return void downloadTakes(records, { api, node, notice, outputOf: takeOutput });
+      if (id === 'bobine') {
+        // At the end of the bobine of the page, as takes chosen in the Archives are (bring).
+        brought = records.filter(record => record.mediaType !== 'object');
+        return layBrought();
+      }
+      if (id === 'remove') return askRemoveTakes();
+      const change = choiceChange(records.map(takeOutput), id);
+      for (const record of records) void keepMark(api, record, record.outputIndex ?? 0, change, notice);
+      paintChoice();
+    },
+  });
+  choice.bar.classList.add('is-studio');
+  /** What the page shows of the choice: the cases, the tiles chosen, the bar at the foot of the page. */
+  function paintChoice() {
+    live.grid?.classList?.toggle('is-choosing', choosing());
+    for (const kept of live.tiles?.values?.() ?? []) if (kept.record) paintChosen(kept);
+    const records = chosenTakes();
+    if (!records.length) return choice.paint(0);
+    choice.paint(records.length, {
+      why: {
+        download: records.some(record => takeOutput(record).originalUrl) ? '' : 'Ces prises n’ont pas leur fichier ici.',
+        bobine: !montage
+          ? 'Aucune bobine n’est ouverte.'
+          : records.every(record => record.mediaType === 'object')
+            ? 'Un objet 3D ne va pas sur une bobine.'
+            : '',
+        remove: !removeAll ? 'Supprimer n’est pas disponible ici.' : deleteHeld() || '',
+      },
+      pressed: choicePressed(records.map(takeOutput)),
+    });
+  }
+  /** « Supprimer »: asked above the bar first, how many takes go, the bobines that use them; ✕ or Échap keep them. */
+  function askRemoveTakes() {
+    const records = chosenTakes(),
+      why = deleteHeld();
+    if (!records.length || !removeAll) return;
+    if (why) return void notice(why);
+    const montages = [...new Set(records.flatMap(record => takeOutput(record).montages ?? []))];
+    choice.ask(
+      deleteQuestion({
+        node,
+        icon,
+        record: { outputs: records.map(takeOutput), montages },
+        media: records[0].mediaType || 'image',
+        many: records.length > 1,
+        onKeep: () => {
+          choice.unask();
+          choice.acts.remove.focus?.();
+        },
+        onDelete: async () => {
+          choice.unask();
+          const gone = await removeAll(records);
+          setChosen(gone.map(record => record.id), false);
+        },
+      }),
+    );
+  }
   /**
    * (0.6.841) A mark given or taken back, here or elsewhere (the Archives, the window of a take): the take of the
    * project that is the same one says it, its tile drawn again at once.
@@ -2535,6 +2676,8 @@ export function setupMontage({
       const kept = live.tiles?.get(record.id);
       if (kept && output) paintMarks(kept, output);
     }
+    // (0.6.928) What the bar of the choice says pressed follows (a refusal put back, a mark given elsewhere).
+    if (choosing()) paintChoice();
   });
   /**
    * (0.6.169) The size a take carried from « Prises » is drawn at under the pointer: that of a take on
