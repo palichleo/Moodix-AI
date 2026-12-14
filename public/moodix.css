@@ -11019,7 +11019,10 @@ body:not([data-view='library']) #library-thread {
 /* La fenêtre d'une prise. Pas de bouton fermer.
    (0.6.911, « voir une prise », étape 1) Sous la barre de Moodix, qui reste à sa place, et plus modale : la barre et
    ce qui en descend (la bulle de la dictée) restent au-dessus d'elle (z-index de la barre : 8), la page dessous (elle
-   fait une couche à part tant qu'une prise est ouverte), la petite fenêtre du chat et les bulles au-dessus. */
+   fait une couche à part tant qu'une prise est ouverte), la petite fenêtre du chat et les bulles au-dessus.
+   (0.6.918) Coupée net (clip), jamais défilée : ses voisines débordent loin à droite, et un élément qui prend la main
+   faisait défiler la fenêtre « hidden » (de 20 px à 1440 × 900 : la boîte et la barre décalées, sorties à gauche
+   le panneau ouvert). */
 #original-dialog {
   position: fixed;
   z-index: 7;
@@ -11030,7 +11033,7 @@ body:not([data-view='library']) #library-thread {
   max-height: none;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
   border: 0;
   background: transparent;
   box-shadow: none;

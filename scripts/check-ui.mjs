@@ -4149,6 +4149,8 @@ try {
       return JSON.stringify({
         scene: at('.take-card.is-here'), panel: at('#media-panel'), bar: at('#media-take-actions'),
         foot: at('#media-opinions'), zone: at('#media-zone'), middle: at('#media-bar-middle'), download: at('#media-download'),
+        // (0.6.918) The window never scrolled: its box of everything at its left edge.
+        scrolled: Math.round(document.getElementById('media-box').getBoundingClientRect().left),
         sides: document.querySelectorAll('.take-card.is-side').length,
         fil: document.querySelectorAll('#media-fil-takes .media-fil-take').length,
         // (0.6.612) The buttons of the bar of the actions: where each is, its name.
@@ -4183,6 +4185,7 @@ try {
       if (!near(read.bar.top, read.scene.bottom + 16) || !near(read.bar.left, read.scene.left) || !near(read.bar.width, read.scene.width))
         wanted.push(`la barre des actions n’est pas sous la boîte : ${JSON.stringify(read.bar)}`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
+      if (read.scrolled !== 0) wanted.push('la fenêtre a défilé de ' + -read.scrolled + ' px');
       // (0.6.914) Each action in the bar, 40 px high; Refaire at its left edge, Télécharger at its right, the middle in
       // the middle; the star and the opinions 12 px under it, of its width.
       for (const action of read.actions ?? []) {
@@ -10969,10 +10972,17 @@ try {
     await js(`document.getElementById('model-settings-edit').focus()`);
     if (!(await click('#model-settings-edit'))) return false;
     if ((await until(() => js(`!document.getElementById('workflow-editor').hidden`), 1500)) === false) return false;
+    // (A bubble shown at the focus takes the first Échap: help-tips.mjs ; it comes 150 ms after the focus. The editor
+    // leaves once what it holds is kept, a moment later: Échap is pressed again for a bubble only. It was pressed again
+    // when the editor had not left 150 ms after it, and that second Échap left the page of the model: 2 checks in 5
+    // failed, then those after it.)
+    await wait(250);
+    const bubble = await js(`!document.getElementById('help-bubble')?.hidden`);
     await key('Escape', 'Escape', 27);
-    await wait(150);
-    // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
-    if (await js(`!document.getElementById('workflow-editor').hidden`)) await key('Escape', 'Escape', 27);
+    if (bubble) {
+      await until(() => js(`document.getElementById('help-bubble')?.hidden !== false`), 1000);
+      await key('Escape', 'Escape', 27);
+    }
     return true;
   }, () =>
     js(`document.getElementById('workflow-editor').hidden && !${modelPage}.hidden &&
