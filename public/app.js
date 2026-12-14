@@ -6397,6 +6397,7 @@ const assetsUI = setupAssets({
   // character or place in the panel of the window (studio.mjs, castSheet).
   cast: {
     mark: (record, index) => studioUI.castMark(indexed(record, index)),
+    pair: (record, index) => studioUI.castPair(indexed(record, index)),
     open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),
     close: () => studioUI.castClose(),
     leave: (record, index) => studioUI.castLeave(indexed(record, index)),

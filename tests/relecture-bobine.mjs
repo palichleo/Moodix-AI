@@ -258,7 +258,7 @@ test('(0.6.907) in the window of its image, a member leaves the Distribution and
   // « Personnage » pressed: made of the image, its sheet in the panel of the window, without a head of its own (its
   // kinds, « Retirer » and ×: the buttons of the window).
   const made = await ui.fromTake(image, 'character');
-  ui.openSheet(made.id, { host, closed: () => closed++, leave: () => left++, renamed: name => renamed.push(name) });
+  ui.openSheet(made.id, { host, closed: () => closed++, leave: () => left++, changed: () => renamed.push(host.querySelector('.cast-sheet-name').value) });
   assert.deepEqual([made.name, ui.memberOfTake(image).role, host.querySelector('.cast-sheet-top')], ['Personnage 1', 'reference', null]);
   // Its name written in large: told to the window as it is written (the button of its bar says it).
   const name = host.querySelector('.cast-sheet-name');

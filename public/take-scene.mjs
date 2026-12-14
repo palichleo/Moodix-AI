@@ -104,18 +104,29 @@ export const veilOf = (k, empty = false) => {
 };
 /** The places a card can be at: -2 … 2. */
 export const PLACES = Object.freeze([-2, -1, 0, 1, 2]);
+/**
+ * (0.6.917, « voir une prise », étape 7) The small picture of a card (the other image of a character: its planche on its
+ * photo, its photo on its planche): the whole box at 20 %, 236 × 144, 16 px from its bottom right corner. `CORNER`: the
+ * transform that puts a whole card there (the maquette: translate(456px, 272px) scale(.2)).
+ */
+export const MINI = Object.freeze({ scale: 0.2, edge: 16 });
+export const CORNER = `translate(${BOX.width / 2 - MINI.edge - (BOX.width * MINI.scale) / 2}px, ${BOX.height / 2 - MINI.edge - (BOX.height * MINI.scale) / 2}px) scale(${MINI.scale})`;
 
 /**
  * The cards of the scene, in `rail` (the element turned as a whole when the panel opens). `node(tag, className)` makes
  * an element; `onGo(k)` is a card at the side pressed; `onInfos()` the button Infos of the card of the middle.
  * `lay(slots, { by, instant })` puts each take where it goes: `slots` maps each place (-2 … 2) to { key, fill(parts) }
  * for a take (`fill` draws it in a card not drawing it yet), { empty: true } for the end of the thread, or nothing;
- * `by`: the direction of the turn (the takes come from that side), 0 for none.
+ * `by`: the direction of the turn (the takes come from that side), 0 for none. (0.6.917) `onMini()`: the small picture of
+ * the card of the middle pressed; `lay(slots, { zoom: true })` brings the take of that small picture to the front: its
+ * card comes from that corner while the card of before goes to it.
  */
-export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, motion = () => true }) {
-  const cards = PLACES.map(() => makeCard());
+export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, onMini = () => {}, motion = () => true }) {
+  // (One card more than the places: the card of before, on its way to the corner while the takes are laid.)
+  const cards = [...PLACES, 'spare'].map(() => makeCard());
   let alone = false,
-    bumping = 0;
+    bumping = 0,
+    zooming = null;
   function makeCard() {
     const card = node('div', 'take-card'),
       light = node('span', 'take-card-light'),
@@ -125,7 +136,11 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
       number = node('span', 'take-card-number'),
       veil = node('span', 'take-card-veil'),
       hit = node('button', 'take-card-hit'),
-      infos = node('button', 'take-card-infos');
+      infos = node('button', 'take-card-infos'),
+      // (0.6.917) The other image of a character, small, at its bottom right: its light and its picture, no word.
+      mini = node('button', 'take-card-mini'),
+      miniLight = node('span', 'take-card-mini-light'),
+      miniStill = node('img', 'take-card-mini-still');
     still.alt = '';
     still.decoding = 'async';
     still.draggable = false;
@@ -137,14 +152,24 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     infos.setAttribute('aria-pressed', 'false');
     infos.append(panelGlyph(node));
     number.hidden = true;
-    card.append(light, media, number, veil, hit, infos);
+    mini.type = 'button';
+    mini.hidden = true;
+    mini.tabIndex = -1;
+    miniStill.alt = '';
+    miniStill.decoding = 'async';
+    miniStill.draggable = false;
+    mini.append(miniLight, miniStill);
+    card.append(light, media, number, mini, veil, hit, infos);
     card.hidden = true;
     rail.append(card);
-    const parts = { card, light, media, still, number, veil, hit, infos, key: '', k: null, empty: false };
+    const parts = { card, light, media, still, number, mini, miniLight, miniStill, veil, hit, infos, key: '', k: null, empty: false };
     hit.onclick = () => {
       if (parts.k === -1 || parts.k === 1) onGo(parts.k);
     };
     infos.onclick = () => onInfos();
+    mini.onclick = () => {
+      if (parts.k === 0 && !zooming) onMini();
+    };
     return parts;
   }
   /** A card at place `k`, at once (`instant`) or by the turn. */
@@ -170,6 +195,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     parts.hit.tabIndex = side && !gone && !parts.empty ? 0 : -1;
     parts.hit.disabled = parts.empty || !(side && !gone) && k !== 0;
     parts.infos.tabIndex = k === 0 ? 0 : -1;
+    parts.mini.tabIndex = k === 0 ? 0 : -1;
     parts.card.setAttribute('aria-hidden', String(k !== 0 && !(side && !gone && !parts.empty)));
   }
   /** Forgets what a card showed: it is free for another take. */
@@ -182,14 +208,21 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     parts.still.removeAttribute('src');
     parts.still.hidden = true;
     parts.number.hidden = true;
+    parts.mini.hidden = true;
+    parts.miniStill.removeAttribute('src');
+    parts.card.classList.remove('is-zooming', 'is-leaving');
     parts.k = null;
   }
-  function lay(slots, { by = 0, instant = false } = {}) {
+  function lay(slots, { by = 0, instant = false, zoom = false } = {}) {
     const moving = !instant && motion();
     const wanted = PLACES.map(k => ({ k, slot: slots[k] ?? null })).filter(item => item.slot);
+    // A zoom under way ends at once: its card of before leaves.
+    if (zooming) zooming.end();
+    // (0.6.917) Zoomed: the card of before goes to the corner, out of the cards laid.
+    const leaving = zoom && moving ? here() : null;
     // The cards that keep their take go to its new place; the others are free for the takes that come.
     const kept = new Map(),
-      taken = new Set();
+      taken = new Set(leaving ? [leaving] : []);
     for (const item of wanted) {
       if (item.slot.empty) continue;
       const found = cards.find(parts => !taken.has(parts) && parts.key === item.slot.key && !parts.empty);
@@ -200,6 +233,8 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     }
     // The others leave (beyond ±2 a card is not drawn): free for the takes that come.
     const left = cards.filter(parts => !taken.has(parts));
+    // (A zoom: the take of the middle and the cards beside it laid at once, but the take of the middle from the corner.)
+    if (leaving) by = 0;
     for (const parts of left) free(parts);
     for (const item of wanted) {
       let parts = kept.get(item.k);
@@ -220,15 +255,60 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
           void parts.card.offsetWidth;
         }
       }
-      put(parts, item.k, { instant: !moving || (coming && !by) });
+      if (leaving && item.k === 0) {
+        corner(parts, { instant: true });
+        void parts.card.offsetWidth;
+      }
+      put(parts, item.k, { instant: leaving ? item.k !== 0 : !moving || (coming && !by) });
     }
+    if (leaving) zoomFrom(leaving);
     // (Fewer animations: the scene comes back in a fade.)
-    if (!moving && by && !instant) {
+    if (!moving && (by || zoom) && !instant) {
       rail.classList.remove('is-fading');
       void rail.offsetWidth;
       rail.classList.add('is-fading');
     }
     return here();
+  }
+  /** A whole card at the place of the small picture of the middle (the maquette), at once or by its transition. */
+  function corner(parts, { instant = false } = {}) {
+    parts.card.classList.toggle('is-still', instant);
+    parts.card.classList.add('is-zooming');
+    parts.card.style.transform = CORNER;
+    parts.card.style.opacity = '1';
+  }
+  /**
+   * (0.6.917) The three times of the maquette: the card that comes was put at the corner at once and goes to the
+   * middle; the card of before goes to the corner meanwhile, above it, ringed (.is-leaving: its ring of 5 px is the
+   * line of a small picture once at 20 %); once both are there (transitionend: no time counted), the one of before
+   * leaves without a movement and the small picture of the one that came shows in its place.
+   */
+  function zoomFrom(leaving) {
+    leaving.k = null;
+    const coming = here();
+    if (!coming) return void free(leaving);
+    leaving.card.classList.remove('is-here', 'is-side');
+    leaving.card.classList.add('is-leaving');
+    leaving.card.style.zIndex = '12';
+    coming.card.style.zIndex = '11';
+    coming.card.classList.add('is-zooming');
+    corner(leaving);
+    let waiting = 2;
+    const arrived = event => {
+      if (event?.target !== event?.currentTarget || (event?.propertyName && event.propertyName !== 'transform')) return;
+      if (--waiting === 0) zooming?.end();
+    };
+    const end = () => {
+      leaving.card.removeEventListener?.('transitionend', arrived);
+      coming.card.removeEventListener?.('transitionend', arrived);
+      free(leaving);
+      coming.card.classList.remove('is-zooming');
+      if (coming.k === 0) put(coming, 0, { instant: true });
+      zooming = null;
+    };
+    zooming = { end };
+    leaving.card.addEventListener?.('transitionend', arrived);
+    coming.card.addEventListener?.('transitionend', arrived);
   }
   /** The card of the middle (its parts), or null. */
   const here = () => cards.find(parts => parts.k === 0 && !parts.empty) ?? null;
@@ -254,6 +334,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
   }
   /** Everything forgotten (the window closed). */
   function clear() {
+    zooming?.end();
     for (const parts of cards) free(parts);
   }
   return { lay, here, bump, panel, clear, cards: () => cards };

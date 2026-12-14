@@ -35,7 +35,7 @@ import { CARD_LIGHT, cardLightPixels, channelsOf, lightTint, paintLight } from '
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, watchMarks } from './take-tile.mjs';
-import { BOX, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
+import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
 
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
@@ -390,6 +390,11 @@ export function setupMediaWindow({
       node,
       onGo: by => step(by),
       onInfos: () => togglePanel(),
+      // (0.6.917) Its small picture pressed: that take comes to the front, from that corner.
+      onMini: () => {
+        const pair = shown ? cast?.pair?.(shown.record, shown.index) : null;
+        if (pair) show(entryOf(pair.record, pair.index), undefined, { zoom: true });
+      },
       motion: () => !calm(),
     });
   /** The pictures of the takes, decoded, as their cards and their lights use them (a thumbnail, small): key → Promise. */
@@ -456,9 +461,46 @@ export function setupMediaWindow({
     if (still) parts.still.src = still;
     parts.still.hidden = !still;
     numberOf(parts, entry);
+    miniOf(parts, entry);
     glowOf(parts, media);
     waveOf(parts, entry, media);
     lightOf(parts, entry, media);
+  }
+  /**
+   * (0.6.917, « voir une prise », étape 7) The other image of a character, small at the bottom right of its card: its
+   * planche on its photo, its photo on its planche (cast.pair). A small card of that take, its box at 20 %: its light
+   * and its picture at its format, no word; its name in its bubble. Pressed, that take comes to the front (onMini).
+   */
+  function miniOf(parts, entry) {
+    const pair = cast?.pair?.(entry.record, entry.index),
+      other = pair ? entryOf(pair.record, pair.index) : null;
+    parts.mini.hidden = !other;
+    parts.miniKey = other?.key ?? '';
+    if (!other) return;
+    const still = stillOf(other, { light: true }),
+      fit = boxFit(ratioOf(other)),
+      name = barName(other);
+    if (still) parts.miniStill.src = still;
+    else parts.miniStill.removeAttribute('src');
+    for (const [side, value] of [
+      ['left', fit.x],
+      ['top', fit.y],
+      ['width', fit.width],
+      ['height', fit.height],
+    ])
+      parts.miniStill.style[side] = Math.round(value * MINI.scale * 100) / 100 + 'px';
+    parts.mini.title = name;
+    parts.mini.setAttribute('aria-label', 'Voir la ' + name.toLowerCase());
+    let canvas = parts.miniLight.querySelector?.('canvas');
+    if (!canvas) {
+      canvas = node('canvas', 'take-card-canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      parts.miniLight.append(canvas);
+    }
+    const paint = pixels => parts.miniKey === other.key && paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
+    if (cardLights.has(other.key)) return void paint(cardLights.get(other.key));
+    paint(null);
+    idle(() => void cardLightOf(other).then(paint));
   }
   /**
    * (0.6.913) The number of a take at the top left of its card, in a square pastille: « 149 », the sign of a character
@@ -547,7 +589,7 @@ export function setupMediaWindow({
    * an empty card; `by`: the direction of the turn (the takes come from that side), 0 for none. The heavy part of the
    * take (its frame, its clip, its object, its wave) goes to the card of the middle.
    */
-  function layScene(by = 0, { instant = false } = {}) {
+  function layScene(by = 0, { instant = false, zoom = false } = {}) {
     const slots = {};
     for (const side of [-1, 1])
       for (let far = 1; far <= 2; far++) {
@@ -562,7 +604,7 @@ export function setupMediaWindow({
       const entry = entryOf(shown.record, shown.index);
       slots[0] = { key: entry.key, fill: parts => fillCard(parts, entry) };
     }
-    const here = scene.lay(slots, { by, instant });
+    const here = scene.lay(slots, { by, instant, zoom });
     if (here && $('media-zone').parentNode !== here.media) here.media.append($('media-zone'));
   }
   /** (Sound, object) The glow of ivory: white, its alpha exp(−3·r²)·(1−r²)² dithered by one level, made once. */
@@ -1274,9 +1316,9 @@ export function setupMediaWindow({
   /**
    * Shows `entry` ({ record, index }): the scene, the panel, the bars; the takes beside it read ahead. `blob`: its
    * original, already read by whoever opens it. (0.6.912) `by`: the turn that brings it (-1 from the left, 1 from the
-   * right, 0 at once).
+   * right, 0 at once). (0.6.917) `zoom`: from the small picture of the take before, to the front.
    */
-  function show(entry, blob, { by = 0 } = {}) {
+  function show(entry, blob, { by = 0, zoom = false } = {}) {
     const { record, index } = entry;
     clean();
     const version = viewVersion,
@@ -1317,7 +1359,7 @@ export function setupMediaWindow({
     // The bars of its conversation: as the page knows them now, then as the server lists them.
     barsFor(record, index);
     // (0.6.912) The scene: the take and those beside it, turned to it; the light of the room; its actions.
-    layScene(opening ? 0 : by, { instant: opening });
+    layScene(opening ? 0 : by, { instant: opening, zoom: !opening && zoom });
     roomLight(entry);
     panelTint(entry, media);
     actionBar(record, index, media, version);
@@ -2180,7 +2222,10 @@ export function setupMediaWindow({
     paintActions();
     // (0.6.913) Its number says it at once: the sign of a character or of a place, or none.
     const here = scene.here();
-    if (here && shown && here.key === shown.key) numberOf(here, entryOf(shown.record, shown.index));
+    if (here && shown && here.key === shown.key) {
+      numberOf(here, entryOf(shown.record, shown.index));
+      miniOf(here, entryOf(shown.record, shown.index));
+    }
   }
   /** Its sheet in the panel (`sheet`: shown at once, else the panel stays on Infos; its tab is there). */
   async function openCast(kind, record, index, { sheet = true } = {}) {
@@ -2201,8 +2246,8 @@ export function setupMediaWindow({
       },
       // (0.6.916) « Ne plus en faire un personnage » at its foot: the image is nobody's (its sheet closes, Infos back).
       leave: () => void cast.leave(record, index),
-      // Its name as it is written: on the button of the bar.
-      renamed: () => paintCast(),
+      // Its name as it is written (on the button of the bar), its images (its planche, small on its photo).
+      changed: () => paintCast(),
     });
     // (Another take shown meanwhile: its own sheet, or none; the window closed: none.)
     if (version !== viewVersion || !dialog.open) {

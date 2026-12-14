@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOX, boxFit, bumpOf, placeOf, setupScene, veilOf, windowLayout } from '../public/take-scene.mjs';
+import { BOX, CORNER, boxFit, bumpOf, placeOf, setupScene, veilOf, windowLayout } from '../public/take-scene.mjs';
 
 // (0.6.912, « voir une prise », étape 2) The scene of the window of a take (claude_design/maquette-voir-une-prise).
 
@@ -87,7 +87,18 @@ class Element {
   get offsetWidth() {
     return 1180;
   }
+  // (0.6.917) Its listeners, called by the test as the browser would (transitionend).
+  addEventListener(type, listener) {
+    (this.listeners ??= {})[type] = [...(this.listeners?.[type] ?? []), listener];
+  }
+  removeEventListener(type, listener) {
+    if (this.listeners?.[type]) this.listeners[type] = this.listeners[type].filter(item => item !== listener);
+  }
+  ended(propertyName = 'transform') {
+    for (const listener of this.listeners?.transitionend ?? []) listener({ target: this, currentTarget: this, propertyName });
+  }
 }
+const partOf = (card, name) => card.children.find(child => child.className === name);
 const node = (tag, className) => new Element(tag, className);
 function scene({ motion = true } = {}) {
   const rail = node('div', 'media-rail'),
@@ -105,7 +116,8 @@ const slot = key => ({ key, fill: parts => (parts.still.src = key) });
 
 test('(0.6.912) five cards at most, the same from one turn to the next; the end of the thread an empty card', () => {
   const { rail, made, gone, placed } = scene();
-  assert.equal(rail.children.length, 5);
+  // (0.6.917) One card more than the five places: the card of before, on its way to a corner while the takes are laid.
+  assert.equal(rail.children.length, 6);
   // The newest take: nothing at its left but the end of the thread.
   made.lay({ [-1]: { empty: true }, 0: slot('a'), 1: slot('b'), 2: slot('c') }, { instant: true });
   assert.deepEqual(placed(), { '-1': 'vide', 0: 'a', 1: 'b', 2: 'c' });
@@ -118,16 +130,45 @@ test('(0.6.912) five cards at most, the same from one turn to the next; the end 
   assert.deepEqual([b.marks.has('is-here'), b.marks.has('is-still'), b.style.transform], [true, false, 'none']);
   assert.deepEqual(placed(), { '-2': 'vide', '-1': 'a', 0: 'b', 1: 'c', 2: 'd' });
   // The card at the left, pressed: its place said; the one of the middle and an empty one, nothing.
-  for (const card of rail.children) card.children[4].onclick?.();
+  for (const card of rail.children) partOf(card, 'take-card-hit').onclick?.();
   assert.deepEqual(gone, [-1, 1]);
   // The panel open: the cards beside the box are gone (no button to them any more), and come back closed.
   made.panel(true);
   assert.deepEqual(
-    [cardOf('a').style.opacity, cardOf('a').marks.has('is-side'), cardOf('a').children[4].tabIndex],
+    [cardOf('a').style.opacity, cardOf('a').marks.has('is-side'), partOf(cardOf('a'), 'take-card-hit').tabIndex],
     ['0', false, -1],
   );
   made.panel(false);
   assert.deepEqual([cardOf('a').style.opacity, cardOf('a').marks.has('is-side')], ['1', true]);
+});
+
+test('(0.6.917) the small picture pressed: its take from that corner to the middle, the one of before to the corner, then gone', () => {
+  const { rail, made } = scene(),
+    cardOf = key => rail.children.find(card => !card.hidden && card.children[1].children[0].src === key);
+  made.lay({ 0: slot('photo'), 1: slot('b') }, { instant: true });
+  const photo = cardOf('photo');
+  assert.equal(CORNER, 'translate(456px, 272px) scale(0.2)');
+  // The planche (its small picture on the photo) to the front: put at the corner at once, then to the middle; the photo
+  // to the corner meanwhile, above it and ringed (the maquette).
+  made.lay({ 0: slot('sheet'), 1: slot('photo') }, { zoom: true });
+  const sheet = cardOf('sheet');
+  assert.deepEqual(
+    [sheet.style.transform, sheet.marks.has('is-still'), sheet.marks.has('is-zooming'), sheet.style.zIndex],
+    ['none', false, true, '11'],
+  );
+  assert.deepEqual(
+    [photo.style.transform, photo.marks.has('is-still'), photo.marks.has('is-here'), photo.marks.has('is-leaving'), photo.style.zIndex],
+    [CORNER, false, false, true, '12'],
+  );
+  // (The take of before beside the one that came: another card, laid at once, while it goes to the corner.)
+  const photos = rail.children.filter(card => !card.hidden && card.children[1].children[0].src === 'photo');
+  assert.deepEqual([photos.length, made.here().card], [2, sheet]);
+  // Arrived, both (transitionend, not a time): the one of before leaves without a movement, the small picture shows.
+  photo.ended('opacity');
+  sheet.ended();
+  assert.equal(photo.hidden, false, 'not yet: the other one is on its way');
+  photo.ended();
+  assert.deepEqual([photo.hidden, sheet.marks.has('is-zooming'), sheet.marks.has('is-still'), sheet.style.zIndex], [true, false, true, '10']);
 });
 
 test('(0.6.912) with fewer animations, every card is put at once, the scene in a fade', () => {

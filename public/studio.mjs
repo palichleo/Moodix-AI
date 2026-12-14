@@ -12229,6 +12229,8 @@ export function setupStudio({
     // (0.6.897) The Distribution in the window of an image: whose image a take is, the sheet of that character or
     // place drawn in the panel of the window, and that sheet let go.
     castMark: record => castMark(record),
+    // (0.6.917) The other image of a character: its planche on its photo, its photo on its planche.
+    castPair: record => distribution.pairOf(record),
     castSheet: (record, kind, hooks) => castSheet(record, kind, hooks),
     castClose: () => distribution.closeSheet(),
     // (0.6.907) The image is nobody's any more: (0.6.916) « Ne plus en faire un personnage » at the foot of its sheet.

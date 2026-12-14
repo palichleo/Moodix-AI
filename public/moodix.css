@@ -11308,6 +11308,74 @@ body:not([data-view='library']) #library-thread {
   stroke: currentColor;
   stroke-width: 1.5;
 }
+/* (0.6.917, « voir une prise », étape 7) L'autre image d'un personnage, en petit dans le coin bas droit de sa carte (sa
+   planche sur sa photo, sa photo sur sa planche) : la boîte de cette prise à 20 % (236 × 144) à 16 px des bords, sa
+   lumière et son image à son format, aucun mot ; un liseré ivoire à 55 % et une ombre. Elle fait partie de la carte
+   (elle tourne avec elle) ; on la presse sur la carte du milieu seulement ; cachée le temps qu'une carte passe d'un
+   coin à l'autre (.is-zooming, take-scene.mjs). */
+.take-card-mini {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  width: 236px;
+  height: 144px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: #10100f;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.55),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  pointer-events: none;
+  transition: box-shadow 0.18s ease;
+}
+.take-card-mini[hidden] {
+  display: none;
+}
+.take-card.is-here .take-card-mini {
+  pointer-events: auto;
+}
+.take-card.is-here .take-card-mini:hover {
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.85),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.take-card-mini:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+.take-card.is-zooming .take-card-mini {
+  visibility: hidden;
+}
+/* La carte qui part au coin : au-dessus de celle qui vient, cerclée d'ivoire (5 px : le liseré d'une petite une fois à
+   20 %), sans son numéro ni Infos. */
+.take-card.is-leaving {
+  box-shadow:
+    0 0 0 5px rgba(236, 230, 221, 0.55),
+    0 40px 120px rgba(0, 0, 0, 0.6);
+}
+.take-card.is-leaving :is(.take-card-number, .take-card-infos) {
+  visibility: hidden;
+}
+.take-card-mini-light {
+  position: absolute;
+  inset: -12px;
+}
+.take-card-mini-still {
+  position: absolute;
+  display: block;
+  max-width: none;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+.take-card-mini-still:not([src]) {
+  display: none;
+}
 .take-card-glyph {
   width: 17px;
   height: 17px;

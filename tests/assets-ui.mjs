@@ -342,6 +342,50 @@ test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the ima
   $('original-dialog').close();
 });
 
+test('(0.6.917) the photo of a character shows its planche small at its bottom right, and the planche its photo; pressed, it comes to the front', async t => {
+  const take = (id, minute, width, height) => ({
+    ...native(id),
+    createdAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
+    parameters: { width, height },
+    outputs: [{ source: { filename: id + '.png' }, thumbUrl: '/thumbs/' + id, take: minute }],
+  });
+  const photo = take('photo', 149, 768, 1376),
+    sheet = take('sheet', 184, 1920, 1080),
+    other = take('other', 150, 1024, 1024),
+    pairs = { photo: sheet, sheet: photo };
+  const { ui, $ } = await fixture(t, {
+    projects: { p: [sheet, other, photo] },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: () => ({ project: 'P', title: 'Astronaute', projectId: 'p', open() {} }),
+    cast: {
+      mark: record => (pairs[record.id] ? { kind: 'character', name: 'Astronaute', role: record.id === 'sheet' ? 'sheet' : 'reference' } : null),
+      pair: record => (pairs[record.id] ? { record: pairs[record.id], index: 0 } : null),
+      open: async () => ({ kind: 'character' }),
+      close() {},
+    },
+  });
+  const mini = () => partOf(hereOf($), 'take-card-mini');
+  await ui.viewOutput(photo, 0, new Blob(['x'], { type: 'image/png' }));
+  await tick();
+  // On the photo: its planche, small, its picture at its format in a box at 20 % (16:9: 224.8 × 126.4, 5.6 px from its
+  // left), its name in its bubble; nothing written.
+  const still = partOf(mini(), 'take-card-mini-still');
+  assert.deepEqual(
+    [mini().hidden, mini().title, still.src, still.style.left, still.style.width, still.style.height],
+    [false, 'Prise 184', '/thumbs/sheet', '5.6px', '224.8px', '126.4px'],
+  );
+  // Pressed: the planche at the front, the photo small on it.
+  mini().onclick();
+  await tick();
+  assert.equal($('original-name').textContent, 'Prise 184');
+  assert.deepEqual([mini().hidden, mini().title], [false, 'Prise 149']);
+  // A take that is nobody's: none.
+  await ui.viewOutput(other, 0, new Blob(['x'], { type: 'image/png' }));
+  await tick();
+  assert.equal(mini().hidden, true);
+  $('original-dialog').close();
+});
+
 test('(0.6.611) the takes of a conversation, the newest at the left; (0.6.913) seven sharp in the fil, one blurred more each side', () => {
   const run = (id, at, takes) => ({
     id,

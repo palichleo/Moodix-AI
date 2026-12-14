@@ -61,7 +61,7 @@ export function setupDistribution({
   let members = null,
     readFor = null,
     reading = null,
-    // La fiche ouverte : { id, pane, host, anchor, show, shown, closed, leave, renamed } (openSheet) ; le choix d'une image :
+    // La fiche ouverte : { id, pane, host, anchor, show, shown, closed, leave, changed } (openSheet) ; le choix d'une image :
     // { menu, anchor, done }.
     sheet = null,
     chooser = null,
@@ -253,6 +253,24 @@ export function setupDistribution({
   }
   /** (0.6.897) Le membre dont `record` est une image, et ce qu'elle est pour lui : sa référence, sa planche, une autre. */
   const memberOfTake = record => memberOf(members, record);
+  /**
+   * (0.6.917, « voir une prise », étape 7) L'autre image d'un personnage, montrée en petit sur la carte de celle-ci dans
+   * la fenêtre : sa planche sur sa photo de référence, sa photo sur sa planche. { record, index } d'une prise du projet,
+   * ou null (un lieu, une autre de ses images, une planche pas encore faite).
+   */
+  function pairOf(record) {
+    const found = memberOfTake(record);
+    if (!found || found.member.kind !== 'character') return null;
+    const { pictures } = found.member,
+      other =
+        found.role === 'reference'
+          ? pictures.find(picture => isSheet(recordOf(picture)))
+          : found.role === 'sheet'
+            ? pictures.find(picture => !isSheet(recordOf(picture)))
+            : null,
+      made = other ? recordOf(other) : null;
+    return made ? { record: made, index: other.output ?? 0 } : null;
+  }
   /** (0.6.897) Les membres qu'aucune prise du projet ne montre (sans image, ou la leur partie) : une tuile à eux. */
   const orphans = () => (members ?? []).filter(member => !member.pictures.some(picture => recordOf(picture)));
   /** Une image ajoutée aux images d'un membre (une prise glissée sur sa fiche, ou choisie). */
@@ -271,7 +289,11 @@ export function setupDistribution({
     if (!edit(id, { pictures })) return null;
     const kept = await flush(id);
     redraw();
-    if (sheet?.id === id) drawSheet(draftOf(id));
+    if (sheet?.id === id) {
+      drawSheet(draftOf(id));
+      // (0.6.917) Its planche made or taken away: the window shows it small on its photo, or no more.
+      sheet.changed?.();
+    }
     return kept;
   }
 
@@ -328,7 +350,7 @@ export function setupDistribution({
    * y montre une autre de ses images, `shown()` dit celle qui y est, `closed()` rend le panneau à la prise. Sans
    * `host` (un membre resté sans image) : une fenêtre posée contre `anchor`.
    */
-  function openSheet(id, { focus = '', host = null, anchor = null, show = null, shown = null, closed = null, leave = null, renamed = null } = {}) {
+  function openSheet(id, { focus = '', host = null, anchor = null, show = null, shown = null, closed = null, leave = null, changed = null } = {}) {
     const member = (members ?? []).find(item => item.id === id);
     if (!member) return false;
     closeSheet();
@@ -336,7 +358,7 @@ export function setupDistribution({
     const pane = node('div', 'cast-sheet' + (host ? ' is-hosted' : ''));
     pane.setAttribute('role', host ? 'group' : 'dialog');
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
-    sheet = { id, pane, host, anchor, show, shown, closed, leave, renamed };
+    sheet = { id, pane, host, anchor, show, shown, closed, leave, changed };
     // (Dans la page et montrée d'abord : un champ hors de la page, ou caché, ne prend pas la main.)
     if (host) {
       host.hidden = false;
@@ -546,7 +568,7 @@ export function setupDistribution({
       edit(member.id, { name: name.value });
       first.textContent = name.value;
       paintExample();
-      sheet?.renamed?.(name.value);
+      sheet?.changed?.();
     };
     name.onblur = () => void flush(member.id).then(() => redraw());
 
@@ -981,6 +1003,7 @@ export function setupDistribution({
     projectChanged,
     members: () => members,
     memberOfTake,
+    pairOf,
     orphans,
     redraw,
     fromTake,
