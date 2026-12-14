@@ -4692,29 +4692,46 @@ try {
       },
       noDialog, { soon: true },
     );
-    // (0.6.913) The fil: its newest take shown, the squares of 30 px from it, seven sharp; one blurred more after them
-    // when there are more. A conversation of one take: its square alone. (0.6.919) Its squares in the very middle of the
-    // window, whatever the names of the conversations at its ends.
-    for (const [count, squares] of [[1, 1], [24, 8], [25, 8]]) {
-      await run(`Fenêtre d’une prise : une conversation de ${count} prise${count > 1 ? 's' : ''}`, () =>
+    // (0.6.913) The fil: the squares of 30 px around the take shown, seven sharp; one blurred more at each side when
+    // there are more. (0.6.919) In the very middle of the window. (0.6.921, his idea of 14/12) Opened from the Archives,
+    // it is their sheet: the takes of every project, newest first, across conversations (the newest takes of
+    // conversations of 1, 24 and 25 takes head it, in that order); nine squares at most.
+    for (const count of [1, 24, 25]) {
+      await run(`Fenêtre d’une prise : le fil, la feuille des Archives (une conversation de ${count} prise${count > 1 ? 's' : ''})`, () =>
         openTile(counted[count].newest), async () => {
         const read = JSON.parse(
           (await until(() => js(`(() => {
             const all = [...document.querySelectorAll('#media-fil-takes .media-fil-take')];
-            if (all.length !== ${squares}) return false;
-            const takes = document.getElementById('media-fil-takes').getBoundingClientRect(),
+            if (all.length < 2 || all.some(square => square.getAnimations().length)) return false;
+            const sheet = [...document.querySelectorAll('#library-grid .library-tile[data-id]:not([data-media="bobine"])')]
+                .map(tile => ({ id: tile.dataset.id, at: tile.getBoundingClientRect() }))
+                .sort((a, b) => a.at.top - b.at.top || a.at.left - b.at.left)
+                .map(tile => tile.id),
+              here = sheet.indexOf(${JSON.stringify(counted[count].newest)}),
+              first = Math.max(0, Math.min(here - 3, sheet.length - 7)),
+              last = Math.min(sheet.length, first + 7),
+              from = Math.max(0, first - 1),
+              takes = document.getElementById('media-fil-takes').getBoundingClientRect(),
               room = document.getElementById('original-dialog').getBoundingClientRect();
-            return JSON.stringify({ shown: all.findIndex(square => square.classList.contains('is-shown')),
+            return JSON.stringify({
+              fil: all.map(square => square.dataset.key.split('/')[1]),
+              wanted: sheet.slice(from, Math.min(sheet.length, last + 1)),
+              shown: all.findIndex(square => square.classList.contains('is-shown')),
+              here: here - from,
               blurred: all.filter(square => square.classList.contains('is-blurred')).length,
+              ends: (from < first ? 1 : 0) + (last < sheet.length ? 1 : 0),
               off: Math.round((takes.left + takes.width / 2 - (room.left + room.width / 2)) * 10) / 10,
-              widths: [...new Set(all.slice(1).map(square => Math.round(square.getBoundingClientRect().width * 10) / 10))] });
+              widths: [...new Set(all.filter(square => !square.classList.contains('is-shown')).map(square => Math.round(square.getBoundingClientRect().width * 10) / 10))],
+            });
           })()`), 4000)) || 'null',
         );
         const wanted = [];
-        if (!read) wanted.push('le fil n’a pas ' + squares + ' carrés');
+        if (!read) wanted.push('le fil n’est pas là');
         else {
-          if (read.shown !== 0) wanted.push('la prise montrée n’est pas la première : ' + read.shown);
-          if (read.blurred !== (count > 7 ? 1 : 0)) wanted.push(read.blurred + ' carrés flous');
+          if (read.fil.join() !== read.wanted.join()) wanted.push('le fil n’est pas la feuille des Archives : ' + JSON.stringify([read.fil, read.wanted]));
+          if (read.fil.length > 9) wanted.push(read.fil.length + ' carrés');
+          if (read.shown !== read.here) wanted.push(`la prise montrée est au carré ${read.shown}, pas ${read.here}`);
+          if (read.blurred !== read.ends) wanted.push(read.blurred + ' carrés flous');
           if (read.widths.some(width => Math.abs(width - 30) > 0.6)) wanted.push(`des carrés de ${read.widths.join(', ')} px`);
           if (Math.abs(read.off) > 1) wanted.push(`le fil n’est pas au milieu : ${read.off} px`);
         }

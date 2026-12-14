@@ -11393,21 +11393,19 @@ body:not([data-view='library']) #library-thread {
     transition: none;
   }
 }
-/* (0.6.913, étape 3) Le fil de la conversation (maquette) : ses prises en carrés de 30 px, la plus récente à gauche,
-   à 42 % (80 % au survol) ; celle qu'on voit entière, ×1,16, le petit trait ivoire dessous qui glisse de l'une à l'autre
-   (0,42 s) ; sept nettes, une floue de plus de chaque côté quand il y en a plus (20 %, 45 % au survol). Aux bouts, les
-   conversations d'à côté (230 px au plus). Il ne bouge pas avec le panneau.
-   (0.6.919) Ses prises au milieu exact de la fenêtre, quels que soient les noms des conversations à ses bouts : trois
-   colonnes égales de part et d'autre (1fr auto 1fr), chaque nom contre elles. */
+/* (0.6.913, étape 3) Le fil (maquette) : ses prises en carrés de 30 px, la plus récente à gauche, à 42 % (80 % au
+   survol) ; celle qu'on voit entière, ×1,16, le petit trait ivoire dessous qui glisse de l'une à l'autre (0,42 s) ; sept
+   nettes, une floue de plus de chaque côté quand il y en a plus (20 %, 45 % au survol). Il ne bouge pas avec le panneau.
+   (0.6.921, son idée du 14/12) Il continue dans les conversations d'à côté, sans leurs noms à ses bouts : ses prises
+   seules, au milieu de la fenêtre. */
 #original-dialog .media-fil {
   position: absolute;
   top: var(--fil-top, 32px);
   right: 0;
   left: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  column-gap: 34px;
+  justify-content: center;
   height: 40px;
   pointer-events: none;
 }
@@ -11417,7 +11415,6 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-fil-takes {
   position: relative;
   display: flex;
-  grid-column: 2;
   align-items: center;
   gap: 6px;
 }
@@ -11509,52 +11506,6 @@ body:not([data-view='library']) #library-thread {
 }
 :root[data-motion='fige'] #original-dialog .media-fil-take.is-making {
   animation-play-state: paused;
-}
-#original-dialog .media-fil-conversation {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 230px;
-  height: 30px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #86837e;
-  font: 400 13px/1 var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-#original-dialog .media-fil-conversation.is-before {
-  grid-column: 1;
-  justify-self: end;
-}
-#original-dialog .media-fil-conversation.is-after {
-  grid-column: 3;
-  justify-self: start;
-}
-#original-dialog .media-fil-conversation[hidden] {
-  display: none;
-}
-#original-dialog .media-fil-conversation:hover {
-  background: rgba(238, 232, 222, 0.05);
-  color: #ece6dd;
-}
-#original-dialog .media-fil-conversation span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#original-dialog .media-fil-conversation svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-}
-#original-dialog .media-fil-conversation.is-before svg {
-  transform: scaleX(-1);
 }
 /* (0.6.912) Ce qui est lourd, sur la carte du milieu (media-window.mjs) : la prise à son format dans sa boîte, à 28 px
    des bords (--frame-*), son filet ivoire à 12 % et son ombre ; un objet, là où la maquette le pose, sans cadre. */

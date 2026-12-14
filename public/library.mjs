@@ -1078,12 +1078,17 @@ export function setupLibrary({
     owners.set(card, kept);
     return kept;
   }
-  /** (0.6.622) A take opened in its window; the takes shown, which its arrows go through. */
+  /**
+   * (0.6.622) A take opened in its window; the takes shown, which its arrows go through. (0.6.921, son idée du 14/12)
+   * They are its thread, the fil and the scene too: the sheet as its filters leave it, across projects with « Tous les
+   * projets », within a project, a conversation, « Je n'aime pas », a search… (media-window.mjs, threadFor).
+   */
   function openTake(kept) {
     hideFiche();
     viewOutput(kept.record, kept.record.outputIndex ?? 0, undefined, {
       list: () => shownList(),
       at: () => shownList().indexOf(kept.record),
+      thread: () => shownList(),
     });
   }
   /** (0.6.622) The picture of a tile: its thumbnail; an object's, made from the picture beside its GLB, once kept. */

@@ -12,16 +12,16 @@
  *
  * (0.6.912, étape 2, claude_design/maquette-voir-une-prise) The scene (take-scene.mjs): the take in a box of 1180 × 720
  * whatever its format, lit by itself (media-light.mjs, cardLightPixels); the takes before and after it at an angle on
- * each side; a click on one of them, the wheel (a take a notch) or ← → turn the scene to it, across the
- * conversations of its project, the newest take at the left; at the end of the thread, an empty grey card, and the take
- * of the middle bumps. What is heavy (the original, a clip, an object) is on the card of the middle only; the takes
- * beside it are read ahead. The light of the room follows the take shown (room.mjs). Until the next steps, the bars of
- * its conversation stand above the box, the bar of its actions under it, and the panel is hidden: Infos (the button of
+ * each side; a click on one of them, the wheel (a take a notch) or ← → turn the scene to it, along the thread of the
+ * takes (0.6.921: across conversations, and across projects in the Archives), the newest take at the left; at the end
+ * of the thread, an empty grey card, and the take of the middle bumps. What is heavy (the original, a clip, an object) is on the card of the middle only; the takes
+ * beside it are read ahead. The light of the room follows the take shown (room.mjs). Until the next steps, the fil of
+ * its takes stands above the box, the bar of its actions under it, and the panel is hidden: Infos (the button of
  * the card) or the key I opens it, the box going 230 px to the left, the takes beside it gone.
  *
  * (0.6.612) The bar of its actions (planches Image, Vidéo, Animer): each its icon and its name, its phrase under the
  * pointer, Refaire at the right; Animer and Refaire are made from the window itself, which stays open: the button
- * shows the round that fills, the take being made heads the bars in the colours of Flux.
+ * shows the round that fills, the take being made heads the takes of its conversation in the fil, in the colours of Flux.
  */
 import { comparedSource, imageCompare, loadSource } from './image-compare.mjs';
 import { dismissSettingsOnOutsideClick } from './settings-controls.mjs';
@@ -276,8 +276,8 @@ export function setupMediaWindow({
     // cannot be pressed yet, '' once it is drawn.)
     objectParts = [],
     objectWhy = '',
-    // The takes of the fil of the conversation shown: { id, project, takes, at, order, runs }.
-    bars = null,
+    // (0.6.921) The thread of the takes the window goes along (threadFor): { entries, at, project }.
+    thread = null,
     // The projects read while the window is open: id → Promise<{ runs, conversations }>.
     projects = new Map(),
     // The conversations read apart (another project, a conversation not listed): id → Promise<runs>.
@@ -600,7 +600,7 @@ export function setupMediaWindow({
           slots[side * far] = { empty: true };
           break;
         }
-        slots[side * far] = { key: found.entry.key, fill: parts => fillCard(parts, found.entry) };
+        slots[side * far] = { key: found.key, fill: parts => fillCard(parts, found) };
       }
     if (shown) {
       const entry = entryOf(shown.record, shown.index);
@@ -667,7 +667,7 @@ export function setupMediaWindow({
     originals.clear();
     projects = new Map();
     loose = new Map();
-    bars = null;
+    thread = null;
     given = givenRing = null;
     filDrawn = new Map();
     $('media-fil-takes')?.replaceChildren($('media-fil-line'));
@@ -721,47 +721,46 @@ export function setupMediaWindow({
     }
     return { project, runs, takes, order };
   }
-  // ------------------------------------------------------------------ the fil of the conversation (0.6.913)
+  // ------------------------------------------------------------------ the fil (0.6.913) and the thread (0.6.921)
   const barName = entry => (Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création');
-  const titleOf = id => describe({ conversationId: id })?.title || 'Nouvelle conversation';
   /** The small squares of the fil in the page, by the key of their take. */
   let filDrawn = new Map();
   /**
-   * The fil of the conversation shown (the maquette): its takes as squares of 30 px, the newest at the left, at 42 %;
-   * the take shown whole, ×1.16, the small line of ivory under it gliding from one to the next (0.42 s); seven sharp,
-   * one blurred more at each side when there are more (filWindow: nine at most in the page, whatever the count). The
-   * take being made (Animer, Refaire) heads it in the colours of Flux: not a take to go to. At its ends, the
-   * conversations beside it, a click to their nearest take. The take shown is the only square the Tab key stops on;
-   * ← → go to the others.
+   * The fil of the thread (the maquette): its takes as squares of 30 px, the newest at the left, at 42 %; the take
+   * shown whole, ×1.16, the small line of ivory under it gliding from one to the next (0.42 s); seven sharp, one blurred
+   * more at each side when there are more (filWindow: nine at most in the page, whatever the count). The take being
+   * made (Animer, Refaire) heads the takes of its conversation in the colours of Flux: not a take to go to. The take
+   * shown is the only square the Tab key stops on; ← → go to the others. (0.6.921, son idée du 14/12) It goes on into
+   * the conversations beside it as the thread does, without their names at its ends.
    */
   function drawFil() {
     const row = $('media-fil-takes');
-    if (!row || !bars) return;
+    if (!row || !thread) return;
     placeMaking();
-    const { from, to, first, last } = filWindow(bars.takes.length, Math.max(0, bars.at)),
+    const { entries, at: here } = thread,
+      { from, to, first, last } = filWindow(entries.length, Math.max(0, here)),
       focused = document.activeElement?.classList?.contains?.('media-fil-take'),
       wanted = [],
       drawn = new Map();
     for (let at = from; at < to; at++) {
-      const entry = bars.takes[at],
+      const entry = entries[at],
         element = filDrawn.get(entry.key) ?? filTake(entry);
       drawn.set(entry.key, element);
       const name = entry.making ? 'Prise en cours' : barName(entry);
       element.setAttribute('aria-label', name);
       element.title = name;
-      element.classList?.toggle('is-shown', at === bars.at);
+      element.classList?.toggle('is-shown', at === here);
       element.classList?.toggle('is-blurred', at < first || at >= last);
-      if (at === bars.at) element.setAttribute('aria-current', 'true');
+      if (at === here) element.setAttribute('aria-current', 'true');
       else element.removeAttribute('aria-current');
-      element.tabIndex = at === bars.at ? 0 : -1;
+      element.tabIndex = at === here ? 0 : -1;
       wanted.push(element);
     }
     filDrawn = drawn;
     // The ones that stay are not moved (they keep their transitions): take-tile.mjs.
     put(row, [$('media-fil-line'), ...wanted]);
-    $('media-fil-line')?.style?.setProperty?.('--fil-at', String(Math.max(0, bars.at - from)));
-    if (focused) filDrawn.get(bars.takes[bars.at]?.key)?.focus?.({ preventScroll: true });
-    filEnds();
+    $('media-fil-line')?.style?.setProperty?.('--fil-at', String(Math.max(0, here - from)));
+    if (focused) filDrawn.get(entries[here]?.key)?.focus?.({ preventScroll: true });
   }
   /** A square of the fil: the picture of its take (a sound, its sign); a click goes to it. */
   function filTake(entry) {
@@ -783,80 +782,38 @@ export function setupMediaWindow({
     element.onclick = () => {
       // (0.6.612) The take being made: nothing to show yet.
       if (entry.making) return void notice('Cette prise est en cours.');
-      if (entry.key === shown?.key) return;
-      const at = bars?.takes.findIndex(item => item.key === entry.key) ?? -1;
-      show(entry, undefined, { by: at < bars.at ? -1 : 1 });
+      if (entry.key === shown?.key || !thread) return;
+      const at = thread.entries.findIndex(item => item.key === entry.key);
+      show(entry, undefined, { by: at < thread.at ? -1 : 1 });
     };
     return element;
   }
-  /** The conversations beside the one shown, at the ends of the fil: their names, a click to their nearest take. */
-  function filEnds() {
-    const order = bars?.order ?? [],
-      where = order.indexOf(bars?.id);
-    for (const [id, by] of [
-      ['media-fil-before', -1],
-      ['media-fil-after', 1],
-    ]) {
-      const button = $(id),
-        other = where >= 0 ? order[where + by] : undefined,
-        takes = other && bars.runs ? takesOf(bars.runs, other) : [],
-        target = by < 0 ? takes.at(-1) : takes[0];
-      button.hidden = !target;
-      if (!target) continue;
-      const name = titleOf(other);
-      button.replaceChildren(
-        ...(by < 0 ? [icon('chevron'), node('span', '', name)] : [node('span', '', name), icon('chevron')]),
-      );
-      button.title = by < 0 ? 'Conversation précédente' : 'Conversation suivante';
-      button.setAttribute('aria-label', button.title + ' : ' + name);
-      button.onclick = () => show(target, undefined, { by });
-    }
-  }
   /**
-   * (0.6.612) The take Animer or Refaire is making (planche Animer): at the head of the fil of its conversation, the
-   * newest, until its take is listed in its place. Not a take: the turns pass it by.
+   * (0.6.612) The take Animer or Refaire is making (planche Animer): at the head of the takes of its conversation in the
+   * thread, until its take is listed in its place. Not a take: the turns pass it by.
    */
   function placeMaking() {
-    const own = Boolean(making) && making.conversationId === bars.id,
-      head = Boolean(bars.takes[0]?.making);
-    if (own === head) return;
-    bars.takes = own
-      ? [{ making: true, key: 'making:' + making.key }, ...bars.takes]
-      : bars.takes.filter(entry => !entry.making);
-    const at = bars.takes.findIndex(entry => entry.key === shown?.key);
-    bars.at = at >= 0 ? at : 0;
+    const before = thread.entries.findIndex(entry => entry.making),
+      entries = before < 0 ? thread.entries : thread.entries.filter(entry => !entry.making),
+      head = making ? entries.findIndex(entry => entry.record.conversationId === making.conversationId) : -1;
+    if (before < 0 && head < 0) return;
+    thread.entries = head < 0 ? entries : [...entries.slice(0, head), { making: true, key: 'making:' + making.key }, ...entries.slice(head)];
+    thread.at = Math.max(0, thread.entries.findIndex(entry => entry.key === shown?.key));
   }
-  // ------------------------------------------------------------------ the thread of the takes (0.6.912)
   /**
-   * The take `k` steps from the one shown (k from -2 to 2): in its conversation, the newest at the left, then in the
-   * conversations beside it in its project (to the newest take of an older one at the right, to the oldest of a newer
-   * one at the left), as ‹ › went. The take being made is not one to go to yet. { entry, conversation }, or null beyond
-   * the end of the thread.
+   * The take `k` steps from the one shown (k from -2 to 2) along the thread, the newest at the left; the take being made
+   * is not one to go to yet. Null beyond the end of the thread.
    */
   function entryAt(k) {
-    if (!bars || bars.at < 0) return null;
-    const by = Math.sign(k),
-      order = bars.order ?? [];
-    let conversation = bars.id,
-      takes = bars.takes,
-      at = bars.at,
-      left = Math.abs(k);
-    while (left > 0) {
-      at += by;
-      while (takes[at]?.making) at += by;
-      if (at >= 0 && at < takes.length) {
-        left--;
-        continue;
-      }
-      const where = order.indexOf(conversation),
-        other = where >= 0 ? order[where + by] : undefined;
-      if (!other || !bars.runs) return null;
-      conversation = other;
-      takes = takesOf(bars.runs, other);
-      if (!takes.length) return null;
-      at = by > 0 ? -1 : takes.length;
+    if (!thread || thread.at < 0) return null;
+    const by = Math.sign(k);
+    let at = thread.at;
+    for (let left = Math.abs(k); left > 0; left--) {
+      do at += by;
+      while (thread.entries[at]?.making);
+      if (!thread.entries[at]) return null;
     }
-    return takes[at] ? { entry: takes[at], conversation } : null;
+    return thread.entries[at];
   }
   /**
    * A turn of the scene to the take `by` steps away (a card at the side, the wheel, ← →), or as far as the thread goes
@@ -865,7 +822,7 @@ export function setupMediaWindow({
   function step(by) {
     for (let k = by; k; k -= Math.sign(k)) {
       const target = entryAt(k);
-      if (target) return void show(target.entry, undefined, { by: k });
+      if (target) return void show(target, undefined, { by: k });
     }
     scene.bump(Math.sign(by));
   }
@@ -1357,7 +1314,7 @@ export function setupMediaWindow({
     take: record.outputs?.[index]?.take,
   });
   /**
-   * Shows `entry` ({ record, index }): the scene, the panel, the bars; the takes beside it read ahead. `blob`: its
+   * Shows `entry` ({ record, index }): the scene, the panel, the fil; the takes beside it read ahead. `blob`: its
    * original, already read by whoever opens it. (0.6.912) `by`: the turn that brings it (-1 from the left, 1 from the
    * right, 0 at once). (0.6.917) `zoom`: from the small picture of the take before, to the front.
    */
@@ -1405,8 +1362,8 @@ export function setupMediaWindow({
     syncCast(record, index);
     moreState();
     fitPrompt();
-    // The bars of its conversation: as the page knows them now, then as the server lists them.
-    barsFor(record, index);
+    // Its thread: as the page that opened it gives it, else its project as the page knows it, then as the server lists it.
+    threadFor(record, index);
     // (0.6.912) The scene: the take and those beside it, turned to it; the light of the room; its actions.
     layScene(opening ? 0 : by, { instant: opening, zoom: !opening && zoom });
     roomLight(entry);
@@ -1422,32 +1379,33 @@ export function setupMediaWindow({
     ahead();
     return done;
   }
-  /** The takes of the fil for the take shown: those of the page at once, those of the server once read. */
-  function barsFor(record, index) {
+  /**
+   * (0.6.921, son idée du 14/12) The thread of the take shown, as one line, the newest at the left: the fil shows nine
+   * of it around the take, the scene two at each side, ← → and the wheel go along it. Its own while it holds the take;
+   * else what the page that opened the window gives (`context.thread()`: the Archives, the takes of their sheet as their
+   * filters leave them, across projects with « Tous les projets », within a conversation chosen, « Je n'aime pas »…);
+   * else (the Studio, the Chat, a take out of that list) the takes of its project, conversation by conversation, the
+   * newest first: those the page shows of its conversation at once, the whole project once the server lists it.
+   */
+  function threadFor(record, index) {
     const key = takeKey(record, index);
-    if (bars?.id === record.conversationId && bars.takes.some(entry => entry.key === key)) {
-      bars.at = bars.takes.findIndex(entry => entry.key === key);
-      drawFil();
-      return;
+    let at = thread ? thread.entries.findIndex(entry => entry.key === key) : -1;
+    if (at < 0) {
+      thread = givenThread() ?? thread;
+      at = thread ? thread.entries.findIndex(entry => entry.key === key) : -1;
     }
-    // (In another conversation of the same project: its listing is the one read, and the order of its conversations.)
-    const project = projectOf(record),
-      near = bars?.project === project ? bars : null,
-      known = near?.runs ? takesOf(near.runs, record.conversationId) : [];
-    if (known.some(entry => entry.key === key)) {
-      bars = { ...near, id: record.conversationId, takes: known };
-      bars.at = known.findIndex(entry => entry.key === key);
-      drawFil();
-      return;
+    if (at >= 0) {
+      thread.at = at;
+      return void drawFil();
     }
-    // Until the server answers: the takes of this conversation among those shown by whoever opened the window.
+    // Until the server answers: the takes of its conversation among those shown by whoever opened the window.
     const listed = (around?.list?.() ?? []).filter(item => item?.conversationId === record.conversationId),
       seen = new Set(),
       first = [];
     for (const item of listed.length ? listed : [record]) {
-      const at = item.outputIndex ?? (item === record ? index : 0),
-        made = entryOf(item, at);
-      if (!seen.has(made.key) && !item.outputs?.[at]?.removed) {
+      const where = item.outputIndex ?? (item === record ? index : 0),
+        made = entryOf(item, where);
+      if (!seen.has(made.key) && !item.outputs?.[where]?.removed) {
         seen.add(made.key);
         first.push(made);
       }
@@ -1456,35 +1414,44 @@ export function setupMediaWindow({
     first.sort(
       (a, b) => String(b.record.createdAt ?? '').localeCompare(String(a.record.createdAt ?? '')) || b.index - a.index,
     );
-    const same = bars?.id === record.conversationId;
-    bars = {
-      id: record.conversationId,
-      project,
-      takes: first,
-      at: first.findIndex(entry => entry.key === key),
-      order: same ? bars.order : null,
-      runs: same ? bars.runs : null,
-    };
+    thread = { entries: first, at: first.findIndex(entry => entry.key === key), project: projectOf(record) };
     drawFil();
     relist(record);
   }
+  /** The thread the page that opened the window gives, each of its takes once; null when it gives none. */
+  function givenThread() {
+    const list = around?.thread?.();
+    if (!Array.isArray(list)) return null;
+    const seen = new Set(),
+      entries = [];
+    for (const item of list) {
+      const entry = entryOf(item, item.outputIndex ?? 0);
+      if (seen.has(entry.key) || item.outputs?.[entry.index]?.removed) continue;
+      seen.add(entry.key);
+      entries.push(entry);
+    }
+    return { entries, at: -1, project: null };
+  }
   /**
-   * The takes of the conversation of `record` as the server lists them (read once while the window is open): its fil;
-   * the cards of the scene that were not known yet (the takes of the conversations beside it, the end of the thread).
+   * The thread read again: given by the page, as it is now; of a project, as the server lists it (read once while the
+   * window is open), its conversations the one with the newest take first, each its takes, the newest first. The
+   * cards of the scene that were not known yet follow (the takes beside it, the end of the thread).
    */
   function relist(record) {
-    const asked = bars;
-    void neighbourhood(record).then(({ runs, takes, order }) => {
-      if (bars !== asked || !dialog.open) return;
-      if (takes.some(entry => entry.key === shown?.key)) bars.takes = takes;
-      bars.runs = runs;
-      bars.order = order;
-      bars.at = bars.takes.findIndex(entry => entry.key === shown?.key);
-      if (bars.at < 0) bars.at = 0;
-      drawFil();
-      layScene();
-      ahead();
-    });
+    const asked = thread,
+      done = next => {
+        if (thread !== asked || !dialog.open) return;
+        const at = next.entries.findIndex(entry => entry.key === shown?.key);
+        if (at < 0) return;
+        thread = { ...next, at };
+        drawFil();
+        layScene();
+        ahead();
+      };
+    if (!asked.project) return void done(givenThread() ?? asked);
+    void neighbourhood(record).then(({ project, runs, takes, order }) =>
+      done({ project, entries: order.flatMap(id => (id === record.conversationId ? takes : takesOf(runs, id))) }),
+    );
   }
   /**
    * The takes beside the one shown, read ahead while nothing moves: the original of an image beside it (decoded), the
@@ -1492,10 +1459,9 @@ export function setupMediaWindow({
    */
   function ahead() {
     for (const k of [-1, 1, -2, 2]) {
-      const target = entryAt(k);
-      if (!target) continue;
-      const { entry } = target,
-        { record, index } = entry,
+      const entry = entryAt(k);
+      if (!entry) continue;
+      const { record, index } = entry,
         output = record.outputs?.[index] ?? {};
       if (Math.abs(k) === 1 && mediaOf(record) === 'image' && output.source)
         void original(record, index).catch(() => {});
@@ -2322,7 +2288,7 @@ export function setupMediaWindow({
   }
   /**
    * Animer or Refaire, made at once (claude_design/fenetre-media-plan.md, § 4 and § 5), the window open: its button
-   * shows the round that fills, its take heads the bars of its conversation in the colours of Flux until it is made
+   * shows the round that fills, its take heads its conversation in the fil in the colours of Flux until it is made
    * and listed in its place. Made or not, the window is free again; a refusal is said in the bubble of the page.
    */
   async function make(kind, record, index) {
@@ -2348,8 +2314,8 @@ export function setupMediaWindow({
       projects.delete(done.project);
       loose.delete(done.conversationId);
       paintActions();
-      if (dialog.open && bars) {
-        if (made && bars.id === done.conversationId && shown) relist(shown.record);
+      if (dialog.open && thread) {
+        if (made && shown) relist(shown.record);
         else drawFil();
       }
       // (0.6.613) « A donné » too: the take made in the place of the one being made, once listed.
@@ -2364,17 +2330,18 @@ export function setupMediaWindow({
     }
     return made;
   }
-  /** The window as the making of a take begins: its button, its bar at the head of the conversation, « A donné ». */
+  /** The window as the making of a take begins: its button, its square at the head of its conversation, « A donné ». */
   function paintMaking() {
     paintActions();
     paintGiven();
-    if (!dialog.open || !bars) return;
+    if (!dialog.open || !thread) return;
     drawFil();
   }
   // ------------------------------------------------------------------ opening
   /**
    * Opens the window on output `index` of `record`. `blob`: its original, read already; `context`: what whoever opens
-   * it shows ({ list(), at() }), whose takes of the same conversation make the bars until the server lists them.
+   * it shows ({ list(), at() }), whose takes of the same conversation make the fil until the server lists them, and
+   * (0.6.921) the thread it goes along when it gives one (`thread()`: the Archives, threadFor).
    */
   function view(record, index = 0, blob, context = null) {
     around = context;

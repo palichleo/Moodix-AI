@@ -513,7 +513,7 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
 
-test('(0.6.913) the fil of its conversation; (0.6.912) the scene: ← → and a card at the side go through it, then to the next one', async t => {
+test('(0.6.913) the fil; (0.6.912) the scene: ← → and a card at the side go through it; (0.6.921) one thread across the conversations of its project', async t => {
   const run = (conversationId, id, minute, take) => ({
     id,
     conversationId,
@@ -542,11 +542,12 @@ test('(0.6.913) the fil of its conversation; (0.6.912) the scene: ← → and a 
     bars = () => filOf($),
     lit = () => bars().findIndex(bar => bar.marks.has('is-shown')),
     shown = () => $('original-name').textContent;
-  // Opened from a list that has the middle take alone: its square alone, then the three of its conversation.
+  // Opened from a list that has the middle take alone: its square alone, then (0.6.921, his idea of 14/12) the takes of
+  // its project as one thread, the conversations one after the other, without their names.
   await ui.viewOutput(runs[1], 0, undefined, { list: () => [runs[1]], at: () => 0 });
   await tick();
   await tick();
-  assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 9', 'Prise 8', 'Prise 7']);
+  assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 9', 'Prise 8', 'Prise 7', 'Prise 5', 'Prise 4']);
   assert.equal(lit(), 1);
   assert.deepEqual(
     bars().map(bar => [bar.marks.has('is-blurred'), bar.tabIndex]),
@@ -554,29 +555,24 @@ test('(0.6.913) the fil of its conversation; (0.6.912) the scene: ← → and a 
       [false, -1],
       [false, 0],
       [false, -1],
+      [false, -1],
+      [false, -1],
     ],
   );
   assert.equal(bars()[1].attributes['aria-current'], 'true');
   assert.equal($('media-fil-line').style['--fil-at'], '1');
-  // Its squares: the thumbnails of the takes. At its ends, the conversations beside it: none before A, B after it.
+  // Its squares: the thumbnails of the takes.
   assert.equal(bars()[0].children[0].src, '/thumbs/a9');
-  assert.deepEqual([$('media-fil-before').hidden, $('media-fil-after').hidden], [true, false]);
-  assert.deepEqual(
-    [$('media-fil-after').title, $('media-fil-after').attributes['aria-label']],
-    ['Conversation suivante', 'Conversation suivante : Une forêt'],
-  );
   // The scene: the take and those beside it, up to two steps, across the conversations of the project (the newest
   // at the left, the older ones at the right); beyond the newest take of all, the end of the thread.
   assert.deepEqual(cardsOf($), { '-2': 'vide', '-1': 'Prise 9', 0: 'Prise 8', 1: 'Prise 7', 2: 'Prise 5' });
-  // →: to the older take; past the end of the conversation, to the newest take of the next one, its bars its own.
+  // →: to the older take; past the end of the conversation, to the newest take of the next one, the same fil.
   press('ArrowRight');
   await tick();
   assert.deepEqual([shown(), lit()], ['Prise 7', 2]);
   press('ArrowRight');
   await tick();
-  assert.equal(shown(), 'Prise 5');
-  assert.deepEqual(bars().map(bar => bar.attributes['aria-label']), ['Prise 5', 'Prise 4']);
-  assert.deepEqual([$('media-fil-before').hidden, $('media-fil-after').hidden], [false, true]);
+  assert.deepEqual([shown(), lit(), bars().length], ['Prise 5', 3, 5]);
   // The last of all: at its right, an empty card; → does nothing more but bump (a click on the card never closes the
   // window, nor goes anywhere).
   press('ArrowRight');
@@ -603,20 +599,63 @@ test('(0.6.913) the fil of its conversation; (0.6.912) the scene: ← → and a 
   press('ArrowLeft');
   await tick();
   assert.equal(shown(), 'Prise 7');
-  // A square pressed opens its take; the name of a conversation beside, its nearest take.
+  // A square pressed opens its take, in another conversation too.
   bars()[0].onclick();
   await tick();
   assert.equal(shown(), 'Prise 9');
-  $('media-fil-after').onclick();
+  bars()[4].onclick();
   await tick();
-  assert.equal(shown(), 'Prise 5');
-  $('media-fil-before').onclick();
-  await tick();
-  assert.equal(shown(), 'Prise 7');
+  assert.equal(shown(), 'Prise 4');
   // A click beside the window closes it.
   for (const name of ['pointerdown', 'click'])
     dialog.listeners[name].forEach(fn => fn({ clientX: 10, clientY: 10, target: $('media-box'), detail: 1 }));
   assert.equal(dialog.open, false);
+});
+
+test('(0.6.921) the thread the page gives (the Archives: their sheet as filtered): across projects, within a filter; a take out of it, its project', async t => {
+  const run = (projectId, conversationId, id, minute, take) => ({
+    id,
+    projectId,
+    conversationId,
+    workflowName: 'Krea 2',
+    prompt: 'Prise ' + take,
+    createdAt: new Date(Date.UTC(2026, 11, 5, 10, minute)).toISOString(),
+    parameters: { width: 1024, height: 1024 },
+    outputs: [{ source: { filename: id + '.png' }, take }],
+  });
+  // Two projects; the sheet of the Archives shows three takes of them (the others filtered out), the newest first.
+  const p1 = [run('p1', 'a', 'a9', 30, 9), run('p1', 'a', 'a8', 20, 8)],
+    p2 = [run('p2', 'b', 'b5', 25, 5), run('p2', 'b', 'b4', 4, 4)],
+    sheet = [p1[0], p2[0], p1[1]];
+  const { ui, $ } = await fixture(t, {
+    projects: { p1, p2 },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+    describe: record => ({ project: record.projectId, title: record.conversationId, projectId: record.projectId, open() {} }),
+  });
+  const dialog = $('original-dialog'),
+    press = key => dialog.listeners.keydown.forEach(fn => fn({ key, target: dialog, preventDefault() {} })),
+    bars = () => filOf($).map(bar => bar.attributes['aria-label']),
+    shown = () => $('original-name').textContent,
+    context = { list: () => sheet, at: () => 0, thread: () => sheet };
+  await ui.viewOutput(p2[0], 0, undefined, context);
+  await tick();
+  await tick();
+  // Its fil and its scene: the sheet itself, across the projects, without b4 that the filters left out.
+  assert.deepEqual([bars(), shown()], [['Prise 9', 'Prise 5', 'Prise 8'], 'Prise 5']);
+  assert.deepEqual(cardsOf($), { '-2': 'vide', '-1': 'Prise 9', 0: 'Prise 5', 1: 'Prise 8', 2: 'vide' });
+  press('ArrowRight');
+  await tick();
+  assert.equal(shown(), 'Prise 8');
+  press('ArrowRight');
+  await tick();
+  assert.equal(shown(), 'Prise 8', 'the end of the sheet: the end of the thread');
+  // A take out of it (« Vient de », a sheet of a character): the thread of its project.
+  await ui.viewOutput(p2[1], 0, undefined, context);
+  await tick();
+  await tick();
+  assert.deepEqual([bars(), shown()], [['Prise 5', 'Prise 4'], 'Prise 4']);
+  await tick();
+  dialog.listeners.keydown.forEach(fn => fn({ key: 'Escape', target: dialog, preventDefault() {} }));
 });
 
 test('(0.6.919) the wheel: a take a notch, at once, three notches three takes; a touchpad, a take each 100 px', async t => {
