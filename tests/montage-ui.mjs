@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
 import { KINDS } from '../public/library.mjs';
 import { preparationBytes } from '../lib/python-environment.mjs';
+import { FORMATS } from '../public/formats.mjs';
+import { fanLayout, radiusOf } from '../public/polar-shape.mjs';
 
 // (0.6.148) La Bobine (ex-Montage, the fourth mode of the Studio from 0.6.137 to 0.6.146): a page of its
 // own, three fixed columns (« Prises », the preview, « À créer ») over a timeline of four tracks, a small
@@ -5903,6 +5905,24 @@ test('(0.6.865) the sizes a model of a take to create does not make are greyed i
   } finally {
     WORKFLOWS.of = null;
   }
+});
+
+test('(0.6.931, « l’éventail réparé ») the polar picker of the bobine: a scale from its lists, its own size out of them never counted', async () => {
+  // A bobine at 1280 × 720, a size of none of its lists (they say 1344 × 768 in 16:9).
+  const stored = { schemaVersion: 1, id: id(1110), name: 'Le quai', format: '16:9', width: 1280, height: 720, fps: 24, sounds: [], plans: [] },
+    f = await setup({ stored: [stored] }).open();
+  await settle();
+  assert.deepEqual([f.ui.state().montage.width, f.ui.state().montage.height], [1280, 720]);
+  // Its own size is among those of its format, marked out of the lists; no other is.
+  const marked = FORMATS.flatMap(format => f.ui.reelSizes(format.id).filter(size => size.outside).map(size => [format.id, size.width, size.height]));
+  assert.deepEqual(marked, [['16:9', 1280, 720]]);
+  // The scale is the one of its lists (512 × 288 to 1536 × 1536), whatever its format; its size at its true distance.
+  const model = format => ({ formats: FORMATS.map(item => ({ id: item.id, ratio: item.ratio, off: '' })), format, sizes: id => f.ui.reelSizes(id) }),
+    layout = fanLayout(model('16:9'));
+  assert.deepEqual(layout.scale, { min: (512 * 288) / 1e6, max: (1536 * 1536) / 1e6 });
+  assert.deepEqual(fanLayout(model('9:16')).scale, layout.scale);
+  const radius = radiusOf({ width: 1280, height: 720 }, layout.scale);
+  assert.ok(radius > radiusOf({ width: 1024, height: 576 }, layout.scale) && radius < radiusOf({ width: 1344, height: 768 }, layout.scale));
 });
 
 // (0.6.600) The note of a card of « À créer » whose model does not make the size of the bobine is gone with it.
