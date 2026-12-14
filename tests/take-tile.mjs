@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAST_MARKS,
+  COLUMN,
   TIGHT,
   TIGHT_NARROW,
+  castKind,
   castOf,
+  kindOf,
   keepMark,
   lengthText,
   marked,
@@ -39,6 +42,9 @@ class Element {
   append(...items) {
     this.children.push(...items);
   }
+  replaceChildren(...items) {
+    this.children = items;
+  }
   setAttribute(name, value) {
     this.attributes[name] = String(value);
   }
@@ -47,8 +53,9 @@ const node = (tag, className, text) => new Element(tag, className, text),
   icon = name => new Element('svg', 'icon-' + name),
   shape = element => [element.tag, element.className, element.children.map(child => child.className)];
 
-test('the pieces of a tile: its picture, its number, its star, the sign of its kind, its foot', () => {
-  // A clip of the Archives: its number is a button with its box (takes are chosen by it), ▶ in its middle.
+test('the pieces of a tile: its picture, its shadows, its number with the pictogram of its kind, its star, its foot', () => {
+  // A clip of the Archives: its number is a button with its box (takes are chosen by it), (0.6.923) the full pictogram
+  // of a clip before it; nothing in its middle.
   const clip = takeTile({ node, icon, media: 'video', chooses: true });
   assert.deepEqual(shape(clip.card), ['article', 'library-tile', []]);
   assert.equal(clip.card.dataset.media, 'video');
@@ -56,14 +63,18 @@ test('the pieces of a tile: its picture, its number, its star, the sign of its k
     tileParts(clip).map(shape),
     [
       ['button', 'library-pick', []],
-      ['button', 'library-number', ['library-box', 'library-number-text']],
+      ['span', 'library-shade', []],
+      ['button', 'library-number', ['library-box', 'library-kind', 'library-number-text']],
       ['button', 'library-star', ['icon-star']],
-      ['span', 'library-sign', ['icon-play']],
       ['div', 'library-foot', []],
     ],
   );
   assert.deepEqual([clip.pick.type, clip.number.type, clip.star.type], ['button', 'button', 'button']);
-  assert.deepEqual([clip.number.attributes['aria-pressed'], clip.sign.attributes['aria-hidden']], ['false', 'true']);
+  assert.deepEqual(
+    [clip.number.attributes['aria-pressed'], clip.shade.attributes['aria-hidden'], clip.kind.attributes['aria-hidden']],
+    ['false', 'true', 'true'],
+  );
+  assert.deepEqual([clip.kind.hidden, shape(clip.kind)], [false, ['span', 'library-kind', ['icon-pl-video']]]);
   // A take of the Prises of the Studio: the same pieces; its number a label (no take is chosen there), the classes of
   // its place after its own.
   const prise = takeTile({ node, icon, media: 'object', named: 'montage-take is-refused' });
@@ -72,25 +83,30 @@ test('the pieces of a tile: its picture, its number, its star, the sign of its k
     tileParts(prise).map(shape),
     [
       ['button', 'library-pick', []],
-      ['span', 'library-number', ['library-number-text']],
+      ['span', 'library-shade', []],
+      ['span', 'library-number', ['library-kind', 'library-number-text']],
       ['button', 'library-star', ['icon-star']],
-      ['span', 'library-sign', ['icon-cube']],
       ['div', 'library-foot', []],
     ],
   );
-  // An image: nothing in its middle.
-  assert.deepEqual(tileParts(takeTile({ node, icon, media: 'image' })).map(part => part.className), [
+  assert.deepEqual(prise.kind.children.map(child => child.className), ['icon-pl-3d']);
+  // An image: its number alone.
+  const image = takeTile({ node, icon, media: 'image' });
+  assert.deepEqual(tileParts(image).map(part => part.className), [
     'library-pick',
+    'library-shade',
     'library-number',
     'library-star',
     'library-foot',
   ]);
+  assert.deepEqual([image.kind.hidden, image.kind.children], [true, []]);
   // A sound has no picture: its name and its wave (40 bars) between its number and its foot, the wave and its length
   // at the left of its foot.
   const sound = takeTile({ node, icon, media: 'audio', sound: { name: 'Vagues', length: '03.00 S' } });
   assert.equal(sound.card.className, 'library-tile is-sound');
   assert.deepEqual(tileParts(sound).map(part => part.className), [
     'library-pick',
+    'library-shade',
     'library-number',
     'library-star',
     'library-sound',
@@ -100,12 +116,36 @@ test('the pieces of a tile: its picture, its number, its star, the sign of its k
     [shape(sound.middle), sound.bars.length, sound.middle.children[0].textContent],
     [['span', 'library-sound', ['library-sound-name', 'library-wave']], 40, 'Vagues'],
   );
-  assert.deepEqual(sound.foot.children.map(shape), [['span', 'library-type', ['icon-wave', 'library-type-words']]]);
+  // (0.6.923) Its pictogram is in its label, not before its number.
+  assert.deepEqual(sound.foot.children.map(shape), [['span', 'library-type', ['icon-pl-son', 'library-type-words']]]);
+  assert.equal(sound.kind.hidden, true);
   // (Its name, cut by « … » on a narrow tile, is whole in a bubble.)
   assert.equal(sound.middle.children[0].dataset.tip, 'Vagues');
   assert.equal(sound.foot.children[0].children[1].textContent, '03.00 S');
   // A take that is not there yet (being made): nothing to press.
   assert.equal(takeTile({ node, icon, media: 'image', still: true }).pick.tag, 'span');
+});
+
+test('(0.6.923) the pictogram of its kind: a clip, an object, a character (its sheet too), a place; none for an image or a sound', () => {
+  assert.deepEqual(
+    [['video'], ['object'], ['image'], ['audio'], ['image', 'character'], ['image', 'sheet'], ['image', 'place']].map(([media, cast]) =>
+      kindOf(media, cast),
+    ),
+    ['pl-video', 'pl-3d', '', '', 'pl-perso', 'pl-perso', 'pl-lieu'],
+  );
+  // The Distribution of its project makes an image a character, then a place, then nobody's: its pictogram follows,
+  // painted alone (the tile is not drawn again), the same drawing not painted twice.
+  const kept = takeTile({ node, icon, media: 'image' }),
+    drawn = [];
+  const counted = name => (drawn.push(name), icon(name));
+  castKind(kept, 'character', { icon: counted });
+  castKind(kept, 'character', { icon: counted });
+  assert.deepEqual([kept.card.dataset.cast, kept.kind.hidden, kept.kind.children.map(child => child.className)], ['character', false, ['icon-pl-perso']]);
+  castKind(kept, 'sheet', { icon: counted });
+  castKind(kept, 'place', { icon: counted });
+  assert.deepEqual([kept.card.dataset.cast, kept.kind.children.map(child => child.className), drawn], ['place', ['icon-pl-lieu'], ['pl-perso', 'pl-lieu']]);
+  castKind(kept, '', { icon: counted });
+  assert.deepEqual(['cast' in kept.card.dataset, kept.kind.hidden, kept.kind.children], [false, true, []]);
 });
 
 test('what a tile writes of a sound: the first line of its prompt, its length as everywhere', () => {
@@ -145,19 +185,22 @@ test('what is written over a tile follows its size, by one rule for the two page
   // (0.6.843) Under 120 px wide, no room at the left of its foot for « En faire un personnage » and « En faire un lieu »
   // beside its opinions: `is-tight`. Under 96 px on a tile drawn narrow (by its height: 115 × 86 in the Prises at
   // 1158 px), whose marks are of 22 px.
+  // (0.6.923) Under 200 px wide, what stands at its foot is laid in a column (`is-column`): by its width, not its format.
   sizeTile(kept, 115, 86);
-  assert.equal(kept.card.className, 'library-tile is-narrow');
+  assert.equal(kept.card.className, 'library-tile is-column is-narrow');
   sizeTile(kept, 95, 86);
-  assert.equal(kept.card.className, 'library-tile is-narrow is-tight');
+  assert.equal(kept.card.className, 'library-tile is-column is-narrow is-tight');
   sizeTile(kept, 40, 40);
-  assert.equal(kept.card.className, 'library-tile is-tight is-slim');
+  assert.equal(kept.card.className, 'library-tile is-column is-tight is-slim');
   sizeTile(kept, 129, 97);
-  assert.equal(kept.card.className, 'library-tile');
+  assert.equal(kept.card.className, 'library-tile is-column');
   sizeTile(kept, 119.5, 97);
-  assert.equal(kept.card.className, 'library-tile is-tight');
-  sizeTile(kept, 120, 97);
+  assert.equal(kept.card.className, 'library-tile is-column is-tight');
+  sizeTile(kept, 199.5, 160);
+  assert.equal(kept.card.className, 'library-tile is-column');
+  sizeTile(kept, 200, 160);
   assert.equal(kept.card.className, 'library-tile');
-  assert.deepEqual([TIGHT, TIGHT_NARROW], [120, 96]);
+  assert.deepEqual([TIGHT, TIGHT_NARROW, COLUMN], [120, 96, 200]);
 });
 
 test('(0.6.843) the tile of an image: « En faire un personnage » and « En faire un lieu » at the left of its foot', async () => {

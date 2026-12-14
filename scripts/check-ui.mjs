@@ -1516,36 +1516,33 @@ try {
         ask: document.querySelector('#bobine-view .bobine-ask-field')?.dataset.state + ':' + document.querySelector('#bobine-view .bobine-ask-send')?.dataset.tip + ':' + document.querySelector('#bobine-view .bobine-ask-words')?.getClientRects().length,
       })`)));
   }
-  // (0.6.830) The sign in the middle of a tile of the Archives (▶ of a clip, the cube of an object in 3D): its
-  // drawing, its size, how far from the middle of its tile, whether a click goes through it to the take, the opacity
-  // of its disc; and what its tile still writes at its foot.
-  const signsSeen = media => `JSON.stringify([...document.querySelectorAll(
-      '#library-view .library-tile[data-media="${media}"]')].map(tile => {
-    const sign = tile.querySelector('.library-sign svg'), box = tile.getBoundingClientRect(),
-      own = sign?.getBoundingClientRect();
-    if (!own?.width) return { sign: '' };
-    const x = own.left + own.width / 2, y = own.top + own.height / 2, look = getComputedStyle(sign);
+  // (0.6.923, maquette « les boutons d'une prise ») The kind of a tile (a clip, an object in 3D, a character, a place):
+  // its full pictogram before its number, its size, where it stands (8 px from the left of the tile, 6 px before the
+  // number, in its middle); kept from a screen reader; and what its tile still writes at its foot.
+  const kindsSeen = selector => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(selector)})].map(tile => {
+    const drawing = tile.querySelector('.library-number .library-kind svg'), box = tile.getBoundingClientRect(),
+      own = drawing?.getBoundingClientRect(), words = tile.querySelector('.library-number-text')?.getBoundingClientRect();
+    if (!own?.width || !words) return { kind: '' };
+    const tenth = value => Math.round(value * 10) / 10;
     return {
-      sign: sign.querySelector('use')?.getAttribute('href') ?? '',
-      words: tile.querySelector('.library-foot').textContent,
+      kind: drawing.querySelector('use')?.getAttribute('href') ?? '',
+      words: tile.querySelector('.library-foot')?.textContent ?? '',
       type: Boolean(tile.querySelector('.library-type')),
-      size: [own.width, own.height].map(Math.round),
-      off: [x - (box.left + box.width / 2), y - (box.top + box.height / 2)].map(value => Math.round(value * 10) / 10),
-      through: document.elementFromPoint(x, y)?.closest('.library-pick') === tile.querySelector('.library-pick'),
-      alpha: Number(look.backgroundColor.match(/[\\d.]+(?=\\)$)/)?.[0] ?? 1),
-      moved: look.transform,
-      hidden: sign.closest('[aria-hidden="true"]') !== null,
+      size: [own.width, own.height].map(tenth),
+      left: tenth(own.left - box.left),
+      off: tenth(own.top + own.height / 2 - (words.top + words.height / 2)),
+      gap: tenth(words.left - own.right),
+      hidden: drawing.closest('[aria-hidden="true"]') !== null,
     };
   }))`;
-  /** What is wrong with the sign of a tile (signsSeen), in words; `icon`: the drawing it must be. */
-  const signWrong = (tile, icon) => {
-    if (tile.sign !== icon || tile.type || tile.words) return ['ce que dit la tuile : ' + JSON.stringify(tile)];
+  /** What is wrong with the pictogram of a tile (kindsSeen), in words; `icon`: the drawing it must be. */
+  const kindWrong = (tile, icon) => {
+    if (tile.kind !== icon || tile.type || tile.words) return ['ce que dit la tuile : ' + JSON.stringify(tile)];
     const wrong = [];
-    if (tile.size[0] > 30 || tile.size[0] !== tile.size[1]) wrong.push('sa taille : ' + tile.size.join(' × '));
-    if (Math.abs(tile.off[0]) > 1 || Math.abs(tile.off[1]) > 1) wrong.push('pas au milieu : ' + tile.off.join(', '));
-    if (!tile.through) wrong.push('le signe prend le clic');
-    if (!(tile.alpha > 0.2 && tile.alpha < 0.6)) wrong.push('son fond : opacité ' + tile.alpha);
-    if (tile.moved !== 'none') wrong.push('centré par un déplacement : ' + tile.moved);
+    if (tile.size.join() !== '13,13') wrong.push('sa taille : ' + tile.size.join(' × '));
+    if (Math.abs(tile.left - 8) > 0.5) wrong.push('à ' + tile.left + ' px du bord gauche de la tuile (8)');
+    if (Math.abs(tile.off) > 1) wrong.push('décalé du numéro de ' + tile.off + ' px');
+    if (Math.abs(tile.gap - 6) > 0.5) wrong.push('à ' + tile.gap + ' px du numéro (6)');
     if (!tile.hidden) wrong.push('lu par un lecteur d’écran');
     return wrong;
   };
@@ -1871,12 +1868,11 @@ try {
     await run('clip : un clic sur sa carte mène au Studio', () => js(`${receipts}[0].querySelector('.card-text').click()`), view('studio'), { within: 3000 });
     await run('Archives : clips', () => click('#library-open'), () =>
       js(`document.querySelectorAll('#library-view .library-tile[data-media="video"]').length === 2 && ![...document.querySelectorAll('#library-view video')].some(video => video.controls)`), { within: 2000 });
-    // (0.6.830, « je ne veux plus ça en bas à gauche […] un bouton play au milieu […] pas trop gros ») A clip in the
-    // sheet: no « ▶ 05.04 S » at its foot any more; ▶ in the middle of its tile, 30 px at most, half clear, without a
-    // word; the pointer goes through it (a click there opens the take). Its length is in its fiche.
-    await run('Archives : un clip, ▶ au milieu de sa tuile, plus de durée écrite dessus', () => true, async () => {
-      const seen = JSON.parse(await js(signsSeen('video'))),
-        wanted = seen.flatMap(tile => signWrong(tile, '#i-play'));
+    // (0.6.830, « je ne veux plus ça en bas à gauche ») A clip in the sheet: no « ▶ 05.04 S » at its foot; its length
+    // is in its fiche. (0.6.923, maquette « les boutons d'une prise ») The full pictogram of a clip before its number.
+    await run('Archives : un clip, son pictogramme devant son numéro, plus de durée écrite dessus', () => true, async () => {
+      const seen = JSON.parse(await js(kindsSeen('#library-view .library-tile[data-media="video"]'))),
+        wanted = seen.flatMap(tile => kindWrong(tile, '#i-pl-video'));
       for (const what of wanted) problems.push([step, 'état', what]);
       return seen.length === 2 && wanted.length === 0;
     });
@@ -1998,8 +1994,8 @@ try {
     })()`;
     // (0.6.600, Studio et Bobine réunis) The takes of the project are in the Prises, at the right of the page.
     const sortie = `#bobine-view .montage-take[data-kind="object"]`;
-    await run('Studio : un objet 3D dans les Prises, son image et son cube', () => click('#studio-open'), () =>
-      js(small(sortie, '.library-sign use[href="#i-cube"]')), { within: 5000 });
+    await run('Studio : un objet 3D dans les Prises, son image et son pictogramme', () => click('#studio-open'), () =>
+      js(small(sortie, '.library-number .library-kind use[href="#i-pl-3d"]')), { within: 5000 });
     // (0.6.843, Léo le 05/12 : « Pas assez mis en valeur ») A character, a place, the planche where they are looked
     // for. On the tile of an image of the Prises, at the left of its foot: « En faire un personnage » and « En faire un
     // lieu », beside its opinions, over nothing (out of sight on a tile too narrow for them; none on an object).
@@ -2105,12 +2101,13 @@ try {
           return wrong;
         })()`);
         await wait(400);
-        // Its tile among the takes: a veil and its picture, no card anywhere.
+        // Its tile among the takes: (0.6.923) the pictogram of a character before its number, its picture without a
+        // veil; no card anywhere.
         const mark = await js(`(() => { const tile = document.querySelector('#bobine-view .montage-take[data-cast="character"]');
-          return Boolean(tile?.querySelector('.library-sign.is-cast use[href="#i-person"]')) && Number(getComputedStyle(tile.querySelector('.library-pick img')).opacity) < 1; })()`);
-        if (!mark) wrong.push('sa vignette ne porte pas le voile et le pictogramme d’un personnage');
+          return Boolean(tile?.querySelector('.library-number .library-kind use[href="#i-pl-perso"]')) && Number(getComputedStyle(tile.querySelector('.library-pick img')).opacity) === 1; })()`);
+        if (!mark) wrong.push('sa vignette ne porte pas le pictogramme d’un personnage devant son numéro, ou son image est voilée');
         // (0.6.916) « Personnage » pressed again in the window of its image: its sheet, still a character; « Ne plus en
-        // faire un personnage » at its foot: nobody's any more, the details of the take back, its tile without a veil.
+        // faire un personnage » at its foot: nobody's any more, the details of the take back, its tile as an image's.
         await js(`document.querySelector('#bobine-view .montage-take[data-cast] .library-pick')?.click()`);
         await until(() => js(`Boolean(document.querySelector('${HOSTED}')) && Boolean(${PRESSED})`), 4000);
         await js(`${PRESSED}?.click()`);
@@ -2183,18 +2180,21 @@ try {
       { within: 0 },
     );
     // (0.6.907, Léo le 13/12 : « dans archives, t'as oublié de mettre le fait que ça soit un personnage… il faut vraiment
-    // que ça soit homogène ») Its tile of the Archives wears the same veil and the same picture as in the Prises.
+    // que ça soit homogène ») Its tile of the Archives says it as in the Prises: (0.6.923) the pictogram of a character
+    // before its number, as the pictogram of a clip (kindsSeen), its picture without a veil.
+    let characterWrong = [];
     await run(
-      'Archives : la vignette d’un personnage porte son voile et son pictogramme, comme dans le Studio (0.6.907)',
+      'Archives : la vignette d’un personnage porte son pictogramme devant son numéro, comme dans le Studio (0.6.923)',
       () => click('#library-open'),
-      () =>
-        js(`(() => {
-          const tile = document.querySelector('#library-grid .library-tile[data-cast="character"]'), picture = tile?.querySelector('.library-pick img');
-          return Boolean(tile?.querySelector('.library-sign.is-cast use[href="#i-person"]')) && Boolean(picture) && Number(getComputedStyle(picture).opacity) < 1 &&
-            document.querySelectorAll('#library-grid .library-tile[data-cast]').length === 1;
-        })()`),
+      async () => {
+        const seen = JSON.parse(await js(kindsSeen('#library-grid .library-tile[data-cast="character"]'))),
+          veiled = await js(`[...document.querySelectorAll('#library-grid .library-tile[data-cast] .library-pick img')].some(picture => Number(getComputedStyle(picture).opacity) !== 1)`);
+        characterWrong = [...seen.flatMap(tile => kindWrong(tile, '#i-pl-perso')), ...(veiled ? ['son image est voilée'] : [])];
+        return seen.length === 1 && characterWrong.length === 0;
+      },
       { within: 5000 },
     );
+    for (const what of characterWrong) problems.push([step, 'état', what]);
     await click('#studio-open');
     await until(() => js(`${CAST_TILE}?.getBoundingClientRect().width > 0`), 4000);
     if (!(await castOff())) problems.push([step, 'état', 'la Distribution n’a pas pu être vidée']);
@@ -2338,7 +2338,7 @@ try {
     // never its GLB); (0.6.830) the cube alone in the middle of its tile, half clear, which a click goes through.
     let objectWrong = [];
     await run(
-      'Archives : un objet 3D, sa miniature faite de son image, le cube au milieu',
+      'Archives : un objet 3D, sa miniature faite de son image, son pictogramme devant son numéro',
       () => click('#library-open'),
       async () => {
         const shown = await js(`(() => {
@@ -2349,14 +2349,14 @@ try {
             && ![...document.images].some(item => /\\.glb(\\?|$)/i.test(item.src)));
         })()`);
         if (!shown) return false;
-        const seen = JSON.parse(await js(signsSeen('object')));
-        objectWrong = seen.flatMap(tile => signWrong(tile, '#i-cube'));
+        const seen = JSON.parse(await js(kindsSeen('#library-view .library-tile[data-media="object"]')));
+        objectWrong = seen.flatMap(tile => kindWrong(tile, '#i-pl-3d'));
         return seen.length > 0 && objectWrong.length === 0;
       },
       { within: 6000 },
     );
     // (0.6.907) What it found the last time it looked, said once: asked while the Archives come on the page (they were
-    // opened by a step before, their pictures are there at once), its cube had no size yet, and that was said each time.
+    // opened by a step before, their pictures are there at once), its pictogram had no size yet, and that was said each time.
     for (const what of objectWrong) problems.push([step, 'état', what]);
     const searchArchives = words => js(`(() => {
       const field = document.getElementById('library-search');
@@ -2786,19 +2786,20 @@ try {
     };
     // (0.6.830, his remarks on 0.6.780: « bouton like et dislike en bas à droite, le bouton favori en haut à droite »,
     // a number that went under the star) What is written over a take: its number at its top left, its star at its top
-    // right, « J'aime » and « Je n'aime pas » at its bottom right, « ▣ 3 » at its bottom left. On every tile of the
+    // right, « J'aime » and « Je n'aime pas » at its bottom right, « ▣ 3 » and the label of a sound at its bottom left
+    // (0.6.923: the pictogram of its kind is in its number). On every tile of the
     // sheet, at every height of row: each inside its tile, none on another (seen or not: under the pointer all of them
     // are); a number cut says itself whole in its bubble.
     const marksSeen = `(() => {
       const parts = ['.library-number', '.library-star', '.library-like', '.library-dislike', '.library-pile',
-        '.library-sign svg', '.library-sound-name', '.library-wave', '.library-type'];
+        '.library-sound-name', '.library-wave', '.library-type'];
       const out = { tiles: 0, narrowest: 1e9, wrong: [], cut: 0 };
       for (const tile of document.querySelectorAll('#library-grid .library-tile:not(.is-bobine):not(.is-waiting)')) {
         const box = tile.getBoundingClientRect(), seen = [];
         if (!box.width) continue;
         // (« J'aime » and « Je n'aime pas » are made when the pointer comes: it comes, and goes before the fiche.)
         // Nothing of the tile moves when they come: their room was kept.
-        const places = () => ['.library-pile', '.library-sign svg', '.library-type', '.library-wave']
+        const places = () => ['.library-pile', '.library-type', '.library-wave']
           .map(selector => tile.querySelector(selector)?.getBoundingClientRect())
           .map(rect => (rect ? [rect.left, rect.top, rect.width, rect.height].map(Math.round).join() : ''))
           .join(' | ');
@@ -2814,9 +2815,6 @@ try {
           if (!part || part.hidden) continue;
           const look = getComputedStyle(part), rect = part.getBoundingClientRect();
           if (look.display === 'none' || !rect.width || !rect.height) continue;
-          // (The sign of the middle that has no room goes to a second column, out of what its box shows.)
-          const clip = selector === '.library-sign svg' ? part.parentElement.getBoundingClientRect() : null;
-          if (clip && (rect.left >= clip.right - 0.5 || rect.right <= clip.left + 0.5)) continue;
           seen.push({ selector, rect });
           if (rect.left < box.left - 0.5 || rect.right > box.right + 0.5
             || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)
@@ -3231,7 +3229,9 @@ try {
         pileOf = seen.id;
         if (seen.near?.join() !== '-4,5,5' || seen.far?.join() !== '-8,10,10')
           wanted.push('les bords : ' + JSON.stringify([seen.near, seen.far]));
-        if (seen.button.join() !== '6,5' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
+        // (0.6.923) Drawn as the label of a sound: its words at 8 px from the left and the bottom of the tile (the button,
+        // 22 px high, 6 px from its left and 3 px from its bottom).
+        if (seen.button.join() !== '6,3' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
           wanted.push('« ▣ 3 » : ' + JSON.stringify(seen));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -3543,24 +3543,22 @@ try {
       { within: 2000 },
     );
     // (0.6.871, « ils sont pas centrés, c'est pixelisé ») The takes of the sheet on whole pixels at every width of the
-    // page, each drawing in the middle of its button, its number in the middle of its label.
+    // page, each drawing in the middle of its button. (0.6.923: its number has no label any more to be in the middle of.)
     const offMiddle = `(() => {
       const tile = document.querySelector('#library-grid .library-tile:not(.is-bobine)'), wrong = [],
         mid = box => [box.left + box.width / 2, box.top + box.height / 2],
         off = (one, two) => Math.max(...mid(one).map((at, n) => Math.abs(at - mid(two)[n]))),
-        at = tile.getBoundingClientRect(), label = tile.querySelector('.library-number'), range = document.createRange();
+        at = tile.getBoundingClientRect();
       if (at.left % 1 || at.top % 1) wrong.push('la planche à ' + at.left + ', ' + at.top);
       for (const mark of tile.querySelectorAll('.library-star, .library-like, .library-dislike, .library-cast-mark')) {
         if (!mark.getClientRects().length) continue;
         const drawn = mark.querySelector('svg');
         if (off(mark.getBoundingClientRect(), drawn.getBoundingClientRect()) > 0.01) wrong.push(mark.className);
       }
-      range.selectNodeContents(label.querySelector('.library-number-text'));
-      if (Math.abs(mid(range.getBoundingClientRect())[0] - mid(label.getBoundingClientRect())[0]) > 0.3) wrong.push('numéro');
       return innerWidth + ' px : ' + wrong.join(', ');
     })()`;
     await run(
-      'Archives : boutons et numéros au milieu de leur case, la planche sur des pixels entiers',
+      'Archives : boutons au milieu de leur case, la planche sur des pixels entiers',
       () => js(`${sheet}.scrollTop = 0`).then(() => true),
       async () => {
         const wrong = [];

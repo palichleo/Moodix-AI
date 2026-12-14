@@ -1,9 +1,9 @@
 /**
  * (0.6.841, his words of 05/12: « il faut vraiment qu'on garde le même format partout ») The tile of a take, one piece
  * for the Archives (library.mjs) and for the Prises of the Studio (montage.mjs): its picture, its number at its top
- * left (cut by « … », whole in its bubble), the star at its top right, « J'aime » and « Je n'aime pas » at the right of
- * its foot, ▶ in the middle of a clip and the cube in the middle of an object. Drawn by the same rules (moodix.css,
- * `.library-tile`), in the sheet of the Archives as in the column of the Prises.
+ * left (cut by « … », whole in its bubble) with the pictogram of its kind before it, the star at its top right,
+ * « J'aime » and « Je n'aime pas » at the right of its foot. Drawn by the same rules (moodix.css, `.library-tile`), in
+ * the sheet of the Archives as in the column of the Prises.
  *
  * Its marks are kept by one route (POST /api/gallery/mark) and said to every place that shows the take (watchMarks):
  * a star given in the Studio is on the tile of the Archives and in the window of the take without a reading.
@@ -29,6 +29,12 @@ export const SMALL = 140;
  */
 export const TIGHT = 120;
 export const TIGHT_NARROW = 96;
+/**
+ * (0.6.923, maquette « les boutons d'une prise ») Under this width what stands at the foot of a tile is laid in a
+ * column (`is-column`): its buttons go up, its label (a sound, a bobine, a pile) is cut sooner. Its width, not its
+ * format: a square tile made wider by the cursor of the Archives is laid in a row again.
+ */
+export const COLUMN = 200;
 /**
  * `parent` holds `elements`, in their order: those already there stay in it (one taken out and put back loses
  * its focus and its pointer, its picture may be drawn again: the sheet would blink as it scrolls).
@@ -56,24 +62,35 @@ export function rowsInPage({ count, columns, pitch, top, height }) {
   return { from: first * columns, to: Math.min(count, last * columns) };
 }
 /**
- * (0.6.897, Léo le 13/12) The image of a character or of a place among the takes: a veil over it and, in its middle,
- * what it is (`what`: « character », « place », « sheet » for the sheet of a character; '' for nobody's), as the cube
- * of an object in 3D. (0.6.907, « il faut vraiment que ça soit homogène ») One piece for the Prises of the Studio and
- * for the Archives, which did not say it. Painted alone when the Distribution changes: the tile is not drawn again.
+ * (0.6.923, maquette « les boutons d'une prise », his words: « le but, c'est de faire comprendre sans mettre de
+ * texte ») The full pictogram a tile writes before its number: a clip, an object in 3D, a character (its sheet too) or a
+ * place (`cast`: what the image is in the Distribution of its project); none for an image, nor for a sound, whose label
+ * at its foot says it.
  */
-export function castSign(kept, what, { node, icon }) {
-  if ((kept.card.dataset.cast ?? '') === what) return;
-  kept.castSign?.remove?.();
-  kept.castSign = null;
-  if (!what) return void delete kept.card.dataset.cast;
-  kept.card.dataset.cast = what;
-  kept.castSign = node('span', 'library-sign is-cast');
-  kept.castSign.setAttribute('aria-hidden', 'true');
-  kept.castSign.append(icon(what === 'sheet' ? 'grid' : what === 'place' ? 'place' : 'person'));
-  kept.card.append(kept.castSign);
+export function kindOf(media, cast = '') {
+  if (cast) return cast === 'place' ? 'pl-lieu' : 'pl-perso';
+  return media === 'video' ? 'pl-video' : media === 'object' ? 'pl-3d' : '';
 }
-/** What a tile says of its kind in its middle: ▶ for a clip, the cube for an object in 3D. */
-export const SIGNS = { video: 'play', object: 'cube' };
+function paintKind(kept, icon) {
+  const drawing = kindOf(kept.media, kept.card.dataset.cast);
+  if (kept.kind.dataset.drawing === drawing) return;
+  kept.kind.dataset.drawing = drawing;
+  kept.kind.hidden = !drawing;
+  kept.kind.replaceChildren(...(drawing ? [icon(drawing)] : []));
+}
+/**
+ * (0.6.897, Léo le 13/12) The image of a character or of a place among the takes says what it is (`what`:
+ * « character », « place », « sheet » for the sheet of a character; '' for nobody's). (0.6.907, « il faut vraiment que
+ * ça soit homogène ») One piece for the Prises of the Studio and for the Archives. (0.6.923) By its pictogram before
+ * its number, as a clip or an object in 3D (no veil, nothing in its middle). Painted alone when the Distribution
+ * changes: the tile is not drawn again.
+ */
+export function castKind(kept, what, { icon }) {
+  if ((kept.card.dataset.cast ?? '') === what) return;
+  if (what) kept.card.dataset.cast = what;
+  else delete kept.card.dataset.cast;
+  paintKind(kept, icon);
+}
 
 /** How a tile of `width` by `height` pixels draws what is written over it: 'slim', 'narrow' or ''. */
 export function tileLook(width, height) {
@@ -83,10 +100,15 @@ export function tileLook(width, height) {
 /** The tile `kept` drawn for its size, when it changed. */
 export function sizeTile(kept, width, height) {
   const look = tileLook(width, height),
-    tight = width < (look === 'narrow' ? TIGHT_NARROW : TIGHT);
+    tight = width < (look === 'narrow' ? TIGHT_NARROW : TIGHT),
+    column = width < COLUMN;
   if (kept.tight !== tight) {
     kept.tight = tight;
     kept.card.classList.toggle('is-tight', tight);
+  }
+  if (kept.column !== column) {
+    kept.column = column;
+    kept.card.classList.toggle('is-column', column);
   }
   if (kept.look === look) return;
   kept.look = look;
@@ -194,11 +216,12 @@ export function waveLevels(url) {
 }
 
 /**
- * The pieces of a tile, empty: `card` (an article), `pick` (the button of its picture), `number` (a button where takes
- * are chosen by it, `chooses`, else a label) and its words (`numberText`), `star`, `sign` (a clip, an object) and
+ * The pieces of a tile, empty: `card` (an article), `pick` (the button of its picture), `shade` (the soft shadows that
+ * let what is written over the picture be read on a white one), `number` (a button where takes are chosen by it,
+ * `chooses`, else a label) with the pictogram of its kind (`kind`, kindOf) and its words (`numberText`), `star` and
  * `foot`. A sound (`sound`: { name, length }) has no picture: its name and its wave between its number and its foot
- * (`middle`, `bars`), the wave and its length at the left of its foot. Who makes it fills its picture, sets what its
- * presses do, and adds them to `card` (tileParts). `named`: the classes of the place that shows it, after its own.
+ * (`middle`, `bars`), its pictogram and its length at the left of its foot. Who makes it fills its picture, sets what
+ * its presses do, and adds them to `card` (tileParts). `named`: the classes of the place that shows it, after its own.
  */
 export function takeTile({ node, icon, media, sound = null, chooses = false, still = false, named = '' }) {
   const card = node('article', ['library-tile', sound ? 'is-sound' : '', named].filter(Boolean).join(' ')),
@@ -207,6 +230,7 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   // (`still`: a take that is not there yet, nothing to press.)
   kept.pick = node(still ? 'span' : 'button', 'library-pick');
   if (!still) kept.pick.type = 'button';
+  kept.shade = shadeOf(node);
   kept.number = node(chooses ? 'button' : 'span', 'library-number');
   kept.numberText = node('span', 'library-number-text');
   if (chooses) {
@@ -217,15 +241,13 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
     kept.number.append(tick);
     kept.number.setAttribute('aria-pressed', 'false');
   }
-  kept.number.append(kept.numberText);
+  kept.kind = node('span', 'library-kind');
+  kept.kind.setAttribute('aria-hidden', 'true');
+  paintKind(kept, icon);
+  kept.number.append(kept.kind, kept.numberText);
   kept.star = node('button', 'library-star');
   kept.star.type = 'button';
   kept.star.append(icon('star'));
-  if (SIGNS[media]) {
-    kept.sign = node('span', 'library-sign');
-    kept.sign.append(icon(SIGNS[media]));
-    kept.sign.setAttribute('aria-hidden', 'true');
-  }
   kept.foot = node('div', 'library-foot');
   if (sound) {
     const name = node('span', 'library-sound-name', sound.name ?? ''),
@@ -240,14 +262,24 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
     // picture, or the fiche of the take, says it too).
     name.dataset.tip = sound.name ?? '';
     label.setAttribute('aria-hidden', 'true');
-    label.append(icon('wave'), node('span', 'library-type-words', sound.length ?? ''));
+    label.append(icon('pl-son'), node('span', 'library-type-words', sound.length ?? ''));
     kept.foot.append(label);
   }
   return kept;
 }
-/** The pieces of `kept` in the order its tile holds them: between its star and its foot, its wave or its sign. */
+/**
+ * (0.6.923) The shadows of a tile, over its picture and under what is written on it (moodix.css, `.library-shade`): one
+ * in its top left corner, always there, for its number; one at its foot, for its label and its buttons. A bobine of the
+ * Archives has them too.
+ */
+export function shadeOf(node) {
+  const shade = node('span', 'library-shade');
+  shade.setAttribute('aria-hidden', 'true');
+  return shade;
+}
+/** The pieces of `kept` in the order its tile holds them: between its star and its foot, the wave of a sound. */
 export const tileParts = kept =>
-  [kept.pick, kept.number, kept.star, kept.middle ?? kept.sign, kept.foot].filter(Boolean);
+  [kept.pick, kept.shade, kept.number, kept.star, kept.middle, kept.foot].filter(Boolean);
 
 /**
  * « J'aime » and « Je n'aime pas » of a tile, at the right of its foot: made the first time they can be seen (the

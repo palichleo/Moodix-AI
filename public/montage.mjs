@@ -24,7 +24,7 @@ import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { thumbnailOf } from './thumbnails.mjs';
 import { NARROW, SHORT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { castOf as tileCast, castSign, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { castKind, castOf as tileCast, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
@@ -1987,9 +1987,9 @@ export function setupMontage({
     return section;
   }
   // La Distribution -------------------------------------------------------------------------------------------------
-  /** (0.6.897) L'image d'un personnage ou d'un lieu, parmi les prises : son voile et son pictogramme (take-tile.mjs). */
+  /** (0.6.897) L'image d'un personnage ou d'un lieu, parmi les prises : (0.6.923) son pictogramme devant son numéro (take-tile.mjs). */
   function castMark(kept, record) {
-    castSign(kept, castWord(castPanel?.memberOfTake?.(record) ?? null), { node, icon });
+    castKind(kept, castWord(castPanel?.memberOfTake?.(record) ?? null), { icon });
   }
   function paintCast() {
     for (const kept of live.tiles?.values?.() ?? []) if (kept.record) castMark(kept, kept.record);
@@ -2254,17 +2254,19 @@ export function setupMontage({
    * has one). It is no button: nothing is done with it before it exists.
    */
   function comingTile({ take, preview, kind }) {
-    // (0.6.841) The tile of a take (take-tile.mjs), without what is pressed: its picture so far and its number.
-    const kept = takeTile({ node, icon, media: 'image', still: true, named: 'montage-take is-coming' }),
+    // (0.6.841) The tile of a take (take-tile.mjs), without what is pressed: its picture so far and its number, (0.6.923)
+    // the pictogram of its kind before it.
+    const track = kind ?? 'video',
+      kept = takeTile({ node, icon, media: track === 'object' ? 'object' : track === 'video' ? 'video' : 'image', still: true, named: 'montage-take is-coming' }),
       { card: tile, pick } = kept;
-    tile.dataset.kind = kind ?? 'video';
+    tile.dataset.kind = track;
     tile.setAttribute('role', 'img');
     tile.setAttribute('aria-label', (Number.isInteger(take) ? 'Prise ' + take : 'Prise') + ', en cours de création');
     if (preview) pick.append(Object.assign(node('img'), { src: preview, alt: '', draggable: false }));
     else pick.append(node('span', 'montage-take-flux'));
     kept.numberText.textContent = Number.isInteger(take) ? String(take) : '';
     kept.number.hidden = !Number.isInteger(take);
-    tile.append(pick, kept.number);
+    tile.append(pick, kept.shade, kept.number);
     return tile;
   }
   /**
@@ -2372,8 +2374,8 @@ export function setupMontage({
   /**
    * A take of « Prises »: (0.6.841, his words of 05/12: « il faut vraiment qu'on garde le même format partout ») the
    * tile of the Archives (take-tile.mjs), in a grid as in a list: its picture (a sound, its wave), its number at its
-   * top left, the star at its top right, « J'aime » and « Je n'aime pas » at its bottom right, ▶ in the middle of a
-   * clip and the cube in the middle of an object. (« on s'attend à ce qu'il s'ouvre en grand ») A click opens it in the
+   * top left with the pictogram of its kind before it, the star at its top right, « J'aime » and « Je n'aime pas » at
+   * its bottom right. (« on s'attend à ce qu'il s'ouvre en grand ») A click opens it in the
    * window of a take, as in the Archives; it goes to the Studio (its screen, a case of the panel, the bobine) by being
    * carried there. A double click lays it at the end of the bobine, a right click opens its menu.
    */

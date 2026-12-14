@@ -361,17 +361,17 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   ]);
   assert.deepEqual(f.said('library-number-text'), ['1', '2', '3', '4']);
   // (0.6.458, Bobine Pro, B01) An image says what it is by its sign, not by « Image » on black. (0.6.600) Every take by
-  // the icon of its kind, without its length; its kind said to a screen reader. (0.6.841) The tile of the Archives: ▶
-  // in the middle of a clip, nothing for an image, the wave of a sound.
+  // the icon of its kind, without its length; its kind said to a screen reader. (0.6.841) The tile of the Archives:
+  // (0.6.923) the full pictogram of a clip before its number, nothing for an image, the wave of a sound.
   assert.deepEqual(
     f.get('montage-take').map(tile => [
       tile.dataset.media,
-      find(tile, 'library-sign').flatMap(sign => sign.children.map(child => child.className)),
+      find(tile, 'library-kind').flatMap(kind => kind.children.map(child => child.className)),
       find(tile, 'library-sound').length,
     ]),
     [
-      ['video', ['icon-play'], 0],
-      ['video', ['icon-play'], 0],
+      ['video', ['icon-pl-video'], 0],
+      ['video', ['icon-pl-video'], 0],
       ['image', [], 0],
       ['audio', [], 1],
     ],
@@ -3217,10 +3217,10 @@ test('(0.6.841) a take of « Prises » has the marks of the Archives: kept by th
     part = (n, name) => find(tile(n), 'library-' + name)[0],
     pressed = n => ['star', 'like', 'dislike'].map(name => part(n, name).attributes['aria-pressed']),
     sent = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => call.body);
-  // The pieces of the tile of the Archives, in its order: picture, number, star, ▶ of a clip, foot with the opinions.
+  // The pieces of the tile of the Archives, in its order: picture, its shadows, number, star, foot with the opinions.
   assert.deepEqual(
     [tile(0).className, tile(0).children.map(child => child.className)],
-    ['library-tile montage-take', ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions']],
+    ['library-tile montage-take', ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions']],
   );
   assert.deepEqual(
     [part(0, 'star').attributes['aria-label'], part(0, 'star').dataset.tip, part(0, 'like').dataset.tip],
@@ -4729,17 +4729,18 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   // (The kinds stay in the order of the Archives, 0.6.194: the maquette drew « Tout · Vidéos · Images · Sons ».)
   assert.deepEqual(f.said('montage-filter'), ['Tout', 'Images', 'Vidéos', 'Sons', '3D']);
   // (0.6.841, « il faut vraiment qu'on garde le même format partout ») The tile of the Archives (take-tile.mjs): its
-  // picture, its number at its top left, its star, ▶ in the middle of a clip, its foot with « J'aime » and « Je n'aime
-  // pas »; a sound, its name and its wave in place of a picture, the wave and its length in its foot.
+  // picture, its number at its top left (0.6.923: the pictogram of its kind before it), its star, its foot with
+  // « J'aime » and « Je n'aime pas »; a sound, its name and its wave in place of a picture, its pictogram and its length
+  // in its foot.
   const tiles = f.get('montage-take'),
-    clip = ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions'];
+    clip = ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions'];
   assert.deepEqual(
     tiles.map(tile => [tile.children.map(child => child.className), tile.children[0].children.map(child => child.tagName + '.' + child.className)]),
     [
       [clip, ['IMG.']],
       [clip, ['IMG.']],
-      [clip.filter(name => name !== 'library-sign'), ['IMG.']],
-      [['library-pick', 'library-number', 'library-star', 'library-sound', 'library-foot has-opinions'], []],
+      [clip, ['IMG.']],
+      [['library-pick', 'library-shade', 'library-number', 'library-star', 'library-sound', 'library-foot has-opinions'], []],
     ],
   );
   // Its number alone, as there (« 1 », not « Prise 1 »): whole in its bubble when a narrow tile cuts it.
@@ -4856,7 +4857,7 @@ test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, �
   // pieces of the tile of the Archives, in a list as in a grid (laid in a row by moodix.css).
   assert.deepEqual(
     f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
-    ['library-pick', 'library-number', 'library-star', 'library-sign', 'library-foot has-opinions'],
+    ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot has-opinions'],
   );
   assert.equal(f.get('montage-take-text').length, 0);
   assert.equal(f.get('montage-screen')[0], screen);
@@ -5874,12 +5875,12 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
     ],
   );
   // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length. (0.6.600) The icon of its
-  // kind. (0.6.841) The cube in its middle, as in the Archives.
+  // kind. (0.6.923) Its full pictogram before its number, as in the Archives.
   assert.deepEqual(
     picture.children.map(item => item.src),
     ['/picture/9'],
   );
-  assert.deepEqual(find(tile, 'library-sign')[0].children.map(item => item.className), ['icon-cube']);
+  assert.deepEqual(find(tile, 'library-kind')[0].children.map(item => item.className), ['icon-pl-3d']);
   // A double click, Maj+Entrée, a drag: nothing laid; Entrée opens it at once as a click does (its click, no detail).
   tile.ondblclick();
   tile.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
@@ -5918,12 +5919,13 @@ test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) t
   mara.pictures[0].runId = first.dataset.id;
   assert.ok(before, 'the Prises are shown');
   assert.deepEqual([tiles().map(tile => tile.dataset.cast ?? ''), f.get('montage-cast-orphan')], [['', '', '', ''], []]);
-  // Read with a character alone: the same Prises, the same tiles, its image marked (a veil and its picture).
+  // Read with a character alone: the same Prises, the same tiles, its image marked (0.6.923: the pictogram of a
+  // character before its number).
   members = [mara];
   f.ui.castChanged();
   assert.deepEqual([f.get('montage-takes')[0], tiles()[0]], [before, first], 'the same Prises, not made again');
   assert.deepEqual(tiles().map(tile => tile.dataset.cast ?? ''), ['character', '', '', '']);
-  assert.deepEqual(first.children.at(-1).className, 'library-sign is-cast');
+  assert.deepEqual(find(first, 'library-kind')[0].children.map(item => item.className), ['icon-pl-perso']);
   // A place no take shows: a tile of its own before the takes (the Prises are drawn again for it).
   members = [mara, phare];
   f.ui.castChanged();

@@ -24,8 +24,9 @@
  * (0.6.624) The tries of one request in one tile (pilesOf): its favorite, else its newest, two edges of cards above it
  * and « ▣ 3 » at its bottom right, which unfolds them in place, after it, a fine line under them.
  * (0.6.830, his remarks on 0.6.780) On a tile: the star alone at its top right, « J'aime » and « Je n'aime pas » at
- * its bottom right as in the window of a take, ▶ or the cube in its middle for a clip or an object (no length written
- * any more), « ▣ 3 » at its bottom left; its number cut by « … » rather than under the star. AVIS: three lines without
+ * its bottom right as in the window of a take, (0.6.923) the pictogram of a clip, of an object, of a character or of a
+ * place before its number (no length written), « ▣ 3 » at its bottom left; its number cut by « … » rather than under
+ * the star. AVIS: three lines without
  * « Tout », all lit at first, remembered. A small cursor above the sheet and Ctrl + wheel: the height of its rows.
  * (0.6.870) A project chosen in the panel unfolds its conversations under it, the newest first, a few of them: one or
  * several chosen narrow it to them; (0.6.871) three dots under them open them all, with a search, beside the panel.
@@ -41,8 +42,8 @@ import { cloudTake } from './studio-cloud.mjs';
 import { FORMATS, nearestFormat } from './formats.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import {
+  castKind,
   castOf as tileCast,
-  castSign,
   keepMark,
   lengthText,
   marked,
@@ -52,6 +53,7 @@ import {
   put,
   saidMark,
   sameTake,
+  shadeOf,
   sizeTile,
   SMALL,
   soundOf,
@@ -978,10 +980,10 @@ export function setupLibrary({
         : 'BRUITAGE'
       : KIND_WORDS[media];
   /**
-   * (0.6.622) What a tile says of its kind. (0.6.830, « tu enlèves le temps et tu mets juste un bouton play au
-   * milieu ») A clip: ▶ in its middle, small and half clear, nothing written; an object: the cube there, the same
-   * way; a sound, which has no picture: the wave and its length at its bottom left, as before; nothing for an image.
-   * The length of a clip is in its fiche and in its window.
+   * (0.6.622) What a tile says of its kind. (0.6.923, maquette « les boutons d'une prise ») A clip, an object: its
+   * full pictogram before its number, nothing written (take-tile.mjs, kindOf); a sound, which has no picture: its
+   * pictogram and its length at its bottom left; nothing for an image. The length of a clip is in its fiche and in its
+   * window.
    */
   /** (0.6.830) The length of a clip or of a sound, as its fiche and the tile of a sound write it ('' for others). */
   const lengthOf = (record, media) =>
@@ -1035,8 +1037,8 @@ export function setupLibrary({
       openTake(kept);
     };
     // (0.6.830) Between its number and its foot, over its picture and never taking the pointer from it: the name and
-    // the wave of a sound, ▶ of a clip, the cube of an object. Laid out by the tile (moodix.css): nothing of it can
-    // stand on what is around it; ▶ and the cube go when there is no room left for them.
+    // the wave of a sound. Laid out by the tile (moodix.css): nothing of it can stand on what is around it. (0.6.923)
+    // The kind of a clip or of an object is said before its number (take-tile.mjs, kindOf).
     // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
     if (media === 'audio') kept.lacks = Boolean(output.waveUrl);
     else {
@@ -1063,7 +1065,7 @@ export function setupLibrary({
     // same names, the same marks kept with the take (one opinion at most).
     kept.star.onclick = () => void mark(kept, { favorite: outputOf(kept.record).favorite !== true });
     card.append(...tileParts(kept));
-    if (castOf) castSign(kept, castOf(record), { node, icon });
+    if (castOf) castKind(kept, castOf(record), { icon });
     if (ALWAYS_SEEN) opinionsOf(kept);
     // (0.6.623) No bin on the take any more: it is chosen, then « Supprimer » in the bar of the choice.
     // (0.6.622) Its fiche, half a second after the pointer came, or the keyboard.
@@ -1292,9 +1294,11 @@ export function setupLibrary({
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async', src: url });
       strip.append(picture);
     }
+    // (0.6.923) At its bottom left, as the label of a sound: its pictogram, its name and its length, over the shadow of
+    // its foot (take-tile.mjs, shadeOf).
     const said = node('span', 'library-type is-reel');
     said.setAttribute('aria-hidden', 'true');
-    said.append(icon('reel'), node('span', 'library-reel-name', [bobine.name, length].filter(Boolean).join(' · ')));
+    said.append(icon('pl-bob'), node('span', 'library-reel-name', [bobine.name, length].filter(Boolean).join(' · ')));
     pick.type = 'button';
     pick.setAttribute(
       'aria-label',
@@ -1305,8 +1309,8 @@ export function setupLibrary({
     pick.dataset.tip = 'Ouvrir dans le Studio';
     // (0.6.623) Never chosen: while takes are, a click on it does nothing.
     pick.onclick = () => void (choosing() || openBobine?.({ project: bobine.project, id: bobine.id }));
-    pick.append(strip, said);
-    card.append(pick);
+    pick.append(strip);
+    card.append(pick, shadeOf(node), said);
     kept = { card, pick, key };
     cards.set(key, kept);
     owners.set(card, kept);
@@ -2480,7 +2484,7 @@ export function setupLibrary({
      * (0.6.920) The sheet too, as DISTRIBUTION counts and filters them.
      */
     castChanged() {
-      if (castOf) for (const kept of inPage.values()) if (kept.record) castSign(kept, castOf(kept.record), { node, icon });
+      if (castOf) for (const kept of inPage.values()) if (kept.record) castKind(kept, castOf(kept.record), { icon });
       render();
     },
   };

@@ -10230,25 +10230,83 @@ body:not([data-view='library']) #library-thread {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* Its number at its top left, always: a small dark label (20 px, corners of 5), the number in mono ivory. (0.6.871)
-   Square for one figure, the number in its middle: no space between the letters, which added one after the last. */
+/* Its number at its top left, always. (0.6.923, maquette « les boutons d'une prise », style « Trait ») No label under
+   it: the number alone in mono ivory, read on a white picture as on a black one by its shadow and by the shadow of the
+   corner (`.library-shade`); before it, the full pictogram of its kind (a clip, an object, a character, a place). */
 :is(#library-view, #bobine-view) .library-number {
   position: absolute;
   top: 6px;
   left: 6px;
   z-index: 2;
   box-sizing: border-box;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
+  height: 22px;
+  padding: 0 2px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  background: rgba(7, 6, 9, 0.74);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  background: none;
   color: #eee8de;
-  font: 400 11px/1 var(--font-mono);
+  font: 500 11.5px/1 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+:is(#library-view, #bobine-view) .library-kind {
+  flex: none;
+  margin-right: 6px;
+  display: flex;
+}
+:is(#library-view, #bobine-view) .library-kind[hidden] {
+  display: none;
+}
+:is(#library-view, #bobine-view) .library-kind svg {
+  width: 13px;
+  height: 13px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+/* (0.6.923) The shadows of a tile, over its picture and under what is written on it, without bands (several stops): in
+   its top left corner, always, an ellipse of 130 × 78 for its number; at its foot, 62 px for its label (a sound, a
+   bobine, a pile). */
+:is(#library-view, #bobine-view) .library-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+:is(#library-view, #bobine-view) .library-shade::before,
+:is(#library-view, #bobine-view) .library-shade::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+}
+:is(#library-view, #bobine-view) .library-shade::before {
+  top: 0;
+  bottom: 0;
+  background: radial-gradient(
+      ellipse 100% 100% at 0 0,
+      rgba(6, 6, 5, 0.58),
+      rgba(6, 6, 5, 0.36) 30%,
+      rgba(6, 6, 5, 0.14) 60%,
+      rgba(6, 6, 5, 0.03) 82%,
+      transparent
+    )
+    0 0 / 130px 78px no-repeat;
+}
+:is(#library-view, #bobine-view) .library-shade::after {
+  bottom: 0;
+  height: 62px;
+  background: linear-gradient(
+    to top,
+    rgba(6, 6, 5, 0.64),
+    rgba(6, 6, 5, 0.46) 26%,
+    rgba(6, 6, 5, 0.22) 58%,
+    rgba(6, 6, 5, 0.06) 84%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+:is(#library-view, #bobine-view) .library-tile:is(.is-sound, .is-bobine, .is-pile) .library-shade::after {
+  opacity: 0.72;
 }
 :is(#library-view, #bobine-view) .library-number[hidden] {
   display: none;
@@ -10285,12 +10343,6 @@ body:not([data-view='library']) #library-thread {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-number {
-  left: 4px;
-  max-width: calc(100% - var(--mark) - 8px);
-  padding: 0 4px;
-  letter-spacing: 0;
 }
 :is(#library-view, #bobine-view) .library-tile.is-narrow .library-star {
   top: 5px;
@@ -10360,7 +10412,8 @@ body:not([data-view='library']) #library-thread {
   }
 }
 /* Its foot: « ▣ 3 » of a pile and the kind of a sound at its left, « J'aime » and « Je n'aime pas » at its right; what
-   does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle. */
+   does not fit beside them takes a line above them. As high as the room of its number: its middle is its middle.
+   (0.6.923) What is at its left stands at 8 px from the edges of the tile, on whatever tile. */
 :is(#library-view, #bobine-view) .library-foot {
   grid-row: 3;
   z-index: 2;
@@ -10373,9 +10426,6 @@ body:not([data-view='library']) #library-thread {
   align-items: center;
   gap: 2px 4px;
   pointer-events: none;
-}
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-foot {
-  padding-left: 4px;
 }
 :is(#library-view, #bobine-view) .library-opinions {
   flex: none;
@@ -10393,9 +10443,6 @@ body:not([data-view='library']) #library-thread {
   display: flex;
   pointer-events: auto;
 }
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-cast {
-  margin-left: -2px;
-}
 :is(#library-view, #bobine-view) .library-tile:is(.is-tight, .is-pile) .library-cast {
   display: none;
 }
@@ -10407,55 +10454,6 @@ body:not([data-view='library']) #library-thread {
   width: calc(2 * var(--mark));
   height: var(--mark);
   margin-left: auto;
-}
-/* (0.6.830, « un bouton play au milieu […] une opacité de sorte qu'on voit quand même ce qui se passe derrière […]
-   pas trop gros ») A clip: ▶ in the middle of its tile, in a small dark disc half clear; an object: the cube, the
-   same way. Never the pointer's: a click there opens the take. Gone when its middle is lower than it, without a
-   question asked of each tile as the sheet scrolls: in a column that wraps, what does not fit under nothing goes to
-   a second column, out of the width of the first, which is all that is shown. */
-:is(#library-view, #bobine-view) .library-sign {
-  --sign: 30px;
-  grid-row: 2;
-  z-index: 1;
-  justify-self: center;
-  width: var(--sign);
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-flow: column wrap;
-  justify-content: center;
-  align-content: flex-start;
-  pointer-events: none;
-}
-:is(#library-view, #bobine-view) .library-sign::before {
-  content: '';
-  flex: none;
-  width: 100%;
-  height: 0;
-}
-:is(#library-view, #bobine-view) .library-sign svg {
-  flex: none;
-  box-sizing: border-box;
-  width: var(--sign);
-  height: var(--sign);
-  padding: 8px;
-  background: rgba(7, 6, 9, 0.44);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  color: rgba(238, 232, 222, 0.9);
-}
-:is(#library-view, #bobine-view) .library-tile[data-media='video'] .library-sign svg {
-  padding: 9px;
-  fill: currentColor;
-  stroke: none;
-}
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-sign {
-  --sign: 24px;
-}
-:is(#library-view, #bobine-view) .library-tile.is-narrow .library-sign svg {
-  padding: 6px;
-}
-:is(#library-view, #bobine-view) .library-tile.is-narrow[data-media='video'] .library-sign svg {
-  padding: 7px;
 }
 /* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
    until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
@@ -10493,23 +10491,45 @@ body:not([data-view='library']) #library-thread {
   height: max(2px, calc(var(--level, 0) * 100%));
   background: rgba(238, 232, 222, 0.7);
 }
-/* The kind of a sound at the left of its foot, in mono 11 px: the wave and its length. */
-:is(#library-view, #bobine-view) .library-type {
-  flex: none;
-  height: 22px;
-  padding: 0 2px;
+/* (0.6.923, maquette « les boutons d'une prise ») The label of a sound at the left of its foot, and so are drawn the
+   label of a bobine and « ▣ 3 » of a pile: no box, its full pictogram of 11 px and its words in mono 10 px, ivory at
+   86 %, each with a shadow, over the shadow of the foot (`.library-shade`). */
+:is(#library-view, #bobine-view) :is(.library-type, .library-pile) {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #eee8de;
-  font: 400 11px/1 var(--font-mono);
+  color: rgba(238, 232, 222, 0.92);
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
   white-space: nowrap;
+}
+:is(#library-view, #bobine-view) :is(.library-type, .library-pile) svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.2;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.65));
+}
+:is(#library-view, #bobine-view) :is(.library-type, .library-pile) > span {
+  min-width: 0;
+  overflow: hidden;
+  color: rgba(238, 232, 222, 0.86);
+  text-overflow: ellipsis;
+}
+/* At 8 px from the left and the bottom of the tile (its foot holds it 6 px from its left, 2 px from its bottom); cut by
+   « … » before the buttons of the tile: 96 px kept for them in a row, 46 in a column (`is-column`, take-tile.mjs),
+   counted here in the foot, 8 px narrower than the tile. */
+:is(#library-view, #bobine-view) .library-type {
+  flex: 0 1 auto;
+  align-self: flex-end;
+  min-width: 0;
+  max-width: calc(100% - 88px);
+  margin: 0 0 6px 2px;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-type svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
+:is(#library-view, #bobine-view) .library-tile.is-column .library-type {
+  max-width: calc(100% - 38px);
 }
 :is(#library-view, #bobine-view) .library-tile.is-small .library-sound-name,
 :is(#library-view, #bobine-view) .library-tile.is-small .library-type-words,
@@ -10517,15 +10537,15 @@ body:not([data-view='library']) #library-thread {
   display: none;
 }
 /* What is left of a row the sheet nearly never makes (`is-slim`, under 50 px wide or 60 px high): its number alone. */
-:is(#library-view, #bobine-view)
-  .library-tile.is-slim :is(.library-star, .library-foot, .library-sign, .library-sound) {
+:is(#library-view, #bobine-view) .library-tile.is-slim :is(.library-star, .library-foot, .library-sound) {
   display: none;
 }
 :is(#library-view, #bobine-view) .library-tile.is-slim .library-number {
-  max-width: calc(100% - 6px);
+  max-width: calc(100% - 12px);
 }
 @media (prefers-reduced-motion: reduce) {
   :is(#library-view, #bobine-view) .library-tile::after,
+  :is(#library-view, #bobine-view) .library-shade::after,
   :is(#library-view, #bobine-view) :is(.library-star, .library-like, .library-dislike, .library-cast-mark) {
     transition: none;
   }
@@ -10550,37 +10570,34 @@ body:not([data-view='library']) #library-thread {
   left: 10px;
   background: #222221;
 }
+/* (0.6.923) Drawn as the label of a sound (no box: its words at 8 px from the left and the bottom of the tile, as
+   it), a button all the same: under the pointer or the keyboard, the short ivory line under it. */
 #library-view .library-pile {
+  --trait-x: 2px;
+  --trait-y: 3px;
+  position: relative;
   flex: none;
+  align-self: flex-end;
   box-sizing: border-box;
   height: 22px;
   min-height: 0;
-  margin: 0;
-  padding: 0 7px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  margin: 0 0 1px;
+  padding: 0 2px;
   pointer-events: auto;
   border: 0;
-  background: rgba(12, 11, 14, 0.72);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.18);
-  color: #eee8de;
-  font: 400 11px/1 var(--font-mono);
+  background: none;
+  cursor: pointer;
 }
 #library-view .library-pile[hidden] {
   display: none;
 }
-#library-view .library-pile:hover {
-  background: rgba(39, 39, 38, 0.9);
+#library-view .library-pile:is(:hover, :focus-visible),
+#library-view .library-pile:is(:hover, :focus-visible) > span {
+  color: #eee8de;
 }
 #library-view .library-pile:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
-}
-#library-view .library-pile svg {
-  flex: none;
-  width: 12px;
-  height: 12px;
 }
 /* Its tries unfolded: under them, row by row, a fine ivory line 11 px under the row; under the last one « Replier les
    3 essais » at the right end of the line (at its left on a short one), over it. */
@@ -10632,8 +10649,8 @@ body:not([data-view='library']) #library-thread {
   outline-offset: 2px;
 }
 /* (0.6.623, maquette D4) The choice of several takes. The box above the sheet (empty, half, full); its number a button
-   (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square in its label. A take
-   chosen: its label in lilac, the tick in dark ink, a lilac filet of 2 px. */
+   (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square before it. A take
+   chosen: its box full, the tick in dark ink, an ivory filet of 2 px. */
 .library-all {
   flex: none;
   box-sizing: border-box;
@@ -10690,9 +10707,6 @@ body:not([data-view='library']) #library-thread {
   border: 0;
   cursor: pointer;
 }
-#library-view .library-number:hover {
-  background: rgba(29, 29, 28, 0.86);
-}
 #library-view .library-number:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
@@ -10702,6 +10716,7 @@ body:not([data-view='library']) #library-thread {
   box-sizing: border-box;
   width: 11px;
   height: 11px;
+  margin-right: 6px;
   place-items: center;
   box-shadow: inset 0 0 0 1.3px rgba(238, 232, 222, 0.85);
   color: transparent;
@@ -10723,17 +10738,13 @@ body:not([data-view='library']) #library-thread {
   display: none;
 }
 #library-view #library-grid.is-choosing .library-tile.is-narrow:not(.is-favorite) .library-number {
-  max-width: calc(100% - 8px);
+  max-width: calc(100% - 12px);
 }
-#library-view .library-tile.is-chosen .library-number {
+/* (0.6.923) A take chosen: its box full, in ivory (its number keeps no label). */
+#library-view .library-tile.is-chosen .library-box {
   background: #eee8de;
   box-shadow: none;
   color: #151514;
-}
-#library-view .library-tile.is-chosen .library-box {
-  background: #151514;
-  box-shadow: none;
-  color: #eee8de;
 }
 #library-view .library-tile.is-chosen::after {
   box-shadow: inset 0 0 0 2px #eee8de;
@@ -11950,18 +11961,20 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-action.is-making {
   cursor: default;
 }
-/* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). */
+/* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). (0.6.923) Le même trait court
+   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 ») : chacun dit à quelle distance
+   de ses bords le poser (--trait-x) et de son bas (--trait-y), et quand le tirer. */
 #original-dialog .media-word {
   position: relative;
   display: block;
   padding: 4px 0;
 }
-#original-dialog .media-word::after {
+:is(#original-dialog .media-word, #library-view .library-pile)::after {
   content: '';
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  right: var(--trait-x, 0px);
+  bottom: var(--trait-y, 0px);
+  left: var(--trait-x, 0px);
   height: 1.5px;
   background: #ece6dd;
   transform: scaleX(0);
@@ -11969,11 +11982,18 @@ body:not([data-view='library']) #library-thread {
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 #original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-word::after,
-#original-dialog .media-edge:focus-visible .media-word::after {
+#original-dialog .media-edge:focus-visible .media-word::after,
+#library-view .library-pile:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
 #original-dialog .media-edge.is-end .media-word::after {
   transform-origin: right center;
+}
+/* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
+@media (prefers-reduced-motion: reduce) {
+  :is(#original-dialog .media-word, #library-view .library-pile)::after {
+    transition: none;
+  }
 }
 #original-dialog .media-edge {
   position: relative;
@@ -19291,9 +19311,8 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 }
 /* (0.6.841, « il faut vraiment qu'on garde le même format partout ») Les prises du Studio prennent la tuile des
    Archives (take-tile.mjs ; ses règles, `.library-tile`, sont écrites plus haut pour les deux pages) : son liseré, son
-   numéro en haut à gauche, l'étoile en haut à droite, « J'aime » et « Je n'aime pas » en bas à droite, ▶ au milieu
-   d'un clip et le cube au milieu d'un objet. Ici : deux colonnes de tuiles de même taille, en 4:3 (à 5:3, ▶ n'avait
-   pas sa place entre le numéro et les avis). Une rangée a la hauteur de ses tuiles : la grille déborde, elle ne leur
+   numéro en haut à gauche (le pictogramme de sa sorte devant), l'étoile en haut à droite, « J'aime » et « Je n'aime
+   pas » en bas à droite. Ici : deux colonnes de tuiles de même taille, en 4:3. Une rangée a la hauteur de ses tuiles : la grille déborde, elle ne leur
    donnerait que leur bord. */
 #bobine-view .montage-grid {
   grid-auto-rows: min-content;
@@ -19334,8 +19353,8 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-take.is-coming :is(.library-pick, .library-number) {
   cursor: default;
 }
-/* En liste : une ligne par prise, les mêmes pièces sur un rang — sa vignette (▶ ou le cube au milieu), son numéro,
-   puis l'étoile et les avis à droite. Le liseré de la tuile passe à sa vignette. (`#atelier` : ces règles passent
+/* En liste : une ligne par prise, les mêmes pièces sur un rang — sa vignette, son numéro (le pictogramme de sa sorte
+   devant), puis l'étoile et les avis à droite. Le liseré de la tuile passe à sa vignette. (`#atelier` : ces règles passent
    devant celles de la tuile, qui nomment sa grille.) */
 #atelier #bobine-view .montage-grid[data-layout='list'] {
   grid-template-columns: minmax(0, 1fr);
@@ -19389,12 +19408,9 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding: 0;
   flex-wrap: nowrap;
 }
-#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-sign {
-  --sign: 24px;
-  grid-area: 1 / 1;
-}
-#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-sign svg {
-  padding: 7px;
+/* (0.6.923) Son numéro, et le pictogramme de sa sorte devant lui, sont à côté de sa vignette : rien sur elle, ni ombre. */
+#atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-shade {
+  display: none;
 }
 /* Un son : son onde dans le cadre de sa vignette ; sa durée est dans sa fenêtre. */
 #atelier #bobine-view .montage-grid[data-layout='list'] > .montage-take > .library-sound {
@@ -20052,7 +20068,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* Une bobine dans les Archives (capture 92) : une bande de film perforée, les images de ses premières
    prises, « BOBINE » en haut à gauche, son nom en bas à gauche, sa durée et ses prises en bas à droite. */
 /* (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated above and under (4 px), three of its
-   pictures between, 3 px apart and 6 px from its ends, and at its foot « ▤ its name · its length » in mono. */
+   pictures between, 3 px apart and 6 px from its ends, and at its foot its name and its length in mono. */
 /* (0.6.909, Léo le 13/12 : « les prises de la bobine sont moins hautes que les autres prises… ça se voit ») Ses images
    ont la hauteur des prises d'à côté, d'un bord à l'autre de sa tuile : les perforations passent par-dessus, sur une
    bande sombre qui les laisse deviner (elles étaient dans une marge de 10 px, au-dessus et au-dessous des images). */
@@ -20093,23 +20109,18 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   object-fit: cover;
   background: rgba(238, 232, 222, 0.04);
 }
+/* (0.6.923) Its label as the label of a sound (`.library-type`), 8 px from the left and the bottom of its tile, over
+   the shadow of its foot, cut as it. */
 #library-view .library-type.is-reel {
   position: absolute;
-  right: 0;
-  bottom: 10px;
-  left: 0;
-  z-index: 1;
-  box-sizing: border-box;
-  width: auto;
-  height: 34px;
-  padding: 0 8px 7px;
-  align-items: flex-end;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0));
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  max-width: calc(100% - 96px);
+  margin: 0;
 }
-.library-reel-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+#library-view .library-tile.is-column .library-type.is-reel {
+  max-width: calc(100% - 46px);
 }
 
 /* ------------------------------------------------------------------ La Bobine, ses retours du 20/11 (0.6.155) */
@@ -29234,14 +29245,8 @@ body:not([data-view='studio']) #top .bobine-fil {
 
 /* ═════════ (0.6.897, Léo le 13/12) La Distribution : sur les prises, et dans la fenêtre d'une image. ═════════ */
 
-/* L'image d'un personnage ou d'un lieu, parmi les prises : un voile, et en son milieu ce qu'elle est (un personnage, un
-   lieu, la planche d'un personnage), comme le cube d'un objet 3D. (0.6.907) Dans les Archives comme dans le Studio. */
-:is(#library-view, #bobine-view) .library-tile[data-cast] .library-pick > :is(img, video) {
-  opacity: 0.5;
-}
-:is(#library-view, #bobine-view) .library-tile[data-cast]:is(:hover, :focus-within) .library-pick > :is(img, video) {
-  opacity: 0.72;
-}
+/* L'image d'un personnage ou d'un lieu, parmi les prises, dit ce qu'elle est par le pictogramme devant son numéro
+   (0.6.923, take-tile.mjs : plus de voile ni de pictogramme en son milieu). */
 /* Un personnage ou un lieu qu'aucune prise ne montre : une tuile à lui, vide, son pictogramme et son nom. */
 #bobine-view .montage-cast-orphan {
   display: flex;

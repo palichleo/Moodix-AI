@@ -346,10 +346,11 @@ test('every project: each creation with its project and its conversation; a clic
   const [image, clip, sound, before] = walk(grid).filter(item => item.className?.startsWith?.('library-tile'));
   // (0.6.622) One tile for every kind: its picture (a click opens it), its number, its star; (0.6.830) then its foot,
   // « J'aime » and « Je n'aime pas » at its right as in the window of a take, the same drawings and the same names;
-  // nothing else written on it, its prompt and where it was made in its fiche (below).
+  // nothing else written on it, its prompt and where it was made in its fiche (below). (0.6.923) Its shadows over its
+  // picture, under its number.
   assert.deepEqual(
     image.children.map(item => item.className),
-    ['library-pick', 'library-number', 'library-star', 'library-foot'],
+    ['library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot'],
   );
   const marksOf = item => {
     const opinions = find(item, 'library-opinions');
@@ -399,28 +400,29 @@ test('every project: each creation with its project and its conversation; a clic
   assert.equal(walk(image).find(item => item.tag === 'img').src, '/media/thumbnail/r1');
   assert.equal(walk(grid).some(item => item.tag === 'video'), false);
   assert.deepEqual(['hidden', 'src'].map(name => walk(clip).find(item => item.tag === 'img')[name]), [true, undefined]);
-  // (0.6.830, « tu enlèves le temps et tu mets juste un bouton play au milieu ») A clip: ▶ in its middle, between
-  // its number and its foot, kept from a screen reader, and no length written on it; an image: nothing.
+  // (0.6.923, maquette « les boutons d'une prise ») A clip: the full pictogram of a clip before its number, kept from
+  // a screen reader, nothing in its middle and no length written on it; an image: its number alone.
   assert.deepEqual(clip.children.map(item => item.className), [
     'library-pick',
+    'library-shade',
     'library-number',
     'library-star',
-    'library-sign',
     'library-foot',
   ]);
-  const play = find(clip, 'library-sign');
+  const play = find(clip, 'library-kind');
   assert.deepEqual(
-    [play.children.map(part => part.className), play.attributes['aria-hidden']],
-    [['icon-play'], 'true'],
+    [play.children.map(part => part.className), play.attributes['aria-hidden'], play.parent.className],
+    [['icon-pl-video'], 'true', 'library-number'],
   );
   assert.equal(walk(clip).some(item => /\d\d\.\d\d S/.test(item.textContent ?? '')), false);
   assert.equal(find(clip, 'library-type'), undefined);
   assert.equal(find(image, 'library-type'), undefined);
-  assert.equal(find(image, 'library-sign'), undefined);
+  assert.deepEqual([find(image, 'library-kind').hidden, find(image, 'library-kind').children], [true, []]);
   // A sound, which has no picture, keeps what says it: square, its name small under its number, its wave (flat until
   // it is read) in its middle, the wave and its length at the left of its foot; no player, nothing that plays.
   assert.deepEqual(sound.children.map(item => item.className), [
     'library-pick',
+    'library-shade',
     'library-number',
     'library-star',
     'library-sound',
@@ -428,7 +430,7 @@ test('every project: each creation with its project and its conversation; a clic
   ]);
   const names = name => find(sound, name).children.map(part => part.className);
   assert.deepEqual(names('library-foot'), ['library-type', 'library-opinions']);
-  assert.deepEqual(names('library-type'), ['icon-wave', 'library-type-words']);
+  assert.deepEqual(names('library-type'), ['icon-pl-son', 'library-type-words']);
   assert.equal(find(sound, 'library-sound-name').textContent, 'Des vagues');
   assert.equal(find(sound, 'library-sound-name').parent.className, 'library-sound');
   assert.equal(find(sound, 'library-wave').children.length, 40);
@@ -1454,8 +1456,10 @@ test('(0.6.154) the bobines put in the Archives: among the takes at their date, 
     ['span', 'library-reel-blank', null],
     ['span', 'library-reel-blank', null],
   ]);
+  // (0.6.923) Its label at its bottom left, over the shadow of its foot, as the label of a sound.
+  assert.deepEqual(reel.children.map(part => part.className), ['library-pick', 'library-shade', 'library-type is-reel']);
   assert.deepEqual(find(reel, 'library-type is-reel').children.map(part => part.className || part.textContent), [
-    'icon-reel',
+    'icon-pl-bob',
     'library-reel-name',
   ]);
   assert.equal(find(reel, 'library-reel-name').textContent, 'Le renard en hiver · 22.04 S');
@@ -1596,15 +1600,15 @@ test('a 3D object appears in Tout and in « 3D », with its picture and a 3D bad
     videos = walk(tile).filter(item => item.tag === 'video');
   assert.equal(tile.dataset.media, 'object');
   // (0.6.622) Never the picture written beside its GLB in the sheet (it may be large): its thumbnail, made from that
-  // picture once the tile is on screen (the thumbnails the sheet lacks), its gradient until then; (0.6.830) the cube
-  // alone in its middle, as the triangle of a clip: no « 3D » written, and the click goes through it.
+  // picture once the tile is on screen (the thumbnails the sheet lacks), its gradient until then; (0.6.923) the full
+  // pictogram of an object in 3D before its number, as the triangle of a clip: no « 3D » written.
   assert.deepEqual(pictures.map(item => [item.src, item.hidden]), [[undefined, true]]);
   assert.deepEqual(videos, []);
   assert.equal(find(tile, 'library-type'), undefined);
-  const sign = find(tile, 'library-sign');
+  const sign = find(tile, 'library-kind');
   assert.deepEqual(
     [sign.children.map(part => part.className), sign.attributes['aria-hidden'], sign.textContent],
-    [['icon-cube'], 'true', ''],
+    [['icon-pl-3d'], 'true', ''],
   );
   find(tile, 'library-pick').onclick();
   assert.deepEqual(f.viewed, [['o1', 0]]);
@@ -2470,7 +2474,7 @@ test('(0.6.624) a pile: one tile, its favorite, where its newest is; « ▣ 3 »
   // and « Je n'aime pas » at its right: in the order of the keyboard after its star.
   assert.deepEqual(
     pile.children.map(item => item.className),
-    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-number', 'library-star', 'library-foot'],
+    ['library-edge is-far', 'library-edge is-near', 'library-pick', 'library-shade', 'library-number', 'library-star', 'library-foot'],
   );
   pile.listeners.focusin();
   assert.deepEqual(
