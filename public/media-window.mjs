@@ -31,7 +31,7 @@ import { mountViewer } from './object-viewer.mjs';
 import { objectPicture } from './objects.mjs';
 import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
-import { CARD_LIGHT, cardLightPixels, channelsOf, paintLight } from './media-light.mjs';
+import { CARD_LIGHT, cardLightPixels, channelsOf, lightTint, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, watchMarks } from './take-tile.mjs';
@@ -40,6 +40,9 @@ import { prepareTakeLight, showTakeLight } from './room.mjs';
 
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
+/** (0.6.915) A prompt longer than this is folded in its panel (the maquette); the glow of a sound or an object there. */
+const LONG_PROMPT = 260,
+  IVORY_GLOW = 'rgba(238, 232, 222, 0.3)';
 /** (0.6.912) The wave of a sound in its box (the maquette): 84 px from each side, from 200 to 540. */
 const WAVE_BOX = Object.freeze({ x: 84, y: 200, width: BOX.width - 168, height: 340 });
 /**
@@ -106,7 +109,6 @@ export function roleWord(role, media, pipeline = '') {
   if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
   return ROLE_WORDS[role] ?? 'Entrée';
 }
-const KIND_OF = { image: 'image', video: 'video', audio: 'wave', object: 'cube' };
 const mediaOf = record => (['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image');
 /**
  * (0.6.613) What a take made from the one shown is, by the role the shown one played in it (« A donné », plan § 6):
@@ -313,6 +315,7 @@ export function setupMediaWindow({
    * sheet by variables of #media-box; the scene at its scale; the box gone left while the panel is open.
    */
   let panelOpen = false,
+    infosShown = false,
     placed = null;
   function layout() {
     const width = dialog.clientWidth || 1912,
@@ -355,6 +358,30 @@ export function setupMediaWindow({
     panel.inert = !on;
     scene.panel(on);
     shift();
+  }
+  // (0.6.915, « voir une prise », étape 5) Its chevron closes it; its tabs: Infos, and the sheet of the character or of
+  // the place the take is, when it is one (`infosShown`: Infos chosen over that sheet).
+  $('media-panel-close').onclick = () => togglePanel(false);
+  $('media-tab-infos').onclick = () => {
+    infosShown = true;
+    paintCast();
+  };
+  $('media-tab-cast').onclick = () => {
+    infosShown = false;
+    paintCast();
+  };
+  /**
+   * (0.6.915) The colour of the take shown in its panel, its two glows (the maquette): its card light's, brought up to a
+   * bright colour of its hue (media-light.mjs, lightTint); ivory for a sound or an object. Read while nothing moves.
+   */
+  function panelTint(entry, media) {
+    const panel = $('media-panel'),
+      put = tint => panel.style?.setProperty?.('--panel-tint', tint);
+    panel.style?.setProperty?.('--glow-mask', glowMask());
+    if (media === 'audio' || media === 'object') return put(IVORY_GLOW);
+    if (cardLights.get(entry.key)) return put(lightTint(cardLights.get(entry.key)));
+    put('rgba(238, 232, 222, 0)');
+    idle(() => void cardLightOf(entry).then(pixels => shown?.key === entry.key && put(pixels ? lightTint(pixels) : IVORY_GLOW)));
   }
   // ------------------------------------------------------------------ the scene (0.6.912)
   const calm = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
@@ -923,6 +950,7 @@ export function setupMediaWindow({
   /** The light of the card of a take made again (from the first picture of its clip): drawn on its card now. */
   function relight(key, pixels) {
     cardLights.set(key, pixels);
+    if (shown?.key === key) $('media-panel').style?.setProperty?.('--panel-tint', lightTint(pixels));
     const parts = scene.here(),
       canvas = parts?.key === key ? parts.light.querySelector?.('canvas') : null;
     if (canvas) paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
@@ -967,19 +995,19 @@ export function setupMediaWindow({
     list.append(label, value);
     return value;
   }
-  /** Its prompt, folded at seven lines when it is longer: a round button under it unfolds it (planche Image). */
+  /**
+   * (0.6.915) Its prompt in a hollow, Copier at its top right; longer than 260 characters (the maquette), folded, a
+   * square button astride its foot unfolds it. Said by its length: nothing of the page is measured for it.
+   */
   function fitPrompt() {
     const row = $('media-prompt-row'),
-      prompt = $('media-prompt'),
-      fold = $('media-prompt-fold'),
-      more = $('media-prompt-more');
-    if (row.hidden) return void (fold.hidden = true);
-    const long = (prompt.scrollHeight || 0) > 161 + 1;
+      more = $('media-prompt-more'),
+      long = !row.hidden && $('media-prompt').textContent.length > LONG_PROMPT;
+    row.classList?.toggle('is-long', long);
     row.classList?.toggle('is-folded', long && !promptOpen);
-    row.classList?.toggle('is-open', long && promptOpen);
-    fold.hidden = !long;
-    fold.classList?.toggle('is-open', promptOpen);
-    const said = promptOpen ? 'Réduire le prompt' : 'Lire tout le prompt';
+    more.hidden = !long;
+    more.classList?.toggle('is-open', promptOpen);
+    const said = promptOpen ? 'Replier le prompt' : 'Lire tout le prompt';
     more.title = said;
     more.setAttribute('aria-label', said);
     more.setAttribute('aria-expanded', String(promptOpen));
@@ -1003,42 +1031,24 @@ export function setupMediaWindow({
     $('media-more-toggle').classList?.toggle('is-open', detailsOpen);
   }
   /**
-   * Where it was made: « projet / conversation » on one line; a click opens the conversation. (0.6.913) Its number is on
-   * its card (« PRISE n » left the panel); the window and the panel say it to a screen reader.
+   * (0.6.913) Its number is on its card (« PRISE n » left the panel): the window and the panel say it to a screen
+   * reader. (0.6.915) Where it was made is the first line of « Plus de détails » (conversationLine).
    */
-  function head(record, output) {
-    const where = describe(record),
-      button = $('media-conversation');
-    button.replaceChildren();
-    if (where?.title) {
-      button.append(
-        icon('bubble'),
-        node('span', 'media-conversation-project', where.project || 'Sans projet'),
-        node('span', 'media-conversation-slash', '/'),
-        node('span', 'media-conversation-title', where.title),
-      );
-      button.setAttribute('aria-label', 'Ouvrir la conversation ' + where.title);
-      button.title = `${where.project || 'Sans projet'} / ${where.title}`;
-      button.onclick = () => {
-        dialog.close();
-        where.open?.();
-      };
-    }
-    button.hidden = !where?.title;
+  function head(output) {
     const numbered = Number.isInteger(output.take);
     $('media-panel').setAttribute('aria-label', numbered ? `À propos de la prise ${output.take}` : 'À propos de cette prise');
     $('original-name').textContent = numbered ? 'Prise ' + output.take : 'Une création';
   }
   /**
-   * (0.6.613, plan § 6) The lineage of the take, under its essential: what it was made from (« Vient de »: its pieces,
-   * the draft it is the final version of, the take it was made again from), and what was made from it (« A donné »:
-   * the takes of its project that name it, read from the listing the bars read; while Animer or Refaire makes one from
-   * it, that one in the colours of Flux). Each a small picture with its number, the icon of its kind and its role.
+   * (0.6.613, plan § 6) The lineage of the take: what it was made from (its pieces, the draft it is the final version of,
+   * the take it was made again from), and what was made from it (the takes of its project that name it; while Animer
+   * or Refaire makes one from it, that one in the colours of Flux). (0.6.915) A chain of pictures (the maquette): at the
+   * left what it comes from, one under the other (« D'un prompt seul » when nothing), in the middle « Cette prise »,
+   * at the right what it gave, grey chevrons between them; each picture opens its take.
    */
   function lineage(record, index, version) {
-    const list = $('media-lineage');
-    list.replaceChildren();
-    const media = mediaOf(record),
+    const chain = $('media-lineage'),
+      media = mediaOf(record),
       parameters = record.parameters ?? {},
       refs = (parameters.references ?? []).filter(ref => ref?.output_id || ref?.resource_id),
       from = [
@@ -1049,11 +1059,15 @@ export function setupMediaWindow({
           : []),
         ...(parameters.remade_from?.output_id ? [{ ...parameters.remade_from, word: 'Refaite' }] : []),
       ];
-    if (from.length) {
-      const pieces = lineageRow(list, 'Vient de').pieces;
-      for (const ref of from) pieces.append(piece(record, ref, ref.word, version));
-    }
-    given = { ...lineageRow(list, 'A donné'), record, index, version, made: null };
+    const before = node('div', 'media-chain-column'),
+      here = node('div', 'media-chain-column'),
+      after = node('div', 'media-chain-column'),
+      toAfter = chainArrow();
+    if (from.length) for (const ref of from) before.append(piece(record, ref, ref.word, version));
+    else before.append(promptOnly());
+    here.append(thisTake(record, index, media));
+    chain.replaceChildren(before, chainArrow(), here, toAfter, after);
+    given = { pieces: after, arrow: toAfter, record, index, version, made: null };
     paintGiven();
     void projectRuns(projectOf(record), record.conversationId).then(runs => {
       if (version !== viewVersion || !given || given.version !== version) return;
@@ -1061,14 +1075,40 @@ export function setupMediaWindow({
       paintGiven();
     });
   }
-  /** A row of the lineage: its name at the left, its small pictures at the right, going to the line. */
-  function lineageRow(list, name) {
-    const title = node('dt', '', name),
-      pieces = node('dd', 'media-pieces');
-    list.append(title, pieces);
-    return { title, pieces };
+  function chainArrow() {
+    const arrow = node('span', 'media-chain-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.append(icon('chevron'));
+    return arrow;
   }
-  /** « A donné » as it is now: the takes made from it, then the one being made; hidden while there is none. */
+  /** Nothing it comes from: a grey bubble, « D'un prompt seul ». */
+  function promptOnly() {
+    const item = node('span', 'media-chain-item is-alone'),
+      box = node('span', 'media-chain-box');
+    box.append(icon('bubble'));
+    item.append(box, node('span', 'media-chain-role', 'D’un prompt seul'));
+    return item;
+  }
+  /** « Cette prise »: its picture (a sound, its wave), the small line of ivory under it, its number. */
+  function thisTake(record, index, media) {
+    const item = node('span', 'media-chain-item is-here'),
+      take = record.outputs?.[index]?.take;
+    if (media === 'audio') {
+      const box = node('span', 'media-chain-box');
+      box.append(icon('wave'));
+      item.append(box);
+    } else {
+      const picture = node('img', 'media-chain-picture' + (media === 'object' ? ' is-object' : '')),
+        still = stillOf(entryOf(record, index), { light: true });
+      picture.alt = '';
+      picture.decoding = 'async';
+      if (still) picture.src = still;
+      item.append(picture);
+    }
+    item.append(node('span', 'media-chain-number', Number.isInteger(take) ? String(take) : '·'), node('span', 'media-chain-role', 'Cette prise'));
+    return item;
+  }
+  /** What it gave as it is now: the takes made from it, then the one being made; nothing at the right while none. */
   function paintGiven() {
     if (!given) return;
     const chips = (given.made ?? []).map(child => {
@@ -1079,24 +1119,18 @@ export function setupMediaWindow({
     givenRing = null;
     if (making && making.key === takeKey(given.record, given.index)) chips.push(makingChip());
     given.pieces.replaceChildren(...chips);
-    given.title.hidden = given.pieces.hidden = !chips.length;
+    given.pieces.hidden = given.arrow.hidden = !chips.length;
   }
   /** (0.6.613) The take being made from the one shown (planche Animer): the colours of Flux, the round that fills. */
   function makingChip() {
-    const chip = node('button', 'media-piece'),
-      flux = node('span', 'media-piece-flux'),
+    const chip = node('button', 'media-chain-item is-making'),
+      flux = node('span', 'media-chain-box is-flux'),
       ring = progressRing(),
-      words = node('span', 'media-piece-role'),
       role = making.kind === 'animate' ? 'Animée' : 'Refaite';
     chip.type = 'button';
-    chip.classList?.add('is-making');
     flux.append(ring.element);
     ring.set(Math.max(0.04, making.fraction || 0));
-    words.append(
-      icon(making.kind === 'animate' ? 'video' : (KIND_OF[shown?.media] ?? 'image')),
-      node('span', '', role),
-    );
-    chip.append(flux, node('span', 'media-piece-number', ''), words);
+    chip.append(flux, node('span', 'media-chain-number', ''), node('span', 'media-chain-role', role));
     chip.setAttribute('aria-disabled', 'true');
     chip.title = 'Prise en cours · ' + role;
     chip.setAttribute('aria-label', `Prise en cours (${role})`);
@@ -1104,39 +1138,44 @@ export function setupMediaWindow({
     givenRing = ring;
     return chip;
   }
-  /** The parts of a small picture of the lineage, before its take is known: greyed until then. */
+  /** The parts of a picture of the chain, before its take is known: greyed until then. */
   function chipParts(role, number = '·') {
-    const chip = node('button', 'media-piece'),
-      picture = node('img', 'media-piece-picture'),
-      count = node('span', 'media-piece-number', number),
-      words = node('span', 'media-piece-role');
+    const chip = node('button', 'media-chain-item'),
+      picture = node('img', 'media-chain-picture'),
+      count = node('span', 'media-chain-number', number),
+      words = node('span', 'media-chain-role', role);
     chip.type = 'button';
     picture.alt = '';
     picture.decoding = 'async';
-    words.append(node('span', '', role));
     chip.append(picture, count, words);
     chip.disabled = true;
     return { chip, picture, number: count, words };
   }
-  /** A small picture of the lineage once its take is known (`made`, output `index`): a click opens that take. */
-  function fillChip({ chip, picture, number, words }, made, index, role) {
+  /** A picture of the chain once its take is known (`made`, output `index`): a click opens that take. */
+  function fillChip({ chip, picture, number }, made, index, role) {
     const output = made?.outputs?.[index],
       here = Boolean(output && !output.removed && !output.gone),
       take = output?.take,
       name = Number.isInteger(take) ? 'Prise ' + take : 'Une création';
     number.textContent = Number.isInteger(take) ? String(take) : '·';
-    words.prepend(icon(KIND_OF[mediaOf(made)] ?? 'image'));
-    chip.title = here ? `${name} · ${role}` : `${name} · introuvable`;
-    chip.setAttribute('aria-label', here ? `Ouvrir la ${name.toLowerCase()} (${role})` : `${name} introuvable`);
-    const clip = ['video', 'audio'].includes(made?.mediaType),
-      still = here ? output.thumbUrl || output.pictureUrl || (clip ? '' : output.originalUrl || '') : '';
-    if (still) picture.src = still;
+    chip.title = here ? (Number.isInteger(take) ? `Aller à la prise ${take}` : 'Aller à cette création') : `${name} introuvable`;
+    chip.setAttribute('aria-label', here ? `${chip.title} (${role})` : `${name} introuvable`);
+    if (mediaOf(made) === 'audio') {
+      const box = node('span', 'media-chain-box');
+      box.append(icon('wave'));
+      picture.hidden = true;
+      chip.prepend(box);
+    } else {
+      const clip = made?.mediaType === 'video',
+        still = here ? output.thumbUrl || output.pictureUrl || (clip ? '' : output.originalUrl || '') : '';
+      if (still) picture.src = still;
+    }
     chip.disabled = !here;
     chip.onclick = () => {
       if (here) show({ record: made, index, key: takeKey(made, index), take });
     };
   }
-  /** A piece of « Vient de »: its take found among those listed, else read; a reference of the project by its name. */
+  /** What it comes from: its take found among those listed, else read; a reference of the project by its name. */
   function piece(record, ref, role, version) {
     const parts = chipParts(role, ref.resource_id ? 'RÉF.' : '·'),
       { chip } = parts;
@@ -1170,20 +1209,59 @@ export function setupMediaWindow({
       })();
     return chip;
   }
-  /** The essential and « Plus de détails », written again as what is known of the take grows (its file read). */
+  /**
+   * The essential and « Plus de détails », written again as what is known of the take grows (its file read). (0.6.915)
+   * The essential in tiles, two to a row (the maquette); « Plus de détails » opens with where it was made.
+   */
   function lines(record, index, known) {
     const media = mediaOf(record),
       output = record.outputs?.[index] ?? {};
-    const meta = $('media-metadata');
-    meta.replaceChildren();
-    for (const item of essentials(record, media, known)) line(meta, item);
+    $('media-metadata').replaceChildren(...essentials(record, media, known).map(item => tile(item, known)));
     const more = $('media-more-list');
     more.replaceChildren();
+    conversationLine(more, record);
     const folder = String(output.source?.subfolder ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
       place = output.source?.filename ? (folder ? `${folder}/${output.source.filename}` : output.source.filename) : '';
     const file = output.source?.filename ? fileWord(output.source.filename, known) : '';
     for (const item of details(record, media, { file, place })) line(more, item);
     $('media-more-toggle').hidden = !more.children?.length;
+  }
+  /**
+   * (0.6.915) A tile: its name in small capitals, its value under it on one line (whole in its bubble); the format with
+   * its small outline, at the shape of the take.
+   */
+  function tile(item, known) {
+    const element = node('div', 'media-tile'),
+      value = node('dd', 'media-tile-value' + (item.mono ? ' is-mono' : ''));
+    element.dataset.line = item.key;
+    if (item.key === 'format' && known.width > 0 && known.height > 0) {
+      const shape = node('i', 'media-tile-shape'),
+        wide = known.width >= known.height;
+      shape.style?.setProperty?.('width', (wide ? 16 : Math.round((16 * known.width) / known.height)) + 'px');
+      shape.style?.setProperty?.('height', (wide ? Math.round((16 * known.height) / known.width) : 16) + 'px');
+      value.append(shape);
+    }
+    value.append(node('span', '', item.value));
+    value.title = item.title || item.value;
+    element.append(node('dt', 'media-tile-name', item.label), value);
+    return element;
+  }
+  /** (0.6.915) Where it was made, first of « Plus de détails »: « projet / conversation », a click opens it. */
+  function conversationLine(list, record) {
+    const where = describe(record);
+    if (!where?.title) return;
+    const name = `${where.project || 'Sans projet'} / ${where.title}`,
+      link = node('button', 'media-line-link', name),
+      value = node('dd', 'media-value');
+    link.type = 'button';
+    link.title = name;
+    link.setAttribute('aria-label', 'Ouvrir la conversation ' + where.title);
+    link.onclick = () => {
+      dialog.close();
+      where.open?.();
+    };
+    value.append(link);
+    list.append(node('dt', '', 'Conversation'), value);
   }
   // ------------------------------------------------------------------ a take shown
   /** The entry of a take: as the window keeps it. */
@@ -1218,8 +1296,8 @@ export function setupMediaWindow({
     }
     $('media-box').dataset.media = media;
     $('media-error').textContent = '';
-    // The panel: where it was made, its number, its prompt, its lines, what it was made from.
-    head(record, output);
+    // The panel: its number, its prompt, its tiles, what it was made from.
+    head(output);
     const words = hasPrompt(record, media) ? layoutCaption(record.prompt) || '' : '';
     $('media-prompt').textContent = words;
     $('media-prompt-row').hidden = !words;
@@ -1236,12 +1314,12 @@ export function setupMediaWindow({
     syncCast(record, index);
     moreState();
     fitPrompt();
-    globalThis.requestAnimationFrame?.(() => version === viewVersion && fitPrompt());
     // The bars of its conversation: as the page knows them now, then as the server lists them.
     barsFor(record, index);
     // (0.6.912) The scene: the take and those beside it, turned to it; the light of the room; its actions.
     layScene(opening ? 0 : by, { instant: opening });
     roomLight(entry);
+    panelTint(entry, media);
     actionBar(record, index, media, version);
     // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.) Asked
     // first, before the takes beside it are read ahead.
@@ -2073,10 +2151,19 @@ export function setupMediaWindow({
     castHost = null,
     castKey = '';
   function paintCast() {
-    const body = $('media-panel-body');
-    if (castHost) castHost.hidden = !castOn;
-    body.hidden = Boolean(castOn);
-    $('media-panel').classList?.toggle('is-cast', Boolean(castOn));
+    const sheet = Boolean(castOn) && !infosShown,
+      tab = $('media-tab-cast');
+    if (castHost) castHost.hidden = !sheet;
+    $('media-panel-body').hidden = sheet;
+    $('media-panel').classList?.toggle('is-cast', sheet);
+    // (0.6.915) Its tabs: « Personnage » or « Lieu » only while the take is one.
+    tab.hidden = !castOn;
+    if (castOn && tab.dataset.kind !== castOn) {
+      tab.replaceChildren(icon(castOn === 'character' ? 'person' : 'place'), node('span', '', castOn === 'character' ? 'Personnage' : 'Lieu'));
+      tab.dataset.kind = castOn;
+    }
+    tab.setAttribute('aria-pressed', String(sheet));
+    $('media-tab-infos').setAttribute('aria-pressed', String(!sheet));
     for (const { id, button } of actionButtons) {
       const kind = TAKE_ACTIONS[id].cast;
       if (kind) button.setAttribute('aria-pressed', String(castOn === kind));
@@ -2108,6 +2195,7 @@ export function setupMediaWindow({
       return void paintCast();
     }
     castOn = member ? member.kind : null;
+    infosShown = false;
     paintCast();
   }
   /**
@@ -2123,6 +2211,7 @@ export function setupMediaWindow({
     const member = await cast.turn(record, index, kind);
     if (version !== viewVersion || !dialog.open || !member) return;
     castOn = member.kind;
+    infosShown = false;
     paintCast();
   }
   /**

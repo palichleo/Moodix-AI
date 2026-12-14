@@ -2261,8 +2261,9 @@ try {
         y: Math.round(box.top + box.height / 2) });
     })()`;
     let before = null;
-    // (0.6.611) Its essential and what it was made from (« Vient de »), as the panel of its window says them.
-    const rowsOf = `[...document.querySelectorAll('#media-metadata > *, #media-lineage > *')]
+    // (0.6.611) Its essential and what it was made from, as the panel of its window says them (0.6.915: its tiles, its
+    // chain).
+    const rowsOf = `[...document.querySelectorAll('#media-metadata .media-tile, #media-lineage .media-chain-item')]
       .map(item => item.textContent).join(' | ')`;
     // (0.6.600) « Ouvrir » in the menu of its take (a right click on it in the Prises).
     const opening = () =>
@@ -4097,16 +4098,18 @@ try {
         body = panel?.querySelector('.media-panel-body');
       if (!panel || !body) return null;
       const box = panel.getBoundingClientRect(), out = [];
-      for (const element of panel.querySelectorAll('*')) {
+      // (0.6.915) Its two glows and its grain go past it on purpose: the panel cuts them (overflow: hidden).
+      for (const element of panel.querySelectorAll('*:not(.media-panel-glow, .media-panel-grain)')) {
         const rect = element.getBoundingClientRect();
         if (rect.width && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5))
           out.push((element.getAttribute('class') || element.tagName) + ' ' + Math.round(rect.right - box.right));
       }
-      const chips = [...panel.querySelectorAll('#media-lineage .media-piece')],
-        subjects = chips.filter(chip => chip.querySelector('.media-piece-role')?.textContent === 'Sujet'),
+      // (0.6.915) What it comes from, at the left of its chain, one under the other.
+      const chips = [...panel.querySelectorAll('#media-lineage .media-chain-column:first-child .media-chain-item')],
+        subjects = chips.filter(chip => chip.querySelector('.media-chain-role')?.textContent === 'Sujet'),
         lines = new Set(subjects.map(chip => Math.round(chip.getBoundingClientRect().top))).size,
         named = panel.querySelector('#media-more-list dd.media-lines > span'),
-        model = panel.querySelector('#media-metadata dd.media-value');
+        model = panel.querySelector('#media-metadata .media-tile-value > span');
       return JSON.stringify({
         sideways: body.scrollWidth - body.clientWidth,
         out: out.slice(0, 4),
@@ -4116,7 +4119,7 @@ try {
         lines,
         cut: named ? named.scrollWidth > named.clientWidth : null,
         tip: named?.dataset.tip || named?.getAttribute('title') || '',
-        modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
+        modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.parentNode.dataset.tip || model.parentNode.title) : null,
       });
     })()`;
     // Where the box (the card of the middle), the panel, the bar under the box and (0.6.914) the opinions under the bar
@@ -4333,7 +4336,7 @@ try {
       return true;
     };
     await run('Fenêtre d’une prise : une image à 100 % au double-clic', async () => {
-      if (!(await click('#media-lineage .media-piece:not(:disabled)'))) return false;
+      if (!(await click('#media-lineage button.media-chain-item:not(:disabled)'))) return false;
       const middle = await until(() => js(`(() => {
         const image = document.getElementById('original-image'), box = image.getBoundingClientRect();
         if (image.hidden || !image.naturalWidth || !box.width) return false;

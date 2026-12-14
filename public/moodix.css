@@ -12070,8 +12070,12 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-mark[aria-pressed='true'] svg {
   fill: rgba(236, 230, 221, 0.35);
 }
-/* Le panneau : en haut, la conversation (0.6.913 : « PRISE n » est sur la carte). (0.6.912) Caché ; ouvert (Infos, la touche I), 440 px à 20 px de la boîte
-   partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en fondu (0,28 s). Son dessin, à l'étape 5. */
+/* (0.6.915, « voir une prise », étape 5) Le panneau Infos (la maquette). Caché ; ouvert (Infos, la touche I,
+   Personnage, Lieu), 440 px à 20 px de la boîte partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en
+   fondu (0,28 s). Du verre sans flou (sa décision du 14/12 : la règle de Scope et « pas de gros flou en direct ») :
+   22,22,21 à 84 %, liseré ivoire à 10 % par-dessus, coins de 3 px. Derrière le contenu, les couleurs de la prise en
+   deux lueurs (la même image tramée en masque que la lueur d'un son, --glow-mask ; --panel-tint, media-window.mjs) et
+   le grain de la pièce, immobile comme elle tant qu'une fenêtre est ouverte. */
 #original-dialog .media-panel {
   position: absolute;
   top: var(--box-top, 152px);
@@ -12090,10 +12094,19 @@ body:not([data-view='library']) #library-thread {
     opacity 0.22s ease,
     visibility 0s linear 0.28s;
   pointer-events: auto;
-  background: #0f0f0e;
-  box-shadow:
-    0 0 0 1px rgba(238, 232, 222, 0.09),
-    0 30px 80px rgba(0, 0, 0, 0.45);
+  isolation: isolate;
+  border-radius: 3px;
+  background: rgba(22, 22, 21, 0.84);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+#original-dialog .media-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+  pointer-events: none;
 }
 #original-dialog .media-panel.is-open {
   visibility: visible;
@@ -12109,189 +12122,442 @@ body:not([data-view='library']) #library-thread {
     transition: none;
   }
 }
-#original-dialog .media-panel-head {
+#original-dialog .media-panel svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog .media-panel-glow {
+  position: absolute;
+  z-index: -1;
+  background-color: var(--panel-tint, rgba(238, 232, 222, 0));
+  -webkit-mask-image: var(--glow-mask);
+  mask-image: var(--glow-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+  transition: background-color 0.5s ease;
+}
+#original-dialog .media-panel-glow.is-top {
+  top: -230px;
+  left: -200px;
+  width: 760px;
+  height: 520px;
+}
+#original-dialog .media-panel-glow.is-bottom {
+  bottom: -200px;
+  left: 70px;
+  width: 620px;
+  height: 400px;
+  opacity: 0.7;
+}
+#original-dialog .media-panel-grain {
+  position: absolute;
+  inset: -8px;
+  z-index: -1;
+  background-image: var(--grain-image, none);
+  background-size: 256px 256px;
+  opacity: calc(var(--grain-opacity, 0.2) * 1.1);
+  mix-blend-mode: var(--grain-blend, overlay);
+  pointer-events: none;
+}
+/* En haut, les onglets : « Infos », « Personnage » ou « Lieu » quand la prise en est un, le chevron qui ferme. */
+#original-dialog .media-panel-tabs {
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 20px 0;
+  gap: 4px;
+  padding: 14px 14px 10px;
 }
-#original-dialog .media-conversation {
+#original-dialog .media-tab {
   display: flex;
   align-items: center;
   gap: 7px;
-  min-width: 0;
-  height: 28px;
+  height: 34px;
   min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 12px 0 10px;
   border: 0;
+  border-radius: 2px;
   background: none;
-  color: #8b8891;
-  font: 400 13px/1 var(--font-ui);
-  text-align: left;
+  color: #a9a6a0;
+  font: 400 13.5px/1 var(--font-ui);
   cursor: pointer;
 }
-#original-dialog .media-conversation svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.5;
+#original-dialog .media-tab[hidden] {
+  display: none;
 }
-#original-dialog .media-conversation-project {
-  flex: none;
-  max-width: 45%;
-  overflow: hidden;
-  color: #8b8891;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#original-dialog .media-tab:hover {
+  background: rgba(238, 232, 222, 0.06);
+  color: #eee8de;
 }
-#original-dialog .media-conversation-slash {
-  flex: none;
-  color: #85818b;
+#original-dialog .media-tab[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #eee8de;
 }
-#original-dialog .media-conversation-title {
-  min-width: 0;
-  overflow: hidden;
-  color: #d6d2cc;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+#original-dialog .media-tab svg {
+  width: 15px;
+  height: 15px;
 }
-#original-dialog .media-conversation:hover .media-conversation-title {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+#original-dialog .media-panel-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #a9a6a0;
+  cursor: pointer;
 }
+#original-dialog .media-panel-close:hover {
+  background: rgba(238, 232, 222, 0.07);
+  color: #eee8de;
+}
+#original-dialog .media-panel-close svg {
+  width: 18px;
+  height: 18px;
+}
+/* Ce qui dépasse défile à l'intérieur, une barre fine et sombre ; jamais de côté. */
 #original-dialog .media-panel-body {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0 20px 6px;
+  padding: 4px 18px 18px;
+  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
+  scrollbar-width: thin;
 }
-/* Le prompt : 15 px, Copier en haut à droite ; long, replié à 7 lignes qui s'effacent, un rond posé à cheval sur la
-   dernière ligne effacée ; déplié, le rond passe sous le texte et son chevron se retourne. */
+#original-dialog .media-panel-body[hidden] {
+  display: none;
+}
+/* Le prompt dans un creux (14 px), Copier en haut à droite ; long, replié à 132 px qui s'effacent, un bouton carré de
+   28 px à cheval sur son bas le déplie (son chevron se retourne). */
 #original-dialog .media-prompt-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 14px 0 12px;
+  position: relative;
+  flex: none;
+  padding: 12px 40px 12px 14px;
+  border-radius: 2px;
+  background: rgba(8, 8, 7, 0.62);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.06),
+    inset 0 2px 8px rgba(0, 0, 0, 0.45);
 }
-#original-dialog .media-prompt-row.is-folded,
-#original-dialog .media-prompt-row.is-open {
-  margin-bottom: 0;
+#original-dialog .media-prompt-row[hidden] {
+  display: none;
 }
 #original-dialog .media-prompt {
-  flex: 1 1 auto;
-  min-width: 0;
   margin: 0;
   color: #eee8de;
-  font: 400 15px/23px var(--font-ui);
+  font: 400 14px/1.55 var(--font-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 #original-dialog .media-prompt-row.is-folded .media-prompt {
-  max-height: 161px;
+  max-height: 132px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(#000 55%, transparent);
+  mask-image: linear-gradient(#000 55%, transparent);
 }
 #original-dialog .media-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
   display: grid;
-  flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   min-height: 0;
-  margin: -4px 0 0;
+  margin: 0;
   padding: 0;
   border: 0;
+  border-radius: 2px;
   background: none;
-  color: #aaa7af;
+  color: #a9a6a0;
+  cursor: pointer;
 }
 #original-dialog .media-copy:hover {
+  background: rgba(238, 232, 222, 0.07);
   color: #eee8de;
 }
 #original-dialog .media-copy svg {
   width: 15px;
   height: 15px;
-  stroke-width: 1.5;
-}
-#original-dialog .media-prompt-fold {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  justify-content: center;
-  height: 30px;
-  margin: -18px 0 8px;
-}
-#original-dialog .media-prompt-fold.is-open {
-  margin-top: 6px;
 }
 #original-dialog .media-prompt-more {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  z-index: 1;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
-  background: #171716;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.16),
-    0 4px 14px rgba(0, 0, 0, 0.5);
-  color: #d6d2cc;
+  border-radius: 2px;
+  background: #2a2927;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.18);
+  color: #eee8de;
+  translate: -50% 0;
+  cursor: pointer;
 }
-#original-dialog .media-prompt-more svg,
+#original-dialog .media-prompt-more[hidden] {
+  display: none;
+}
+#original-dialog .media-prompt-more svg {
+  width: 16px;
+  height: 16px;
+}
+#original-dialog .media-prompt-more.is-open svg {
+  rotate: 180deg;
+}
+/* Les tuiles, deux par ligne : le nom en petites capitales mono grises (10,5 px, la taille des étiquettes : jamais
+   sous 12 px hors d'elles), la valeur ivoire de 14 px dessous sur une ligne (entière dans sa bulle), nombres et dates
+   en mono ; le format avec sa petite silhouette. */
+#original-dialog .media-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+#original-dialog .media-tile {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.06);
+}
+#original-dialog .media-tile-name {
+  margin: 0 0 5px;
+  color: #8a8781;
+  font: 400 var(--size-label) / 1.2 var(--font-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+#original-dialog .media-tile-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  color: #eee8de;
+  font: 400 14px/1.3 var(--font-ui);
+  white-space: nowrap;
+}
+#original-dialog .media-tile-value.is-mono {
+  font: 400 12.5px/1.3 var(--font-mono);
+}
+#original-dialog .media-tile-value > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#original-dialog .media-tile-shape {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid #eee8de;
+  border-radius: 2px;
+}
+/* La filiation en chaîne d'images : ce d'où elle vient (vignettes de 52 px, l'une sous l'autre), « Cette prise » (60 px,
+   le petit trait ivoire dessous), ce qu'elle a donné ; des chevrons gris entre eux. Numéro en mono, rôle en gris. */
+#original-dialog .media-chain {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 8px 12px;
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.06);
+}
+#original-dialog .media-chain-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#original-dialog :is(.media-chain-column, .media-chain-arrow)[hidden] {
+  display: none;
+}
+#original-dialog .media-chain-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 96px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #eee8de;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+#original-dialog .media-chain-item:is(:disabled, .is-here, .is-alone, .is-making) {
+  cursor: default;
+}
+#original-dialog :is(.media-chain-picture, .media-chain-box) {
+  display: block;
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  border-radius: 2px;
+  background: #1d1d1c;
+  object-fit: cover;
+  opacity: 0.75;
+  transition: opacity 0.18s ease;
+}
+#original-dialog .media-chain-picture[hidden] {
+  display: none;
+}
+#original-dialog .media-chain-picture.is-object {
+  object-fit: contain;
+}
+#original-dialog .media-chain-box {
+  display: grid;
+  place-items: center;
+  color: #8a8781;
+}
+#original-dialog .media-chain-box svg {
+  width: 18px;
+  height: 18px;
+}
+#original-dialog .media-chain-item:hover:not(:disabled, .is-here, .is-alone) :is(.media-chain-picture, .media-chain-box) {
+  opacity: 1;
+}
+#original-dialog .media-chain-item.is-here :is(.media-chain-picture, .media-chain-box) {
+  width: 60px;
+  height: 60px;
+  opacity: 1;
+  box-shadow: 0 2px 0 #ece6dd;
+}
+#original-dialog .media-chain-number {
+  margin-top: 3px;
+  color: #eee8de;
+  font: 400 12px/1 var(--font-mono);
+}
+#original-dialog .media-chain-number:empty {
+  display: none;
+}
+#original-dialog .media-chain-role {
+  color: #8a8781;
+  font: 400 12px/1.3 var(--font-ui);
+}
+#original-dialog .media-chain-arrow {
+  display: flex;
+  margin-top: -30px;
+  color: #5f5d58;
+}
+#original-dialog .media-chain-arrow svg {
+  width: 16px;
+  height: 16px;
+}
+/* (0.6.613) La prise en cours (Animer, Refaire) : le dégradé de Flux et le petit rond qui se remplit à sa place. */
+#original-dialog .media-chain-box.is-flux {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    120deg,
+    rgb(95, 154, 74),
+    rgb(200, 166, 64),
+    rgb(74, 95, 208),
+    rgb(154, 74, 192),
+    rgb(95, 154, 74)
+  );
+  background-size: 300% 300%;
+  opacity: 1;
+  animation: media-flux 3.2s linear infinite;
+}
+:root[data-motion='fige'] #original-dialog .media-chain-box.is-flux {
+  animation-play-state: paused;
+}
+#original-dialog .media-chain-box.is-flux .media-ring {
+  width: 16px;
+  height: 16px;
+}
+#original-dialog .media-chain-box.is-flux .media-ring circle {
+  stroke-width: 1.6;
+}
+#original-dialog .media-chain-box.is-flux .media-ring-back {
+  stroke: rgba(12, 11, 14, 0.35);
+}
+/* « Plus de détails ⌄ », replié : d'abord où elle a été faite (un clic ouvre la conversation), puis les réglages
+   lisibles, le nom à gauche, la valeur à droite. */
+#original-dialog .media-more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-top: 1px solid rgba(238, 232, 222, 0.07);
+  background: none;
+  color: #a9a6a0;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+#original-dialog .media-more-toggle[hidden] {
+  display: none;
+}
+#original-dialog .media-more-toggle:hover {
+  color: #eee8de;
+}
 #original-dialog .media-more-toggle svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.5;
-  transform: rotate(90deg);
+  width: 16px;
+  height: 16px;
 }
-#original-dialog .media-prompt-fold.is-open .media-prompt-more svg,
 #original-dialog .media-more-toggle.is-open svg {
-  transform: rotate(-90deg);
+  rotate: 180deg;
 }
-/* Les lignes : 40 px, le nom à gauche en #aaa7af, la valeur à droite sur une ligne (« … », entière dans sa bulle) ; les
-   nombres en mono, les noms en lettres. Rien ne dépasse du panneau, qui ne défile que vers le bas. */
 #original-dialog .media-rows {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 16px;
+  gap: 8px 12px;
   margin: 0;
+  padding: 4px 4px 0;
 }
-#original-dialog .media-rows > dt,
-#original-dialog .media-rows > dd {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  min-height: 40px;
-  margin: 0;
-  border-top: 1px solid rgba(238, 232, 222, 0.06);
+#original-dialog .media-rows[hidden] {
+  display: none;
 }
 #original-dialog .media-rows > dt {
-  color: #aaa7af;
-  font: 400 13.5px/1.2 var(--font-ui);
+  margin: 0;
+  color: #a9a6a0;
+  font: 400 13px/1.4 var(--font-ui);
   white-space: nowrap;
 }
 #original-dialog .media-rows > dd {
-  justify-content: flex-end;
   min-width: 0;
+  margin: 0;
   color: #eee8de;
-  font: 400 13.5px/1.2 var(--font-ui);
+  font: 400 13px/1.4 var(--font-ui);
   text-align: right;
 }
 #original-dialog .media-rows > dd.media-value {
-  display: block;
   overflow: hidden;
-  line-height: 39px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 #original-dialog .media-rows .is-mono {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font: 400 12.5px/1.4 var(--font-mono);
 }
 #original-dialog .media-rows > dd.has-copy {
   display: flex;
@@ -12312,11 +12578,13 @@ body:not([data-view='library']) #library-thread {
   width: 26px;
   height: 26px;
   min-height: 0;
-  margin: 0;
+  margin: -4px 0;
   padding: 0;
   border: 0;
+  border-radius: 2px;
   background: none;
-  color: #aaa7af;
+  color: #a9a6a0;
+  cursor: pointer;
 }
 #original-dialog .media-line-copy:hover {
   color: #eee8de;
@@ -12324,159 +12592,51 @@ body:not([data-view='library']) #library-thread {
 #original-dialog .media-line-copy svg {
   width: 14px;
   height: 14px;
-  stroke-width: 1.5;
+}
+#original-dialog .media-line-link {
+  max-width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: #eee8de;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#original-dialog .media-line-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #original-dialog .media-rows > dd.media-lines {
+  display: flex;
   flex-direction: column;
   align-items: flex-end;
-  justify-content: center;
-  padding: 9px 0;
+  gap: 4px;
 }
 #original-dialog .media-rows > dd.media-lines > span {
   max-width: 100%;
   overflow: hidden;
-  line-height: 1.6;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 #original-dialog .media-rows > dt.media-text-label {
   grid-column: 1 / -1;
-  min-height: 0;
-  padding: 12px 0 0;
+  padding-top: 4px;
 }
 #original-dialog .media-rows > dd.media-text {
-  display: block;
   grid-column: 1 / -1;
-  min-height: 0;
-  padding: 6px 0 12px;
-  border-top: 0;
   color: #d6d2cc;
   font: 400 13px/1.55 var(--font-ui);
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* La filiation : de petites pastilles (vignette de 24 px, numéro en mono, icône du genre et rôle en gris) qui vont à la
-   ligne ; la ligne grandit en hauteur, jamais en largeur ; un clic ouvre la prise. */
-#original-dialog .media-rows > dd.media-pieces {
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px 0;
-}
-#original-dialog .media-piece {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  height: 30px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 9px 0 3px;
-  border: 0;
-  background: rgba(238, 232, 222, 0.05);
-  color: #eee8de;
-  cursor: pointer;
-}
-#original-dialog .media-piece:hover:not(:disabled) {
-  background: rgba(238, 232, 222, 0.1);
-}
-#original-dialog .media-piece:disabled {
-  cursor: default;
-}
-#original-dialog .media-piece-picture {
-  display: block;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  background: rgba(238, 232, 222, 0.06);
-  object-fit: cover;
-}
-#original-dialog .media-piece-number {
-  flex: none;
-  color: #eee8de;
-  font: 400 11.5px/1 var(--font-mono);
-}
-#original-dialog .media-piece-role {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  color: #8b8891;
-  font: 400 12px/1 var(--font-ui);
-  white-space: nowrap;
-}
-#original-dialog .media-piece-role > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#original-dialog .media-piece-role svg {
-  width: 12px;
-  height: 12px;
-  stroke-width: 1.5;
-}
-/* (0.6.613) Dans « A donné », la prise en cours (Animer, Refaire) : le dégradé de Flux et le petit rond qui se remplit
-   à la place de sa vignette (planche Animer). */
-#original-dialog .media-piece.is-making {
-  cursor: default;
-}
-#original-dialog .media-piece-flux {
-  position: relative;
-  display: block;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  overflow: hidden;
-  background: linear-gradient(
-    120deg,
-    rgb(95, 154, 74),
-    rgb(200, 166, 64),
-    rgb(74, 95, 208),
-    rgb(154, 74, 192),
-    rgb(95, 154, 74)
-  );
-  background-size: 300% 300%;
-  animation: media-flux 3.2s linear infinite;
-}
-:root[data-motion='fige'] #original-dialog .media-piece-flux {
-  animation-play-state: paused;
-}
-#original-dialog .media-piece-flux .media-ring {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-}
-#original-dialog .media-piece-flux .media-ring circle {
-  stroke-width: 1.6;
-}
-#original-dialog .media-piece-flux .media-ring-back {
-  stroke: rgba(12, 11, 14, 0.35);
-}
-#original-dialog .media-piece-number:empty {
-  display: none;
-}
-/* « Plus de détails ⌄ », replié. */
-#original-dialog .media-more-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  height: 40px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid rgba(238, 232, 222, 0.06);
-  background: none;
-  color: #aaa7af;
-  font: 400 13.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-#original-dialog .media-more-toggle:hover {
-  color: #eee8de;
-}
 #original-dialog .media-error {
-  margin: 10px 0 0;
+  margin: 0;
   color: var(--alert, #e7b76a);
   font: 400 13px/1.5 var(--font-ui);
   overflow-wrap: anywhere;
@@ -12486,7 +12646,7 @@ body:not([data-view='library']) #library-thread {
 }
 @media (prefers-reduced-motion: reduce) {
   #original-dialog .media-fil-take.is-making,
-  #original-dialog .media-piece-flux {
+  #original-dialog .media-chain-box.is-flux {
     animation: none;
   }
 }
@@ -28519,7 +28679,6 @@ body *:not(.room, .room *) {
 /* ───────── Menus et fenêtres : opaques, de la couleur de menu de la salle (plus de verre, plus de violet en dur). ───────── */
 .glass-menu,
 #settings,
-#original-dialog .media-panel,
 .workspace #library-bar {
   background: var(--room-menu);
 }

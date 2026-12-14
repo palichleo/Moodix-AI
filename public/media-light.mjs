@@ -204,3 +204,25 @@ export function paintLight(canvas, pixels, width = LIGHT_SIDE, height = width) {
   context.putImageData(data, 0, 0);
   return true;
 }
+
+/**
+ * (0.6.915, « voir une prise », étape 5) The colour of a take in its panel (the maquette: « rgba(214,110,40,.55) » for a
+ * copper picture, « rgba(176,178,182,.32) » for a grey one): the mean of its card light (cardLightPixels, RGBA),
+ * brought up to a bright colour of the same hue, more opaque as it is more coloured.
+ */
+export function lightTint(pixels) {
+  let red = 0,
+    green = 0,
+    blue = 0;
+  const count = Math.floor((pixels?.length ?? 0) / 4);
+  for (let at = 0; at < count * 4; at += 4) {
+    red += pixels[at];
+    green += pixels[at + 1];
+    blue += pixels[at + 2];
+  }
+  const mean = count ? [red / count, green / count, blue / count] : [238, 232, 222],
+    top = Math.max(1, ...mean),
+    saturation = (top - Math.min(...mean)) / top,
+    [r, g, b] = mean.map(value => Math.round(Math.min(255, (value * 220) / top)));
+  return `rgba(${r}, ${g}, ${b}, ${(0.3 + 0.3 * saturation).toFixed(2)})`;
+}

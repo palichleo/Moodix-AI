@@ -99,20 +99,31 @@ class Element {
   }
 }
 /**
- * (0.6.610) What a line of the panel says: its text, or for the pieces of a take (small pictures with their number,
- * which go to the line) the numbers of their takes, « PRISE 2, PRISE 3 », as the line said them before.
+ * (0.6.610) What a line of the panel says: its text; (0.6.915) the value of a tile (after its small outline), the name
+ * of the conversation a link opens.
  */
 const said = item =>
-  item.className === 'media-pieces'
-    ? item.children
-        .map(chip => chip.children[1].textContent)
-        .map(number => (number === '·' ? 'Une création' : 'PRISE ' + number))
-        .join(', ')
-    : item.className.includes('has-copy')
-      ? item.children[0].textContent
-      : item.className === 'media-lines'
-        ? item.children.map(line => line.textContent).join('\n')
-        : item.textContent;
+  item.className.includes('has-copy')
+    ? item.children[0].textContent
+    : item.className === 'media-lines'
+      ? item.children.map(line => line.textContent).join('\n')
+      : item.className.startsWith('media-tile-value')
+        ? item.children.at(-1).textContent
+        : item.children[0]?.className === 'media-line-link'
+          ? item.children[0].textContent
+          : item.textContent;
+/**
+ * (0.6.915) The chain of the panel (the maquette): what the take comes from, « Cette prise », what it gave; each
+ * picture said « 3 · Image de départ » (its number, « · » while its take is not known, its role).
+ */
+const chainOf = $ => {
+  const [before, , here, toAfter, after] = $('media-lineage').children;
+  return { from: before.children, here: here.children[0], given: toAfter.hidden ? [] : after.children };
+};
+const sayLink = item =>
+  [item.children.find(part => part.className === 'media-chain-number')?.textContent, item.children.at(-1).textContent]
+    .filter(Boolean)
+    .join(' · ');
 /**
  * (0.6.912) The cards of the scene of the window, by their place (-2 … 2): the take each one shows (the name its button
  * says), « vide » at the end of the thread.
@@ -132,9 +143,9 @@ const numberOf = $ => {
   const number = partOf(hereOf($), 'take-card-number');
   return number.hidden ? '' : number.children.map(item => item.icon ?? item.textContent).join(' ');
 };
-/** The lines of a list of the panel, by their name. */
+/** The lines of a list of the panel, by their name; (0.6.915) its tiles too. */
 const linesOf = list => {
-  const texts = list.children.map(said);
+  const texts = list.children.flatMap(child => (child.className === 'media-tile' ? child.children : [child])).map(said);
   return Object.fromEntries(texts.flatMap((text, at) => (at % 2 ? [] : [[text, texts[at + 1]]])));
 };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -264,6 +275,49 @@ test('(0.6.913) the number of a take on its card: the sign of a character or of 
   $('original-dialog').close();
 });
 
+test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the image is one; its chevron closes it', async t => {
+  const take = id => ({
+    id,
+    conversationId: 'c',
+    workflowName: 'Krea 2',
+    prompt: id,
+    createdAt: '2026-12-14T10:00:00Z',
+    parameters: { width: 1024, height: 1024 },
+    outputs: [{ source: { filename: id + '.png' }, take: 3 }],
+  });
+  const { ui, $ } = await fixture(t, {
+      cast: {
+        mark: record => (record.id === 'hero' ? { kind: 'character' } : null),
+        open: async () => ({ kind: 'character' }),
+        close() {},
+      },
+    }),
+    png = () => new Blob(['x'], { type: 'image/png' }),
+    tab = $('media-tab-cast'),
+    infos = $('media-tab-infos'),
+    body = $('media-panel-body');
+  await ui.viewOutput(take('plain'), 0, png());
+  assert.deepEqual([tab.hidden, infos.attributes['aria-pressed']], [true, 'true']);
+  // A character: its tab, its sheet in the place of Infos.
+  await ui.viewOutput(take('hero'), 0, png());
+  await tick();
+  assert.deepEqual(
+    [tab.hidden, tab.children.map(item => item.icon ?? item.textContent), tab.attributes['aria-pressed'], body.hidden],
+    [false, ['person', 'Personnage'], 'true', true],
+  );
+  // Infos chosen: its details again, the image still a character; its tab: its sheet back.
+  infos.onclick();
+  assert.deepEqual([tab.attributes['aria-pressed'], infos.attributes['aria-pressed'], body.hidden, tab.hidden], ['false', 'true', false, false]);
+  tab.onclick();
+  assert.equal(body.hidden, true);
+  // Opened by its key, closed by its chevron.
+  $('original-dialog').listeners.keydown.forEach(fn => fn({ key: 'i', target: $('original-dialog'), preventDefault() {} }));
+  assert.equal($('media-panel').marks.has('is-open'), true);
+  $('media-panel-close').onclick();
+  assert.deepEqual([$('media-panel').marks.has('is-open'), $('media-panel').inert], [false, true]);
+  $('original-dialog').close();
+});
+
 test('(0.6.611) the takes of a conversation, the newest at the left; (0.6.913) seven sharp in the fil, one blurred more each side', () => {
   const run = (id, at, takes) => ({
     id,
@@ -334,41 +388,50 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   };
   await ui.viewOutput(record, 0, new Blob(['x'.repeat(1500000)], { type: 'image/png' }));
   assert.equal($('original-dialog').open, true);
-  // Its head: « Space / Est-ce que tu es là ? » (a click opens the conversation); « 12 » at the top left of its card.
-  const where = $('media-conversation');
-  assert.equal(where.hidden, false);
-  assert.deepEqual(where.children.slice(1).map(item => item.textContent), ['Space', '/', 'Est-ce que tu es là ?']);
-  assert.equal(where.children[0].icon, 'bubble');
+  // « 12 » at the top left of its card; (0.6.915) where it was made, « Space / Est-ce que tu es là ? », first of « Plus
+  // de détails » (a click opens the conversation).
   assert.equal(numberOf($), '12');
+  const where = $('media-more-list').children[1].children[0];
+  assert.deepEqual(
+    [$('media-more-list').children[0].textContent, where.textContent, where.attributes['aria-label']],
+    ['Conversation', 'Space / Est-ce que tu es là ?', 'Ouvrir la conversation Est-ce que tu es là ?'],
+  );
   assert.equal($('original-name').textContent, 'Prise 12');
   // Its prompt whole, Copier beside it; nothing written on the take.
   assert.deepEqual([$('media-prompt').textContent, $('media-prompt-row').hidden], [record.prompt, false]);
-  // The essential: the short name of the model (its whole name in its bubble), its format and its size on one line.
+  // The essential, (0.6.915) in tiles: the short name of the model (its whole name in its bubble), its format and its
+  // size with its small outline (a square), its date.
   const meta = linesOf($('media-metadata'));
   assert.deepEqual(Object.keys(meta), ['Modèle', 'Format', 'Date']);
   assert.equal(meta['Modèle'], 'Bruitages');
-  assert.equal($('media-metadata').children[1].title, 'Bruitages (MOSS-SoundEffect v2)');
+  const [model, format] = $('media-metadata').children.map(tile => tile.children[1]);
+  assert.equal(model.title, 'Bruitages (MOSS-SoundEffect v2)');
   assert.equal(meta['Format'], '1:1 · 1024 × 1024');
+  assert.deepEqual([format.children[0].className, format.children[0].style.width, format.children[0].style.height], [
+    'media-tile-shape',
+    '16px',
+    '16px',
+  ]);
   // « Plus de détails », folded: Seed (copied by its button), its time (its parts in its bubble), the settings of its
   // model in words, its file (« PNG · 1,4 Mo », its place in its bubble). Never its JSON, nor a denoise at 1.
   assert.equal($('media-more-list').hidden, true);
   $('media-more-toggle').onclick();
   assert.deepEqual([$('media-more-list').hidden, $('media-more-toggle').attributes['aria-expanded']], [false, 'true']);
   const more = linesOf($('media-more-list'));
-  assert.deepEqual(Object.keys(more), ['Seed', 'Temps de génération', 'Étapes', 'Guidage', 'Fichier']);
+  assert.deepEqual(Object.keys(more), ['Conversation', 'Seed', 'Temps de génération', 'Étapes', 'Guidage', 'Fichier']);
   assert.deepEqual(
     [more['Seed'], more['Temps de génération'], more['Étapes'], more['Guidage']],
     ['42', '28 s', '8', '4,5'],
   );
   assert.equal(more['Fichier'], 'PNG · 1,4 Mo');
   const items = $('media-more-list').children;
-  assert.equal(items[3].title, 'Préparation 2 s · Moteur 26 s');
+  assert.equal(items[5].title, 'Préparation 2 s · Moteur 26 s');
   assert.equal(items.at(-1).title, 'image/result.png');
-  assert.equal(items[1].children[1].attributes['aria-label'], 'Copier la seed');
+  assert.equal(items[3].children[1].attributes['aria-label'], 'Copier la seed');
   // Another take: « Plus de détails » stays as it was left.
   await ui.viewOutput({ ...record, id: 'other' }, 0, new Blob(['y'], { type: 'image/png' }));
   assert.equal($('media-more-list').hidden, false);
-  where.onclick();
+  $('media-more-list').children[1].children[0].onclick();
   assert.deepEqual([$('original-dialog').open, opened], [false, ['other']]);
 });
 
@@ -558,26 +621,24 @@ test('(0.6.611) « Vient de »: a small picture each with its number and its rol
     list = [shown, made(1), made(2), made(3)];
   await ui.viewOutput(shown, 0, undefined, { list: () => list, at: () => 0 });
   for (let n = 0; n < 4; n++) await tick();
-  const [title, pieces] = $('media-lineage').children;
-  assert.equal(title.textContent, 'Vient de');
-  assert.equal(said(pieces), 'PRISE 1, PRISE 2, PRISE 3, PRISE 4, PRISE 5');
-  const chips = pieces.children;
+  // (0.6.915) The chain: what it comes from at the left, one under the other, its picture, its number, its role.
+  const chips = chainOf($).from;
   assert.deepEqual(
-    chips.map(chip => [chip.children[0].src, chip.children[2].children.at(-1).textContent, chip.disabled]),
+    chips.map(chip => [chip.children[0].src, sayLink(chip), chip.disabled]),
     [
-      ['/thumb/1', 'Image de début', false],
-      ['/thumb/2', 'Image de fin', false],
-      ['/thumb/3', 'Sujet', false],
-      ['/thumb/4', 'Sujet', false],
-      ['/thumb/5', 'Sujet', false],
+      ['/thumb/1', '1 · Image de début', false],
+      ['/thumb/2', '2 · Image de fin', false],
+      ['/thumb/3', '3 · Sujet', false],
+      ['/thumb/4', '4 · Sujet', false],
+      ['/thumb/5', '5 · Sujet', false],
     ],
   );
   assert.deepEqual(
     [chips[0].title, chips[0].attributes['aria-label']],
-    ['Prise 1 · Image de début', 'Ouvrir la prise 1 (Image de début)'],
+    ['Aller à la prise 1', 'Aller à la prise 1 (Image de début)'],
   );
-  // The icon of its kind before its role.
-  assert.equal(chips[0].children[2].children[0].icon, 'image');
+  // In the middle, « Cette prise »; nothing at the right, it gave none.
+  assert.deepEqual([sayLink(chainOf($).here), chainOf($).given], ['9 · Cette prise', []]);
   // Read once, for the two subjects of the other conversation.
   assert.deepEqual(read.filter(route => route.startsWith('gallery/elsewhere?')), ['gallery/elsewhere?images=0']);
   // A click opens the take of the piece: the subject of the other conversation, its own window.
@@ -616,8 +677,7 @@ test('(0.6.611) the words of what a take was made from: « Sujet », never « R�
     };
     const blob = new Blob(['x'], { type: 'image/png' });
     await ui.viewOutput(shown, 0, blob, { list: () => [shown, ...list], at: () => 0 });
-    const chips = $('media-lineage').children[1]?.children ?? [];
-    return chips.map(chip => `${chip.children[2].children.at(-1).textContent} ${chip.children[1].textContent}`);
+    return chainOf($).from.map(chip => `${chip.children.at(-1).textContent} ${chip.children[1].textContent}`);
   };
   const from = (role, n) => ({ role, output_id: 'take-' + n });
   let pieces = await open('LTX 2.5', [from('start_image', 1), from('msr_image', 2)]);
@@ -738,7 +798,7 @@ test('(0.6.611) a sound: its wave on the scene is a slider; (0.6.913) read by th
   $('original-dialog').close();
 });
 
-test('(0.6.611) the prompt: long, folded at seven lines; short, no button; an object, none', async t => {
+test('(0.6.611) the prompt: (0.6.915) longer than 260 characters, folded; short, no button; an object, none', async t => {
   const { ui, $ } = await fixture(t);
   const take = (id, prompt, mediaType = 'image') => ({
     id,
@@ -751,27 +811,21 @@ test('(0.6.611) the prompt: long, folded at seven lines; short, no button; an ob
     outputs: [{ source: { filename: id + '.png' }, analysisDataUrl: 'data:image/png;base64,AA==', take: 19 }],
   });
   const more = $('media-prompt-more'),
-    fold = $('media-prompt-fold'),
     row = $('media-prompt-row'),
     blob = () => new Blob(['x'], { type: 'image/png' });
-  // A long prompt: taller than seven lines of 23 px (what the page measures).
-  Object.assign($('media-prompt'), { scrollHeight: 456 });
-  await ui.viewOutput(take('long', 'The clip starts on the supplied vertical view. '.repeat(12)), 0, blob());
-  assert.deepEqual([fold.hidden, row.marks.has('is-folded')], [false, true]);
-  assert.deepEqual([more.attributes['aria-expanded'], more.attributes['aria-label']], ['false', 'Lire tout le prompt']);
+  // A long prompt (the maquette: more than 260 characters): folded, its square button astride the foot of its hollow.
+  await ui.viewOutput(take('long', 'The clip starts on the supplied vertical view. '.repeat(6)), 0, blob());
+  assert.deepEqual([more.hidden, row.marks.has('is-folded')], [false, true]);
+  assert.deepEqual([more.attributes['aria-expanded'], more.title], ['false', 'Lire tout le prompt']);
   more.onclick();
-  assert.deepEqual(
-    [row.marks.has('is-folded'), row.marks.has('is-open'), fold.marks.has('is-open')],
-    [false, true, true],
-  );
-  assert.deepEqual([more.attributes['aria-expanded'], more.attributes['aria-label']], ['true', 'Réduire le prompt']);
+  assert.deepEqual([row.marks.has('is-folded'), more.marks.has('is-open')], [false, true]);
+  assert.deepEqual([more.attributes['aria-expanded'], more.title], ['true', 'Replier le prompt']);
   // Left open, another take comes folded.
   await ui.viewOutput(take('again', 'Another long one. '.repeat(30)), 0, blob());
   assert.equal(more.attributes['aria-expanded'], 'false');
-  // A short prompt: no button.
-  Object.assign($('media-prompt'), { scrollHeight: 23 });
-  await ui.viewOutput(take('short', 'A fox.'), 0, blob());
-  assert.deepEqual([fold.hidden, row.marks.has('is-folded')], [true, false]);
+  // 260 characters and less: whole, no button.
+  await ui.viewOutput(take('short', 'A fox. '.repeat(37)), 0, blob());
+  assert.deepEqual([more.hidden, row.marks.has('is-folded')], [true, false]);
   // An object in 3D, an upscale: no block of prompt at all.
   await ui.viewOutput({ ...take('object', 'Objet 3D · #ref18', 'object'), parameters: { detail: 'normal' } }, 0);
   assert.equal(row.hidden, true);
@@ -952,8 +1006,8 @@ test('(0.6.611) an object in 3D: its lines, « Vient de » its image, its tools,
   const rows = linesOf($('media-metadata'));
   assert.deepEqual(Object.keys(rows), ['Modèle', 'Finesse', 'Date']);
   assert.deepEqual([rows['Modèle'], rows['Finesse']], ['TRELLIS', 'Normale']);
-  assert.equal(said($('media-lineage').children[1]), 'PRISE 3');
-  assert.equal($('media-lineage').children[1].children[0].children[2].children.at(-1).textContent, 'Image de départ');
+  assert.deepEqual(chainOf($).from.map(sayLink), ['3 · Image de départ']);
+  assert.equal(chainOf($).here.children[0].className, 'media-chain-picture is-object');
   // No prompt of its own: no block of prompt.
   assert.equal($('media-prompt-row').hidden, true);
   // Its picture shown, never its GLB; this browser cannot turn it: said, the picture stays.
@@ -1327,13 +1381,10 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   await tick();
   assert.equal(notices.at(-1), 'Animation en cours.');
   assert.equal(asked.length, 1, 'one making at a time');
-  // (0.6.613) « A donné »: the take being made, in the colours of Flux.
-  const given = () => $('media-lineage').children.slice(-2);
-  assert.deepEqual(
-    [given()[0].textContent, given()[0].hidden, given()[1].children.map(chip => chip.attributes['aria-label'])],
-    ['A donné', false, ['Prise en cours (Animée)']],
-  );
-  assert.equal(given()[1].children[0].marks.has('is-making'), true);
+  // (0.6.613) What it gave: the take being made, in the colours of Flux, at the right of the chain.
+  const given = () => chainOf($).given;
+  assert.deepEqual(given().map(chip => chip.attributes['aria-label']), ['Prise en cours (Animée)']);
+  assert.equal(given()[0].className, 'media-chain-item is-making');
   // Made: listed again, the new take in the place of its square; the button as it was.
   runs.unshift({
     ...run('a10', 40, 10),
@@ -1351,10 +1402,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
     [false, undefined, 'Animer'],
   );
   assert.equal(animate.children[0].children[0].className, 'media-glyph');
-  assert.deepEqual(
-    given()[1].children.map(chip => [chip.children[1].textContent, chip.children[2].children.at(-1).textContent]),
-    [['10', 'Animée']],
-  );
+  assert.deepEqual(given().map(sayLink), ['10 · Animée']);
   $('original-dialog').close();
 });
 
@@ -1479,15 +1527,10 @@ test('(0.6.613) « Vient de » and « A donné » in the panel; the draft, the t
     gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
     describe: () => ({ project: 'P', title: 'Des phares', projectId: 'p', open() {} }),
   });
+  // (0.6.915) The chain: what it comes from (« D’un prompt seul » when nothing), what it gave.
   const rows = () => {
-    const list = $('media-lineage').children,
-      read = {};
-    for (let at = 0; at < list.length; at += 2)
-      if (!list[at].hidden)
-        read[list[at].textContent] = list[at + 1].children.map(
-          chip => `${chip.children[1].textContent} ${chip.children[2].children.at(-1).textContent}`,
-        );
-    return read;
+    const { from, given } = chainOf($);
+    return { from: from.map(sayLink), given: given.map(sayLink) };
   };
   const open = async run => {
     await ui.viewOutput(run, 0, new Blob(['x'], { type: 'image/png' }), { list: () => runs, at: () => 0 });
@@ -1495,17 +1538,20 @@ test('(0.6.613) « Vient de » and « A donné » in the panel; the draft, the t
     await tick();
     return rows();
   };
-  assert.deepEqual(await open(runs[0]), { 'A donné': ['2 Animée', '3 Upscale', '4 Refaite'] });
-  // A chip opens its take: the clip, made from the image, made final since.
-  $('media-lineage').children[1].children[0].onclick();
+  assert.deepEqual(await open(runs[0]), {
+    from: ['D’un prompt seul'],
+    given: ['2 · Animée', '3 · Upscale', '4 · Refaite'],
+  });
+  // A picture opens its take: the clip, made from the image, made final since.
+  chainOf($).given[0].onclick();
   await tick();
   await tick();
-  assert.deepEqual(rows(), { 'Vient de': ['1 Image de début'], 'A donné': ['5 Version finale'] });
-  assert.deepEqual(await open(runs[4]), { 'Vient de': ['2 Brouillon'] });
-  assert.deepEqual(await open(runs[3]), { 'Vient de': ['1 Refaite'] });
+  assert.deepEqual(rows(), { from: ['1 · Image de début'], given: ['5 · Version finale'] });
+  assert.deepEqual(await open(runs[4]), { from: ['2 · Brouillon'], given: [] });
+  assert.deepEqual(await open(runs[3]), { from: ['1 · Refaite'], given: [] });
   // A reference of the project: its name and its picture, nothing to open.
-  assert.deepEqual(await open(runs[5]), { 'Vient de': ['#ref3 Image modifiée'] });
-  const chip = $('media-lineage').children[1].children[0];
+  assert.deepEqual(await open(runs[5]), { from: ['#ref3 · Image modifiée'], given: [] });
+  const chip = chainOf($).from[0];
   assert.deepEqual([chip.disabled, chip.children[0].src, chip.title], [true, '/preview', 'Image modifiée · #ref3']);
   $('original-dialog').close();
 });

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CARD_LIGHT, LIGHT_SIDE, blurred, cardLightPixels, lightPixels } from '../public/media-light.mjs';
+import { CARD_LIGHT, LIGHT_SIDE, blurred, cardLightPixels, lightPixels, lightTint } from '../public/media-light.mjs';
+
+test('(0.6.915) the colour of a take in its panel: the hue of its light, brighter, more opaque as it is more coloured', () => {
+  const plain = ([r, g, b]) => new Uint8ClampedArray(Array.from({ length: 40 }, () => [r, g, b, 255]).flat());
+  // A copper picture, a grey one (the maquette: « rgba(214,110,40,.55) », « rgba(176,178,182,.32) »); nothing read.
+  assert.equal(lightTint(plain([107, 55, 20])), 'rgba(220, 113, 41, 0.54)');
+  assert.equal(lightTint(plain([88, 89, 91])), 'rgba(213, 215, 220, 0.31)');
+  assert.equal(lightTint(null), 'rgba(220, 214, 205, 0.32)');
+});
 
 // (0.6.611) The light of the frame of a take (direction-artistique.md, « Dégradés sans bandes »): the Studio, the bobine;
 // (0.6.912) the cards of the window of a take.
