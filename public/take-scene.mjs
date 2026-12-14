@@ -3,8 +3,9 @@
  * the take in a box of 1180 × 720 whatever its format, the takes before and after it seen at an angle on each side,
  * darkened by a veil; a turn brings one of them to the front. Five cards at most are in the page (the take shown, ±1,
  * ±2), the same elements from one turn to the next: with hundreds of takes, nothing more is drawn. Each card holds what
- * is of its take (its light, its picture, its veil) and moves with it. What is heavy (the original, a clip, an object)
- * lives on the card of the middle only (media-window.mjs).
+ * is of its take (its light, its picture, its veil; 0.6.913, étape 3: its number, and on the card of the middle Infos
+ * and the reading of a clip or a sound) and moves with it. What is heavy (the original, a clip, an object) lives on the
+ * card of the middle only (media-window.mjs).
  *
  * The geometry, the curve and the times are those of the maquette: a perspective of 1400 px from the middle of the box,
  * ±1 at translateX(±1205px) translateZ(-700px) rotateY(±42deg), ±2 at translateX(±1720px) translateZ(-1150px), invisible
@@ -120,6 +121,8 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
       light = node('span', 'take-card-light'),
       media = node('span', 'take-card-media'),
       still = node('img', 'take-card-still'),
+      // (0.6.913) Its number at the top left, with the sign of a character or a place; under the veil at the side.
+      number = node('span', 'take-card-number'),
       veil = node('span', 'take-card-veil'),
       hit = node('button', 'take-card-hit'),
       infos = node('button', 'take-card-infos');
@@ -133,10 +136,11 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     infos.title = 'Infos';
     infos.setAttribute('aria-pressed', 'false');
     infos.append(panelGlyph(node));
-    card.append(light, media, veil, hit, infos);
+    number.hidden = true;
+    card.append(light, media, number, veil, hit, infos);
     card.hidden = true;
     rail.append(card);
-    const parts = { card, light, media, still, veil, hit, infos, key: '', k: null, empty: false };
+    const parts = { card, light, media, still, number, veil, hit, infos, key: '', k: null, empty: false };
     hit.onclick = () => {
       if (parts.k === -1 || parts.k === 1) onGo(parts.k);
     };
@@ -177,6 +181,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, mo
     delete parts.card.dataset.place;
     parts.still.removeAttribute('src');
     parts.still.hidden = true;
+    parts.number.hidden = true;
     parts.k = null;
   }
   function lay(slots, { by = 0, instant = false } = {}) {

@@ -118,12 +118,12 @@ test('(0.6.912) five cards at most, the same from one turn to the next; the end 
   assert.deepEqual([b.marks.has('is-here'), b.marks.has('is-still'), b.style.transform], [true, false, 'none']);
   assert.deepEqual(placed(), { '-2': 'vide', '-1': 'a', 0: 'b', 1: 'c', 2: 'd' });
   // The card at the left, pressed: its place said; the one of the middle and an empty one, nothing.
-  for (const card of rail.children) card.children[3].onclick?.();
+  for (const card of rail.children) card.children[4].onclick?.();
   assert.deepEqual(gone, [-1, 1]);
   // The panel open: the cards beside the box are gone (no button to them any more), and come back closed.
   made.panel(true);
   assert.deepEqual(
-    [cardOf('a').style.opacity, cardOf('a').marks.has('is-side'), cardOf('a').children[3].tabIndex],
+    [cardOf('a').style.opacity, cardOf('a').marks.has('is-side'), cardOf('a').children[4].tabIndex],
     ['0', false, -1],
   );
   made.panel(false);

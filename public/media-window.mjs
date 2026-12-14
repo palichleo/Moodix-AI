@@ -34,7 +34,7 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, paintLight } from './media-light.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
-import { keepMark, marked, sameTake, watchMarks } from './take-tile.mjs';
+import { keepMark, marked, put, sameTake, watchMarks } from './take-tile.mjs';
 import { BOX, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
 
@@ -42,23 +42,15 @@ import { prepareTakeLight, showTakeLight } from './room.mjs';
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
 /** (0.6.912) The wave of a sound in its box (the maquette): 84 px from each side, from 200 to 540. */
 const WAVE_BOX = Object.freeze({ x: 84, y: 200, width: BOX.width - 168, height: 340 });
-/** Up to this many takes, the bars share the whole width; beyond, each keeps 28 px and the row slides. */
-export const SHARED_BARS = 24;
-const BAR = 28,
-  BAR_GAP = 4,
-  PITCH = BAR + BAR_GAP,
-  ROW = 680;
 /**
- * (0.6.611) Where the row of the bars stands when they keep 28 px (`count` takes, the one shown at `at`): the take
- * shown in the middle of the row, the row never leaving an empty end (planche « 86 prises »). In pixels, 0 or less.
+ * (0.6.913, « voir une prise », étape 3) The fil of the takes of a conversation (`count`, the one shown at `at`): seven
+ * sharp around the take shown, and when there are more, one more at each side, blurred. { from, to } the ones in the
+ * page (`to` not held), { first, last } the sharp ones (`last` not held). Whatever the count, nine at most.
  */
-export const barsOffset = (count, at) =>
-  Math.max(Math.min(0, ROW + BAR_GAP - count * PITCH), Math.min(0, ROW / 2 - (at * PITCH + BAR / 2)));
-/** The bars drawn for an offset: those in sight, and two beyond each side (a thirty at most, whatever the count). */
-export function barsInSight(count, offset) {
-  const first = Math.max(0, Math.floor(-offset / PITCH) - 2),
-    last = Math.min(count - 1, Math.ceil((ROW - offset) / PITCH) + 2);
-  return { first, last };
+export function filWindow(count, at, sharp = 7) {
+  const first = Math.max(0, Math.min(at - 3, count - sharp)),
+    last = Math.min(count, first + sharp);
+  return { from: Math.max(0, first - 1), to: Math.min(count, last + 1), first, last };
 }
 /** The key of an output of a take: its conversation, its run, its place in the run. */
 export const takeKey = (record, index = 0) => `${record?.conversationId ?? ''}/${record?.id ?? ''}/${index}`;
@@ -308,7 +300,8 @@ export function setupMediaWindow({
     givenRing = null,
     // (0.6.613) The image shown at 100 % (zoomAt): { width, height, frameWidth, frameHeight, x, y }, or null.
     zoom = null;
-  const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
+  // (0.6.913) At the foot of the box, only while the pointer is on the take; in full screen, the whole of its layer.
+  const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-zone') });
   // ------------------------------------------------------------------ its places (0.6.912)
   /**
    * Where the box, the fil above it and the bar under it are in the window (take-scene.mjs, windowLayout), said to the
@@ -430,9 +423,22 @@ export function setupMediaWindow({
     };
     if (still) parts.still.src = still;
     parts.still.hidden = !still;
+    numberOf(parts, entry);
     glowOf(parts, media);
     waveOf(parts, entry, media);
     lightOf(parts, entry, media);
+  }
+  /**
+   * (0.6.913) The number of a take at the top left of its card, in a square pastille: « 149 », the sign of a character
+   * or of a place before it (« 👤 149 »). A take without a number has none.
+   */
+  function numberOf(parts, entry) {
+    const take = entry.record.outputs?.[entry.index]?.take,
+      kind = cast?.mark?.(entry.record, entry.index)?.kind;
+    parts.number.hidden = !Number.isInteger(take);
+    if (parts.number.hidden) return void parts.number.replaceChildren();
+    const sign = kind === 'character' ? 'person' : kind === 'place' ? 'place' : '';
+    parts.number.replaceChildren(...(sign ? [icon(sign)] : []), node('span', '', String(take)));
   }
   /** (Sound, object) A little white behind it: the glow of the maquette, a picture made once (no gradient of CSS). */
   function glowOf(parts, media) {
@@ -587,7 +593,8 @@ export function setupMediaWindow({
     loose = new Map();
     bars = null;
     given = givenRing = null;
-    $('media-bars-row')?.replaceChildren();
+    filDrawn = new Map();
+    $('media-fil-takes')?.replaceChildren($('media-fil-line'));
     togglePanel(false);
     showTakeLight(null);
   }
@@ -638,83 +645,100 @@ export function setupMediaWindow({
     }
     return { project, runs, takes, order };
   }
-  // ------------------------------------------------------------------ the bars of the conversation
+  // ------------------------------------------------------------------ the fil of the conversation (0.6.913)
   const barName = entry => (Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création');
+  const titleOf = id => describe({ conversationId: id })?.title || 'Nouvelle conversation';
+  /** The small squares of the fil in the page, by the key of their take. */
+  let filDrawn = new Map();
   /**
-   * The bars of the conversation shown: one a take, the newest at the left. Up to 24 they share the row; beyond,
-   * each keeps 28 px and the row slides (0.35 s) to keep the take shown in the middle, its ends fading into the ground.
-   * Only those in sight are in the page. The take shown is the only bar the Tab key stops on; ← → go to the others.
+   * The fil of the conversation shown (the maquette): its takes as squares of 30 px, the newest at the left, at 42 %;
+   * the take shown whole, ×1.16, the small line of ivory under it gliding from one to the next (0.42 s); seven sharp,
+   * one blurred more at each side when there are more (filWindow: nine at most in the page, whatever the count). The
+   * take being made (Animer, Refaire) heads it in the colours of Flux: not a take to go to. At its ends, the
+   * conversations beside it, a click to their nearest take. The take shown is the only square the Tab key stops on;
+   * ← → go to the others.
    */
-  function drawBars() {
-    const row = $('media-bars-row'),
-      nav = $('media-bars');
+  function drawFil() {
+    const row = $('media-fil-takes');
     if (!row || !bars) return;
     placeMaking();
-    const count = bars.takes.length,
-      shared = count <= SHARED_BARS;
-    nav.classList?.toggle('is-sliding', !shared);
-    if (shared !== bars.shared) {
-      row.replaceChildren();
-      bars.drawn = new Map();
-      bars.shared = shared;
-    }
-    const focused = document.activeElement?.classList?.contains?.('media-bars-take');
-    let range = { first: 0, last: count - 1 };
-    if (!shared) {
-      bars.offset = barsOffset(count, bars.at);
-      range = barsInSight(count, bars.offset);
-      row.style?.setProperty?.('--bars-offset', bars.offset + 'px');
-    } else row.style?.removeProperty?.('--bars-offset');
-    for (const [at, element] of bars.drawn)
-      if (at < range.first || at > range.last || bars.takes[at]?.key !== element.dataset.key) {
-        element.remove();
-        bars.drawn.delete(at);
-      }
-    for (let at = range.first; at <= range.last; at++) {
-      const entry = bars.takes[at];
-      let element = bars.drawn.get(at);
-      if (!element) {
-        element = node('button', 'media-bars-take');
-        element.classList?.toggle('is-making', Boolean(entry.making));
-        element.type = 'button';
-        element.dataset.key = entry.key;
-        element.append(node('span', 'media-bars-line'));
-        element.onclick = () => {
-          const shownAt = bars?.takes[at];
-          if (shownAt?.key !== element.dataset.key) return;
-          // (0.6.612) The take being made: nothing to show yet.
-          if (shownAt.making) return void notice('Cette prise est en cours.');
-          show(shownAt);
-        };
-        // (0.6.612) Its bar comes as the mock-up has it, growing from nothing at the head of the row.
-        if (entry.making && bars.shared) {
-          element.classList?.add('is-arriving');
-          const frame = globalThis.requestAnimationFrame;
-          if (frame) frame(() => frame(() => element.classList?.remove('is-arriving')));
-          else element.classList?.remove('is-arriving');
-        }
-        // In their order in the page (Tab and the screen readers).
-        const after = [...bars.drawn.keys()].filter(key => key > at).sort((a, b) => a - b)[0],
-          next = after === undefined ? null : bars.drawn.get(after);
-        bars.drawn.set(at, element);
-        if (next?.before) next.before(element);
-        else row.append(element);
-      }
+    const { from, to, first, last } = filWindow(bars.takes.length, Math.max(0, bars.at)),
+      focused = document.activeElement?.classList?.contains?.('media-fil-take'),
+      wanted = [],
+      drawn = new Map();
+    for (let at = from; at < to; at++) {
+      const entry = bars.takes[at],
+        element = filDrawn.get(entry.key) ?? filTake(entry);
+      drawn.set(entry.key, element);
       const name = entry.making ? 'Prise en cours' : barName(entry);
       element.setAttribute('aria-label', name);
       element.title = name;
-      element.style?.setProperty?.('--bar-at', String(at));
       element.classList?.toggle('is-shown', at === bars.at);
-      element.classList?.toggle('is-before', at < bars.at);
+      element.classList?.toggle('is-blurred', at < first || at >= last);
       if (at === bars.at) element.setAttribute('aria-current', 'true');
       else element.removeAttribute('aria-current');
       element.tabIndex = at === bars.at ? 0 : -1;
+      wanted.push(element);
     }
-    if (focused) bars.drawn.get(bars.at)?.focus?.({ preventScroll: true });
+    filDrawn = drawn;
+    // The ones that stay are not moved (they keep their transitions): take-tile.mjs.
+    put(row, [$('media-fil-line'), ...wanted]);
+    $('media-fil-line')?.style?.setProperty?.('--fil-at', String(Math.max(0, bars.at - from)));
+    if (focused) filDrawn.get(bars.takes[bars.at]?.key)?.focus?.({ preventScroll: true });
+    filEnds();
+  }
+  /** A square of the fil: the picture of its take (a sound, its sign); a click goes to it. */
+  function filTake(entry) {
+    const element = node('button', 'media-fil-take');
+    element.type = 'button';
+    element.dataset.key = entry.key;
+    if (entry.making) element.classList?.add('is-making');
+    else if (mediaOf(entry.record) === 'audio') element.append(icon('wave'));
+    else {
+      const picture = node('img', 'media-fil-picture'),
+        still = stillOf(entry, { light: true });
+      picture.alt = '';
+      picture.decoding = 'async';
+      picture.draggable = false;
+      if (still) picture.src = still;
+      if (mediaOf(entry.record) === 'object') picture.classList?.add('is-object');
+      element.append(picture);
+    }
+    element.onclick = () => {
+      // (0.6.612) The take being made: nothing to show yet.
+      if (entry.making) return void notice('Cette prise est en cours.');
+      if (entry.key === shown?.key) return;
+      const at = bars?.takes.findIndex(item => item.key === entry.key) ?? -1;
+      show(entry, undefined, { by: at < bars.at ? -1 : 1 });
+    };
+    return element;
+  }
+  /** The conversations beside the one shown, at the ends of the fil: their names, a click to their nearest take. */
+  function filEnds() {
+    const order = bars?.order ?? [],
+      where = order.indexOf(bars?.id);
+    for (const [id, by] of [
+      ['media-fil-before', -1],
+      ['media-fil-after', 1],
+    ]) {
+      const button = $(id),
+        other = where >= 0 ? order[where + by] : undefined,
+        takes = other && bars.runs ? takesOf(bars.runs, other) : [],
+        target = by < 0 ? takes.at(-1) : takes[0];
+      button.hidden = !target;
+      if (!target) continue;
+      const name = titleOf(other);
+      button.replaceChildren(
+        ...(by < 0 ? [icon('chevron'), node('span', '', name)] : [node('span', '', name), icon('chevron')]),
+      );
+      button.title = by < 0 ? 'Conversation précédente' : 'Conversation suivante';
+      button.setAttribute('aria-label', button.title + ' : ' + name);
+      button.onclick = () => show(target, undefined, { by });
+    }
   }
   /**
-   * (0.6.612) The bar of the take Animer or Refaire is making (planche Animer): at the head of the bars of its
-   * conversation, the newest, until its take is listed in its place. Not a take: ‹ › pass it by.
+   * (0.6.612) The take Animer or Refaire is making (planche Animer): at the head of the fil of its conversation, the
+   * newest, until its take is listed in its place. Not a take: the turns pass it by.
    */
   function placeMaking() {
     const own = Boolean(making) && making.conversationId === bars.id,
@@ -725,14 +749,6 @@ export function setupMediaWindow({
       : bars.takes.filter(entry => !entry.making);
     const at = bars.takes.findIndex(entry => entry.key === shown?.key);
     bars.at = at >= 0 ? at : 0;
-  }
-  /** The row of the bars at its place at once (a conversation shown for the first time): it does not slide to it. */
-  function still() {
-    const nav = $('media-bars'),
-      frame = globalThis.requestAnimationFrame;
-    nav?.classList?.add('is-still');
-    if (!frame) return void nav?.classList?.remove('is-still');
-    frame(() => frame(() => nav?.classList?.remove('is-still')));
   }
   // ------------------------------------------------------------------ the thread of the takes (0.6.912)
   /**
@@ -812,10 +828,6 @@ export function setupMediaWindow({
     }
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
-    if (event.key === ' ' && event.target === dialog && shown?.media === 'audio') {
-      event.preventDefault();
-      return void playSound();
-    }
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
       own = event.target?.closest?.('.media-wave, .object-viewer');
     if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -874,7 +886,6 @@ export function setupMediaWindow({
     $('media-wave').replaceChildren();
     $('media-wave').removeAttribute('role');
     $('media-wave').removeAttribute('tabindex');
-    $('media-take-actions').classList?.remove('is-sound');
     sound = null;
   }
   // ------------------------------------------------------------------ the take at its format, in its card
@@ -985,7 +996,10 @@ export function setupMediaWindow({
     $('media-more-toggle').setAttribute('aria-expanded', String(detailsOpen));
     $('media-more-toggle').classList?.toggle('is-open', detailsOpen);
   }
-  /** Where it was made: « projet / conversation » on one line; a click opens the conversation. */
+  /**
+   * Where it was made: « projet / conversation » on one line; a click opens the conversation. (0.6.913) Its number is on
+   * its card (« PRISE n » left the panel); the window and the panel say it to a screen reader.
+   */
   function head(record, output) {
     const where = describe(record),
       button = $('media-conversation');
@@ -1005,12 +1019,9 @@ export function setupMediaWindow({
       };
     }
     button.hidden = !where?.title;
-    const take = Number.isInteger(output.take) ? 'PRISE ' + output.take : '';
-    $('media-take').textContent = take;
-    $('media-take').classList?.toggle('is-empty', !take);
-    const about = take ? `À propos de la prise ${output.take}` : 'À propos de cette prise';
-    $('media-panel').setAttribute('aria-label', about);
-    $('original-name').textContent = take ? 'Prise ' + output.take : 'Une création';
+    const numbered = Number.isInteger(output.take);
+    $('media-panel').setAttribute('aria-label', numbered ? `À propos de la prise ${output.take}` : 'À propos de cette prise');
+    $('original-name').textContent = numbered ? 'Prise ' + output.take : 'Une création';
   }
   /**
    * (0.6.613, plan § 6) The lineage of the take, under its essential: what it was made from (« Vient de »: its pieces,
@@ -1236,12 +1247,12 @@ export function setupMediaWindow({
     ahead();
     return done;
   }
-  /** The bars for the take shown: those of the page at once, those of the server once read. */
+  /** The takes of the fil for the take shown: those of the page at once, those of the server once read. */
   function barsFor(record, index) {
     const key = takeKey(record, index);
     if (bars?.id === record.conversationId && bars.takes.some(entry => entry.key === key)) {
       bars.at = bars.takes.findIndex(entry => entry.key === key);
-      drawBars();
+      drawFil();
       return;
     }
     // (In another conversation of the same project: its listing is the one read, and the order of its conversations.)
@@ -1249,11 +1260,9 @@ export function setupMediaWindow({
       near = bars?.project === project ? bars : null,
       known = near?.runs ? takesOf(near.runs, record.conversationId) : [];
     if (known.some(entry => entry.key === key)) {
-      bars = { ...near, id: record.conversationId, takes: known, drawn: new Map(), shared: null };
+      bars = { ...near, id: record.conversationId, takes: known };
       bars.at = known.findIndex(entry => entry.key === key);
-      $('media-bars-row')?.replaceChildren();
-      still();
-      drawBars();
+      drawFil();
       return;
     }
     // Until the server answers: the takes of this conversation among those shown by whoever opened the window.
@@ -1278,22 +1287,15 @@ export function setupMediaWindow({
       project,
       takes: first,
       at: first.findIndex(entry => entry.key === key),
-      drawn: same ? bars.drawn : new Map(),
-      shared: same ? bars.shared : null,
       order: same ? bars.order : null,
       runs: same ? bars.runs : null,
     };
-    if (!same) {
-      $('media-bars-row')?.replaceChildren();
-      // Another conversation: its bars at their place at once, the row does not slide to them.
-      still();
-    }
-    drawBars();
+    drawFil();
     relist(record);
   }
   /**
-   * The bars of the conversation of `record` as the server lists them (read once while the window is open); the
-   * cards of the scene that were not known yet (the takes of the conversations beside it, the end of the thread).
+   * The takes of the conversation of `record` as the server lists them (read once while the window is open): its fil;
+   * the cards of the scene that were not known yet (the takes of the conversations beside it, the end of the thread).
    */
   function relist(record) {
     const asked = bars;
@@ -1304,9 +1306,7 @@ export function setupMediaWindow({
       bars.order = order;
       bars.at = bars.takes.findIndex(entry => entry.key === shown?.key);
       if (bars.at < 0) bars.at = 0;
-      // (As the server lists them: the row at its place, not sliding from the one the page knew.)
-      still();
-      drawBars();
+      drawFil();
       layScene();
       ahead();
     });
@@ -1462,8 +1462,9 @@ export function setupMediaWindow({
   // ------------------------------------------------------------------ a sound
   let sound = null;
   /**
-   * A sound: its wave on the whole scene, without colour (what is played in ivory, the place in a line), its time and
-   * its round ▶ in the bar of the actions. The wave is a slider: a click or a drag goes there, ← → a second.
+   * A sound: its wave in its box, without colour (what is played in ivory, the place in a line). The wave is a slider:
+   * a click or a drag goes there, ← → a second. (0.6.913) Read by the player of a clip, at the foot of the box (its ▶,
+   * its time, its line, its sound): its time and its round ▶ are no longer in the bar of the actions.
    */
   function showSound(record, output, known, version) {
     const audio = $('original-video'),
@@ -1519,7 +1520,7 @@ export function setupMediaWindow({
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
       if (event.key === ' ') {
         event.preventDefault();
-        return playSound();
+        return void player.toggle();
       }
       if (!by && event.key !== 'Home' && event.key !== 'End') return;
       event.preventDefault();
@@ -1529,38 +1530,16 @@ export function setupMediaWindow({
         event.key === 'Home' ? 0 : event.key === 'End' ? total : Math.min(total, Math.max(0, audio.currentTime + by));
       soundTime();
     };
-    // Its controls in the bar of the actions: the time at the left, the round ▶ in the middle.
-    const time = node('span', 'media-sound-time'),
-      play = node('button', 'media-sound-play');
-    play.type = 'button';
-    play.append(icon('play'));
-    play.onclick = () => playSound();
-    sound.time = time;
-    sound.play = play;
-    $('media-take-actions').prepend(time, play);
-    $('media-take-actions').classList?.add('is-sound');
+    player.attach(audio, { audio: true, length: known.seconds });
     soundTime();
     download(output.originalUrl, output.source.filename);
   }
-  function playSound() {
-    const audio = sound?.audio;
-    if (!audio) return;
-    if (audio.paused !== false || audio.ended) void audio.play?.()?.catch?.(() => {});
-    else audio.pause();
-  }
+  /** The wave of the sound as it is played: the part played in ivory, the line where it is. */
   function soundTime() {
     if (!sound) return;
     const { audio, total } = sound,
       at = Math.min(total || 0, audio.currentTime || 0),
-      share = total > 0 ? at / total : 0,
-      playing = audio.paused === false && !audio.ended;
-    const time = sound.time;
-    if (time) {
-      time.replaceChildren(
-        node('span', '', playerTime(at, total).split(' / ')[0]),
-        node('span', 'media-sound-total', ' / ' + playerTime(at, total).split(' / ')[1]),
-      );
-    }
+      share = total > 0 ? at / total : 0;
     sound.wave.setAttribute('aria-valuemin', '0');
     sound.wave.setAttribute('aria-valuemax', String(Math.round(total * 100) / 100));
     sound.wave.setAttribute('aria-valuenow', String(Math.round(at * 100) / 100));
@@ -1568,16 +1547,6 @@ export function setupMediaWindow({
     const played = Math.round(share * sound.spans.length);
     sound.spans.forEach((span, at) => span.classList?.toggle('is-played', at < played));
     sound.head.style?.setProperty?.('--played', share.toFixed(4));
-    if (sound.play) {
-      const said = playing ? 'Mettre en pause' : 'Lire';
-      sound.play.setAttribute('aria-label', said);
-      sound.play.title = said;
-      sound.play.classList?.toggle('is-playing', playing);
-      if (sound.play.dataset.shows !== said) {
-        sound.play.replaceChildren(icon(playing ? 'pause' : 'play'));
-        sound.play.dataset.shows = said;
-      }
-    }
   }
   function paintWave(levels) {
     if (!sound) return;
@@ -1611,9 +1580,10 @@ export function setupMediaWindow({
   }
   // ------------------------------------------------------------------ an object in 3D
   /**
-   * An object in 3D (planche Objet 3D): the object itself on the whole zone, turned by the pointer; « Glissez pour
-   * tourner autour » under it, Recentrer and Tourner tout seul in small icons at its bottom right, « Chargement de
-   * l'original » with its round of progress at its top right while its GLB comes (in grey: amber is for alerts).
+   * An object in 3D (planche Objet 3D): the object itself, turned by the pointer; Recentrer and Tourner tout seul in
+   * small icons at its bottom right, its round of progress at its top right while its GLB comes. (0.6.913) No word on
+   * it nor under it: « Glissez pour tourner autour » and « Chargement de l'original » went (the round says it in its
+   * bubble).
    */
   async function showObject(record, output, version) {
     const frame = $('media-frame'),
@@ -1630,12 +1600,13 @@ export function setupMediaWindow({
     const tools = node('div', 'media-object-tools'),
       loading = node('span', 'media-object-loading'),
       ring = progressRing(),
-      hint = node('span', 'media-object-hint'),
       recentre = node('button', 'media-object-button'),
       turn = node('button', 'media-object-button');
     objectParts.push(host, tools);
-    loading.append(ring.element, node('span', '', 'Chargement de l’original'));
-    hint.append(glyph('orbit'), node('span', '', 'Glissez pour tourner autour'));
+    loading.append(ring.element);
+    loading.title = 'Chargement de l’original';
+    loading.setAttribute('role', 'img');
+    loading.setAttribute('aria-label', 'Chargement de l’original');
     for (const [button, name, path] of [
       [recentre, 'Recentrer la vue', 'recentre'],
       [turn, 'Tourner tout seul', 'orbit'],
@@ -1647,7 +1618,7 @@ export function setupMediaWindow({
     }
     turn.setAttribute('aria-pressed', 'false');
     recentre.disabled = turn.disabled = true;
-    tools.append(loading, hint, recentre, turn);
+    tools.append(loading, recentre, turn);
     frame.append(tools);
     download(output.originalUrl, output.source.filename);
     // Its GLB read with the share of it come so far: the round fills.
@@ -2109,6 +2080,9 @@ export function setupMediaWindow({
       const kind = TAKE_ACTIONS[id].cast;
       if (kind) button.setAttribute('aria-pressed', String(castOn === kind));
     }
+    // (0.6.913) Its number says it at once: the sign of a character or of a place, or none.
+    const here = scene.here();
+    if (here && shown && here.key === shown.key) numberOf(here, entryOf(shown.record, shown.index));
   }
   async function openCast(kind, record, index) {
     const version = viewVersion;
@@ -2192,7 +2166,7 @@ export function setupMediaWindow({
       paintActions();
       if (dialog.open && bars) {
         if (made && bars.id === done.conversationId && shown) relist(shown.record);
-        else drawBars();
+        else drawFil();
       }
       // (0.6.613) « A donné » too: the take made in the place of the one being made, once listed.
       if (dialog.open && given && made) {
@@ -2211,7 +2185,7 @@ export function setupMediaWindow({
     paintActions();
     paintGiven();
     if (!dialog.open || !bars) return;
-    drawBars();
+    drawFil();
   }
   // ------------------------------------------------------------------ opening
   /**

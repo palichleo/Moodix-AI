@@ -2279,13 +2279,13 @@ try {
         return false;
       }
       const rows = await js(rowsOf),
-        title = await js(`document.getElementById('media-take').textContent`),
+        title = await js(`document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? ''`),
         wanted = [];
       for (const word of ['Image de départ', 'Finesse', 'Normale'])
         if (!rows.includes(word)) wanted.push('la fenêtre ne dit pas « ' + word + ' » : ' + rows);
       for (const word of ['Format', 'Résolution', 'Durée'])
         if (rows.includes(word)) wanted.push('la fenêtre dit « ' + word + ' »');
-      if (title !== 'PRISE 2') wanted.push('son numéro : ' + title);
+      if (title !== '2') wanted.push('son numéro : ' + title);
       if (!(await js(`document.documentElement.scrollHeight <= innerHeight + 1`))) wanted.push('la page défile');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
@@ -3814,10 +3814,10 @@ try {
         })()`),
       { within: 4000 },
     );
-    // (0.6.611) Its conversation has 400 takes: its bars keep 28 px, about thirty of them in the page; thirteen takes
-    // further, the one shown is in the middle of the row, which slid there (no line of position under it).
+    // (0.6.913) Its conversation has 400 takes: nine squares in its fil (seven sharp, one blurred each side), the one
+    // shown in the middle of them, thirteen takes further; the small line under it.
     await run(
-      'Fenêtre d’une prise : 400 prises, une trentaine de barres, la prise montrée au milieu',
+      'Fenêtre d’une prise : 400 prises, neuf carrés dans le fil, la prise montrée au milieu',
       async () => {
         await js(`document.getElementById('original-dialog').focus()`);
         for (let n = 0; n < 13; n++) await press('ArrowRight', 'ArrowRight', 39);
@@ -3825,12 +3825,12 @@ try {
       },
       () =>
         js(`(() => {
-          const nav = document.getElementById('media-bars'),
-            bars = [...nav.querySelectorAll('.media-bars-take')],
-            shown = nav.querySelector('.media-bars-take.is-shown');
-          if (!nav.classList.contains('is-sliding') || !shown || bars.length > 31 || bars.length < 20) return false;
-          const box = nav.getBoundingClientRect(), own = shown.getBoundingClientRect();
-          return Math.abs(own.left + own.width / 2 - (box.left + box.width / 2)) <= 2;
+          const squares = [...document.querySelectorAll('#media-fil-takes .media-fil-take')],
+            shown = squares.findIndex(square => square.classList.contains('is-shown')),
+            blurred = squares.filter(square => square.classList.contains('is-blurred')).length;
+          if (squares.length !== 9 || shown !== 4 || blurred !== 2) return false;
+          const own = squares[4].getBoundingClientRect(), line = document.getElementById('media-fil-line').getBoundingClientRect();
+          return Math.abs(own.left + own.width / 2 - (line.left + line.width / 2)) <= 1 && line.top > own.bottom;
         })()`),
       { within: 3000 },
     );
@@ -4129,15 +4129,15 @@ try {
         scene: at('.take-card.is-here'), panel: at('#media-panel'), bar: at('#media-take-actions'),
         foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
         sides: document.querySelectorAll('.take-card.is-side').length,
-        bars: document.querySelectorAll('#media-bars-row .media-bars-take').length,
+        fil: document.querySelectorAll('#media-fil-takes .media-fil-take').length,
         // (0.6.612) The buttons of the bar of the actions: where each is, its name.
         actions: [...document.querySelectorAll('#media-take-actions .media-action')].map(button => {
           const box = button.getBoundingClientRect();
           return { name: button.querySelector('.media-action-name')?.textContent || '', left: box.left,
             right: box.right, height: box.height, again: button.classList.contains('is-again') };
         }),
-        shown: document.querySelector('#media-bars-row .media-bars-take.is-shown')?.getAttribute('aria-label') || '',
-        take: document.getElementById('media-take').textContent, width: innerWidth, height: innerHeight,
+        shown: document.querySelector('#media-fil-takes .media-fil-take.is-shown')?.getAttribute('aria-label') || '',
+        take: document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '', width: innerWidth, height: innerHeight,
         page: document.documentElement.scrollWidth > innerWidth + 1 ||
           document.documentElement.scrollHeight > innerHeight + 1,
       });
@@ -4270,13 +4270,13 @@ try {
       if (after.take === first.take) wanted.push('→ n’a pas changé de prise : ' + after.take);
       for (const part of ['scene', 'panel', 'zone', 'bar', 'foot'])
         if (JSON.stringify(after[part]) !== JSON.stringify(first[part])) wanted.push(part + ' a bougé');
-      if (after.bars !== 8) wanted.push(after.bars + ' barres pour 8 prises');
-      if (after.shown !== after.take.replace('PRISE', 'Prise')) wanted.push('la barre allumée : ' + after.shown);
+      if (after.fil !== 8) wanted.push(after.fil + ' carrés dans le fil pour 8 prises');
+      if (after.shown !== 'Prise ' + after.take) wanted.push('le carré de la prise montrée : ' + after.shown);
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
     });
     await run('Fenêtre d’une prise : ← revient', () => press('ArrowLeft', 'ArrowLeft', 37), () =>
-      js(`document.getElementById('media-take').textContent === ${JSON.stringify(first.take)}`), { within: 2000 });
+      js(`(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') === ${JSON.stringify(first.take)}`), { within: 2000 });
     // (0.6.613) The star (lilac), then « J'aime » and « Je n'aime pas » (one at most), kept by the server with the
     // take; taken back after.
     const marks = `JSON.stringify(['media-favorite', 'media-like', 'media-dislike'].map(id =>
@@ -4539,13 +4539,13 @@ try {
       return JSON.stringify({
         settled: Boolean(here) && here.getAnimations({ subtree: true }).every(motion => motion.playState !== 'running'),
         glow: Boolean(glow) && getComputedStyle(glow).maskImage.startsWith('url('),
-        places: ['.take-card.is-here', '#media-panel', '#media-zone', '#media-take-actions', '#media-bars'].map(at),
+        places: ['.take-card.is-here', '#media-panel', '#media-zone', '#media-take-actions', '#media-fil'].map(at),
         frame: at('#media-frame'),
-        take: document.getElementById('media-take').textContent,
+        take: document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '',
         actions: [...document.querySelectorAll('#media-take-actions .media-action-name')].map(name => name.textContent),
         prompt: !document.getElementById('media-prompt-row').hidden,
         wave: !document.getElementById('media-wave').hidden,
-        play: Boolean(document.querySelector('#media-take-actions .media-sound-play')),
+        play: !document.getElementById('take-player').hidden && document.getElementById('take-player').classList.contains('is-audio'),
         sideways: body.scrollWidth - body.clientWidth,
         scrolls: page.scrollWidth > innerWidth + 1 || page.scrollHeight > innerHeight + 1,
         longest,
@@ -4572,13 +4572,13 @@ try {
                       // (A clip without a thumbnail is lit once the browser has its first picture: not waited for.)
                       lit =
                         kind.mediaType === 'video' || (['audio', 'object'].includes(kind.mediaType) ? now.glow : now.lit > 30);
-                    return now.take === 'PRISE ' + kind.take && lit && now.settled ? seen : false;
+                    return now.take === String(kind.take) && lit && now.settled ? seen : false;
                   }),
                 4000,
               )) || (await js(reading)),
             );
           first ??= read;
-          if (read.take !== 'PRISE ' + kind.take) wanted.push('la prise montrée : ' + read.take);
+          if (read.take !== String(kind.take)) wanted.push('la prise montrée : ' + read.take);
           if (JSON.stringify(read.places) !== JSON.stringify(first.places))
             wanted.push('la fenêtre a bougé : ' + JSON.stringify([first.places, read.places]));
           // (The scale of the box at 1440 × 900: the window and the panel of 440 px in its width.)
@@ -4623,7 +4623,7 @@ try {
         seen.add(where.name);
       }
       const wanted = [];
-      for (const name of ['media-bars-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
+      for (const name of ['media-fil-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
         'media-like', 'media-dislike', 'take-card-infos', 'agent-open'])
         if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
       if (outside) wanted.push('le focus sort de la fenêtre et de Moodix AI');
@@ -4639,24 +4639,26 @@ try {
       },
       noDialog, { soon: true },
     );
-    // The bars: up to 24 they share the row (24 bars of 24,5 px), at 25 each keeps 28 px and the row slides.
-    for (const [count, width] of [[1, 680], [24, 24.5], [25, 28]]) {
+    // (0.6.913) The fil: its newest take shown, the squares of 30 px from it, seven sharp; one blurred more after them
+    // when there are more. A conversation of one take: its square alone.
+    for (const [count, squares] of [[1, 1], [24, 8], [25, 8]]) {
       await run(`Fenêtre d’une prise : une conversation de ${count} prise${count > 1 ? 's' : ''}`, () =>
         openTile(counted[count].newest), async () => {
         const read = JSON.parse(
           (await until(() => js(`(() => {
-            const nav = document.getElementById('media-bars'), bars = [...nav.querySelectorAll('.media-bars-take')];
-            if (bars.length !== Math.min(${count}, 24 + 2) && !(${count} > 24 && bars.length >= 20)) return false;
-            return JSON.stringify({ count: bars.length, sliding: nav.classList.contains('is-sliding'),
-              widths: [...new Set(bars.map(bar => Math.round(bar.getBoundingClientRect().width * 10) / 10))] });
+            const all = [...document.querySelectorAll('#media-fil-takes .media-fil-take')];
+            if (all.length !== ${squares}) return false;
+            return JSON.stringify({ shown: all.findIndex(square => square.classList.contains('is-shown')),
+              blurred: all.filter(square => square.classList.contains('is-blurred')).length,
+              widths: [...new Set(all.slice(1).map(square => Math.round(square.getBoundingClientRect().width * 10) / 10))] });
           })()`), 4000)) || 'null',
         );
         const wanted = [];
-        if (!read) wanted.push('les barres ne sont pas là');
+        if (!read) wanted.push('le fil n’a pas ' + squares + ' carrés');
         else {
-          if (read.sliding !== count > 24) wanted.push(read.sliding ? 'la rangée glisse' : 'la rangée ne glisse pas');
-          if (read.widths.length !== 1 || Math.abs(read.widths[0] - width) > 0.6)
-            wanted.push(`des barres de ${read.widths.join(', ')} px, pas ${width}`);
+          if (read.shown !== 0) wanted.push('la prise montrée n’est pas la première : ' + read.shown);
+          if (read.blurred !== (count > 7 ? 1 : 0)) wanted.push(read.blurred + ' carrés flous');
+          if (read.widths.some(width => Math.abs(width - 30) > 0.6)) wanted.push(`des carrés de ${read.widths.join(', ')} px`);
         }
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;

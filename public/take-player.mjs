@@ -79,7 +79,8 @@ export function setupTakePlayer({
   Object.assign(seek, { type: 'range', min: '0', max: '1000', step: '1', value: '0' });
   seek.setAttribute('aria-label', 'Position dans ' + what);
   sound.append(symbol('sound'));
-  bar.append(seek, time, sound);
+  // (0.6.913) In the window of a take, as the maquette has it: the time before the line.
+  bar.append(...(inline ? [time, seek] : [seek, time]), sound);
   if (expand) {
     expand.type = 'button';
     expand.append(symbol('act-open'));
@@ -101,6 +102,19 @@ export function setupTakePlayer({
     whole.append(symbol('fullscreen'));
     bar.append(whole);
   }
+  // (0.6.913, « voir une prise ») In the window of a take, its time in two parts: « 04.02 », then « / 15.04 S » in grey
+  // (moodix.css); « S » for seconds, not past a minute (« 1:05 / 1:45 »).
+  const passed = inline ? node('span', 'take-player-passed') : null,
+    lasting = inline ? node('span', 'take-player-length') : null;
+  if (inline) time.replaceChildren(passed, lasting);
+  const sayTime = (current, total) => {
+    const said = playerTime(current, total);
+    if (!inline) return void (time.textContent = said);
+    const [now, all] = said.split(' / ');
+    passed.textContent = now;
+    lasting.textContent = ' / ' + all + (all.includes('.') ? ' S' : '');
+  };
+  sayTime(0, 0);
   host.replaceChildren(play, bar);
   host.setAttribute?.('role', 'group');
   if (label) host.setAttribute?.('aria-label', label);
@@ -129,7 +143,7 @@ export function setupTakePlayer({
     if (!seeking) seek.value = String(Math.round(share * 1000));
     seek.style?.setProperty?.('--progress', (share * 100).toFixed(2) + '%');
     seek.setAttribute('aria-valuetext', said);
-    time.textContent = said;
+    sayTime(at, total);
     // While a clip plays its ▶ is out of sight, not out of the hand (moodix.css): the keyboard finds it
     // there, as « pause ». (Hidden, it lost the focus, and nothing paused the clip any more.)
     host.classList.toggle('is-playing', playing);
@@ -260,7 +274,7 @@ export function setupTakePlayer({
       seeking = false;
       seek.value = '0';
       seek.style?.setProperty?.('--progress', '0%');
-      time.textContent = playerTime(0, 0);
+      sayTime(0, 0);
       host.classList.remove('is-playing');
       play.classList.remove('is-playing');
       play.setAttribute('aria-label', 'Lire');

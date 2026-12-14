@@ -116,11 +116,11 @@ export function takeEye({ node, icon = name => spriteIcon(node, name), boxes }) 
     const page = layer.ownerDocument,
       picture = layer.getBoundingClientRect?.();
     if (!page?.querySelectorAll || !picture?.width) return;
-    // (« PRISE n » of the Studio at its top left, the button Infos of the card of a take at its top right; the eye at
+    // (« PRISE n » of the Studio at its top left; the number and Infos of the card of a take at its corners; the eye at
     // the top right.) Those of its own frame only: the window of a take opens over the Studio, whose « PRISE n » stays
     // laid out under it.
     const room = layer.closest?.('.take-card') ?? layer.closest?.('.studio-frame-over')?.parentElement ?? page,
-      marks = [...room.querySelectorAll('.studio-frame-label.is-take, .take-card-infos')]
+      marks = [...room.querySelectorAll('.studio-frame-label.is-take, .take-card-number, .take-card-infos')]
       .filter(mark => !mark.hidden && mark.getClientRects().length)
       .map(mark => mark.getBoundingClientRect());
     marks.push(eye.getBoundingClientRect());
