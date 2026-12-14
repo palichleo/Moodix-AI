@@ -3647,8 +3647,11 @@ export function setupStudio({
     for (const key of [size, own]) {
       if (!/^\d+x\d+$/.test(key ?? '') || list.some(item => sizeKey(item) === key)) continue;
       const [width, height] = key.split('x').map(Number),
-        larger = list.findIndex(item => item.width * item.height > width * height);
-      list.splice(larger < 0 ? list.length : larger, 0, { width, height, step: null, off: '' });
+        larger = list.findIndex(item => item.width * item.height > width * height),
+        // (0.6.931) The size in hand, out of the lists of the model: the polar picker leaves it out of its scale, which
+        // moves with the model only.
+        outside = key === own ? {} : { outside: true };
+      list.splice(larger < 0 ? list.length : larger, 0, { width, height, step: null, off: '', ...outside });
     }
     return list;
   }
@@ -10214,7 +10217,6 @@ export function setupStudio({
       return {
         tip: 'Dimensions de la bobine',
         label: 'Format et résolution de la bobine',
-        media: 'video',
         formats: FORMATS.map(format => ({ id: format.id, ratio: format.ratio, off: '' })),
         format: shape.format,
         size: { width: shape.width, height: shape.height },
@@ -10238,7 +10240,7 @@ export function setupStudio({
         ratio: item.ratio,
         off: available.includes(item.id) ? '' : `${name} ne fait pas le format ${item.id}.`,
       })),
-      base = { tip, label: 'Format et résolution', media: workflow.media ?? mode, formats, format };
+      base = { tip, label: 'Format et résolution', formats, format };
     if (workflow.cloud) {
       const fixed = { fixed: true, label: workflow.cloud.resolution ?? 'Auto' };
       return { ...base, size: fixed, sizeText: fixed.label, sizes: () => [fixed], held: held || started || busy };

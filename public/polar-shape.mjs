@@ -1,111 +1,107 @@
 /**
- * (0.6.867, maquette « Polar V2 » du 11/12) Le format et la résolution de ce qui sera fait, en un seul instrument : un
- * quart de cercle dont l'origine est en bas à gauche. L'angle est le format (le plus vertical en haut, le plus large à
- * droite), la distance à l'origine la résolution. Chaque intersection d'un rayon et d'un arc est une taille ; le point
- * de l'accent est celle choisie. Fermé, c'est un bouton : la silhouette du format, son rapport, ses pixels.
+ * (0.6.867, maquette « Polar V2 » du 11/12 ; 0.6.931, maquette « l'éventail réparé » du 14/12) Le format et la
+ * résolution de ce qui sera fait, en un seul instrument : un quart de cercle dont l'origine est en bas à gauche. L'angle
+ * est le format (le plus vertical en haut, le plus large à droite), la distance à l'origine la taille : sa surface, sur
+ * une échelle fixe (en log), la même pour tous les formats d'un modèle, qui ne bouge pas quand on change de format.
+ * Chaque taille est un point à sa vraie distance sur le rayon de son format ; le trait d'un format va de sa plus petite
+ * à sa plus grande taille (on voit où il s'arrête : 21:9 en a moins que 3:2) ; le cercle en pointillés, au rayon de la
+ * taille choisie, passe par celles des autres formats qui la valent. Fermé, c'est un bouton : la silhouette du format,
+ * son rapport, ses pixels.
  *
  * Rien n'est calculé ici : les tailles viennent de ceux qui l'emploient (le Studio, la Bobine), qui les tiennent de
- * public/formats.mjs et des limites de chaque modèle. Les arcs sont les tailles du format choisi, de la plus petite à la
- * plus grande ; sur un autre rayon, l'intersection d'un arc est la taille de ce format la plus proche de ce niveau (le
- * petit côté pour une vidéo, comme « 720p » ; la surface pour une image), aucune quand elle en est loin.
+ * public/formats.mjs et des limites de chaque modèle. Une taille qu'ils disent hors de leurs listes (`outside` : celle
+ * d'une prise, d'une bobine) ne compte pas dans l'échelle, qui ne bougerait plus seulement avec le modèle.
  */
-import { sizeLabel, sizeTag } from './formats.mjs';
+import { sizeLabel } from './formats.mjs';
 
 const SVG = 'http://www.w3.org/2000/svg';
-// The drawing, in the units of its viewBox: the origin, the outer arc, the first arc (a fraction of the last), the
-// silhouettes beyond the rays, the angles of the first and last rays (degrees).
-const VIEW = { width: 318, height: 338 },
-  O = { x: 22, y: 292 },
-  R = 240,
-  FIRST = 0.2,
-  TIP = 28,
-  TOP = 86,
+// The drawing, in the units of its viewBox (at the scale 1 in its panel): the origin, the outer and the inner radius of
+// the sizes, the silhouettes beyond the rays, the angles of the first and last rays (degrees). (The origin of the
+// maquette, 38 × 268, left 38 units at the left and 34,8 at the right, 13,8 at the top and 12,9 at the bottom, measured
+// in the page: moved by 1,6 and 0,4 so that the drawing is in the middle of its box.)
+const VIEW = { width: 332, height: 300 },
+  O = { x: 36.4, y: 267.6 },
+  R = 222,
+  R0 = 50,
+  TIP = 26,
+  TOP = 84,
   LOW = 6,
-  // A silhouette of the format: its surface, in units (9:16 is 9 × 16, 21:9 is 20 × 9).
-  MARK = 150,
-  // How near a size of another format must be to the level of an arc to be its intersection (on a scale of ratios).
-  NEAR = 0.13;
-const kindOf = media => (media === 'image' ? 'image' : 'video');
-/** The level of a size: its short side for a video (« 720p »), the side of a square of its surface for an image. */
-const levelOf = (size, media) =>
-  kindOf(media) === 'image'
-    ? Math.log(size.width * size.height) / 2
-    : Math.log(Math.min(size.width, size.height));
-const same = (a, b) => Boolean(a && b) && a.width === b.width && a.height === b.height;
-/**
- * What an arc is called under the graph: « 720p » (« 896p » when it has no usual name); for an image its millions of
- * pixels, « 1,0 » (« Mpx » said once, at the end of the baseline: seven names must hold under seven arcs).
- */
-export function levelName(size, media = 'video') {
+  // A silhouette of a format: its surface, in units (9:16 is 8,6 × 15,2).
+  MARK = 130,
+  // The circles of reference (Mpx): those within the scale of the model.
+  RINGS = [0.1, 0.25, 0.5, 1, 2, 4],
+  // How near a size of another format is to the one chosen to be worth it (on a scale of ratios).
+  EQUAL = 0.12,
+  // How near the pointer is to a size for its bubble (units).
+  REACH = 13,
+  // The bar that closes the trace of a format, across it (units).
+  BAR = 7;
+const mpx = size => (size.width * size.height) / 1e6;
+const same = (a, b) =>
+  Boolean(a && b) && (a.fixed ? Boolean(b.fixed) : !b.fixed && a.width === b.width && a.height === b.height);
+/** What the bubble of a size says: its pixels and its millions of pixels, « 1600 × 896 · 1,4 Mpx ». */
+export function sizeWords(size) {
   if (size?.fixed) return size.label ?? '';
   if (!(size?.width > 0 && size?.height > 0)) return '';
-  if (kindOf(media) === 'image')
-    return (size.width * size.height / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-  return sizeTag(size, 'video') || Math.min(size.width, size.height) + 'p';
+  const figures = mpx(size).toLocaleString('fr-FR', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
+  return `${sizeLabel(size)} · ${figures} Mpx`;
 }
 /** The sizes of a format as the host gives them, the smallest first, each once. */
 function listOf(model, id) {
   const seen = new Set();
   return (model.sizes?.(id) ?? [])
     .filter(size => size?.fixed || (size?.width > 0 && size?.height > 0))
-    .sort((a, b) => (a.fixed ? 0 : a.width * a.height) - (b.fixed ? 0 : b.width * b.height))
+    .sort((a, b) => (a.fixed ? 0 : mpx(a)) - (b.fixed ? 0 : mpx(b)))
     .filter(size => {
       const key = size.fixed ? 'fixed' : size.width + 'x' + size.height;
       return !seen.has(key) && seen.add(key);
     });
 }
 /**
- * The geometry of the graph for `model`, its arcs those of the format `base` (the one chosen; the one a drag began on,
- * which does not move under the pointer): { rays: [{ id, ratio, off, angle }], arcs: [{ label, radius, size }],
- * cells: { [format]: [item at each arc, or undefined] } }.
+ * The geometry of the graph for `model`, whatever format is chosen: { rays: [{ id, ratio, off, angle }], sizes:
+ * { [format]: [size…] }, scale: { min, max } } (Mpx, among all the sizes of all its formats, refused ones too, not those
+ * `outside` its lists; null when none has pixels: a CLOUD model).
  */
-export function polarLayout(model, base = model?.format) {
+export function fanLayout(model) {
   const formats = [...(model?.formats ?? [])].sort((a, b) => a.ratio - b.ratio),
     step = formats.length > 1 ? (TOP - LOW) / (formats.length - 1) : 0,
     rays = formats.map((format, at) => ({ ...format, angle: formats.length > 1 ? TOP - at * step : 45 })),
-    own = listOf(model, base),
-    count = own.length,
-    arcs = own.map((size, at) => ({
-      label: levelName(size, model.media),
-      radius: count > 1 ? R * (FIRST + ((1 - FIRST) * at) / (count - 1)) : R * 0.62,
-      size,
-      level: size.fixed ? 0 : levelOf(size, model.media),
-    })),
-    cells = {};
-  for (const ray of rays) {
-    const row = (cells[ray.id] = new Array(count).fill(undefined));
-    if (ray.id === base) {
-      own.forEach((size, at) => (row[at] = size));
-      continue;
-    }
-    const near = new Array(count).fill(Infinity);
-    for (const size of listOf(model, ray.id)) {
-      if (size.fixed) {
-        if (count) row[0] = size;
-        continue;
-      }
-      const level = levelOf(size, model.media);
-      let best = -1;
-      arcs.forEach((arc, at) => {
-        if (best < 0 || Math.abs(arc.level - level) < Math.abs(arcs[best].level - level)) best = at;
-      });
-      const distance = best < 0 ? Infinity : Math.abs(arcs[best].level - level);
-      if (distance <= NEAR && distance < near[best]) {
-        near[best] = distance;
-        row[best] = size;
-      }
-    }
-  }
-  return { rays, arcs, cells };
+    sizes = Object.fromEntries(rays.map(ray => [ray.id, model ? listOf(model, ray.id) : []])),
+    counted = Object.values(sizes)
+      .flat()
+      .filter(size => !size.fixed && !size.outside)
+      .map(mpx);
+  return { rays, sizes, scale: counted.length ? { min: Math.min(...counted), max: Math.max(...counted) } : null };
+}
+/** How far from the origin `value` Mpx is drawn on `scale`, within it; in the middle without a scale. */
+function reach(value, scale) {
+  const span = scale ? Math.log(scale.max) - Math.log(scale.min) : 0;
+  if (!(span > 0) || !(value > 0)) return (R0 + R) / 2;
+  return Math.max(R0, Math.min(R, R0 + ((R - R0) * (Math.log(value) - Math.log(scale.min))) / span));
+}
+/** How far from the origin a size is drawn: its surface on the scale (a CLOUD model's one size, in the middle). */
+export function radiusOf(size, scale) {
+  return size?.width > 0 && !size.fixed ? reach(mpx(size), scale) : (R0 + R) / 2;
 }
 /** Where a ray at `angle` (degrees) meets the circle of `radius`. */
 const at = (angle, radius) => {
   const turn = (angle * Math.PI) / 180;
   return { x: O.x + radius * Math.cos(turn), y: O.y - radius * Math.sin(turn) };
 };
-/** The arc of the cell `size` of format `id` in `layout`: its index, or -1. */
-const arcOfCell = (layout, id, size) =>
-  size ? (layout.cells[id] ?? []).findIndex(item => item && (item.fixed ? size.fixed || !size.width : same(item, size))) : -1;
+const quarter = radius => `M${(O.x + radius).toFixed(2)} ${O.y}A${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 0 ${O.x} ${(O.y - radius).toFixed(2)}`;
+/**
+ * Every point drawn: { format, size, at, free } (`free`: it can be chosen). A CLOUD model has one on each format it
+ * makes; a model of this computer, each size of each format, the refused ones too (they cannot be chosen).
+ */
+function pointsOf(layout) {
+  const points = [];
+  for (const ray of layout.rays)
+    for (const size of layout.sizes[ray.id] ?? []) {
+      if (size.fixed && ray.off) continue;
+      points.push({ format: ray.id, size, at: at(ray.angle, radiusOf(size, layout.scale)), free: !ray.off && !size.off });
+    }
+  return points;
+}
 /** A silhouette of the format `ratio` inside a box of `width` × `height`, whole. */
 export function markSize(ratio, width = 18, height = 14) {
   if (!(ratio > 0)) return { width, height };
@@ -114,9 +110,9 @@ export function markSize(ratio, width = 18, height = 14) {
 
 /**
  * The picker: `element`, the button and its panel, which the host puts in its bar; `update(model)` each time it draws.
- * `model`: { formats: [{ id, ratio, off }], format, size, sizeText, sizes(id), media, held, tip, label }.
+ * `model`: { formats: [{ id, ratio, off }], format, size, sizeText, sizes(id), held, tip, label }.
  * `onPick(format, size, { live })`: a size chosen (`live` while the point is being dragged: the host may follow, the
- * same one comes again at the end without it); `onFormat(format)`: a format alone, its resolution kept by the host.
+ * same one comes again at the end without it); `onFormat(format)`: a format alone, its surface kept by the host.
  */
 export function createShapePicker({ node, doc = globalThis.document, view = globalThis, onPick, onFormat, openPopup, closePopup }) {
   const wrap = node('div', 'polar-shape'),
@@ -125,7 +121,9 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     rect = node('span', 'polar-face-rect'),
     ratio = node('span', 'polar-face-ratio'),
     size = node('span', 'polar-face-size'),
-    panel = node('div', 'polar-panel');
+    panel = node('div', 'polar-panel'),
+    // (0.6.931) What a size is, near the pointer: one line, no help (capture 02 of the maquette).
+    bubble = node('div', 'polar-bubble');
   face.type = 'button';
   face.setAttribute('aria-haspopup', 'dialog');
   face.setAttribute('aria-expanded', 'false');
@@ -134,13 +132,15 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
   face.append(mark, ratio, size);
   panel.setAttribute('role', 'dialog');
   panel.hidden = true;
+  bubble.setAttribute('aria-hidden', 'true');
+  bubble.hidden = true;
   wrap.append(face, panel);
   let model = null,
     open = false,
     svg = null,
-    drag = null, // { base, pointer, chosen: { format, size } } while the point is held
+    drag = null, // { chosen: { format, size } } while the point is held
     restoring = false;
-  /** What is shown as chosen: the cell under a drag, else the model's. */
+  /** What is shown as chosen: the size under a drag, else the model's. */
   const chosen = () => drag?.chosen ?? (model ? { format: model.format, size: model.size } : null);
   function paintFace() {
     const pick = chosen(),
@@ -168,83 +168,85 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     parent?.append(element);
     return element;
   };
-  const titled = (element, words) => {
-    if (words) make('title', {}, element).textContent = words;
-    return element;
-  };
-  function layoutNow() {
-    return polarLayout(model, drag?.base ?? model?.format);
-  }
   function paintGraph() {
     if (!svg || !model) return;
-    const layout = layoutNow(),
+    const layout = fanLayout(model),
+      { scale } = layout,
       pick = chosen(),
       ray = layout.rays.find(item => item.id === pick?.format),
-      lit = ray ? arcOfCell(layout, ray.id, pick.size) : -1,
-      arc = layout.arcs[lit];
+      lit = ray && (pick.size?.fixed || pick.size?.width > 0) ? radiusOf(pick.size, scale) : null;
     svg.replaceChildren();
     svg.setAttribute('aria-label', `${model.label ?? 'Format et résolution'} : ${[pick?.format, pick?.size?.fixed ? pick.size.label : sizeLabel(pick?.size)].filter(Boolean).join(' · ')}`);
-    // The sector between the baseline and the ray chosen, as far as its arc.
-    if (ray && arc) {
-      const end = at(ray.angle, arc.radius);
-      make('path', { class: 'polar-sector', d: `M${O.x} ${O.y}L${O.x + arc.radius} ${O.y}A${arc.radius} ${arc.radius} 0 0 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}Z` }, svg);
-    }
-    const grid = make('g', { class: 'polar-grid' }, svg);
-    make('line', { class: 'polar-base', x1: O.x, y1: O.y, x2: O.x + R + 8, y2: O.y }, grid);
-    layout.arcs.forEach((item, index) => {
-      const r = item.radius.toFixed(2);
-      make('path', { class: 'polar-arc' + (index === lit ? ' is-on' : ''), d: `M${O.x + item.radius} ${O.y}A${r} ${r} 0 0 0 ${O.x} ${(O.y - item.radius).toFixed(2)}` }, grid);
-    });
+    // The grid: the circles of reference of the scale (none for a CLOUD model), the baseline, the eight rays whole.
+    const grid = make('g', { class: 'polar-grid' }, svg),
+      rings = scale ? RINGS.filter(value => value >= scale.min * 0.98 && value <= scale.max * 1.02) : [];
+    for (const value of rings) make('path', { class: 'polar-ring', d: quarter(reach(value, scale)) }, grid);
+    make('line', { class: 'polar-base', x1: O.x, y1: O.y, x2: O.x + R + 10, y2: O.y }, grid);
     for (const item of layout.rays) {
-      const end = at(item.angle, R + 8);
-      make('line', { class: 'polar-ray' + (item.id === ray?.id ? ' is-on' : '') + (item.off ? ' is-off' : ''), x1: O.x, y1: O.y, x2: end.x.toFixed(2), y2: end.y.toFixed(2) }, grid);
+      const end = at(item.angle, R);
+      make('line', { class: 'polar-ray', x1: O.x, y1: O.y, x2: end.x.toFixed(2), y2: end.y.toFixed(2) }, grid);
     }
-    // The intersections: a small point each, dimmed when it cannot be chosen; a larger round to aim at.
-    const dots = make('g', { class: 'polar-dots' }, svg);
-    for (const item of layout.rays)
-      layout.arcs.forEach((level, index) => {
-        const cell = layout.cells[item.id][index];
-        if (!cell) return;
-        const point = at(item.angle, level.radius),
-          off = item.off || cell.off || '',
-          words = `${item.id} · ${cell.fixed ? cell.label : sizeLabel(cell)}${off ? ' : ' + off : ''}`;
-        make('circle', { class: 'polar-dot' + (off ? ' is-off' : ''), cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: 1.7 }, dots);
-        titled(make('circle', { class: 'polar-hit', cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: 9 }, dots), words);
-      });
-    // The silhouettes of the formats at the end of their rays, their ratio under them.
+    // Their figures under the baseline, each under its circle, on one line; « Mpx » once, after the last.
+    if (rings.length) {
+      const figures = make('g', { class: 'polar-rings' }, svg);
+      for (const value of rings)
+        make('text', { class: 'polar-ring-text', x: (O.x + reach(value, scale)).toFixed(2), y: O.y + 16, 'text-anchor': 'middle' }, figures).textContent =
+          value.toLocaleString('fr-FR');
+      make('text', { class: 'polar-unit', x: O.x + R + 16, y: O.y + 16 }, figures).textContent = 'Mpx';
+    }
+    // The trace of each format on its ray, from its smallest size to its largest, closed by a bar across it.
+    if (scale) {
+      const traces = make('g', { class: 'polar-traces' }, svg);
+      for (const item of layout.rays) {
+        const list = (layout.sizes[item.id] ?? []).filter(entry => !entry.fixed);
+        if (!list.length) continue;
+        const from = at(item.angle, radiusOf(list[0], scale)),
+          to = at(item.angle, radiusOf(list.at(-1), scale)),
+          turn = (item.angle * Math.PI) / 180,
+          across = { x: (Math.sin(turn) * BAR) / 2, y: (Math.cos(turn) * BAR) / 2 };
+        make('path', {
+          class: 'polar-trace' + (item.id === ray?.id ? ' is-on' : ''),
+          d: `M${from.x.toFixed(2)} ${from.y.toFixed(2)}L${to.x.toFixed(2)} ${to.y.toFixed(2)}M${(to.x - across.x).toFixed(2)} ${(to.y - across.y).toFixed(2)}L${(to.x + across.x).toFixed(2)} ${(to.y + across.y).toFixed(2)}`,
+        }, traces);
+      }
+    }
+    // The circle of the equivalents: at the distance of the size chosen.
+    if (lit !== null) make('path', { class: 'polar-equal', d: quarter(lit) }, svg);
+    // The sizes: those of the format chosen, those worth the one chosen, the others; refused, an empty round.
+    const dots = make('g', { class: 'polar-dots' }, svg),
+      worth = pick?.size?.fixed ? 0 : pick?.size?.width > 0 ? mpx(pick.size) : null;
+    for (const point of pointsOf(layout)) {
+      const own = point.format === pick?.format,
+        equal =
+          !own &&
+          worth !== null &&
+          (point.size.fixed ? worth === 0 : worth > 0 && Math.abs(Math.log(mpx(point.size) / worth)) < EQUAL),
+        kind = !point.free ? 'is-off' : own ? 'is-own' : equal ? 'is-equal' : '',
+        radius = { 'is-off': 2.3, 'is-own': 2.1, 'is-equal': 2.3 }[kind] ?? 1.9;
+      make('circle', { class: ('polar-dot ' + kind).trim(), cx: point.at.x.toFixed(2), cy: point.at.y.toFixed(2), r: radius }, dots);
+    }
+    // The silhouettes of the formats at the end of their rays, their ratio under them: buttons (a click chooses the
+    // format, its surface kept); one the model does not make greyed, without a word.
     const marks = make('g', { class: 'polar-marks' }, svg);
     for (const item of layout.rays) {
       const centre = at(item.angle, R + TIP),
         width = Math.sqrt(MARK * item.ratio),
         height = Math.sqrt(MARK / item.ratio),
-        group = make('g', { class: 'polar-mark' + (item.id === ray?.id ? ' is-on' : '') + (item.off ? ' is-off' : ''), 'data-format': item.id }, marks);
-      titled(group, item.off || item.id);
-      make('rect', { class: 'polar-mark-hit', x: (centre.x - 22).toFixed(2), y: (centre.y - height / 2 - 6).toFixed(2), width: 44, height: (height + 26).toFixed(2), rx: 6 }, group);
-      make('rect', { class: 'polar-mark-shape', x: (centre.x - width / 2).toFixed(2), y: (centre.y - height / 2).toFixed(2), width: width.toFixed(2), height: height.toFixed(2), rx: 1.6 }, group);
-      make('text', { class: 'polar-mark-text', x: centre.x.toFixed(2), y: (centre.y + height / 2 + 13).toFixed(2), 'text-anchor': 'middle' }, group).textContent = item.id;
+        group = make('g', {
+          class: 'polar-mark' + (item.id === ray?.id ? ' is-on' : '') + (item.off ? ' is-off' : ''),
+          'data-format': item.id,
+          role: 'button',
+          'aria-label': 'Format ' + item.id,
+        }, marks);
+      if (item.off) group.setAttribute('aria-disabled', 'true');
+      make('rect', { class: 'polar-mark-hit', x: (centre.x - 18).toFixed(2), y: (centre.y - height / 2 - 5).toFixed(2), width: 36, height: (height + 22).toFixed(2) }, group);
+      make('rect', { class: 'polar-mark-shape', x: (centre.x - width / 2).toFixed(2), y: (centre.y - height / 2).toFixed(2), width: width.toFixed(2), height: height.toFixed(2), rx: 1 }, group);
+      make('text', { class: 'polar-mark-text', x: centre.x.toFixed(2), y: (centre.y + height / 2 + 12).toFixed(2), 'text-anchor': 'middle' }, group).textContent = item.id;
     }
-    // The names of the levels under the baseline, each under its arc (12 px, as every text of Moodix); when they would
-    // touch, on two rows, one in two a little lower.
-    const names = make('g', { class: 'polar-levels' }, svg),
-      room = layout.arcs.length > 1 ? layout.arcs[1].radius - layout.arcs[0].radius : R,
-      widest = Math.max(0, ...layout.arcs.map(item => item.label.length)) * 7.2 + 3,
-      crowded = widest > room;
-    layout.arcs.forEach((item, index) => {
-      const x = O.x + item.radius,
-        low = crowded && index % 2 === 1 ? 15 : 0,
-        off = item.size.off || '',
-        group = make('g', { class: 'polar-level' + (index === lit ? ' is-on' : '') + (off ? ' is-off' : ''), 'data-arc': index }, names);
-      titled(group, off ? `${sizeLabel(item.size)} : ${off}` : item.size.fixed ? item.label : sizeLabel(item.size));
-      make('rect', { class: 'polar-level-hit', x: (x - Math.max(room, widest / 2) / 2).toFixed(2), y: O.y + 6 + low, width: Math.max(18, room, widest / 2).toFixed(2), height: 18 }, group);
-      make('text', { class: 'polar-level-text', x: x.toFixed(2), y: O.y + 20 + low, 'text-anchor': 'middle' }, group).textContent = item.label;
-      if (index === lit) make('line', { class: 'polar-tick', x1: x, y1: O.y - 3, x2: x, y2: O.y + 6 + low }, group);
-    });
-    if (kindOf(model.media) === 'image' && layout.arcs.some(item => !item.size.fixed))
-      make('text', { class: 'polar-unit', x: VIEW.width - 2, y: O.y + 20, 'text-anchor': 'end' }, names).textContent = 'Mpx';
-    // The point chosen, with a faint halo.
-    if (ray && arc) {
-      const point = at(ray.angle, arc.radius);
-      make('circle', { class: 'polar-halo', cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: 10 }, svg);
+    // The size chosen, with a faint halo.
+    if (lit !== null) {
+      const point = at(ray.angle, lit);
+      make('circle', { class: 'polar-halo', cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: 11 }, svg);
       make('circle', { class: 'polar-point', cx: point.x.toFixed(2), cy: point.y.toFixed(2), r: 5 }, svg);
     }
   }
@@ -256,36 +258,59 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
       y: ((event.clientY - box.top) * VIEW.height) / Math.max(1, box.height),
     };
   }
-  /** The cell that can be chosen nearest to a point, by its angle and its distance to the origin. */
-  function nearest(point) {
-    const layout = layoutNow(),
-      angle = (Math.atan2(O.y - point.y, point.x - O.x) * 180) / Math.PI,
-      radius = Math.hypot(point.x - O.x, point.y - O.y),
-      steps = {
-        angle: layout.rays.length > 1 ? (TOP - LOW) / (layout.rays.length - 1) : 90,
-        radius: layout.arcs.length > 1 ? layout.arcs[1].radius - layout.arcs[0].radius : R,
-      };
+  /** The size drawn nearest to a point (by its plain distance in the drawing), among those that can be chosen. */
+  function nearest(point, { free = true } = {}) {
     let best = null;
-    for (const ray of layout.rays) {
-      if (ray.off) continue;
-      layout.arcs.forEach((arc, index) => {
-        const cell = layout.cells[ray.id][index];
-        if (!cell || cell.off) return;
-        const score = ((ray.angle - angle) / steps.angle) ** 2 + ((arc.radius - radius) / steps.radius) ** 2;
-        if (!best || score < best.score) best = { score, format: ray.id, size: cell };
-      });
+    for (const item of pointsOf(fanLayout(model))) {
+      if (free && !item.free) continue;
+      const distance = Math.hypot(item.at.x - point.x, item.at.y - point.y);
+      if (!best || distance < best.distance) best = { ...item, distance };
     }
     return best;
+  }
+  /**
+   * The bubble over the size `item` ({ size, at }), centred over its point, or none. Placed in the panel (it holds it,
+   * fixed), from where the drawing is in it.
+   */
+  function tell(item) {
+    const words = item ? sizeWords(item.size) : '';
+    if (!words || !svg) {
+      bubble.hidden = true;
+      return;
+    }
+    const box = svg.getBoundingClientRect(),
+      frame = panel.getBoundingClientRect(),
+      scale = box.width / VIEW.width;
+    bubble.textContent = words;
+    bubble.style.left = (box.left - frame.left - (panel.clientLeft || 0) + item.at.x * scale).toFixed(1) + 'px';
+    bubble.style.top = (box.top - frame.top - (panel.clientTop || 0) + item.at.y * scale).toFixed(1) + 'px';
+    bubble.hidden = false;
+  }
+  /** The size chosen, where it is drawn: what the bubble says while the point is dragged. */
+  function chosenPoint() {
+    const pick = chosen(),
+      layout = fanLayout(model),
+      ray = layout.rays.find(item => item.id === pick?.format);
+    return ray && pick.size ? { size: pick.size, at: at(ray.angle, radiusOf(pick.size, layout.scale)) } : null;
+  }
+  /** Under a pointer that holds nothing: the bubble of the size it is near (13 units), none on a silhouette. */
+  function hover(event) {
+    if (drag || !model || event.buttons) return;
+    if (event.target?.closest?.('.polar-mark')) return tell(null);
+    const near = nearest(pointOf(event), { free: false });
+    tell(near && near.distance <= REACH ? near : null);
   }
   function follow(event) {
     if (!drag) return;
     const cell = nearest(pointOf(event));
-    if (!cell || (cell.format === drag.chosen?.format && same(cell.size, drag.chosen?.size) && !cell.size.fixed)) return;
-    if (cell.size.fixed && cell.format === drag.chosen?.format) return;
-    drag.chosen = { format: cell.format, size: cell.size };
-    paintFace();
-    paintGraph();
-    onPick?.(cell.format, cell.size, { live: true });
+    if (!cell) return;
+    if (cell.format !== drag.chosen?.format || !same(cell.size, drag.chosen?.size)) {
+      drag.chosen = { format: cell.format, size: cell.size };
+      paintFace();
+      paintGraph();
+      onPick?.(cell.format, cell.size, { live: true });
+    }
+    tell(chosenPoint());
   }
   function release(event) {
     view.removeEventListener?.('pointermove', follow);
@@ -294,6 +319,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     if (!drag) return;
     const pick = drag.chosen;
     drag = null;
+    tell(null);
     if (event?.type === 'pointercancel' || !pick) {
       // (What the host showed while the point was held goes back to what is chosen.)
       if (model?.size) onPick?.(model.format, model.size, { live: true });
@@ -304,15 +330,15 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
   }
   function grab(event) {
     if (!model || model.held || event.button > 0) return;
-    // A silhouette or a name of a level: a click of its own (choose).
-    if (event.target?.closest?.('.polar-mark, .polar-level')) return;
+    // A silhouette: a click of its own (choose its format).
+    if (event.target?.closest?.('.polar-mark')) return;
     const cell = nearest(pointOf(event));
     if (!cell) return;
     event.preventDefault();
     // (0.6.930) The graph takes the focus, for its keys after the click, but shows no ring for it: a press is no key
     // (after the keyboard, the browser lit the ring of a focus given by a script).
     svg.focus?.({ preventScroll: true, focusVisible: false });
-    drag = { base: model.format, chosen: { format: model.format, size: model.size } };
+    drag = { chosen: { format: model.format, size: model.size } };
     view.addEventListener?.('pointermove', follow);
     view.addEventListener?.('pointerup', release);
     view.addEventListener?.('pointercancel', release);
@@ -320,30 +346,24 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
   }
   function choose(event) {
     if (!model || model.held) return;
-    const markHit = event.target?.closest?.('.polar-mark'),
-      levelHit = event.target?.closest?.('.polar-level');
-    if (markHit) {
-      const id = markHit.getAttribute('data-format');
-      if (model.formats.find(item => item.id === id)?.off || id === model.format) return;
-      onFormat?.(id);
-    } else if (levelHit) {
-      const item = layoutNow().arcs[Number(levelHit.getAttribute('data-arc'))]?.size;
-      if (item && !item.off && !same(item, model.size)) onPick?.(model.format, item, { live: false });
-    }
+    const id = event.target?.closest?.('.polar-mark')?.getAttribute('data-format');
+    if (!id || id === model.format || model.formats.find(item => item.id === id)?.off) return;
+    tell(null);
+    onFormat?.(id);
   }
-  /** The keys of the graph: ← → the resolution, ↑ ↓ the format (toward the upright, toward the wide), Début, Fin. */
+  /** The keys of the graph: ← → the size beside in the format (not the refused ones), ↑ ↓ the format, Début, Fin. */
   function keys(event) {
     if (!model || model.held) return;
-    const layout = layoutNow(),
-      list = layout.cells[model.format] ?? [],
-      here = arcOfCell(layout, model.format, model.size),
-      free = list.map((item, index) => (item && !item.off ? index : -1)).filter(index => index >= 0);
+    const layout = fanLayout(model),
+      ray = layout.rays.find(item => item.id === model.format),
+      free = ray?.off ? [] : (layout.sizes[model.format] ?? []).filter(item => !item.fixed && !item.off),
+      here = model.size?.width > 0 ? mpx(model.size) : null;
     let size = null,
       format = null;
-    if (event.key === 'ArrowRight') size = list[free.find(index => index > here)];
-    else if (event.key === 'ArrowLeft') size = list[free.filter(index => index < here).at(-1)];
-    else if (event.key === 'Home') size = list[free[0]];
-    else if (event.key === 'End') size = list[free.at(-1)];
+    if (event.key === 'ArrowRight') size = here === null ? null : free.find(item => mpx(item) > here);
+    else if (event.key === 'ArrowLeft') size = here === null ? null : free.filter(item => mpx(item) < here).at(-1);
+    else if (event.key === 'Home') size = free[0];
+    else if (event.key === 'End') size = free.at(-1);
     else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       const rays = layout.rays,
         index = rays.findIndex(item => item.id === model.format),
@@ -357,6 +377,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     // (The keys of the player under it, screenKeys, are not theirs.)
     event.preventDefault();
     event.stopPropagation?.();
+    tell(null);
     if (format) onFormat?.(format);
     else if (size && !same(size, model.size)) onPick?.(model.format, size, { live: false });
   }
@@ -365,9 +386,11 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     svg = make('svg', { class: 'polar-graph', viewBox: `0 0 ${VIEW.width} ${VIEW.height}`, tabindex: 0, role: 'group' });
     svg.setAttribute('aria-roledescription', 'sélecteur de format et de résolution');
     svg.addEventListener('pointerdown', grab);
+    svg.addEventListener('pointermove', hover);
+    svg.addEventListener('pointerleave', () => !drag && tell(null));
     svg.addEventListener('click', choose);
     svg.addEventListener('keydown', keys);
-    panel.append(svg);
+    panel.append(svg, bubble);
   }
   function paint() {
     paintFace();
@@ -395,6 +418,7 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     if (!open) return;
     open = false;
     if (drag) release({ type: 'pointercancel' });
+    tell(null);
     closePopup?.(panel);
     panel.hidden = true;
     paintFace();
@@ -436,8 +460,9 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
       model = next;
       const active = doc?.activeElement,
         focused = active && wrap.contains?.(active) ? (active === face ? face : svg) : null,
-      // (0.6.930) Given back with its ring as it was: given by a script, the focus of a click lit it after the keyboard.
-      ring = Boolean(focused?.matches?.(':focus-visible'));
+        // (0.6.930) Given back with its ring as it was: given by a script, the focus of a click lit it after the
+        // keyboard.
+        ring = Boolean(focused?.matches?.(':focus-visible'));
       // The light of Moodix AI put on the button last time (lightUp), taken off: the host puts it again if it still is.
       delete face.dataset.aiLit;
       face.replaceChildren(mark, ratio, size);

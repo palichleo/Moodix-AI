@@ -621,7 +621,6 @@ export function setupMontage({
     return {
       tip: 'Dimensions de la bobine',
       label: 'Format et résolution de la bobine',
-      media: 'video',
       formats: FORMATS.map(format => ({ id: format.id, ratio: format.ratio, off: '' })),
       format: montage.format,
       size: { width: montage.width, height: montage.height },
@@ -2896,7 +2895,8 @@ export function setupMontage({
   function sizeLines() {
     const lines = montageSizeChoices(montage.format, sizeRefused),
       own = lines.some(line => line.width === montage.width && line.height === montage.height);
-    if (!own) lines.push({ width: montage.width, height: montage.height, off: sizeRefused(montage) });
+    // (0.6.931) Out of the lists: the polar picker leaves it out of its scale, which does not move with it.
+    if (!own) lines.push({ width: montage.width, height: montage.height, off: sizeRefused(montage), outside: true });
     return lines
       .sort((a, b) => a.width * a.height - b.width * b.height)
       .map(line => ({ ...line, value: `${line.width}x${line.height}`, label: sizeLabel(line), tag: sizeTag(line) }));
