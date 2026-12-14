@@ -66,6 +66,10 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
       ['div', 'library-foot', ['library-marks']],
     ],
   );
+  // (0.6.925) Its case before it, empty, and ticked (moodix.css shows one or the other), kept from a screen reader: the
+  // number says itself chosen (aria-pressed).
+  const box = clip.number.children[0];
+  assert.deepEqual([shape(box), box.attributes['aria-hidden']], [['span', 'library-box', ['icon-case', 'icon-case-on']], 'true']);
   // (0.6.924) The star in the group of its marks, at the right of its foot: « J'aime » and « Je n'aime pas » come before
   // it once they can be seen (opinionsOf).
   assert.deepEqual(

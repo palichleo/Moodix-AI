@@ -10668,6 +10668,8 @@ body:not([data-view='library']) #library-thread {
   display: block;
 }
 #library-view .library-number {
+  --trait-x: 2px;
+  --trait-y: 1px;
   min-height: 0;
   margin: 0;
   border: 0;
@@ -10677,35 +10679,43 @@ body:not([data-view='library']) #library-thread {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
+/* (0.6.925, maquette « les boutons d'une prise », étape 3) That a take is chosen by its number is seen: under the pointer
+   or the keyboard its case comes before it (its width from 0 to 11 px, 6 px from the number, in 0.22 s) and the short
+   ivory line is drawn under it; as soon as one take is chosen, every number shows its case, empty; a take chosen, its
+   case ticked, the line under its number, an ivory filet of 2 px inside the tile, over its picture. */
 #library-view .library-box {
-  display: none;
-  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.15s ease;
+}
+#library-view .library-number:is(:hover, :focus-visible) .library-box,
+#library-grid.is-choosing .library-box {
   width: 11px;
-  height: 11px;
   margin-right: 6px;
-  place-items: center;
-  box-shadow: inset 0 0 0 1.3px rgba(238, 232, 222, 0.85);
-  color: transparent;
+  opacity: 1;
 }
 #library-view .library-box svg {
-  width: 9px;
-  height: 9px;
-  stroke-width: 2.6;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
 }
-#library-grid.is-choosing .library-number {
-  display: flex;
+#library-view .library-box svg:last-child,
+#library-view .library-tile.is-chosen .library-box svg:first-child {
+  display: none;
 }
-#library-grid.is-choosing .library-box {
-  display: grid;
-}
-/* (0.6.923) A take chosen: its box full, in ivory (its number keeps no label). */
-#library-view .library-tile.is-chosen .library-box {
-  background: #eee8de;
-  box-shadow: none;
-  color: #151514;
+#library-view .library-tile.is-chosen .library-box svg:last-child {
+  display: block;
 }
 #library-view .library-tile.is-chosen::after {
-  box-shadow: inset 0 0 0 2px #eee8de;
+  box-shadow: inset 0 0 0 2px #ece6dd;
 }
 /* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes, in opaque glass: how
    many are chosen, the actions each with its icon and its name, a × that lets go of all. Greyed: why under the
@@ -11920,14 +11930,18 @@ body:not([data-view='library']) #library-thread {
   cursor: default;
 }
 /* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). (0.6.923) Le même trait court
-   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 », ses avis) : chacun dit à quelle distance
+   ivoire, une seule règle, sous ce qui se presse sur une petite prise (la pile « ▣ 3 », ses avis, son numéro) : chacun dit à quelle distance
    de ses bords le poser (--trait-x) et de son bas (--trait-y), et quand le tirer. */
 #original-dialog .media-word {
   position: relative;
   display: block;
   padding: 4px 0;
 }
-:is(#original-dialog .media-word, #library-view .library-pile, :is(#library-view, #bobine-view) .library-marks > button)::after {
+:is(
+    #original-dialog .media-word,
+    #library-view :is(.library-pile, .library-number),
+    :is(#library-view, #bobine-view) .library-marks > button
+  )::after {
   content: '';
   position: absolute;
   right: var(--trait-x, 0px);
@@ -11941,7 +11955,8 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-word::after,
 #original-dialog .media-edge:focus-visible .media-word::after,
-#library-view .library-pile:is(:hover, :focus-visible)::after,
+#library-view :is(.library-pile, .library-number):is(:hover, :focus-visible)::after,
+#library-view .library-tile.is-chosen .library-number::after,
 :is(#library-view, #bobine-view) .library-marks > button:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
@@ -11950,7 +11965,12 @@ body:not([data-view='library']) #library-thread {
 }
 /* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
 @media (prefers-reduced-motion: reduce) {
-  :is(#original-dialog .media-word, #library-view .library-pile, :is(#library-view, #bobine-view) .library-marks > button)::after {
+  :is(
+      #original-dialog .media-word,
+      #library-view :is(.library-pile, .library-number),
+      :is(#library-view, #bobine-view) .library-marks > button
+    )::after,
+  #library-view .library-box {
     transition: none;
   }
 }

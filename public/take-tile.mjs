@@ -222,9 +222,11 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   kept.numberText = node('span', 'library-number-text');
   if (chooses) {
     kept.number.type = 'button';
+    // (0.6.925, maquette « les boutons d'une prise », étape 3) Its case before it, empty, ticked once chosen
+    // (moodix.css: folded until the pointer, the keyboard or a choice shows it).
     const tick = node('span', 'library-box');
     tick.setAttribute('aria-hidden', 'true');
-    tick.append(icon('check'));
+    tick.append(icon('case'), icon('case-on'));
     kept.number.append(tick);
     kept.number.setAttribute('aria-pressed', 'false');
   }

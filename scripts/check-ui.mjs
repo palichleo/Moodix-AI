@@ -3324,6 +3324,21 @@ try {
           'Tout désélectionner';
         if (seen.names.join(' · ') !== names)
           wanted.push('ses actions : ' + seen.names.join(' · '));
+        // (0.6.925, maquette « les boutons d'une prise ») The take chosen: its case ticked before its number, the line
+        // under it, an ivory filet of 2 px; every other number shows its case, empty, without the line.
+        const cases = JSON.parse(
+          await js(`JSON.stringify([${JSON.stringify(firsts[1])}, ${JSON.stringify(firsts[2])}].map(id => {
+            const tile = document.querySelector('#library-grid .library-tile[data-id="' + id + '"]'),
+              number = tile.querySelector('.library-number'), box = tile.querySelector('.library-box'),
+              [empty, ticked] = [...box.querySelectorAll('svg')].map(svg => getComputedStyle(svg).display !== 'none');
+            return [Math.round(box.getBoundingClientRect().width), empty, ticked, getComputedStyle(number, '::after').transform,
+              getComputedStyle(tile, '::after').boxShadow];
+          }))`),
+        );
+        if (cases[0].slice(0, 4).join() !== '11,false,true,matrix(1, 0, 0, 1, 0, 0)' || !/236, 230, 221\) 0px 0px 0px 2px inset/.test(cases[0][4]))
+          wanted.push('la prise choisie : ' + JSON.stringify(cases[0]));
+        if (cases[1].slice(0, 3).join() !== '11,true,false' || cases[1][3] === 'matrix(1, 0, 0, 1, 0, 0)')
+          wanted.push('une autre prise : ' + JSON.stringify(cases[1]));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
