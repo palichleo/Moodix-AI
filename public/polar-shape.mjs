@@ -401,7 +401,8 @@ export function createShapePicker({ node, doc = globalThis.document, view = glob
     build();
     paintGraph();
     panel.hidden = false;
-    openPopup?.(panel, face, { prefer: 'above', align: 'end', view });
+    // (0.6.932) Over its button, its middle on it, 8 px above (under it when there is no room).
+    openPopup?.(panel, face, { prefer: 'above', align: 'center', gap: 8, view });
     if (entering) {
       panel.classList.remove('is-entering');
       void panel.offsetWidth;

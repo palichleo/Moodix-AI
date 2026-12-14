@@ -407,4 +407,12 @@ test('(0.6.206) a menu opened beside an element goes at its left, their tops lev
   pane = menu(200, 100);
   openPopup(pane, box(300, 100, 80, 30), { view });
   assert.deepEqual([pane.style.left, pane.style.top, pane.dataset.side], ['180px', '136px', 'below']);
+  // (0.6.932) Centred over its anchor, 8 px above it: the panel of the format and the resolution (360 px) over its
+  // button; near the edge of the window, it slides to stay whole.
+  pane = menu(360, 330);
+  openPopup(pane, box(900, 600, 120, 30), { view, align: 'center', prefer: 'above', gap: 8 });
+  assert.deepEqual([pane.style.left, pane.style.top, pane.dataset.side], ['780px', '262px', 'above']);
+  pane = menu(360, 330);
+  openPopup(pane, box(1180, 600, 90, 30), { view, align: 'center', prefer: 'above', gap: 8 });
+  assert.deepEqual([pane.style.left, pane.style.top], ['912px', '262px']);
 });

@@ -14,11 +14,13 @@ const MARGIN = 8,
   GAP = 6;
 
 /**
- * Opens `menu` against `anchor`: under it, above when there is no room below; its right edges on it.
+ * Opens `menu` against `anchor`: under it, above when there is no room below; its right edges on it (`align`:
+ * 'end'), its left ones ('start'), or (0.6.932) its middle on its middle ('center': the panel of the format and the
+ * resolution over its button); `gap` between them. Kept inside the window: it slides, never cut.
  * (0.6.206) `beside`: an element the menu goes at the left of instead, their tops level (the window of « Plus
  * de réglages » against the column of the Réglages); at its right when its left has no room.
  */
-export function openPopup(menu, anchor, { view = globalThis, align = 'end', beside = null, prefer = 'below' } = {}) {
+export function openPopup(menu, anchor, { view = globalThis, align = 'end', beside = null, prefer = 'below', gap = GAP } = {}) {
   menu.hidden = false;
   if (typeof menu.showPopover !== 'function' || !anchor?.getBoundingClientRect) return;
   try {
@@ -43,11 +45,16 @@ export function openPopup(menu, anchor, { view = globalThis, align = 'end', besi
     return;
   }
   // (0.6.595) `prefer: 'above'`: over its opener when it has room there (the menu of the model, over the box).
-  const below = box.bottom + GAP + size.height <= height - MARGIN,
-    above = box.top - GAP - size.height >= MARGIN,
+  const below = box.bottom + gap + size.height <= height - MARGIN,
+    above = box.top - gap - size.height >= MARGIN,
     down = prefer === 'above' ? !above && below : below || !above,
-    top = down ? box.bottom + GAP : box.top - GAP - size.height,
-    left = align === 'start' ? box.left : box.right - size.width;
+    top = down ? box.bottom + gap : box.top - gap - size.height,
+    left =
+      align === 'start'
+        ? box.left
+        : align === 'center'
+          ? box.left + box.width / 2 - size.width / 2
+          : box.right - size.width;
   menu.style.left = Math.round(Math.max(MARGIN, Math.min(left, width - size.width - MARGIN))) + 'px';
   menu.style.top = Math.round(Math.max(MARGIN, Math.min(top, height - size.height - MARGIN))) + 'px';
   menu.dataset.side = down ? 'below' : 'above';

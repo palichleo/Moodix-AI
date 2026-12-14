@@ -27709,27 +27709,42 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
    150. Sous 780 px de barre, la silhouette dit le format, le rapport passe dans sa bulle, et la taille exacte reste
    entière, « 1920 × 1088 » compris.) */
 /* (0.6.868 : la même règle sous une prise et sous la bobine, à la fin de cette feuille, « le lecteur ».) */
-/* Le panneau : le seul graphique, dans le verre des menus, sans titre ni pied. */
+/* Le panneau : le seul graphique, sur le fond opaque des menus, sans titre ni pied. (0.6.932, maquette « l'éventail
+   réparé ») 360 px : le dessin à l'échelle 1 (332) et 14 px autour, le liseré compris ; centré au-dessus de son bouton
+   (polar-shape.mjs, openPopup), il grandit depuis lui. Son rayon est le rayon unique de Moodix (2 px, Scope : la
+   maquette disait 3). */
 .polar-panel[popover],
 .polar-panel {
   box-sizing: border-box;
-  width: 332px;
+  width: 360px;
   margin: 0;
-  padding: 8px 6px 4px;
+  padding: 13px;
   overflow: visible;
-  border: 1px solid rgba(238, 232, 222, 0.1);
+  border: 1px solid rgba(236, 230, 221, 0.1);
   background: var(--room-menu, #161615);
   color: var(--text-1);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-  transform-origin: 100% 100%;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  transform-origin: 50% 100%;
+}
+.polar-panel[data-side='below'] {
+  transform-origin: 50% 0;
 }
 .polar-panel.is-entering {
   animation: polar-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.polar-panel[data-side='below'].is-entering {
+  animation-name: polar-in-below;
 }
 @keyframes polar-in {
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.985);
+  }
+}
+@keyframes polar-in-below {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
   }
 }
 /* (Le trait des icônes, `svg` en tête de ce fichier, ne vaut pas ici : chaque trait est dit plus bas.) */
@@ -27885,7 +27900,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   .polar-face-rect {
     transition: none;
   }
-  .polar-panel.is-entering {
+  .polar-panel.is-entering,
+  .polar-panel[data-side='below'].is-entering {
     animation: none;
   }
 }
