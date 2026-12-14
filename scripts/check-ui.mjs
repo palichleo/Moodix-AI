@@ -3921,6 +3921,30 @@ try {
       () => seekSeen === '',
     );
     if (seekSeen) problems.push([step, 'état', 'la recherche : ' + seekSeen]);
+    // (0.6.910, Léo le 14/12 : zoomée, « le style, il est différent », et son « + » cerné de blanc) The timeline zoomed
+    // by a click of the mouse on « + », then Ctrl held (Ctrl + molette, which the browser takes for the keyboard): the
+    // button keeps the focus without a ring, and the column of the tracks, which stays at the left over the takes, has
+    // the ground of the page (it had two greys of before Scope).
+    let zoomedSeen = '';
+    await run(
+      'Piste zoomée : la colonne des pistes garde le fond de la page, le « + » cliqué n’est pas cerné (0.6.910)',
+      async () => {
+        const tapped = await tap('#bobine-view .bobine-zoom-button[aria-label^="Zoom avant"]');
+        await until(() => js(`document.querySelector('#bobine-view .bobine-reel')?.dataset.zoomed === 'true'`), 2000);
+        await key('Control', 'ControlLeft', 17);
+        zoomedSeen = await js(`(() => {
+          const on = document.activeElement, ground = getComputedStyle(document.documentElement).backgroundColor,
+            column = [...document.querySelectorAll('#bobine-view .bobine-zoom, #bobine-view .montage-track-name')].map(part => getComputedStyle(part).backgroundColor);
+          return document.querySelector('#bobine-view .bobine-reel')?.dataset.zoomed === 'true' && on?.classList.contains('bobine-zoom-button')
+            && getComputedStyle(on).outlineStyle === 'none' && column.length >= 3 && column.every(colour => colour === ground)
+            ? '' : JSON.stringify({ tapé: ${JSON.stringify(tapped)}, focus: on?.className, cerne: on && getComputedStyle(on).outlineStyle, fond: ground, colonne: column });
+        })()`);
+        await click('#bobine-view .bobine-zoom-button[aria-label^="Voir toute"]');
+        return true;
+      },
+      () => zoomedSeen === '',
+    );
+    if (zoomedSeen) problems.push([step, 'état', 'la piste zoomée : ' + zoomedSeen]);
     // The page as the steps after expect it: the project it had, in the Archives.
     await project(before);
     await click('#library-open');

@@ -394,7 +394,10 @@
 }
 
 /* ------------------------------------------------ (0.6.695) Amener la bobine : ce qui se fait se voit, et se clique */
-/* « Premier plan » sur une bobine vide, « + » après la dernière prise : une prise à créer de 5 s, décrite à gauche. */
+/* « Premier plan » sur une bobine vide, « + » après la dernière prise : une prise à créer de 5 s, décrite à gauche.
+   (0.6.910, Léo le 14/12 : « il faudrait que le bouton soit carré déjà et que ça soit plus cohérent ») Le « + » est
+   le carré du repère qui suit la souris sur la piste (moodix.css, .bobine-ghost) : son côté, son pointillé, son fond,
+   son signe ; il était une plaque pleine de 44 px. */
 #bobine-view .bobine-add-plan {
   position: absolute;
   top: 0;
@@ -405,12 +408,12 @@
   justify-content: center;
   gap: 7px;
   box-sizing: border-box;
-  width: 44px;
+  width: var(--bobine-take-height, 60px);
   min-width: 32px;
   padding: 0 10px;
-  border: 1px dashed rgba(238, 232, 222, 0.28);
-  background: rgba(238, 232, 222, 0.025);
-  color: var(--text-3);
+  border: 1px dashed rgba(238, 232, 222, 0.32);
+  background: rgba(238, 232, 222, 0.03);
+  color: rgba(238, 232, 222, 0.62);
   font: 500 12px/1 var(--font-ui);
   white-space: nowrap;
   overflow: hidden;
@@ -419,7 +422,6 @@
 }
 #bobine-view .bobine-add-plan.is-first {
   color: var(--text-2);
-  border-color: rgba(238, 232, 222, 0.36);
 }
 #bobine-view .bobine-add-plan:hover,
 #bobine-view .bobine-add-plan:focus-visible {

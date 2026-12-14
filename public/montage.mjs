@@ -1544,7 +1544,9 @@ export function setupMontage({
     // (0.6.874) Nothing laid: the empty screen of the Studio, its format and its size in the middle. (0.6.893, his
     // word of 13/12: « il faut que ça soit tout le temps le même ») And whenever there is no picture under the head: a
     // hole (it was a black square), a take to create that starts from nothing (it was a dark square with the Éclipse);
-    // « À créer » is said at the top of the frame.
+    // « À créer » is said at the top of the frame. (0.6.910, Léo le 14/12 : « ce texte, il devrait être au milieu… sans
+    // fond… en plus gros, et en dessous, tu mets format résolution ») On that empty screen it is said in the middle,
+    // above the format, in its letters; at the top left only over a picture (a take to create that starts from one).
     const empty = !url,
       sized = empty ? `${montage.format} · ${montage.width} × ${montage.height}` : '';
     put(frame.dataset, 'empty', String(empty));
@@ -1570,10 +1572,14 @@ export function setupMontage({
     if (media.tag && media.tag.textContent !== tagged) media.tag.textContent = tagged;
     sayActs(at);
     live.line?.cuts(cutsOf(), total());
-    if (media.caption.textContent !== said) {
+    const [word] = said.split(' · '),
+      inBlank = empty && !busy,
+      over = inBlank ? '' : said;
+    if (media.blankWord && media.blankWord.textContent !== (inBlank ? word : '')) media.blankWord.textContent = inBlank ? word : '';
+    if (media.caption.textContent !== over) {
       // (0.6.463) What follows « À créer » in a span of its own, that a narrow picture leaves out (moodix.css): at
       // 1280 × 720, in a square film, « 86 » went alone on a second line. The card of « À créer » says it all.
-      const [first, ...rest] = said.split(' · ');
+      const [first, ...rest] = over.split(' · ');
       media.caption.textContent = first;
       if (rest.length) media.caption.append(node('span', 'montage-caption-more', ' · ' + rest.join(' · ')));
     }
@@ -2271,7 +2277,8 @@ export function setupMontage({
    * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
    * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field
    * that opens towards the left, between the loupe and « En grille ou en liste » (moodix.css grows it); it was a row of
-   * its own under the head, which pushed the takes down at once.
+   * its own under the head, which pushed the takes down at once. (0.6.910, Léo le 14/12 : « il faut que la loupe, elle
+   * soit à droite pour qu'elle bouge pas ») The loupe after its field: it stays where it is, the field opens at its left.
    */
   function seekField() {
     const box = node('span', 'montage-search'),
@@ -2300,7 +2307,7 @@ export function setupMontage({
       field.value = sought = '';
       again();
     };
-    box.append(loupe, field);
+    box.append(field, loupe);
     Object.assign(live, { seek: field, seekTool: loupe, seekBox: box });
     return box;
   }
@@ -2604,8 +2611,9 @@ export function setupMontage({
     // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
     // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
     // (show). (0.6.893) No Éclipse any more, under a take to create either.
-    const blankSize = node('p', 'montage-blank-size');
-    blank.append(blankSize);
+    const blankWord = node('p', 'montage-blank-word'),
+      blankSize = node('p', 'montage-blank-size');
+    blank.append(blankWord, blankSize);
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
@@ -2693,7 +2701,7 @@ export function setupMontage({
     stop();
     media?.flux?.stop();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
+    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankWord, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,
@@ -3373,6 +3381,7 @@ export function setupMontage({
    */
   function pageKeys(event) {
     if (!root) return;
+    onKey(event);
     // (0.6.160) A window open over the page (Paramètres, a confirmation) has the keys: Ctrl+Z pressed in
     // it undid a gesture of the bobine behind it, unseen.
     if (page?.document?.querySelector?.('dialog[open]')) return;
@@ -4582,7 +4591,10 @@ export function setupMontage({
       shade = node('span', 'bobine-ghost'),
       length = node('span', 'bobine-ghost-length', ''),
       empty = !montage.plans.length;
-    shade.append(node('span', 'bobine-ghost-plus', '+'), length);
+    // (0.6.910) Its « + » is the one of the button that adds a take after the last one (addPlan): the same sign.
+    const plus = node('span', 'bobine-ghost-plus');
+    plus.append(icon('plus'));
+    shade.append(plus, length);
     shade.title = 'Cliquez pour poser une prise à créer de 5 s ; tirez pour la dessiner plus longue ou plus courte';
     // Pulled: the take drawn, as long as it is.
     const show = (from, seconds) => {
@@ -4602,9 +4614,11 @@ export function setupMontage({
     const mark = (time, hole) => {
       shade.hidden = false;
       shade.dataset.drawn = 'false';
-      const least = percent(hole.from),
-        under = `calc(${percent(time)} - ${GHOST_SIDE} / 2)`,
-        closed = Number.isFinite(hole.to);
+      // (0.6.910) After the last take, the button that adds one (addPlan) stands first: the mark starts after it (near
+      // it, it was drawn over it).
+      const closed = Number.isFinite(hole.to),
+        least = closed ? percent(hole.from) : empty ? percent(usual) : `calc(${percent(hole.from)} + ${GHOST_SIDE} + ${GAP * 2}px)`,
+        under = `calc(${percent(time)} - ${GHOST_SIDE} / 2)`;
       shade.style.left = closed ? `clamp(${least}, ${under}, calc(${percent(hole.to)} - ${GHOST_SIDE} - ${GAP}px))` : `max(${least}, ${under})`;
       shade.style.width = closed ? `min(${GHOST_SIDE}, calc(${percent(hole.to - hole.from)} - ${GAP}px))` : GHOST_SIDE;
       length.textContent = '';
@@ -5007,8 +5021,22 @@ export function setupMontage({
   function refocus(was, part) {
     const key = item => item.dataset?.id || item.getAttribute?.('aria-label') || item.className + '|' + item.textContent,
       again = [...(part.querySelectorAll?.(was.tagName) ?? [])].find(item => key(item) === key(was) && !item.disabled);
+    if (again && handed) (unringed = again).dataset.handed = 'true';
     (again ?? root).focus?.({ preventScroll: true });
   }
+  // (0.6.910, Léo le 14/12, the « + » of the zoom framed in white once clicked) A control of the desk pressed with the
+  // pointer (desk) and drawn again keeps the focus, without the ring of the keyboard (moodix.css, [data-handed]): the browser rings what
+  // a script gives the focus to. The first key pressed gives it its ring back; not Ctrl, Maj or Alt alone (Ctrl held
+  // for Ctrl + molette is what ringed the « + »: the browser takes it for the keyboard).
+  let handed = false,
+    unringed = null;
+  const onHand = () => (handed = true),
+    onKey = event => {
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(event?.key)) return;
+      handed = false;
+      if (unringed?.dataset) delete unringed.dataset.handed;
+      unringed = null;
+    };
 
   // (0.6.600, Studio et Bobine réunis, lot 4) A take to create set in the panel of creation of the page
   // -------------------
@@ -5320,6 +5348,7 @@ export function setupMontage({
       root.dataset.wand = String(wand);
       page?.removeEventListener?.('keydown', pageKeys);
       page?.addEventListener?.('keydown', pageKeys);
+      root.addEventListener?.('pointerdown', onHand, true);
       // (0.6.459) The window resized, the timeline is measured again; the films not read last time are asked again.
       page?.removeEventListener?.('resize', onResize);
       page?.addEventListener?.('resize', onResize);

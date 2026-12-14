@@ -391,7 +391,7 @@ test('a new bobine shows the takes of the project, its three tracks and « À cr
   const [blank] = f.get('montage-blank');
   assert.deepEqual(
     [blank.hidden, blank.children.map(child => child.className), blank.textContent, f.get('montage-frame')[0].dataset.empty],
-    [false, ['montage-blank-size'], '16:9 · 1344 × 768', 'true'],
+    [false, ['montage-blank-word', 'montage-blank-size'], '16:9 · 1344 × 768', 'true'],
   );
   // The format under the preview, said with its size. (0.6.463) Its size apart, that a narrow row leaves out.
   // (0.6.519) Its face the format alone, its size in its line; the resolution in a list of its own beside it.
@@ -928,7 +928,11 @@ test('the bobine of the project is found again; renamed and taken out from the f
   assert.deepEqual(f.plans().map(piece => [piece.dataset.missing, piece.children[0].textContent]), [['false', 'Prise 1'], ['true', 'Prise introuvable']]);
   f.ui.seek(6);
   const [frame] = f.get('montage-frame');
-  assert.deepEqual([f.get('montage-blank')[0].hidden, frame.children[3].textContent], [false, 'Prise introuvable']);
+  // (0.6.910) Said in the middle of the empty screen, above its format; nothing at its top left.
+  assert.deepEqual(
+    [f.get('montage-blank')[0].hidden, f.get('montage-blank')[0].children.map(line => line.textContent), frame.children[3].textContent],
+    [false, ['Prise introuvable', '16:9 · 1344 × 768'], ''],
+  );
   assert.deepEqual(f.get('montage-pick')[0].children.map(option => [option.textContent, option.value, Boolean(option.selected)]), [
     ['Le pêcheur à l’aube', id(900), true],
     ['+ Nouvelle bobine', 'new', false],
@@ -1211,10 +1215,12 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   // (80 %), never before the end of the video (50 %): it stood at the middle of those 5 s, 75 % for a pointer at 60 %.
   assert.deepEqual(
     [shade().hidden, shade().style.left, shade().style.width],
-    [false, 'max(50%, calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
+    [false, 'max(calc(50% + var(--bobine-take-height, 60px) + 4px), calc(80% - var(--bobine-take-height, 60px) / 2))', 'var(--bobine-take-height, 60px)'],
   );
+  // (0.6.910) After the last take the button that adds one stands first (a square of that side): the mark starts after
+  // it, it was drawn over it for a pointer near it.
   lane.onpointermove({ clientX: 600, target: lane });
-  assert.equal(shade().style.left, 'max(50%, calc(60% - var(--bobine-take-height, 60px) / 2))');
+  assert.equal(shade().style.left, 'max(calc(50% + var(--bobine-take-height, 60px) + 4px), calc(60% - var(--bobine-take-height, 60px) / 2))');
   lane.onpointerleave();
   assert.equal(shade().hidden, true);
   // A click lays it there (0.6.169, his words of 21/11: « Je ne veux plus de double click pour ajouter une
@@ -1627,7 +1633,9 @@ test('a photo laid above a video cuts it there: its end is greyed until the new 
   assert.deepEqual(f.popLabels(), ['Retirer l’image de début', 'Retirer, et rendre sa fin à la vidéo']);
   f.button('Retirer l’image de début').onclick();
   f.ui.seek(4);
-  assert.deepEqual([blank.hidden, picture.hidden, caption.textContent], [false, true, 'À créer']);
+  // (0.6.910, Léo le 14/12 : « ce texte, il devrait être au milieu ») Without a picture, « À créer » is in the middle of
+  // the empty screen, above its format; over a picture (just above) it stays at its top left.
+  assert.deepEqual([blank.hidden, picture.hidden, caption.textContent, blank.children[0].textContent], [false, true, '', 'À créer']);
   // (0.6.149) Without its photo it is a clip of its own, from its text: it does not go on from the video.
   f.write(0, 'Il plonge.');
   if (f.ui.state().chosen !== f.todos()[0].id) f.plans()[1].onclick();
@@ -4702,14 +4710,15 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
   // « Prise n », the icon of its kind (no length any more).
   const f = await setup().open();
   const [head] = find(f.get('montage-takes')[0], 'bobine-panel-head');
-  // (0.6.896) The search in the head itself: its loupe, and its field that opens in place, towards the left.
+  // (0.6.896) The search in the head itself: its loupe, and its field that opens in place, towards the left. (0.6.910,
+  // « il faut que la loupe, elle soit à droite pour qu'elle bouge pas ») The loupe after its field.
   const [search, ...others] = find(head, 'bobine-panel-tools')[0].children;
   assert.deepEqual(
-    [search.className, search.dataset.open, search.children.map(part => part.className), search.children[1].tabIndex],
-    ['montage-search', 'false', ['bobine-panel-tool montage-seek', 'montage-search-words'], -1],
+    [search.className, search.dataset.open, search.children.map(part => part.className), search.children[0].tabIndex],
+    ['montage-search', 'false', ['montage-search-words', 'bobine-panel-tool montage-seek'], -1],
   );
   assert.deepEqual(
-    [search.children[0], ...others].map(tool => [tool.attributes['aria-label'], tool.title, tool.children[0].className]),
+    [search.children[1], ...others].map(tool => [tool.attributes['aria-label'], tool.title, tool.children[0].className]),
     [
       ['Chercher une prise', 'Chercher une prise', 'icon-search'],
       ['En liste', 'En liste', 'icon-grid'],

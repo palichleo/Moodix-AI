@@ -18706,7 +18706,9 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   color: var(--ink);
 }
 /* (0.6.896, Léo le 13/12) « Chercher une prise » : dans la tête, sa loupe, et son champ qui s'ouvre vers la gauche
-   entre la loupe et « En grille ou en liste », en un cinquième de seconde. Elle ne pousse plus les prises. */
+   en un cinquième de seconde. Elle ne pousse plus les prises. (0.6.910, Léo le 14/12 : « il faut que la loupe, elle
+   soit à droite pour qu'elle bouge pas ») La loupe après son champ : elle ne bouge plus, le champ s'ouvre à sa
+   gauche (elle partait à l'autre bout du champ). */
 #bobine-view .montage-search {
   flex: 0 1 30px;
   min-width: 30px;
@@ -18736,7 +18738,10 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   min-width: 0;
   height: 30px;
   min-height: 0;
-  padding: 0 8px 0 0;
+  /* (Its words 10 px from its left edge, by a retrait: a padding would keep 10 px of the box when it is closed, and
+     push the loupe out of it.) */
+  padding: 0;
+  text-indent: 10px;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -19340,7 +19345,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   height: 14px;
 }
 .bobine-zoom-button:enabled:hover,
-.bobine-zoom-button:focus-visible {
+.bobine-zoom-button:focus-visible:not([data-handed]) {
   background: rgba(238, 232, 222, 0.08);
   color: var(--ink);
 }
@@ -19375,7 +19380,11 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   pointer-events: none;
 }
 .bobine-ghost-plus {
-  font: 300 18px/1 var(--font-ui);
+  display: grid;
+}
+.bobine-ghost-plus svg {
+  width: 13px;
+  height: 13px;
 }
 /* (0.6.893) Tirée : son tour plein, tout blanc, quelle que soit la salle. */
 .bobine-ghost[data-drawn='true'] {
@@ -19971,13 +19980,20 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   color: var(--text-3);
 }
 #bobine-view .bobine-zoom-button:enabled:hover,
-#bobine-view .bobine-zoom-button:focus-visible {
+#bobine-view .bobine-zoom-button:focus-visible:not([data-handed]) {
   color: var(--ink);
 }
-/* (Zoomée, la colonne reste à gauche, pleine : les prises passent dessous.) */
+/* (0.6.910, Léo le 14/12 : le « + » du zoom cerné de blanc une fois cliqué) Ce que la souris a pressé et que la bobine
+   a redessiné garde le clavier sans son cerne (montage.mjs, refocus) ; la première touche le lui rend. */
+#atelier [data-handed]:focus-visible {
+  outline: none;
+}
+/* (Zoomée, la colonne reste à gauche, pleine : les prises passent dessous.) (0.6.910, Léo le 14/12 : « le style, il
+   est différent ») Pleine du fond de la salle, et de la teinte de sa piste pour « Vidéo » : ce qu'on voit quand elle
+   n'est pas zoomée (elle passait sur deux gris d'avant Scope, #131312 et #181817). */
 #bobine-view .bobine-reel[data-zoomed='true'] :is(.montage-track-name, .bobine-zoom) {
   margin-left: 0;
-  background: #131312;
+  background: var(--scope-ground);
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track-name {
   padding-left: 16px;
@@ -19986,7 +20002,7 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   padding-left: 9px;
 }
 #bobine-view .bobine-reel[data-zoomed='true'] .montage-track[data-track='plans'] > .montage-track-name {
-  background: #181817;
+  background: linear-gradient(rgba(238, 232, 222, 0.022), rgba(238, 232, 222, 0.022)), var(--scope-ground);
 }
 #bobine-view .montage-lane {
   height: auto;
@@ -20448,6 +20464,18 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 #bobine-view .montage-grip {
   z-index: 4;
 }
+/* (0.6.910, Léo le 14/12 : « la petite barre pour étirer, elle va pas jusqu'au bout… il y a une toute petite zone où
+   ça étire pas, ça déplace ») Une prise à créer a un bord de 1 px, que sa poignée ne couvrait pas : là, on déplaçait
+   la prise. Sa poignée va jusqu'au bord (la prise laisse dessiner 1 px au-delà de son intérieur). */
+#bobine-view .montage-piece.is-todo:not(.is-making) {
+  overflow: clip;
+  overflow-clip-margin: 1px;
+}
+#bobine-view .montage-piece.is-todo > .montage-grip.is-end {
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
+}
 #bobine-view .montage-piece[aria-pressed='true'] > .montage-grip {
   width: 5px;
   background: var(--accent);
@@ -20739,6 +20767,23 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   letter-spacing: 0.12em;
   /* (0.6.771) On one line: in 9:16 (LTX 2.5 opens at 288 × 512 since 0.6.767) it went on two. */
   white-space: nowrap;
+  /* (0.6.910) Its ink at the middle: the space after its last letter is given before its first one too. */
+  text-indent: 0.12em;
+}
+/* (0.6.910, Léo le 14/12 : « même couleur, même police que le format et la résolution… au milieu… sans fond… en plus
+   gros, et en dessous format résolution ») « À créer » (ou « Prise introuvable ») sur l'écran vide de la bobine :
+   au-dessus du format, dans ses lettres, plus grand. */
+#bobine-view .montage-blank-word {
+  margin: 4px 0 2px;
+  color: var(--text-4);
+  font: 400 18px/1 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#bobine-view .montage-blank-word:empty {
+  display: none;
 }
 /* ------------------------------------------------------------------ (0.6.256) Agrandir, Interpoler: their page */
 /* Lot 4 (captures A04, A05, B08, B09): the prompt greyed (it needs none, why under the pointer), the take in its
@@ -24122,25 +24167,31 @@ body[data-view='studio'][data-chat='open'] #atelier {
   min-height: 100px;
   overflow: hidden;
 }
-/* Le lien d'une prise de la bobine réglée à gauche : « ↳ Suite de la 86 » et sa croix. */
+/* Le lien d'une prise de la bobine réglée à gauche : « ↳ Suite de la 86 » et sa croix. (0.6.910, Léo le 14/12 :
+   « c'est pas responsive ») Jamais plus large que le panneau : ses mots passent à la ligne, sa croix reste (sur une
+   ligne, « ↳ Image de fin · après la prise à créer » sortait du panneau, sa croix avec). */
 #atelier #studio-view .studio-reel-link {
   display: inline-flex;
-  align-items: center;
-  height: 28px;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
   background: rgba(238, 232, 222, 0.06);
 }
 #atelier #studio-view .studio-reel-link-go {
-  height: 28px;
-  padding: 0 4px 0 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
   border: 0;
   background: none;
   color: var(--ink);
-  font: 500 12px/1 var(--font-mono);
-  white-space: nowrap;
+  font: 500 12px/1.35 var(--font-mono);
+  text-align: left;
 }
 #atelier #studio-view .studio-reel-link-free {
+  flex: none;
   width: 22px;
-  height: 28px;
+  min-height: 28px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -28591,10 +28642,6 @@ body:not([data-view='studio']) #top .bobine-fil {
     inset 0 1px 0 var(--scope-dash-lit),
     inset 0 -1px 0 var(--scope-dash-lit);
   pointer-events: none;
-}
-#atelier .bobine-add-plan {
-  border: 0;
-  background: var(--scope-key);
 }
 /* Le trait Début → Fin : ivoire, uni (0.6.885 : son dégradé d'avant et le code qui en réglait la taille sont retirés) ;
    la durée posée dessus, sans pastille. */
