@@ -21,7 +21,7 @@ export function setupSettingsGuard({ dialog, close = () => dialog.close() }) {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || !dialog.open) return;
     const within = event.target?.closest?.('dialog[open]');
     // Another window open over them (the history to delete, an update): the key is its own.
-    const others = () => [...(page?.querySelectorAll?.('dialog[open]') ?? [])].some(other => other !== dialog);
+    const others = () => [...(page?.querySelectorAll?.('dialog:modal') ?? [])].some(other => other !== dialog);
     if (within ? within !== dialog : others()) return;
     event.preventDefault();
     requestClose();

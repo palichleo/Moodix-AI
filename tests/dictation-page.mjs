@@ -28,8 +28,9 @@ const GIB = 1024 ** 3;
 // ------------------------------------------------------------------ a page made here
 /** `#id`, `.class`, `tag[attribute]`, and the descendants of each other: all the dictation asks for. */
 function one(element, part) {
-  const [, tag = '', id = '', classes = '', attribute = ''] =
-    part.match(/^([a-z]*)(?:#([\w-]+))?((?:\.[\w-]+)*)(?:\[([\w-]+)\])?$/) ?? [];
+  // (0.6.911) `:modal`: a dialog opened by showModal (the page asks for the windows over it, not the window of a take).
+  const [, tag = '', id = '', classes = '', attribute = '', modal = ''] =
+    part.match(/^([a-z]*)(?:#([\w-]+))?((?:\.[\w-]+)*)(?:\[([\w-]+)\])?(:modal)?$/) ?? [];
   return (
     (!tag || element.localName === tag) &&
     (!id || element.id === id) &&
@@ -37,7 +38,8 @@ function one(element, part) {
       .split('.')
       .filter(Boolean)
       .every(name => element.classList.contains(name)) &&
-    (!attribute || attribute in element.attributes || element[attribute] === true)
+    (!attribute || attribute in element.attributes || element[attribute] === true) &&
+    (!modal || element.modal === true)
   );
 }
 class Element {

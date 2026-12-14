@@ -2809,52 +2809,6 @@ dialog,
   }
 }
 
-/* Model start/stop: in the capsule of the top bar, before the settings. */
-
-.engine-button.is-off {
-  color: var(--success);
-}
-.engine-button.is-running {
-  color: var(--danger);
-}
-.engine-button.is-paused,
-.engine-button.is-paused:disabled {
-  color: var(--warning);
-  opacity: 1;
-  cursor: default;
-}
-.engine-button.is-busy svg {
-  animation: engine-busy 1.2s ease-in-out infinite;
-}
-@keyframes engine-busy {
-  50% {
-    opacity: 0.45;
-  }
-}
-.engine-button.is-off:hover:enabled {
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  border-color: color-mix(in srgb, var(--success) 40%, transparent);
-}
-.engine-button.is-running:hover:enabled {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-}
-.engine-button:disabled:not(.is-paused) {
-  opacity: 0.45;
-}
-.engine-button:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
-
-/* An update ready to install: a dot on the settings button (installed from the settings' first tab). */
-
-@media (prefers-reduced-motion: reduce) {
-  .engine-button.is-busy svg {
-    animation: none;
-  }
-}
-
 /* Project deletion: the bin replaces the pencil; rename by double click or right click. */
 #project-delete-dialog {
   position: fixed;
@@ -5355,7 +5309,7 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   --move-time: 0.55s;
   --move-ease: ease;
 }
-html[data-switch] body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel,
+html[data-switch] body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel,
 html[data-switch] body:is([data-view='studio'], [data-view='library']):not([data-chat='open']) #agent-open {
   view-transition-name: chat;
 }
@@ -6082,18 +6036,6 @@ body {
   position: relative;
   box-sizing: border-box;
   overflow: hidden;
-}
-
-/* The model starting: the dot of ⏻ in the top bar breathes (#top .engine-button, part 4). */
-
-@keyframes mdx-engine-wait {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.4;
-  }
 }
 
 /* The library (Bibliothèque, 0.5.123): a page of its own in the window, its title in the title
@@ -6838,7 +6780,7 @@ body :where(.room):has(~ dialog[open]) .room-grain {
 /* ------------------------------------------------------------------ the top bar (1b) */
 /* Plus de barre latérale ni de fenêtre (reference-maquettes.md) : la barre du haut, identique
    partout, puis la page. À gauche l'Éclipse et « Moodix » en Gloock, au milieu Chat · Studio ·
-   Pellicule, à droite la capsule du modèle (interrupteur, point d'état, nom) et la roue. */
+   Pellicule, à droite Moodix AI et la roue (0.6.911 : plus la capsule du modèle). */
 body {
   flex-direction: column;
 }
@@ -6938,19 +6880,20 @@ html[data-fenetre='cadre']::after {
 }
 /* (0.6.601) Le démarrage dans la fenêtre de Moodix : la scène de son écran de démarrage est posée dans la page
    (desktop/dist/scene.js, `data-scene` sur <html>), et chaque morceau de l'accueil y entre quand il est prêt
-   (`data-pret`, app.js) et que la scène le montre (`data-montre`) : la barre, la capsule et le fil quand il reste
+   (`data-pret`, app.js) et que la scène le montre (`data-montre`) : la barre, la capsule (0.6.911 : la part droite de
+   la barre, Moodix AI et les Paramètres) et le fil quand il reste
    environ 1,3 s prévues ; la saisie 0,22 s après le départ de l'Éclipse (elle est dessous), puis les récentes. En
    0,5 s, de 8 px plus bas. La page du premier lancement vient comme la saisie. Dans un navigateur, sans scène, rien
    n'attend. */
-html[data-scene] :is(.top-places, .top-capsule, #thread, .composer-region, #resume, #first-launch) {
+html[data-scene] :is(.top-places, .top-side, #thread, .composer-region, #resume, #first-launch) {
   transition:
     opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
     translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 html[data-scene]:not([data-pret~='barre']) .top-places,
 html[data-scene]:not([data-montre~='barre']) .top-places,
-html[data-scene]:not([data-pret~='capsule']) .top-capsule,
-html[data-scene]:not([data-montre~='capsule']) .top-capsule,
+html[data-scene]:not([data-pret~='capsule']) .top-side,
+html[data-scene]:not([data-montre~='capsule']) .top-side,
 html[data-scene]:not([data-pret~='fil']) #thread,
 html[data-scene]:not([data-montre~='fil']) #thread,
 html[data-scene]:not([data-pret~='saisie']) .composer-region,
@@ -6967,7 +6910,7 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  html[data-scene] :is(.top-places, .top-capsule, #thread, .composer-region, #resume, #first-launch) {
+  html[data-scene] :is(.top-places, .top-side, #thread, .composer-region, #resume, #first-launch) {
     translate: none;
   }
 }
@@ -6985,7 +6928,9 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   color: var(--text-2);
   font: 400 15px/1 var(--font-ui);
   cursor: pointer;
-  transition: color 0.2s ease;
+  transition:
+    color 0.2s ease,
+    opacity 0.24s ease;
 }
 .top-place:hover:enabled {
   color: var(--text-1);
@@ -7006,7 +6951,9 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   width: 64px;
   height: 1.5px;
   background: var(--text-1);
-  transition: transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 0.24s ease;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -7014,20 +6961,9 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
     transition: none;
   }
 }
-/* (0.6.595, maquette « Accueil · grande icône ») 36 px de haut, coins de 8 : marche / arrêt, le nom, un filet, les
-   Paramètres. */
-.top-capsule {
-  justify-self: end;
-  display: flex;
-  align-items: center;
-  gap: 0;
-  box-sizing: border-box;
-  height: 36px;
-  padding: 0 4px;
-  background: rgba(12, 11, 14, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-}
-#top .engine-button,
+/* (0.6.911, Léo le 14/12) La roue des Paramètres, seule à droite de Moodix AI : la capsule du modèle (marche / arrêt,
+   son point, son nom) est partie de la barre. Le modèle démarre seul ; Paramètres › Application le démarre et
+   l'arrête. */
 #top .top-settings {
   position: relative;
   display: grid;
@@ -7042,55 +6978,16 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   box-shadow: none;
   color: var(--text-2);
   cursor: pointer;
+  transition: opacity 0.24s ease;
 }
-#top .engine-button svg,
 #top .top-settings svg {
   width: 16px;
   height: 16px;
   animation: none;
 }
-#top .engine-button:hover:enabled,
 #top .top-settings:hover:enabled {
   background: rgba(238, 232, 222, 0.07);
   color: var(--text-1);
-}
-/* Le point d'état, en haut à droite de l'interrupteur : gris arrêté, orange en chargement ou mis de
-   côté pendant une génération, vert prêt. */
-#top .engine-button::after {
-  content: '';
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
-  background: var(--grey-3, #7a808b);
-  box-shadow: none;
-}
-#top .engine-button.is-running::after {
-  background: #78c08f;
-}
-#top .engine-button.is-running.is-busy::after {
-  animation: mdx-engine-wait 1.6s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  #top .engine-button.is-running.is-busy::after {
-    animation: none;
-  }
-}
-.top-engine-name {
-  max-width: 180px;
-  overflow: hidden;
-  padding: 0 8px 0 4px;
-  color: var(--text-1);
-  font: 500 14px/1.2 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.top-capsule-rule {
-  width: 1px;
-  height: 16px;
-  margin: 0 2px;
-  background: rgba(238, 232, 222, 0.1);
 }
 /* Un rond d'accent de 7 px sur la roue quand une mise à jour est disponible. */
 #top .top-settings.has-update::after {
@@ -7398,19 +7295,23 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   background: rgba(var(--room-glass, 22, 20, 28), 0.5);
 }
 
-/* ------------------------------------------------------------------ mise au point (1b) */
-/* Derrière une fenêtre, la page se floute un peu et recule au lieu de s'assombrir (8 px, 55 %,
-   0,985). Une image figée, faite une fois : le grain est arrêté tant qu'une fenêtre est ouverte. */
+/* ------------------------------------------------------------------ derrière une fenêtre (1b, 0.6.911) */
+/* Derrière une fenêtre (les Paramètres, une question), la page et la barre s'éteignent : 28 %, sans flou ni recul (un
+   flou ou une échelle déplaceraient aussi ce que la barre lui emprunte : projet / conversation) ; le grain s'arrête
+   (.room-grain). La petite fenêtre du chat aussi, ouverte sur la page. Derrière une prise ouverte (0.6.911, app.js,
+   takeOpened), la page seule : la barre reste, éteinte à 30 % sauf Moodix AI (plus bas, « une prise ouverte »). */
 :root:not([data-theme='light']) :is(#top, .workspace) {
-  transition:
-    filter 0.24s ease,
-    opacity 0.24s ease,
-    transform 0.24s ease;
+  transition: opacity 0.24s ease;
 }
-:root:not([data-theme='light']) body :is(#top, .workspace):has(~ dialog:modal) {
-  filter: blur(8px);
-  opacity: 0.55;
-  transform: scale(0.985);
+body :is(#top, .workspace):has(~ dialog:modal),
+body[data-take] .workspace,
+body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
+  opacity: 0.28;
+}
+/* Rien de la page ne passe au-dessus de la fenêtre d'une prise, dès sa première image (avant que l'opacité en cours ne
+   fasse une couche) : la travée des créations, le vol d'une prise, la notice. */
+body[data-take] .workspace {
+  isolation: isolate;
 }
 :root:not([data-theme='light']) dialog::backdrop {
   background: transparent;
@@ -7441,10 +7342,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
   .top-place {
     padding: 0 9px;
     font-size: 14px;
-  }
-  .top-engine-name,
-  .top-capsule-rule {
-    display: none;
   }
 }
 @media (max-width: 520px) {
@@ -8122,12 +8019,7 @@ body:not([data-view='chat']) .resume {
 /* ------------------------------------------------------------------ the dark glass of the Chat (0.6.640) */
 /* (0.6.640) Les surfaces du Chat en verre sombre (claude_design/chat-contraste-plan.md) : la lumière passe encore à
    travers, assombrie, et chaque surface se détache comme une vitre teintée posée dessus. La lumière ne change pas.
-   Seulement dans la page Chat (la petite fenêtre du Studio et des Archives garde son fond) et hors du mode Jour.
-   La pastille du moteur est dans la barre du haut, la même partout : elle le prend sur toutes les pages. */
-:root:not([data-theme='light']) .top-capsule {
-  background: var(--chat-glass);
-  box-shadow: var(--chat-glass-line);
-}
+   Seulement dans la page Chat (la petite fenêtre du Studio et des Archives garde son fond) et hors du mode Jour. */
 /* La saisie : son filet de 1 px est le liseré (à 17 % quand on écrit, comme avant). */
 :root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer {
   border-color: rgba(238, 232, 222, 0.1);
@@ -11119,12 +11011,16 @@ body:not([data-view='library']) #library-thread {
 /* La fenêtre d'un média (claude_design, canvas « Moodix — la fenêtre d'un média ») : une scène de 720 × 720 et un
    panneau de 360 × 720, opaques, de la même matière, 20 px entre eux ; ‹ › dans deux colonnes de 64 px qui font toute
    la hauteur. Rien ne bouge d'une prise à l'autre. Le tout (1 240 × 720) est réduit dans les mêmes proportions quand la
-   page est plus petite (--media-scale, media-window.mjs). Derrière, la page en mise au point ; pas de bouton fermer. */
+   page est plus petite (--media-scale, media-window.mjs). Pas de bouton fermer.
+   (0.6.911, « voir une prise », étape 1) Sous la barre de Moodix, qui reste à sa place, et plus modale : la barre et
+   ce qui en descend (la bulle de la dictée) restent au-dessus d'elle (z-index de la barre : 8), la page dessous (elle
+   fait une couche à part tant qu'une prise est ouverte), la petite fenêtre du chat et les bulles au-dessus. */
 #original-dialog {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 7;
+  inset: var(--scope-bar) 0 0;
+  width: auto;
+  height: auto;
   max-width: none;
   max-height: none;
   margin: 0;
@@ -11136,13 +11032,10 @@ body:not([data-view='library']) #library-thread {
   color: #eee8de;
   font-family: var(--font-ui);
 }
-#original-dialog::backdrop {
-  background: transparent;
-}
 #original-dialog:focus {
   outline: none;
 }
-#original-dialog :focus-visible:where(:not(#chat-panel *)) {
+#original-dialog :focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
@@ -14656,14 +14549,9 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 :root {
   --alert: #e7b76a;
 }
-/* The dot of the capsule: green ready, amber that pulses while it loads, amber still when paused. */
-#top .engine-button.is-running.is-busy::after,
-#top .engine-button.is-paused::after {
-  background: var(--alert);
-}
 
 /* 50 · (0.6.591) The first launch, a page of its own (first-launch.mjs; claude_design/premier-lancement, maquettes
-   « Premier lancement »): neither the places, nor the capsule of the model, nor the settings until « Commencer ».
+   « Premier lancement »): nothing of the bar until « Commencer ».
    Titles in Jost 30 px 500 (no Gloock), 600 px of content in one panel a screen, its lines parted by rules (never a
    box in a box), buttons 40 px high without an arrow: the main one of glass, « Commencer » alone full (the accent). */
 body[data-setup='open'] :is(#top, .workspace) {
@@ -24597,12 +24485,10 @@ body[data-view='studio'][data-chat='open'] #atelier {
 .conv-edge {
   display: none;
 }
-/* (0.6.841) Ouverte, elle est tenue à côté de la page (par le body : la page s'efface et revient du Studio aux
-   Archives, elle ne bouge pas) ; par la fenêtre d'un média tant que les deux sont ouvertes (app.js, hostChat) : la
-   même fenêtre, au même endroit, nette et utilisable au-dessus de la visionneuse. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] > #chat-panel#chat-panel,
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
-  :is(.workspace, #original-dialog) > #chat-panel#chat-panel {
+/* (0.6.841) Ouverte, elle est tenue à côté de la page, par le body (app.js, hostChat) : la page s'efface et revient
+   du Studio aux Archives, elle ne bouge pas ; (0.6.911) au-dessus de la fenêtre d'une prise, nette et utilisable, de
+   même. Dans le Chat, seulement au-dessus d'une prise ouverte (`data-take`). */
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] > #chat-panel#chat-panel {
   position: fixed;
   z-index: 66;
   inset: auto;
@@ -24621,12 +24507,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open']
   translate: none;
   transition: none;
 }
-/* (0.6.841) Derrière une autre fenêtre (les Paramètres, une question), elle recule avec la page, comme avant. */
-:root:not([data-theme='light']) body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
-  filter: blur(8px);
-  opacity: 0.55;
-}
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] .chat-scrim {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] .chat-scrim {
   display: none;
 }
 html body[data-view='studio'][data-chat='open'] #atelier,
@@ -24635,7 +24516,7 @@ html body[data-view='studio'][data-chat='open'] #studio-view {
   opacity: 1;
   transform: none;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel > .conv-head:not([hidden]) {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel > .conv-head:not([hidden]) {
   flex: none;
   display: flex;
   align-items: center;
@@ -24679,7 +24560,7 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   background: rgba(238, 232, 222, 0.07);
   color: var(--ink);
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel > .conv-edge {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel > .conv-edge {
   position: absolute;
   z-index: 2;
   display: block;
@@ -24739,27 +24620,27 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 #chat-panel.is-moving {
   user-select: none;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .chat-area {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .chat-area {
   display: block;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 10px 14px 6px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
   display: block;
   flex: none;
   padding: 6px 10px 10px;
 }
 /* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni jauge, ni accueil. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel :is(#welcome,
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel :is(#welcome,
   .tool-separator, #context-meter, #compose-state, #prompt-example) {
   display: none;
 }
 /* (0.6.842, Léo le 05/12 : « très minimaliste ») The model in the small window: the pill of the bar of the Chat (the
    same one: its menu, its choice kept the same way), reduced to the name of the model, cut by « … » (whole in its
    bubble, with its reflection). No level, no ground until the pointer comes. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #model-choice {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #model-choice {
   max-width: 132px;
   height: 26px;
   margin-left: 2px;
@@ -24769,25 +24650,25 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   color: var(--grey-2, #8b8891);
   font-size: 12px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   #model-choice:is(:hover:enabled, [aria-expanded='true']) {
   background: rgba(238, 232, 222, 0.07);
   color: #d6d2cc;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   #model-choice .model-choice-effort {
   display: none;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   #model-choice .model-choice-chevron {
   width: 9px;
   height: 9px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   #model-choice.is-off {
   color: var(--grey-3, #615e67);
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
   min-height: 0;
   margin: 0;
   padding: 10px 10px 8px 14px;
@@ -24801,10 +24682,10 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 .compris {
   display: none;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .compris {
   display: block;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   .generation-grid:has(> .compris) > .generation-card.is-receipt:not(.has-take) {
   display: none;
 }
@@ -25099,7 +24980,7 @@ button.compris-take.is-choice:focus-visible {
 /* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton).
    (0.6.811) Dans le Chat aussi ; l'image est un élément (.conv-look), avec sa bulle. */
 #chat-form #dictate.has-look,
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
   display: inline-flex;
   align-items: center;
   width: auto;
@@ -25115,17 +24996,24 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   align-items: center;
   min-width: 0;
 }
-/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; jamais dans le Chat. */
-body:not([data-view='studio'], [data-view='library']) .top-agent,
+/* (0.6.810, Léo le 05/12) Dans les Archives aussi, à la même place que dans le Studio ; dans le Chat, seulement
+   au-dessus d'une prise ouverte (0.6.911). */
+body:not([data-view='studio'], [data-view='library'], [data-take]) .top-agent,
 .top-agent:empty {
   display: none;
+}
+/* (0.6.911, « voir une prise », étape 1) Une prise ouverte : la barre reste, tout y est éteint à 30 % et inactif
+   (app.js, takeOpened) sauf Moodix AI. Le fil (projet, conversation, bobine, annuler, rétablir), les lieux, la roue ;
+   en même temps que la page s'éteint dessous. */
+body[data-take] :is(#top-fil, .top-place, #top-line, #settings-open) {
+  opacity: 0.3;
 }
 /* Sous un « Compris » fini : une coche et ce qui a été fait (« 9 prises créées »), sans cadre ; en ambre, ce qui n'a
    pas pu l'être. Seulement dans la petite fenêtre : la page Chat garde le reçu du film. */
 .compris-done {
   display: none;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-done {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .compris-done {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -25144,44 +25032,44 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
 .compris-done.is-failed {
   color: var(--warning);
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   .generation-grid:has(> .compris) > .film-receipt {
   display: none;
 }
 /* (0.6.712, planches ConvPastille, ConvEtapes, Invites) La saisie de la petite fenêtre : 14 px, une ligne de 22 px
    au repos, « + », la dictée et l'envoi de 30 à 32 px, posée sous un filet ; vos messages en bulle de 14 px, le coin
    en bas à droite plus serré. La page Chat ne change pas. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
   padding: 10px 12px 12px;
   border-top: 1px solid rgba(238, 232, 222, 0.07);
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
   padding: 10px 8px 8px 12px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #prompt {
   min-height: 22px;
   padding: 0;
   font-size: 14px;
   line-height: 22px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-tools {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-tools {
   margin-top: 6px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   :is(#attach, #send) {
   width: 30px;
   min-width: 30px;
   height: 30px;
   min-height: 0;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #dictate {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #dictate {
   box-sizing: border-box;
   min-width: 32px;
   height: 32px;
   min-height: 0;
   border: 1px solid rgba(238, 232, 222, 0.1);
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.user .message-body {
   max-width: 86%;
   padding: 9px 12px;
@@ -25197,29 +25085,29 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
    chevauche, rien n'est coupé sans bulle ni défilement dans son bloc. Elle est son propre repère (cqw, cqh) : sous
    420 px de large, les marges du fil et de la saisie se resserrent peu à peu, sans saut (24 et 20 px à 420, 4 et 0 à
    320) ; ce qui ne tient plus sur sa ligne passe à la suivante. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel {
   container: conv / size;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages {
   padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);
 }
 /* (La saisie au milieu de la fenêtre : la page Chat la décale de la moitié de sa barre de défilement, 4 px ici.) */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .composer-region {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
   width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));
   transform: none;
 }
 /* (« + » seul à gauche : la dictée, l'image regardée et l'envoi gardent leur place à 320 px ; ils sortaient.) */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #chat-form
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form
   .composer-tools {
   --bar-left: 40px;
 }
 /* Une longue saisie laisse la conversation visible : au plus un quart de la hauteur de la fenêtre, en lignes
    entières (trois à 300 px, six à l'ouverture, huit au plus). */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #prompt {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #prompt {
   max-height: round(down, min(180px, 25cqh), 22px);
 }
 /* « MOODIX · RÉFLEXION · 2:12 » : la réflexion passe à la ligne plutôt que sous la durée du tour, gardée à droite. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.assistant .message-header {
   flex-wrap: wrap;
   gap: 0 10px;
@@ -25227,17 +25115,17 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
   min-height: 24px;
   padding-left: 32px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.assistant .message-header > .message-avatar {
   margin-left: -32px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.assistant:has(> .message-note.is-time):not(:has(> .generation-grid[data-takes][data-time]))
   .message-header {
   padding-right: 52px;
 }
 /* (Le point un peu plus serré : à l'ouverture, les plus longues durées tiennent sur la ligne, 12:34 et 12:34.) */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .reasoning-dot {
   margin: 0 9px 0 0;
 }
@@ -25250,23 +25138,23 @@ html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #cha
     display: none;
   }
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
   :is(.compris-words, .compris-question, .compris-done, .compris-take-words, .message-note) {
   overflow-wrap: anywhere;
 }
 /* Les mots d'un reçu passent à la ligne plutôt que d'être coupés sans bulle (« Objet 3D · TRELLIS » l'était). */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel #messages
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .generation-card.is-receipt :is(.card-title, .card-meta) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 /* Le pied d'un « Compris » : « Lancer directement » sur sa ligne (il se pliait en deux), les boutons dessous. */
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-foot {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .compris-foot {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px 10px;
 }
-html body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel#chat-panel .compris-auto {
+html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .compris-auto {
   white-space: nowrap;
 }
 @container conv (width < 440px) {
@@ -28242,16 +28130,6 @@ body *:not(.room, .room *) {
   backdrop-filter: none !important;
 }
 
-/* Derrière une fenêtre (les Paramètres, un média, une question), la page s'éteint : elle ne se floute plus et ne
-   recule plus. (Un flou ou une échelle sur la page déplacerait
-   aussi ce que la barre lui emprunte : projet / conversation.) */
-:root body :is(#top, .workspace):has(~ dialog:modal),
-:root body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
-  filter: none !important;
-  transform: none !important;
-  opacity: 0.28 !important;
-}
-
 /* Moodix AI ouvert sur le Studio : sa fenêtre est opaque, le Studio reste tel quel derrière elle. (Éteint, l'écran
    noir laissait passer la lumière de la salle.) */
 :root body[data-view='studio'][data-chat='open'] :is(#studio-view, #atelier) {
@@ -28360,7 +28238,7 @@ body *:not(.room, .room *) {
   background: var(--room-menu);
 }
 /* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. */
-body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-panel {
+body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel {
   background: color-mix(in srgb, var(--room-menu) 94%, transparent);
 }
 
@@ -28393,22 +28271,16 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
   justify-self: end;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
   max-width: 100%;
+  margin-right: 6px;
 }
 #top #top-agent {
   flex: 0 1 auto;
 }
-#top .top-capsule {
+#top .top-settings {
   flex: none;
-  margin: 0;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-#top .top-capsule-rule {
-  opacity: 0;
 }
 
 /* Projet / conversation (ou bobine), annuler et rétablir : la première part de la barre, après la marque (dans la
@@ -28424,6 +28296,7 @@ body:is([data-view='studio'], [data-view='library'])[data-chat='open'] #chat-pan
   min-width: 0;
   max-width: 100%;
   height: var(--scope-bar);
+  transition: opacity 0.24s ease;
 }
 /* Projet / conversation, à la hauteur de la barre, qui se serrent quand la place manque. (0.6.896, Léo le 13/12) Rien
    ne sort jamais de sa part de la barre : le nom de la conversation se coupe d'abord (« … »), puis celui de la bobine,

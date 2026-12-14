@@ -232,7 +232,8 @@ const pageReady = new Promise(resolve => {
   tokenKnown = resolve;
 });
 // (0.6.601) The pieces of the home, in their order (piecesReady); and the first screens read (firstScreens), which
-// « Studio » clicked before them waits for, to open whole (clickStudio).
+// « Studio » clicked before them waits for, to open whole (clickStudio). (0.6.911) « capsule », the word of the scene of
+// the window (desktop/dist/scene.js), is the right part of the bar now: Moodix AI and the settings.
 const PIECES = ['barre', 'capsule', 'fil', 'saisie', 'recentes'];
 let screensRead;
 const screensDone = new Promise(resolve => {
@@ -1462,47 +1463,12 @@ function updateControls() {
     state.generationSettingsWorking ||
     !state.connected;
   $('restart-app').disabled = $('shutdown-app').disabled;
-  $('settings-stop').hidden = !running;
+  // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: « Démarrer » / « Arrêter » of
+  // Paramètres › Application › Ordinateur et moteurs, and a message sent starts it (model-ready.mjs).
+  $('settings-stop').textContent = running ? 'Arrêter' : 'Démarrer';
   // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
   if ($('settings').open) showEngines();
   engineControls({ running });
-  $('toggle-engine').disabled =
-    state.generationSettingsWorking ||
-    toolBusy ||
-    state.generating ||
-    state.operation ||
-    s.state === 'stopping' ||
-    !state.connected;
-  // Green play when stopped, red stop while it runs; during a generation the model is set
-  // aside to free the GPU: a stop square in amber, reloaded by itself afterwards.
-  const paused = toolBusy && !running,
-    engineLabel = paused
-      ? held
-        ? 'Modèle en pause : la carte graphique est encore prise'
-        : 'Modèle en pause pendant la génération · il redémarre ensuite'
-      : s.state === 'loading'
-        ? 'Le modèle se charge…'
-        : running
-        ? `Arrêter le modèle · ${text}`
-        : s.remote || state.config.modelPath
-          ? 'Démarrer le modèle'
-          : 'Aucun LLM enregistré · ouvrir les paramètres';
-  $('toggle-engine').className =
-    'engine-button ' +
-    (paused ? 'is-paused' : running ? (s.state === 'ready' ? 'is-running' : 'is-running is-busy') : 'is-off');
-  $('toggle-engine').setAttribute('aria-label', engineLabel);
-  $('toggle-engine').title = engineLabel;
-  // One icon whatever the state (⏻): the dot beside it says it (moodix.css, engine-button::after).
-  $('toggle-engine').replaceChildren(icon('power'));
-  // The capsule of the top bar names the model beside its switch (0.6.0). (0.6.595) Its name alone: the badge
-  // « Distant » went (amber is for the alerts); where the messages go is said in the bubble of the name.
-  const model = s.remote ? { name: s.remote.name } : (state.models || []).find(item => item.modelPath === state.config.modelPath);
-  const goesTo = s.remote?.kind === 'chatgpt' ? 'OpenAI (ChatGPT)' : s.remote?.host;
-  if (s.remote?.leaves) $('engine-name').dataset.tip = `Modèle de chat distant : vos messages partent chez ${goesTo}.`;
-  else delete $('engine-name').dataset.tip;
-  $('engine-name').textContent =
-    model?.name ||
-    (state.config.modelPath ? state.config.modelPath.split(/[\\/]/).pop().replace(/\.gguf$/i, '') : 'Aucun LLM');
   // A work goes on in another conversation than the one shown (0.6.81): this one is read and written
   // in, its message waits for the end of that one (greyed, the reason said), and nothing of it is
   // stopped or declined from here. (0.6.474) A generation this page did not begin (another tab, before a reload)
@@ -1562,7 +1528,7 @@ function updateControls() {
   // The model loading under a message sent: « EN ATTENTE » and « Annuler », in words (51).
   $('cancel').classList.toggle('is-word', Boolean(state.waitingForModel));
   // (0.6.591) The first launch, a page of its own (first-launch.mjs): no model of chat yet, or a first launch under
-  // way at an earlier launch; kept until « Commencer ». Neither the places nor the capsule meanwhile (moodix.css).
+  // way at an earlier launch; kept until « Commencer ». Nothing of the bar meanwhile (moodix.css).
   // (0.6.601) Decided once, at the start of the page, and kept until « Commencer »: a model removed later in the
   // settings is no first launch (it showed over them). A remote model chosen (remote-llm-ui.mjs) needs neither engine
   // nor file.
@@ -2113,7 +2079,14 @@ function engineControls({ running }) {
               : state.operation || state.generationSettingsWorking
                 ? 'Une autre opération est en cours. Attendez un instant.'
                 : '';
-  greyed($('settings-stop'), work);
+  // (0.6.911) « Démarrer » too, the model stopped: nothing to start without a LLM registered.
+  greyed(
+    $('settings-stop'),
+    work ||
+      (!running && !s.remote && !(state.config.enginePath && state.config.modelPath)
+        ? 'Aucun LLM enregistré : ajoutez-en un dans Moodix AI.'
+        : ''),
+  );
   // (« Arrêter le LLM », in the page of a LLM of Moodix AI: the same button, the same reasons.)
   greyed($('llm-stop'), work);
   // The engine of a LLM that runs does not change under it (the server refuses it): stopped first.
@@ -3271,11 +3244,13 @@ async function restartApplication({ confirmed = false } = {}) {
   }
 }
 
+/**
+ * « Démarrer » / « Arrêter » of Paramètres › Application › Ordinateur et moteurs (greyed without a LLM to start:
+ * engineControls); `stopOnly`: « Arrêter le LLM » of the page of a LLM.
+ */
 async function toggleEngine(stopOnly = false) {
   if (state.operation) return;
   const running = ['loading', 'ready', 'stopping'].includes(state.status.state);
-  if (!running && !stopOnly && !state.status?.remote && (!state.config.enginePath || !state.config.modelPath))
-    return openSettings();
   state.operation = true;
   updateControls();
   try {
@@ -7469,9 +7444,8 @@ $('restart-app').onclick = restartApplication;
 $('settings-close').onclick = () => requestSettingsClose();
 // (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
 $('settings-form').onsubmit = event => event.preventDefault();
-$('toggle-engine').onclick = () => toggleEngine();
 // (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
-$('settings-stop').onclick = () => (isGreyed($('settings-stop')) ? undefined : toggleEngine(true));
+$('settings-stop').onclick = () => (isGreyed($('settings-stop')) ? undefined : toggleEngine());
 $('memory-free').onclick = () => freeMemory();
 // « Vérifier l'environnement » (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
 // its line says it in one word, its bubble in full.
@@ -7820,7 +7794,9 @@ function showChat() {
  * in the middle of the window, on its last lines. Resolves once the page shows it.
  */
 function openChat() {
-  if (!['studio', 'library'].includes(state.view) || document.body.dataset.chat === 'open') return Promise.resolve();
+  // (0.6.911) In the Chat too, over a take open there (takeOpened).
+  const over = ['studio', 'library'].includes(state.view) || mediaDialog.open;
+  if (!over || document.body.dataset.chat === 'open') return Promise.resolve();
   return switchView('open', () => {
     unsendChat();
     document.body.dataset.chat = 'open';
@@ -8011,14 +7987,12 @@ async function newConversation(projectId = state.projectId || 'inbox') {
   }
 }
 document.addEventListener('keydown', event => {
-  // The chat opened over the Studio folds back into its bar.
-  if (
-    event.key === 'Escape' &&
-    document.body.dataset.chat === 'open' &&
-    !event.defaultPrevented &&
-    !document.querySelector('dialog[open]')
-  )
+  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+  // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
+  if (document.body.dataset.chat === 'open' && (!mediaDialog.open || $('chat-panel').contains(event.target)))
     void closeChat({ refocus: true });
+  // (0.6.911) A take open, the focus beside its window (Moodix AI in the bar): it closes, as from the window itself.
+  else if (mediaDialog.open) assetsUI.closeWindow();
 });
 // Images need the vision projector (checked when they are added); videos go to the library.
 $('attach').onclick = () => $('image-input').click();
@@ -8143,7 +8117,8 @@ function sayPill() {
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
-  if (state.view === 'chat') return;
+  // (0.6.911) In the Chat, only over a take open there (takeOpened).
+  if (state.view === 'chat' && !$('original-dialog').open) return;
   placeCorner();
   pill.show(
     pillView({
@@ -8408,27 +8383,20 @@ $('conv-to-chat').onclick = () => {
 $('conv-fold').onclick = () => void closeChat({ refocus: true });
 /**
  * (0.6.841, Léo le 05/12) The small window follows everywhere: from the Studio to the Archives, and over the window
- * of a media. That window is a modal dialog: the page behind it is out of focus and takes no press, the small window
- * with it. While both are open, the small window is held by the dialog itself (the same node, moved: its place, its
- * size, its lines and what is being written stay; `moveBefore` keeps its scroll and its focus too), and goes back
- * beside the page as the dialog closes, into the page as it folds. Heard by the attribute `open` of the dialog, in
- * the same turn: no picture is ever drawn without it.
+ * of a take. Open, it is held by the body, beside the page (the same node, moved: its place, its size, its lines and
+ * what is being written stay; `moveBefore` keeps its scroll and its focus too): from the Studio to the Archives the
+ * page fades and comes back (switchView), the window stays as it is. It goes back into the page as it folds.
+ * (0.6.911) Over the window of a take as over the page: that window is no longer a modal dialog (takeOpened, below).
  */
 const mediaDialog = $('original-dialog'),
   chatHome = $('chat-panel').parentNode;
-// Where its lines were scrolled to: a dialog that closes forgets it (it is drawn no more) before the window is back.
-let chatTop = 0;
-$('chat-area').addEventListener('scroll', () => (chatTop = $('chat-area').scrollTop), { passive: true });
 function hostChat() {
   const panel = $('chat-panel'),
-    open = document.body.dataset.chat === 'open',
-    // Open, it is held by the body, beside the page: from the Studio to the Archives the page fades and comes back
-    // (switchView), the window stays as it is.
-    host = !open ? chatHome : mediaDialog.open ? mediaDialog : document.body;
+    host = document.body.dataset.chat === 'open' ? document.body : chatHome;
   if (panel.parentNode === host) return;
   const before = host === chatHome ? $('chat-scrim') : null,
     area = $('chat-area'),
-    top = panel.parentNode === mediaDialog ? chatTop : area.scrollTop,
+    top = area.scrollTop,
     held = panel.contains(document.activeElement) ? document.activeElement : null;
   let moved = false;
   if (typeof host.moveBefore === 'function') {
@@ -8443,11 +8411,27 @@ function hostChat() {
   if (area.scrollTop !== top) area.scrollTop = top;
   if (held && document.activeElement !== held) held.focus?.({ preventScroll: true });
 }
+/**
+ * (0.6.911, « voir une prise », étape 1) A take open: its window under the bar, the page behind it and the bar dimmed
+ * and out of reach (inert, moodix.css `body[data-take]`), but Moodix AI at the top right, its small window over the
+ * take. From the Chat too, where Moodix AI is not otherwise: the conversation of the page is that small window while
+ * the take is open, and goes back into the page as it closes. Heard by the attribute `open` of the window, in the same
+ * turn: no picture is ever drawn without it.
+ */
+function takeOpened() {
+  const open = mediaDialog.open;
+  if (open) document.body.dataset.take = 'open';
+  else delete document.body.dataset.take;
+  for (const part of [document.querySelector('.workspace'), $('top-fil'), document.querySelector('.top-places'), $('settings-open')])
+    part.inert = open;
+  if (!open && state.view === 'chat') void closeChat();
+}
 if (typeof MutationObserver === 'function') {
   new MutationObserver(() => {
-    hostChat();
-    // (What is looked at is on the screen while its window shows it, and no longer once it closes.)
-    sayLook();
+    takeOpened();
+    // (What is looked at is on the screen while its window shows it, and no longer once it closes; from the Chat,
+    // Moodix AI itself comes and goes with it.)
+    sayPill();
   }).observe(mediaDialog, { attributes: true, attributeFilter: ['open'] });
   // (The Chat made the page, the small window folded by any way: back in the page.)
   new MutationObserver(hostChat).observe(document.body, { attributes: true, attributeFilter: ['data-chat'] });
@@ -8708,7 +8692,7 @@ try {
   // The room and the watermark kept (Paramètres › Interface), on the page from the start.
   interfaceUI.load(initial.preferences?.room, initial.preferences?.watermark);
   state.saveHistory = initial.preferences?.saveHistory === true;
-  // (0.6.601) The bar and the capsule are known now (the server's answer): shown at once in the window of Moodix,
+  // (0.6.601) The bar and its right part are known now (the server's answer): shown at once in the window of Moodix,
   // where the pieces of the home come as they are ready (piecesReady). The first launch is shown alone, whole.
   performance.mark?.('moodix:bootstrap');
   updateControls();

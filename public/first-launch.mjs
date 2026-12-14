@@ -1,7 +1,7 @@
 /**
  * (0.6.591) The first launch, a page of its own (claude_design/premier-lancement/NOTE.md, maquettes « Premier
  * lancement »; decisions of 2/12). In place of the card of 0.6.562 over the message box: the whole window, without
- * the places (Chat, Studio, Bobine, Archives), the capsule of the model or the settings, until « Commencer ».
+ * the places (Chat, Studio, Bobine, Archives), Moodix AI or the settings, until « Commencer ».
  * Its steps, said at the top of each screen: Modèle → Dossier → Installation → Salle → Prêt.
  * 1. « Choisissez votre modèle »: « Sur cet ordinateur » (a GGUF file, its projector of vision if wanted) or « En
  *    ligne » (ChatGPT, Claude, OpenRouter, « Autre service (adresse) »), with the flows of Paramètres › Moodix AI

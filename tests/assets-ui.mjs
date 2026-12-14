@@ -90,7 +90,7 @@ class Element {
   pause() {}
   load() {}
   click() {}
-  showModal() {
+  show() {
     this.open = true;
   }
   close() {
@@ -1529,16 +1529,19 @@ test('(0.6.613) looking closer: an image at 100 %, moved, whole again; a clip pi
   assert.deepEqual([image.style['--zoom-x'], stopped], ['-672.0px', 1]);
   for (let n = 0; n < 20; n++) key('ArrowLeft');
   assert.equal(image.style['--zoom-x'], '0.0px');
-  // Échap: the whole image again, the window still open (its closing held back once).
+  // Échap: the whole image again, the window still open; the image whole, Échap closes the window (0.6.911: the
+  // window itself, no longer a modal dialog that the browser closes).
   let held = 0;
-  const escape = () => dialog.listeners.cancel.forEach(fn => fn({ preventDefault: () => held++ }));
+  const escape = () =>
+    dialog.listeners.keydown.forEach(fn => fn({ key: 'Escape', target: frame, preventDefault: () => held++ }));
   escape();
   assert.deepEqual(
     [held, frame.marks.has('is-zoomed'), dialog.open, image.style['--zoom-x']],
     [1, false, true, undefined],
   );
   escape();
-  assert.equal(held, 1, 'the image whole, Échap closes the window as before');
+  assert.deepEqual([held, dialog.open], [2, false]);
+  await ui.viewOutput(native('big'), 0, new Blob(['x'], { type: 'image/png' }));
   // Near its corner: that corner kept under the pointer; double-clicked again, whole.
   dblclick(120, 70);
   assert.deepEqual([image.style['--zoom-x'], image.style['--zoom-y']], ['-47.4px', '-47.4px']);

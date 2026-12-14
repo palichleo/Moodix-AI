@@ -1017,7 +1017,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     const order =
       document?.body?.dataset?.chat === 'open' ? ['chat', ...ORDER.filter(where => where !== 'chat')] : ORDER;
     for (const where of order) if (target && fieldOf(where) === target) return where;
-    const open = document?.querySelector?.('dialog[open]');
+    // (0.6.911) A modal one: the window of a take is not, the page under it is inert (app.js, takeOpened).
+    const open = document?.querySelector?.('dialog:modal');
     for (const where of order) {
       const field = fieldOf(where);
       // (0.6.455) Nor a box made inert (the Studio while Moodix AI sets it).
@@ -1034,7 +1035,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
   function escapable(mine) {
     // (0.6.602) Never the atelier's dictation: Échap closes what one looks at while it listens; its bin lets it go.
     if (mine.where === ATELIER) return false;
-    const open = document?.querySelector?.('dialog[open]');
+    const open = document?.querySelector?.('dialog:modal');
     if (open && !open.contains(mine.strip ?? mine.field)) return false;
     return mine.phase === 'starting' || Boolean(mine.strip?.isConnected && mine.strip.getClientRects?.().length);
   }

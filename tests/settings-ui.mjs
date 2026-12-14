@@ -681,7 +681,11 @@ test('a generation settings operation locks the model fields and the engine star
   await ui.open();
   assert.equal(typeof ui.workflowOptions.onSettingsBusyChange, 'function');
   ui.workflowOptions.onSettingsBusyChange(true);
-  for (const id of ['config-fields', 'toggle-engine']) assert.equal(ui.$(id).disabled, true, id);
+  assert.equal(ui.$('config-fields').disabled, true);
+  assert.deepEqual(
+    [ui.$('settings-stop').getAttribute('aria-disabled'), ui.$('settings-stop').dataset.tip],
+    ['true', 'Une autre opération est en cours. Attendez un instant.'],
+  );
   // An update is never held by the page: the server refuses while busy, and the page asks again.
   assert.equal(ui.$('settings-update-install').disabled, false);
   // (« Détecter » looks for a folder: its field is written when it is over.)
@@ -994,24 +998,6 @@ test('opening settings rescans folders; the page of one fills both paths, choosi
   await ui.open();
   assert.equal(scans, 2);
 });
-test('the start/stop button: green play when stopped, red stop while running, amber stop during a generation', async () => {
-  const ui = await settingsUI();
-  const button = ui.$('toggle-engine');
-  ui.state.status = { state: 'stopped', logs: [] };
-  ui.updateControls();
-  assert.match(button.className, /is-off/);
-  assert.match(button.title, /Démarrer/);
-  ui.state.status = { state: 'ready', logs: [] };
-  ui.updateControls();
-  assert.match(button.className, /is-running/);
-  assert.doesNotMatch(button.className, /is-busy/);
-  assert.match(button.title, /Arrêter/);
-  ui.state.status = { state: 'stopped', logs: [], toolJob: { state: 'generating' } };
-  ui.updateControls();
-  assert.match(button.className, /is-paused/);
-  assert.match(button.title, /pause/);
-});
-
 test('LLM dropdown initially selects the current model and details remain collapsed', async () => {
   const profile = { id: 'active', name: 'Active name', modelPath: 'saved.gguf', projectorPath: '' },
     other = { id: 'other', name: 'Other', modelPath: 'other.gguf', projectorPath: '' };
@@ -1687,7 +1673,7 @@ test('(0.6.871) the bin lists the takes deleted alone beside the conversations, 
   assert.deepEqual(titles(), ['Un phare']);
 });
 
-test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed in « Ordinateur et moteurs » says why', async () => {
+test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Démarrer » once stopped; a button greyed in « Ordinateur et moteurs » says why', async () => {
   // (Léo, 05/12, on 0.6.780: « Arrêter » and « Localiser le mien » greyed without a word. The whole group was locked
   // as soon as the LLM ran: « Arrêter », which shows only then, could never be pressed.)
   const ui = await settingsUI();
@@ -1698,14 +1684,22 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed i
       ui.updateControls();
     };
   ui.$('engine-locate').dataset.tip = 'Utiliser votre propre llama-server';
-  // Stopped: « Localiser le mien » and « Libérer la mémoire » in reach; « Arrêter » is not shown.
+  // Stopped: « Localiser le mien » and « Libérer la mémoire » in reach; (0.6.911) « Démarrer » in the place of
+  // « Arrêter », the model being no longer started from the bar.
   status();
-  assert.equal(ui.$('settings-stop').hidden, true);
+  assert.equal(ui.$('settings-stop').textContent, 'Démarrer');
+  assert.deepEqual(off('settings-stop'), ['false', '']);
   assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
   assert.deepEqual(off('memory-free'), ['false', '']);
-  // The LLM runs: « Arrêter » shows and can be pressed; « Localiser le mien » says what it waits for.
+  // Without a LLM registered, nothing to start: said in its bubble.
+  const { modelPath } = ui.state.config;
+  ui.state.config.modelPath = '';
+  status();
+  assert.deepEqual(off('settings-stop'), ['true', 'Aucun LLM enregistré : ajoutez-en un dans Moodix AI.']);
+  ui.state.config.modelPath = modelPath;
+  // The LLM runs: « Arrêter » can be pressed; « Localiser le mien » says what it waits for.
   status({ state: 'ready' });
-  assert.equal(ui.$('settings-stop').hidden, false);
+  assert.equal(ui.$('settings-stop').textContent, 'Arrêter');
   assert.deepEqual(off('settings-stop'), ['false', '']);
   assert.deepEqual(off('engine-locate'), [
     'true',
@@ -1739,7 +1733,7 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed i
   status();
   assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
   assert.deepEqual(off('memory-free'), ['false', '']);
-  // Greyed, « Arrêter » does nothing; in reach, it stops the LLM.
+  // Greyed, « Arrêter » does nothing; in reach, it stops the LLM; « Démarrer » starts it.
   status({ state: 'ready', toolJob: { id: 'creation' } });
   const before = ui.calls.length;
   await ui.$('settings-stop').onclick();
@@ -1747,6 +1741,9 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs; a button greyed i
   status({ state: 'ready' });
   await ui.$('settings-stop').onclick();
   assert.equal(ui.calls.slice(before)[0]?.route, 'stop');
+  status();
+  await ui.$('settings-stop').onclick();
+  assert.ok(ui.calls.slice(before).some(call => call.route === 'start'));
 });
 
 test('(0.6.802) « Libérer la mémoire » asks the server once and writes nothing; greyed, it asks nothing; refused, it is said', async () => {

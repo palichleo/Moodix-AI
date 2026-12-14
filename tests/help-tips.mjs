@@ -211,14 +211,14 @@ test('(0.6.454) data-tip-lines: a bubble of several lines, each with its look; i
 test('the top bar: its icons say their name in the bubble, under them', () => {
   const { body } = page();
   const top = new Element('header', { id: 'top' });
-  const engine = new Element('button', { className: 'engine-button', attributes: { title: 'Démarrer le modèle' }, box: { left: 1248, top: 21, right: 1278, bottom: 51 } });
-  top.append(engine);
+  const settings = new Element('button', { className: 'top-settings', attributes: { title: 'Paramètres' }, box: { left: 1248, top: 21, right: 1278, bottom: 51 } });
+  top.append(settings);
   body.append(top);
   setupHelpTips(body);
   const bubble = body.children.find(child => child.className === 'help-bubble');
-  body.fire('focusin', { target: engine });
+  body.fire('focusin', { target: settings });
   assert.equal(bubble.hidden, false);
-  assert.equal(bubble.textContent, 'Démarrer le modèle');
+  assert.equal(bubble.textContent, 'Paramètres');
   assert.equal(bubble.style.top, '59px', 'no room above it: under it, 8 px below');
 });
 

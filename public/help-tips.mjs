@@ -203,6 +203,9 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
       const seen = seenNow();
       hide();
       if (!seen) return;
+      // (0.6.911) In a window that is not modal (the window of a take, opened under the bar), Échap is the window's, as
+      // when it was a modal one, which the browser closed whatever the bubble: the bubble goes with it.
+      if (event.target?.closest?.('dialog:not(:modal)')) return;
       // (0.6.547, D5) Taken by the bubble: what listens after it and waits for a free Échap (the settings) lets this
       // one go.
       event.preventDefault();

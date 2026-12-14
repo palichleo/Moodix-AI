@@ -117,7 +117,7 @@ export function setupSettingsPages({ root, onChange = () => {}, onGo = () => {} 
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     if (dialog && !dialog.open) return;
     // Another window over the settings (a question, the history to delete): the key is its own.
-    const over = [...(root.ownerDocument?.querySelectorAll?.('dialog[open]') ?? [])].some(other => other !== dialog);
+    const over = [...(root.ownerDocument?.querySelectorAll?.('dialog:modal') ?? [])].some(other => other !== dialog);
     // (0.6.771) The editor of a model is beside the form, not in it (index.html): looked for in the whole dialog.
     // Looked for in the form, it was never found, and Échap took the page under the editor back to its tab.
     if (over || (dialog ?? root).querySelector?.('#workflow-editor:not([hidden])')) return;

@@ -10,7 +10,11 @@
  * conversation, as stories, the newest at the left; at the foot, the bar of its actions. The panel: where it was made
  * and « PRISE n », its prompt folded at seven lines, its essential, what it was made from, « Plus de détails », and
  * at its foot Télécharger. ‹ › and the arrows of the keyboard go through the takes of its conversation, then to the
- * conversation beside it. Échap or a click beside it closes it; the page behind stays in « mise au point ».
+ * conversation beside it. Échap or a click beside it closes it.
+ *
+ * (0.6.911, « voir une prise », étape 1) It opens under the bar of Moodix and is no longer a modal dialog: a modal one
+ * made everything else inert, the Moodix AI of the bar too. The page and the rest of the bar are made inert and dimmed
+ * by app.js (takeOpened) while it is open.
  *
  * (0.6.612) The bar of its actions (planches Image, Vidéo, Animer): each its icon and its name, its phrase under the
  * pointer, Refaire at the right; Animer and Refaire are made from the window itself, which stays open: the button
@@ -300,7 +304,6 @@ export function setupMediaWindow({
     loose = new Map(),
     detailsOpen = false,
     promptOpen = false,
-    openedAt = 0,
     // (0.6.612) The buttons of the bar of the actions of the take shown: { id, button, mark, record, index, media }.
     actionButtons = [],
     // (0.6.612) What Animer or Refaire makes from this window until its take is made, kept when the window closes:
@@ -314,10 +317,10 @@ export function setupMediaWindow({
     zoom = null;
   const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-frame') });
   // ------------------------------------------------------------------ its size
-  /** The window made smaller in the same proportions when the page is smaller (plan § 2). */
+  /** The window made smaller in the same proportions when the page is smaller (plan § 2), under the bar (0.6.911). */
   function scale() {
-    const width = globalThis.innerWidth || WINDOW.width + 32,
-      height = globalThis.innerHeight || WINDOW.height + 32;
+    const width = dialog.clientWidth || WINDOW.width + 32,
+      height = dialog.clientHeight || WINDOW.height + 32;
     $('media-box')?.style?.setProperty?.('--media-scale', windowScale(width, height).toFixed(4));
   }
   globalThis.addEventListener?.('resize', () => {
@@ -350,17 +353,6 @@ export function setupMediaWindow({
     bars = null;
     given = givenRing = null;
     $('media-bars-row')?.replaceChildren();
-  }
-  // Its window opening: the page behind it blurs for 0.24 s (moodix.css, « mise au point »). Its original is put in
-  // after it; at once with fewer animations, in the light theme, or in a page that does not lay out.
-  const OPENING = 240;
-  function opened() {
-    const calm =
-      !globalThis.matchMedia ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      document.documentElement?.dataset?.theme === 'light';
-    const left = calm ? 0 : openedAt + OPENING - performance.now();
-    return left > 0 ? new Promise(resolve => setTimeout(resolve, left)) : Promise.resolve();
   }
   // ------------------------------------------------------------------ the data of its conversation and its project
   /** The project of a take: as its listing says, else where the page says it was made. */
@@ -576,15 +568,20 @@ export function setupMediaWindow({
     if (castOn) cast?.close();
   });
   dialog.addEventListener('keydown', event => {
+    // (0.6.911) Échap closes it (no longer a modal dialog: the browser does not), or with the image at 100 %, makes it
+    // whole again. The focus in the bar above it (Moodix AI): app.js.
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
+      event.preventDefault();
+      return void (zoom ? unzoom() : dialog.close());
+    }
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
     if (event.key === ' ' && event.target === dialog && shown?.media === 'audio') {
       event.preventDefault();
       return void playSound();
     }
-    // (0.6.841) Nor from the small window of the conversation, held here while both are open (app.js, hostChat).
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
-      own = event.target?.closest?.('.media-wave, .object-viewer, #chat-panel');
+      own = event.target?.closest?.('.media-wave, .object-viewer');
     if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
     // (0.6.613) A clip one picture at a time: « , » back, « . » forward.
     if ((event.key === ',' || event.key === '.') && stepFrame(event.key === ',' ? -1 : 1))
@@ -978,8 +975,8 @@ export function setupMediaWindow({
     shown = { record, index, key: entry.key, media };
     onShown(record, index);
     if (!dialog.open) {
-      dialog.showModal();
-      openedAt = globalThis.performance?.now?.() ?? 0;
+      // (0.6.911) Not modal: under the bar of Moodix, whose Moodix AI stays in reach (app.js, takeOpened).
+      dialog.show();
       scale();
       // The take itself in hand, not its player: ‹ › and the arrows go to the next one.
       dialog.focus?.();
@@ -1147,7 +1144,6 @@ export function setupMediaWindow({
       // Its size and its kind now known: « PNG · 1,4 Mo ».
       lines(record, index, { ...known, bytes: kept.blob.size, type: kept.blob.type });
       const picture = await kept.decoded;
-      await opened();
       if (version !== viewVersion || !dialog.open) return;
       const img = $('original-image'),
         sized = (width, height) => {
@@ -1695,24 +1691,13 @@ export function setupMediaWindow({
       },
       { passive: false },
     );
+    // (Échap with the image at 100 %: the whole image back, the window stays; the keys of the window, below.)
     frame.addEventListener?.('keydown', event => {
-      if (!zoom) return;
-      const by = { ArrowLeft: [48, 0], ArrowRight: [-48, 0], ArrowUp: [0, 48], ArrowDown: [0, -48] }[event.key];
-      if (by) {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        panBy(...by);
-      } else if (event.key === 'Escape') {
-        event.preventDefault?.();
-        event.stopPropagation?.();
-        unzoom();
-      }
-    });
-    // Échap with the image at 100 %, the focus elsewhere in the window: the whole image back, the window stays.
-    dialog.addEventListener?.('cancel', event => {
-      if (!zoom) return;
+      const by = zoom && { ArrowLeft: [48, 0], ArrowRight: [-48, 0], ArrowUp: [0, 48], ArrowDown: [0, -48] }[event.key];
+      if (!by) return;
       event.preventDefault?.();
-      unzoom();
+      event.stopPropagation?.();
+      panBy(...by);
     });
     globalThis.addEventListener?.('resize', () => unzoom());
   }

@@ -1611,7 +1611,7 @@ try {
         const ready = (document.documentElement.dataset.pret || '').split(' ');
         return ['barre', 'capsule', 'fil', 'saisie'].every(piece => ready.includes(piece)) &&
           document.title.includes(' · utilisable') && performance.getEntriesByName('moodix:utilisable').length === 1 &&
-          ${shown('.top-places')} && ${shown('.top-capsule')} && ${shown('#thread')} && ${shown('.composer-region')};
+          ${shown('.top-places')} && ${shown('#settings-open')} && ${shown('#thread')} && ${shown('.composer-region')};
       })()`),
       { within: 8000 },
     );
@@ -4141,8 +4141,9 @@ try {
       });
     })()`;
     /** What is wrong in the places read by `geometry` for a page of `width` × `height` (plan § 2). */
+    // (0.6.911) The window under the bar of 52 px, which stays: its room is the page without the bar.
     const misplaced = (read, width, height) => {
-      const scale = Math.max(0.6, Math.min(1, (width - 32) / 1240, (height - 32) / 720)),
+      const scale = Math.max(0.6, Math.min(1, (width - 32) / 1240, (height - 52 - 32) / 720)),
         near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
         wanted = [];
       if (!read.scene || !read.panel) return ['pas de fenêtre'];
@@ -4168,8 +4169,8 @@ try {
         wanted.push('« Refaire » n’est pas contre le bord droit');
       const boxes = { scène: read.scene, panneau: read.panel, '‹': read.prev, '›': read.next };
       for (const [name, box] of Object.entries(boxes))
-        if (box.left < -0.5 || box.top < -0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
-          wanted.push(name + ' sort de la page');
+        if (box.left < -0.5 || box.top < 52 - 0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
+          wanted.push(name + ' sort de la page ou passe sous la barre');
       if (read.page) wanted.push('la page défile');
       return wanted;
     };
@@ -4579,7 +4580,8 @@ try {
           return wanted.length === 0;
         },
       );
-    // The keys reach every control of the window, the focus kept in it.
+    // The keys reach every control of the window, the focus kept in it; (0.6.911) and Moodix AI, the one thing of the
+    // bar in reach while a take is open, never the page behind.
     await run('Fenêtre d’une prise : Tab atteint tout', async () => {
       await js(`document.getElementById('original-dialog').focus()`);
       return true;
@@ -4591,7 +4593,7 @@ try {
         const where = JSON.parse(await js(`JSON.stringify((() => {
           const element = document.activeElement;
           // (The browser itself, past the last control, is not out of the window: the page has no focus then.)
-          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog')),
+          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog, #top-agent')),
             name: element?.id || (element?.className?.baseVal ?? element?.className ?? '').split(' ')[0] };
         })())`));
         if (!where.inside) outside = true;
@@ -4599,9 +4601,9 @@ try {
       }
       const wanted = [];
       for (const name of ['media-bars-take', 'media-action', 'media-more-toggle', 'media-download', 'media-favorite',
-        'media-like', 'media-dislike', 'media-prev'])
+        'media-like', 'media-dislike', 'media-prev', 'agent-open'])
         if (!seen.has(name)) wanted.push('Tab n’atteint pas ' + name);
-      if (outside) wanted.push('le focus sort de la fenêtre');
+      if (outside) wanted.push('le focus sort de la fenêtre et de Moodix AI');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
     });
@@ -6010,7 +6012,6 @@ try {
     for (const what of wrong) problems.push([step, 'état', what]);
     return wrong.length === 0;
   };
-  const CAPSULE_GLASS = ['La pastille du moteur', '.top-capsule', ['bare', 'flat']];
   async function chatGlass() {
     const box = ['La saisie', '#chat-form.composer', ['write', 'flat', 'edgeless']];
     await run(
@@ -6019,7 +6020,6 @@ try {
       () =>
         inRooms([
           box,
-          CAPSULE_GLASS,
           ['La bulle', '#messages .message.user .message-body', ['key', 'flat', 'edgeless']],
           ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
           ['« Space » du fil', '#thread .thread-project', ['grey']],
@@ -6060,7 +6060,6 @@ try {
           : [];
         return inRooms([
           box,
-          CAPSULE_GLASS,
           ['Une conversation récente', '#resume-list .resume-item', ['field', 'flat', 'edgeless']],
           ['L’heure d’une récente', '#resume-list .resume-date', ['grey']],
           ...icon,
@@ -6086,13 +6085,15 @@ try {
         mic = pill?.parentElement.querySelector('.conv-dictate');
       if (!pill || !mic || !pill.getClientRects().length) return { wrong: 'pas de pastille' };
       const box = element => element.getBoundingClientRect(), a = box(pill), b = box(mic),
-        places = box(document.querySelector('.top-places')), capsule = box(document.querySelector('.top-capsule')),
+        places = box(document.querySelector('.top-places')), settings = box(document.getElementById('settings-open')),
         // (0.6.896) Its word (« Envoyer ») is always in it, hidden at rest: the picture looked at is found by its name.
         icon = box(mic.firstElementChild), look = mic.querySelector('.conv-look') ? box(mic.querySelector('.conv-look')) : null,
         middle = r => r.top + r.height / 2, centre = r => r.left + r.width / 2,
         style = getComputedStyle(pill), micStyle = getComputedStyle(mic);
       let wrong = '';
-      // (0.6.875, « Scope ») At the right of the three places, before the model: all that is of Moodix AI in one place.
+      // (0.6.875, « Scope ») At the right of the three places, before the settings: all that is of Moodix AI in one
+      // place. (0.6.911, maquette « voir une prise ») The model no longer between them: the settings 14 px after it,
+      // 20 px from the edge of the window.
       // (0.6.892) The three places of the same width, the one of the middle in the middle of the window (it sat 12 px
       // at its left: the group was centred, not « Studio »); Moodix AI is one key with an outline, its name written.
       const tabs = [...document.querySelectorAll('.top-place')].map(box), key = pill.parentElement;
@@ -6104,10 +6105,11 @@ try {
         wrong = 'la pastille ne dit pas « Moodix AI »';
       else if (getComputedStyle(key).boxShadow === 'none' || Math.abs(box(key).left - a.left) > 0.5 || Math.abs(box(key).right - b.right) > 0.5)
         wrong = 'la conversation et la dictée ne sont pas une seule touche à filet';
-      else if (a.left < places.right || Math.abs(b.left - a.right) > 0.5 || b.right > capsule.left + 0.5)
-        wrong = 'la pastille n’est pas à droite des lieux, avant le modèle';
-      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(capsule)) > 1)
-        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, à côté du modèle';
+      else if (a.left < places.right || Math.abs(b.left - a.right) > 0.5 || Math.abs(settings.left - b.right - 14) > 0.5)
+        wrong = 'la pastille n’est pas à droite des lieux, à 14 px des Paramètres';
+      else if (Math.abs(innerWidth - settings.right - 20) > 0.5) wrong = 'la roue n’est pas à 20 px du bord';
+      else if (Math.abs(middle(a) - middle(places)) > 1 || Math.abs(middle(a) - middle(settings)) > 1)
+        wrong = 'la pastille n’est pas dans la rangée de Chat · Studio · Archives, à côté des Paramètres';
       else if (document.querySelector('#bobine-fil .bobine-ask, #bobine-fil .bobine-write'))
         wrong = 'le champ de l’arrangeur est encore dans le fil';
       else if (Math.round(a.height) !== 32 || Math.round(b.height) !== 32) wrong = 'la pastille ou la dictée ne fait pas 32 px';
@@ -6273,7 +6275,7 @@ try {
           return wrong;
         })()`);
         for (const what of said) problems.push([step, 'état', what]);
-        return said.length === 0 && (await inRooms([CAPSULE_GLASS]));
+        return said.length === 0;
       },
     );
     // (0.6.842, Léo le 05/12) The model is chosen in the small window too, by the pill and the menu of the Chat (the
@@ -6332,12 +6334,16 @@ try {
     // (0.6.841, Léo le 05/12) A take of the Prises clicked opens in the window of a media, as in the Archives, and
     // counts as looked at there (« Et l’image n ? », its picture in colours beside the microphone of the input). The
     // small window stays over it, where it was, of the same size, and takes what is written; the window of the media
-    // closed, it is still there, the take under its veil (« Vous regardiez… »).
+    // closed, it is still there, the take under its veil (« Vous regardiez… »). (0.6.911, « voir une prise », étape 1)
+    // The window under the bar, which stays: all of it dimmed to 30 % and out of reach, but Moodix AI, at its place.
     const IMAGE_TILE = `[...document.querySelectorAll('#bobine-view .montage-take')].find(item =>
       /, image$/.test(item.querySelector('.library-pick')?.getAttribute('aria-label') || ''))`,
       CONV_BOX = `JSON.stringify((box => [box.left, box.top, box.width, box.height].map(Math.round))(
-        document.getElementById('chat-panel').getBoundingClientRect()))`;
-    let convBox = '';
+        document.getElementById('chat-panel').getBoundingClientRect()))`,
+      PILL_BOX = CONV_BOX.replace("'chat-panel'", "'agent-open'"),
+      BAR = `['top-fil', 'settings-open'].map(id => document.getElementById(id)).concat(document.querySelector('.top-places'))`;
+    let convBox = '',
+      pillBox = '';
     await run(
       'Conversation : une prise cliquée s’ouvre en grand, la petite fenêtre reste par-dessus, à sa place (0.6.841)',
       async () => {
@@ -6345,6 +6351,7 @@ try {
         await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
         await until(() => js(`document.getElementById('atelier').dataset.screen === 'reel'`), 3000);
         convBox = await js(CONV_BOX);
+        pillBox = await js(PILL_BOX);
         return js(`(() => {
           const pick = ${IMAGE_TILE}?.querySelector('.library-pick');
           pick?.click();
@@ -6359,8 +6366,16 @@ try {
         wrong.push(...(await js(`(() => {
           const wrong = [], panel = document.getElementById('chat-panel'), prompt = document.getElementById('prompt'),
             box = prompt.getBoundingClientRect(), frame = document.querySelector('#chat-form #dictate > .conv-look');
-          if (panel.parentNode.id !== 'original-dialog') wrong.push('la petite fenêtre est restée derrière le média');
+          if (panel.parentNode !== document.body) wrong.push('la petite fenêtre n’est plus tenue par la page');
           if (${CONV_BOX} !== ${JSON.stringify(convBox)}) wrong.push('la petite fenêtre a bougé : ' + ${CONV_BOX});
+          const pill = document.getElementById('agent-open'), at = pill.getBoundingClientRect(),
+            take = document.getElementById('original-dialog').getBoundingClientRect();
+          if (${PILL_BOX} !== ${JSON.stringify(pillBox)}) wrong.push('Moodix AI a bougé : ' + ${PILL_BOX});
+          if (pill.closest('[inert]') || document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('#agent-open') !== pill)
+            wrong.push('Moodix AI n’est pas dans la main');
+          if (${BAR}.some(part => !part.inert)) wrong.push('la barre reste active');
+          if (Math.abs(take.top - document.getElementById('top').getBoundingClientRect().bottom) > 0.5)
+            wrong.push('la fenêtre de la prise n’est pas sous la barre : ' + take.top);
           if (document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) !== prompt)
             wrong.push('sa saisie est recouverte');
           prompt.focus();
@@ -6373,10 +6388,15 @@ try {
             wrong.push('le clic a aussi mis la prise à l’écran du Studio');
           return wrong;
         })()`)));
+        // (Dimmed once the 0.24 s of its fading are over.)
+        if (!(await until(() => js(`[...document.querySelectorAll('#top-fil, .top-place, #settings-open')].every(part =>
+          getComputedStyle(part).opacity === '0.3') && getComputedStyle(document.getElementById('top-agent')).opacity === '1'`), 1500)))
+          wrong.push('la barre n’est pas éteinte à 30 %, ou Moodix AI l’est');
         await js(`document.getElementById('original-dialog').close()`);
         const back = await until(() => js(`document.getElementById('chat-panel').parentNode === document.body &&
-          document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before')`), 2000);
-        if (!back) wrong.push('le média fermé : la fenêtre n’est pas revenue, ou la prise n’est pas sous son voile');
+          document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before') &&
+          !${BAR}.some(part => part.inert)`), 2000);
+        if (!back) wrong.push('le média fermé : la fenêtre n’est pas revenue, la barre n’est pas rendue, ou la prise n’est pas sous son voile');
         if ((await js(CONV_BOX)) !== convBox) wrong.push('le média fermé : la petite fenêtre a bougé');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
@@ -8890,8 +8910,9 @@ try {
             getComputedStyle(lines[1], '::before').width === '10px' &&
             getComputedStyle(lines[1], '::before').backgroundColor !== getComputedStyle(lines[2], '::before').backgroundColor));
       })()`), { within: 3000 });
-    // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Arrêter » is not shown, « Localiser
-    // le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a whole.
+    // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Démarrer » (0.6.911) in the place of
+    // « Arrêter », « Localiser le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a
+    // whole.
     await run('Ordinateur et moteurs : aucun bouton grisé sans sa raison', async () => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
       return true;
@@ -8900,7 +8921,7 @@ try {
         const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
           buttons = [...page.querySelectorAll('button')].filter(button => button.getClientRects().length),
           off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
-        return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').hidden &&
+        return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').textContent === 'Démarrer' &&
           off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
           ['engine-locate', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
           document.getElementById('memory-free').textContent === 'Libérer la mémoire';
@@ -8973,6 +8994,9 @@ try {
       await js(`document.getElementById('settings-tab-application').click()`);
       return click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]');
     }, () => js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`), { within: 1500 });
+    // (0.6.911) The model is started here, no longer from the bar. The LLM registered here has no files: its start is
+    // refused (400), and the page says so.
+    await run('Ordinateur et moteurs : « Démarrer »', () => click('#settings-stop'), null, { allowed: /\/api\/start$/ });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
@@ -10925,9 +10949,6 @@ try {
   await run('Échap (Configuration)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
   await run('nouveau projet', () => fromMenu('#thread-project', '.thread-action'), dialog('project-dialog'), { soon: true });
   await run('Échap (projet)', () => key('Escape', 'Escape', 27), noDialog, { soon: true });
-  // The LLM registered here has no files: its start is refused (400), and the page says so.
-  await run('bouton du modèle', () => click('#toggle-engine'), null, { allowed: /\/api\/start$/ });
-  await run('Échap', () => key('Escape', 'Escape', 27), noDialog);
   await size(900);
   await wait(400);
   await run('Archives à 900 px', () => click('#library-open'), view('library'), { soon: true });
