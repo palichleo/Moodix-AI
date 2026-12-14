@@ -83,25 +83,96 @@
   color: #f0b8a8;
   background: rgba(240, 120, 96, 0.1);
 }
-.cast-sheet-main {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 12px;
-}
-.cast-sheet-picture {
-  width: 104px;
-  height: 140px;
-  object-fit: cover;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
-}
-.cast-sheet-fields {
-  display: grid;
+/* (0.6.916, « voir une prise », étape 6) La fiche comme la maquette la dessine (distribution.mjs, drawSheet) : chaque
+   bloc sous son titre (petites capitales mono grises, un filet après lui), sa tête (son image, son genre, son nom en
+   Gloock de 26 px, souligné en pointillé, un crayon), « On l'appelle » en puces carrées, « Et Moodix ajoute toujours »
+   en mono et la phrase qu'un prompt devient, ses images de 58 × 78 et sa planche, sa voix. */
+.cast-sheet-title {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  align-content: start;
+  margin: 0 0 8px;
+  color: #8a8781;
+  font: 400 var(--size-label) / 1.2 var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 }
-.cast-field {
+.cast-sheet-title svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+}
+.cast-sheet-rule {
+  flex: 1;
+  height: 1px;
+  background: rgba(238, 232, 222, 0.07);
+}
+.cast-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.cast-sheet-portrait {
+  flex: none;
+  width: 84px;
+  height: 112px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.55),
+    0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.cast-sheet-who {
+  flex: 1;
+  min-width: 0;
+}
+.cast-sheet-who .cast-sheet-title {
+  margin-bottom: 6px;
+}
+.cast-sheet-who .cast-sheet-rule {
+  display: none;
+}
+.cast-sheet-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed rgba(238, 232, 222, 0.2);
+}
+.cast-field-input.cast-sheet-name {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0 0;
+  background: none;
+  box-shadow: none;
+  color: #eee8de;
+  font: 400 26px/1.2 var(--font-display);
+}
+/* Son nom en main : son soulignement s'éclaire (pas de cadre, comme la maquette). */
+.cast-field-input.cast-sheet-name:focus {
+  box-shadow: none;
+}
+.cast-sheet-name-row:focus-within {
+  border-bottom-color: rgba(238, 232, 222, 0.55);
+}
+.cast-sheet-pencil {
   display: grid;
-  gap: 4px;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #eee8de;
+  cursor: pointer;
+}
+.cast-sheet-pencil:hover {
+  background: rgba(238, 232, 222, 0.07);
+}
+.cast-sheet-pencil svg {
+  width: 15px;
+  height: 15px;
 }
 .cast-field-name {
   font: 500 10.5px/1 var(--font-ui);
@@ -126,15 +197,119 @@
 .cast-field-input::placeholder {
   color: var(--text-4);
 }
-.cast-field-always {
+.cast-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cast-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 6px 0 11px;
+  background: rgba(238, 232, 222, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  color: #eee8de;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.cast-name.is-first {
+  padding-right: 11px;
+  background: rgba(238, 232, 222, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.5);
+}
+.cast-name-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8a8781;
+  cursor: pointer;
+}
+.cast-name-remove:hover {
+  color: #eee8de;
+}
+.cast-name-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.cast-name-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  min-height: 0;
+  padding: 0 12px 0 9px;
+  border: 0;
+  background: none;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  color: #a9a6a0;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+.cast-name-add:hover {
+  color: #eee8de;
+}
+.cast-name-add svg {
+  width: 13px;
+  height: 13px;
+}
+.cast-field-input.cast-name-field {
+  width: 160px;
+  height: 30px;
+  padding: 0 10px;
+  font: 400 13.5px/1 var(--font-ui);
+}
+.cast-sheet-arrow {
+  display: flex;
+  justify-content: center;
+  margin: -8px 0;
+  color: #8a8781;
+  font: 400 14px/1 var(--font-ui);
+}
+.cast-field-input.cast-field-always {
+  display: block;
+  min-height: 0;
+  padding: 10px 12px;
+  background: rgba(8, 8, 7, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  color: #eee8de;
+  font: 400 13px/1.5 var(--font-mono);
   resize: none;
-  min-height: 58px;
+}
+.cast-field-input.cast-field-always:focus {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.55);
+}
+.cast-example {
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  background: rgba(238, 232, 222, 0.06);
+  color: #a9a6a0;
+  font: 400 12.5px/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.cast-example[hidden] {
+  display: none;
+}
+.cast-example b {
+  color: #eee8de;
+  font-weight: 400;
+}
+.cast-example mark {
+  padding: 0 3px;
+  background: rgba(238, 232, 222, 0.2);
+  color: #eee8de;
 }
 .cast-sheet-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px;
+  align-items: stretch;
+  gap: 8px;
 }
 .cast-sheet-strip.is-target {
   box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.35);
@@ -146,13 +321,14 @@
 .cast-sheet-more {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 58px;
+  height: 78px;
+  min-height: 0;
   padding: 0;
   border: 0;
   overflow: hidden;
   background: rgba(238, 232, 222, 0.03);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.14);
   cursor: pointer;
 }
 .cast-sheet-thumb-pick img {
@@ -162,6 +338,15 @@
 }
 .cast-sheet-thumb.is-reference .cast-sheet-thumb-pick {
   box-shadow: 0 0 0 1.5px var(--text-1);
+  cursor: default;
+}
+/* Dans la fenêtre d'une image, celle qu'elle montre en grand : entourée d'ivoire ; un clic montre les autres. */
+.cast-sheet.is-hosted .cast-sheet-thumb.is-reference .cast-sheet-thumb-pick {
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.14);
+  cursor: pointer;
+}
+.cast-sheet.is-hosted .cast-sheet-thumb.is-shown .cast-sheet-thumb-pick {
+  box-shadow: 0 0 0 1.5px #eee8de;
   cursor: default;
 }
 .cast-sheet-thumb-remove {
@@ -187,13 +372,51 @@
   height: 10px;
 }
 .cast-sheet-more {
-  border: 1px dashed rgba(238, 232, 222, 0.18);
+  border: 1px dashed rgba(238, 232, 222, 0.24);
+  background: none;
   box-shadow: none;
-  color: var(--text-4);
+  color: #a9a6a0;
 }
 .cast-sheet-more svg {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
+}
+/* « Faire sa planche » : une carte à côté de ses images, ce qu'elle fait dessous ; grisée avec sa raison. */
+.cast-sheet-plate {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 10px;
+  min-height: 78px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  background: rgba(238, 232, 222, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #eee8de;
+  font: 400 13.5px/1.25 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.cast-sheet-plate:hover:not(.is-off) {
+  background: rgba(238, 232, 222, 0.11);
+}
+.cast-sheet-plate.is-off {
+  color: #5f5d58;
+  cursor: default;
+}
+.cast-sheet-plate svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.cast-sheet-plate-words {
+  display: grid;
+  gap: 2px;
+}
+.cast-sheet-plate-said {
+  color: #8a8781;
+  font-size: 12px;
 }
 .cast-sheet-uses {
   margin: 0;
@@ -343,37 +566,76 @@
 }
 /* (0.6.773) Une fenêtre basse ne la cache plus (elle laissait sa place à la caméra) : la zone sous le prompt défile
    en elle-même, la ligne « Ajouté au prompt » y est, comme à 1912 × 1020. */
-/* (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs). */
+/* (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs). (0.6.916) Comme la maquette : la voix ·
+   Écouter · le petit bouton de son téléchargement, puis la réplique · Dire ; 38 px de haut. */
 .cast-voice-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
+  display: flex;
   align-items: center;
+  gap: 8px;
+}
+.cast-voice-row + .cast-voice-row,
+.cast-voice-adding + input + .cast-voice-row {
+  margin-top: 8px;
+}
+.cast-voice :is(.cast-voice-pick, .cast-voice-line) {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  background: rgba(8, 8, 7, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  font: 400 13.5px/1 var(--font-ui);
+}
+.cast-voice-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  background: rgba(238, 232, 222, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #eee8de;
+  font: 400 13.5px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cast-voice-button svg {
+  order: -1;
+  width: 15px;
+  height: 15px;
 }
 .cast-voice-pick:disabled,
 .cast-voice-button:disabled {
-  opacity: 0.45;
+  background: rgba(238, 232, 222, 0.03);
+  color: #5f5d58;
   cursor: default;
 }
-.cast-voice-button {
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-2);
-  cursor: pointer;
-  font: 500 12px/1 var(--font-ui);
-  white-space: nowrap;
-}
-/* (0.6.766) « Télécharger · 2,0 Go », troisième de sa ligne : toute la largeur de la fiche, sur une ligne (il passait
-   sur deux sous la liste des voix, à 1158 px de large). */
-.cast-voice-row > .cast-voice-button:nth-child(3) {
-  grid-column: 1 / -1;
-  justify-self: start;
-}
 .cast-voice-button:not(:disabled):hover {
-  color: var(--text-1);
   background: rgba(238, 232, 222, 0.12);
+}
+.cast-voice-download {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(238, 232, 222, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  color: #eee8de;
+  cursor: pointer;
+}
+.cast-voice-download:disabled {
+  color: #5f5d58;
+  cursor: default;
+}
+.cast-voice-download svg {
+  width: 15px;
+  height: 15px;
 }
 .cast-voice-consent {
   display: flex;
@@ -439,6 +701,7 @@
 .cast-ways {
   box-sizing: border-box;
   display: grid;
+  min-height: 112px;
   align-content: center;
   gap: 6px;
   padding: 8px;
@@ -519,11 +782,6 @@
   background: none;
   color: var(--text-3);
 }
-/* (0.6.843) « Faire sa planche », le bouton principal de la fiche d'un personnage qui n'a pas encore la sienne. */
-.cast-sheet-action.is-main {
-  background: var(--text-1);
-  color: #111;
-}
 .cast-describe-go[aria-disabled='true'],
 .cast-sheet-action.is-off {
   background: rgba(238, 232, 222, 0.03);
@@ -538,6 +796,34 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: 8px;
+}
+/* (0.6.916) Dans la fenêtre, au pied de la fiche : « Ne plus en faire un personnage », le seul geste qui le défait. */
+.cast-sheet-leave {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  min-height: 0;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  background: rgba(238, 232, 222, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  color: #a9a6a0;
+  font: 400 13.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+.cast-sheet-leave:hover {
+  background: rgba(238, 232, 222, 0.07);
+  color: #eee8de;
+}
+.cast-sheet-leave svg {
+  width: 16px;
+  height: 16px;
 }
 /* « Ses prises » : les plans de la bobine où il figure, un clic le montre. */
 div.cast-sheet-uses {

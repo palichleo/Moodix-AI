@@ -2005,15 +2005,16 @@ try {
     // lieu », beside its opinions, over nothing (out of sight on a tile too narrow for them; none on an object).
     // (0.6.897, Léo le 13/12) No tab « Distribution » any more, no card: pressed, the window of the image opens, the
     // sheet of the new one in its panel at the right, its name in hand, « Personnage » pressed in its bar, « Faire sa
-    // planche » its main button. Its tile of the Prises wears a veil and its picture. (0.6.907) Pressed again, the image
-    // is nobody's any more: the details of the take are back, its tile has no veil. Then « Lieu » from the window of the
-    // image, « Personnage » which makes a character of that place, its veil on its tile of the Archives too, and the
-    // Distribution emptied again.
+    // planche » beside its images. Its tile of the Prises wears a veil and its picture. (0.6.916, the maquette) Pressed
+    // again, its sheet; « Ne plus en faire un personnage » at its foot: the image is nobody's any more, the details of
+    // the take are back, its tile has no veil. Then « Lieu » from the window of the image (« Personnage » greyed), undone,
+    // a character made of it, its veil on its tile of the Archives too, and the Distribution emptied again.
     const CAST_TILE = `document.querySelector('#bobine-view .montage-take[data-kind="image"]')`,
       HOSTED = '#media-panel .media-cast .cast-sheet.is-hosted',
       PRESSED = `document.querySelector('#media-take-actions :is([data-action="person"], [data-action="place"])[aria-pressed="true"]')`,
       castOff = async () => {
-        // (0.6.907) Its button pressed again, for each member made here: in the window of its image, which its tile opens.
+        // (0.6.916) For each member made here, in the window of its image (which its tile opens): its button pressed
+        // (its sheet), then « Ne plus en faire un personnage » at the foot of its sheet.
         for (let left = 0; left < 4; left++) {
           const tile = await js(`(() => {
             const tile = document.querySelector('#bobine-view .montage-take[data-cast]');
@@ -2023,6 +2024,7 @@ try {
           if (!tile) break;
           await until(() => js(`Boolean(document.querySelector('${HOSTED}')) && Boolean(${PRESSED})`), 4000);
           await js(`${PRESSED}?.click()`);
+          await js(`document.querySelector('${HOSTED} .cast-sheet-leave')?.click()`);
           await until(() => js(`!document.querySelector('${HOSTED}')`), 3000);
           await js(`document.getElementById('original-dialog').close()`);
           await wait(300);
@@ -2070,23 +2072,28 @@ try {
         return wrong.length === 0;
       },
       async () => {
-        if (!(await until(() => js(`document.getElementById('original-dialog').open && Boolean(document.querySelector('${HOSTED} .cast-sheet-action'))`), 5000))) return false;
+        if (!(await until(() => js(`document.getElementById('original-dialog').open && Boolean(document.querySelector('${HOSTED} .cast-sheet-plate'))`), 5000))) return false;
         await wait(300);
         const wrong = await js(`(() => {
           const wrong = [], box = item => item.getBoundingClientRect(),
             sheet = document.querySelector('${HOSTED}'), panel = document.getElementById('media-panel'),
-            main = sheet.querySelector('.cast-sheet-action'), person = document.querySelector('#media-take-actions [data-action="person"]');
+            main = sheet.querySelector('.cast-sheet-plate'), person = document.querySelector('#media-take-actions [data-action="person"]'),
+            place = document.querySelector('#media-take-actions [data-action="place"]');
           if (document.querySelector('#bobine-view .bobine-side-tab, #bobine-view .cast-card, #bobine-view .bobine-panel-name')) wrong.push('un onglet, une carte ou un titre reste dans les Prises');
           if (!document.getElementById('media-panel-body').hidden) wrong.push('les détails de la prise sont encore là');
           // (0.6.914) Pressed as the maquette has it: ivory, the line under its word stays drawn.
           const line = person && getComputedStyle(person.querySelector('.media-word'), '::after').transform.split('(')[1]?.split(',')[0];
           if (person?.getAttribute('aria-pressed') !== 'true' || getComputedStyle(person).color !== 'rgb(236, 230, 221)' || !(Number(line) > 0.9)) wrong.push('« Personnage » n’est pas pressé');
           if (!document.activeElement?.classList.contains('cast-field-input')) wrong.push('le nom du personnage n’est pas en main');
-          if (main?.textContent.trim() !== 'Faire sa planche' || !main.classList.contains('is-main'))
+          // (0.6.916) Its planche a card beside its images; its name on its button; « Lieu » greyed; undone at its foot.
+          if (main?.querySelector('.cast-sheet-plate-title')?.textContent.trim() !== 'Faire sa planche')
             wrong.push('le bouton de sa fiche : ' + main?.textContent + ' (' + main?.className + ')');
           else if (!(main.dataset.tip || main.title)) wrong.push('« Faire sa planche » sans bulle');
           else if (main.classList.contains('is-off') !== (main.getAttribute('aria-disabled') === 'true')) wrong.push('« Faire sa planche » mal grisé');
-          if (sheet.querySelector('.cast-sheet-picture:not(.cast-ways)')) wrong.push('son image est montrée deux fois');
+          if (person?.querySelector('.media-action-name')?.textContent !== sheet.querySelector('.cast-sheet-name')?.value)
+            wrong.push('« Personnage » ne dit pas son nom : ' + person?.textContent);
+          if (place?.getAttribute('aria-disabled') !== 'true') wrong.push('« Lieu » n’est pas grisé');
+          if (sheet.querySelector('.cast-sheet-leave')?.textContent.trim() !== 'Ne plus en faire un personnage') wrong.push('pas de « Ne plus en faire un personnage » à son pied');
           if (sheet.querySelectorAll('.cast-sheet-thumb.is-shown').length !== 1) wrong.push('l’image montrée en grand n’est pas entourée');
           const s = box(sheet), p = box(panel), style = getComputedStyle(sheet);
           if (s.left < p.left - 0.5 || s.right > p.right + 0.5) wrong.push('sa fiche sort du panneau');
@@ -2102,14 +2109,18 @@ try {
         const mark = await js(`(() => { const tile = document.querySelector('#bobine-view .montage-take[data-cast="character"]');
           return Boolean(tile?.querySelector('.library-sign.is-cast use[href="#i-person"]')) && Number(getComputedStyle(tile.querySelector('.library-pick img')).opacity) < 1; })()`);
         if (!mark) wrong.push('sa vignette ne porte pas le voile et le pictogramme d’un personnage');
-        // (0.6.907) « Personnage » pressed again in the window of its image: nobody's any more, the details of the take
-        // back in the panel, its tile without a veil.
+        // (0.6.916) « Personnage » pressed again in the window of its image: its sheet, still a character; « Ne plus en
+        // faire un personnage » at its foot: nobody's any more, the details of the take back, its tile without a veil.
         await js(`document.querySelector('#bobine-view .montage-take[data-cast] .library-pick')?.click()`);
         await until(() => js(`Boolean(document.querySelector('${HOSTED}')) && Boolean(${PRESSED})`), 4000);
         await js(`${PRESSED}?.click()`);
+        const kept = await until(() => js(`Boolean(${PRESSED}) && document.getElementById('media-panel-body').hidden &&
+          !document.querySelector('#media-panel .media-cast').hidden`), 3000);
+        if (!kept) wrong.push('« Personnage » pressé de nouveau n’ouvre pas sa fiche, ou le défait');
+        await js(`document.querySelector('${HOSTED} .cast-sheet-leave')?.click()`);
         const undone = await until(() => js(`!document.querySelector('${HOSTED}') && !document.getElementById('media-panel-body').hidden &&
           !${PRESSED} && !document.querySelector('#bobine-view .montage-take[data-cast]')`), 4000);
-        if (!undone) wrong.push('« Personnage » pressé de nouveau ne défait pas le personnage');
+        if (!undone) wrong.push('« Ne plus en faire un personnage » ne le défait pas');
         if (!(await castOff())) wrong.push('la Distribution n’a pas pu être vidée');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
@@ -2148,18 +2159,23 @@ try {
         })()`);
         const pressed = id => `(document.querySelector('#media-take-actions [data-action="${id}"]').getAttribute('aria-pressed') === 'true')`,
           made = await until(() => js(`document.getElementById('original-dialog').open && Boolean(document.querySelector('${HOSTED}')) &&
-            ${pressed('place')} && !${pressed('person')} && !document.querySelector('${HOSTED} .cast-sheet-action.is-main')`), 5000);
+            ${pressed('place')} && !${pressed('person')} && !document.querySelector('${HOSTED} .cast-sheet-plate')`), 5000);
         if (!made)
           wrong.push('« Lieu » n’a pas ouvert la fiche d’un lieu dans la fenêtre (ou un lieu a une « Planche ») : ' + (await js(`JSON.stringify({
             ouverte: document.getElementById('original-dialog').open, fiche: Boolean(document.querySelector('${HOSTED}')), cachee: document.querySelector('#media-panel .media-cast')?.hidden,
-            lieu: ${pressed('place')}, personnage: ${pressed('person')}, principal: document.querySelector('${HOSTED} .cast-sheet-action.is-main')?.textContent ?? null,
+            lieu: ${pressed('place')}, personnage: ${pressed('person')}, planche: document.querySelector('${HOSTED} .cast-sheet-plate')?.textContent ?? null,
             avis: document.getElementById('notice')?.hidden === false ? document.getElementById('notice-text').textContent : '' })`)));
-        // (0.6.907) The other one pressed: the same member, a character now (« Faire sa planche » is its main button).
+        // (0.6.916) « Personnage » greyed while it is a place (the maquette): undone at the foot of its sheet, then made
+        // a character, the same member (« Faire sa planche » beside its images).
+        if (!(await js(`document.querySelector('#media-take-actions [data-action="person"]').getAttribute('aria-disabled') === 'true'`)))
+          wrong.push('« Personnage » n’est pas grisé pendant que l’image est un lieu');
+        await js(`document.querySelector('${HOSTED} .cast-sheet-leave')?.click()`);
+        await until(() => js(`!document.querySelector('${HOSTED}') && !${pressed('place')}`), 4000);
         await js(`document.querySelector('#media-take-actions [data-action="person"]').click()`);
         const turned = await until(() => js(`${pressed('person')} && !${pressed('place')} &&
-          document.querySelector('${HOSTED} .cast-sheet-action.is-main')?.textContent.trim() === 'Faire sa planche' &&
+          document.querySelector('${HOSTED} .cast-sheet-plate-title')?.textContent.trim() === 'Faire sa planche' &&
           document.querySelectorAll('#bobine-view .montage-take[data-cast]').length === 1`), 4000);
-        if (!turned) wrong.push('« Personnage » pressé n’a pas fait un personnage de ce lieu');
+        if (!turned) wrong.push('défait puis « Personnage » pressé, ce lieu n’est pas devenu un personnage');
         await js(`document.getElementById('original-dialog').close()`);
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;

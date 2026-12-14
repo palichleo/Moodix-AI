@@ -70,10 +70,14 @@ export const trialLine = (name, language = 'fr') =>
  * La ligne « Voix » de `member` : `choose(voice)` garde la voix choisie dans sa fiche ; `conversation()` donne la
  * conversation où la réplique dite est gardée ; `project()`, son projet ; `play(blob)`, ce qui fait entendre un son ;
  * (0.6.766) `taken(record)`, la réplique gardée : les Prises la montrent sans attendre un rechargement de la page.
+ * (0.6.916, « voir une prise », étape 6) Comme la maquette la dessine : « SA VOIX », la voix · Écouter · le petit bouton
+ * de son téléchargement (tant que ses fichiers manquent : quoi et combien dans sa bulle), puis la réplique · Dire.
+ * `icon(name)` : un pictogramme de la page.
  */
 export function voiceLine({
   api,
   node,
+  icon = () => node('span'),
   notice = () => {},
   member,
   choose,
@@ -82,7 +86,8 @@ export function voiceLine({
   play = playBlob,
   taken = async () => {},
 }) {
-  const box = node('div', 'cast-field cast-voice'),
+  const box = node('div', 'cast-sheet-block cast-voice'),
+    heading = node('div', 'cast-sheet-title'),
     row = node('div', 'cast-voice-row'),
     pick = node('select', 'cast-field-input cast-voice-pick'),
     listen = node('button', 'cast-voice-button', 'Écouter'),
@@ -94,7 +99,10 @@ export function voiceLine({
     say = node('div', 'cast-voice-row'),
     line = node('input', 'cast-field-input cast-voice-line'),
     tell = node('button', 'cast-voice-button', 'Dire');
-  box.append(node('span', 'cast-field-name', 'Voix'));
+  heading.append(node('span', '', 'Sa voix'), node('span', 'cast-sheet-rule'));
+  box.append(heading);
+  // (Its sign before its word: moodix.css puts it there.)
+  listen.append(icon('volume'));
   pick.setAttribute('aria-label', 'Voix de ' + member.name);
   for (const control of [listen, record, tell]) control.type = 'button';
   agreed.type = 'checkbox';
@@ -225,14 +233,17 @@ export function voiceLine({
       settle();
     }
   };
-  // Its model not here: « Télécharger » in its place, the download followed until it is there (runner/downloads.json).
-  const download = node('button', 'cast-voice-button', 'Télécharger');
+  // Its model not here: its small button beside « Écouter » (0.6.916: no more « Télécharger · 2,0 Go » in words), the
+  // download followed until it is there (runner/downloads.json).
+  const download = node('button', 'cast-voice-download');
   download.type = 'button';
+  download.append(icon('download'));
   function offer() {
     const left = state?.model?.left ?? 0;
     if (state?.installed || !left || state?.job?.state === 'running') return download.remove?.();
-    download.textContent = `Télécharger · ${(left / 1e9).toFixed(1).replace('.', ',')} Go`;
-    download.title = `${state.model.name}, de ${state.model.author} · ${state.model.license?.name ?? ''}`;
+    const size = `${(left / 1e9).toFixed(1).replace('.', ',')} Go`;
+    download.title = `Télécharger les voix · ${size}\n${state.model.name}, de ${state.model.author} · ${state.model.license?.name ?? ''}`;
+    download.setAttribute('aria-label', `Télécharger les voix (${size})`);
     row.append(download);
   }
   download.onclick = async () => {

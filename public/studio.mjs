@@ -12231,10 +12231,8 @@ export function setupStudio({
     castMark: record => castMark(record),
     castSheet: (record, kind, hooks) => castSheet(record, kind, hooks),
     castClose: () => distribution.closeSheet(),
-    // (0.6.907) « Personnage » or « Lieu » pressed again there: the image is nobody's any more; the other one pressed:
-    // the character becomes a place, or the place a character.
+    // (0.6.907) The image is nobody's any more: (0.6.916) « Ne plus en faire un personnage » at the foot of its sheet.
     castLeave: record => distribution.leaveTake(record),
-    castTurn: (record, kind) => distribution.turnTake(record, kind),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
     finish: (record, verb) => finishTake(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.

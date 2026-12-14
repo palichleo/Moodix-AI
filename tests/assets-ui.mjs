@@ -275,43 +275,67 @@ test('(0.6.913) the number of a take on its card: the sign of a character or of 
   $('original-dialog').close();
 });
 
-test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the image is one; its chevron closes it', async t => {
-  const take = id => ({
-    id,
-    conversationId: 'c',
-    workflowName: 'Krea 2',
-    prompt: id,
-    createdAt: '2026-12-14T10:00:00Z',
-    parameters: { width: 1024, height: 1024 },
-    outputs: [{ source: { filename: id + '.png' }, take: 3 }],
+test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the image is one; its chevron closes it; (0.6.916) the bar says its name', async t => {
+  const take = (id, minute) => ({
+    ...native(id),
+    createdAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
+    outputs: [{ source: { filename: id + '.png' }, take: minute }],
   });
-  const { ui, $ } = await fixture(t, {
+  const left = [];
+  let hooks = null;
+  const { ui, $, notices } = await fixture(t, {
+      verbs: { animate: ['image'], upscale: ['image'], turn: ['image'], engine: {} },
+      actions: { act() {}, held: () => '', make: async () => null },
       cast: {
-        mark: record => (record.id === 'hero' ? { kind: 'character' } : null),
-        open: async () => ({ kind: 'character' }),
-        close() {},
+        mark: record => (['hero', 'hero2'].includes(record.id) ? { kind: 'character', name: 'Astronaute' } : null),
+        open: async (record, index, kind, given) => ((hooks = given), { kind }),
+        // (As the Distribution does: its sheet closed, the window told.)
+        leave: async record => (left.push(record.id), hooks.closed()),
+        close: () => hooks?.closed(),
       },
     }),
     png = () => new Blob(['x'], { type: 'image/png' }),
     tab = $('media-tab-cast'),
     infos = $('media-tab-infos'),
-    body = $('media-panel-body');
-  await ui.viewOutput(take('plain'), 0, png());
+    body = $('media-panel-body'),
+    bar = () => Object.fromEntries(actionsOf($).map(button => [button.dataset.action, button]));
+  await ui.viewOutput(take('plain', 1), 0, png());
   assert.deepEqual([tab.hidden, infos.attributes['aria-pressed']], [true, 'true']);
-  // A character: its tab, its sheet in the place of Infos.
-  await ui.viewOutput(take('hero'), 0, png());
+  // A character: its tab, the panel on Infos (the maquette); « Personnage » pressed says its name, « Lieu » greyed.
+  await ui.viewOutput(take('hero', 2), 0, png());
   await tick();
   assert.deepEqual(
     [tab.hidden, tab.children.map(item => item.icon ?? item.textContent), tab.attributes['aria-pressed'], body.hidden],
-    [false, ['person', 'Personnage'], 'true', true],
+    [false, ['person', 'Personnage'], 'false', false],
   );
+  assert.deepEqual(
+    [bar().person.attributes['aria-pressed'], nameOf(bar().person), bar().place.attributes['aria-disabled'], bar().place.title],
+    ['true', 'Astronaute', 'true', 'Lieu\nC’est déjà un personnage.'],
+  );
+  bar().place.onclick();
+  await tick();
+  assert.equal(notices.at(-1), 'C’est déjà un personnage.');
+  // « Personnage » pressed again: the panel opens on its sheet; it is not undone.
+  bar().person.onclick();
+  await tick();
+  assert.deepEqual([$('media-panel').marks.has('is-open'), tab.attributes['aria-pressed'], body.hidden, left], [true, 'true', true, []]);
   // Infos chosen: its details again, the image still a character; its tab: its sheet back.
   infos.onclick();
   assert.deepEqual([tab.attributes['aria-pressed'], infos.attributes['aria-pressed'], body.hidden, tab.hidden], ['false', 'true', false, false]);
   tab.onclick();
   assert.equal(body.hidden, true);
-  // Opened by its key, closed by its chevron.
-  $('original-dialog').listeners.keydown.forEach(fn => fn({ key: 'i', target: $('original-dialog'), preventDefault() {} }));
+  // Another take of the same role, its sheet shown: it stays on its sheet; a take of none: Infos.
+  await ui.viewOutput(take('hero2', 3), 0, png());
+  await tick();
+  assert.deepEqual([tab.attributes['aria-pressed'], body.hidden], ['true', true]);
+  // « Ne plus en faire un personnage » at the foot of its sheet: the window undoes it (the hook it gives the sheet).
+  hooks.leave();
+  await tick();
+  assert.deepEqual(left, ['hero2']);
+  await ui.viewOutput(take('plain', 1), 0, png());
+  await tick();
+  assert.deepEqual([tab.hidden, body.hidden], [true, false]);
+  // Closed by its chevron.
   assert.equal($('media-panel').marks.has('is-open'), true);
   $('media-panel-close').onclick();
   assert.deepEqual([$('media-panel').marks.has('is-open'), $('media-panel').inert], [false, true]);

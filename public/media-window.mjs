@@ -2065,7 +2065,7 @@ export function setupMediaWindow({
       button.append(mark, word);
     } else button.append(mark, name);
     button.onclick = () => void press(id, record, index, media);
-    actionButtons.push({ id, button, mark, record, index, media, ring: null });
+    actionButtons.push({ id, button, mark, name, record, index, media, ring: null });
     return button;
   }
   /**
@@ -2075,6 +2075,8 @@ export function setupMediaWindow({
   function whyNot(id, record, index, media) {
     const action = TAKE_ACTIONS[id];
     if (action.object) return objectWhy;
+    // (0.6.916, « voir une prise », étape 6) A character: « Lieu » greyed (the maquette); undone from its sheet first.
+    if (action.cast && castOn && castOn !== action.cast) return castOn === 'character' ? 'C’est déjà un personnage.' : 'C’est déjà un lieu.';
     if (action.made && making) return 'Attendez la fin de la génération en cours.';
     if (id === 'remake') {
       const refused = remakeHeld(record);
@@ -2136,10 +2138,13 @@ export function setupMediaWindow({
     const why = whyNot(id, record, index, media);
     if (why) return void notice(why);
     if (action.object) return objectAct(id);
-    // (0.6.912) Its sheet is in the panel: made a character or a place, the panel opens on it.
+    // (0.6.912) Its sheet is in the panel: made a character or a place, the panel opens on it. (0.6.916) Pressed again,
+    // the panel opens on its sheet: it is undone from the foot of its sheet only (the maquette).
     if (action.cast && cast) {
-      if (castOn !== action.cast) togglePanel(true);
-      return void toggleCast(action.cast, record, index);
+      togglePanel(true);
+      if (castOn !== action.cast) return void openCast(action.cast, record, index);
+      infosShown = false;
+      return void paintCast();
     }
     if (!action.made) return void actions?.act?.(record, index, id);
     await make(id, record, index);
@@ -2164,15 +2169,21 @@ export function setupMediaWindow({
     }
     tab.setAttribute('aria-pressed', String(sheet));
     $('media-tab-infos').setAttribute('aria-pressed', String(!sheet));
-    for (const { id, button } of actionButtons) {
+    // (0.6.916) « Personnage » pressed says its name (« Astronaute »), the other one greyed (paintActions).
+    const named = castOn && shown ? cast?.mark?.(shown.record, shown.index)?.name : '';
+    for (const { id, button, name } of actionButtons) {
       const kind = TAKE_ACTIONS[id].cast;
-      if (kind) button.setAttribute('aria-pressed', String(castOn === kind));
+      if (!kind) continue;
+      button.setAttribute('aria-pressed', String(castOn === kind));
+      name.textContent = (castOn === kind && named) || TAKE_ACTIONS[id].name;
     }
+    paintActions();
     // (0.6.913) Its number says it at once: the sign of a character or of a place, or none.
     const here = scene.here();
     if (here && shown && here.key === shown.key) numberOf(here, entryOf(shown.record, shown.index));
   }
-  async function openCast(kind, record, index) {
+  /** Its sheet in the panel (`sheet`: shown at once, else the panel stays on Infos; its tab is there). */
+  async function openCast(kind, record, index, { sheet = true } = {}) {
     const version = viewVersion;
     if (!castHost) {
       castHost = node('div', 'media-cast');
@@ -2188,6 +2199,10 @@ export function setupMediaWindow({
         castOn = null;
         paintCast();
       },
+      // (0.6.916) « Ne plus en faire un personnage » at its foot: the image is nobody's (its sheet closes, Infos back).
+      leave: () => void cast.leave(record, index),
+      // Its name as it is written: on the button of the bar.
+      renamed: () => paintCast(),
     });
     // (Another take shown meanwhile: its own sheet, or none; the window closed: none.)
     if (version !== viewVersion || !dialog.open) {
@@ -2195,35 +2210,19 @@ export function setupMediaWindow({
       return void paintCast();
     }
     castOn = member ? member.kind : null;
-    infosShown = false;
+    infosShown = !sheet;
     paintCast();
   }
   /**
-   * (0.6.907, Léo le 13/12 : « si tu recliques dessus pour annuler… ça reste en mode personnage ») Pressed, the image
-   * is a character (or a place) and the panel shows its sheet. Pressed again, it is nobody's any more: its tile loses
-   * its veil, the panel shows the take (what was written of it is kept aside, and comes back if it is pressed once
-   * more). The other one pressed: the character becomes a place, the place a character.
-   */
-  async function toggleCast(kind, record, index) {
-    if (!castOn) return void openCast(kind, record, index);
-    const version = viewVersion;
-    if (castOn === kind) return void (await cast.leave(record, index));
-    const member = await cast.turn(record, index, kind);
-    if (version !== viewVersion || !dialog.open || !member) return;
-    castOn = member.kind;
-    infosShown = false;
-    paintCast();
-  }
-  /**
-   * A take shown: the image of a character or of a place opens on its sheet; another take, on its details. The same
-   * take drawn again (its details read, its marks changed) keeps what was chosen for it: its sheet with the name in
-   * hand, or its details when « Personnage » was pressed again.
+   * A take shown: the image of a character or of a place has its tab, its sheet in the panel. (0.6.916, the maquette)
+   * Shown at once when the take before was of the same role and its sheet was shown; otherwise the panel is on Infos.
+   * The same take drawn again (its details read, its marks changed) keeps what was chosen for it.
    */
   function syncCast(record, index) {
     if (!cast || castKey === takeKey(record, index)) return;
     castKey = takeKey(record, index);
     const mark = cast.mark(record, index);
-    if (mark) return void openCast(mark.kind, record, index);
+    if (mark) return void openCast(mark.kind, record, index, { sheet: castOn === mark.kind && !infosShown });
     if (castOn) cast.close();
   }
   /**

@@ -195,17 +195,19 @@ test('without its model the line is greyed, the reason in its bubble', async () 
     assert.equal(control.disabled, true);
     assert.equal(control.title, 'Voix indisponible : son modèle n’est pas installé.');
   }
-  // No « Télécharger » when nothing is said of its files.
-  assert.equal(view.box.find('cast-voice-button').some(button => /^Télécharger/.test(button.textContent)), false);
+  // No button to download when nothing is said of its files.
+  assert.deepEqual(view.box.find('cast-voice-download'), []);
 });
 
-test('its files not here: « Télécharger » with their size; the model and its licence in its bubble', async () => {
+test('its files not here: (0.6.916) a small button beside « Écouter », what and how much in its bubble, the model and its licence', async () => {
   const model = { name: 'ZONOS3 Mini', author: 'Zyphra', left: 1997229088, license: { name: 'Apache-2.0' } };
   const missing = { installed: false, reason: 'Voix indisponible.', voices: [], samples: [], model };
   missing.job = { state: 'idle' };
   const view = page(missing);
   await settle();
-  const [offered] = view.box.find('cast-voice-button').filter(button => /^Télécharger/.test(button.textContent));
-  assert.equal(offered.textContent, 'Télécharger · 2,0 Go');
-  assert.equal(offered.title, 'ZONOS3 Mini, de Zyphra · Apache-2.0');
+  const [offered] = view.box.find('cast-voice-download');
+  assert.deepEqual(
+    [offered.parent.children.indexOf(offered), offered.attributes['aria-label'], offered.title],
+    [2, 'Télécharger les voix (2,0 Go)', 'Télécharger les voix · 2,0 Go\nZONOS3 Mini, de Zyphra · Apache-2.0'],
+  );
 });

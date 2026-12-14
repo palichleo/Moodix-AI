@@ -11,7 +11,7 @@
  * membre dont une prise est l'image), `orphans()` (ceux qu'aucune prise ne montre), `fromTake(record, kind)` (« En
  * faire un personnage », « En faire un lieu »), `openSheet(id, …)` et `closeSheet()`.
  */
-import { CAST_LIMITS, KIND_WORDS, describePrompt, folded, isSheet, memberOfTake as memberOf, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
+import { CAST_LIMITS, KIND_WORDS, castSentence, describePrompt, folded, isSheet, memberOfTake as memberOf, mentions, pictureOf as referenceOf, sameTake, sheetArgs } from './distribution-model.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { voiceLine } from './cast-voice.mjs';
 
@@ -61,7 +61,7 @@ export function setupDistribution({
   let members = null,
     readFor = null,
     reading = null,
-    // La fiche ouverte : { id, pane, host, anchor, show, shown, closed } (openSheet) ; le choix d'une image :
+    // La fiche ouverte : { id, pane, host, anchor, show, shown, closed, leave, renamed } (openSheet) ; le choix d'une image :
     // { menu, anchor, done }.
     sheet = null,
     chooser = null,
@@ -235,9 +235,10 @@ export function setupDistribution({
     return kept;
   }
   /**
-   * (0.6.907, Léo le 13/12 : « si tu recliques dessus pour annuler… ça reste en mode personnage ») « Personnage » ou
-   * « Lieu » pressé de nouveau dans la fenêtre d'une image : elle n'est plus celle de personne. Son membre quitte la
-   * Distribution (ses prises gardent leur texte), gardé de côté pour revenir tel quel (fromTake). Vrai une fois défait.
+   * (0.6.907) Défaite dans la fenêtre d'une image : elle n'est plus celle de personne. Son membre quitte la Distribution
+   * (ses prises gardent leur texte), gardé de côté pour revenir tel quel (fromTake). Vrai une fois défait. (0.6.916,
+   * « voir une prise », étape 6, la maquette) Par « Ne plus en faire un personnage » au pied de sa fiche, seulement :
+   * « Personnage » pressé de nouveau l'y ramène, l'autre bouton est grisé.
    */
   async function leaveTake(record) {
     const found = memberOfTake(record);
@@ -249,18 +250,6 @@ export function setupDistribution({
     if ((members ?? []).some(item => item.id === id)) return false;
     for (const picture of kept.pictures) shelved.set(shelfKey(picture), kept);
     return true;
-  }
-  /** (0.6.907) L'autre bouton pressé : le personnage devient un lieu, ou le lieu un personnage ; sa fiche suit. */
-  async function turnTake(record, kind) {
-    const found = memberOfTake(record);
-    if (!found) return null;
-    const { id } = found.member;
-    if (draftOf(id)?.kind !== kind && edit(id, { kind })) {
-      await flush(id);
-      redraw();
-      if (sheet?.id === id) drawSheet(draftOf(id));
-    }
-    return draftOf(id);
   }
   /** (0.6.897) Le membre dont `record` est une image, et ce qu'elle est pour lui : sa référence, sa planche, une autre. */
   const memberOfTake = record => memberOf(members, record);
@@ -339,7 +328,7 @@ export function setupDistribution({
    * y montre une autre de ses images, `shown()` dit celle qui y est, `closed()` rend le panneau à la prise. Sans
    * `host` (un membre resté sans image) : une fenêtre posée contre `anchor`.
    */
-  function openSheet(id, { focus = '', host = null, anchor = null, show = null, shown = null, closed = null } = {}) {
+  function openSheet(id, { focus = '', host = null, anchor = null, show = null, shown = null, closed = null, leave = null, renamed = null } = {}) {
     const member = (members ?? []).find(item => item.id === id);
     if (!member) return false;
     closeSheet();
@@ -347,7 +336,7 @@ export function setupDistribution({
     const pane = node('div', 'cast-sheet' + (host ? ' is-hosted' : ''));
     pane.setAttribute('role', host ? 'group' : 'dialog');
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
-    sheet = { id, pane, host, anchor, show, shown, closed };
+    sheet = { id, pane, host, anchor, show, shown, closed, leave, renamed };
     // (Dans la page et montrée d'abord : un champ hors de la page, ou caché, ne prend pas la main.)
     if (host) {
       host.hidden = false;
@@ -426,8 +415,17 @@ export function setupDistribution({
     line.textContent = errors.get(id) ?? '';
     line.hidden = !errors.has(id);
   }
+  /**
+   * (0.6.916, « voir une prise », étape 6) La fiche comme la maquette la dessine, dans la fenêtre de son image comme
+   * contre une tuile : sa tête (son image de référence, « PERSONNAGE », son nom en grand et un crayon), « On l'appelle »
+   * en puces carrées, « Et Moodix ajoute toujours » et ce que devient une phrase qui le nomme, ses images, sa voix ;
+   * dans la fenêtre, « Ne plus en faire un personnage » à son pied. Contre une tuile (un membre sans image, dans la
+   * bobine), sa tête de toujours (genre, « Retirer », ×) au-dessus et « Ses prises » au-dessous.
+   */
   function drawSheet(member, focus = '') {
     const pane = sheet.pane,
+      hosted = Boolean(sheet.host),
+      character = member.kind === 'character',
       count = uses().get(member.id) ?? 0,
       top = node('div', 'cast-sheet-top'),
       kinds = node('div', 'cast-sheet-kinds');
@@ -467,55 +465,133 @@ export function setupDistribution({
     }, 'trash', 'Retirer de la distribution');
     const close = button('cast-sheet-tool', '', () => closeSheet({ refocus: true }), 'close', 'Fermer');
     top.append(kinds, trash, close);
+    const title = (words, sign = '') => {
+      const element = node('div', 'cast-sheet-title');
+      if (sign) element.append(icon(sign));
+      element.append(node('span', '', words), node('span', 'cast-sheet-rule'));
+      return element;
+    };
 
-    const main = node('div', 'cast-sheet-main'),
-      fields = node('div', 'cast-sheet-fields'),
-      field = (label, control, hint = '') => {
-        const box = node('label', 'cast-field');
-        box.append(node('span', 'cast-field-name', label), control);
-        if (hint) control.title = hint;
-        return box;
+    // Sa tête : son image de référence, son genre, son nom en grand (un champ : le crayon y met la main).
+    const head = node('div', 'cast-sheet-head'),
+      who = node('div', 'cast-sheet-who'),
+      nameRow = node('div', 'cast-sheet-name-row'),
+      name = Object.assign(node('input', 'cast-field-input cast-sheet-name'), { value: member.name, maxLength: CAST_LIMITS.name, spellcheck: false, autocomplete: 'off' });
+    name.setAttribute('aria-label', 'Son nom');
+    name.title = 'Le nom écrit dans le texte des prises : son image y est jointe';
+    const pencil = button('cast-sheet-pencil', '', () => {
+      name.focus?.();
+      name.select?.();
+    }, 'edit', 'Changer son nom');
+    nameRow.append(name, pencil);
+    who.append(title(KIND_WORDS[member.kind], character ? 'person' : 'place'), nameRow);
+    head.append(pictureEl(referenceOf(member), 'cast-sheet-portrait'), who);
+
+    // « On l'appelle » : son nom, puis ses autres noms (× pour en retirer un), « + Un autre nom ».
+    const names = node('div', 'cast-sheet-block'),
+      chips = node('div', 'cast-names'),
+      first = node('span', 'cast-name is-first', member.name);
+    let typing = false;
+    const setAliases = aliases => {
+      edit(member.id, { aliases });
+      void flush(member.id).then(() => redraw());
+      drawNames();
+    };
+    const aliasField = () => {
+      const field = Object.assign(node('input', 'cast-field-input cast-name-field'), { maxLength: CAST_LIMITS.alias, spellcheck: false, autocomplete: 'off' });
+      field.setAttribute('aria-label', 'Un autre nom');
+      field.placeholder = character ? 'the keeper' : 'the tower';
+      let done = false;
+      const end = keep => {
+        if (done) return;
+        done = true;
+        typing = false;
+        const now = draftOf(member.id) ?? member,
+          word = field.value.trim(),
+          known = [now.name, ...now.aliases].some(item => folded(item) === folded(word));
+        if (keep && word && !known) setAliases([...now.aliases, word].slice(0, CAST_LIMITS.aliases));
+        else drawNames();
       };
-    const name = Object.assign(node('input', 'cast-field-input'), { value: member.name, maxLength: CAST_LIMITS.name, spellcheck: false, autocomplete: 'off' });
-    name.oninput = () => void edit(member.id, { name: name.value });
-    name.onblur = () => void flush(member.id).then(() => redraw());
-    const always = Object.assign(node('textarea', 'cast-field-input cast-field-always'), { value: member.always, maxLength: CAST_LIMITS.always, rows: 3 });
-    always.placeholder = member.kind === 'place' ? 'white lighthouse on black rocks, stormy sea' : 'young woman, long brown hair, red raincoat';
-    always.oninput = () => edit(member.id, { always: always.value });
-    always.onblur = () => void flush(member.id);
-    const others = Object.assign(node('input', 'cast-field-input'), { value: member.aliases.join(', '), spellcheck: false, autocomplete: 'off' });
-    others.placeholder = member.kind === 'place' ? 'lighthouse, the tower' : 'the keeper, she';
-    others.oninput = () =>
-      edit(member.id, {
-        aliases: others.value
-          .split(',')
-          .map(word => word.trim())
-          .filter(Boolean)
-          .slice(0, CAST_LIMITS.aliases),
-      });
-    others.onblur = () => void flush(member.id).then(() => redraw());
-    fields.append(
-      field('Nom', name, 'Le nom écrit dans le texte des prises : son image y est jointe'),
-      field('Toujours', always, 'Ce qui ne change pas d’une prise à l’autre : ajouté au prompt de chaque prise où il figure'),
-      field('Autres mots', others, 'D’autres mots qui le nomment dans un texte, séparés par des virgules (les prompts sont souvent en anglais)'),
-    );
-    // (0.6.723) Sa voix (public/cast-voice.mjs) : un enregistrement ou une voix intégrée, « Écouter », « Dire ». Un
-    // lieu n’en a pas.
-    if (member.kind === 'character') {
-      const choose = voice => edit(member.id, { voice }) && void flush(member.id);
-      fields.append(voiceLine({ api, node, notice, member, choose, conversation, project, taken }));
+      field.onkeydown = event => {
+        if (event.key === 'Enter') {
+          event.preventDefault?.();
+          end(true);
+        } else if (event.key === 'Escape') {
+          // (La fenêtre de l'image ne se ferme pas : seul ce nom-ci est laissé.)
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          end(false);
+        }
+      };
+      field.onblur = () => end(true);
+      return field;
+    };
+    function drawNames() {
+      const aliases = (draftOf(member.id) ?? member).aliases,
+        items = aliases.map((word, at) => {
+          const chip = node('span', 'cast-name', word);
+          chip.append(button('cast-name-remove', '', () => setAliases(aliases.filter((_, index) => index !== at)), 'close', `Retirer « ${word} »`));
+          return chip;
+        }),
+        tail = typing ? [aliasField()] : aliases.length < CAST_LIMITS.aliases ? [button('cast-name-add', 'Un autre nom', () => {
+          typing = true;
+          drawNames();
+        }, 'plus', 'D’autres mots qui le nomment dans un texte (les prompts sont souvent en anglais)')] : [];
+      chips.replaceChildren(first, ...items, ...tail);
+      if (typing) tail[0].focus?.();
     }
-    // (0.6.695) Sans image : à sa place, les trois chemins qui lui en donnent une. (0.6.897) Dans la fenêtre de son
-    // image, celle-ci est en grand à gauche : pas une seconde fois ici.
-    const big = !referenceOf(member) ? waysOf(member) : sheet.host ? null : pictureEl(referenceOf(member), 'cast-sheet-picture');
-    main.append(...(big ? [big] : []), fields);
+    drawNames();
+    names.append(title('On l’appelle'), chips);
+    name.oninput = () => {
+      edit(member.id, { name: name.value });
+      first.textContent = name.value;
+      paintExample();
+      sheet?.renamed?.(name.value);
+    };
+    name.onblur = () => void flush(member.id).then(() => redraw());
 
-    const strip = node('div', 'cast-sheet-strip');
+    // « Et Moodix ajoute toujours », et ce que devient une phrase qui le nomme : ce qui part vraiment (castSentence,
+    // ajoutée après le prompt), la part ajoutée surlignée.
+    const arrow = node('span', 'cast-sheet-arrow', '↓'),
+      added = node('div', 'cast-sheet-block'),
+      always = Object.assign(node('textarea', 'cast-field-input cast-field-always'), { value: member.always, maxLength: CAST_LIMITS.always, rows: 2 });
+    arrow.setAttribute('aria-hidden', 'true');
+    always.setAttribute('aria-label', 'Ce que Moodix ajoute toujours');
+    always.placeholder = member.kind === 'place' ? 'white lighthouse on black rocks, stormy sea' : 'young woman, long brown hair, red raincoat';
+    always.title = 'Ce qui ne change pas d’une prise à l’autre : ajouté au prompt de chaque prise où il figure';
+    always.onblur = () => void flush(member.id);
+    const example = node('p', 'cast-example');
+    function paintExample() {
+      const now = draftOf(member.id) ?? member,
+        written = `${String(now.name).trim()} ${character ? 'marche vers le bord' : 'au crépuscule'}`,
+        sentence = castSentence([now]);
+      example.hidden = !sentence;
+      if (!sentence) return;
+      example.replaceChildren(
+        node('span', '', 'Vous écrivez '),
+        node('b', '', `« ${written} »`),
+        node('span', '', ', le modèle lit '),
+        node('b', '', `« ${written} `),
+        node('mark', '', sentence),
+        node('b', '', ' »'),
+      );
+    }
+    always.oninput = () => {
+      edit(member.id, { always: always.value });
+      paintExample();
+    };
+    paintExample();
+    added.append(title('Et Moodix ajoute toujours'), always, example);
+
+    // Ses images : un clic sur l'une la montre en grand (dans la fenêtre) ou en fait la référence (contre une tuile) ;
+    // « + » en ajoute une ; pour un personnage, « Faire sa planche ».
+    const images = node('div', 'cast-sheet-block'),
+      strip = node('div', 'cast-sheet-strip');
     strip.setAttribute('aria-label', 'Ses images');
     // (0.6.897) Dans la fenêtre d'une image : un clic montre cette image en grand (sa photo de départ, sa planche : l'une
     // à côté de l'autre ici, l'une ou l'autre à gauche) ; celle qui y est se voit, « Prendre pour référence » est dans
     // ses actions. Posée contre une tuile : un clic en fait la référence, comme avant.
-    const seen = sheet.host ? sheet.shown?.() : null,
+    const seen = hosted ? sheet.shown?.() : null,
       seenAt = seen ? member.pictures.findIndex(picture => sameTake(picture, sourceOf(seen))) : -1;
     member.pictures.forEach((picture, at) => {
       const record = recordOf(picture),
@@ -526,7 +602,7 @@ export function setupDistribution({
           if (sheet?.host) return void (at !== seenAt && record && sheet.show?.(record));
           if (at === 0) return;
           await pictured(member.id, [picture, ...member.pictures.filter((_, index) => index !== at)]);
-        }, '', sheet.host ? (at === seenAt ? what : what + ' : la voir en grand') : at === 0 ? what : 'En faire l’image de référence');
+        }, '', hosted ? (at === seenAt ? what : what + ' : la voir en grand') : at === 0 ? what : 'En faire l’image de référence');
       pick.append(pictureEl(picture));
       if (plate) pick.append(node('span', 'cast-sheet-thumb-mark', 'Planche'));
       const drop = button('cast-sheet-thumb-remove', '', async () => {
@@ -539,16 +615,38 @@ export function setupDistribution({
       strip.append(
         button('cast-sheet-more', '', event => openChooser(event.currentTarget, record => withPicture(member, record), { more: member }), 'plus', 'Ajouter une image : de vos prises, de l’ordinateur ou d’une description'),
       );
+    if (character) strip.append(plateButton(member));
     takesDrops(strip, record => withPicture(member, record));
+    const actions = actionsOf(member);
+    images.append(title('Ses images'), strip, ...(actions ? [actions] : []));
 
-    const foot = usesOf(member, count),
-      actions = actionsOf(member),
-      error = node('p', 'cast-sheet-error', errors.get(member.id) ?? '');
+    // Sa voix (public/cast-voice.mjs) : un enregistrement ou une voix intégrée, « Écouter », « Dire ». Un lieu n'en a pas.
+    const voice = character
+      ? voiceLine({ api, node, icon, notice, member, choose: chosen => edit(member.id, { voice: chosen }) && void flush(member.id), conversation, project, taken })
+      : null;
+
+    const error = node('p', 'cast-sheet-error', errors.get(member.id) ?? '');
     error.setAttribute('role', 'alert');
     error.hidden = !errors.has(member.id);
-    // (0.6.907) Dans la fenêtre de son image, « Personnage » et « Lieu » de sa barre font ce que cette tête faisait :
-    // pressé, il l'est ; l'autre pressé, il change de genre ; pressé de nouveau, il ne l'est plus (media-window.mjs).
-    pane.replaceChildren(...(sheet.host ? [] : [top]), main, ...(describing === member.id ? [describeBox(member)] : []), strip, ...(actions ? [actions] : []), foot, error);
+    // Dans la fenêtre : défaite à son pied, et seulement là.
+    const leave = hosted
+      ? button('cast-sheet-leave', character ? 'Ne plus en faire un personnage' : 'Ne plus en faire un lieu', () => sheet?.leave?.(), 'leave')
+      : null;
+    // (0.6.695) Sans image : à sa place, sous sa tête, les trois chemins qui lui en donnent une.
+    pane.replaceChildren(
+      ...(hosted ? [] : [top]),
+      head,
+      ...(referenceOf(member) ? [] : [waysOf(member)]),
+      names,
+      arrow,
+      added,
+      ...(describing === member.id ? [describeBox(member)] : []),
+      images,
+      ...(voice ? [voice] : []),
+      ...(hosted ? [] : [usesOf(member, count)]),
+      error,
+      ...(leave ? [leave] : []),
+    );
     if (describing === member.id && focus === 'describe') pane.querySelector('.cast-describe-words')?.focus?.();
     pane.setAttribute('aria-label', `Fiche : ${member.name}`);
     if (focus === 'name') {
@@ -560,7 +658,7 @@ export function setupDistribution({
   // (0.6.695) Amener la bobine : les chemins d'une image, ses prises, sa planche ----------------------------------------
   /** Sans image : une de vos prises, une image de l'ordinateur, ou la décrire. Ce qui se fait se dit à leur place. */
   function waysOf(member) {
-    const box = node('div', 'cast-sheet-picture cast-ways');
+    const box = node('div', 'cast-ways');
     if (making.has(member.id)) {
       box.classList.add('is-making');
       box.append(node('span', 'cast-ways-making', making.get(member.id)));
@@ -658,10 +756,6 @@ export function setupDistribution({
     else if (sheet?.id === id) drawSheet(draftOf(id));
     redraw();
   }
-  /**
-   * Sous ses images : « Planche » pour un personnage (quatre vues en pied par Qwen-Image-Edit, grisé avec sa raison),
-   * « Dans la prise réglée » quand une prise à créer est réglée à gauche.
-   */
   /** (0.6.843) Un personnage a sa planche : une de ses images est une prise du projet faite par « Planche ». */
   const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));
   /**
@@ -695,20 +789,29 @@ export function setupDistribution({
       },
     };
   }
+  /**
+   * (0.6.843, « Pas assez mis en valeur ») « Faire sa planche » (« Refaire sa planche » quand il en a une) : (0.6.916) une
+   * carte à côté de ses images, ce qu'elle fait dessous (la maquette) ; grisée avec sa raison.
+   */
+  function plateButton(member) {
+    const plate = sheetOf(member),
+      card = node('button', 'cast-sheet-plate' + (plate.why ? ' is-off' : '')),
+      words = node('span', 'cast-sheet-plate-words');
+    card.type = 'button';
+    words.append(
+      node('span', 'cast-sheet-plate-title', hasSheet(member) ? 'Refaire sa planche' : 'Faire sa planche'),
+      node('span', 'cast-sheet-plate-said', 'Face, profil, dos : il reste le même partout'),
+    );
+    card.append(icon('grid'), words);
+    card.title = plate.tip;
+    card.onclick = plate.run;
+    if (plate.why) card.setAttribute('aria-disabled', 'true');
+    return card;
+  }
+  /** Sous ses images, ce que la maquette n'a pas et qui reste : « Prendre pour référence », « Mettre dans la prise réglée ». */
   function actionsOf(member) {
     const row = node('div', 'cast-sheet-actions'),
       here = bound();
-    if (member.kind !== 'place') {
-      // (0.6.843, « Pas assez mis en valeur ») Sans planche encore : « Faire sa planche », le bouton principal de sa
-      // fiche.
-      const plate = sheetOf(member),
-        first = !hasSheet(member),
-        named = 'cast-sheet-action' + (first ? ' is-main' : '') + (plate.why ? ' is-off' : ''),
-        sheetButton = button(named, first ? 'Faire sa planche' : 'Refaire sa planche', plate.run, 'grid');
-      sheetButton.title = plate.tip;
-      if (plate.why) sheetButton.setAttribute('aria-disabled', 'true');
-      row.append(sheetButton);
-    }
     // (0.6.897) L'image montrée en grand dans la fenêtre, quand elle n'est pas sa référence : « Prendre pour référence ».
     const shownNow = sheet?.host ? sheet.shown?.() : null,
       shownAt = shownNow ? member.pictures.findIndex(picture => sameTake(picture, sourceOf(shownNow))) : -1;
@@ -882,7 +985,6 @@ export function setupDistribution({
     redraw,
     fromTake,
     leaveTake,
-    turnTake,
     openSheet,
     closeSheet,
     /** Le membre dont la fiche est ouverte (son id), ou null. */

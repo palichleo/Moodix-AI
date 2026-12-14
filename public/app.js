@@ -6400,7 +6400,6 @@ const assetsUI = setupAssets({
     open: (record, index, kind, hooks) => castSheet(indexed(record, index), kind, hooks),
     close: () => studioUI.castClose(),
     leave: (record, index) => studioUI.castLeave(indexed(record, index)),
-    turn: (record, index, kind) => studioUI.castTurn(indexed(record, index), kind),
   },
 });
 // The library: every creation; a click shows it whole, its conversation opens it.
