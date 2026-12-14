@@ -499,7 +499,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
       usage('image', 'Créer une image', 'krea', ['moss']),
       usage('image_edit', 'Retoucher une image', 'qwen', ['krea']),
       usage('upscale', 'Agrandir', 'esr-image', ['esr-video'], { verb: 'upscale' }),
-      usage('camera', 'Changer la caméra', 'refilm', [], { verb: 'refilm_video', hand: true }),
+      usage('camera', 'Changer d’angle', 'refilm', [], { verb: 'refilm_video', hand: true }),
       usage('object', 'Objet 3D', null, [], { verb: 'create_object', hand: true, off: 'Aucun modèle ne le fait ici.' }),
     ],
     models: [
@@ -508,7 +508,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
       entry('qwen', 'Qwen-Image-Edit', ['image_edit']),
       entry('esr-image', 'Upscale rapide', ['upscale']),
       entry('esr-video', 'Upscale vidéo', ['upscale'], { media: 'video' }),
-      entry('refilm', 'Changer la caméra (LTX 2.5)', ['camera'], { media: 'video' }),
+      entry('refilm', 'Changer d’angle (LTX 2.5)', ['camera'], { media: 'video' }),
     ],
     cloud: { on: false },
   };
@@ -517,7 +517,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
     { name: 'MOSS Image', workflows: [{ id: 'moss', version: 'SFT' }] },
     { name: 'Qwen-Image-Edit', workflows: [{ id: 'qwen' }] },
     { name: 'Real-ESRGAN', workflows: [{ id: 'esr-image', version: '×4 Plus' }, { id: 'esr-video', version: '×2 Plus' }] },
-    { name: 'Changer la caméra (LTX 2.5)', workflows: [{ id: 'refilm' }] },
+    { name: 'Changer d’angle (LTX 2.5)', workflows: [{ id: 'refilm' }] },
   ];
   const workflows = [
     made(base, 'krea', 'Krea 2', 'krea2', 'image'),
@@ -525,7 +525,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
     made(base, 'qwen', 'Qwen-Image-Edit', 'qwen_image_edit', 'image'),
     made(base, 'esr-image', 'Upscale rapide', 'realesrgan_image', 'image'),
     made(base, 'esr-video', 'Upscale vidéo', 'realesrgan_video', 'video'),
-    made(base, 'refilm', 'Changer la caméra (LTX 2.5)', 'ltx25_refilm', 'video'),
+    made(base, 'refilm', 'Changer d’angle (LTX 2.5)', 'ltx25_refilm', 'video'),
   ];
   const f = await modelsPage(t, { workflows, lines, table });
   const rows = find(f.$('workflow-list'), 'mx-row');
@@ -535,7 +535,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
       ['image', 'Créer une image', 'Krea 2', 'MOSS Image'],
       ['image_edit', 'Retoucher une image', 'Qwen-Image-Edit', 'Krea 2'],
       ['upscale', 'Agrandir', 'Real-ESRGAN · Images', 'Real-ESRGAN · Vidéos'],
-      ['camera', 'Changer la caméra', 'LTX 2.5', ''],
+      ['camera', 'Changer d’angle', 'LTX 2.5', ''],
       ['object', 'Objet 3D', '—', ''],
     ],
   );
@@ -554,8 +554,8 @@ test('the table: a row a usage, its model by default and the others, each a chip
     [f.chip('image', 'MOSS Image').dataset.held, f.chip('image', 'MOSS Image').title],
     ['true', 'Pas proposé à Moodix AI : il reste dans le Studio.'],
   );
-  // « LTX 2.5 » in the row « Changer la caméra »: its whole name under the pointer; the usages of the Studio alone say it.
-  assert.match(f.chip('camera', 'LTX 2.5').title, /^Changer la caméra \(LTX 2\.5\)/);
+  // « LTX 2.5 » in the row « Changer d’angle »: its whole name under the pointer; the usages of the Studio alone say it.
+  assert.match(f.chip('camera', 'LTX 2.5').title, /^Changer d’angle \(LTX 2\.5\)/);
   assert.equal(find(f.row('camera'), 'mx-usage')[0].title, 'Dans le Studio seulement : Moodix AI ne le fait pas.');
   assert.deepEqual([f.row('object').dataset.off, find(f.row('object'), 'mx-usage')[0].title], ['true', 'Aucun modèle ne le fait ici.']);
   // A chip is a button: it opens the page of its model, « ‹ Modèles » before its name.

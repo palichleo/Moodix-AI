@@ -1,10 +1,10 @@
 {
   "family": "ltx25_refilm",
   "module": "ltx25",
-  "label": "Changer la caméra (LTX 2.5)",
+  "label": "Changer d’angle (LTX 2.5)",
   "mediaType": "video",
   "model": {
-    "name": "Changer la caméra (LTX 2.5)",
+    "name": "Changer d’angle (LTX 2.5)",
     "does": "Refilmer une vidéo faite depuis un autre angle : la même scène, les mêmes gestes, son son.",
     "group": "retouch",
     "order": 4,

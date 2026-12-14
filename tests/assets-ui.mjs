@@ -844,7 +844,7 @@ test('(0.6.611) « Plus de détails » in words, model by model: never the JSON,
   // (0.6.244) A clip filmed again from another camera.
   const refilm = { camera: { azimuth: 30, elevation: 10, distance: 1 } };
   await ui.viewOutput(take({ pipeline: 'ltx25_refilm', refilm }, 'video'), 0);
-  assert.deepEqual([more()['Caméra changée'], 'Ajouté au prompt (caméra)' in more()], ['Fixe, 30° · 10°', false]);
+  assert.deepEqual([more()['Angle changé'], 'Ajouté au prompt (caméra)' in more()], ['Fixe, 30° · 10°', false]);
   $('original-dialog').close();
 });
 
@@ -959,17 +959,18 @@ test('(0.6.611) an object in 3D: its lines, « Vient de » its image, its tools,
   // Its picture shown, never its GLB; this browser cannot turn it: said, the picture stays.
   assert.deepEqual([$('original-image').src, $('original-image').hidden], ['/media/pictures/lampe', false]);
   assert.equal($('media-error').textContent, 'Ce navigateur ne sait pas montrer un objet 3D.');
-  // Its tools on the take: the round of the loading (no word), Recentrer and Tourner tout seul (greyed: nothing to turn).
+  // On the take, the round of its loading alone (no word); (0.6.914) Recentrer la vue and Tourner tout seul in the
+  // middle of the bar, greyed with why: nothing to turn.
   const tools = $('media-frame').children.find(child => child.className === 'media-object-tools');
-  assert.deepEqual(
-    tools.children.map(child => child.className),
-    ['media-object-loading', 'media-object-button', 'media-object-button'],
-  );
+  assert.deepEqual(tools.children.map(child => child.className), ['media-object-loading']);
   assert.equal(tools.children[0].attributes['aria-label'], 'Chargement de l’original');
-  assert.deepEqual(tools.children.slice(1).map(button => [button.attributes['aria-label'], button.disabled]), [
-    ['Recentrer la vue', true],
-    ['Tourner tout seul', true],
-  ]);
+  assert.deepEqual(
+    actionsOf($).map(button => [nameOf(button), button.attributes['aria-disabled'], button.title.split('\n')[1]]),
+    [
+      ['Recentrer la vue', 'true', 'Ce navigateur ne sait pas montrer un objet 3D.'],
+      ['Tourner tout seul', 'true', 'Ce navigateur ne sait pas montrer un objet 3D.'],
+    ],
+  );
   // « Télécharger » gives its GLB, under its name.
   assert.equal($('media-download').disabled, false);
   $('media-download').onclick();
@@ -1145,8 +1146,13 @@ test('chat details reuse the displayed original blob and persisted original dime
 
 // ------------------------------------------------------------------ (0.6.612) the bar of the actions
 /** The buttons of the bar of the actions, in their order: those of its kind, then Refaire. */
-const actionsOf = bar => bar.children.flatMap(item => (item.className === 'media-actions' ? item.children : [item]));
-const nameOf = button => button.children[1]?.textContent;
+/**
+ * (0.6.914) The buttons of the actions of the bar of the window, in the order of the page: Refaire at its left edge,
+ * then those of its middle; the name each one says.
+ */
+const inside = item => [item, ...item.children.flatMap(inside)];
+const actionsOf = $ => ['media-bar-start', 'media-bar-middle'].flatMap(id => inside($(id)).filter(item => item.dataset?.action));
+const nameOf = button => inside(button).find(item => item.className.includes('media-action-name'))?.textContent;
 const native = (id, more = {}) => ({
   id,
   conversationId: 'a',
@@ -1159,7 +1165,7 @@ const native = (id, more = {}) => ({
   ...more,
 });
 
-test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at the right; why greyed', async t => {
+test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at the left edge; why greyed', async t => {
   const acted = [];
   let held = '';
   const { ui, $, notices } = await fixture(t, {
@@ -1182,37 +1188,30 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
     bar = $('media-take-actions');
   await ui.viewOutput(native('image'), 0, blob());
   await tick();
-  // An image: Changer la caméra · Upscale · Animer, (0.6.843) Personnage · Lieu, then Refaire at the right, a little
-  // lighter.
-  let buttons = actionsOf(bar);
-  assert.deepEqual(buttons.map(nameOf), ['Changer la caméra', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire']);
-  assert.deepEqual(bar.children.map(item => item.className), ['media-actions', 'media-action is-again']);
+  // An image: Refaire at the left edge; in the middle Changer d’angle · Upscale · Animer, a small grey square, then
+  // (0.6.843) its role, Personnage · Lieu. Their bubble says their name, and why when greyed.
+  let buttons = actionsOf($);
+  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu']);
+  assert.deepEqual($('media-bar-start').children.map(item => item.className), ['media-edge is-start']);
+  assert.deepEqual($('media-bar-middle').children.map(item => item.className), ['media-bar-group', 'media-bar-dot', 'media-bar-group']);
   assert.deepEqual(
     buttons.map(button => button.title),
-    [
-      'Changer la caméra : la même scène, vue d’un autre angle\n' +
-        'Aucun modèle ne sait montrer une image sous un autre angle.',
-      'Upscale : agrandir et affiner les détails',
-      'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
-      'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
-      'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
-      'Refaire avec les mêmes réglages et une nouvelle seed',
-    ],
+    ['Refaire', 'Changer d’angle\nAucun modèle ne sait montrer une image sous un autre angle.', 'Upscale', 'Animer', 'Personnage', 'Lieu'],
   );
   // Greyed, not hidden: still a button the keys reach, which says why when pressed.
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['true', 'false', 'false', 'false', 'false', 'false'],
+    ['false', 'true', 'false', 'false', 'false', 'false'],
   );
-  assert.equal(buttons[0].marks.has('is-off'), true);
-  buttons[0].onclick();
+  assert.equal(buttons[1].marks.has('is-off'), true);
+  buttons[1].onclick();
   await tick();
   assert.equal(notices.at(-1), 'Aucun modèle ne sait montrer une image sous un autre angle.');
   // Upscale opens its page (the Studio): the window gives the take, its output and the action.
-  buttons[1].onclick();
+  buttons[2].onclick();
   await tick();
   assert.deepEqual(acted, [['image', 0, 'upscale']]);
-  // A clip: Prolonger · Changer la caméra · Interpoler · Upscale · Refaire; no model here to upscale a clip.
+  // A clip: Refaire, then Prolonger · Changer d’angle · Interpoler · Upscale; no model here to upscale a clip.
   await ui.viewOutput(
     native('clip', {
       mediaType: 'video',
@@ -1221,18 +1220,18 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
     0,
   );
   await tick();
-  buttons = actionsOf(bar);
-  assert.deepEqual(buttons.map(nameOf), ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire']);
+  buttons = actionsOf($);
+  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale']);
   assert.deepEqual(
     buttons.filter(button => button.attributes['aria-disabled'] === 'true').map(button => button.title.split('\n')[1]),
-    ['Aucun modèle ne sait changer la caméra d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
+    ['Aucun modèle ne sait changer l’angle d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
   );
-  assert.equal(buttons[0].title, 'Prolonger : créer la suite de cette vidéo');
-  assert.equal(buttons[2].title, 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images');
-  // An object in 3D: Refaire alone.
+  assert.deepEqual([buttons[1].title, buttons[3].title], ['Prolonger', 'Interpoler']);
+  // An object in 3D: Refaire, then Recentrer la vue · Tourner tout seul (they were on the object), greyed until it is
+  // drawn.
   const object = native('object', { mediaType: 'object', outputs: [{ source: { filename: 'o.glb' }, take: 5 }] });
   await ui.viewOutput(object, 0);
-  assert.deepEqual(actionsOf(bar).map(nameOf), ['Refaire']);
+  assert.deepEqual(actionsOf($).map(nameOf), ['Refaire', 'Recentrer la vue', 'Tourner tout seul']);
   // A sound: Refaire alone (0.6.913: its time and its ▶ are those of its reading, on its box).
   await ui.viewOutput(
     native('sound', {
@@ -1241,14 +1240,11 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
     }),
     0,
   );
-  assert.deepEqual(
-    bar.children.map(item => item.className),
-    ['media-action is-again'],
-  );
+  assert.deepEqual([actionsOf($).map(nameOf), $('media-bar-middle').children], [['Refaire'], []]);
   // Refaire greyed with why: a take of before (its settings not all kept), one guided by the maquette of the Studio.
   const again = async record => {
     await ui.viewOutput(record, 0, blob());
-    return actionsOf(bar).at(-1);
+    return actionsOf($)[0];
   };
   let remake = await again(native('old', { provider: 'comfyui' }));
   assert.deepEqual(
@@ -1261,12 +1257,15 @@ test('(0.6.612) the bar of the actions: icon, name and phrase each; Refaire at t
   // ((0.6.843) Personnage and Lieu among them: the sheet of the Distribution, in the Studio).
   held = 'Moodix AI répond : attendez la fin de sa réponse.';
   await ui.viewOutput(native('image'), 0, blob());
-  buttons = actionsOf(bar);
+  buttons = actionsOf($);
   assert.deepEqual(
     buttons.map(button => button.attributes['aria-disabled']),
-    ['true', 'false', 'true', 'false', 'false', 'true'],
+    ['true', 'true', 'false', 'true', 'false', 'false'],
   );
-  assert.equal(buttons[2].title.split('\n')[1], 'Moodix AI répond : attendez la fin de sa réponse.');
+  assert.deepEqual(
+    [buttons[0], buttons[3]].map(button => button.title),
+    ['Refaire\nMoodix AI répond : attendez la fin de sa réponse.', 'Animer\nMoodix AI répond : attendez la fin de sa réponse.'],
+  );
   $('original-dialog').close();
 });
 
@@ -1301,7 +1300,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   await tick();
   await tick();
   assert.deepEqual(bars().map(item => item.attributes['aria-label']), ['Prise 9', 'Prise 8']);
-  const animate = actionsOf(bar).find(button => button.dataset.action === 'animate');
+  const animate = actionsOf($).find(button => button.dataset.action === 'animate');
   animate.onclick();
   await tick();
   assert.deepEqual(asked, [['animate', 'a9', 0]]);
@@ -1311,7 +1310,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
     [true, 'true', 'Animation en cours'],
   );
   assert.equal(animate.children[0].children[0].className, 'media-ring');
-  const remake = actionsOf(bar).at(-1);
+  const remake = actionsOf($)[0];
   assert.deepEqual(
     [remake.attributes['aria-disabled'], remake.title.split('\n')[1]],
     ['true', 'Attendez la fin de la génération en cours.'],
@@ -1349,7 +1348,7 @@ test('(0.6.612) Animer from the window: its round fills, its take heads the fil 
   assert.equal(bars()[1].marks.has('is-shown'), true, 'the take shown stays the one shown');
   assert.deepEqual(
     [animate.marks.has('is-making'), animate.attributes['aria-busy'], animate.title],
-    [false, undefined, 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander'],
+    [false, undefined, 'Animer'],
   );
   assert.equal(animate.children[0].children[0].className, 'media-glyph');
   assert.deepEqual(
@@ -1378,7 +1377,7 @@ test('(0.6.612) Refaire from the window, and a refusal said in the bubble of the
     outputs: [{ source: { filename: 'a.png' }, take: 3 }, { source: { filename: 'b.png' }, take: 4 }],
   });
   await ui.viewOutput(record, 1, new Blob(['x'], { type: 'image/png' }));
-  const remake = () => actionsOf($('media-take-actions')).at(-1);
+  const remake = () => actionsOf($)[0];
   remake().onclick();
   await tick();
   await tick();
@@ -1446,7 +1445,7 @@ test('(0.6.613) what a take gave: by the role it played in each take made from i
       word('refilm_source', 'ltx25_refilm', 'video'),
       word('reference_image', 'qwen_image_edit'),
     ],
-    ['Suite', 'Interpolée', 'Upscale', 'Sujet', 'Personnage', 'Personnage remplacé', 'Caméra changée', 'Référence'],
+    ['Suite', 'Interpolée', 'Upscale', 'Sujet', 'Personnage', 'Personnage remplacé', 'Angle changé', 'Référence'],
   );
 });
 
@@ -1529,15 +1528,11 @@ test('(0.6.613) the star, « J’aime » and « Je n’aime pas »: kept with th
     like = $('media-like'),
     dislike = $('media-dislike'),
     pressed = () => [star, like, dislike].map(button => button.attributes['aria-pressed']);
-  assert.deepEqual([pressed(), star.attributes['aria-label']], [['false', 'false', 'false'], 'Mettre en favori']);
+  assert.deepEqual(pressed(), ['false', 'false', 'false']);
   star.onclick();
   await tick();
   assert.deepEqual(asked.at(-1), { conversationId: 'a', id: 'image', index: 0, favorite: true });
-  assert.deepEqual([pressed(), star.attributes['aria-label'], take.outputs[0].favorite], [
-    ['true', 'false', 'false'],
-    'Retirer des favoris',
-    true,
-  ]);
+  assert.deepEqual([pressed(), take.outputs[0].favorite], [['true', 'false', 'false'], true]);
   // One opinion at most; pressed again, none.
   like.onclick();
   await tick();

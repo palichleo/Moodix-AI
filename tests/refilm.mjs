@@ -27,7 +27,7 @@ import { clipSeconds } from '../public/take-length.mjs';
 import { ToolRuntime } from '../lib/tool-runtime.mjs';
 import { ORBIT_WARNS, orbitArgs, orbitBounds, orbitDraft, orbitOf } from '../public/camera-orbit.mjs';
 
-// (0.6.242) « Changer la caméra » of a video made (refilm_video): the clip filmed again by LTX 2.5 and the
+// (0.6.242) « Changer d’angle » of a video made (refilm_video): the clip filmed again by LTX 2.5 and the
 // CrossView-Warp IC-LoRA from a camera the user places by hand in the Studio (public/camera-orbit.mjs).
 const TASKS = JSON.parse(readFileSync(new URL('../lib/tasks.json', import.meta.url), 'utf8'));
 const folder = new URL('../runner/workflows/', import.meta.url);
@@ -41,12 +41,12 @@ const manifest = family('ltx25_refilm');
 const bounds = refilmBounds(manifest);
 const id = 'a1111111-1111-4111-8111-111111111111';
 const SOURCE = '33333333-3333-4333-8333-333333333333';
-const INTENTION = 'Caméra changée, demandée dans le Studio.';
+const INTENTION = 'Angle changé, demandé dans le Studio.';
 // (0.6.248) The only length refused: longer than the model films (481 frames at 24 a second).
-const LONG = 'Vidéo trop longue pour changer sa caméra : 20 s au plus.';
+const LONG = 'Vidéo trop longue pour changer son angle : 20 s au plus.';
 const SHAPE = 'Taille : elle garde le format de la vidéo, à 10 % près.';
 
-/** The workflows as the catalog lists them: all ready, or « Changer la caméra » with `own` (its files missing). */
+/** The workflows as the catalog lists them: all ready, or « Changer d’angle » with `own` (its files missing). */
 const listed = (own = {}) =>
   shipped.map(workflow => ({ ...workflow, ready: true, builtin: true, ...(workflow.id === REFILM_ID ? own : {}) }));
 const lacking = {
@@ -130,7 +130,7 @@ function runtimeFor({ clip = {}, own = {}, offerOf, timing, jobs = [], saved = [
   return { runtime, ask };
 }
 
-test('« Changer la caméra » is a verb of the user’s hand, shipped as a model of its own (0.6.242)', () => {
+test('« Changer d’angle » is a verb of the user’s hand, shipped as a model of its own (0.6.242)', () => {
   const task = TASKS.refilm_video;
   assert.deepEqual([task.output, task.hand, task.prompt], ['video', true, undefined]);
   assert.deepEqual(Object.keys(task.roles), ['source']);
@@ -140,7 +140,7 @@ test('« Changer la caméra » is a verb of the user’s hand, shipped as a mode
   assert.deepEqual(valid, plain);
   assert.match(digest, /^[0-9a-f]{64}$/);
   assert.deepEqual(ownSettings(plain), plain);
-  assert.equal(plain.name, 'Changer la caméra (LTX 2.5)');
+  assert.equal(plain.name, 'Changer d’angle (LTX 2.5)');
   assert.deepEqual(plain.references, [{ id: 'source', role: 'refilm_source', required: true, name: 'Vidéo à refilmer' }]);
   // Its size and its length are the clip's (set by the server); its prompt is the word its LoRA was taught;
   // the rest is fixed, and its camera is no setting of the model: it is placed in the Studio.
@@ -450,7 +450,7 @@ test('without its two files, a request offers to fetch them, with their sizes an
   const answer = await ask(held({ azimuth: 30, elevation: 10, distance: 1 }));
   assert.deepEqual(pick(answer, ['tool', 'workflowName', 'mediaType', 'approvalToken']), {
     tool: 'refilm_video',
-    workflowName: 'Changer la caméra (LTX 2.5)',
+    workflowName: 'Changer d’angle (LTX 2.5)',
     mediaType: 'video',
     approvalToken: undefined,
   });

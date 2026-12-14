@@ -2,7 +2,7 @@
  * The actions on a take, the same everywhere, the same icons and the same help (chat, Studio,
  * Pellicule; claude_design/maquettes/reference-maquettes.md):
  * - image: Ouvrir · Upscale · Animer · Afficher dans le Studio;
- * - video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Upscale · Afficher dans le
+ * - video: Ouvrir · Prolonger · Changer d’angle (0.6.240) · Interpoler · Upscale · Afficher dans le
  *   Studio;
  * - sound: Ouvrir · Afficher dans le Studio.
  * Icons only (claude_design/icones-actions: their drawing and the words under the pointer, which are
@@ -36,19 +36,19 @@ const ACTIONS = [
   {
     id: 'refilm',
     verb: 'refilm_video',
-    label: 'Changer la caméra',
-    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
+    label: 'Changer d’angle',
+    tip: 'Changer d’angle : la même scène, vue d’un autre angle',
     icon: 'camera',
     media: ['video'],
-    missing: () => 'Aucun modèle ne sait changer la caméra d’une vidéo.',
+    missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
   {
     // (0.6.600, his choice 13 of 04/12) An image seen from elsewhere: under the screen of the Studio only (`rail`), the
     // page Image with Qwen Image Edit, the image to modify and the camera open. Greyed with why when no model turns the
     // view here (`refuse` of the Studio).
     id: 'reangle',
-    label: 'Changer la caméra',
-    tip: 'Changer la caméra : la même image, vue d’un autre angle',
+    label: 'Changer d’angle',
+    tip: 'Changer d’angle : la même image, vue d’un autre angle',
     icon: 'camera',
     media: ['image'],
     rail: true,

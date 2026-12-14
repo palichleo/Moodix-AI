@@ -42,11 +42,11 @@ test('the same actions on a take everywhere: icons only, their name and help und
     sound = { id: 'sound', mediaType: 'audio' };
   const videoRow = actions(video, 0),
     imageRow = actions(image, 0);
-  // Video: Ouvrir · Prolonger · Changer la caméra (0.6.240) · Interpoler · Upscale (0.6.612) · Afficher dans le Studio.
+  // Video: Ouvrir · Prolonger · Changer d’angle (0.6.240) · Interpoler · Upscale (0.6.612) · Afficher dans le Studio.
   assert.deepEqual(videoRow.children.map(label), [
     'Ouvrir',
     'Prolonger',
-    'Changer la caméra',
+    'Changer d’angle',
     'Interpoler',
     'Upscale',
     'Afficher dans le Studio',
@@ -81,7 +81,7 @@ test('the same actions on a take everywhere: icons only, their name and help und
   assert.deepEqual(videoRow.children.map(button => button.attributes['aria-label']), [
     'Ouvrir : l’original, ses paramètres, Télécharger',
     'Prolonger : créer la suite de cette vidéo',
-    'Changer la caméra : la même scène, vue d’un autre angle',
+    'Changer d’angle : la même scène, vue d’un autre angle',
     'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
     'Upscale : agrandir et affiner les détails',
     'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
@@ -93,8 +93,8 @@ test('the same actions on a take everywhere: icons only, their name and help und
   );
   await new Promise(setImmediate);
   const [details, extend, refilm, interpolate, upscale, studio] = videoRow.children;
-  // (0.6.240) « Changer la caméra »: lit when a model can film a video again, and it tells its own name.
-  assert.deepEqual([refilm.disabled, refilm.title], [false, 'Changer la caméra : la même scène, vue d’un autre angle']);
+  // (0.6.240) « Changer d’angle »: lit when a model can film a video again, and it tells its own name.
+  assert.deepEqual([refilm.disabled, refilm.title], [false, 'Changer d’angle : la même scène, vue d’un autre angle']);
   assert.equal(upscale.disabled, false);
   assert.equal(interpolate.disabled, false);
   assert.equal(extend.disabled, true);
@@ -141,7 +141,7 @@ test('(0.6.198) a greyed action says why in the words of the application: « mod
   const reasons = row => row.children.filter(button => button.disabled).map(button => [label(button), button.title.split('\n')[1]]);
   assert.deepEqual(reasons(video), [
     ['Prolonger', 'Aucun modèle ne sait prolonger une vidéo.'],
-    ['Changer la caméra', 'Aucun modèle ne sait changer la caméra d’une vidéo.'],
+    ['Changer d’angle', 'Aucun modèle ne sait changer l’angle d’une vidéo.'],
     ['Interpoler', 'Aucun modèle d’interpolation actif.'],
     ['Upscale', 'Aucun modèle ne sait agrandir une vidéo.'],
   ]);
@@ -182,10 +182,10 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
     const row = actions({ id: 'still' }, 0);
     // No « Ouvrir » in the Studio; « Agrandir », the word of its page there; their words said all the same.
     // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11). (0.6.600)
-    // « Changer la caméra » of an image first, under the screen of the Studio only too.
-    assert.deepEqual(row.children.map(label), ['Changer la caméra', 'Upscale', 'Animer', 'Objet 3D']);
+    // « Changer d’angle » of an image first, under the screen of the Studio only too.
+    assert.deepEqual(row.children.map(label), ['Changer d’angle', 'Upscale', 'Animer', 'Objet 3D']);
     assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
-      'Changer la caméra : la même image, vue d’un autre angle',
+      'Changer d’angle : la même image, vue d’un autre angle',
       'Upscale : agrandir et affiner les détails',
       'Animer : une vidéo qui part de cette prise',
       'En objet 3D : un objet à tourner, fait de cette image',
@@ -199,7 +199,7 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
     // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone under the screen: each
     // says what it does in its bubble, as in the Chat; greyed, why under those words.
     const tips = {
-      reangle: 'Changer la caméra : la même image, vue d’un autre angle',
+      reangle: 'Changer d’angle : la même image, vue d’un autre angle',
       upscale: 'Upscale : agrandir et affiner les détails',
       animate: 'Animer : une vidéo qui part de cette prise',
     };
@@ -214,7 +214,7 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
         refuse: () => why,
       });
     const [greyed] = refused({ id: 'still' }, 0).children;
-    assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer la caméra', true, tips.reangle + '\n' + why]);
+    assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer d’angle', true, tips.reangle + '\n' + why]);
     const none = 'Aucun modèle ne sait agrandir une image.';
     assert.deepEqual([upscale.disabled, upscale.title], [true, tips.upscale + '\n' + none]);
     assert.deepEqual([animate.disabled, animate.title], [false, tips.animate]);
@@ -248,7 +248,7 @@ test('the server lists which media each output button can act on', async () => {
       workflow('rife', 'rife', 'video', 'source_video'),
     ],
   });
-  // « Animer »: none here, no video workflow starts from an image. (0.6.244) « Changer la caméra »: none either
+  // « Animer »: none here, no video workflow starts from an image. (0.6.244) « Changer d’angle »: none either
   // without a model that films a video again.
   // (0.6.506) None waiting for its engine alone (`engine`).
   // (0.6.555) « En objet 3D » of an image: none without TRELLIS.
@@ -262,7 +262,7 @@ test('the server lists which media each output button can act on', async () => {
     turn: [],
     engine: {},
   });
-  // With the model of « Changer la caméra » ready: its button is lit on a video.
+  // With the model of « Changer d’angle » ready: its button is lit on a video.
   const filming = new ToolCatalog({ list: async () => [workflow('refilm', 'ltx25_refilm', 'video', 'refilm_source')] });
   assert.deepEqual(await filming.actions(), {
     upscale: [],
@@ -332,7 +332,7 @@ test('(0.6.506) a model of Agrandir there, waiting only for the engine: its butt
   const rail = outputActions({ api: answer, node, onDetails: null, onAction() {}, rail: true }),
     column = rail({ id: 'still' }, 0);
   await new Promise(setImmediate);
-  // (0.6.600) « Changer la caméra » of an image first in the column: « Agrandir » after it.
+  // (0.6.600) « Changer d’angle » of an image first in the column: « Agrandir » after it.
   const stillUpscale = column.children.find(button => label(button) === 'Upscale'),
     words = 'Upscale : agrandir et affiner les détails\n';
   assert.deepEqual([stillUpscale.disabled, stillUpscale.title], [false, words + lacks]);
@@ -400,13 +400,13 @@ test('(0.6.843) a character, a place: on an image opened, on its receipt of the 
     image: ['turn', 'upscale', 'animate', 'person', 'place'],
     video: ['extend', 'refilm', 'interpolate', 'upscale'],
     audio: [],
-    object: [],
+    object: ['recentre', 'spin'],
   });
   assert.deepEqual(
-    ['person', 'place'].map(id => [TAKE_ACTIONS[id].name, TAKE_ACTIONS[id].tip, TAKE_ACTIONS[id].glyph, TAKE_ACTIONS[id].verb, TAKE_ACTIONS[id].made, TAKE_ACTIONS[id].cast]),
+    ['person', 'place'].map(id => [TAKE_ACTIONS[id].name, TAKE_ACTIONS[id].glyph, TAKE_ACTIONS[id].verb, TAKE_ACTIONS[id].made, TAKE_ACTIONS[id].cast]),
     [
-      ['Personnage', 'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image', 'person', undefined, undefined, 'character'],
-      ['Lieu', 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image', 'place', undefined, undefined, 'place'],
+      ['Personnage', 'person', undefined, undefined, 'character'],
+      ['Lieu', 'place', undefined, undefined, 'place'],
     ],
   );
 });

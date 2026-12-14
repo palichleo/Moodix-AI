@@ -242,7 +242,7 @@ export function details(record, media, { file = '', place = '' } = {}) {
   if (refilmed)
     lines.push({
       key: 'refilm',
-      label: 'Caméra changée',
+      label: 'Angle changé',
       value: orbitLabel(refilmed).replace(/^./, first => first.toUpperCase()),
     });
   if (Array.isArray(parameters.styles) && parameters.styles.length)

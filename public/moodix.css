@@ -11072,7 +11072,7 @@ body:not([data-view='library']) #library-thread {
   transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* Une nouvelle taille de fenêtre n'est pas un virage : la scène y va tout de suite (media-window.mjs). */
-#original-dialog .media-box.is-sizing :is(.media-rail, .media-bar) {
+#original-dialog .media-box.is-sizing :is(.media-rail, .media-bar, .media-avis) {
   transition: none;
 }
 /* Moins d'animations : un simple fondu d'une prise à l'autre. */
@@ -11764,33 +11764,6 @@ body:not([data-view='library']) #library-thread {
   width: 24px;
   height: 24px;
 }
-#original-dialog .media-object-button {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: rgba(12, 11, 14, 0.55);
-  color: #d6d2cc;
-  pointer-events: auto;
-}
-#original-dialog .media-object-button:first-of-type {
-  right: 48px;
-}
-#original-dialog .media-object-button:hover:not(:disabled),
-#original-dialog .media-object-button[aria-pressed='true'] {
-  background: rgba(238, 232, 222, 0.14);
-  color: #eee8de;
-}
-#original-dialog .media-object-button:disabled {
-  opacity: 0.38;
-}
 #original-dialog .media-glyph {
   width: 15px;
   height: 15px;
@@ -11858,14 +11831,21 @@ body:not([data-view='library']) #library-thread {
   background: #eee8de;
   pointer-events: none;
 }
-/* La barre des actions (0.6.912 : sous la boîte, à 16 px, de sa largeur ; elle la suit quand le panneau s'ouvre). */
+/* (0.6.914, « voir une prise », étape 4) La barre sous la boîte (la maquette) : à 16 px sous elle, de sa largeur, elle la
+   suit quand le panneau s'ouvre ; trois colonnes (1fr auto 1fr), le milieu reste au milieu quand un bord se déroule.
+   Aucun cadre : des boutons « au trait », icône grise de 16 px et mot Jost 14 px ; sous la souris, ivoire, et un trait
+   de 1,5 px se tire sous le mot (0,3 s) ; enfoncé (Personnage, Lieu, Tourner tout seul), le trait reste et l'icône est
+   remplie ; grisé, #4f4d49, sans trait (il dit pourquoi dans sa bulle). Au milieu, 26 px entre eux ; le rôle d'une
+   image après un petit carré gris. Aux bords, Refaire et Télécharger : l'icône seule (18 px), le mot se déroule sous
+   la souris ou au clavier (0,3 s, par un masque : rien ne bouge autour) ; là où il toucherait le milieu (une petite
+   fenêtre), il ne se déroule pas (media-window.mjs, is-tight). */
 #original-dialog .media-bar {
   position: absolute;
   top: var(--bar-top, 888px);
   left: var(--box-left, 366px);
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 6px;
   box-sizing: border-box;
   width: var(--box-width, 1180px);
   height: 40px;
@@ -11873,71 +11853,222 @@ body:not([data-view='library']) #library-thread {
   transition: translate 0.42s cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: auto;
 }
-/* (0.6.612) Ses actions (planches Image, Vidéo) : chacune son icône et son nom, 36 px, coins de 9, liseré ivoire à
-   13 %, fond sombre léger ; au survol, fond ivoire à 10 % et liseré à 26 %. « Refaire » à droite, un peu plus clair.
-   Grisée, elle dit pourquoi au survol ; celle qui fait sa prise montre le petit rond qui se remplit. */
-#original-dialog .media-actions {
+#original-dialog .media-bar-start {
   display: flex;
-  flex: none;
-  gap: 6px;
-  min-width: 0;
+  justify-self: start;
+}
+#original-dialog .media-bar-middle {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+#original-dialog .media-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+#original-dialog .media-bar-dot {
+  width: 3px;
+  height: 3px;
+  background: #5f5d58;
 }
 #original-dialog .media-action {
+  position: relative;
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 7px;
-  box-sizing: border-box;
-  height: 36px;
+  gap: 9px;
+  height: 40px;
   min-height: 0;
   margin: 0;
-  padding: 0 13px 0 11px;
-  border: 1px solid rgba(238, 232, 222, 0.13);
-  background: rgba(12, 11, 14, 0.38);
-  color: #e6e1d9;
-  font: 400 13px/1 var(--font-ui);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #d9d4cc;
+  font: 400 14px/1 var(--font-ui);
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-}
-#original-dialog .media-action.is-again {
-  margin-left: auto;
-  background: rgba(238, 232, 222, 0.07);
-  color: #eee8de;
-}
-#original-dialog .media-action:not(.is-off):not(.is-making):hover {
-  border-color: rgba(238, 232, 222, 0.26);
-  background: rgba(238, 232, 222, 0.1);
-}
-#original-dialog .media-action.is-making {
-  border-color: rgba(238, 232, 222, 0.26);
-  cursor: default;
-}
-#original-dialog .media-action.is-off {
-  opacity: 0.38;
-  cursor: not-allowed;
+  transition: color 0.18s ease;
 }
 #original-dialog .media-action-mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 15px;
-  height: 15px;
+  color: #8a8781;
+  transition: color 0.18s ease;
 }
 #original-dialog .media-action .media-glyph {
   display: block;
+  width: 16px;
+  height: 16px;
 }
-#original-dialog .media-action .media-ring {
-  width: 15px;
-  height: 15px;
+#original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off),
+#original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-action-mark,
+#original-dialog .media-edge:focus-visible,
+#original-dialog .media-edge:focus-visible .media-action-mark {
+  color: #ece6dd;
 }
-#original-dialog .media-action .media-ring circle {
+#original-dialog .media-action[aria-pressed='true'] .media-glyph {
+  fill: rgba(236, 230, 221, 0.3);
+}
+#original-dialog :is(.media-action, .media-edge).is-off,
+#original-dialog :is(.media-action, .media-edge).is-off .media-action-mark {
+  color: #4f4d49;
+  cursor: default;
+}
+#original-dialog .media-action.is-making {
+  cursor: default;
+}
+/* Le trait sous le mot : tiré de gauche à droite (de droite à gauche pour Télécharger). */
+#original-dialog .media-word {
+  position: relative;
+  display: block;
+  padding: 4px 0;
+}
+#original-dialog .media-word::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5px;
+  background: #ece6dd;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#original-dialog :is(.media-action, .media-edge):is(:hover, [aria-pressed='true']):not(.is-off) .media-word::after,
+#original-dialog .media-edge:focus-visible .media-word::after {
+  transform: scaleX(1);
+}
+#original-dialog .media-edge.is-end .media-word::after {
+  transform-origin: right center;
+}
+#original-dialog .media-edge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #7d7a75;
+  font: 400 14px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+#original-dialog .media-edge .media-action-mark {
+  color: #7d7a75;
+}
+#original-dialog .media-edge .media-glyph {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+#original-dialog .media-edge.is-end {
+  grid-column: 3;
+  justify-self: end;
+}
+#original-dialog .media-edge:disabled {
+  color: #4f4d49;
+  cursor: default;
+}
+#original-dialog .media-edge-word {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  color: #ece6dd;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    clip-path 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease;
+}
+#original-dialog .media-edge.is-start .media-edge-word {
+  left: calc(100% - 4px);
+  padding-left: 9px;
+  clip-path: inset(0 100% 0 0);
+}
+#original-dialog .media-edge.is-end .media-edge-word {
+  right: calc(100% - 4px);
+  padding-right: 9px;
+  clip-path: inset(0 0 0 100%);
+}
+#original-dialog .media-edge:is(:hover, :focus-visible):not(.is-off, :disabled) .media-edge-word {
+  opacity: 1;
+  clip-path: inset(0);
+}
+#original-dialog .media-bar.is-tight .media-edge-word {
+  visibility: hidden;
+}
+#original-dialog :is(.media-action, .media-edge) .media-ring {
+  width: 16px;
+  height: 16px;
+}
+#original-dialog :is(.media-action, .media-edge) .media-ring circle {
   stroke-width: 1.3;
 }
-#original-dialog .media-action .media-ring-back {
+#original-dialog :is(.media-action, .media-edge) .media-ring-back {
   stroke: rgba(238, 232, 222, 0.2);
+}
+/* Dessous, au milieu de la boîte : l'étoile, « J'aime », « Je n'aime pas » ; 17 px gris dans 34 px, sans cadre ; mis,
+   ivoire et plein. Ils suivent la boîte comme la barre. */
+#original-dialog .media-avis {
+  position: absolute;
+  top: calc(var(--bar-top, 888px) + 52px);
+  left: var(--box-left, 366px);
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  width: var(--box-width, 1180px);
+  height: 34px;
+  translate: var(--box-shift, 0px) 0;
+  transition: translate 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+#original-dialog .media-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #86837e;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+#original-dialog .media-mark:hover {
+  background: rgba(238, 232, 222, 0.05);
+  color: #ece6dd;
+}
+#original-dialog .media-mark[aria-pressed='true'] {
+  color: #ece6dd;
+}
+#original-dialog .media-mark svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog .media-mark[aria-pressed='true'] svg {
+  fill: rgba(236, 230, 221, 0.35);
 }
 /* Le panneau : en haut, la conversation (0.6.913 : « PRISE n » est sur la carte). (0.6.912) Caché ; ouvert (Infos, la touche I), 440 px à 20 px de la boîte
    partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en fondu (0,28 s). Son dessin, à l'étape 5. */
@@ -12352,89 +12483,6 @@ body:not([data-view='library']) #library-thread {
 }
 #original-dialog .media-error:empty {
   display: none;
-}
-/* Le pied du panneau : 64 px, son trait à la même hauteur que celui de la barre des actions de la scène. */
-#original-dialog .media-panel-foot {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 64px;
-  padding: 0 20px;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-  background: rgba(12, 11, 14, 0.35);
-}
-#original-dialog .media-download {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  background: rgba(238, 232, 222, 0.06);
-  color: #eee8de;
-}
-#original-dialog .media-download:hover:not(:disabled) {
-  border-color: rgba(238, 232, 222, 0.26);
-  background: rgba(238, 232, 222, 0.1);
-}
-#original-dialog .media-download:disabled {
-  opacity: 0.38;
-}
-#original-dialog .media-download svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.5;
-}
-/* (0.6.613) L'étoile (lilas une fois mise), « J'aime » et « Je n'aime pas » à droite : 34 px, sans liseré ; mis, un
-   fond ivoire à 10 % et le dessin plein. */
-#original-dialog .media-opinions {
-  display: flex;
-  gap: 2px;
-  margin-left: auto;
-}
-#original-dialog .media-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #aaa7af;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-#original-dialog .media-mark:hover {
-  background: rgba(238, 232, 222, 0.06);
-  color: #eee8de;
-}
-#original-dialog .media-mark[aria-pressed='true'] {
-  background: rgba(238, 232, 222, 0.1);
-  color: #eee8de;
-}
-#original-dialog #media-favorite[aria-pressed='true'] {
-  color: #eee8de;
-}
-#original-dialog .media-mark svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-#original-dialog .media-mark[aria-pressed='true'] svg {
-  fill: currentColor;
 }
 @media (prefers-reduced-motion: reduce) {
   #original-dialog .media-fil-take.is-making,
@@ -28957,16 +29005,6 @@ body:not([data-view='studio']) #top .bobine-fil {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* « Personnage » ou « Lieu » pressé, dans la barre d'une image : la touche pleine, ses réglages sont à droite. */
-#original-dialog .media-action[aria-pressed='true'] {
-  background: var(--ivory);
-  color: #11110f;
-}
-#original-dialog .media-action[aria-pressed='true']:not(.is-off):not(.is-making):hover {
-  background: #fff;
-  color: #11110f;
 }
 
 /* La fiche, panneau de droite de la fenêtre : elle en prend la largeur, sans boîte dans la boîte ; elle défile seule. */

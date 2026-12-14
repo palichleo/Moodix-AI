@@ -62,7 +62,7 @@ function linesFor(workflows) {
     realesrgan_image: 'Real-ESRGAN',
     realesrgan_video: 'Real-ESRGAN',
     rife: 'RIFE',
-    ltx25_refilm: 'Changer la caméra (LTX 2.5)',
+    ltx25_refilm: 'Changer d’angle (LTX 2.5)',
   };
   const lines = new Map();
   for (const record of workflows) {
@@ -87,7 +87,7 @@ test('the rows are the twelve usages of the server, each with an icon of the spr
       'Animer une image',
       'Prolonger une vidéo',
       'Remplacer un personnage',
-      'Changer la caméra',
+      'Changer d’angle',
       'Musique',
       'Bruitages',
       'Objet 3D',
@@ -105,9 +105,9 @@ test('the rows are the twelve usages of the server, each with an icon of the spr
   // Named as the page « Modèles » names them: its line, and what it makes when it holds several.
   assert.deepEqual(by('upscale').chips.also.map(chip => chip.name).sort(), ['Real-ESRGAN · Images', 'Real-ESRGAN · Vidéos']);
   assert.ok(by('extend').chips.also.some(chip => chip.name === 'MiniMax H3'));
-  // « Changer la caméra (LTX 2.5) » is « LTX 2.5 » on its chip, its whole name under the pointer.
+  // « Changer d’angle (LTX 2.5) » is « LTX 2.5 » on its chip, its whole name under the pointer.
   assert.equal(by('camera').chips.default.short, 'LTX 2.5');
-  assert.match(by('camera').chips.default.title, /Changer la caméra \(LTX 2\.5\)/);
+  assert.match(by('camera').chips.default.title, /Changer d’angle \(LTX 2\.5\)/);
   assert.equal(by('camera').hand, true);
   // No account that creates: no cloud chip anywhere.
   assert.ok(rows.every(row => [row.chips.default, ...row.chips.also].every(chip => !chip || chip.where === 'local')));
@@ -196,7 +196,7 @@ test('a model to download, or that this computer cannot run, says so on its chip
 
 test('a usage no model makes here is off, with its reason, and no chip', () => {
   const rows = rowsOf({
-    usages: [{ id: 'camera', label: 'Changer la caméra', default: { id: null, explicit: false }, also: [], off: 'Aucun modèle ne le fait ici.' }],
+    usages: [{ id: 'camera', label: 'Changer d’angle', default: { id: null, explicit: false }, also: [], off: 'Aucun modèle ne le fait ici.' }],
     models: [],
   });
   assert.deepEqual([rows[0].off, rows[0].chips.default, rows[0].chips.also], ['Aucun modèle ne le fait ici.', null, []]);
@@ -268,7 +268,7 @@ test('names: a line of several models says what each makes; a chip leaves out th
   assert.equal(nameOf({ id: 'b', where: 'local', media: 'video', name: 'Upscale vidéo' }, lines), 'Real-ESRGAN · Vidéos');
   assert.equal(nameOf({ id: 'c', where: 'local', media: 'video', name: 'Interpoler (RIFE 4.26)' }, lines), 'RIFE');
   assert.equal(nameOf({ id: 'z', where: 'local', name: 'Mon modèle' }, lines), 'Mon modèle');
-  assert.equal(chipNameOf('Changer la caméra (LTX 2.5)'), 'LTX 2.5');
+  assert.equal(chipNameOf('Changer d’angle (LTX 2.5)'), 'LTX 2.5');
   assert.equal(chipNameOf('Krea 2'), 'Krea 2');
 });
 

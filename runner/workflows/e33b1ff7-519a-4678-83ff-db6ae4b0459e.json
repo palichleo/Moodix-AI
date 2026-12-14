@@ -4,7 +4,7 @@
   "enabled": true,
   "pipeline": "ltx25_refilm",
   "mediaType": "video",
-  "name": "Changer la caméra (LTX 2.5)",
+  "name": "Changer d’angle (LTX 2.5)",
   "description": "Refilmer une vidéo faite depuis un autre angle, choisi à la main dans le Studio : la même scène, les mêmes gestes, son son. Une vidéo d’un seul plan, de 20 secondes au plus. Taille conseillée : 1024 × 576 (576 × 1024 en hauteur). Plus grande, c’est plus long : le Studio dit le temps que cet ordinateur a mis la dernière fois. La caméra tourne souvent un peu moins que demandé.",
   "components": {
     "model": {

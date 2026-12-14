@@ -69,8 +69,8 @@ test('la table des modèles locaux vient des familles et des verbes', async () =
   // Musique et bruitages : ce que chaque famille dit être (`chooseFor`).
   assert.deepEqual(byName(entries, 'Musique (ACE-Step 1.5 XL)').usages, ['music']);
   assert.deepEqual(byName(entries, 'Bruitages (MOSS-SoundEffect v2)').usages, ['sound']);
-  // Changer la caméra est son propre modèle, du Studio seulement.
-  assert.deepEqual(byName(entries, 'Changer la caméra (LTX 2.5)').usages, ['camera']);
+  // Changer d’angle est son propre modèle, du Studio seulement.
+  assert.deepEqual(byName(entries, 'Changer d’angle (LTX 2.5)').usages, ['camera']);
   // Les douze usages de la page, chacun servi par au moins un modèle livré.
   const table = modelTable(await shippedWorkflows());
   assert.equal(table.usages.length, USAGES.length);

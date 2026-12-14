@@ -2078,7 +2078,9 @@ try {
             main = sheet.querySelector('.cast-sheet-action'), person = document.querySelector('#media-take-actions [data-action="person"]');
           if (document.querySelector('#bobine-view .bobine-side-tab, #bobine-view .cast-card, #bobine-view .bobine-panel-name')) wrong.push('un onglet, une carte ou un titre reste dans les Prises');
           if (!document.getElementById('media-panel-body').hidden) wrong.push('les détails de la prise sont encore là');
-          if (person?.getAttribute('aria-pressed') !== 'true' || getComputedStyle(person).backgroundColor !== 'rgb(238, 232, 222)') wrong.push('« Personnage » n’est pas pressé');
+          // (0.6.914) Pressed as the maquette has it: ivory, the line under its word stays drawn.
+          const line = person && getComputedStyle(person.querySelector('.media-word'), '::after').transform.split('(')[1]?.split(',')[0];
+          if (person?.getAttribute('aria-pressed') !== 'true' || getComputedStyle(person).color !== 'rgb(236, 230, 221)' || !(Number(line) > 0.9)) wrong.push('« Personnage » n’est pas pressé');
           if (!document.activeElement?.classList.contains('cast-field-input')) wrong.push('le nom du personnage n’est pas en main');
           if (main?.textContent.trim() !== 'Faire sa planche' || !main.classList.contains('is-main'))
             wrong.push('le bouton de sa fiche : ' + main?.textContent + ' (' + main?.className + ')');
@@ -2119,14 +2121,14 @@ try {
       async () => {
         await js(`${CAST_TILE}?.querySelector('.library-pick')?.click()`);
         return until(() => js(`document.getElementById('original-dialog').open &&
-          document.querySelectorAll('#media-take-actions .media-action').length >= 6`), 4000);
+          document.querySelectorAll('#media-take-actions [data-action]').length >= 6`), 4000);
       },
       async () => {
         const wrong = await js(`(() => {
           const wrong = [], bar = document.getElementById('media-take-actions'), at = bar.getBoundingClientRect(),
-            buttons = [...bar.querySelectorAll('.media-action')],
+            buttons = [...bar.querySelectorAll('[data-action]')],
             names = buttons.map(button => button.dataset.action + ':' + button.textContent.trim()).join(' ');
-          if (names !== 'turn:Changer la caméra upscale:Upscale animate:Animer person:Personnage place:Lieu remake:Refaire')
+          if (names !== 'remake:Refaire turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu')
             wrong.push('la barre : ' + names);
           buttons.forEach((button, index) => {
             const box = button.getBoundingClientRect(), next = buttons[index + 1]?.getBoundingClientRect();
@@ -2137,7 +2139,7 @@ try {
           });
           for (const id of ['person', 'place']) {
             const button = bar.querySelector('[data-action="' + id + '"]'), tip = button?.dataset.tip || button?.title || '';
-            if (!/^(Personnage : en faire un personnage|Lieu : en faire un lieu), /.test(tip))
+            if (!/^(Personnage|Lieu)$/.test(tip))
               wrong.push('la bulle de ' + id + ' : ' + tip);
             if (button?.getAttribute('aria-disabled') === 'true') wrong.push(id + ' est grisé');
           }
@@ -4117,8 +4119,8 @@ try {
         modelCut: model ? model.scrollWidth > model.clientWidth && Boolean(model.dataset.tip || model.title) : null,
       });
     })()`;
-    // Where the box (the card of the middle), the panel, the bar under the box and the foot of the panel are on the
-    // screen (0.6.912).
+    // Where the box (the card of the middle), the panel, the bar under the box and (0.6.914) the opinions under the bar
+    // are on the screen (0.6.912).
     const geometry = `(() => {
       const at = selector => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
@@ -4127,14 +4129,14 @@ try {
       };
       return JSON.stringify({
         scene: at('.take-card.is-here'), panel: at('#media-panel'), bar: at('#media-take-actions'),
-        foot: at('#media-panel .media-panel-foot'), zone: at('#media-zone'),
+        foot: at('#media-opinions'), zone: at('#media-zone'), middle: at('#media-bar-middle'), download: at('#media-download'),
         sides: document.querySelectorAll('.take-card.is-side').length,
         fil: document.querySelectorAll('#media-fil-takes .media-fil-take').length,
         // (0.6.612) The buttons of the bar of the actions: where each is, its name.
-        actions: [...document.querySelectorAll('#media-take-actions .media-action')].map(button => {
+        actions: [...document.querySelectorAll('#media-take-actions [data-action]')].map(button => {
           const box = button.getBoundingClientRect();
           return { name: button.querySelector('.media-action-name')?.textContent || '', left: box.left,
-            right: box.right, height: box.height, again: button.classList.contains('is-again') };
+            right: box.right, height: box.height, edge: button.classList.contains('media-edge') };
         }),
         shown: document.querySelector('#media-fil-takes .media-fil-take.is-shown')?.getAttribute('aria-label') || '',
         take: document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '', width: innerWidth, height: innerHeight,
@@ -4162,16 +4164,22 @@ try {
       if (!near(read.bar.top, read.scene.bottom + 16) || !near(read.bar.left, read.scene.left) || !near(read.bar.width, read.scene.width))
         wanted.push(`la barre des actions n’est pas sous la boîte : ${JSON.stringify(read.bar)}`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
-      // (0.6.612) Each action in the bar, 36 px high; Refaire the last one, at its right edge.
+      // (0.6.914) Each action in the bar, 40 px high; Refaire at its left edge, Télécharger at its right, the middle in
+      // the middle; the star and the opinions 12 px under it, of its width.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
           wanted.push(`« ${action.name} » sort de la barre des actions`);
-        if (!near(action.height, 36)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
+        if (!near(action.height, 40)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
       }
-      const again = read.actions?.at(-1);
-      if (!again?.again || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas la dernière action');
-      else if (!near(read.bar.right, again.right)) wanted.push('« Refaire » n’est pas contre le bord droit');
-      const boxes = { boîte: read.scene, panneau: read.panel, barre: read.bar };
+      const again = read.actions?.[0];
+      if (!again?.edge || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas au bord gauche');
+      else if (!near(read.bar.left, again.left)) wanted.push('« Refaire » n’est pas contre le bord gauche');
+      if (!read.download || !near(read.bar.right, read.download.right)) wanted.push('« Télécharger » n’est pas contre le bord droit');
+      if (!read.middle || !near(read.middle.left + read.middle.width / 2, read.bar.left + read.bar.width / 2))
+        wanted.push('le milieu de la barre n’est pas au milieu');
+      if (!read.foot || !near(read.foot.top, read.bar.bottom + 12) || !near(read.foot.left, read.bar.left) || !near(read.foot.width, read.bar.width))
+        wanted.push(`l’avis n’est pas sous la barre : ${JSON.stringify(read.foot)}`);
+      const boxes = { boîte: read.scene, panneau: read.panel, barre: read.bar, avis: read.foot };
       for (const [name, box] of Object.entries(boxes))
         if (box.left < -0.5 || box.top < 52 - 0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
           wanted.push(name + ' sort de la page ou passe sous la barre');
@@ -4201,11 +4209,11 @@ try {
           document.querySelector('.take-card.is-here .take-card-infos').getAttribute('aria-pressed') === 'true'`),
       { within: 3000 },
     );
-    // (0.6.612) The bar under it: each action its icon and its name, Refaire at the right; this take, made before the
-    // record of its settings, says why it cannot be made again (greyed, still reached by the keys).
+    // (0.6.612) The bar under it: each action its icon and its name, (0.6.914) Refaire at its left edge; this take, made
+    // before the record of its settings, says why it cannot be made again (greyed, still reached by the keys).
     await run('Fenêtre d’une prise : la barre des actions, chacune son nom', async () => true, async () => {
       const read = JSON.parse(
-          (await js(`JSON.stringify([...document.querySelectorAll('#media-take-actions .media-action')].map(button => ({
+          (await js(`JSON.stringify([...document.querySelectorAll('#media-take-actions [data-action]')].map(button => ({
             name: button.querySelector('.media-action-name')?.textContent || '',
             title: button.dataset.tip || button.getAttribute('title') || '',
             greyed: button.getAttribute('aria-disabled'), disabled: button.disabled,
@@ -4214,13 +4222,13 @@ try {
         names = read.map(item => item.name).join(' · '),
         wanted = [];
       const rows = [
-        'Prolonger · Changer la caméra · Interpoler · Upscale · Refaire',
-        'Changer la caméra · Upscale · Animer · Personnage · Lieu · Refaire',
+        'Refaire · Prolonger · Changer d’angle · Interpoler · Upscale',
+        'Refaire · Changer d’angle · Upscale · Animer · Personnage · Lieu',
       ];
       if (!rows.includes(names)) wanted.push('les actions : ' + names);
       if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
-        wanted.push('une action sans icône, sans phrase, ou hors d’atteinte du clavier');
-      const again = read.at(-1);
+        wanted.push('une action sans icône, sans son nom dans sa bulle, ou hors d’atteinte du clavier');
+      const again = read[0];
       if (again?.greyed !== 'true' || !again.title.endsWith('ses réglages n’ont pas tous été gardés.'))
         wanted.push('« Refaire » d’une prise sans ses réglages : ' + JSON.stringify(again));
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -4298,8 +4306,9 @@ try {
       const read = JSON.parse((await js(marks)) || '[]'),
         server = await kept(),
         wanted = [];
-      // (0.6.894) The star lit in ivory: it was the lilac of before, whatever the room.
-      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(238, 232, 222)']))
+      // (0.6.894) The star lit in ivory: it was the lilac of before, whatever the room. (0.6.914) The ivory of the maquette
+      // for what is on (#ece6dd).
+      if (JSON.stringify(read) !== JSON.stringify(['true', 'false', 'true', 'rgb(236, 230, 221)']))
         wanted.push('étoile et avis à l’écran : ' + read.join(', '));
       if (JSON.stringify(server) !== JSON.stringify([true, 'dislike'])) wanted.push('gardés : ' + server.join(', '));
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -4391,7 +4400,7 @@ try {
     await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
     // The newest first. `frame`: the size of the take in its box of 1180 × 720 (0.6.912, boxFit; an object: 560 × 560),
     // at the scale of the window at 1440 × 900; `actions`: its bar.
-    const image = ['Changer la caméra', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire'];
+    const image = ['Refaire', 'Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu'];
     const kinds = [
       {
         name: 'image carrée',
@@ -4413,11 +4422,11 @@ try {
       ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
         ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
             output: file('verification-tall.webm', 'video'), frame: [374, 664],
-            actions: ['Prolonger', 'Changer la caméra', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
+            actions: ['Refaire', 'Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale'], prompt: true }]
         : []),
       ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
         ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [560, 560],
-            actions: ['Refaire'], prompt: false }]
+            actions: ['Refaire', 'Recentrer la vue', 'Tourner tout seul'], prompt: false }]
         : []),
       {
         name: 'son',
@@ -10598,11 +10607,11 @@ try {
       return rows.length === 13 &&
         rows.map(row => row.querySelector('.mx-usage').textContent).join('|') ===
           'Créer une image|Retoucher une image|Créer une vidéo|Animer une image|Prolonger une vidéo|Remplacer un personnage|' +
-          'Changer la caméra|Musique|Bruitages|Voix d’un personnage|Objet 3D|Agrandir|Interpoler' &&
+          'Changer d’angle|Musique|Bruitages|Voix d’un personnage|Objet 3D|Agrandir|Interpoler' &&
         rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
         [...document.querySelectorAll('#workflow-list .mx-chip:not(.mx-more)')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
         ${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix' &&
-        (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer la caméra (LTX 2.5)') &&
+        (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
         // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
         // of the cloud in the table itself, and a chip to download says its size in gigabytes, in dashes.
         (cloud => cloud?.textContent.trim() === 'Modèles cloud' && cloud.dataset.off === 'true' && !cloud.dataset.settingsOpen &&

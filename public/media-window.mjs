@@ -125,7 +125,7 @@ export function givenWord(role, child) {
   if (role === 'source_video')
     return pipeline === 'rife' ? 'Interpolée' : pipeline === 'realesrgan_video' ? 'Upscale' : 'Suite';
   if (role === 'driving_video') return 'Personnage remplacé';
-  if (role === 'refilm_source') return 'Caméra changée';
+  if (role === 'refilm_source') return 'Angle changé';
   return 'Faite avec';
 }
 /**
@@ -161,49 +161,45 @@ export function childrenOf(runs, record, index = 0) {
   );
 }
 /**
- * (0.6.612) The actions of a take (planches Image, Vidéo, Animer): their name, their phrase under the pointer, their
- * drawing, the verb the server says a model here can do (GET /api/tools/actions), and why they are greyed when none
- * does. `made`: made from the window itself (Animer, Refaire), `busy` said while it is; the others open their page.
+ * (0.6.612) The actions of a take (planches Image, Vidéo, Animer): their name, their drawing, the verb the server says a
+ * model here can do (GET /api/tools/actions), and why they are greyed when none does. `made`: made from the window
+ * itself (Animer, Refaire), `busy` said while it is; the others open their page. (0.6.914, « voir une prise », étape 4)
+ * Their bubble says their name, and why when greyed: no phrase of help. « Changer la caméra » is « Changer d’angle »
+ * everywhere (his answer of 14/12). `object`: what is done to an object in 3D here (it was on the object).
  */
 export const TAKE_ACTIONS = {
   turn: {
-    name: 'Changer la caméra',
-    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
+    name: 'Changer d’angle',
     glyph: 'lens',
     verb: 'turn',
     missing: () => 'Aucun modèle ne sait montrer une image sous un autre angle.',
   },
   refilm: {
-    name: 'Changer la caméra',
-    tip: 'Changer la caméra : la même scène, vue d’un autre angle',
+    name: 'Changer d’angle',
     glyph: 'lens',
     verb: 'refilm_video',
-    missing: () => 'Aucun modèle ne sait changer la caméra d’une vidéo.',
+    missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
   extend: {
     name: 'Prolonger',
-    tip: 'Prolonger : créer la suite de cette vidéo',
     glyph: 'extend',
     verb: 'extend_video',
     missing: () => 'Aucun modèle ne sait prolonger une vidéo.',
   },
   interpolate: {
     name: 'Interpoler',
-    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
     glyph: 'interpolate',
     verb: 'interpolate',
     missing: () => 'Aucun modèle d’interpolation actif.',
   },
   upscale: {
     name: 'Upscale',
-    tip: 'Upscale : agrandir et affiner les détails',
     glyph: 'upscale',
     verb: 'upscale',
     missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,
   },
   animate: {
     name: 'Animer',
-    tip: 'Animer : Moodix AI écrit le prompt et lance la vidéo, sans rien vous demander',
     glyph: 'animate',
     verb: 'animate',
     made: true,
@@ -213,33 +209,26 @@ export const TAKE_ACTIONS = {
   // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project. (0.6.897, Léo le 13/12) Its
   // sheet is the panel at the right of this window: pressed, the settings of the character or of the place in the
   // place of the details of the take; pressed again, the details back (what was set is kept).
-  person: {
-    name: 'Personnage',
-    tip:
-      'Personnage : en faire un personnage, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    glyph: 'person',
-    cast: 'character',
-  },
-  place: {
-    name: 'Lieu',
-    tip: 'Lieu : en faire un lieu, dont le nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    glyph: 'place',
-    cast: 'place',
-  },
+  person: { name: 'Personnage', glyph: 'person', cast: 'character' },
+  place: { name: 'Lieu', glyph: 'place', cast: 'place' },
+  recentre: { name: 'Recentrer la vue', glyph: 'recentre', object: true },
+  spin: { name: 'Tourner tout seul', glyph: 'orbit', object: true },
   remake: {
     name: 'Refaire',
-    tip: 'Refaire avec les mêmes réglages et une nouvelle seed',
     glyph: 'remake',
     made: true,
     busy: 'Nouvelle prise en cours',
   },
 };
-/** The actions of each kind of take, in their order; Refaire at the right of each one. */
+/**
+ * The actions in the middle of the bar for each kind of take, in their order (a sound has none); Refaire at the left
+ * edge of the bar, Télécharger at its right.
+ */
 export const ACTION_ROWS = {
   image: ['turn', 'upscale', 'animate', 'person', 'place'],
   video: ['extend', 'refilm', 'interpolate', 'upscale'],
   audio: [],
-  object: [],
+  object: ['recentre', 'spin'],
 };
 /** A model whose files are here waits for the engine of a new installation alone: said as output-actions.mjs does. */
 const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
@@ -279,9 +268,11 @@ export function setupMediaWindow({
     eyeWatch = null,
     viewer = null,
     spin = null,
-    // (An object in 3D shown: where its viewer is drawn, and its small tools.)
+    // (An object in 3D shown: where its viewer is drawn, and its round of loading; why Recentrer and Tourner tout seul
+    // cannot be pressed yet, '' once it is drawn.)
     objectParts = [],
-    // The bars of the conversation shown: { id, takes, at, drawn: Map<index, element>, offset, shared }.
+    objectWhy = '',
+    // The takes of the fil of the conversation shown: { id, project, takes, at, order, runs }.
     bars = null,
     // The projects read while the window is open: id → Promise<{ runs, conversations }>.
     projects = new Map(),
@@ -302,6 +293,20 @@ export function setupMediaWindow({
     zoom = null;
   // (0.6.913) At the foot of the box, only while the pointer is on the take; in full screen, the whole of its layer.
   const player = setupTakePlayer({ host: $('take-player'), node, inline: true, fullscreen: () => $('media-zone') });
+  // (0.6.914) Refaire and Télécharger unroll their word only where it does not reach the middle of the bar (a small
+  // window): measured once the page has laid the bar out (its width, the actions of the take shown), never mid-turn.
+  const fitEdges = () => {
+    const bar = $('media-take-actions'),
+      words = [...bar.querySelectorAll('.media-edge')].map(
+        edge => edge.offsetWidth + (edge.querySelector('.media-edge-word')?.scrollWidth ?? 0),
+      );
+    bar.classList.toggle('is-tight', (bar.clientWidth - $('media-bar-middle').offsetWidth) / 2 < Math.max(0, ...words) + 12);
+  };
+  if (globalThis.ResizeObserver) {
+    const watch = new ResizeObserver(fitEdges);
+    watch.observe($('media-take-actions'));
+    watch.observe($('media-bar-middle'));
+  }
   // ------------------------------------------------------------------ its places (0.6.912)
   /**
    * Where the box, the fil above it and the bar under it are in the window (take-scene.mjs, windowLayout), said to the
@@ -881,6 +886,7 @@ export function setupMediaWindow({
     stopSpin();
     viewer?.close();
     viewer = null;
+    objectWhy = 'L’objet se charge.';
     for (const part of objectParts.splice(0)) part.remove?.();
     $('media-wave').hidden = true;
     $('media-wave').replaceChildren();
@@ -1580,10 +1586,9 @@ export function setupMediaWindow({
   }
   // ------------------------------------------------------------------ an object in 3D
   /**
-   * An object in 3D (planche Objet 3D): the object itself, turned by the pointer; Recentrer and Tourner tout seul in
-   * small icons at its bottom right, its round of progress at its top right while its GLB comes. (0.6.913) No word on
-   * it nor under it: « Glissez pour tourner autour » and « Chargement de l'original » went (the round says it in its
-   * bubble).
+   * An object in 3D (planche Objet 3D): the object itself, turned by the pointer; its round of progress at its top right
+   * while its GLB comes (its bubble says it). (0.6.914) Recentrer la vue and Tourner tout seul are in the middle of the
+   * bar under the box, greyed with why until it is drawn.
    */
   async function showObject(record, output, version) {
     const frame = $('media-frame'),
@@ -1599,26 +1604,13 @@ export function setupMediaWindow({
     frame.append(host);
     const tools = node('div', 'media-object-tools'),
       loading = node('span', 'media-object-loading'),
-      ring = progressRing(),
-      recentre = node('button', 'media-object-button'),
-      turn = node('button', 'media-object-button');
+      ring = progressRing();
     objectParts.push(host, tools);
     loading.append(ring.element);
     loading.title = 'Chargement de l’original';
     loading.setAttribute('role', 'img');
     loading.setAttribute('aria-label', 'Chargement de l’original');
-    for (const [button, name, path] of [
-      [recentre, 'Recentrer la vue', 'recentre'],
-      [turn, 'Tourner tout seul', 'orbit'],
-    ]) {
-      button.type = 'button';
-      button.setAttribute('aria-label', name);
-      button.title = name;
-      button.append(glyph(path));
-    }
-    turn.setAttribute('aria-pressed', 'false');
-    recentre.disabled = turn.disabled = true;
-    tools.append(loading, recentre, turn);
+    tools.append(loading);
     frame.append(tools);
     download(output.originalUrl, output.source.filename);
     // Its GLB read with the share of it come so far: the round fills.
@@ -1644,24 +1636,24 @@ export function setupMediaWindow({
       viewer = made;
       picture.hidden = true;
       loading.hidden = true;
-      recentre.disabled = turn.disabled = false;
-      recentre.onclick = () => {
-        stopSpin();
-        turn.setAttribute('aria-pressed', 'false');
-        viewer?.canvas?.dispatchEvent?.(new MouseEvent('dblclick'));
-      };
-      turn.onclick = () => {
-        const on = turn.getAttribute('aria-pressed') !== 'true';
-        turn.setAttribute('aria-pressed', String(on));
-        if (on) startSpin(() => turn.setAttribute('aria-pressed', 'false'));
-        else stopSpin();
-      };
+      objectWhy = '';
     } catch (error) {
       if (version !== viewVersion || error?.name === 'AbortError') return;
       host.remove();
       loading.hidden = true;
-      $('media-error').textContent = error.message || 'Objet indisponible.';
+      objectWhy = error.message || 'Objet indisponible.';
+      $('media-error').textContent = objectWhy;
     }
+    paintActions();
+  }
+  /** Recentrer la vue, Tourner tout seul (pressed again: it stops; turned by the hand: it stops too). */
+  function objectAct(id) {
+    if (id === 'recentre') {
+      stopSpin();
+      viewer?.canvas?.dispatchEvent?.(new MouseEvent('dblclick'));
+    } else if (spin) stopSpin();
+    else startSpin(paintActions);
+    paintActions();
   }
   /** Turned by itself (« Tourner tout seul »), slowly, until it is turned by the hand or the take leaves. */
   function startSpin(onStop) {
@@ -1690,48 +1682,40 @@ export function setupMediaWindow({
   }
   // ------------------------------------------------------------------ small drawings
   const DRAWINGS = {
-    // Recentrer: a point in a sight; Tourner tout seul: a turn around (planche Objet 3D).
+    // (0.6.914) The drawings of the maquette of 14/12, the bar under the box: Recentrer, a point in a sight; Tourner
+    // tout seul, two arrows around; Changer d’angle, a lens; Prolonger, a clip that goes on; Interpoler, two pictures;
+    // Upscale, corners that open; Animer, a camera; a person, a place; Refaire, a round that comes back.
     recentre: [
       ['circle', { cx: 12, cy: 12, r: 3 }],
-      ['path', { d: 'M12 3v3M12 18v3M3 12h3M18 12h3' }],
+      ['path', { d: 'M12 3v4M12 17v4M3 12h4M17 12h4' }],
     ],
-    orbit: [
-      ['ellipse', { cx: 12, cy: 12, rx: 9, ry: 4 }],
-      ['path', { d: 'M17 8.5l2.5-.5-.5 2.5' }],
-    ],
-    // (0.6.612) The actions (planches Image, Vidéo): a lens, a clip that goes on, two pictures with one between them,
-    // corners that open, a clip that plays, a round that comes back.
+    orbit: [['path', { d: 'M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3.5v3.7h-3.7M5.5 20.5v-3.7h3.7' }]],
     lens: [
-      ['circle', { cx: 12, cy: 12, r: 8 }],
-      ['circle', { cx: 12, cy: 12, r: 2.5 }],
+      ['circle', { cx: 12, cy: 12, r: 7.5 }],
+      ['circle', { cx: 12, cy: 12, r: 2.6 }],
     ],
     extend: [
-      ['rect', { x: 3, y: 6, width: 10, height: 12, rx: 2 }],
-      ['path', { d: 'M16 12h5M18.5 9.5L21 12l-2.5 2.5' }],
+      ['rect', { x: 3.5, y: 6, width: 11, height: 12, rx: 2 }],
+      ['path', { d: 'M17.5 12h4M19.5 10l2 2-2 2' }],
     ],
     interpolate: [
-      ['rect', { x: 3, y: 7, width: 7, height: 10, rx: 1.5 }],
-      ['rect', { x: 14, y: 7, width: 7, height: 10, rx: 1.5 }],
-      ['path', { d: 'M11.5 12h1' }],
+      ['rect', { x: 3.5, y: 6.5, width: 7, height: 11, rx: 1.6 }],
+      ['rect', { x: 13.5, y: 6.5, width: 7, height: 11, rx: 1.6 }],
     ],
     upscale: [['path', { d: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' }]],
     animate: [
-      ['rect', { x: 3.5, y: 5, width: 12, height: 14, rx: 2 }],
-      ['path', { d: 'M18 8.5l3-1.5v10l-3-1.5M8 10l4 2-4 2z' }],
+      ['rect', { x: 3.5, y: 5.5, width: 13, height: 13, rx: 2.5 }],
+      ['path', { d: 'M16.5 10l4-2.5v9l-4-2.5' }],
     ],
-    // (0.6.843) A person, a place: the drawings of the Distribution (#i-person, #i-place).
     person: [
       ['circle', { cx: 12, cy: 8, r: 3.6 }],
-      ['path', { d: 'M4.5 20.5c1.2-4 4.1-6 7.5-6s6.3 2 7.5 6' }],
+      ['path', { d: 'M5 20c.8-3.9 3.6-6 7-6s6.2 2.1 7 6' }],
     ],
     place: [
-      ['path', { d: 'M3 18.5 9 10l4 5.2 2.6-3.2L21 18.5z' }],
-      ['circle', { cx: 16.5, cy: 6.5, r: 1.8 }],
+      ['path', { d: 'M3.5 19.5l5.5-8 4 5.5 2.5-3 5 5.5z' }],
+      ['circle', { cx: 16.5, cy: 7, r: 1.8 }],
     ],
-    remake: [
-      ['path', { d: 'M4 12a8 8 0 1 0 2.3-5.6' }],
-      ['path', { d: 'M4 4v4.5h4.5' }],
-    ],
+    remake: [['path', { d: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4' }]],
   };
   /** A small drawing of the maquette (stroke 1.5, 24 × 24); an empty mark in a page that draws none. */
   function glyph(name) {
@@ -1772,9 +1756,9 @@ export function setupMediaWindow({
   }
   // ------------------------------------------------------------------ its star and its opinion (0.6.613)
   /**
-   * At the foot of the panel (plan § 7): the star (lilac once on), « J'aime » and « Je n'aime pas » (one at most).
-   * Kept with the take (POST /api/gallery/mark), never told to a model. Shown at once, put back as it was when the
-   * server refuses it (said in the bubble of the page).
+   * The star, « J'aime » and « Je n'aime pas » (one at most). (0.6.914) Under the bar, in the middle of the box (the
+   * maquette), ivory and full once on; the foot of the panel went. Kept with the take (POST /api/gallery/mark), never
+   * told to a model. Shown at once, put back as it was when the server refuses it (said in the bubble of the page).
    */
   function marks(record, index) {
     paintMarks(record.outputs?.[index] ?? {});
@@ -1787,12 +1771,7 @@ export function setupMediaWindow({
         void mark(record, index, { opinion: record.outputs?.[index]?.opinion === opinion ? null : opinion });
   }
   function paintMarks(output) {
-    const star = $('media-favorite'),
-      on = output.favorite === true,
-      said = on ? 'Retirer des favoris' : 'Mettre en favori';
-    star.setAttribute('aria-pressed', String(on));
-    star.setAttribute('aria-label', said);
-    star.title = said;
+    $('media-favorite').setAttribute('aria-pressed', String(output.favorite === true));
     $('media-like').setAttribute('aria-pressed', String(output.opinion === 'like'));
     $('media-dislike').setAttribute('aria-pressed', String(output.opinion === 'dislike'));
   }
@@ -1958,36 +1937,55 @@ export function setupMediaWindow({
     return verbsAsked;
   }
   /**
-   * The bar under the take (planches Image, Vidéo): its actions, each its icon and its name; Refaire at the right, a
-   * little lighter. An object in 3D has Refaire alone, a sound its time and its ▶ beside it (showSound). Drawn at once
-   * with what is known, painted again once the server says what the models here can do, and when the pointer comes.
+   * (0.6.914, « voir une prise », étape 4) The bar under the box (the maquette): no frame, buttons « au trait », each its
+   * icon and its name, the line drawn under the word under the pointer; in the middle what is done of the take (an
+   * image, then its role after a small grey square: Personnage · Lieu), Refaire at its left edge and Télécharger at its
+   * right, their icon alone, their word unrolled under the pointer. Drawn at once with what is known, painted again
+   * once the server says what the models here can do, and when the pointer comes.
    */
   function actionBar(record, index, media, version) {
-    const bar = $('media-take-actions');
-    bar.replaceChildren();
-    bar.dataset.media = media;
+    const start = $('media-bar-start'),
+      middle = $('media-bar-middle'),
+      row = (ACTION_ROWS[media] ?? []).filter(id => actions || TAKE_ACTIONS[id].object),
+      roleAt = row.findIndex(id => TAKE_ACTIONS[id].cast);
+    $('media-take-actions').dataset.media = media;
     actionButtons = [];
-    if (!actions) return;
-    const row = ACTION_ROWS[media] ?? [];
-    if (row.length) {
-      const group = node('div', 'media-actions');
-      for (const id of row) group.append(actionButton(id, record, index, media));
-      bar.append(group);
+    start.replaceChildren();
+    middle.replaceChildren();
+    const group = ids => {
+      const element = node('div', 'media-bar-group');
+      for (const id of ids) element.append(actionButton(id, record, index, media));
+      return element;
+    };
+    const doing = roleAt < 0 ? row : row.slice(0, roleAt);
+    if (doing.length) middle.append(group(doing));
+    if (roleAt >= 0) {
+      const dot = node('span', 'media-bar-dot');
+      dot.setAttribute('aria-hidden', 'true');
+      middle.append(dot, group(row.slice(roleAt)));
     }
-    bar.append(actionButton('remake', record, index, media));
+    if (actions) start.append(actionButton('remake', record, index, media));
     paintActions();
     paintCast();
+    if (!actions) return;
     void availability().then(() => version === viewVersion && paintActions());
-    bar.onpointerenter = () => void availability().then(() => version === viewVersion && paintActions());
+    $('media-take-actions').onpointerenter = () =>
+      void availability().then(() => version === viewVersion && paintActions());
   }
   function actionButton(id, record, index, media) {
     const action = TAKE_ACTIONS[id],
-      button = node('button', 'media-action' + (id === 'remake' ? ' is-again' : '')),
-      mark = node('span', 'media-action-mark');
+      edge = id === 'remake',
+      button = node('button', edge ? 'media-edge is-start' : 'media-action'),
+      mark = node('span', 'media-action-mark'),
+      name = node('span', 'media-action-name media-word', action.name);
     button.type = 'button';
     button.dataset.action = id;
     mark.append(glyph(action.glyph));
-    button.append(mark, node('span', 'media-action-name', action.name));
+    if (edge) {
+      const word = node('span', 'media-edge-word');
+      word.append(name);
+      button.append(mark, word);
+    } else button.append(mark, name);
     button.onclick = () => void press(id, record, index, media);
     actionButtons.push({ id, button, mark, record, index, media, ring: null });
     return button;
@@ -1998,6 +1996,7 @@ export function setupMediaWindow({
    */
   function whyNot(id, record, index, media) {
     const action = TAKE_ACTIONS[id];
+    if (action.object) return objectWhy;
     if (action.made && making) return 'Attendez la fin de la génération en cours.';
     if (id === 'remake') {
       const refused = remakeHeld(record);
@@ -2023,10 +2022,10 @@ export function setupMediaWindow({
         said = mine
           ? action.busy
           : why
-            ? `${action.tip}\n${why}`
+            ? `${action.name}\n${why}`
             : engine
-              ? `${action.tip}\n${lacksEngine(engine)}`
-              : action.tip;
+              ? `${action.name}\n${lacksEngine(engine)}`
+              : action.name;
       button.title = said;
       button.setAttribute(
         'aria-label',
@@ -2037,6 +2036,7 @@ export function setupMediaWindow({
       button.classList?.toggle('is-making', mine);
       if (mine) button.setAttribute('aria-busy', 'true');
       else button.removeAttribute('aria-busy');
+      if (id === 'spin') button.setAttribute('aria-pressed', String(Boolean(spin)));
       if (mine) {
         if (!item.ring) {
           item.ring = progressRing();
@@ -2057,6 +2057,7 @@ export function setupMediaWindow({
     if (action.verb && !verbs) await availability();
     const why = whyNot(id, record, index, media);
     if (why) return void notice(why);
+    if (action.object) return objectAct(id);
     // (0.6.912) Its sheet is in the panel: made a character or a place, the panel opens on it.
     if (action.cast && cast) {
       if (castOn !== action.cast) togglePanel(true);

@@ -2112,12 +2112,12 @@ test('the menu of a take of the Prises: the actions of the Sortie, « Supprimer 
     takeMenuOf(page, 'p1').entry('Animer').onclick();
     assert.deepEqual([start(), subjects()], ['/p1.png', 0], 'in place of the one there');
     // An image's menu keeps « Modifier » (a model of images takes one to start from); (0.6.600, his choice 13 of 04/12)
-    // « Changer la caméra » of an image too, greyed with why without Qwen Image Edit.
+    // « Changer d’angle » of an image too, greyed with why without Qwen Image Edit.
     mode('image');
     const words = takeMenuOf(page, 'p2');
     // (0.6.690, maquette « Distribution », D4) En tête : « En faire un personnage », « En faire un lieu ».
-    assert.deepEqual(words.words(), ['En faire un personnage', 'En faire un lieu', 'Animer', 'Changer la caméra', 'Modifier', 'Ouvrir', 'Supprimer']);
-    assert.equal(words.entry('Changer la caméra').attributes['aria-disabled'], 'true');
+    assert.deepEqual(words.words(), ['En faire un personnage', 'En faire un lieu', 'Animer', 'Changer d’angle', 'Modifier', 'Ouvrir', 'Supprimer']);
+    assert.equal(words.entry('Changer d’angle').attributes['aria-disabled'], 'true');
   } finally {
     restore();
   }
@@ -2229,7 +2229,7 @@ test('(0.6.198) a take is said « Prise n », as its badge shows it; « Ouvrir �
         ['En faire un lieu', 'Dans la distribution du projet : son nom, écrit dans le texte d’une prise à créer, y joint cette image'],
         ['Animer', 'Animer : une vidéo qui part de cette prise'],
         // (0.6.600, his choice 13 of 04/12) Greyed without a model that turns the view of an image here.
-        ['Changer la caméra', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
+        ['Changer d’angle', 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.'],
         ['Ouvrir', 'Ouvrir : l’original, ses paramètres, Télécharger'],
         ['Supprimer', 'Supprimer (la prise va 30 jours dans la corbeille)'],
       ],
@@ -4945,7 +4945,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     named = () => buttons().map(button => [button.className.split(' ')[1], button.children[1].textContent, button.disabled, button.title]);
   try {
     await settle();
-    // An image: « Changer la caméra » (0.6.600, his choice 13 of 04/12: greyed with why without Qwen Image Edit),
+    // An image: « Changer d’angle » (0.6.600, his choice 13 of 04/12: greyed with why without Qwen Image Edit),
     // « Agrandir », « Animer », in icons at the left of the bar under the screen; « Créer » keeps its glass alone.
     assert.equal(body.dataset.mode, 'image');
     assert.equal(rail().length, 1);
@@ -4954,13 +4954,13 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     // does in its bubble, the words of the same action in the Chat; greyed, why under them.
     const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
       words = [
-        'Changer la caméra : la même image, vue d’un autre angle',
+        'Changer d’angle : la même image, vue d’un autre angle',
         'Upscale : agrandir et affiner les détails',
         'Animer : une vidéo qui part de cette prise',
         'En objet 3D : un objet à tourner, fait de cette image',
       ];
     assert.deepEqual(named(), [
-      ['output-action-reangle', 'Changer la caméra', true, words[0] + '\n' + reangle],
+      ['output-action-reangle', 'Changer d’angle', true, words[0] + '\n' + reangle],
       ['output-action-upscale', 'Upscale', false, words[1]],
       ['output-action-animate', 'Animer', true, words[2] + '\nAucun modèle vidéo ne part d’une image.'],
       // (0.6.555, capture 1f) « Objet 3D », greyed with why while no model of that page is here.
@@ -4980,7 +4980,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     await body.find('studio-go')[0].onclick();
     await settle();
     const waits = 'Attendez la fin de la génération en cours.';
-    // (0.6.555) « Objet 3D » too, and (0.6.600) « Changer la caméra » of an image.
+    // (0.6.555) « Objet 3D » too, and (0.6.600) « Changer d’angle » of an image.
     assert.deepEqual(held, [[false, 'output-actions', ...words.map(said => [true, said + '\n' + waits])]]);
     // Lit again: the words alone.
     assert.equal(named()[1][3], words[1]);
@@ -4996,7 +4996,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
       named().map(([, name, greyed]) => [name, greyed]),
       [
         ['Prolonger', false],
-        ['Changer la caméra', false],
+        ['Changer d’angle', false],
         ['Interpoler', true],
         ['Upscale', false],
       ],
@@ -8842,8 +8842,8 @@ function continuing({ more = true } = {}) {
 }
 // (0.6.600) « Prolonger » of a clip: in the menu of its take in the Prises (on its tile in the Sortie before).
 const prolonger = (page, id = 'film') => takeMenuOf(page, id).entry('Prolonger');
-// (0.6.600) « Changer la caméra » of a clip: there too (the second round button of its tile in the Sortie before).
-const cameraOf = (page, id = 'film') => takeMenuOf(page, id).entry('Changer la caméra');
+// (0.6.600) « Changer d’angle » of a clip: there too (the second round button of its tile in the Sortie before).
+const cameraOf = (page, id = 'film') => takeMenuOf(page, id).entry('Changer d’angle');
 /**
  * (0.6.207, captures 98 and 98b) The clip a continuation goes on from, the first piece of its plateau: what its
  * case says (« À prolonger · PRISE 1 · 05.04 S »), none out of a continuation. A banner above the prompt before.
@@ -9031,7 +9031,7 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
   // (Essai réel du 23/11 : la barre ne disait rien avant que le Studio soit rouvert, ses outils n'étant pas relus.)
   const { tools, runs } = continuing(),
     refilm = { made: [] },
-    film = { id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm },
+    film = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm },
     made = { id: 'again', conversationId: 'c1', mediaType: 'video', workflowId: 'r', prompt: 'un renard court', parameters: { width: 1024, height: 576, frames: 121, fps: 24, refilm: { camera: { azimuth: 30, elevation: 10, distance: 1 } } }, outputs: [{ originalUrl: '/again.mp4', thumbUrl: '/again.jpg', take: 5 }] },
     page = await studioPage(
       { ...tools, refilm_video: [film] },
@@ -9072,14 +9072,14 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
 test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was being changed is a continuation', async () => {
   // (Before: the clip stayed « À refilmer », its camera beside it, under a proposal that continues it.)
   const { tools, runs } = continuing(),
-    film = { id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
+    film = { id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [] };
   Object.assign(tools.extend_video[0], { inputs: { source_video: 'source' } });
   const page = await studioPage({ ...tools, refilm_video: [film] }, {}, { runs, targets: true });
   const { body, studio, restore } = page;
   try {
     page.mode('video');
     cameraOf(page).onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer la caméra']);
+    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
     const answer = studio.propose(continuation(), new AbortController().signal);
     await until(setAndWaiting(page));
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-orbit').length, body.find('studio-guide').length, prolonged(body).length], [0, 0, 0, 1]);
@@ -9730,7 +9730,7 @@ test('« Modifier » chooses a model that takes an image when the one in hand ta
   // No model takes an image to modify: « Modifier » is not offered.
   const alone = await studioPage({ create_image: [moss] }, {}, { runs });
   try {
-    assert.deepEqual(takeMenuOf(alone, 'fox').words(), ['En faire un personnage', 'En faire un lieu', 'Changer la caméra', 'Ouvrir', 'Supprimer']);
+    assert.deepEqual(takeMenuOf(alone, 'fox').words(), ['En faire un personnage', 'En faire un lieu', 'Changer d’angle', 'Ouvrir', 'Supprimer']);
   } finally {
     alone.restore();
   }
@@ -12235,7 +12235,7 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
   }
 });
 
-test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur un clip, le clip et sa caméra sur le plateau, l’outil, ce qui est envoyé', async () => {
+test('(0.6.240) « Changer d’angle » d’une vidéo faite : son bouton sur un clip, le clip et sa caméra sur le plateau, l’outil, ce qui est envoyé', async () => {
   // (Maquette du 22/11, claude_design/maquettes-camera) A clip filmed again from a camera placed by hand, by a
   // model made for it (verb refilm_video): one pose held, or two, the camera going from the first to the second.
   const { tools, runs } = continuing(),
@@ -12270,7 +12270,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       [
         'glass-menu-item is-off',
         'true',
-        'Changer la caméra : la même scène, vue d’un autre angle\nFichier absent : crossview-warp.safetensors.',
+        'Changer d’angle : la même scène, vue d’un autre angle\nFichier absent : crossview-warp.safetensors.',
       ],
     );
     held.onclick();
@@ -12300,15 +12300,15 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       warn = () => guide().find('studio-guide-warn')[0],
       go = () => body.find('studio-go')[0];
     page.mode('video');
-    // On an image, (0.6.600) the « Changer la caméra » of an image (Qwen Image Edit), greyed here without it.
+    // On an image, (0.6.600) the « Changer d’angle » of an image (Qwen Image Edit), greyed here without it.
     assert.equal(
       cameraOf(page, 'fox').dataset.tip,
       'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
     );
     // Its entry in the menu of the clip, beside « Prolonger »: its name, its words under the pointer.
-    assert.deepEqual(takeMenuOf(page, 'film').words().slice(0, 2), ['Prolonger', 'Changer la caméra']);
+    assert.deepEqual(takeMenuOf(page, 'film').words().slice(0, 2), ['Prolonger', 'Changer d’angle']);
     const [button] = second(page);
-    assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer la caméra : la même scène, vue d’un autre angle']);
+    assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer d’angle : la même scène, vue d’un autre angle']);
     button.onclick();
     // Its tool open at once: it is what the action is for.
     assert.equal(body.find('studio-orbit-window').length, 1);
@@ -12350,11 +12350,11 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     assert.deepEqual([guide().find('studio-guide-said')[0].textContent, guide().find('studio-guide-card').at(-1).children[0]?.src, world().style.transform, warn().hidden], [
       'Guide, pas le rendu : l’image de la vidéo, vue de la caméra réglée', runs[1].outputs[0].thumbUrl, 'translateZ(0cqw) rotateX(-10deg) rotateY(-30deg)', true,
     ]);
-    // « Générer » is « Changer la caméra », lit without a prompt: the clip says what is filmed.
+    // « Générer » is « Changer d’angle », lit without a prompt: the clip says what is filmed.
     // Its field is empty and closed: the prompt of the video being written is neither shown nor sent.
     assert.deepEqual(
       [body.find('studio-go-label')[0].textContent, go().disabled, page.prompt().placeholder, page.prompt().value, page.prompt().disabled],
-      ['Changer la caméra', false, 'Rien à écrire : seule la caméra change.', '', true],
+      ['Changer d’angle', false, 'Rien à écrire : seule la caméra change.', '', true],
     );
     // A bar moved: its value, the name of the piece, the guide and what the tool says of that angle follow in place.
     const window = pane(),
@@ -12362,7 +12362,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
       lit = 'Créer (Ctrl+Entrée)',
       count = () => asked.filter(([route]) => route === 'tools/action').length;
     assert.equal(go().title, lit);
-    // The camera of the clip itself, or hardly another: nothing is made of it. « Changer la caméra » is greyed and
+    // The camera of the clip itself, or hardly another: nothing is made of it. « Changer d’angle » is greyed and
     // says why, in place; its keys make nothing either.
     bar('Azimut').value = '0';
     bar('Azimut').oninput();
@@ -12392,7 +12392,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     assert.deepEqual(sent().arguments.camera, { azimuth: 50, elevation: 10, distance: 1.5 });
     assert.deepEqual(
       [sent().arguments.intention, JSON.stringify(sent().arguments.source).includes('film'), 'camera_start' in sent().arguments, 'prompt' in sent().arguments, 'duration' in sent().arguments, 'camera_speed' in sent().arguments],
-      ['Caméra changée, demandée dans le Studio.', true, false, false, false, false],
+      ['Angle changé, demandé dans le Studio.', true, false, false, false, false],
     );
     // « Du début à la fin »: its two ends, the one of the end in hand; on the sphere both, and the path between.
     modes()[1].onclick();
@@ -12466,7 +12466,7 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
     prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 0, 0, 'Créer']);
     second(page)[0].onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer la caméra']);
+    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
     // Nothing written at all: it is made all the same (the clip says what is filmed).
     pane().find('studio-window-foot')[0].children.at(-1).onclick();
     page.prompt().value = '';
@@ -12501,13 +12501,13 @@ test('(0.6.240) « Changer la caméra » d’une vidéo faite : son bouton sur u
   }
 });
 
-test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est refilmé se choisit ; plus grand est dit plus long, jamais refusé', async () => {
+test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refilmé se choisit ; plus grand est dit plus long, jamais refusé', async () => {
   // (His words of 23/11: « je veux que l’user puisse choisir sa resolution d’entrée […] ne pas griser les grande
   // resolution, juste mettre un triger warning », then « la durée ne sera pas la meme en fonction des pc, donc
   // generalise »: the time said is the one this computer took, never one measured elsewhere.)
   const { tools, runs } = continuing(),
     routes = { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
-    film = refilm => ({ id: 'r', name: 'Changer la caméra (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm }),
+    film = refilm => ({ id: 'r', name: 'Changer d’angle (LTX 2.5)', verb: 'refilm_video', family: 'ltx25_refilm', roles: { source: { count: 1, media: ['video'], required: true } }, settings: [], refilm }),
     // (0.6.600) In the menu of its take in the Prises (the second button of its tile in the Sortie before).
     second = (page, id = 'film') => cameraOf(page, id),
     looked = body => {
@@ -12550,7 +12550,7 @@ test('(0.6.250) « Changer la caméra » : la taille à laquelle le clip est ref
     assert.deepEqual([body.find('studio-formats').length, body.find('studio-bar').filter(item => ['size', 'duration'].includes(item.dataset.ai)).length], [0, 0]);
     // Its own size, larger: said longer, in the colour of a warning, by how much. Never refused: the button stays lit.
     assert.deepEqual(move(body, 3), ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true']);
-    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Changer la caméra', false]);
+    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Changer d’angle', false]);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.size], ['refilm_video', { width: 1344, height: 768 }]);
     // The smallest: nothing to warn of. Sent as chosen.
@@ -13110,10 +13110,10 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
   }
 });
 
-/** « Changer la caméra » as the catalog gives it (`follows`, lib/tool-catalog.mjs), and its page opened on a clip. */
+/** « Changer d’angle » as the catalog gives it (`follows`, lib/tool-catalog.mjs), and its page opened on a clip. */
 const refilmer = {
   id: 'r',
-  name: 'Changer la caméra (LTX 2.5)',
+  name: 'Changer d’angle (LTX 2.5)',
   verb: 'refilm_video',
   family: 'ltx25_refilm',
   follows: true,
@@ -13125,9 +13125,9 @@ const refilmOn = (page, id = 'film') => {
   cameraOf(page, id).onclick();
 };
 
-test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Changer la caméra » (0.6.317)', async () => {
+test('Ctrl+E rewrites no hidden prompt: neither on « Agrandir » nor on « Changer d’angle » (0.6.317)', async () => {
   // (Report 4, point 4. On « Agrandir » the key sent the prompt of Image, hidden behind the page, and wrote it again;
-  // on « Changer la caméra » it said « Ajoutez d’abord la vidéo et le personnage. », as the title of its wand.)
+  // on « Changer d’angle » it said « Ajoutez d’abord la vidéo et le personnage. », as the title of its wand.)
   const { seedvr, editor, image } = reviewed,
     sent = [],
     routes = { 'studio/enrich': body => (sent.push(body), { prompt: 'A lighthouse in the fog, enriched.' }) },
@@ -13263,7 +13263,7 @@ test('the format stays free during a take of the Studio, for the next request (0
   }
 });
 
-test('« Revenir » gives back « Changer la caméra » as it was, not a continuation of its clip (0.6.321)', async () => {
+test('« Revenir » gives back « Changer d’angle » as it was, not a continuation of its clip (0.6.321)', async () => {
   // (Report 4, new point N3 of the sorting: what « Revenir » and the end of a take of the Chat followed give back
   // kept the clip in hand, not that its camera was being changed. « Prolonger » of that clip while another take was
   // looked at, then « Revenir »: « À prolonger », « Générer la suite ».)
@@ -13273,12 +13273,12 @@ test('« Revenir » gives back « Changer la caméra » as it was, not a continu
     const { body, studio } = page,
       shown = () => [body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent];
     refilmOn(page);
-    assert.deepEqual(shown(), [1, 'Changer la caméra']);
+    assert.deepEqual(shown(), [1, 'Changer d’angle']);
     studio.show(runs[0]);
     prolonger(page).onclick();
     assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
     body.find('studio-look-back')[0].onclick();
-    assert.deepEqual(shown(), [1, 'Changer la caméra']);
+    assert.deepEqual(shown(), [1, 'Changer d’angle']);
   } finally {
     page.restore();
   }
@@ -13304,7 +13304,7 @@ test('the × of « À refilmer » leaves its change of camera: a continuation is
 });
 
 test('a continuation of the Chat is never « À refilmer » while followed; that page comes back (0.6.323)', async () => {
-  // (Report 4, new point N2 of the sorting: point 10 without its ×. « Changer la caméra » open on a clip, a
+  // (Report 4, new point N2 of the sorting: point 10 without its ×. « Changer d’angle » open on a clip, a
   // continuation of the same clip asked in the Chat was followed « À refilmer ». Once it is over, the page of the
   // user is given back as it was, after an image of the Chat too.)
   const picture = {
@@ -13342,7 +13342,7 @@ test('a continuation of the Chat is never « À refilmer » while followed; that
       page.restore();
     }
   };
-  const refilmed = [1, ['À refilmer · PRISE 1 · 05.04 S'], 'Changer la caméra'],
+  const refilmed = [1, ['À refilmer · PRISE 1 · 05.04 S'], 'Changer d’angle'],
     going = await followed(continuation()),
     still = await followed(picture);
   assert.deepEqual(going, { during: [0, ['À prolonger · PRISE 1 · 05.04 S']], after: refilmed });

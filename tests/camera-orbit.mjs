@@ -33,7 +33,7 @@ import {
   workSaid,
 } from '../public/camera-orbit.mjs';
 
-// (0.6.240) « Changer la caméra » d'une vidéo faite : the camera placed by hand, one pose held or two. Nothing of it
+// (0.6.240) « Changer d’angle » d'une vidéo faite : the camera placed by hand, one pose held or two. Nothing of it
 // needs the page nor the graphics card.
 
 test('a pose stays within the bounds of the tool; the bounds are the server’s when it gives them whole', () => {

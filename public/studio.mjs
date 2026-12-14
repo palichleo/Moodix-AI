@@ -2103,7 +2103,7 @@ export function setupStudio({
           label: refilmed ? WORDS.refilm : 'À prolonger',
           media: 'video',
           said: saidOfRecord(record),
-          about: (refilmed ? 'Caméra changée de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + take : 'la vidéo') + (what ? ' : ' + what : ''),
+          about: (refilmed ? 'Angle changé de ' : 'Suite de ') + (Number.isInteger(take) ? 'la prise ' + take : 'la vidéo') + (what ? ' : ' + what : ''),
           change: false,
           // (0.6.113) A continuation Moodix AI proposes that the user did not ask for (« modifie cette prise, je
           // veux un dézoom lent », 19/11): no way out of it but « Refuser », which said nothing of what it
@@ -4702,7 +4702,7 @@ export function setupStudio({
         prompt:
           layoutCaption(String(wanted.args?.prompt ?? '')).trim() ||
           finish?.go ||
-          (refilming() ? 'Changer la caméra' : ''),
+          (refilming() ? 'Changer d’angle' : ''),
         kind: mode,
         // Its model without what its name says in brackets (« Bruitages », of « Bruitages (MOSS-SoundEffect v2) »):
         // whole, it was cut on its tile.
@@ -5772,7 +5772,7 @@ export function setupStudio({
       ? FINISH[finishing.verb].go
       : mode === 'video' && extending
         ? refilming()
-          ? 'Changer la caméra'
+          ? 'Changer d’angle'
           : 'Prolonger'
         : '';
     return page ? `${page} ne se met pas en file : attendez la fin de la génération en cours.` : '';
@@ -6267,7 +6267,7 @@ export function setupStudio({
       // (A camera the model does not make: « Changer la caméra » is greyed and says it; its keys still come here.)
       const held = refilmRefusal(workflow);
       if (held) throw Error(held);
-      Object.assign(args, orbitArgs(orbitState(workflow).state), { intention: 'Caméra changée, demandée dans le Studio.' });
+      Object.assign(args, orbitArgs(orbitState(workflow).state), { intention: 'Angle changé, demandé dans le Studio.' });
       // (0.6.250) The size it is filmed again at, chosen on its bar.
       const { size } = refilmChoice(workflow);
       if (size) args.size = { width: size.width, height: size.height };
@@ -8530,7 +8530,7 @@ export function setupStudio({
         held = proposal ? 'Moodix AI est en train de proposer' : able ? '' : info.tools.refilm_video[0].unavailable || 'Indisponible.';
       list.push({
         id: 'refilm',
-        label: 'Changer la caméra',
+        label: 'Changer d’angle',
         glyph: 'camera',
         title: held ? ACTION_TIPS.refilm + '\n' + held : ACTION_TIPS.refilm,
         off: Boolean(held),
@@ -8576,11 +8576,11 @@ export function setupStudio({
       const none = turner() ? '' : REANGLE_NONE;
       list.push({
         id: 'reangle',
-        label: 'Changer la caméra',
+        label: 'Changer d’angle',
         glyph: 'camera',
         title: proposal
           ? 'Moodix AI est en train de proposer'
-          : none || 'Changer la caméra : la même image, vue d’un autre angle',
+          : none || 'Changer d’angle : la même image, vue d’un autre angle',
         off: Boolean(proposal || none),
         run: () => reangleImage(record),
       });
@@ -10741,7 +10741,7 @@ export function setupStudio({
             : working && !heldForReel
               ? goLabel()
               : refilming()
-                ? 'Changer la caméra'
+                ? 'Changer d’angle'
                 : finish
                   ? FINISH[finish.verb].go
                   : cloudStudio.cloudGo(workflow, draft) || 'Créer',
